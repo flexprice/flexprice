@@ -71,6 +71,7 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 					tenant_id = $1
 					AND environment_id = $2
 					AND status = '%s'
+					AND pricing_mode = 'manual'
 					AND plan_id = $3
 					AND subscription_status IN ('%s', '%s')
 			),
@@ -213,6 +214,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 					tenant_id = $1
 					AND environment_id = $2
 					AND status = '%s'
+					AND pricing_mode = 'manual'
 					AND plan_id = $3
 					AND subscription_status IN ('%s', '%s')
 			),
@@ -372,6 +374,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 					s.tenant_id = $1
 					AND s.environment_id = $2
 					AND s.status = '%s'
+					AND s.pricing_mode = 'manual'
 					AND s.plan_id = $3
 					AND s.subscription_status IN ('%s', '%s')
 					%s
@@ -573,6 +576,7 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 					s.tenant_id = $1
 					AND s.environment_id = $2
 					AND s.status = '%s'
+					AND s.pricing_mode = 'manual'
 					AND s.plan_id = $3
 					AND s.subscription_status IN ('%s', '%s')
 					%s

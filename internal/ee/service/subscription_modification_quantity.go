@@ -77,6 +77,9 @@ func (s *subscriptionModificationService) requestFromModifySubscriptionParams(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
 
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return nil, ierr.NewError("subscription is not active").

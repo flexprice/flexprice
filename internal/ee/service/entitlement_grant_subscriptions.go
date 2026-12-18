@@ -43,6 +43,9 @@ type subscriptionEntitlementGrantState struct {
 // subscriptionEntitlementGrantBlocker returns why the subscription cannot carry a subscription entitlement grant, or nil.
 // The grant covers every usage line once, so one incompatible line blocks it everywhere.
 func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) error {
+	if err := st.sub.PricingMode.RequireManual(); err != nil {
+		return err
+	}
 	if st.hasActiveCommitment || st.sub.HasCommitment() || lo.FromPtr(st.sub.CommitmentAmount).IsPositive() {
 		return errSubGrantCommitment
 	}

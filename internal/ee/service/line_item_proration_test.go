@@ -1362,3 +1362,29 @@ func TestLineItemProrationSummary_MergeCarriesDiscounts(t *testing.T) {
 		t.Fatalf("merged net = %s, want -30", merged.NetAmount())
 	}
 }
+
+func (s *LineItemProrationServiceSuite) TestLatestCancellationAfterPlanRateReplacement() {
+	ctx := s.GetContext()
+	start, end := s.td.periodStart, s.td.periodEnd
+	mid := start.AddDate(0, 0, 15)
+	sub := s.subCopyWithPeriod(start, end)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.PlanID = "plan_annual_fee"
+	a := *s.td.fixedPrice
+	a.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	a.EntityType, a.EntityID = types.PRICE_ENTITY_TYPE_PLAN, sub.PlanID
+	a.Amount = decimal.NewFromInt(100)
+	a.EndDate = &mid
+	b := a
+	b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
+	b.Amount = decimal.NewFromInt(160)
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &a))
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &b))
+	lines, err := sub.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 2)
+	s.recordBilledPeriod(lines[0].ID, a.Amount, start, end)
+	result, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(ctx, sub, lines, types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+	s.Require().NoError(err)
+	s.True(result.TotalProrationAmount.Equal(decimal.NewFromInt(-20)), "got %s", result.TotalProrationAmount)
+}

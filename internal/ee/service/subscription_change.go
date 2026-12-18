@@ -319,6 +319,10 @@ func (s *subscriptionChangeService) scheduleChangeForPeriodEnd(
 			Mark(ierr.ErrDatabase)
 	}
 
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
+
 	// Validate subscription is active
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return nil, ierr.NewError("subscription must be active to schedule changes").
@@ -447,6 +451,9 @@ func (s *subscriptionChangeService) validateProrationForSubscriptionChange(
 
 // validateSubscriptionForChange checks if subscription can be changed
 func (s *subscriptionChangeService) validateSubscriptionForChange(sub *subscription.Subscription) error {
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return err
+	}
 	// Check subscription status
 	switch sub.SubscriptionStatus {
 	case types.SubscriptionStatusActive, types.SubscriptionStatusTrialing:

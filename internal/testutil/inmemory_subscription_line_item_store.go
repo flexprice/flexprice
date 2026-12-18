@@ -13,6 +13,8 @@ import (
 
 // InMemorySubscriptionLineItemStore implements subscription.LineItemRepository
 type InMemorySubscriptionLineItemStore struct {
+	prices        *InMemoryPriceStore
+	subscriptions *InMemorySubscriptionStore
 	*InMemoryStore[*subscription.SubscriptionLineItem]
 }
 
@@ -166,6 +168,26 @@ func (s *InMemorySubscriptionLineItemStore) Create(ctx context.Context, item *su
 
 // Get retrieves a subscription line item by ID
 func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
+	if owner := subscription.PlanLineOwner(id); owner != "" && s.subscriptions != nil {
+		sub, err := s.subscriptions.Get(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		if sub.PricingMode != types.SubscriptionPricingLatest {
+			return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
+		}
+		lines, err := s.ListBySubscription(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range lines {
+			if line.ID == id {
+				return line, nil
+			}
+		}
+		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
+	}
+
 	item, err := s.InMemoryStore.Get(ctx, id)
 	if err != nil {
 		if ierr.IsNotFound(err) {
@@ -189,6 +211,10 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 // GetForUpdate has no lock to take: the in-memory store already serializes access. It returns a copy, as the
 // database returns a fresh row, so the caller's edits reach the store only through Update.
 func (s *InMemorySubscriptionLineItemStore) GetForUpdate(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
+	if subscription.PlanLineOwner(id) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual()
+	}
+
 	item, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -227,7 +253,9 @@ func (s *InMemorySubscriptionLineItemStore) Update(ctx context.Context, item *su
 
 // BulkTerminate terminates all subscription line items for a subscription up to a given date
 func (s *InMemorySubscriptionLineItemStore) BulkTerminate(ctx context.Context, subscriptionID string, effectiveDate time.Time) (int, error) {
-	items, err := s.ListBySubscription(ctx, &subscription.Subscription{ID: subscriptionID})
+	f := types.NewNoLimitSubscriptionLineItemFilter()
+	f.SubscriptionIDs = []string{subscriptionID}
+	items, err := s.InMemoryStore.List(ctx, f, lineItemFilterFn, nil)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to list subscription line items").
@@ -303,6 +331,14 @@ func (s *InMemorySubscriptionLineItemStore) CreateBulk(ctx context.Context, item
 
 // ListBySubscription retrieves all line items for a subscription
 func (s *InMemorySubscriptionLineItemStore) ListBySubscription(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		prices, err := s.prices.List(ctx, types.NewNoLimitPriceFilter().WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).WithEntityIDs([]string{sub.PlanID}).WithAllowExpiredPrices(true))
+		if err != nil {
+			return nil, err
+		}
+		return sub.ResolvePlanLines(prices, "", nil)
+	}
+
 	filter := &types.SubscriptionLineItemFilter{
 		SubscriptionIDs: []string{sub.ID},
 	}
@@ -361,6 +397,27 @@ func (s *InMemorySubscriptionLineItemStore) ListLineage(ctx context.Context, id 
 
 // List retrieves subscription line items based on filter
 func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	derived, err := s.planLines(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(derived) > 0 {
+		copyFilter := *filter
+		copyFilter.QueryFilter = types.NewNoLimitQueryFilter()
+		stored, err := s.InMemoryStore.List(ctx, &copyFilter, lineItemFilterFn, lineItemSortFn)
+		if err != nil {
+			return nil, err
+		}
+		items := append(stored, derived...)
+		subscription.SortPlanLines(items, filter)
+		start := min(len(items), filter.GetOffset())
+		end := len(items)
+		if !filter.IsUnlimited() {
+			end = min(start+filter.GetLimit(), end)
+		}
+		return items[start:end], nil
+	}
+
 	sortFn := lineItemSortFn
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.SubscriptionLineItem) bool { return i.ID < j.ID }
@@ -435,13 +492,18 @@ func (s *InMemorySubscriptionLineItemStore) GetDistinctCustomerIDsWithCommitment
 
 // Count counts subscription line items based on filter
 func (s *InMemorySubscriptionLineItemStore) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
+	derived, err := s.planLines(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+
 	count, err := s.InMemoryStore.Count(ctx, filter, lineItemFilterFn)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count subscription line items").
 			Mark(ierr.ErrDatabase)
 	}
-	return count, nil
+	return count + len(derived), nil
 }
 
 // Clear clears all subscription line items from the store
@@ -471,4 +533,27 @@ func (s *InMemorySubscriptionLineItemStore) GetByPlanID(ctx context.Context, pla
 		EntityIDs: []string{planID},
 	}
 	return s.List(ctx, filter)
+}
+
+func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	if s.subscriptions == nil || f == nil {
+		return nil, nil
+	}
+	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitPublishedQueryFilter(), PricingMode: types.SubscriptionPricingLatest, SubscriptionIDs: f.SubscriptionIDs})
+	if err != nil {
+		return nil, err
+	}
+	var result []*subscription.SubscriptionLineItem
+	for _, owner := range owners {
+		items, err := s.ListBySubscription(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if lineItemFilterFn(ctx, item, f) && item.MatchesPlanFilter(f) {
+				result = append(result, item)
+			}
+		}
+	}
+	return result, nil
 }

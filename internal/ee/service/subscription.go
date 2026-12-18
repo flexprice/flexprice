@@ -178,20 +178,27 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	// Read the plan sequence before the prices: a change landing in between gets a higher
-	// sequence, so synced_price_sequence never claims a change its line items missed.
-	currentPlanSeq, err := s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, plan.ID)
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to read current plan price sequence").
-			WithReportableDetails(map[string]any{"plan_id": plan.ID}).
-			Mark(ierr.ErrDatabase)
-	}
+	var currentPlanSeq int64
+	var validPrices []*dto.PriceResponse
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, plan.ID)); err != nil {
+			return nil, err
+		}
+		sub.CreatedAt = clock.Now()
+	} else {
+		// Read the sequence first so a change landing during the price read cannot be marked synced.
+		currentPlanSeq, err = s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, plan.ID)
+		if err != nil {
+			return nil, ierr.WithError(err).
+				WithHint("Failed to read current plan price sequence").
+				WithReportableDetails(map[string]any{"plan_id": plan.ID}).
+				Mark(ierr.ErrDatabase)
+		}
 
-	// Validate and filter prices
-	validPrices, err := s.ValidateAndFilterPricesForSubscription(ctx, plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, req.Workflow, req.IncludePriceIDs)
-	if err != nil {
-		return nil, err
+		validPrices, err = s.ValidateAndFilterPricesForSubscription(ctx, plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, req.Workflow, req.IncludePriceIDs)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Create price map for line item creation
@@ -266,6 +273,15 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	// PriceID before bucket prices are created inside the transaction.
 	lineItemBucketCfgs := make(map[string]*dto.LineItemCommitmentConfig)
 
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		lineItems, err = s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		if len(lineItems) == 0 {
+			return nil, ierr.NewError("no eligible plan prices").WithHint("Add a matching plan price before choosing latest pricing.").Mark(ierr.ErrValidation)
+		}
+	}
 	for _, priceResponse := range validPrices {
 		lineItemReq := &dto.CreateSubscriptionLineItemRequest{PriceID: priceResponse.Price.ID}
 		// Validate with price for MinQuantity checks and sub for date bounds
@@ -381,7 +397,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	s.Logger.Info(ctx, "creating subscription",
 		"customer_id", sub.CustomerID, "plan_id", sub.PlanID, "start_date", sub.StartDate,
 		"billing_anchor", sub.BillingAnchor, "current_period_start", sub.CurrentPeriodStart,
-		"current_period_end", sub.CurrentPeriodEnd, "valid_prices", len(validPrices),
+		"current_period_end", sub.CurrentPeriodEnd, "valid_prices", len(lineItems),
 		"num_line_items", len(sub.LineItems))
 
 	// Process subscription creation in transaction
@@ -411,8 +427,15 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	if err := s.SubRepo.CreateWithLineItems(ctx, sub, sub.LineItems); err != nil {
+	storedLines := sub.LineItems
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		storedLines = nil
+	}
+	if err := s.SubRepo.CreateWithLineItems(ctx, sub, storedLines); err != nil {
 		return nil, err
+	}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		sub.LineItems = lineItems
 	}
 	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
@@ -882,33 +905,15 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
-	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
-	draftStart := newStartDate.Add(-startShift)
-	for _, item := range sub.LineItems {
-		price, err := s.PriceRepo.Get(ctx, item.PriceID)
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		sub.LineItems, err = s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
-
-		start := newStartDate
-
-		itemHasOwnStart := !item.StartDate.Equal(draftStart)
-		if itemHasOwnStart {
-			start = lo.Latest(item.StartDate, newStartDate)
+	} else {
+		if err := s.shiftPlanLineDates(ctx, sub, newStartDate, startShift); err != nil {
+			return nil, err
 		}
-
-		ownPrice := price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID
-		priceCopiedDraftStart := ownPrice && price.StartDate != nil && price.StartDate.Equal(draftStart)
-		if !priceCopiedDraftStart {
-			start = price.LineItemStart(start)
-		}
-
-		// A one-time item is active for one second after its start, so its end moves with it.
-		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
-			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
-		}
-		item.StartDate = start
 	}
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
@@ -922,17 +927,20 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			return err
 		}
 
-		// Update line items with new start dates
-		for _, item := range sub.LineItems {
-			err = s.SubscriptionLineItemRepo.Update(ctx, item)
-			if err != nil {
+		if sub.PricingMode != types.SubscriptionPricingLatest {
+			// Update line items with new start dates
+			for _, item := range sub.LineItems {
+				err = s.SubscriptionLineItemRepo.Update(ctx, item)
+				if err != nil {
+					return err
+				}
+			}
+
+			// Shift addon line item dates to the new activation start date
+			if err := s.shiftAddonLineItemDates(ctx, sub, newStartDate); err != nil {
 				return err
 			}
-		}
 
-		// Shift addon line item dates to the new activation start date
-		if err := s.shiftAddonLineItemDates(ctx, sub, newStartDate); err != nil {
-			return err
 		}
 
 		// Create invoice for the subscription
@@ -1936,7 +1944,7 @@ func (s *subscriptionService) GetSubscriptionV2(ctx context.Context, id string, 
 	// Compare sub.SyncedPriceSequence against the plan's current max
 	// prices.sequence — when the sub is behind, plan-price changes have not
 	// yet been reconciled into this sub's line items.
-	if sub.PlanID != "" {
+	if sub.PlanID != "" && sub.PricingMode != types.SubscriptionPricingLatest {
 		currentPlanSeq, seqErr := s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, sub.PlanID)
 		if seqErr != nil {
 			s.Logger.Error(ctx, "failed to fetch current plan sequence for out-of-sync flag",
@@ -2076,6 +2084,9 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 		return nil, ierr.WithError(err).
 			WithHint("Failed to retrieve subscription").
 			Mark(ierr.ErrDatabase)
+	}
+	if subscription.PricingMode == types.SubscriptionPricingLatest && (req.ParentSubscriptionID != nil || req.ProrationBehavior != nil && *req.ProrationBehavior != subscription.ProrationBehavior) {
+		return nil, subscription.PricingMode.RequireManual()
 	}
 	// parent_subscription_id can only be changed on standalone subscriptions.
 	if req.ParentSubscriptionID != nil && lo.FromPtr(req.ParentSubscriptionID) != "" &&
@@ -4611,6 +4622,9 @@ func (s *subscriptionService) PauseSubscription(
 			return err
 		}
 
+		if err := lockedSub.PricingMode.RequireManual(); err != nil {
+			return err
+		}
 		pauseAt := clock.Now()
 		if err := s.validatePause(txCtx, lockedSub, pauseAt); err != nil {
 			return err
@@ -5411,8 +5425,14 @@ func (s *subscriptionService) TerminateSubscriptionResources(
 		return err
 	}
 
-	if err := s.cancelAllLineItemsForSubscription(ctx, req.SubscriptionID, req.EffectiveDate); err != nil {
+	sub, err := s.SubRepo.Get(ctx, req.SubscriptionID)
+	if err != nil {
 		return err
+	}
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		if err := s.cancelAllLineItemsForSubscription(ctx, req.SubscriptionID, req.EffectiveDate); err != nil {
+			return err
+		}
 	}
 
 	creditGrantService := NewCreditGrantService(s.ServiceParams)
@@ -9095,4 +9115,37 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 	if !types.RegisterPostCommit(ctx, startFlush) {
 		startFlush()
 	}
+}
+
+func (s *subscriptionService) shiftPlanLineDates(ctx context.Context, sub *subscription.Subscription, newStartDate time.Time, startShift time.Duration) error {
+	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
+	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
+	draftStart := newStartDate.Add(-startShift)
+	for _, item := range sub.LineItems {
+		price, err := s.PriceRepo.Get(ctx, item.PriceID)
+		if err != nil {
+			return err
+		}
+
+		start := newStartDate
+
+		itemHasOwnStart := !item.StartDate.Equal(draftStart)
+		if itemHasOwnStart {
+			start = lo.Latest(item.StartDate, newStartDate)
+		}
+
+		ownPrice := price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID
+		priceCopiedDraftStart := ownPrice && price.StartDate != nil && price.StartDate.Equal(draftStart)
+		if !priceCopiedDraftStart {
+			start = price.LineItemStart(start)
+		}
+
+		// A one-time item is active for one second after its start, so its end moves with it.
+		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
+			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
+		}
+		item.StartDate = start
+	}
+
+	return nil
 }

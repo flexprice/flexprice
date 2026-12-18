@@ -348,6 +348,9 @@ func (s *subscriptionModificationService) requestFromLineItemChangeParams(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
 
 	now := clock.Now()
 	mods := make([]*lineItemChangeMod, 0, len(params.LineItemModifications))

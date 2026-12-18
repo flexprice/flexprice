@@ -2,13 +2,15 @@ package service
 
 import (
 	"context"
-	cockroachErrors "github.com/cockroachdb/errors"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	cockroachErrors "github.com/cockroachdb/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/meter"
@@ -17,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -3466,4 +3469,38 @@ func (s *PriceServiceSuite) TestCreatePrice_FixedWithoutStartDateReturnsWarning(
 	s.Require().NoError(err)
 	s.True(resp.Price.StartDate.Equal(start))
 	s.Empty(resp.Warnings)
+}
+
+func (s *PriceServiceSuite) TestLatestPlanPublication() {
+	ctx := s.ctx
+	p := &plan.Plan{ID: types.GenerateUUIDWithPrefix("plan"), Name: "Growth", BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
+	s.Require().NoError(s.planRepo.Create(ctx, p))
+	sub := &subscription.Subscription{ID: types.GenerateUUIDWithPrefix("subs"), PricingMode: types.SubscriptionPricingLatest, PlanID: p.ID, BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID}
+	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
+	now := clock.Now()
+	past := now.Add(-time.Hour)
+	req := dto.CreatePriceRequest{
+		Amount: lo.ToPtr(decimal.NewFromInt(100)), Currency: "usd", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: p.ID,
+		Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE, InvoiceCadence: types.InvoiceCadenceAdvance, StartDate: &past,
+	}
+	_, err := s.priceService.CreatePrice(ctx, req)
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	req.StartDate = nil
+	v1, err := s.priceService.CreatePrice(ctx, req)
+	s.Require().NoError(err)
+	s.Require().NotNil(v1.StartDate)
+	s.False(v1.StartDate.Before(now))
+	_, err = s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{EffectiveFrom: &past})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	future := now.AddDate(0, 1, 0)
+	v2, err := s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{Amount: lo.ToPtr(decimal.NewFromInt(160)), EffectiveFrom: &future})
+	s.Require().NoError(err)
+	s.Equal(v1.ID, v2.ParentPriceID)
+	s.True(v2.StartDate.Equal(future))
+	history, err := s.priceRepo.Get(ctx, v1.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(history.EndDate)
+	s.True(history.EndDate.Equal(future))
+	s.True(history.Amount.Equal(decimal.NewFromInt(100)))
 }

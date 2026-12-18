@@ -39,6 +39,9 @@ func (s *commitmentService) loadCommitmentContext(
 		return nil, err
 	}
 
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
 	lf := types.NewNoLimitSubscriptionLineItemFilter()
 	lf.SubscriptionIDs = []string{subscriptionID}
 	lf.QueryFilter.Status = lo.ToPtr(types.StatusPublished)

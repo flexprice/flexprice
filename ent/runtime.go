@@ -3316,20 +3316,24 @@ func init() {
 	subscription.DefaultProrationBehavior = types.ProrationBehavior(subscriptionDescProrationBehavior.Default.(string))
 	// subscription.ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	subscription.ProrationBehaviorValidator = subscriptionDescProrationBehavior.Validators[0].(func(string) error)
+	// subscriptionDescPricingMode is the schema descriptor for pricing_mode field.
+	subscriptionDescPricingMode := subscriptionFields[32].Descriptor()
+	// subscription.DefaultPricingMode holds the default value on creation for the pricing_mode field.
+	subscription.DefaultPricingMode = types.SubscriptionPricingMode(subscriptionDescPricingMode.Default.(string))
 	// subscriptionDescLineItemGrouping is the schema descriptor for line_item_grouping field.
-	subscriptionDescLineItemGrouping := subscriptionFields[32].Descriptor()
+	subscriptionDescLineItemGrouping := subscriptionFields[33].Descriptor()
 	// subscription.DefaultLineItemGrouping holds the default value on creation for the line_item_grouping field.
 	subscription.DefaultLineItemGrouping = types.LineItemGrouping(subscriptionDescLineItemGrouping.Default.(string))
 	// subscriptionDescEnableTrueUp is the schema descriptor for enable_true_up field.
-	subscriptionDescEnableTrueUp := subscriptionFields[33].Descriptor()
+	subscriptionDescEnableTrueUp := subscriptionFields[34].Descriptor()
 	// subscription.DefaultEnableTrueUp holds the default value on creation for the enable_true_up field.
 	subscription.DefaultEnableTrueUp = subscriptionDescEnableTrueUp.Default.(bool)
 	// subscriptionDescSubscriptionType is the schema descriptor for subscription_type field.
-	subscriptionDescSubscriptionType := subscriptionFields[37].Descriptor()
+	subscriptionDescSubscriptionType := subscriptionFields[38].Descriptor()
 	// subscription.DefaultSubscriptionType holds the default value on creation for the subscription_type field.
 	subscription.DefaultSubscriptionType = types.SubscriptionType(subscriptionDescSubscriptionType.Default.(string))
 	// subscriptionDescSyncedPriceSequence is the schema descriptor for synced_price_sequence field.
-	subscriptionDescSyncedPriceSequence := subscriptionFields[40].Descriptor()
+	subscriptionDescSyncedPriceSequence := subscriptionFields[41].Descriptor()
 	// subscription.DefaultSyncedPriceSequence holds the default value on creation for the synced_price_sequence field.
 	subscription.DefaultSyncedPriceSequence = subscriptionDescSyncedPriceSequence.Default.(int64)
 	subscriptionlineitemMixin := schema.SubscriptionLineItem{}.Mixin()

@@ -109,6 +109,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			  AND plan_id = $3
 			  AND subscription_status IN ('%s','%s', '%s', '%s')
 			  AND subscription_type IN (%s)
+			  AND pricing_mode = 'manual'
 			  AND synced_price_sequence < $4
 			-- Order matches the (plan_id, synced_price_sequence, id) partial index key so
 			-- LIMIT $5 becomes an index range scan that stops after $5 rows instead of a
@@ -264,6 +265,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		FROM subscriptions s, prices p
 		WHERE s.tenant_id        = $1
 		  AND s.environment_id   = $2
+		  AND s.pricing_mode = 'manual'
 		  AND s.id               = ANY($5)
 		  AND p.tenant_id        = $1
 		  AND p.environment_id   = $2
@@ -327,6 +329,7 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 		Where(
 			subscription.TenantID(tenantID),
 			subscription.EnvironmentID(environmentID),
+			subscription.PricingModeEQ(types.SubscriptionPricingManual),
 			subscription.IDIn(p.SubIDs...),
 		).
 		Select(subscription.FieldID, subscription.FieldSyncedPriceSequence).
@@ -402,6 +405,7 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 		  AND plan_id = $3
 		  AND subscription_status IN ('%s','%s', '%s', '%s')
 		  AND subscription_type IN (%s)
+		  AND pricing_mode = 'manual'
 		  AND synced_price_sequence < $4
 	`,
 		string(types.StatusPublished),
@@ -461,6 +465,7 @@ func (r *planPriceSyncRepository) ReanchorSubSyncedSequence(
 			subscription.ID(subscriptionID),
 			subscription.TenantID(tenantID),
 			subscription.EnvironmentID(environmentID),
+			subscription.PricingModeEQ(types.SubscriptionPricingManual),
 		).
 		SetSyncedPriceSequence(seq).
 		SetUpdatedAt(clock.Now()).
@@ -505,6 +510,7 @@ func (r *planPriceSyncRepository) StampSubsAsSynced(
 		    updated_by = $4
 		WHERE tenant_id      = $1
 		  AND environment_id = $2
+		  AND pricing_mode = 'manual'
 		  AND id = ANY($5)
 		  AND synced_price_sequence < $3
 	`

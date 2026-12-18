@@ -98,6 +98,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetEnvironmentID(sub.EnvironmentID).
 		SetTimezone(sub.Timezone).
 		SetProrationBehavior(sub.ProrationBehavior).
+		SetPricingMode(sub.PricingMode.Default()).
 		SetLineItemGrouping(sub.LineItemGrouping.Default()).
 		SetVersion(1).
 		SetMetadata(sub.Metadata).
@@ -109,6 +110,9 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableParentSubscriptionID(sub.ParentSubscriptionID).
 		SetNillablePaymentTerms(paymentTerms).
 		SetSyncedPriceSequence(sub.SyncedPriceSequence)
+	if sub.PricingMode == types.SubscriptionPricingLatest && !sub.CreatedAt.IsZero() {
+		create.SetCreatedAt(sub.CreatedAt)
+	}
 	// SetSettings(nil) would store JSON null, so leave the column NULL when there are no overrides.
 	if sub.Settings != nil {
 		create.SetSettings(sub.Settings)
@@ -497,7 +501,11 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 
 	if filter.WithLineItems {
 		query = query.WithLineItems(func(q *ent.SubscriptionLineItemQuery) {
-			q.Where(subscriptionlineitem.Status(string(types.StatusPublished)))
+			q.Where(
+				subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
+				subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+				subscriptionlineitem.Status(string(types.StatusPublished)),
+			)
 		})
 	}
 
@@ -533,6 +541,11 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 	result := make([]*domainSub.Subscription, len(subs))
 	for i, sub := range subs {
 		result[i] = domainSub.GetSubscriptionFromEnt(sub)
+	}
+	if filter.WithLineItems {
+		if err := loadPlanLines(ctx, r.client.Writer(ctx), result, nil); err != nil {
+			return nil, err
+		}
 	}
 
 	SetSpanSuccess(span)
@@ -789,7 +802,9 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 		query = query.Where(subscription.InvoicingCustomerIDIn(f.InvoicingCustomerIDs...))
 	}
 
-	// Apply plan filter
+	if f.PricingMode != "" {
+		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
+	}
 	if f.PlanID != "" {
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}
@@ -899,6 +914,10 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 
 // Add new methods for line items
 func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *domainSub.Subscription, items []*domainSub.SubscriptionLineItem) error {
+	if sub.PricingMode == types.SubscriptionPricingLatest && len(items) > 0 {
+		return sub.PricingMode.RequireManual()
+	}
+
 	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription", "create_with_line_items", map[string]interface{}{
 		"subscription_id": sub.ID,

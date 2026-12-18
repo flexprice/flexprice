@@ -641,6 +641,9 @@ type CreateSubscriptionRequest struct {
 	// ProrationBehavior: create_prorations or none (default). Ignored for anniversary billing.
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior,omitempty"`
 
+	// PricingMode defaults to manual. Latest derives read-only charges from plan prices.
+	PricingMode types.SubscriptionPricingMode `json:"pricing_mode,omitempty"`
+
 	// LineItemGrouping: per_charge_period (default) bills a monthly price on a quarterly
 	// sub as 3 line items, per_billing_period as 1. Same total either way.
 	LineItemGrouping types.LineItemGrouping `json:"line_item_grouping,omitempty"`
@@ -1213,6 +1216,9 @@ func (r *CreateSubscriptionRequest) Validate() error {
 		return err
 	}
 
+	if err := r.ValidatePricingMode(); err != nil {
+		return err
+	}
 	if err := r.LineItemGrouping.Validate(); err != nil {
 		return err
 	}
@@ -1727,6 +1733,7 @@ func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) *subscri
 		BillingCycle:       r.BillingCycle,
 		Timezone:           r.Timezone,
 		ProrationBehavior:  r.ProrationBehavior,
+		PricingMode:        r.PricingMode.Default(),
 		LineItemGrouping:   r.LineItemGrouping.Default(),
 
 		// New payment behavior fields
@@ -2499,4 +2506,28 @@ type TriggerSubscriptionWorkflowResponse struct {
 	WorkflowID string `json:"workflow_id"`
 	RunID      string `json:"run_id"`
 	Message    string `json:"message"`
+}
+
+// ValidatePricingMode also guards internal creation and previews before any writes.
+func (r CreateSubscriptionRequest) ValidatePricingMode() error {
+	if err := r.PricingMode.Validate(); err != nil {
+		return err
+	}
+	if r.PricingMode != types.SubscriptionPricingLatest {
+		return nil
+	}
+	customCharges := r.IncludePriceIDs != nil || len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 ||
+		len(r.LineItemCoupons) > 0 || len(r.LineItemCommitments) > 0 || r.MarkupPercent != nil
+	customTerms := r.Inheritance != nil || len(r.Phases) > 0 || len(r.Addons) > 0 || len(r.Commitments) > 0 ||
+		r.CommitmentAmount != nil || len(r.SubscriptionEntitlementGrants) > 0 || r.EnableTrueUp
+	hasTrial := r.TrialStart != nil || r.TrialEnd != nil || lo.FromPtr(r.TrialPeriodDays) > 0
+	if customCharges || customTerms || hasTrial {
+		return r.PricingMode.RequireManual()
+	}
+	for _, coupon := range r.SubscriptionCoupons {
+		if coupon.PriceID != nil {
+			return r.PricingMode.RequireManual()
+		}
+	}
+	return nil
 }

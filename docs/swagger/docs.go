@@ -27578,6 +27578,14 @@ const docTemplate = `{
                 "plan_id": {
                     "type": "string"
                 },
+                "pricing_mode": {
+                    "description": "PricingMode defaults to manual. Latest derives read-only charges from plan prices.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SubscriptionPricingMode"
+                        }
+                    ]
+                },
                 "proration_behavior": {
                     "description": "ProrationBehavior: create_prorations or none (default). Ignored for anniversary billing.",
                     "allOf": [
@@ -36097,6 +36105,9 @@ const docTemplate = `{
                     "description": "PlanID is the identifier for the plan in our system",
                     "type": "string"
                 },
+                "pricing_mode": {
+                    "$ref": "#/definitions/types.SubscriptionPricingMode"
+                },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
                 },
@@ -36382,6 +36393,9 @@ const docTemplate = `{
                 "plan_prices_out_of_sync": {
                     "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence — i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items.",
                     "type": "boolean"
+                },
+                "pricing_mode": {
+                    "$ref": "#/definitions/types.SubscriptionPricingMode"
                 },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
@@ -41711,9 +41725,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                3600000000000,
                 7200000000000,
-                3600000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -41724,9 +41738,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -47886,6 +47900,17 @@ const docTemplate = `{
                 "StatementRowStatusAlreadyImported",
                 "StatementRowStatusDebitIgnored",
                 "StatementRowStatusUnparseable"
+            ]
+        },
+        "types.SubscriptionPricingMode": {
+            "type": "string",
+            "enum": [
+                "manual",
+                "latest"
+            ],
+            "x-enum-varnames": [
+                "SubscriptionPricingManual",
+                "SubscriptionPricingLatest"
             ]
         },
         "types.SuggestionSource": {

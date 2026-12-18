@@ -321,6 +321,8 @@ func (s PauseStatus) Validate() error {
 
 // SubscriptionFilter represents filters for subscription queries
 type SubscriptionFilter struct {
+	PricingMode SubscriptionPricingMode `json:"-" form:"-"`
+
 	*QueryFilter
 	*TimeRangeFilter
 
@@ -717,4 +719,35 @@ type UsageSource string
 // UseFinal returns true when the source requires FINAL in ClickHouse feature_usage queries.
 func (s UsageSource) UseFinal() bool {
 	return s == UsageSourceInvoiceCreation
+}
+
+// SubscriptionPricingMode selects the line source for the life of a subscription.
+type SubscriptionPricingMode string
+
+const (
+	SubscriptionPricingManual SubscriptionPricingMode = "manual"
+	SubscriptionPricingLatest SubscriptionPricingMode = "latest"
+)
+
+func (m SubscriptionPricingMode) Default() SubscriptionPricingMode {
+	if m == "" {
+		return SubscriptionPricingManual
+	}
+	return m
+}
+
+func (m SubscriptionPricingMode) Validate() error {
+	switch m.Default() {
+	case SubscriptionPricingManual, SubscriptionPricingLatest:
+		return nil
+	default:
+		return ierr.NewError("invalid pricing mode").WithHint("Choose manual or latest.").Mark(ierr.ErrValidation)
+	}
+}
+
+func (m SubscriptionPricingMode) RequireManual() error {
+	if m == SubscriptionPricingLatest {
+		return ierr.NewError("subscription follows plan prices").WithHint("Use a manual subscription for custom terms or charge changes.").Mark(ierr.ErrValidation)
+	}
+	return m.Validate()
 }

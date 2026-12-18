@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -1910,4 +1911,107 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemInheritsPriceE
 		s.True(ending[1].StartDate.Equal(phase2Start))
 		s.True(ending[1].EndDate.Equal(cutover), "phase 2 spans the cutover, so its line item ends at the price's end date")
 	})
+}
+
+func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() {
+	ctx := s.GetContext()
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	stored := s.GetStores()
+	fixed, err := stored.PriceRepo.Get(ctx, "price_"+p.ID)
+	s.Require().NoError(err)
+	setup := *fixed
+	setup.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	setup.Amount = decimal.NewFromInt(25)
+	setup.BillingPeriod = types.BILLING_PERIOD_ONETIME
+	s.Require().NoError(stored.PriceRepo.Create(ctx, &setup))
+	usage := *fixed
+	usage.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	usage.Type = types.PRICE_TYPE_USAGE
+	usage.InvoiceCadence = types.InvoiceCadenceArrear
+	usage.Amount = decimal.RequireFromString("0.1")
+	usage.MeterID = s.testData.meters.apiCalls.ID
+	s.Require().NoError(stored.PriceRepo.Create(ctx, &usage))
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	sub, lines, err := stored.SubscriptionRepo.GetWithLineItems(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionPricingLatest, sub.PricingMode)
+	s.Require().Len(lines, 3)
+	for _, line := range lines {
+		s.Equal(resp.ID, subscription.PlanLineOwner(line.ID))
+		loaded, err := stored.SubscriptionLineItemRepo.Get(ctx, line.ID)
+		s.Require().NoError(err)
+		s.Equal(line.PriceID, loaded.PriceID)
+	}
+	repo := stored.SubscriptionLineItemRepo.(*testutil.InMemorySubscriptionLineItemStore)
+	rows, err := repo.InMemoryStore.List(ctx, nil, nil, nil)
+	s.Require().NoError(err)
+	for _, row := range rows {
+		s.NotEqual(resp.ID, row.SubscriptionID)
+	}
+	bills := s.invoicesForSubscription(resp.ID)
+	s.Require().Len(bills, 1)
+	s.True(bills[0].AmountDue.Equal(decimal.NewFromInt(125)), "got %s", bills[0].AmountDue)
+	s.Require().Len(bills[0].LineItems, 2)
+	for _, line := range bills[0].LineItems {
+		s.Equal(resp.ID, subscription.PlanLineOwner(lo.FromPtr(line.SubscriptionLineItemID)))
+	}
+	_, err = s.service.AddSubscriptionLineItem(ctx, sub.ID, dto.CreateSubscriptionLineItemRequest{PriceID: fixed.ID})
+	s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestCanCancelAndRetainInvoiceReferences() {
+	ctx := s.GetContext()
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.StartDate = lo.ToPtr(clock.Now().UTC().AddDate(0, 0, -3).Truncate(time.Second))
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	bills := s.invoicesForSubscription(resp.ID)
+	s.Require().Len(bills, 1)
+	s.Require().Len(bills[0].LineItems, 1)
+	ref := lo.FromPtr(bills[0].LineItems[0].SubscriptionLineItemID)
+	_, err = s.service.CancelSubscription(ctx, resp.ID, &dto.CancelSubscriptionRequest{
+		CancellationType:  types.CancellationTypeImmediate,
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
+	})
+	s.Require().NoError(err)
+	cancelled, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusCancelled, cancelled.SubscriptionStatus)
+	line, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, ref)
+	s.Require().NoError(err)
+	s.Require().NotNil(cancelled.EndDate)
+	s.True(line.EndDate.Equal(*cancelled.EndDate))
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	for _, tc := range []struct {
+		name   string
+		modify func(*dto.CreateSubscriptionRequest)
+	}{
+		{"explicit exclusion", func(r *dto.CreateSubscriptionRequest) { r.IncludePriceIDs = &[]string{} }},
+		{"quantity", func(r *dto.CreateSubscriptionRequest) {
+			r.OverrideLineItems = []dto.OverrideLineItemRequest{{PriceID: "price_" + p.ID, Quantity: lo.ToPtr(decimal.NewFromInt(3))}}
+		}},
+		{"line coupon", func(r *dto.CreateSubscriptionRequest) {
+			r.SubscriptionCoupons = []dto.SubscriptionCouponInput{{CouponCode: "discount", PriceID: lo.ToPtr("price_" + p.ID)}}
+		}},
+		{"unknown mode", func(r *dto.CreateSubscriptionRequest) { r.PricingMode = "pinned" }},
+	} {
+		s.Run(tc.name, func() {
+			req := s.checkoutCreateRequest(p.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			tc.modify(&req)
+			_, err := s.service.CreateSubscription(s.GetContext(), req)
+			s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+		})
+	}
 }

@@ -1,0 +1,117 @@
+//go:build pgintegration
+
+package ent
+
+import (
+	"testing"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	clients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	client := postgres.NewClient(clients, log, nil)
+	tenant, env := types.DefaultTenantID, "env_"+types.GenerateUUID()
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(t.Context(), tenant), env), "user_test")
+	exec := func(q string, args ...any) {
+		t.Helper()
+		_, err := client.Writer(ctx).ExecContext(ctx, q, args...)
+		require.NoError(t, err)
+	}
+	planID := "plan_" + types.GenerateUUID()
+	start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	mid, end := start.AddDate(0, 0, 15), start.AddDate(0, 1, 0)
+	exec("INSERT INTO plans (id, tenant_id, environment_id, status, created_at, updated_at, name) VALUES ($1,$2,$3,'published',now(),now(),'Growth')", planID, tenant, env)
+	old, newID := types.GenerateUUIDWithPrefix("price"), types.GenerateUUIDWithPrefix("price")
+	for _, rate := range []struct {
+		id     string
+		amount int
+		start  time.Time
+		end    *time.Time
+		parent *string
+	}{{old, 100, start, &mid, nil}, {newID, 160, mid, nil, &old}} {
+		exec(`INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,end_date,invoice_cadence,parent_price_id)
+ VALUES ($1,$2,$3,'published',now(),now(),$4,'usd','FIXED','MONTHLY',1,'FLAT_FEE','PLAN',$5,$6,$7,'ADVANCE',$8)`, rate.id, tenant, env, rate.amount, planID, rate.start, rate.end, rate.parent)
+	}
+	manual, latest := types.GenerateUUIDWithPrefix("subs"), types.GenerateUUIDWithPrefix("subs")
+	for id, mode := range map[string]string{manual: "manual", latest: "latest"} {
+		exec(`INSERT INTO subscriptions (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,plan_id,currency,billing_anchor,start_date,current_period_start,current_period_end,billing_cadence,billing_period,subscription_status,subscription_type,pricing_mode)
+ VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,'usd',$5,$5,$5,$6,'RECURRING','MONTHLY','active','standalone',$7)`, id, tenant, env, planID, start, end, mode)
+	}
+	exec(`INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,price_id,quantity,currency,billing_period,subscription_id) VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,3,'usd','MONTHLY',$5)`, types.GenerateUUIDWithPrefix("subsli"), tenant, env, old, manual)
+	sr := NewSubscriptionRepository(client, log, nil)
+	lr := NewSubscriptionLineItemRepository(client, log)
+	_, lines, err := sr.GetWithLineItems(ctx, latest)
+	require.NoError(t, err)
+	require.Len(t, lines, 2)
+	require.Equal(t, latest, subscription.PlanLineOwner(lines[0].ID))
+	require.Equal(t, old, lines[0].PriceID)
+	require.True(t, lines[0].EndDate.Equal(end))
+	require.True(t, lines[1].StartDate.Equal(end))
+	item, err := lr.Get(ctx, lines[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, old, item.PriceID)
+	_, err = lr.Get(types.SetEnvironmentID(ctx, "another"), item.ID)
+	require.Error(t, err)
+	_, err = lr.Get(types.SetTenantID(ctx, "another"), item.ID)
+	require.Error(t, err)
+	f := types.NewNoLimitSubscriptionLineItemFilter()
+	f.SubscriptionIDs = []string{manual, latest}
+	all, err := lr.List(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	count, err := lr.Count(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	f.Filters = []*types.FilterCondition{{
+		Field: new("price_id"), Operator: new(types.EQUAL), DataType: new(types.DataTypeString),
+		Value: &types.Value{String: &old},
+	}}
+	f.QueryFilter.Sort = new("quantity")
+	f.QueryFilter.Order = new("asc")
+	f.Limit, f.Offset = new(1), new(0)
+	page, err := lr.List(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, latest, page[0].SubscriptionID)
+	f.Offset = new(1)
+	page, err = lr.List(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, manual, page[0].SubscriptionID)
+	count, err = lr.Count(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+
+	sf := types.NewNoLimitSubscriptionFilter()
+	sf.PlanID = planID
+	sf.WithLineItems = true
+	subs, err := sr.List(ctx, sf)
+	require.NoError(t, err)
+	require.Len(t, subs, 2)
+	for _, owner := range subs {
+		require.Len(t, owner.LineItems, map[string]int{manual: 1, latest: 2}[owner.ID])
+	}
+	sync := NewPlanPriceSyncRepository(client, log)
+	n, err := sync.CountUnsyncedSubscriptions(ctx, planID, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	_, stale, err := sync.ListPlanLineItemsToCreateV2(ctx, planpricesync.ListPlanLineItemsToCreateV2Params{PlanID: planID, TargetSeq: 10})
+	require.NoError(t, err)
+	require.Equal(t, []string{manual}, stale)
+	updated, err := sync.StampSubsAsSynced(ctx, planpricesync.StampSubsAsSyncedParams{SubIDs: []string{manual, latest}, TargetSeq: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, updated)
+}

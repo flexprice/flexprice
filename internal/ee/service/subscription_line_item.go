@@ -38,6 +38,10 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 		return nil, err
 	}
 
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
+
 	req.ApplyDefaults()
 	// 2. Validate request (including date bounds when sub is passed)
 	if err := req.Validate(nil, sub); err != nil {
@@ -374,6 +378,10 @@ func validateLineItemEndDateChange(lineItem *subscription.SubscriptionLineItem, 
 // not started yet can only be reverted immediately. Scheduling a later delete of a
 // scheduled version is rejected so we do not stack scheduled changes.
 func (s *subscriptionService) DeleteSubscriptionLineItem(ctx context.Context, lineItemID string, req dto.DeleteSubscriptionLineItemRequest) (*dto.SubscriptionLineItemResponse, error) {
+	if subscription.PlanLineOwner(lineItemID) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual()
+	}
+
 	lineItem, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
 	if err != nil {
 		return nil, err
@@ -468,6 +476,10 @@ func (s *subscriptionService) DeleteSubscriptionLineItem(ctx context.Context, li
 
 // deleteSubscriptionLineItem performs the line-item terminate mutation without publishing webhooks.
 func (s *subscriptionService) deleteSubscriptionLineItem(ctx context.Context, lineItemID string, req dto.DeleteSubscriptionLineItemRequest) (*dto.SubscriptionLineItemResponse, error) {
+	if subscription.PlanLineOwner(lineItemID) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual()
+	}
+
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -821,6 +833,10 @@ func (s *subscriptionService) linkReplacementVersion(
 // UpdateSubscriptionLineItem updates a subscription line item by terminating the existing one and creating a new one
 // This method reuses existing service methods for creating and deleting line items
 func (s *subscriptionService) UpdateSubscriptionLineItem(ctx context.Context, lineItemID string, req dto.UpdateSubscriptionLineItemRequest) (*dto.SubscriptionLineItemResponse, error) {
+	if subscription.PlanLineOwner(lineItemID) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual()
+	}
+
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}

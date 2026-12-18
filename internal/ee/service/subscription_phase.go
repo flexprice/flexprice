@@ -46,6 +46,10 @@ func (s *subscriptionPhaseService) CreateSubscriptionPhase(ctx context.Context, 
 			Mark(ierr.ErrNotFound)
 	}
 
+	if err := sub.PricingMode.RequireManual(); err != nil {
+		return nil, err
+	}
+
 	// Validate subscription status
 	if sub.Status != types.StatusPublished {
 		return nil, ierr.NewError("subscription is not published").

@@ -1,0 +1,243 @@
+package subscription
+
+import (
+	"encoding/base64"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+	"github.com/shopspring/decimal"
+
+	"github.com/flexprice/flexprice/internal/domain/price"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+const planLinePrefix = "slp1_"
+
+// PlanLineOwner extracts the subscription ID for a scoped lookup. Callers must
+// match the entire ID against a resolved line before returning it.
+func PlanLineOwner(id string) string {
+	token, ok := strings.CutPrefix(id, planLinePrefix)
+	if !ok || len(token) != 43 {
+		return ""
+	}
+	pair, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	if err != nil || len(pair) != 32 {
+		return ""
+	}
+	return types.UUID_PREFIX_SUBSCRIPTION + "_" + ulid.ULID(pair[:16]).String()
+}
+
+func planLineID(subID, priceID string) (string, error) {
+	var pair [32]byte
+	for i, part := range []struct{ id, prefix string }{{subID, types.UUID_PREFIX_SUBSCRIPTION}, {priceID, types.UUID_PREFIX_PRICE}} {
+		id, err := ulid.ParseStrict(strings.TrimPrefix(part.id, part.prefix+"_"))
+		if err != nil || part.id != part.prefix+"_"+id.String() {
+			return "", ierr.NewError("invalid identifier for plan pricing").WithHint("Latest pricing requires standard subscription and price IDs.").Mark(ierr.ErrValidation)
+		}
+		copy(pair[16*i:], id[:])
+	}
+	return planLinePrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
+}
+
+// ResolvePlanLines projects the eligible catalogue versions onto this subscription's
+// billing calendar. A pending replacement cannot shorten a prepaid period.
+func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, meters map[string]string) ([]*SubscriptionLineItem, error) {
+	grid, err := types.NewBillingPeriodGrid(s.BillingAnchor, s.BillingPeriod, max(s.BillingPeriodCount, 1), s.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	opening := func(t time.Time) time.Time {
+		if !t.After(s.StartDate) {
+			return s.StartDate
+		}
+		period := types.FullBillingPeriod(t, grid)
+		if period.Start.Equal(t) {
+			return t
+		}
+		return period.End
+	}
+	lines := make([]*SubscriptionLineItem, 0, len(prices))
+	for _, p := range prices {
+		if !s.matchesPlanPrice(p) {
+			continue
+		}
+		item, err := s.projectPlanPrice(p, planName, meters[p.MeterID], opening)
+		if err != nil {
+			return nil, err
+		}
+		if item != nil {
+			lines = append(lines, item)
+		}
+	}
+	slices.SortFunc(lines, func(a, b *SubscriptionLineItem) int {
+		if c := a.StartDate.Compare(b.StartDate); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	previous := map[string]*SubscriptionLineItem{}
+	for _, item := range lines {
+		root := item.Price.GetRootPriceID()
+		if prev := previous[root]; prev != nil {
+			if prev.EndDate.IsZero() || prev.EndDate.After(item.StartDate) {
+				return nil, ierr.NewError("overlapping plan price versions").WithHint("End the previous rate before its successor begins.").Mark(ierr.ErrValidation)
+			}
+			prev.SuccessorLineItemID = &item.ID
+			item.PredecessorLineItemID = &prev.ID
+		}
+		previous[root] = item
+	}
+	return lines, nil
+}
+
+func (s *Subscription) matchesPlanPrice(p *price.Price) bool {
+	return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN && p.EntityID == s.PlanID && p.Status == types.StatusPublished &&
+		p.TenantID == s.TenantID && p.EnvironmentID == s.EnvironmentID && types.IsMatchingCurrency(p.Currency, s.Currency) &&
+		(p.BillingPeriod == types.BILLING_PERIOD_ONETIME || p.BillingPeriod == s.BillingPeriod && max(p.BillingPeriodCount, 1) == max(s.BillingPeriodCount, 1))
+}
+
+// Signup dates are whole seconds. A publication earlier in the signup second
+// belongs to the first period, but a later publication must not reopen it.
+func (s *Subscription) signupBoundary(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	if !t.After(s.CreatedAt) && t.Truncate(time.Second).Equal(s.StartDate) {
+		return s.StartDate
+	}
+	return *t
+}
+
+// ValidateLatestPlanPrice guards both enrollment and new catalogue versions.
+// Rating, including tier, package and bucket boundaries, stays on each concrete price.
+func ValidateLatestPlanPrice(p *price.Price) error {
+	if p.TrialPeriodDays > 0 {
+		return types.SubscriptionPricingLatest.RequireManual()
+	}
+	if p.Type != types.PRICE_TYPE_USAGE {
+		return nil
+	}
+	if p.InvoiceCadence != types.InvoiceCadenceArrear || p.BillingPeriod == types.BILLING_PERIOD_ONETIME ||
+		p.MinQuantity != nil {
+		return ierr.NewError("unsupported usage terms for latest pricing").
+			WithHint("Choose a recurring usage rate in arrears without a minimum quantity or create a manual subscription.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName string, opening func(time.Time) time.Time) (*SubscriptionLineItem, error) {
+	once := p.BillingPeriod == types.BILLING_PERIOD_ONETIME
+	start := s.signupBoundary(p.StartDate)
+	end := s.signupBoundary(p.EndDate)
+	if !end.IsZero() && !end.After(s.StartDate) || once && start.After(s.StartDate) {
+		return nil, nil
+	}
+	if err := ValidateLatestPlanPrice(p); err != nil {
+		return nil, err
+	}
+	if start.Before(s.StartDate) {
+		start = s.StartDate
+	}
+	if once {
+		// Match stored setup fees so an already billed fee leaves the active charge list.
+		end = start.Add(time.Second)
+	} else if p.Type == types.PRICE_TYPE_FIXED && (p.InvoiceCadence == types.InvoiceCadenceAdvance || s.ProrationBehavior == types.ProrationBehaviorNone) {
+		start = opening(start)
+		if !end.IsZero() {
+			end = opening(end)
+		}
+	}
+	if s.EndDate != nil {
+		if !start.Before(*s.EndDate) {
+			return nil, nil
+		}
+		if end.IsZero() || end.After(*s.EndDate) {
+			end = *s.EndDate
+		}
+	}
+	if !end.IsZero() && !start.Before(end) {
+		return nil, nil
+	}
+	id, err := planLineID(s.ID, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	item := &SubscriptionLineItem{
+		ID:                 id,
+		SubscriptionID:     s.ID,
+		CustomerID:         s.CustomerID,
+		EntityID:           s.PlanID,
+		EntityType:         types.SubscriptionLineItemEntityTypePlan,
+		PriceID:            p.ID,
+		Price:              p,
+		PriceType:          p.Type,
+		Currency:           s.Currency,
+		DisplayName:        p.GetDisplayName(planName, meterName),
+		PlanDisplayName:    planName,
+		MeterID:            p.MeterID,
+		MeterDisplayName:   meterName,
+		PriceUnitID:        p.PriceUnitID,
+		PriceUnit:          p.PriceUnit,
+		BillingPeriod:      p.BillingPeriod,
+		BillingPeriodCount: max(1, p.BillingPeriodCount),
+		InvoiceCadence:     p.InvoiceCadence,
+		StartDate:          start,
+		EndDate:            end,
+		EnvironmentID:      s.EnvironmentID,
+		BaseModel:          s.BaseModel,
+	}
+	if p.DisplayName != "" {
+		item.DisplayName = p.DisplayName
+	}
+	if once {
+		item.InvoiceCadence = types.InvoiceCadenceAdvance
+	}
+	if p.Type == types.PRICE_TYPE_FIXED {
+		item.Quantity = price.ApplyQuantityDefault(decimal.Zero, p)
+	}
+	return item, nil
+}
+
+// MatchesPlanFilter applies charge-specific predicates after owner selection.
+func (li *SubscriptionLineItem) MatchesPlanFilter(f *types.SubscriptionLineItemFilter) bool {
+	return (f.IDAfter == "" || li.ID > f.IDAfter) &&
+		(len(f.SubscriptionLineItemIDs) == 0 || slices.Contains(f.SubscriptionLineItemIDs, li.ID)) &&
+		(len(f.PriceIDs) == 0 || slices.Contains(f.PriceIDs, li.PriceID)) &&
+		(len(f.MeterIDs) == 0 || slices.Contains(f.MeterIDs, li.MeterID)) &&
+		(len(f.BillingPeriods) == 0 || slices.Contains(f.BillingPeriods, string(li.BillingPeriod))) &&
+		(!f.ActiveFilter || f.CurrentPeriodStart == nil || li.EndDate.IsZero() || li.EndDate.After(*f.CurrentPeriodStart))
+}
+
+// SortPlanLines orders a combined page before cutting the requested offset.
+func SortPlanLines(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemFilter) {
+	slices.SortFunc(lines, func(a, b *SubscriptionLineItem) int {
+		var cmp int
+		switch f.GetSort() {
+		case "id":
+			cmp = strings.Compare(a.ID, b.ID)
+		case "start_date":
+			cmp = a.StartDate.Compare(b.StartDate)
+		case "end_date":
+			cmp = a.EndDate.Compare(b.EndDate)
+		case "updated_at":
+			cmp = a.UpdatedAt.Compare(b.UpdatedAt)
+		case "display_name":
+			cmp = strings.Compare(a.DisplayName, b.DisplayName)
+		case "quantity":
+			cmp = a.Quantity.Cmp(b.Quantity)
+		default:
+			cmp = a.CreatedAt.Compare(b.CreatedAt)
+		}
+		if cmp == 0 {
+			cmp = strings.Compare(a.ID, b.ID)
+		}
+		if f.GetOrder() == "desc" {
+			return -cmp
+		}
+		return cmp
+	})
+}

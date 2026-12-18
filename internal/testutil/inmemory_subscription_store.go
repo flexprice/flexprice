@@ -61,6 +61,10 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
+	if f.PricingMode != "" && sub.PricingMode.Default() != f.PricingMode {
+		return false
+	}
+
 	// Filter by plan ID
 	if f.PlanID != "" && sub.PlanID != f.PlanID {
 		return false
@@ -427,6 +431,9 @@ func (s *InMemorySubscriptionStore) GetSubscriptionsForBillingPeriodUpdate(ctx c
 
 // CreateWithLineItems creates a subscription with its line items
 func (s *InMemorySubscriptionStore) CreateWithLineItems(ctx context.Context, sub *subscription.Subscription, items []*subscription.SubscriptionLineItem) error {
+	if sub.PricingMode == types.SubscriptionPricingLatest && len(items) > 0 {
+		return sub.PricingMode.RequireManual()
+	}
 	if err := s.Create(ctx, sub); err != nil {
 		return err
 	}

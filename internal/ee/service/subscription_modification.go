@@ -33,7 +33,6 @@ const (
 
 // SubscriptionModificationService handles mid-cycle subscription modifications.
 type SubscriptionModificationService interface {
-	// Execute performs the modification and persists all changes.
 	Execute(ctx context.Context, subscriptionID string, req dto.ExecuteSubscriptionModifyRequest) (*dto.SubscriptionModifyResponse, error)
 
 	// Preview returns what would happen without committing any changes.
@@ -53,12 +52,29 @@ func NewSubscriptionModificationService(serviceParams ServiceParams) Subscriptio
 	}
 }
 
+func (s *subscriptionModificationService) validatePricingMode(ctx context.Context, id string, req dto.ExecuteSubscriptionModifyRequest) error {
+	if req.Type == dto.SubscriptionModifyTypeTax || req.Type == dto.SubscriptionModifyTypeCoupon && req.CouponParams.SubscriptionLineItemID == nil {
+		return nil
+	}
+	if id == "" {
+		return nil
+	}
+	sub, err := s.serviceParams.SubRepo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	return sub.PricingMode.RequireManual()
+}
+
 // Execute performs the modification and persists all changes.
 func (s *subscriptionModificationService) Execute(ctx context.Context, subscriptionID string, req dto.ExecuteSubscriptionModifyRequest) (*dto.SubscriptionModifyResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 
+	if err := s.validatePricingMode(ctx, subscriptionID, req); err != nil {
+		return nil, err
+	}
 	switch req.Type {
 	case dto.SubscriptionModifyTypeInheritance:
 		return s.executeInheritance(ctx, subscriptionID, req.InheritanceParams)
@@ -98,6 +114,9 @@ func (s *subscriptionModificationService) Preview(ctx context.Context, subscript
 		return nil, err
 	}
 
+	if err := s.validatePricingMode(ctx, subscriptionID, req); err != nil {
+		return nil, err
+	}
 	switch req.Type {
 	case dto.SubscriptionModifyTypeInheritance:
 		return s.previewInheritance(ctx, subscriptionID, req.InheritanceParams)

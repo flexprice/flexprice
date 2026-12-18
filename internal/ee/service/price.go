@@ -124,7 +124,19 @@ func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceReque
 		return nil, err
 	}
 
-	if err := s.PriceRepo.Create(ctx, p); err != nil {
+	if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			items := []dto.CreatePriceRequest{req}
+			if err := s.preparePlanPublication(txCtx, items, []*price.Price{p}); err != nil {
+				return err
+			}
+			req = items[0]
+			return s.PriceRepo.Create(txCtx, p)
+		})
+	} else {
+		err = s.PriceRepo.Create(ctx, p)
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -283,6 +295,9 @@ func (s *priceService) validateEntityExists(ctx context.Context, entityType type
 				}).
 				Mark(ierr.ErrNotFound)
 		}
+		if err := subscription.PricingMode.RequireManual(); err != nil {
+			return err
+		}
 	case types.PRICE_ENTITY_TYPE_COSTSHEET:
 		costsheet, err := s.CostSheetRepo.GetByID(ctx, entityID)
 		if err != nil || costsheet == nil {
@@ -407,6 +422,10 @@ func (s *priceService) CreateBulkPrice(ctx context.Context, req dto.CreateBulkPr
 			}
 
 			prices = append(prices, p)
+		}
+
+		if err := s.preparePlanPublication(txCtx, req.Items, prices); err != nil {
+			return err
 		}
 
 		// Validate groups if provided
@@ -1013,6 +1032,15 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		}
 
 		if err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+			if existingPrice.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+				latest, err := s.checkPlanTermination(ctx, existingPrice.EntityID, id, req.EffectiveFrom)
+				if err != nil {
+					return err
+				}
+				if latest && req.EffectiveFrom == nil {
+					terminationEndDate = clock.Now()
+				}
+			}
 			// bumpSequence when end date is changed
 			var bumpSequence bool
 			if existingPrice.EndDate == nil && !terminationEndDate.IsZero() {
@@ -1076,8 +1104,9 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 		return newPriceResp, nil
 	} else {
-		// No critical fields - simple update
-
+		// Keep the cached rate unchanged until publication is accepted.
+		candidate := *existingPrice
+		existingPrice = &candidate
 		bumpSequence := false
 
 		// Update non-critical fields
@@ -1109,7 +1138,17 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+		if bumpSequence && existingPrice.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+			err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+				if _, err := s.checkPlanTermination(txCtx, existingPrice.EntityID, id, req.EffectiveFrom); err != nil {
+					return err
+				}
+				return s.PriceRepo.Update(txCtx, existingPrice, true)
+			})
+		} else {
+			err = s.PriceRepo.Update(ctx, existingPrice, bumpSequence)
+		}
+		if err != nil {
 			return nil, err
 		}
 
@@ -1130,47 +1169,53 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 		return err
 	}
 
-	// Check if price is already terminated
-	if price.EndDate != nil {
-		return ierr.NewError("price is already terminated").
-			WithHint("Cannot terminate a price that has already been terminated").
-			WithReportableDetails(map[string]interface{}{
-				"price_id": id,
-				"end_date": price.EndDate,
-			}).
-			Mark(ierr.ErrValidation)
-	}
+	return s.DB.WithTx(ctx, func(ctx context.Context) error {
+		if price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+			if _, err := s.checkPlanTermination(ctx, price.EntityID, id, req.EndDate); err != nil {
+				return err
+			}
+		}
+		// Check if price is already terminated
+		if price.EndDate != nil {
+			return ierr.NewError("price is already terminated").
+				WithHint("Cannot terminate a price that has already been terminated").
+				WithReportableDetails(map[string]interface{}{
+					"price_id": id,
+					"end_date": price.EndDate,
+				}).
+				Mark(ierr.ErrValidation)
+		}
 
-	// Set end date and validate
-	var endDate time.Time
-	if req.EndDate != nil {
-		endDate = req.EndDate.UTC()
-	} else {
-		endDate = clock.Now()
-	}
+		// Set end date and validate
+		var endDate time.Time
+		if req.EndDate != nil {
+			endDate = req.EndDate.UTC()
+		} else {
+			endDate = clock.Now()
+		}
 
-	// Validate end date is on or after start date
-	if price.StartDate != nil && price.StartDate.After(endDate) {
-		return ierr.NewError("end date must be on or after start date").
-			WithHint("The termination date must be on or after the price's start date").
-			WithReportableDetails(map[string]interface{}{
-				"price_id":   id,
-				"start_date": price.StartDate,
-				"end_date":   endDate,
-			}).
-			Mark(ierr.ErrValidation)
-	}
+		// Validate end date is on or after start date
+		if price.StartDate != nil && price.StartDate.After(endDate) {
+			return ierr.NewError("end date must be on or after start date").
+				WithHint("The termination date must be on or after the price's start date").
+				WithReportableDetails(map[string]interface{}{
+					"price_id":   id,
+					"start_date": price.StartDate,
+					"end_date":   endDate,
+				}).
+				Mark(ierr.ErrValidation)
+		}
 
-	price.EndDate = &endDate
+		price.EndDate = &endDate
 
-	ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
-	// bumpSequence=true: DeletePrice is a termination event (end_date being set).
-	if err := s.PriceRepo.Update(ctx, price, true); err != nil {
-		return err
-	}
-	s.markPriceSourceChanged(ctx, price)
+		ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
+		if err := s.PriceRepo.Update(ctx, price, true); err != nil {
+			return err
+		}
+		s.markPriceSourceChanged(ctx, price)
 
-	return nil
+		return nil
+	})
 }
 
 // markPriceSourceChanged clears the usage rollup eligibility of the customers billed on a plan or addon
