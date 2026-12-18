@@ -3494,7 +3494,22 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	_, err = s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{EffectiveFrom: &past})
 	s.Require().True(ierr.IsValidation(err), "%v", err)
 	future := now.AddDate(0, 1, 0)
-	v2, err := s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{Amount: lo.ToPtr(decimal.NewFromInt(160)), EffectiveFrom: &future})
+	params := s.serviceParams
+	params.GroupRepo = testutil.NewInMemoryGroupStore()
+	change := dto.UpdatePriceRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
+		EffectiveFrom: &future,
+		GroupID:       lo.ToPtr("missing-group"),
+	}
+	_, err = NewPriceService(params).UpdatePrice(ctx, v1.ID, change)
+	s.Require().ErrorContains(err, "groups not found")
+	original, err := s.priceRepo.Get(ctx, v1.ID)
+	s.Require().NoError(err)
+	s.Require().Nil(original.EndDate)
+	s.Empty(original.GroupID)
+
+	change.GroupID = nil
+	v2, err := s.priceService.UpdatePrice(ctx, v1.ID, change)
 	s.Require().NoError(err)
 	s.Equal(v1.ID, v2.ParentPriceID)
 	s.True(v2.StartDate.Equal(future))
