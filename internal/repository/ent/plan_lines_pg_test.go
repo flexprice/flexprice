@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -94,6 +95,33 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 	count, err = lr.Count(ctx, f)
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
+
+	t.Run("bounded search", func(t *testing.T) {
+		prefix := types.GenerateUUIDWithPrefix("subs")
+		exec(`INSERT INTO subscriptions (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,plan_id,currency,billing_anchor,start_date,current_period_start,current_period_end,billing_cadence,billing_period,subscription_status,subscription_type,pricing_mode)
+ SELECT $1 || lpad(n::text,3,'0'),$2,$3,'published',now(),now(),'cust_bulk',$4,'usd',$5,$5,$5,$6,'RECURRING','MONTHLY','active','standalone','latest'
+ FROM generate_series(1,500) AS n`, prefix[:len(prefix)-3], tenant, env, planID, start, end)
+		t.Cleanup(func() {
+			exec("DELETE FROM subscriptions WHERE tenant_id=$1 AND environment_id=$2 AND customer_id='cust_bulk'", tenant, env)
+		})
+
+		search := types.NewSubscriptionLineItemFilter()
+		search.Limit = new(1)
+		search.BillingPeriods = []string{string(types.BILLING_PERIOD_QUARTER)}
+		empty, err := lr.List(ctx, search)
+		require.NoError(t, err)
+		require.Empty(t, empty)
+		search.BillingPeriods = []string{string(types.BILLING_PERIOD_ONETIME)}
+		_, err = lr.List(ctx, search)
+		require.ErrorIs(t, err, ierr.ErrValidation)
+		_, err = lr.Count(ctx, search)
+		require.ErrorIs(t, err, ierr.ErrValidation)
+		search.BillingPeriods = nil
+		search.CustomerIDs = []string{"cust_bulk"}
+		total, err := lr.Count(ctx, search)
+		require.NoError(t, err)
+		require.Equal(t, 1000, total)
+	})
 
 	sf := types.NewNoLimitSubscriptionFilter()
 	sf.PlanID = planID
