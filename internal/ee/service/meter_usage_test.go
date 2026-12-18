@@ -8349,3 +8349,45 @@ func (s *MeterUsageServiceSuite) TestLogsReportingUnit() {
 	s.Equal("25000000000", item.TotalUsage.String())
 	s.Equal("50", item.TotalCost.String())
 }
+
+func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
+	ctx := s.GetContext()
+	s.setupBucketedMeterForSkipZeros(ctx, "prepaid")
+	committed := s.createPriceForMeter(ctx, "price_prepaid", "mtr_bkt_prepaid", dec("1"))
+	c := s.newCommitment("cmt_prepaid_window", types.CommitmentScopeMeter, "mtr_bkt_prepaid", "2")
+	c.Type = types.COMMITMENT_TYPE_QUANTITY
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CommittedPriceID = lo.ToPtr(committed.ID)
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	c.StartDate = s.periodStart.Add(time.Hour)
+	s.storeCommitment(c)
+
+	for _, tc := range []struct {
+		window types.WindowSize
+		count  int
+	}{
+		{types.WindowSizeHour, 23},
+		{types.WindowSizeDay, 1},
+		{"", 0},
+	} {
+		s.Run(string(tc.window)+"_idle", func() {
+			resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+				StartTime:  s.periodStart,
+				EndTime:    s.periodStart.AddDate(0, 0, 1),
+				WindowSize: tc.window,
+				GroupBy:    []string{"feature_id"},
+			})
+			s.Require().Len(resp.Items, 1)
+			item := resp.Items[0]
+			s.Require().NotNil(item.CommitmentInfo)
+			s.False(item.CommitmentInfo.TrueUpEnabled)
+			s.True(resp.TotalCost.IsZero())
+			s.Require().Len(item.Points, tc.count)
+			for _, point := range item.Points {
+				s.True(point.Cost.IsZero())
+				s.True(point.ComputedTrueUpQuantity.IsZero())
+				s.True(point.ComputedTrueUpAmount.IsZero())
+			}
+		})
+	}
+}
