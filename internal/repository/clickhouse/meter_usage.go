@@ -50,6 +50,9 @@ const defaultInsertChunk = 100
 // maxInsertChunk caps a mistyped chunk size.
 const maxInsertChunk = 10000
 
+// Half the server's 100, any timezone.
+const maxInsertChunkDays = 50
+
 // BulkInsertMeterUsage inserts chunkSize rows per statement.
 func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records []*events.MeterUsage, chunkSize int) error {
 	span := StartRepositorySpan(ctx, "meter_usage", "bulk_insert", map[string]interface{}{
@@ -68,7 +71,7 @@ func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records
 	}
 	chunkSize = min(chunkSize, maxInsertChunk)
 
-	batches := lo.Chunk(records, chunkSize)
+	batches := chunkMeterUsage(records, chunkSize, maxInsertChunkDays)
 
 	for _, batch := range batches {
 		batchCtx, cancel := context.WithTimeout(ctx, insertTimeout)
@@ -123,6 +126,25 @@ func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records
 
 	SetSpanSuccess(span)
 	return nil
+}
+
+// Bounds rows and daily partitions per insert.
+func chunkMeterUsage(records []*events.MeterUsage, maxRows, maxDays int) [][]*events.MeterUsage {
+	var chunks [][]*events.MeterUsage
+	var current []*events.MeterUsage
+	days := make(map[string]struct{})
+	for _, record := range records {
+		day := record.Timestamp.UTC().Format(time.DateOnly)
+		_, seenDay := days[day]
+		if len(current) == maxRows || (!seenDay && len(days) == maxDays) {
+			chunks = append(chunks, current)
+			current = nil
+			days = make(map[string]struct{})
+		}
+		current = append(current, record)
+		days[day] = struct{}{}
+	}
+	return append(chunks, current)
 }
 
 // IsDuplicate checks if a meter usage record with the given unique_hash already exists
