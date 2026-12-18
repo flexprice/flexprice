@@ -140,7 +140,7 @@ func stepsPath(raw json.RawMessage, field string) string {
 
 // stepAt returns item index of the steps list in the object node.
 func stepAt(node json.RawMessage, list, index string) (json.RawMessage, bool) {
-	if list != "steps" {
+	if !strings.EqualFold(list, "steps") {
 		return nil, false
 	}
 	i, err := strconv.Atoi(index)

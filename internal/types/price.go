@@ -253,6 +253,9 @@ var BillingPeriodValues = []BillingPeriod{
 	BILLING_PERIOD_ONETIME,
 }
 
+// SubscriptionBillingPeriodValues leaves out ONETIME, which a subscription can't use.
+var SubscriptionBillingPeriodValues = lo.Without(BillingPeriodValues, BILLING_PERIOD_ONETIME)
+
 func (BillingPeriod) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: enumValues(BillingPeriodValues)}
 }
