@@ -425,6 +425,7 @@ func TestCreateTenant_DoesNotCallSelfBillingHook(t *testing.T) {
 func TestCreateTenant_StampsBillingScopeAndUpdatePreservesIt(t *testing.T) {
 	tenants := testutil.NewInMemoryTenantStore()
 	svc := NewTenantService(ServiceParams{
+		DB:     testutil.NewMockPostgresClient(logger.NewNoopLogger()),
 		Logger: logger.NewNoopLogger(),
 		Config: &config.Configuration{
 			Billing: config.BillingConfig{TenantScope: " partner "},
@@ -498,6 +499,7 @@ func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 			}))
 
 			svc := NewTenantService(ServiceParams{
+				DB:          testutil.NewMockPostgresClient(logger.NewNoopLogger()),
 				Logger:      logger.NewNoopLogger(),
 				Config:      &config.Configuration{},
 				TenantRepo:  tenants,

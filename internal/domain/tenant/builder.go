@@ -1,6 +1,9 @@
 package tenant
 
-import "github.com/flexprice/flexprice/internal/types"
+import (
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/types"
+)
 
 // Builder changes a copy of a Tenant; the original is never mutated.
 type Builder struct {
@@ -14,6 +17,19 @@ func NewBuilder(t *Tenant) *Builder {
 	for k, v := range t.Metadata {
 		b.t.Metadata[k] = v
 	}
+	return b
+}
+
+// WithSettings applies the editable tenant fields without changing billing ownership or status.
+func (b *Builder) WithSettings(name *string, details TenantBillingDetails, metadata *types.Metadata) *Builder {
+	if name != nil && *name != "" {
+		b.t.Name = *name
+	}
+	b.t.BillingDetails = details
+	if metadata != nil {
+		b.t.Metadata = *metadata
+	}
+	b.t.UpdatedAt = clock.Now()
 	return b
 }
 
