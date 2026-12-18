@@ -26,4 +26,5 @@ type ReportsRepository interface {
 	RunReport(ctx context.Context, rv *ResolvedView, tenantID, environmentID string) (*ReportResult, error)
 	// ReportColumns returns RunReport columns without querying.
 	ReportColumns(rv *ResolvedView, tenantID, environmentID string) ([]ReportColumn, error)
+	QueryARRWaterfall(ctx context.Context, q *ARRWaterfallQuery) (*ARRWaterfallResult, error)
 }
