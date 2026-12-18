@@ -329,6 +329,11 @@ func (c *Check) runTrackDelivery(
 		}
 		return sortedLogs[i].ID < sortedLogs[j].ID
 	})
+	balancesBefore, err := balancesBeforeAlerts(ctx, ws, sortedLogs)
+	if err != nil {
+		return nil, err
+	}
+
 	usedEvents := make(map[string]struct{})
 	extraSet := make(map[string]struct{}, len(extraAlertLogIDs))
 	for _, id := range extraAlertLogIDs {
@@ -368,6 +373,10 @@ func (c *Check) runTrackDelivery(
 				}
 				overshootExceeded = ExceedsOvershootSLA(overshoot, thr, maxCurr, c.cfg.SLA.MaxOvershootPercent)
 				alertDetail = fmt.Sprintf("%s threshold=%s overshoot=%s", alertDetail, tVal.String(), overshoot.String())
+				if before, jumped := crossedInOneTransaction(al, thr, balancesBefore); overshootExceeded && jumped {
+					overshootExceeded = false
+					alertDetail = fmt.Sprintf("%s balance_before=%s crossed_in_one_transaction", alertDetail, before.String())
+				}
 			}
 		}
 
@@ -415,4 +424,32 @@ func (c *Check) runTrackDelivery(
 	}
 
 	return evals, nil
+}
+
+// balancesBeforeAlerts loads pre-alert balances for absolute alerts.
+func balancesBeforeAlerts(ctx context.Context, ws sources.WalletAlertSources, logs []sources.AlertLogRecord) (map[string]decimal.Decimal, error) {
+	breached := make([]sources.AlertLogRecord, 0, len(logs))
+	for _, al := range logs {
+		if sources.AlertState(al.AlertStatus) == sources.AlertStateOK || al.AlertSettings == nil {
+			continue
+		}
+		if al.AlertSettings.AlertThresholdType == sources.AlertThresholdTypePercentage {
+			continue
+		}
+		breached = append(breached, al)
+	}
+	if len(breached) == 0 {
+		return map[string]decimal.Decimal{}, nil
+	}
+	return ws.GetBalancesBeforeAlerts(ctx, breached)
+}
+
+// crossedInOneTransaction: no earlier alert was possible.
+// ponytail: credit balance bounds ongoing balance loosely.
+func crossedInOneTransaction(al sources.AlertLogRecord, thr *sources.AlertThreshold, balancesBefore map[string]decimal.Decimal) (decimal.Decimal, bool) {
+	before, ok := balancesBefore[al.ID]
+	if !ok {
+		return decimal.Zero, false
+	}
+	return before, !Breaches(before, thr)
 }

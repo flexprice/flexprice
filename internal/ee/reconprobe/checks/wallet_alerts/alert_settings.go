@@ -133,6 +133,21 @@ func ThresholdForState(settings *sources.AlertSettings, status sources.AlertStat
 	}
 }
 
+// Breaches reports whether value trips thr.
+func Breaches(value decimal.Decimal, thr *sources.AlertThreshold) bool {
+	if thr == nil {
+		return false
+	}
+	switch thr.Condition {
+	case sources.AlertConditionBelow:
+		return value.LessThanOrEqual(thr.Threshold)
+	case sources.AlertConditionAbove:
+		return value.GreaterThanOrEqual(thr.Threshold)
+	default:
+		return false
+	}
+}
+
 // ComputeOvershoot returns how far value breached thr (clamped to >= 0).
 func ComputeOvershoot(value decimal.Decimal, thr *sources.AlertThreshold) decimal.Decimal {
 	if thr == nil {
