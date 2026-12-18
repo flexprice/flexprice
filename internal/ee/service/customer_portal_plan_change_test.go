@@ -659,3 +659,22 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ImmediateChangeKeepsTri
 	s.Require().NotNil(got.TrialEnd)
 	s.True(got.TrialEnd.Equal(trialEnd), "the trial ends when it was going to")
 }
+
+func (s *SubscriptionChangeV2Suite) TestPortalPlanOptions_MarksUpUsagePricesForCustomer() {
+	ctx := s.GetContext()
+	s.savePlanChangeConfig(nil)
+	usage := s.createUsagePriceWithSequence(s.td.pro.ID, 1)
+	sub := s.currentSub()
+	sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(20))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	resp, err := s.portalService().ListPlanOptions(s.portalContext(s.td.customer.ID), s.td.sub.ID)
+	s.Require().NoError(err)
+
+	pro := lo.KeyBy(resp.Options, func(o *dto.PortalPlanOption) string { return o.Plan.ID })[s.td.pro.ID]
+	s.Require().NotNil(pro)
+	byID := lo.KeyBy(pro.Prices, func(p *dto.PriceResponse) string { return p.ID })
+	s.True(byID[s.td.proBase.ID].Amount.Equal(decimal.NewFromInt(50)), "fixed prices are not marked up")
+	s.True(byID[usage.ID].Amount.Equal(decimal.NewFromFloat(1.2)),
+		"usage prices show the marked-up rate, not the reseller's base: %s", byID[usage.ID].Amount)
+}
