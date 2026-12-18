@@ -72,19 +72,19 @@ type WorkflowDefinitionVersionResponse struct {
 
 // WorkflowActionResponse is one palette entry.
 type WorkflowActionResponse struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Category    string `json:"category"`
-	Version     int    `json:"version"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
+	Name        string                       `json:"name"`
+	Kind        types.WorkflowActionKind     `json:"kind" swaggertype:"string"`
+	Category    types.WorkflowActionCategory `json:"category" swaggertype:"string"`
+	Version     int                          `json:"version"`
+	Title       string                       `json:"title"`
+	Description string                       `json:"description"`
 }
 
 func ToWorkflowActionResponse(a *actions.Action) WorkflowActionResponse {
 	return WorkflowActionResponse{
 		Name:        a.Name,
-		Kind:        string(a.Kind),
-		Category:    string(a.Category),
+		Kind:        a.Kind,
+		Category:    a.Category,
 		Version:     a.Version,
 		Title:       a.Title,
 		Description: a.Description,

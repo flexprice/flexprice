@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/workflows/runner"
 
 	"github.com/flexprice/flexprice/internal/ee/service"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
@@ -47,10 +46,6 @@ func (a *WorkflowRunActivities) FindOrCreateCustomerActivity(ctx context.Context
 	var input actions.FindOrCreateCustomerInput
 	if err := decodeInputs(in, &input); err != nil {
 		return nil, err
-	}
-
-	if err := input.Validate(); err != nil {
-		return nil, &actions.StepError{Message: ierr.DisplayMessage(err)}
 	}
 
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)

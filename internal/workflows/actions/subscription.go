@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cockroachdb/errors"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
@@ -15,8 +16,8 @@ func subscriptionActions() []*Action {
 		{
 			Name:         "change_plan",
 			Version:      1,
-			Kind:         ActionKindAction,
-			Category:     CategorySubscription,
+			Kind:         types.WorkflowActionKindAction,
+			Category:     types.WorkflowActionCategorySubscription,
 			Title:        "Change plan",
 			Description:  "Puts the customer on the plan: creates, changes or leaves the subscription as it is.",
 			ActivityName: "ChangePlanActivity",
@@ -66,7 +67,7 @@ func (in *ChangePlanInput) Validate() error {
 	fieldErrors = checkEnum(fieldErrors, "change.proration_behavior", in.Change.ProrationBehavior, types.ProrationBehaviorValues)
 
 	if in.Change.ChangeAt == types.ScheduleTypePeriodEnd && in.Change.ProrationBehavior == types.ProrationBehaviorCreateProrations {
-		fieldErrors = append(fieldErrors, NewFieldError("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
+		fieldErrors = append(fieldErrors, ierr.NewFieldError("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
 	}
 
 	if in.Create != nil {
@@ -80,13 +81,13 @@ func (in *ChangePlanInput) Validate() error {
 }
 
 // checkPaymentTerms checks the payment terms the way subscription create does.
-func checkPaymentTerms(fieldErrors FieldErrors, c *SubscriptionCreate) FieldErrors {
+func checkPaymentTerms(fieldErrors ierr.FieldErrors, c *SubscriptionCreate) ierr.FieldErrors {
 	termsType := lo.FromPtr(c.PaymentTermsType)
 
 	// A type taken from a run input is checked at run time, but a day count outside the DAYS range fits no type.
 	if termsType == "" && c.PaymentTermsDays != nil {
 		if _, err := types.NewPaymentTerms(types.PaymentTermsTypeDays, c.PaymentTermsDays); err != nil {
-			fieldErrors = append(fieldErrors, NewFieldError("create.payment_terms_days", errors.FlattenHints(err)))
+			fieldErrors = append(fieldErrors, ierr.NewFieldError("create.payment_terms_days", errors.FlattenHints(err)))
 		}
 	}
 
@@ -99,7 +100,7 @@ func checkPaymentTerms(fieldErrors FieldErrors, c *SubscriptionCreate) FieldErro
 		if termsType == "" {
 			path = "create.payment_terms_type"
 		}
-		return append(fieldErrors, NewFieldError(path, errors.FlattenHints(err)))
+		return append(fieldErrors, ierr.NewFieldError(path, errors.FlattenHints(err)))
 	}
 	return fieldErrors
 }

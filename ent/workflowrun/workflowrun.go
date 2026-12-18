@@ -106,8 +106,18 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
+	WorkflowDefinitionIDValidator func(string) error
+	// WorkflowDefinitionVersionIDValidator is a validator for the "workflow_definition_version_id" field. It is called by the builders before save.
+	WorkflowDefinitionVersionIDValidator func(string) error
+	// IdempotencyKeyValidator is a validator for the "idempotency_key" field. It is called by the builders before save.
+	IdempotencyKeyValidator func(string) error
+	// RequestHashValidator is a validator for the "request_hash" field. It is called by the builders before save.
+	RequestHashValidator func(string) error
 	// DefaultRunStatus holds the default value on creation for the "run_status" field.
 	DefaultRunStatus types.WorkflowRunStatus
+	// TemporalWorkflowIDValidator is a validator for the "temporal_workflow_id" field. It is called by the builders before save.
+	TemporalWorkflowIDValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the WorkflowRun queries.

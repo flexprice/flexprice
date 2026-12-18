@@ -317,11 +317,7 @@ func (o WorkflowRunQueryOptions) ApplyTenantFilter(ctx context.Context, query Wo
 }
 
 func (o WorkflowRunQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query WorkflowRunQuery) WorkflowRunQuery {
-	environmentID := types.GetEnvironmentID(ctx)
-	if environmentID != "" {
-		return query.Where(workflowrun.EnvironmentID(environmentID))
-	}
-	return query
+	return query.Where(workflowrun.EnvironmentID(types.GetEnvironmentID(ctx)))
 }
 
 // ApplyStatusFilter keeps published rows only; the status query parameter filters run_status instead.

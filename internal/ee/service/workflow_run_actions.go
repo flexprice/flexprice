@@ -17,6 +17,10 @@ import (
 
 // FindOrCreateCustomer finds the customer by external id or creates it.
 func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error) {
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+
 	customers := NewCustomerService(s.ServiceParams)
 	existing, err := customers.GetCustomerByLookupKey(ctx, in.ExternalID)
 	if err == nil {

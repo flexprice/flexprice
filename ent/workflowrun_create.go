@@ -325,14 +325,34 @@ func (_c *WorkflowRunCreate) check() error {
 	if _, ok := _c.mutation.WorkflowDefinitionID(); !ok {
 		return &ValidationError{Name: "workflow_definition_id", err: errors.New(`ent: missing required field "WorkflowRun.workflow_definition_id"`)}
 	}
+	if v, ok := _c.mutation.WorkflowDefinitionID(); ok {
+		if err := workflowrun.WorkflowDefinitionIDValidator(v); err != nil {
+			return &ValidationError{Name: "workflow_definition_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.workflow_definition_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.WorkflowDefinitionVersionID(); !ok {
 		return &ValidationError{Name: "workflow_definition_version_id", err: errors.New(`ent: missing required field "WorkflowRun.workflow_definition_version_id"`)}
+	}
+	if v, ok := _c.mutation.WorkflowDefinitionVersionID(); ok {
+		if err := workflowrun.WorkflowDefinitionVersionIDValidator(v); err != nil {
+			return &ValidationError{Name: "workflow_definition_version_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.workflow_definition_version_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.IdempotencyKey(); !ok {
 		return &ValidationError{Name: "idempotency_key", err: errors.New(`ent: missing required field "WorkflowRun.idempotency_key"`)}
 	}
+	if v, ok := _c.mutation.IdempotencyKey(); ok {
+		if err := workflowrun.IdempotencyKeyValidator(v); err != nil {
+			return &ValidationError{Name: "idempotency_key", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.idempotency_key": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.RequestHash(); !ok {
 		return &ValidationError{Name: "request_hash", err: errors.New(`ent: missing required field "WorkflowRun.request_hash"`)}
+	}
+	if v, ok := _c.mutation.RequestHash(); ok {
+		if err := workflowrun.RequestHashValidator(v); err != nil {
+			return &ValidationError{Name: "request_hash", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.request_hash": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.RunStatus(); !ok {
 		return &ValidationError{Name: "run_status", err: errors.New(`ent: missing required field "WorkflowRun.run_status"`)}
@@ -344,6 +364,11 @@ func (_c *WorkflowRunCreate) check() error {
 	}
 	if _, ok := _c.mutation.TemporalWorkflowID(); !ok {
 		return &ValidationError{Name: "temporal_workflow_id", err: errors.New(`ent: missing required field "WorkflowRun.temporal_workflow_id"`)}
+	}
+	if v, ok := _c.mutation.TemporalWorkflowID(); ok {
+		if err := workflowrun.TemporalWorkflowIDValidator(v); err != nil {
+			return &ValidationError{Name: "temporal_workflow_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.temporal_workflow_id": %w`, err)}
+		}
 	}
 	return nil
 }

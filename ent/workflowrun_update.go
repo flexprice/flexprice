@@ -262,7 +262,25 @@ func (_u *WorkflowRunUpdate) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *WorkflowRunUpdate) check() error {
+	if v, ok := _u.mutation.RunStatus(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "run_status", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.run_status": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TemporalWorkflowID(); ok {
+		if err := workflowrun.TemporalWorkflowIDValidator(v); err != nil {
+			return &ValidationError{Name: "temporal_workflow_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.temporal_workflow_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *WorkflowRunUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(workflowrun.Table, workflowrun.Columns, sqlgraph.NewFieldSpec(workflowrun.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -603,7 +621,25 @@ func (_u *WorkflowRunUpdateOne) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *WorkflowRunUpdateOne) check() error {
+	if v, ok := _u.mutation.RunStatus(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "run_status", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.run_status": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TemporalWorkflowID(); ok {
+		if err := workflowrun.TemporalWorkflowIDValidator(v); err != nil {
+			return &ValidationError{Name: "temporal_workflow_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.temporal_workflow_id": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *WorkflowRunUpdateOne) sqlSave(ctx context.Context) (_node *WorkflowRun, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(workflowrun.Table, workflowrun.Columns, sqlgraph.NewFieldSpec(workflowrun.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {

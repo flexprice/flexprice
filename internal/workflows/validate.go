@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
@@ -35,11 +36,11 @@ type definitionValidator struct {
 	def         *Definition
 	cat         *actions.Catalog
 	steps       map[string]Step
-	fieldErrors actions.FieldErrors
+	fieldErrors ierr.FieldErrors
 }
 
 // Validate checks a definition against the catalog and returns every field error in one ErrValidation.
-func Validate(def *Definition, cat *actions.Catalog) error {
+func (def *Definition) Validate(cat *actions.Catalog) error {
 	v := &definitionValidator{def: def, cat: cat, steps: map[string]Step{}}
 
 	if len(def.Steps) > MaxSteps {
@@ -54,7 +55,7 @@ func Validate(def *Definition, cat *actions.Catalog) error {
 }
 
 func (v *definitionValidator) addError(path, reason string) {
-	v.fieldErrors = append(v.fieldErrors, actions.NewFieldError(path, reason))
+	v.fieldErrors = append(v.fieldErrors, ierr.NewFieldError(path, reason))
 }
 
 func (v *definitionValidator) checkShape() {
@@ -69,7 +70,7 @@ func (v *definitionValidator) checkShape() {
 		if !inputNamePattern.MatchString(name) {
 			v.addError("inputs."+name, "must start with a lowercase letter and use only lowercase letters, digits and _.")
 		}
-		if !slices.Contains(InputTypeValues, v.def.Inputs[name].Type) {
+		if v.def.Inputs[name].Type.Validate() != nil {
 			v.addError("inputs."+name+".type", "must be one of string, number, boolean, timestamp.")
 		}
 	}
@@ -87,11 +88,6 @@ func (v *definitionValidator) checkShape() {
 	}
 }
 
-func (v *definitionValidator) inputDeclared(name string) bool {
-	_, ok := v.def.Inputs[name]
-	return ok
-}
-
 // checkSteps validates the steps in order; a step can read the outputs of the steps before it.
 func (v *definitionValidator) checkSteps() {
 	earlier := map[string]bool{}
@@ -102,7 +98,7 @@ func (v *definitionValidator) checkSteps() {
 			v.addError(path+".id", "must be 1 to 50 lowercase letters, digits or _.")
 		}
 
-		if s.Kind != StepKindAction {
+		if s.Kind.Validate() != nil {
 			v.addError(path+".kind", "must be action.")
 			continue
 		}
@@ -151,13 +147,20 @@ func (v *definitionValidator) checkInputs(a *actions.Action, s Step, path string
 		return
 	}
 
-	var fieldErrors actions.FieldErrors
-	if !ierr.As(in.Validate(), &fieldErrors) {
-		return
-	}
-	for _, p := range fieldErrors {
-		if !isReported(reportedPaths, p.Path) {
-			v.fieldErrors = append(v.fieldErrors, p.Under(inputsPath))
+	if err := in.Validate(); err != nil {
+		var fieldErrors ierr.FieldErrors
+		if !ierr.As(err, &fieldErrors) {
+			hint := errors.FlattenHints(err)
+			if hint == "" {
+				hint = "is invalid."
+			}
+			v.addError(inputsPath, hint)
+			return
+		}
+		for _, p := range fieldErrors {
+			if !isReported(reportedPaths, p.Path) {
+				v.fieldErrors = append(v.fieldErrors, p.Under(inputsPath))
+			}
 		}
 	}
 }
@@ -223,13 +226,14 @@ func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string
 
 // checkRef checks that a reference names a declared run input or an output of an earlier step.
 func (v *definitionValidator) checkRef(path string, value Value, earlier map[string]bool) {
-	ref, ok := v.parseRef(path, value.Ref)
-	if !ok {
+	ref, err := ParseRef(value.Ref)
+	if err != nil {
+		v.addError(path, fmt.Sprintf("refers to %s, which is not a valid reference.", value.Ref))
 		return
 	}
 
 	if ref.Input != "" {
-		if !v.inputDeclared(ref.Input) {
+		if _, declared := v.def.Inputs[ref.Input]; !declared {
 			v.addError(path, fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
 		}
 		return
@@ -241,15 +245,6 @@ func (v *definitionValidator) checkRef(path string, value Value, earlier map[str
 	if !earlier[ref.StepID] {
 		v.addError(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
 	}
-}
-
-func (v *definitionValidator) parseRef(path, s string) (Ref, bool) {
-	ref, err := ParseRef(s)
-	if err != nil {
-		v.addError(path, fmt.Sprintf("refers to %s, which is not a valid reference.", s))
-		return Ref{}, false
-	}
-	return ref, true
 }
 
 // checkOutputKey reports whether the referenced step has the output key; otherwise it records a field error.

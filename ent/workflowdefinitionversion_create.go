@@ -219,6 +219,11 @@ func (_c *WorkflowDefinitionVersionCreate) check() error {
 	if _, ok := _c.mutation.WorkflowDefinitionID(); !ok {
 		return &ValidationError{Name: "workflow_definition_id", err: errors.New(`ent: missing required field "WorkflowDefinitionVersion.workflow_definition_id"`)}
 	}
+	if v, ok := _c.mutation.WorkflowDefinitionID(); ok {
+		if err := workflowdefinitionversion.WorkflowDefinitionIDValidator(v); err != nil {
+			return &ValidationError{Name: "workflow_definition_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowDefinitionVersion.workflow_definition_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "WorkflowDefinitionVersion.version"`)}
 	}

@@ -4133,7 +4133,7 @@ var (
 			{
 				Name:    "idx_workflow_definition_versions_definition_version_unique",
 				Unique:  true,
-				Columns: []*schema.Column{WorkflowDefinitionVersionsColumns[8], WorkflowDefinitionVersionsColumns[9]},
+				Columns: []*schema.Column{WorkflowDefinitionVersionsColumns[1], WorkflowDefinitionVersionsColumns[7], WorkflowDefinitionVersionsColumns[8], WorkflowDefinitionVersionsColumns[9]},
 			},
 		},
 	}
@@ -4235,7 +4235,7 @@ var (
 			{
 				Name:    "idx_workflow_runs_definition_idempotency_key_unique",
 				Unique:  true,
-				Columns: []*schema.Column{WorkflowRunsColumns[8], WorkflowRunsColumns[10]},
+				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[10]},
 			},
 			{
 				Name:    "idx_workflow_runs_tenant_env_definition_created",

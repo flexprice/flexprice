@@ -13,7 +13,7 @@ import (
 )
 
 // validateStruct runs the validate tags and reports each failure at its JSON path.
-func validateStruct(in any) FieldErrors {
+func validateStruct(in any) ierr.FieldErrors {
 	err := validator.GetValidator().Struct(in)
 	if err == nil {
 		return nil
@@ -21,13 +21,13 @@ func validateStruct(in any) FieldErrors {
 
 	var playgroundErrs playground.ValidationErrors
 	if !ierr.As(err, &playgroundErrs) {
-		return FieldErrors{NewFieldError("input", "is invalid.")}
+		return ierr.FieldErrors{ierr.NewFieldError("input", "is invalid.")}
 	}
 
 	t := reflect.TypeOf(in)
-	fieldErrors := make(FieldErrors, 0, len(playgroundErrs))
+	fieldErrors := make(ierr.FieldErrors, 0, len(playgroundErrs))
 	for _, fe := range playgroundErrs {
-		fieldErrors = append(fieldErrors, NewFieldError(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
+		fieldErrors = append(fieldErrors, ierr.NewFieldError(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
 	}
 	return fieldErrors
 }
@@ -84,7 +84,7 @@ func structFields(t reflect.Type) map[string]reflect.StructField {
 }
 
 // checkEnum reports a non-empty value outside allowed.
-func checkEnum[T ~string](fieldErrors FieldErrors, path string, value T, allowed []T) FieldErrors {
+func checkEnum[T ~string](fieldErrors ierr.FieldErrors, path string, value T, allowed []T) ierr.FieldErrors {
 	if value == "" || slices.Contains(allowed, value) {
 		return fieldErrors
 	}
@@ -93,7 +93,7 @@ func checkEnum[T ~string](fieldErrors FieldErrors, path string, value T, allowed
 	for i, v := range allowed {
 		names[i] = string(v)
 	}
-	return append(fieldErrors, NewFieldError(path, "must be one of "+strings.Join(names, ", ")+"."))
+	return append(fieldErrors, ierr.NewFieldError(path, "must be one of "+strings.Join(names, ", ")+"."))
 }
 
 // jsonFieldNames lists the JSON names of a struct's fields.

@@ -276,7 +276,7 @@ func TestValidate(t *testing.T) {
 			def, err := ParseDefinition(json.RawMessage(tt.def))
 			require.NoError(t, err)
 
-			err = Validate(def, actions.NewCatalog())
+			err = def.Validate(actions.NewCatalog())
 			if len(tt.wantPaths) == 0 {
 				require.NoError(t, err)
 				return
@@ -290,7 +290,7 @@ func TestValidate(t *testing.T) {
 func fieldErrorPaths(t *testing.T, err error) []string {
 	require.Error(t, err)
 	assert.True(t, ierr.IsValidation(err))
-	var fieldErrors actions.FieldErrors
+	var fieldErrors ierr.FieldErrors
 	require.True(t, ierr.As(err, &fieldErrors))
 	paths := make([]string, len(fieldErrors))
 	for i, p := range fieldErrors {
@@ -406,11 +406,11 @@ func TestResolveInputs(t *testing.T) {
 func TestCheckRunInput(t *testing.T) {
 	def := &Definition{
 		Inputs: map[string]InputSpec{
-			"name":   {Type: InputTypeString, Required: true},
-			"n":      {Type: InputTypeNumber},
-			"flag":   {Type: InputTypeBoolean},
-			"when":   {Type: InputTypeTimestamp},
-			"region": {Type: InputTypeString},
+			"name":   {Type: types.WorkflowInputTypeString, Required: true},
+			"n":      {Type: types.WorkflowInputTypeNumber},
+			"flag":   {Type: types.WorkflowInputTypeBoolean},
+			"when":   {Type: types.WorkflowInputTypeTimestamp},
+			"region": {Type: types.WorkflowInputTypeString},
 		},
 	}
 
