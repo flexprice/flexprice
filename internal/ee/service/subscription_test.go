@@ -12670,42 +12670,89 @@ func (s *SubscriptionRenewalInvoiceSuite) TestUncomputedRenewalGuards() {
 	s.Equal(types.InvoiceStatusDraft, reloaded.InvoiceStatus)
 }
 
-func (s *SubscriptionRenewalInvoiceSuite) TestOlderRenewalPaymentWaitsForCurrentRenewal() {
+func (s *SubscriptionRenewalInvoiceSuite) TestRecurringPaymentWaitsForCurrentRenewal() {
 	ctx := s.GetContext()
 	now := clock.Now().Truncate(time.Second)
 	pStart := now.AddDate(0, 0, -5)
 	pEnd := pStart.AddDate(0, 1, 0)
 	prevStart := pStart.AddDate(0, -1, 0)
 
-	sub := s.seedSubscription(pEnd, types.InvoiceCadenceAdvance)
-	sub.CurrentPeriodStart = pStart
-	sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
-	sub.PaymentBehavior = string(types.PaymentBehaviorDefaultIncomplete)
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	tests := []struct {
+		name              string
+		reason            types.InvoiceBillingReason
+		hasCurrentRenewal bool
+	}{
+		{
+			name:              "older renewal payment waits for current renewal payment",
+			reason:            types.InvoiceBillingReasonSubscriptionRenewal,
+			hasCurrentRenewal: true,
+		},
+		{
+			name:              "cycle payment waits for current renewal payment",
+			reason:            types.InvoiceBillingReasonSubscriptionCycle,
+			hasCurrentRenewal: true,
+		},
+		{
+			name:   "cycle payment activates when no current renewal exists",
+			reason: types.InvoiceBillingReasonSubscriptionCycle,
+		},
+	}
 
-	oldRenewal := s.storeRenewalForPeriod(sub, prevStart, pStart, &invoice.Invoice{
-		InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusSucceeded,
-		LastComputedAt: lo.ToPtr(prevStart.AddDate(0, 0, -3)),
-		AmountDue:      decimal.NewFromInt(100), AmountPaid: decimal.NewFromInt(100), AmountRemaining: decimal.Zero,
-	})
-	currentRenewal := s.storeRenewalForPeriod(sub, pStart, pEnd, &invoice.Invoice{
-		InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
-		LastComputedAt: lo.ToPtr(pStart.AddDate(0, 0, -3)),
-		AmountDue:      decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100),
-	})
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.seedSubscription(pEnd, types.InvoiceCadenceAdvance)
+			sub.CurrentPeriodStart = pStart
+			sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+			sub.PaymentBehavior = string(types.PaymentBehaviorDefaultIncomplete)
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 
-	svc := NewSubscriptionService(s.params)
-	s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, oldRenewal))
-	got, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusIncomplete, got.SubscriptionStatus)
+			paidInvoice := &invoice.Invoice{
+				ID:              s.GetUUID(),
+				CustomerID:      sub.CustomerID,
+				SubscriptionID:  lo.ToPtr(sub.ID),
+				InvoiceType:     types.InvoiceTypeSubscription,
+				BillingReason:   string(tt.reason),
+				Currency:        sub.Currency,
+				PeriodStart:     &prevStart,
+				PeriodEnd:       &pStart,
+				InvoiceStatus:   types.InvoiceStatusFinalized,
+				PaymentStatus:   types.PaymentStatusSucceeded,
+				LastComputedAt:  lo.ToPtr(prevStart.AddDate(0, 0, -3)),
+				AmountDue:       decimal.NewFromInt(100),
+				AmountPaid:      decimal.NewFromInt(100),
+				AmountRemaining: decimal.Zero,
+				BaseModel:       types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, paidInvoice))
 
-	currentRenewal.AmountRemaining, currentRenewal.PaymentStatus = decimal.Zero, types.PaymentStatusSucceeded
-	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, currentRenewal))
-	s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, oldRenewal))
-	got, err = s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusActive, got.SubscriptionStatus)
+			var currentRenewal *invoice.Invoice
+			wantStatus := types.SubscriptionStatusActive
+			if tt.hasCurrentRenewal {
+				currentRenewal = s.storeRenewalForPeriod(sub, pStart, pEnd, &invoice.Invoice{
+					InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+					LastComputedAt: lo.ToPtr(pStart.AddDate(0, 0, -3)),
+					AmountDue:      decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100),
+				})
+				wantStatus = types.SubscriptionStatusIncomplete
+			}
+
+			svc := NewSubscriptionService(s.params)
+			s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, paidInvoice))
+			got, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+			s.Require().NoError(err)
+			s.Equal(wantStatus, got.SubscriptionStatus)
+
+			if currentRenewal == nil {
+				return
+			}
+			currentRenewal.AmountRemaining, currentRenewal.PaymentStatus = decimal.Zero, types.PaymentStatusSucceeded
+			s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, currentRenewal))
+			s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, paidInvoice))
+			got, err = s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+			s.Require().NoError(err)
+			s.Equal(types.SubscriptionStatusActive, got.SubscriptionStatus)
+		})
+	}
 }
 
 type billingEntityCaptureInvoiceRepo struct {

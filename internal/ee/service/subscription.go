@@ -5893,8 +5893,9 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	if reason == types.InvoiceBillingReasonSubscriptionRenewal && (inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
 		return nil
 	}
-	// Paying an older renewal must not activate the subscription while the current period's renewal is unpaid.
-	if reason == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart.Before(sub.CurrentPeriodStart) {
+	// A cycle or older renewal payment must not bypass the current period's unpaid renewal.
+	if reason == types.InvoiceBillingReasonSubscriptionCycle ||
+		(reason == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart.Before(sub.CurrentPeriodStart)) {
 		currentRenewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodStart)
 		if err != nil {
 			return err
