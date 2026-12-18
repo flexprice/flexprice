@@ -2204,3 +2204,47 @@ func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstan
 	s.Require().Len(bills, 1)
 	s.True(bills[0].Total.Equal(decimal.NewFromInt(200)), "got %s", bills[0].Total)
 }
+
+func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
+	ctx := s.GetContext()
+	match := s.seedUsageOnlyPlan(types.GenerateUUID())
+	other := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(20), 0)
+	start := clock.Now().Truncate(time.Second)
+	for i := 0; i <= types.PlanLineOwnerLimit; i++ {
+		planID := other.ID
+		if i == 0 {
+			planID = match.ID
+		}
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
+			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
+			PlanID:             planID,
+			SubscriptionStatus: types.SubscriptionStatusActive,
+			PricingMode:        types.SubscriptionPricingLatest,
+			StartDate:          start,
+			BillingAnchor:      start,
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			Currency:           "usd",
+			Timezone:           "UTC",
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	for _, tc := range []struct {
+		name   string
+		filter types.SubscriptionLineItemFilter
+		want   int
+	}{
+		{"addons", types.SubscriptionLineItemFilter{AddonAssociationIDs: []string{"addon"}}, 0},
+		{"entity", types.SubscriptionLineItemFilter{EntityType: lo.ToPtr(types.SubscriptionLineItemEntityTypeAddon)}, 0},
+		{"archived", types.SubscriptionLineItemFilter{QueryFilter: &types.QueryFilter{Status: lo.ToPtr(types.StatusArchived)}}, 0},
+		{"price", types.SubscriptionLineItemFilter{PriceIDs: []string{"price_" + match.ID}}, 1},
+		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{s.testData.meters.apiCalls.ID}}, 1},
+		{"unmatched price", types.SubscriptionLineItemFilter{PriceIDs: []string{"unknown"}}, 0},
+	} {
+		s.Run(tc.name, func() {
+			page, total, err := s.GetStores().SubscriptionLineItemRepo.ListWithCount(ctx, &tc.filter)
+			s.Require().NoError(err)
+			s.Equal(tc.want, total)
+			s.Len(page, tc.want)
+		})
+	}
+}
