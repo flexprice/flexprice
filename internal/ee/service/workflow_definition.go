@@ -298,8 +298,8 @@ func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, 
 
 // prepareDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
 func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*workflows.Definition, json.RawMessage, error) {
-	if err := workflows.CheckDefinitionSize(raw); err != nil {
-		return nil, nil, err
+	if len(raw) > workflows.MaxDefinitionBytes {
+		return nil, nil, ierr.FieldErrors{ierr.NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", workflows.MaxDefinitionBytes>>10))}.Err()
 	}
 
 	def, err := workflows.ParseDefinition(raw)
@@ -308,7 +308,7 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 	}
 
 	// Plans are looked up only in a definition that passed validation, so a rejected one costs no reads.
-	if err := workflows.Validate(def, s.catalog); err != nil {
+	if err := def.Validate(s.catalog); err != nil {
 		return nil, nil, err
 	}
 
@@ -336,7 +336,7 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 }
 
 // checkPlans reports every fixed plan id in the definition that isn't a published plan.
-func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflows.Definition) (actions.FieldErrors, error) {
+func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflows.Definition) (ierr.FieldErrors, error) {
 	refs := workflows.FixedEntityRefs(def, s.catalog)
 	var planIDs []string
 	for _, ref := range refs {
@@ -357,10 +357,10 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 		published[plan.ID] = plan.Status == types.StatusPublished
 	}
 
-	var fieldErrors actions.FieldErrors
+	var fieldErrors ierr.FieldErrors
 	for _, ref := range refs {
 		if ref.Entity == string(types.EntityPlan) && !published[ref.ID] {
-			fieldErrors = append(fieldErrors, actions.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
+			fieldErrors = append(fieldErrors, ierr.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
 		}
 	}
 
