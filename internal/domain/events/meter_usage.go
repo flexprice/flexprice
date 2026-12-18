@@ -121,6 +121,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// line items keep their true-up / overage cost even when the export
 	// requests group_by=source. NEVER wire this into a user-facing DTO field.
 	ForceApplyCommitment bool
+	// BilledCostsOnly skips reporting-only instalment allocation for invoice and CSV consumers.
+	BilledCostsOnly bool
 	// CustomerID resolves the customer by id, reaching archived ones. Internal-only.
 	CustomerID string
 }

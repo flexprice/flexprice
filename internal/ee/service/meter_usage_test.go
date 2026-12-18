@@ -518,14 +518,20 @@ func (s *MeterUsageServiceSuite) createPriceForMeter(
 func (s *MeterUsageServiceSuite) createLineItemForMeter(
 	ctx context.Context, id, meterID, priceID string,
 ) *subscription.SubscriptionLineItem {
+	return s.createMeterLineForSubscription(ctx, s.sub, id, meterID, priceID)
+}
+
+func (s *MeterUsageServiceSuite) createMeterLineForSubscription(
+	ctx context.Context, sub *subscription.Subscription, id, meterID, priceID string,
+) *subscription.SubscriptionLineItem {
 	li := &subscription.SubscriptionLineItem{
 		ID:             id,
-		SubscriptionID: s.sub.ID,
+		SubscriptionID: sub.ID,
 		CustomerID:     s.customer.ID,
 		PriceID:        priceID,
 		PriceType:      types.PRICE_TYPE_USAGE,
 		MeterID:        meterID,
-		Currency:       "usd",
+		Currency:       sub.Currency,
 		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
 		InvoiceCadence: types.InvoiceCadenceArrear,
 		StartDate:      s.periodStart,
@@ -7370,6 +7376,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_WindowCommitmentBillsWhatTheInv
 		}
 
 		day := p.Timestamp.Format(time.DateOnly)
+		s.True(p.AllocatedCommitmentCost.IsZero(), "%s has no instalments", day)
 		s.True(p.ComputedCommitmentUtilizedAmount.Equal(dec(utilized)), "%s utilized %s", day, p.ComputedCommitmentUtilizedAmount)
 		s.True(p.ComputedCommitmentUtilizedQuantity.Equal(dec(utilized)), "%s utilized units %s", day, p.ComputedCommitmentUtilizedQuantity)
 		s.True(p.ComputedOverageAmount.Equal(dec(overage)), "%s overage %s", day, p.ComputedOverageAmount)
@@ -8367,13 +8374,15 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 	ctx := s.GetContext()
 	s.setupBucketedMeterForSkipZeros(ctx, "prepaid")
 	committed := s.createPriceForMeter(ctx, "price_prepaid", "mtr_bkt_prepaid", dec("1"))
-	c := s.newCommitment("cmt_prepaid_window", types.CommitmentScopeMeter, "mtr_bkt_prepaid", "2")
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, "mtr_bkt_prepaid", "2")
 	c.Type = types.COMMITMENT_TYPE_QUANTITY
 	c.Measurement = types.CommitmentMeasurementWindow
 	c.CommittedPriceID = lo.ToPtr(committed.ID)
 	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 	c.StartDate = s.periodStart.Add(time.Hour)
 	s.storeCommitment(c)
+	s.storeInstalment("binst_day", "", types.InstalmentKindInstalment, "100", s.periodEnd,
+		types.Period{Start: c.StartDate, End: s.periodStart.AddDate(0, 0, 1)})
 
 	for _, tc := range []struct {
 		window types.WindowSize
@@ -8396,6 +8405,8 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 			s.False(item.CommitmentInfo.TrueUpEnabled)
 			s.True(resp.TotalCost.IsZero())
 			s.Require().Len(item.Points, tc.count)
+			s.True(item.CommitmentInfo.AllocatedCommitmentCost.Equal(dec("100")), "allocated %s", item.CommitmentInfo.AllocatedCommitmentCost)
+			allocated := decimal.Zero
 			s.True(item.CommitmentInfo.CommittedQuantity.Equal(dec("46")))
 			s.True(item.CommitmentInfo.UnusedQuantity.Equal(dec("46")))
 			for i, point := range item.Points {
@@ -8404,12 +8415,17 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 					want = dec("2")
 					s.True(point.Timestamp.Equal(c.StartDate.Add(time.Duration(i) * time.Hour)))
 				}
+				allocated = allocated.Add(point.AllocatedCommitmentCost)
+				s.True(point.AllocatedCommitmentCost.IsPositive())
 				s.True(point.CommittedQuantity.Equal(want))
 				s.True(point.UnusedQuantity.Equal(want))
 				s.True(point.ComputedCommitmentUtilizedQuantity.IsZero())
 				s.True(point.Cost.IsZero())
 				s.True(point.ComputedTrueUpQuantity.IsZero())
 				s.True(point.ComputedTrueUpAmount.IsZero())
+			}
+			if tc.count > 0 {
+				s.True(allocated.Equal(dec("100")), "allocated points %s", allocated)
 			}
 		})
 	}
@@ -8493,12 +8509,13 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 		li.StartDate, li.EndDate = version.start, version.end
 		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
 	}
-	c := s.newCommitment("cmt_replace", types.CommitmentScopeMeter, m.ID, "10")
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
 	c.Type = types.COMMITMENT_TYPE_QUANTITY
 	c.Measurement = types.CommitmentMeasurementWindow
 	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 	c.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_reserved", m.ID, dec("1")).ID)
 	s.storeCommitment(c)
+	s.scheduleInstalment("price_change", types.InstalmentKindInstalment, "310", s.periodStart)
 	s.insertMeterUsage(ctx, m.ID, s.customer.ExternalID, januaryNoon(5), 3)
 	for _, window := range []types.WindowSize{types.WindowSizeDay, types.WindowSizeMonth, ""} {
 		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
@@ -8509,6 +8526,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 		s.Require().Len(resp.Items, 2)
 		want := map[string]string{"price_old": "140", "price_new": "170"}
 		for _, item := range resp.Items {
+			s.True(item.CommitmentInfo.AllocatedCommitmentCost.Equal(dec(want[item.PriceID])), "allocated %s", item.CommitmentInfo.AllocatedCommitmentCost)
 			s.True(item.CommitmentInfo.CommittedQuantity.Equal(dec(want[item.PriceID])), "%s %s capacity %s", window, item.PriceID, item.CommitmentInfo.CommittedQuantity)
 			if window == types.WindowSizeDay {
 				for _, point := range item.Points {
@@ -8517,4 +8535,424 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 			}
 		}
 	}
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostUsesFullServicePeriod() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_allocated", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_allocated", m.ID, dec("2"))
+	s.createLineItemForMeter(ctx, "li_allocated", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(c)
+	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", januaryNoon(5), 6, nil)
+	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "batch", januaryNoon(6), 2, nil)
+
+	s.scheduleInstalment("cancelled", types.InstalmentKindInstalment, "500", s.periodStart)
+	_, err := s.GetStores().BillingInstalmentRepo.Cancel(ctx, types.BillingTermOwnerCommitment, c.ID, []types.InstalmentStatus{types.InstalmentStatusScheduled})
+	s.Require().NoError(err)
+	s.scheduleInstalment("advance", types.InstalmentKindInstalment, "1920", s.periodStart)
+	_, err = s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_allocated", s.periodStart, []string{"advance"})
+	s.Require().NoError(err)
+	s.scheduleInstalment("fee", types.InstalmentKindCancellationFee, "90", s.periodStart)
+	s.storeInstalment("february", "", types.InstalmentKindInstalment, "300", s.periodStart,
+		types.Period{Start: s.periodEnd, End: s.periodEnd.AddDate(0, 1, 0)})
+
+	full := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    s.periodEnd,
+		WindowSize: types.WindowSizeDay,
+		Expand:     []string{string(types.ExpandInstalments)},
+	})
+	s.Require().Len(full.Items, 1)
+	s.True(full.Items[0].CommitmentInfo.AllocatedCommitmentCost.Equal(dec("1920")))
+	s.Require().NotNil(full.TotalCostWithInstalments)
+	s.True(full.TotalCostWithInstalments.Equal(dec("1922")), "instalment counted once: %s", full.TotalCostWithInstalments)
+
+	for _, groupBy := range [][]string{{"feature_id"}, {"source"}} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			StartTime:  s.periodStart.AddDate(0, 0, 4),
+			EndTime:    s.periodStart.AddDate(0, 0, 7),
+			WindowSize: types.WindowSizeDay,
+			GroupBy:    groupBy,
+		})
+		s.True(resp.TotalCost.Equal(dec("2")), "only overage is billed, got %s", resp.TotalCost)
+		byDay := map[int]decimal.Decimal{}
+		for _, item := range resp.Items {
+			sum := decimal.Zero
+			for _, point := range item.Points {
+				day := point.Timestamp.Day()
+				byDay[day] = byDay[day].Add(point.AllocatedCommitmentCost)
+				sum = sum.Add(point.AllocatedCommitmentCost)
+			}
+			s.True(sum.Equal(item.CommitmentInfo.AllocatedCommitmentCost))
+		}
+		s.Require().Len(byDay, 3)
+		for day := 5; day <= 7; day++ {
+			s.True(byDay[day].Round(8).Equal(dec("61.93548387")), "day %d allocated %s", day, byDay[day])
+		}
+	}
+
+	terminated := commitment.NewCommitmentBuilder(c).
+		WithTerminatedAt(s.periodStart.AddDate(0, 0, 10).Add(12 * time.Hour)).
+		Build()
+	_, err = s.GetStores().CommitmentRepo.Update(ctx, terminated)
+	s.Require().NoError(err)
+	cut := s.periodStart.AddDate(0, 0, 4)
+	for _, tc := range []struct {
+		start, end time.Time
+		want       string
+	}{
+		{s.periodStart, cut, "768"},
+		{cut, s.periodEnd, "1152"},
+	} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			StartTime:  tc.start,
+			EndTime:    tc.end,
+			WindowSize: types.WindowSizeDay,
+		})
+		s.Require().Len(resp.Items, 1)
+		got := resp.Items[0].CommitmentInfo.AllocatedCommitmentCost
+		s.True(got.Equal(dec(tc.want)), "after termination got %s, want %s", got, tc.want)
+	}
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostPartialDay() {
+	ctx := s.GetContext()
+	m := &meter.Meter{
+		ID:          "meter_minute_reservation",
+		Name:        "GPU minutes",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeMinute},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
+	p := s.createPriceForMeter(ctx, "price_minute_reservation", m.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_minute_reservation", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "1")
+	c.Type = types.COMMITMENT_TYPE_QUANTITY
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	c.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_minute_committed", m.ID, dec("1")).ID)
+	s.storeCommitment(c)
+	s.scheduleInstalment("month", types.InstalmentKindInstalment, "1920", s.periodStart)
+
+	cut := s.periodStart.AddDate(0, 0, 16).Add(18*time.Hour + 30*time.Minute)
+	first := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    cut,
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(first.Items, 1)
+	points := first.Items[0].Points
+	s.Require().Len(points, 17)
+	s.True(points[16].CommittedQuantity.Equal(dec("1110")))
+	s.True(points[16].AllocatedCommitmentCost.Round(8).Equal(dec("47.74193548")), "partial day %s", points[16].AllocatedCommitmentCost)
+	s.True(first.TotalCost.IsZero())
+
+	rest := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  cut,
+		EndTime:    s.periodEnd,
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(rest.Items, 1)
+	total := first.Items[0].CommitmentInfo.AllocatedCommitmentCost.Add(rest.Items[0].CommitmentInfo.AllocatedCommitmentCost)
+	s.True(total.Equal(dec("1920")), "adjacent queries allocate %s", total)
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationKeepsItemCurrency() {
+	ctx := s.GetContext()
+	for _, currency := range []string{"usd", "eur"} {
+		sub := *s.sub
+		if currency != sub.Currency {
+			sub.ID = "sub_" + currency
+			sub.Currency = currency
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &sub))
+		}
+		m := s.dailyMeter("meter_"+currency, types.AggregationSum)
+		p := *s.priceAPI
+		p.ID, p.MeterID, p.Currency = "price_"+currency, m.ID, currency
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &p))
+		s.createMeterLineForSubscription(ctx, &sub, "li_"+currency, m.ID, p.ID)
+		c := s.newCommitment("cmt_"+currency, types.CommitmentScopeMeter, m.ID, "10")
+		c.SubscriptionID, c.Currency = sub.ID, currency
+		c.Measurement = types.CommitmentMeasurementWindow
+		c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(c)
+		_, err := s.GetStores().BillingInstalmentRepo.CreateMany(ctx, []*billingterm.Instalment{{
+			ID:                 "inst_" + currency,
+			OwnerID:            c.ID,
+			OwnerType:          types.BillingTermOwnerCommitment,
+			SubscriptionID:     &sub.ID,
+			CustomerID:         s.customer.ID,
+			Currency:           currency,
+			Amount:             dec("310"),
+			Kind:               types.InstalmentKindInstalment,
+			InstalmentStatus:   types.InstalmentStatusScheduled,
+			ServicePeriodStart: s.periodStart,
+			ServicePeriodEnd:   s.periodEnd,
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}})
+		s.Require().NoError(err)
+	}
+	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    s.periodStart.AddDate(0, 0, 1),
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(resp.Items, 2)
+	for _, item := range resp.Items {
+		s.Require().Len(item.Points, 1)
+		s.True(item.Points[0].AllocatedCommitmentCost.Equal(dec("10")))
+		s.Equal("price_"+item.Currency, item.PriceID)
+	}
+}
+
+type analyticsInstalmentStore struct {
+	billingterm.InstalmentRepository
+	afterList func() error
+}
+
+func newAnalyticsInstalmentStore(repo billingterm.InstalmentRepository) *analyticsInstalmentStore {
+	return &analyticsInstalmentStore{InstalmentRepository: repo, afterList: func() error { return ierr.ErrInternal }}
+}
+
+func (r *analyticsInstalmentStore) List(ctx context.Context, filter *billingterm.InstalmentFilter) ([]*billingterm.Instalment, error) {
+	rows, err := r.InstalmentRepository.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if r.afterList == nil {
+		return rows, nil
+	}
+	afterList := r.afterList
+	r.afterList = nil
+	return rows, afterList()
+}
+
+func (s *MeterUsageServiceSuite) allocationFixture() (*commitment.Commitment, *subscription.SubscriptionLineItem, events.MeterUsageDetailedAnalyticsParams) {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_reserved", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_reserved", m.ID, dec("1"))
+	line := s.createLineItemForMeter(ctx, "li_reserved", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(c)
+	s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodEnd)
+	params := events.MeterUsageDetailedAnalyticsParams{
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		WindowSize:         types.WindowSizeDay,
+		MeterIDs:           []string{m.ID},
+	}
+	return c, line, params
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
+	ctx := s.GetContext()
+	c, line, params := s.allocationFixture()
+	s.createLineItemForMeter(ctx, "li_plain", s.meterAPI.ID, s.priceAPI.ID)
+	svc := s.svc.(*meterUsageService)
+	store := newAnalyticsInstalmentStore(svc.BillingInstalmentRepo)
+	for _, tc := range []struct {
+		name      string
+		meterID   string
+		wantError bool
+	}{
+		{"unrelated usage remains available", s.meterAPI.ID, false},
+		{"required instalments cannot be reported as zero", line.MeterID, true},
+	} {
+		s.Run(tc.name, func() {
+			params.MeterIDs = []string{tc.meterID}
+			svc.BillingInstalmentRepo = newAnalyticsInstalmentStore(store.InstalmentRepository)
+			_, err := svc.GetDetailedAnalytics(ctx, &params)
+			if tc.wantError {
+				s.ErrorIs(err, ierr.ErrInternal)
+			} else {
+				s.NoError(err)
+			}
+		})
+	}
+
+	other := s.dailyMeter("meter_new", types.AggregationSum)
+	price := s.createPriceForMeter(ctx, "price_new", other.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_new", other.ID, price.ID)
+	store.afterList = func() error {
+		added := s.newCommitment("cmt_new", types.CommitmentScopeMeter, other.ID, "10")
+		added.Measurement = types.CommitmentMeasurementWindow
+		added.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(added)
+		return nil
+	}
+	svc.BillingInstalmentRepo = store
+	params.MeterIDs = []string{line.MeterID, other.ID}
+	_, err := svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "newly visible commitment must be retried, got %v", err)
+
+	params.MeterIDs = []string{line.MeterID}
+	svc.BillingInstalmentRepo = store.InstalmentRepository
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "unselected commitments need no instalment snapshot")
+
+	store.afterList = func() error {
+		terminated := commitment.NewCommitmentBuilder(c).
+			WithCommitmentStatus(types.CommitmentStatusTerminated).
+			WithTerminatedAt(s.periodStart.AddDate(0, 0, 10)).
+			Build()
+		_, err := s.GetStores().CommitmentRepo.Update(ctx, terminated)
+		s.Require().NoError(err)
+		_, err = store.Cancel(ctx, types.BillingTermOwnerCommitment, c.ID, []types.InstalmentStatus{types.InstalmentStatusScheduled})
+		return err
+	}
+	svc.BillingInstalmentRepo = store
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "mixed termination state must be retried, got %v", err)
+
+	store.afterList = func() error { return ierr.ErrInternal }
+	svc.BillingInstalmentRepo = store
+	params.StartTime = s.periodStart.AddDate(0, 0, 10)
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "a commitment terminated at the report start needs no instalment read")
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_BilledCostsSkipAllocation() {
+	ctx := s.GetContext()
+	s.allocationFixture()
+	svc := s.svc.(*meterUsageService)
+	store := newAnalyticsInstalmentStore(svc.BillingInstalmentRepo)
+	svc.BillingInstalmentRepo = store
+	resp, err := svc.GetDetailedUsageAnalytics(ctx, &dto.GetUsageAnalyticsRequest{
+		ExternalCustomerID: s.customer.ExternalID,
+		CustomerID:         s.customer.ID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		GroupBy:            []string{"feature_id"},
+	})
+	s.NoError(err, "CSV and invoice callers only need billed costs")
+	if err == nil {
+		s.NotEmpty(resp.Items)
+	}
+
+	store.afterList = func() error { return ierr.ErrInternal }
+	revenue := NewRevenueAnalyticsService(svc.ServiceParams, noCostsheet{})
+	_, err = revenue.GetDetailedCostAnalytics(ctx, &dto.GetCostAnalyticsRequest{
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+	})
+	s.NoError(err, "cost analytics only needs billed revenue")
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationEligibilityChanges() {
+	for _, tc := range []struct {
+		name                string
+		terminateDuringRead bool
+		voidDuringRead      bool
+	}{
+		{name: "owner omitted by loader", terminateDuringRead: true},
+		{name: "void cancelled an instalment", voidDuringRead: true},
+		{name: "line starting at termination has no allocation"},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			c, line, params := s.allocationFixture()
+			_, err := s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_eligible", s.periodStart, []string{"advance"})
+			s.Require().NoError(err)
+			cut := s.periodStart.AddDate(0, 0, 14)
+			terminate := func() error {
+				terminated := commitment.NewCommitmentBuilder(c).
+					WithCommitmentStatus(types.CommitmentStatusTerminated).
+					WithTerminatedAt(cut).Build()
+				_, err := s.GetStores().CommitmentRepo.Update(ctx, terminated)
+				return err
+			}
+
+			svc := s.svc.(*meterUsageService)
+			store := newAnalyticsInstalmentStore(svc.BillingInstalmentRepo)
+			svc.BillingInstalmentRepo = store
+			if tc.terminateDuringRead {
+				params.StartTime = cut
+				store.afterList = terminate
+			} else {
+				s.Require().NoError(terminate())
+			}
+			if tc.voidDuringRead {
+				store.afterList = func() error {
+					_, err := store.CancelInvoiced(ctx, "inv_eligible", []string{"advance"})
+					return err
+				}
+			}
+			if !tc.terminateDuringRead && !tc.voidDuringRead {
+				late := subscription.NewSubscriptionLineItemBuilder(line).WithStartDate(cut).Build()
+				s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, late))
+			}
+			_, err = svc.GetDetailedAnalytics(ctx, &params)
+			if tc.terminateDuringRead || tc.voidDuringRead {
+				s.True(ierr.IsVersionConflict(err), "got %v", err)
+			} else {
+				s.NoError(err)
+			}
+		})
+	}
+}
+
+type analyticsCommitmentStore struct {
+	commitment.Repository
+	afterPeriodRead func()
+}
+
+func newAnalyticsCommitmentStore(repo commitment.Repository, afterPeriodRead func()) *analyticsCommitmentStore {
+	return &analyticsCommitmentStore{Repository: repo, afterPeriodRead: afterPeriodRead}
+}
+
+func (r *analyticsCommitmentStore) List(ctx context.Context, filter *commitment.Filter) ([]*commitment.Commitment, error) {
+	rows, err := r.Repository.List(ctx, filter)
+	if err == nil && filter != nil && filter.ActiveFrom != nil && r.afterPeriodRead != nil {
+		r.afterPeriodRead()
+	}
+	return rows, err
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_EmptyAllocationChangesDuringPricing() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_new", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_new", m.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_new", m.ID, p.ID)
+	s.createLineItemForMeter(ctx, "li_plain", s.meterAPI.ID, s.priceAPI.ID)
+	s.storeCommitment(s.newCommitment("cmt_other", types.CommitmentScopeMeter, s.meterAPI.ID, "5"))
+
+	svc := s.svc.(*meterUsageService)
+	reads := 0
+	svc.CommitmentRepo = newAnalyticsCommitmentStore(svc.CommitmentRepo, func() {
+		reads++
+		if reads != 2 {
+			return
+		}
+		c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+		c.Measurement = types.CommitmentMeasurementWindow
+		c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(c)
+		s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodStart)
+	})
+	params := events.MeterUsageDetailedAnalyticsParams{
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		WindowSize:         types.WindowSizeDay,
+		MeterIDs:           []string{m.ID},
+	}
+	_, err := svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "commitment appeared after period read, got %v", err)
+	retry := s.customerAnalytics(params)
+	s.Require().Len(retry.Items, 1)
+	s.True(retry.Items[0].CommitmentInfo.AllocatedCommitmentCost.Equal(dec("310")))
 }

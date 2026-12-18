@@ -39933,6 +39933,10 @@
       "UsageAnalyticPoint": {
         "type": "object",
         "properties": {
+          "allocated_commitment_cost": {
+            "type": "string",
+            "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost."
+          },
           "buckets": {
             "type": "array",
             "description": "Buckets lists every commitment bucket this (possibly rolled-up) window\noverlaps \u2014 only populated when BreakdownBucket=true and the line item has\nCommitmentTimeBuckets. A coarse window can overlap more than one bucket, and\nonly partially, so this is a list. Empty when the window touches no bucket.\nIt is an informational HINT only: the point's single cost/computed_* totals\nmix all overlapped buckets and out-of-bucket time and CANNOT be split per\nbucket \u2014 read bucket_summaries for exact per-bucket cost.",
@@ -42567,6 +42571,10 @@
       "types.CommitmentInfo": {
         "type": "object",
         "properties": {
+          "allocated_commitment_cost": {
+            "type": "string",
+            "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost."
+          },
           "amount": {
             "type": "string",
             "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2)."
@@ -43164,14 +43172,14 @@
           }
         },
         "enum": [
+          "3600000000000",
           "604800000000000",
-          "7200000000000",
-          "3600000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
