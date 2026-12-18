@@ -88,7 +88,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			meters[m.ID] = m.Name
 		}
 	}
-	for _, owner := range owners {
+	for i, owner := range owners {
 		if owner.PricingMode != types.SubscriptionPricingLatest {
 			continue
 		}
@@ -97,7 +97,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			SetSpanError(span, err)
 			return err
 		}
-		owner.LineItems = items
+		owners[i] = subscription.NewSubscriptionBuilder(owner).WithLineItems(items).Build()
 	}
 	SetSpanSuccess(span)
 	return nil

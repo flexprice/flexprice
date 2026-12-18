@@ -606,13 +606,13 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 	defer FinishSpan(span)
 
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		owner := *sub
-		if err := loadPlanLines(ctx, r.client.Reader(ctx), []*subscription.Subscription{&owner}, &sub.CurrentPeriodStart); err != nil {
+		owners := []*subscription.Subscription{sub}
+		if err := loadPlanLines(ctx, r.client.Reader(ctx), owners, &sub.CurrentPeriodStart); err != nil {
 			SetSpanError(span, err)
 			return nil, err
 		}
 		SetSpanSuccess(span)
-		return sub.CurrentPlanLines(owner.LineItems), nil
+		return sub.CurrentPlanLines(owners[0].LineItems), nil
 	}
 
 	r.log.Debug(ctx, "listing subscription line items by subscription",

@@ -3826,7 +3826,9 @@ func (s *billingService) unbilledPlanCharges(ctx context.Context, invoices []*in
 			return nil, err
 		}
 		if len(prices) != len(billed) {
-			return nil, ierr.NewError("missing billed plan price").WithHint("Restore the price history before retrying the invoice.").Mark(ierr.ErrValidation)
+			return nil, ierr.NewError("missing billed plan price").
+				WithHint("Restore the price history before retrying the invoice.").
+				Mark(ierr.ErrValidation)
 		}
 		for _, rate := range prices {
 			advanced[rate.GetRootPriceID()] = true

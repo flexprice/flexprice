@@ -264,9 +264,6 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	// Create line items using DTO method
-	subscriptionResponse := &dto.SubscriptionResponse{Subscription: sub}
-	planResponse := &dto.PlanResponse{Plan: plan}
 	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(validPrices))
 	// Bucket configs keyed by line item ID — captured here (while PriceID is the
 	// plan price the commitment map is keyed by) because price overrides mutate
@@ -274,7 +271,8 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	lineItemBucketCfgs := make(map[string]*dto.LineItemCommitmentConfig)
 
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		if err := s.resolveLatestLines(ctx, sub); err != nil {
+		sub, err = s.resolveLatestLines(ctx, sub)
+		if err != nil {
 			return nil, err
 		}
 		if req.SubscriptionStatus != types.SubscriptionStatusDraft || req.Checkout != nil {
@@ -284,6 +282,8 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 		lineItems = sub.LineItems
 	}
+	subscriptionResponse := &dto.SubscriptionResponse{Subscription: sub}
+	planResponse := &dto.PlanResponse{Plan: plan}
 	for _, priceResponse := range validPrices {
 		lineItemReq := &dto.CreateSubscriptionLineItemRequest{PriceID: priceResponse.Price.ID}
 		// Validate with price for MinQuantity checks and sub for date bounds
@@ -922,7 +922,8 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
 				return err
 			}
-			if err := s.resolveLatestLines(ctx, sub); err != nil {
+			sub, err = s.resolveLatestLines(ctx, sub)
+			if err != nil {
 				return err
 			}
 			if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {

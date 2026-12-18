@@ -1919,18 +1919,18 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	stored := s.GetStores()
 	fixed, err := stored.PriceRepo.Get(ctx, "price_"+p.ID)
 	s.Require().NoError(err)
-	setup := *fixed
+	setup := fixed.CopyWith(ctx, nil)
 	setup.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
 	setup.Amount = decimal.NewFromInt(25)
 	setup.BillingPeriod = types.BILLING_PERIOD_ONETIME
-	s.Require().NoError(stored.PriceRepo.Create(ctx, &setup))
-	usage := *fixed
+	s.Require().NoError(stored.PriceRepo.Create(ctx, setup))
+	usage := fixed.CopyWith(ctx, nil)
 	usage.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
 	usage.Type = types.PRICE_TYPE_USAGE
 	usage.InvoiceCadence = types.InvoiceCadenceArrear
 	usage.Amount = decimal.RequireFromString("0.1")
 	usage.MeterID = s.testData.meters.apiCalls.ID
-	s.Require().NoError(stored.PriceRepo.Create(ctx, &usage))
+	s.Require().NoError(stored.PriceRepo.Create(ctx, usage))
 	req := s.checkoutCreateRequest(p.ID)
 	req.Checkout = nil
 	req.PricingMode = types.SubscriptionPricingLatest
@@ -1956,7 +1956,7 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 		ID: types.GenerateUUIDWithPrefix("subsli"), SubscriptionID: "subs_archived",
 		PriceID: fixed.ID, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
-	archived.Status = types.StatusArchived
+	archived = subscription.NewSubscriptionLineItemBuilder(archived).WithStatus(types.StatusArchived).Build()
 	s.Require().NoError(repo.Create(ctx, archived))
 	search := types.NewNoLimitSubscriptionLineItemFilter()
 	search.Status = lo.ToPtr(types.StatusPublished)

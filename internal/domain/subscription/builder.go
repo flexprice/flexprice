@@ -20,6 +20,11 @@ func (b *subscriptionBuilder) WithMarkupPercent(percent *decimal.Decimal) *subsc
 	return b
 }
 
+func (b *subscriptionBuilder) WithLineItems(items []*SubscriptionLineItem) *subscriptionBuilder {
+	b.sub.LineItems = items
+	return b
+}
+
 func (b *subscriptionBuilder) Build() *Subscription {
 	return &b.sub
 }

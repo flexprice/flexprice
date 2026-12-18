@@ -39,16 +39,17 @@ func (s *priceService) lockPlanPricing(ctx context.Context, planID string) (bool
 	return len(subs) > 0, err
 }
 
-func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subscription.Subscription) error {
+func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subscription.Subscription) (*subscription.Subscription, error) {
 	items, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(items) == 0 {
-		return ierr.NewError("no eligible plan prices").WithHint("Add a matching plan price before choosing latest pricing.").Mark(ierr.ErrValidation)
+		return nil, ierr.NewError("no eligible plan prices").
+			WithHint("Add a matching plan price before choosing latest pricing.").
+			Mark(ierr.ErrValidation)
 	}
-	sub.LineItems = items
-	return nil
+	return subscription.NewSubscriptionBuilder(sub).WithLineItems(items).Build(), nil
 }
 
 // Before the service starts, a publication can replace even the first price.
