@@ -56,6 +56,7 @@ func (f *fakeAWSClient) BatchMeterUsage(_ context.Context, _ awssdk.Credentials,
 type fakeGCPClient struct {
 	wifErr       error
 	reportResult *gcpmarketplace.ReportResult
+	reportErr    error
 }
 
 func (f *fakeGCPClient) WifSession(context.Context, string) (*servicecontrol.Service, error) {
@@ -66,7 +67,7 @@ func (f *fakeGCPClient) WifSession(context.Context, string) (*servicecontrol.Ser
 }
 
 func (f *fakeGCPClient) Report(context.Context, *servicecontrol.Service, gcpmarketplace.UsageReportInput) (*gcpmarketplace.ReportResult, error) {
-	return f.reportResult, nil
+	return f.reportResult, f.reportErr
 }
 
 type fakeAzureClient struct {
@@ -192,21 +193,28 @@ func TestReportRecordPublishesUsageReportOutcome(t *testing.T) {
 	azure409 := ierr.NewError(`status 409: {"code":"Conflict","message":"This usage event already exist."}`).Mark(ierr.ErrHTTPClient)
 
 	tests := []struct {
-		name         string
-		provider     types.SecretProvider
-		aws          *fakeAWSClient
-		gcp          *fakeGCPClient
-		azure        *fakeAzureClient
-		unmappedPlan bool
-		wantEvent    types.WebhookEventName
-		wantReason   types.MarketplaceFailureReason
-		wantContains string
+		name          string
+		provider      types.SecretProvider
+		aws           *fakeAWSClient
+		gcp           *fakeGCPClient
+		azure         *fakeAzureClient
+		unmappedPlan  bool
+		markSyncFails bool
+		wantEvent     types.WebhookEventName
+		wantReason    types.MarketplaceFailureReason
+		wantCode      string
 	}{
 		{
 			name:      "aws accepted publishes succeeded",
 			provider:  types.SecretProviderAWSMarketplace,
 			aws:       &fakeAWSClient{meterResult: &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusSuccess, MeteringRecordID: "mr_1"}},
 			wantEvent: types.WebhookEventMarketplaceUsageReportSucceeded,
+		},
+		{
+			name:          "aws acceptance without a saved receipt publishes nothing",
+			provider:      types.SecretProviderAWSMarketplace,
+			aws:           &fakeAWSClient{meterResult: &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusSuccess, MeteringRecordID: "mr_1"}},
+			markSyncFails: true,
 		},
 		{
 			name:      "gcp accepted publishes succeeded",
@@ -221,28 +229,34 @@ func TestReportRecordPublishesUsageReportOutcome(t *testing.T) {
 			wantEvent: types.WebhookEventMarketplaceUsageReportSucceeded,
 		},
 		{
-			name:         "aws customer not subscribed names the aws status",
-			provider:     types.SecretProviderAWSMarketplace,
-			aws:          &fakeAWSClient{meterResult: &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusCustomerNotSubscribed}},
-			wantEvent:    types.WebhookEventMarketplaceUsageReportFailed,
-			wantReason:   types.MarketplaceFailureReasonProviderError,
-			wantContains: awsmarketplace.StatusCustomerNotSubscribed,
+			name:       "aws customer not subscribed names the aws status",
+			provider:   types.SecretProviderAWSMarketplace,
+			aws:        &fakeAWSClient{meterResult: &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusCustomerNotSubscribed}},
+			wantEvent:  types.WebhookEventMarketplaceUsageReportFailed,
+			wantReason: types.MarketplaceFailureReasonProviderError,
+			wantCode:   awsmarketplace.StatusCustomerNotSubscribed,
 		},
 		{
-			name:         "aws call error carries the error message",
-			provider:     types.SecretProviderAWSMarketplace,
-			aws:          &fakeAWSClient{meterErr: ierr.NewError("ThrottlingException: rate exceeded").Mark(ierr.ErrHTTPClient)},
-			wantEvent:    types.WebhookEventMarketplaceUsageReportFailed,
-			wantReason:   types.MarketplaceFailureReasonProviderError,
-			wantContains: "rate exceeded",
+			name:       "aws call error keeps the raw SDK error out of the webhook",
+			provider:   types.SecretProviderAWSMarketplace,
+			aws:        &fakeAWSClient{meterErr: ierr.NewError("ThrottlingException: rate exceeded").Mark(ierr.ErrHTTPClient)},
+			wantEvent:  types.WebhookEventMarketplaceUsageReportFailed,
+			wantReason: types.MarketplaceFailureReasonProviderError,
 		},
 		{
-			name:         "gcp rejection names the reportErrors code",
-			provider:     types.SecretProviderGCPMarketplace,
-			gcp:          &fakeGCPClient{reportResult: &gcpmarketplace.ReportResult{ErrorCode: 5, ErrorMessage: "consumer not found"}},
-			wantEvent:    types.WebhookEventMarketplaceUsageReportFailed,
-			wantReason:   types.MarketplaceFailureReasonProviderError,
-			wantContains: "5: consumer not found",
+			name:       "gcp rejection names the reportErrors code",
+			provider:   types.SecretProviderGCPMarketplace,
+			gcp:        &fakeGCPClient{reportResult: &gcpmarketplace.ReportResult{ErrorCode: 5, ErrorMessage: "consumer not found"}},
+			wantEvent:  types.WebhookEventMarketplaceUsageReportFailed,
+			wantReason: types.MarketplaceFailureReasonProviderError,
+			wantCode:   "5",
+		},
+		{
+			name:       "gcp call error keeps the raw SDK error out of the webhook",
+			provider:   types.SecretProviderGCPMarketplace,
+			gcp:        &fakeGCPClient{reportErr: ierr.NewError("dial failed at internal host").Mark(ierr.ErrHTTPClient)},
+			wantEvent:  types.WebhookEventMarketplaceUsageReportFailed,
+			wantReason: types.MarketplaceFailureReasonProviderError,
 		},
 		{
 			name:         "gcp missing plan mapping omits message and sets missing_mapping reason",
@@ -253,12 +267,11 @@ func TestReportRecordPublishesUsageReportOutcome(t *testing.T) {
 			wantReason:   types.MarketplaceFailureReasonMissingMapping,
 		},
 		{
-			name:         "azure rejection carries the status and azure's body",
-			provider:     types.SecretProviderAzureMarketplace,
-			azure:        &fakeAzureClient{reportErr: azure409},
-			wantEvent:    types.WebhookEventMarketplaceUsageReportFailed,
-			wantReason:   types.MarketplaceFailureReasonProviderError,
-			wantContains: "status 409",
+			name:       "azure rejection keeps the response body out of the webhook",
+			provider:   types.SecretProviderAzureMarketplace,
+			azure:      &fakeAzureClient{reportErr: azure409},
+			wantEvent:  types.WebhookEventMarketplaceUsageReportFailed,
+			wantReason: types.MarketplaceFailureReasonProviderError,
 		},
 		{
 			name:     "azure zero quantity skip publishes nothing",
@@ -273,13 +286,15 @@ func TestReportRecordPublishesUsageReportOutcome(t *testing.T) {
 			if tt.unmappedPlan {
 				f.rec.PlanID = "plan_unmapped"
 			}
-			if tt.wantEvent == "" {
+			if tt.wantEvent == "" && !tt.markSyncFails {
 				f.rec.Amount = decimal.Zero
 			}
 			usageStore := testutil.NewInMemoryUsageRecordStore()
 			f.rec.EnvironmentID = "env_mkt"
 			f.rec.BaseModel = types.GetDefaultBaseModel(f.ctx)
-			require.NoError(t, usageStore.Create(f.ctx, f.rec))
+			if !tt.markSyncFails {
+				require.NoError(t, usageStore.Create(f.ctx, f.rec))
+			}
 
 			marketplaceConn, err := f.reporter.prepareMarketplaceConnection(f.ctx, f.conn)
 			require.NoError(t, err)
@@ -314,11 +329,11 @@ func TestReportRecordPublishesUsageReportOutcome(t *testing.T) {
 			assert.False(t, internal.UsageRecord.Synced)
 			require.NotNil(t, internal.Error)
 			assert.Equal(t, tt.wantReason, internal.Error.Reason)
-			if tt.wantContains == "" {
-				assert.Empty(t, internal.Error.Message)
-			} else {
-				assert.Contains(t, internal.Error.Message, tt.wantContains)
-			}
+			report.reportRecord(f.ctx, f.rec, []*marketplaceConnection{marketplaceConn}, &temporalModels.MarketplaceUsageReportWorkflowResult{})
+			retried := f.publisher.Events()
+			require.Len(t, retried, 2)
+			assert.Equal(t, events[0].ID, retried[1].ID)
+			assert.Equal(t, tt.wantCode, internal.Error.ProviderErrorCode)
 		})
 	}
 }
@@ -330,11 +345,11 @@ func TestReportRecord_MultiMarketplaceOutcomes(t *testing.T) {
 		gcpResult   *gcpmarketplace.ReportResult
 		wantSynced  bool
 		wantEvents  []struct {
-			eventName    types.WebhookEventName
-			marketplace  types.SecretProvider
-			connID       string
-			agreementID  string
-			wantContains string
+			eventName   types.WebhookEventName
+			marketplace types.SecretProvider
+			connID      string
+			agreementID string
+			wantCode    string
 		}
 	}{
 		{
@@ -342,14 +357,14 @@ func TestReportRecord_MultiMarketplaceOutcomes(t *testing.T) {
 			gcpResult:  &gcpmarketplace.ReportResult{ErrorCode: 5, ErrorMessage: "consumer not found"},
 			wantSynced: false,
 			wantEvents: []struct {
-				eventName    types.WebhookEventName
-				marketplace  types.SecretProvider
-				connID       string
-				agreementID  string
-				wantContains string
+				eventName   types.WebhookEventName
+				marketplace types.SecretProvider
+				connID      string
+				agreementID string
+				wantCode    string
 			}{
 				{types.WebhookEventMarketplaceUsageReportSucceeded, types.SecretProviderAWSMarketplace, "conn_aws", "arn_1", ""},
-				{types.WebhookEventMarketplaceUsageReportFailed, types.SecretProviderGCPMarketplace, "conn_gcp", "consumer_1", "5: consumer not found"},
+				{types.WebhookEventMarketplaceUsageReportFailed, types.SecretProviderGCPMarketplace, "conn_gcp", "consumer_1", "5"},
 			},
 		},
 		{
@@ -362,11 +377,11 @@ func TestReportRecord_MultiMarketplaceOutcomes(t *testing.T) {
 			gcpResult:  &gcpmarketplace.ReportResult{Accepted: true, OperationID: "op_1"},
 			wantSynced: true,
 			wantEvents: []struct {
-				eventName    types.WebhookEventName
-				marketplace  types.SecretProvider
-				connID       string
-				agreementID  string
-				wantContains string
+				eventName   types.WebhookEventName
+				marketplace types.SecretProvider
+				connID      string
+				agreementID string
+				wantCode    string
 			}{
 				{types.WebhookEventMarketplaceUsageReportSucceeded, types.SecretProviderGCPMarketplace, "conn_gcp", "consumer_1", ""},
 			},
@@ -416,13 +431,13 @@ func TestReportRecord_MultiMarketplaceOutcomes(t *testing.T) {
 				assert.Equal(t, want.connID, internal.ConnectionID)
 				assert.Equal(t, want.agreementID, internal.AgreementID)
 				assert.Equal(t, tt.wantSynced, internal.UsageRecord.Synced)
-				if want.wantContains == "" {
+				if want.eventName == types.WebhookEventMarketplaceUsageReportSucceeded {
 					assert.Nil(t, internal.Error)
 					continue
 				}
 				require.NotNil(t, internal.Error)
 				assert.Equal(t, types.MarketplaceFailureReasonProviderError, internal.Error.Reason)
-				assert.Contains(t, internal.Error.Message, want.wantContains)
+				assert.Equal(t, want.wantCode, internal.Error.ProviderErrorCode)
 			}
 		})
 	}
@@ -434,34 +449,30 @@ func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
 	platformMissing := ierr.NewError("aws marketplace credentials are not configured").Mark(ierr.ErrSystem)
 
 	tests := []struct {
-		name         string
-		provider     types.SecretProvider
-		aws          *fakeAWSClient
-		gcp          *fakeGCPClient
-		azure        *fakeAzureClient
-		wantPublish  bool
-		wantContains string
+		name        string
+		provider    types.SecretProvider
+		aws         *fakeAWSClient
+		gcp         *fakeGCPClient
+		azure       *fakeAzureClient
+		wantPublish bool
 	}{
 		{
-			name:         "expired azure secret is the tenant's to fix",
-			provider:     types.SecretProviderAzureMarketplace,
-			azure:        &fakeAzureClient{tokenErr: entraExpired},
-			wantPublish:  true,
-			wantContains: "AADSTS7000222",
+			name:        "expired azure secret is the tenant's to fix",
+			provider:    types.SecretProviderAzureMarketplace,
+			azure:       &fakeAzureClient{tokenErr: entraExpired},
+			wantPublish: true,
 		},
 		{
-			name:         "tenant role that cannot be assumed",
-			provider:     types.SecretProviderAWSMarketplace,
-			aws:          &fakeAWSClient{assumeRoleErr: ierr.NewError("AccessDenied: not authorized").Mark(ierr.ErrValidation)},
-			wantPublish:  true,
-			wantContains: "AccessDenied",
+			name:        "tenant role that cannot be assumed",
+			provider:    types.SecretProviderAWSMarketplace,
+			aws:         &fakeAWSClient{assumeRoleErr: ierr.NewError("AccessDenied: not authorized").Mark(ierr.ErrValidation)},
+			wantPublish: true,
 		},
 		{
-			name:         "tenant gcp wif exchange failure is the tenant's to fix",
-			provider:     types.SecretProviderGCPMarketplace,
-			gcp:          &fakeGCPClient{wifErr: ierr.NewError("oauth2: invalid_grant").Mark(ierr.ErrValidation)},
-			wantPublish:  true,
-			wantContains: "invalid_grant",
+			name:        "tenant gcp wif exchange failure is the tenant's to fix",
+			provider:    types.SecretProviderGCPMarketplace,
+			gcp:         &fakeGCPClient{wifErr: ierr.NewError("oauth2: invalid_grant").Mark(ierr.ErrValidation)},
+			wantPublish: true,
 		},
 		{
 			name:     "transient transport timeout during auth does not publish auth_failed",
@@ -510,7 +521,10 @@ func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
 			assert.Equal(t, "conn_mkt", internal.ConnectionID)
 			require.NotNil(t, internal.Error)
 			assert.Equal(t, types.MarketplaceFailureReasonAuthFailed, internal.Error.Reason)
-			assert.Contains(t, internal.Error.Message, tt.wantContains)
+			assert.Empty(t, internal.Error.ProviderErrorCode)
+			window := internal.Error.OccurredAt.UTC().Truncate(3 * time.Hour).Format(time.RFC3339)
+			assert.Equal(t, marketplaceWebhookEventID(string(types.WebhookEventMarketplaceConnectionAuthFailed),
+				"tenant_mkt", "env_mkt", "conn_mkt", window), events[0].ID)
 		})
 	}
 }
@@ -518,7 +532,7 @@ func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
 func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 	cancelAt := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	agreements := []temporalModels.MarketplaceFlushAgreement{{
-		Marketplace:  types.SecretProviderAzureMarketplace,
+		Marketplace:  types.SecretProviderGCPMarketplace,
 		ConnectionID: "conn_mkt",
 		AgreementID:  "agreement_1",
 	}}
@@ -527,14 +541,13 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 		{ID: "ur_backlog_2", SubscriptionID: "subs_1"},
 	}
 	tests := []struct {
-		name           string
-		result         temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
-		failureReason  types.MarketplaceFailureReason
-		failureMessage string
-		wantEvent      types.WebhookEventName
-		wantAgreements []temporalModels.MarketplaceFlushAgreement
-		wantFailedIDs  []string
-		wantMessage    string
+		name              string
+		result            temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
+		failureReason     types.MarketplaceFailureReason
+		providerErrorCode string
+		wantEvent         types.WebhookEventName
+		wantAgreements    []temporalModels.MarketplaceFlushAgreement
+		wantFailedIDs     []string
 	}{
 		{
 			name:           "flush with nothing left unreported publishes completed",
@@ -547,12 +560,11 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 			result: temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
 				Agreements: agreements, RecordsSucceeded: 1, RecordsFailed: 2, FailedUsageRecords: unreported,
 			},
-			failureReason:  types.MarketplaceFailureReasonProviderError,
-			failureMessage: "status 500",
-			wantEvent:      types.WebhookEventMarketplaceUsageFlushFailed,
-			wantAgreements: agreements,
-			wantFailedIDs:  []string{"ur_backlog_1", "ur_backlog_2"},
-			wantMessage:    "status 500",
+			failureReason:     types.MarketplaceFailureReasonProviderError,
+			providerErrorCode: "5",
+			wantEvent:         types.WebhookEventMarketplaceUsageFlushFailed,
+			wantAgreements:    agreements,
+			wantFailedIDs:     []string{"ur_backlog_1", "ur_backlog_2"},
 		},
 		{
 			name: "multi-marketplace flush publishes one webhook per agreement",
@@ -564,15 +576,14 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 				RecordsFailed:      2,
 				FailedUsageRecords: unreported,
 			},
-			failureReason:  types.MarketplaceFailureReasonProviderError,
-			failureMessage: "status 500",
-			wantEvent:      types.WebhookEventMarketplaceUsageFlushFailed,
+			failureReason:     types.MarketplaceFailureReasonProviderError,
+			providerErrorCode: "5",
+			wantEvent:         types.WebhookEventMarketplaceUsageFlushFailed,
 			wantAgreements: []temporalModels.MarketplaceFlushAgreement{
 				{Marketplace: types.SecretProviderAWSMarketplace, ConnectionID: "conn_aws", AgreementID: "arn_1"},
 				{Marketplace: types.SecretProviderGCPMarketplace, ConnectionID: "conn_gcp", AgreementID: "consumer_1"},
 			},
 			wantFailedIDs: []string{"ur_backlog_1", "ur_backlog_2"},
-			wantMessage:   "status 500",
 		},
 		{
 			name: "missing connection still publishes marketplace and agreement without message",
@@ -585,7 +596,6 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 				FailedUsageRecords: unreported[:1],
 			},
 			failureReason:  types.MarketplaceFailureReasonConnectionUnavailable,
-			failureMessage: "should never leak",
 			wantEvent:      types.WebhookEventMarketplaceUsageFlushFailed,
 			wantAgreements: []temporalModels.MarketplaceFlushAgreement{{Marketplace: types.SecretProviderAWSMarketplace, AgreementID: "agreement_1"}},
 			wantFailedIDs:  []string{"ur_backlog_1"},
@@ -608,7 +618,7 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 
 			flushInput := temporalModels.MarketplaceFlushWebhookInput{
 				TenantID: "tenant_mkt", EnvironmentID: "env_mkt", SubscriptionID: "subs_1", CancelAt: cancelAt,
-				WorkflowRunID: "run_1", Result: tt.result, FailureReason: tt.failureReason, FailureMessage: tt.failureMessage,
+				WorkflowRunID: "run_1", Result: tt.result, FailureReason: tt.failureReason, ProviderErrorCode: tt.providerErrorCode,
 			}
 			err := flush.PublishMarketplaceFlushWebhookActivity(context.Background(), flushInput)
 			require.NoError(t, err)
@@ -656,7 +666,7 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 				}
 				require.NotNil(t, internal.Error)
 				assert.Equal(t, tt.failureReason, internal.Error.Reason)
-				assert.Equal(t, tt.wantMessage, internal.Error.Message)
+				assert.Equal(t, tt.providerErrorCode, internal.Error.ProviderErrorCode)
 				assert.False(t, internal.Error.OccurredAt.IsZero())
 			}
 		})
@@ -682,7 +692,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 		wantFinalRecordID  string
 		wantAgreementCount int
 		wantReason         types.MarketplaceFailureReason
-		wantErrContains    string
+		wantProviderCode   string
 	}{
 		{
 			name:     "partial success across retries leaves only still-unreported billable records including zero amount",
@@ -698,7 +708,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			wantFinalRecordID:  "ur_final",
 			wantAgreementCount: 1,
 			wantReason:         types.MarketplaceFailureReasonProviderError,
-			wantErrContains:    "ThrottlingException",
+			wantProviderCode:   awsmarketplace.StatusDuplicateRecord,
 		},
 		{
 			name:               "missing connection records marketplace agreement and every billable record as failed",
@@ -711,14 +721,13 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			wantReason:         types.MarketplaceFailureReasonConnectionUnavailable,
 		},
 		{
-			name:               "tenant auth rejection classifies flush failure as auth_failed with marketplace message",
+			name:               "tenant auth rejection classifies flush failure as auth_failed without exposing provider text",
 			assumeRoleErr:      ierr.NewError("AccessDenied: not authorized").Mark(ierr.ErrValidation),
 			attempts:           1,
 			wantFailedIDs:      []string{"ur_paid", "ur_zero", "ur_final"},
 			wantFinalRecordID:  "ur_final",
 			wantAgreementCount: 1,
 			wantReason:         types.MarketplaceFailureReasonAuthFailed,
-			wantErrContains:    "AccessDenied",
 		},
 		{
 			name:               "STS transport timeout classifies flush failure as provider_error, not auth_failed",
@@ -728,7 +737,6 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			wantFinalRecordID:  "ur_final",
 			wantAgreementCount: 1,
 			wantReason:         types.MarketplaceFailureReasonProviderError,
-			wantErrContains:    "context deadline exceeded",
 		},
 		{
 			name:               "flexprice platform ErrSystem classifies flush failure as flush_failed without leaking message",
@@ -761,7 +769,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 					if tt.acceptOnAttempt != nil && tt.acceptOnAttempt(attempt, in.Timestamp) {
 						return &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusSuccess, MeteringRecordID: "mr_ok"}, nil
 					}
-					return nil, ierr.NewError("ThrottlingException").Mark(ierr.ErrHTTPClient)
+					return &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusDuplicateRecord}, nil
 				},
 			}
 			f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, aws, nil, nil)
@@ -805,7 +813,8 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			var appErr *temporal.ApplicationError
 			require.True(t, errors.As(lastErr, &appErr))
 			var got temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
-			require.NoError(t, appErr.Details(&got))
+			var code string
+			require.NoError(t, appErr.Details(&got, &code))
 
 			assert.Equal(t, tt.wantFinalRecordID, got.FinalRecordID)
 			assert.Equal(t, tt.wantSucceeded, got.RecordsSucceeded)
@@ -827,9 +836,39 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			}
 			assert.Equal(t, tt.wantFailedIDs, gotFailedIDs)
 			assert.Equal(t, string(tt.wantReason), appErr.Type())
-			if tt.wantErrContains != "" {
-				assert.Contains(t, appErr.Message(), tt.wantErrContains)
-			}
+			assert.Equal(t, tt.wantProviderCode, code)
+			assert.Contains(t, appErr.Message(), "marketplace subscription flush failed")
 		})
 	}
+}
+
+type failingMarketplaceWebhookPublisher struct {
+	*testutil.InMemoryWebhookPublisher
+}
+
+func (*failingMarketplaceWebhookPublisher) PublishWebhook(_ context.Context, _ *types.WebhookEvent) error {
+	return ierr.NewError("publisher unavailable").Mark(ierr.ErrServiceUnavailable)
+}
+
+func TestPublishMarketplaceFlushWebhookActivityReturnsPublishError(t *testing.T) {
+	f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, &fakeAWSClient{}, nil, nil)
+	f.reporter.marketplaceService = service.NewMarketplaceService(service.ServiceParams{
+		WebhookPublisher: &failingMarketplaceWebhookPublisher{InMemoryWebhookPublisher: f.publisher},
+		Logger:           logger.NewNoopLogger(),
+	})
+	flush := &FlushActivities{mktplaceReporter: f.reporter, logger: logger.NewNoopLogger()}
+	input := temporalModels.MarketplaceFlushWebhookInput{
+		TenantID: "tenant_mkt", EnvironmentID: "env_mkt", SubscriptionID: "subs_1", WorkflowRunID: "run_1",
+		FailureReason: types.MarketplaceFailureReasonFlushFailed,
+	}
+	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher unavailable")
+
+	input.FailureReason = ""
+	input.Result.Agreements = []temporalModels.MarketplaceFlushAgreement{{
+		Marketplace: types.SecretProviderAWSMarketplace, ConnectionID: "conn_mkt", AgreementID: "agreement_1",
+	}}
+	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher unavailable")
+
+	f.reporter.marketplaceService = service.NewMarketplaceService(service.ServiceParams{Logger: logger.NewNoopLogger()})
+	require.ErrorContains(t, flush.PublishMarketplaceFlushWebhookActivity(f.ctx, input), "publisher is not configured")
 }

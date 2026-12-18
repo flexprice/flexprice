@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 )
 
 func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *testing.T) {
@@ -40,11 +41,12 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		name           string
 		failAttempts   int
 		flushErr       error
+		legacyVersion  bool
 		wantAttempts   int
 		wantWorkflowOK bool
 		wantPublish    bool
 		wantReason     types.MarketplaceFailureReason
-		wantMessage    string
+		wantCode       string
 		wantFailedIDs  []string
 	}{
 		{
@@ -52,6 +54,12 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 			wantAttempts:   1,
 			wantWorkflowOK: true,
 			wantPublish:    true,
+		},
+		{
+			name:           "history from before the webhook still runs the metering activity",
+			legacyVersion:  true,
+			wantAttempts:   1,
+			wantWorkflowOK: true,
 		},
 		{
 			name:           "fails four attempts then succeeds on fifth and publishes completed once",
@@ -64,11 +72,20 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		{
 			name:          "fails all five attempts and publishes failed once with provider error and unreported records",
 			failAttempts:  5,
-			flushErr:      temporal.NewApplicationErrorWithCause("ThrottlingException", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult),
+			flushErr:      temporal.NewApplicationErrorWithCause("flush failed", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult, "DuplicateRecord"),
 			wantAttempts:  5,
 			wantPublish:   true,
 			wantReason:    types.MarketplaceFailureReasonProviderError,
-			wantMessage:   "ThrottlingException",
+			wantCode:      "DuplicateRecord",
+			wantFailedIDs: []string{"ur_2"},
+		},
+		{
+			name:          "old provider error details never promote free-form text to a provider code",
+			failAttempts:  5,
+			flushErr:      temporal.NewApplicationErrorWithCause("old provider diagnostic text", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult),
+			wantAttempts:  5,
+			wantPublish:   true,
+			wantReason:    types.MarketplaceFailureReasonProviderError,
 			wantFailedIDs: []string{"ur_2"},
 		},
 		{
@@ -99,6 +116,9 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+			if tt.legacyVersion {
+				env.OnGetVersion(marketplaceFlushWebhookChangeID, workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+			}
 
 			attempts := 0
 			env.RegisterActivityWithOptions(func(context.Context, models.MarketplaceSubscriptionFinalUsageFlushActivityInput) (*models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult, error) {
@@ -134,7 +154,7 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 			assert.Equal(t, "subs_1", published[0].SubscriptionID)
 			assert.True(t, cancelAt.Equal(published[0].CancelAt))
 			assert.Equal(t, tt.wantReason, published[0].FailureReason)
-			assert.Equal(t, tt.wantMessage, published[0].FailureMessage)
+			assert.Equal(t, tt.wantCode, published[0].ProviderErrorCode)
 
 			var failedIDs []string
 			for _, rec := range published[0].Result.FailedUsageRecords {
@@ -150,7 +170,9 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishFailureDoesNotFai
 	env.RegisterActivityWithOptions(func(context.Context, models.MarketplaceSubscriptionFinalUsageFlushActivityInput) (*models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult, error) {
 		return &models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{SubscriptionID: "subs_1", RecordsSucceeded: 1}, nil
 	}, activity.RegisterOptions{Name: ActivityMarketplaceSubscriptionFinalUsageFlush})
+	publishAttempts := 0
 	env.RegisterActivityWithOptions(func(context.Context, models.MarketplaceFlushWebhookInput) error {
+		publishAttempts++
 		return errors.New("kafka down")
 	}, activity.RegisterOptions{Name: ActivityPublishMarketplaceFlushWebhook})
 
@@ -163,4 +185,5 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishFailureDoesNotFai
 
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
+	assert.Equal(t, 3, publishAttempts)
 }

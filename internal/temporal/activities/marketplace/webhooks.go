@@ -2,8 +2,11 @@ package marketplace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -11,10 +14,9 @@ import (
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
+const marketplaceAuthFailureWindow = 3 * time.Hour
+
 func usageRecordSnapshot(rec *usagerecord.UsageRecord) *webhookDto.MarketplaceUsageRecord {
-	if rec == nil {
-		return nil
-	}
 	return &webhookDto.MarketplaceUsageRecord{
 		ID:                 rec.ID,
 		CustomerID:         rec.CustomerID,
@@ -39,16 +41,17 @@ func (r *MarketplaceReporter) publishConnectionAuthFailed(ctx context.Context, c
 		return
 	}
 
+	failure := webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonAuthFailed, "")
+	window := failure.OccurredAt.UTC().Truncate(marketplaceAuthFailureWindow).Format(time.RFC3339)
+	eventID := marketplaceWebhookEventID(string(types.WebhookEventMarketplaceConnectionAuthFailed),
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), conn.ID, window)
+
 	// The event is about the connection, which is not a webhook entity type, so none is set.
-	r.marketplaceService.PublishWebhook(ctx, types.WebhookEventMarketplaceConnectionAuthFailed, "", "", &webhookDto.InternalMarketplaceEvent{
+	_ = r.marketplaceService.PublishWebhook(ctx, types.WebhookEventMarketplaceConnectionAuthFailed, "", "", &webhookDto.InternalMarketplaceEvent{
 		Marketplace:  conn.ProviderType,
 		ConnectionID: conn.ID,
-		Error: &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonAuthFailed,
-			Message:    err.Error(),
-			OccurredAt: clock.Now(),
-		},
-	}, "")
+		Error:        failure,
+	}, eventID)
 }
 
 // publishUsageReportOutcome tells the tenant whether one marketplace accepted rec during the
@@ -61,12 +64,23 @@ func (r *MarketplaceReporter) publishUsageReportOutcome(
 	marketplaceConn *marketplaceConnection,
 	failure *webhookDto.MarketplaceError,
 ) {
-	r.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, rec.SubscriptionID, &webhookDto.InternalMarketplaceEvent{
+	agreementID := marketplaceConn.agreementIDFor(rec.SubscriptionID)
+	eventID := ""
+	if failure != nil {
+		eventID = marketplaceWebhookEventID(string(eventName), types.GetTenantID(ctx), types.GetEnvironmentID(ctx),
+			rec.ID, string(marketplaceConn.conn.ProviderType), marketplaceConn.conn.ID, agreementID, string(failure.Reason))
+	}
+	_ = r.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, rec.SubscriptionID, &webhookDto.InternalMarketplaceEvent{
 		Marketplace:    marketplaceConn.conn.ProviderType,
 		ConnectionID:   marketplaceConn.conn.ID,
 		SubscriptionID: rec.SubscriptionID,
-		AgreementID:    marketplaceConn.agreementIDFor(rec.SubscriptionID),
+		AgreementID:    agreementID,
 		UsageRecord:    usageRecordSnapshot(rec),
 		Error:          failure,
-	}, "")
+	}, eventID)
+}
+
+func marketplaceWebhookEventID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return types.UUID_PREFIX_SYSTEM_EVENT + "_" + hex.EncodeToString(sum[:16])
 }

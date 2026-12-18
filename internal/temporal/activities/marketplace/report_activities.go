@@ -146,17 +146,18 @@ func (a *ReportActivities) reportRecord(
 			"agreement_id", entry.AgreementID, "reporting_id", entry.ReportingID)
 	}
 
-	if err := a.usageRecordRepo.MarkSynced(ctx, rec.ID, rec.Syncs, rec.Synced); err != nil {
+	syncSaveErr := a.usageRecordRepo.MarkSynced(ctx, rec.ID, rec.Syncs, rec.Synced)
+	if syncSaveErr != nil {
 		a.logger.Error(ctx, "marketplace usage report: failed to record usage sync state",
 			"tenant_id", tenantID, "environment_id", environmentID,
-			"subscription_id", rec.SubscriptionID, "usage_record_id", rec.ID, "error", err, "stage", "mark_synced")
+			"subscription_id", rec.SubscriptionID, "usage_record_id", rec.ID, "error", syncSaveErr, "stage", "mark_synced")
 		rec.Synced = false
 	}
 
 	for _, marketplaceConn := range reportableConns {
 		marketplace := string(marketplaceConn.conn.ProviderType)
 		switch failure, failed := failures[marketplace]; {
-		case slices.Contains(reportedMarketplaces, marketplace):
+		case syncSaveErr == nil && slices.Contains(reportedMarketplaces, marketplace):
 			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportSucceeded, rec, marketplaceConn, nil)
 		case failed:
 			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportFailed, rec, marketplaceConn, failure)

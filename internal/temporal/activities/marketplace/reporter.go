@@ -320,10 +320,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing license_arn, customer_aws_account_id, or plan dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonMissingMapping,
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonMissingMapping, "")
 	}
 
 	// ProductCode is sent only for legacy products; for concurrent-agreements products the license
@@ -342,10 +339,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "amount", rec.Amount, "currency", rec.Currency, "quantity", quantity,
 			"error", "quantity out of the range aws accepts", "stage", "convert_quantity")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonInvalidQuantity,
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonInvalidQuantity, "")
 	}
 
 	res, err := r.awsClient.BatchMeterUsage(ctx, marketplaceConn.awsCreds, marketplaceConn.awsRegion, awsmarketplace.UsageRecordInput{
@@ -362,22 +356,14 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "batch_meter_usage")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonProviderError,
-			Message:    err.Error(),
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, "")
 	}
 	if res == nil {
 		// AWS returned the record as unprocessed; leaving it unsynced retries it next run.
 		r.logger.Info(ctx, "marketplace usage report: aws did not process the usage record, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount)
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonProviderError,
-			Message:    "UnprocessedRecord",
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, "")
 	}
 
 	// A present result is not the same as an accepted record — AWS's Status must be checked.
@@ -429,13 +415,10 @@ func (r *MarketplaceReporter) checkAWSResultStatus(
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", conn.ID, "license_arn", licenseArn, "dimension", dimension, "amount", rec.Amount,
 			"aws_status", res.Status, "error", "unrecognized_aws_status")
+		return webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, "")
 	}
 
-	return &webhookDto.MarketplaceError{
-		Reason:     types.MarketplaceFailureReasonProviderError,
-		Message:    res.Status,
-		OccurredAt: clock.Now(),
-	}
+	return webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, res.Status)
 }
 
 // loadAWSMappings indexes the connection's subscription, customer and plan mappings.
@@ -551,10 +534,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing usage_reporting_id or plan service_name/metric_name mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonMissingMapping,
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonMissingMapping, "")
 	}
 
 	if err := plan.metricValueType.Validate(); err != nil {
@@ -562,10 +542,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"metric_value_type", plan.metricValueType, "error", err, "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonMissingMapping,
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonMissingMapping, "")
 	}
 
 	// Only called for USD records (see isEligibleForReport). Always a whole number of cents, sent as
@@ -588,11 +565,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 		r.logger.Error(ctx, "marketplace usage report: gcp services report call failed", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", err, "stage", "services_report")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonProviderError,
-			Message:    err.Error(),
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, "")
 	}
 
 	// HTTP 200 is not the same as accepted — reportErrors must be checked. Common codes:
@@ -602,11 +575,11 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", "rejected_by_gcp", "error_code", reportResult.ErrorCode,
 			"error_message", reportResult.ErrorMessage)
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonProviderError,
-			Message:    strconv.FormatInt(reportResult.ErrorCode, 10) + ": " + reportResult.ErrorMessage,
-			OccurredAt: clock.Now(),
+		code := ""
+		if reportResult.ErrorCode != 0 {
+			code = strconv.FormatInt(reportResult.ErrorCode, 10)
 		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, code)
 	}
 
 	// GCP returns no per-record receipt; the operationId echoed back (== rec.ID) becomes this
@@ -736,10 +709,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing resource_id or plan plan_id/dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonMissingMapping,
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonMissingMapping, "")
 	}
 
 	// Only called for USD records (see isEligibleForReport). Azure's quantity is a double, but is
@@ -781,11 +751,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "resource_id", resourceID, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "usage_event")
-		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
-			Reason:     types.MarketplaceFailureReasonProviderError,
-			Message:    err.Error(),
-			OccurredAt: clock.Now(),
-		}
+		return types.UsageRecordSyncEntry{}, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonProviderError, "")
 	}
 
 	return types.UsageRecordSyncEntry{

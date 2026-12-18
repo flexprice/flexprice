@@ -10,6 +10,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+const marketplaceFlushWebhookChangeID = "marketplace-flush-outcome-webhook"
+
 const (
 	// Workflow name - must match the function name
 	WorkflowMarketplaceSubscriptionFinalUsageFlush = "MarketplaceSubscriptionFinalUsageFlushWorkflow"
@@ -40,6 +42,7 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 	}
 	ctx = workflow.WithActivityOptions(ctx, ao)
 
+	webhookVersion := workflow.GetVersion(ctx, marketplaceFlushWebhookChangeID, workflow.DefaultVersion, 1)
 	var result models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
 	err := workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, models.MarketplaceSubscriptionFinalUsageFlushActivityInput{
 		SubscriptionID: input.SubscriptionID,
@@ -47,7 +50,9 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 		TenantID:       input.TenantID,
 		EnvironmentID:  input.EnvironmentID,
 	}).Get(ctx, &result)
-	publishMarketplaceFlushOutcome(ctx, input, result, err)
+	if webhookVersion == 1 {
+		publishMarketplaceFlushOutcome(ctx, input, result, err)
+	}
 	if err != nil {
 		log.Error("MarketplaceSubscriptionFinalUsageFlushWorkflow activity failed",
 			"subscription_id", input.SubscriptionID, "error", err)
@@ -85,13 +90,16 @@ func publishMarketplaceFlushOutcome(
 	}
 	var appErr *temporal.ApplicationError
 	if errors.As(flushErr, &appErr) && appErr.HasDetails() {
-		if err := appErr.Details(&webhookInput.Result); err != nil {
+		if err := appErr.Details(&webhookInput.Result, &webhookInput.ProviderErrorCode); err != nil {
 			workflow.GetLogger(ctx).Error("failed to read the marketplace flush result from its error",
 				"error", err, "subscription_id", input.SubscriptionID)
 		}
 	}
 	if flushErr != nil {
-		webhookInput.FailureReason, webhookInput.FailureMessage = flushFailureDetails(appErr)
+		webhookInput.FailureReason = flushFailureReason(appErr)
+		if !webhookInput.FailureReason.HasProviderMessage() {
+			webhookInput.ProviderErrorCode = ""
+		}
 	}
 
 	ctx, _ = workflow.NewDisconnectedContext(ctx)
@@ -106,19 +114,13 @@ func publishMarketplaceFlushOutcome(
 	}
 }
 
-// flushFailureDetails maps a Temporal application error to a safe webhook failure reason. Raw
-// activity and database messages are dropped; only validated provider reasons forward their message,
-// and any other failure falls back to flush_failed with no message.
-func flushFailureDetails(appErr *temporal.ApplicationError) (types.MarketplaceFailureReason, string) {
+func flushFailureReason(appErr *temporal.ApplicationError) types.MarketplaceFailureReason {
 	if appErr == nil {
-		return types.MarketplaceFailureReasonFlushFailed, ""
+		return types.MarketplaceFailureReasonFlushFailed
 	}
 	reason := types.MarketplaceFailureReason(appErr.Type())
 	if reason.Validate() != nil {
-		return types.MarketplaceFailureReasonFlushFailed, ""
+		return types.MarketplaceFailureReasonFlushFailed
 	}
-	if !reason.HasProviderMessage() {
-		return reason, ""
-	}
-	return reason, appErr.Message()
+	return reason
 }

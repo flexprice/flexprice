@@ -66,8 +66,7 @@ func (r MarketplaceFailureReason) Validate() error {
 	}
 }
 
-// HasProviderMessage reports whether this reason comes from a marketplace response whose redacted
-// message should be included in the webhook payload.
+// HasProviderMessage reports whether this reason may have structured provider error details.
 func (r MarketplaceFailureReason) HasProviderMessage() bool {
 	return r == MarketplaceFailureReasonAuthFailed || r == MarketplaceFailureReasonProviderError
 }

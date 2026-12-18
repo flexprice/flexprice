@@ -2,10 +2,7 @@ package marketplace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -138,7 +135,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	marketplaceConns := make([]*marketplaceConnection, 0, len(subMappings))
 	connectionResolutionFailed := false
 	var failureReason types.MarketplaceFailureReason
-	var failureMessage string
+	var providerErrorCode string
 	for _, m := range subMappings {
 		conn, err := a.mappingConnection(ctx, m)
 		if err != nil {
@@ -166,10 +163,8 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 					failureReason = types.MarketplaceFailureReasonConnectionUnavailable
 				case ierr.IsValidation(err):
 					failureReason = types.MarketplaceFailureReasonAuthFailed
-					failureMessage = err.Error()
 				case ierr.IsHTTPClient(err):
 					failureReason = types.MarketplaceFailureReasonProviderError
-					failureMessage = err.Error()
 				}
 			}
 			result.Agreements = append(result.Agreements, temporalModels.MarketplaceFlushAgreement{
@@ -229,7 +224,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		_, recFailure := a.reportRecord(ctx, rec, rec.PeriodEnd, marketplaceConns, result)
 		if recFailure != nil && failureReason == "" {
 			failureReason = recFailure.Reason
-			failureMessage = recFailure.Message
+			providerErrorCode = recFailure.ProviderErrorCode
 		}
 	}
 
@@ -261,15 +256,14 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		finalUsageFlushFailed, finalFailure = a.reportRecord(ctx, finalUsageFlush, cancelAt.Add(-reportTimestampSafetyMargin), marketplaceConns, result)
 		if finalFailure != nil && failureReason == "" {
 			failureReason = finalFailure.Reason
-			failureMessage = finalFailure.Message
+			providerErrorCode = finalFailure.ProviderErrorCode
 		}
 	}
 
 	if connectionResolutionFailed || finalUsageFlushFailed || result.RecordsFailed > 0 {
 		// Returning an error retries the whole activity; connections already holding a sync entry are
-		// skipped on retry. The failure reason rides on the Temporal ApplicationError's Type (and
-		// the redacted marketplace message on Message when reached), while the attempt's result rides
-		// in Details.
+		// skipped on retry. The error type carries the reason, and details carry the attempt result
+		// followed by the optional structured provider code.
 		flushErr := ierr.NewErrorf("marketplace subscription flush failed for subscription %s", input.SubscriptionID).
 			WithReportableDetails(map[string]any{
 				"subscription_id":              input.SubscriptionID,
@@ -283,11 +277,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		if failureReason == "" {
 			failureReason = types.MarketplaceFailureReasonFlushFailed
 		}
-		errMsg := flushErr.Error()
-		if failureReason.HasProviderMessage() && failureMessage != "" {
-			errMsg = failureMessage
-		}
-		return nil, temporal.NewApplicationErrorWithCause(errMsg, string(failureReason), flushErr, result)
+		return nil, temporal.NewApplicationErrorWithCause(flushErr.Error(), string(failureReason), flushErr, result, providerErrorCode)
 	}
 
 	// Emitted through the structured logger, not the workflow logger, so a completed run is greppable
@@ -336,10 +326,7 @@ func (a *FlushActivities) reportRecord(
 		result.RecordsFailed++
 		result.FailedUsageRecords = append(result.FailedUsageRecords, usageRecordSnapshot(rec))
 		if len(marketplaceConns) > 0 {
-			return true, &webhookDto.MarketplaceError{
-				Reason:     types.MarketplaceFailureReasonConnectionUnavailable,
-				OccurredAt: clock.Now(),
-			}
+			return true, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonConnectionUnavailable, "")
 		}
 		return true, nil
 	}
@@ -542,13 +529,7 @@ func (a *FlushActivities) PublishMarketplaceFlushWebhookActivity(ctx context.Con
 	var failure *webhookDto.MarketplaceError
 	if input.FailureReason != "" {
 		eventName = types.WebhookEventMarketplaceUsageFlushFailed
-		failure = &webhookDto.MarketplaceError{
-			Reason:     input.FailureReason,
-			OccurredAt: clock.Now(),
-		}
-		if input.FailureReason.HasProviderMessage() {
-			failure.Message = input.FailureMessage
-		}
+		failure = webhookDto.NewMarketplaceError(input.FailureReason, input.ProviderErrorCode)
 	}
 
 	result := input.Result
@@ -564,7 +545,7 @@ func (a *FlushActivities) PublishMarketplaceFlushWebhookActivity(ctx context.Con
 	if len(result.Agreements) == 0 {
 		if failure != nil {
 			eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, nil, 0)
-			a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &event, eventID)
+			return a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &event, eventID)
 		}
 		return nil
 	}
@@ -575,7 +556,9 @@ func (a *FlushActivities) PublishMarketplaceFlushWebhookActivity(ctx context.Con
 		marketplaceEvent.ConnectionID = flushAgreement.ConnectionID
 		marketplaceEvent.AgreementID = flushAgreement.AgreementID
 		eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, &flushAgreement, i)
-		a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &marketplaceEvent, eventID)
+		if err := a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &marketplaceEvent, eventID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -597,6 +580,5 @@ func flushWebhookEventID(
 	} else {
 		parts = append(parts, "no_agreement")
 	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-	return types.UUID_PREFIX_SYSTEM_EVENT + "_" + hex.EncodeToString(sum[:16])
+	return marketplaceWebhookEventID(parts...)
 }

@@ -119,15 +119,14 @@ type MarketplaceFlushAgreement struct {
 }
 
 // MarketplaceFlushWebhookInput is the flush's final outcome, after every retry. Result is the last
-// attempt's; FailureReason is set when the flush failed, and FailureMessage is set only when the
-// marketplace itself returned an error.
+// attempt's. FailureReason and ProviderErrorCode describe a failed attempt.
 type MarketplaceFlushWebhookInput struct {
-	TenantID       string                                               `json:"tenant_id"`
-	EnvironmentID  string                                               `json:"environment_id"`
-	SubscriptionID string                                               `json:"subscription_id"`
-	CancelAt       time.Time                                            `json:"cancel_at"`
-	WorkflowRunID  string                                               `json:"workflow_run_id,omitempty"`
-	Result         MarketplaceSubscriptionFinalUsageFlushWorkflowResult `json:"result"`
-	FailureReason  types.MarketplaceFailureReason                       `json:"failure_reason,omitempty"`
-	FailureMessage string                                               `json:"failure_message,omitempty"`
+	TenantID          string                                               `json:"tenant_id"`
+	EnvironmentID     string                                               `json:"environment_id"`
+	SubscriptionID    string                                               `json:"subscription_id"`
+	CancelAt          time.Time                                            `json:"cancel_at"`
+	WorkflowRunID     string                                               `json:"workflow_run_id,omitempty"`
+	Result            MarketplaceSubscriptionFinalUsageFlushWorkflowResult `json:"result"`
+	FailureReason     types.MarketplaceFailureReason                       `json:"failure_reason,omitempty"`
+	ProviderErrorCode string                                               `json:"provider_error_code,omitempty"`
 }

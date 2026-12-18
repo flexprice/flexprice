@@ -18,8 +18,8 @@ type MarketplaceService interface {
 
 	// PublishWebhook sends one marketplace event. When eventID is non-empty it is used as the
 	// system-event ID so retries deduplicate in system_events and Svix; otherwise a fresh ID is
-	// generated. Best effort: a failure is logged, never returned.
-	PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string)
+	// generated. Publication errors are logged and returned to callers that can retry.
+	PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string) error
 }
 
 type marketplaceService struct {
@@ -280,9 +280,12 @@ func (s *marketplaceService) createMappingIfAbsent(
 	return mapping, nil
 }
 
-func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string) {
+func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string) error {
 	if s.WebhookPublisher == nil {
-		return
+		err := ierr.NewError("marketplace webhook publisher is not configured").Mark(ierr.ErrSystem)
+		s.Logger.Error(ctx, "failed to publish marketplace webhook event",
+			"error", err, "event_name", eventName, "entity_id", entityID)
+		return err
 	}
 
 	webhookEvent, err := types.NewWebhookEvent(eventName).
@@ -294,11 +297,13 @@ func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types
 	if err != nil {
 		s.Logger.Error(ctx, "failed to build marketplace webhook event",
 			"error", err, "event_name", eventName, "entity_id", entityID)
-		return
+		return err
 	}
 
 	if err := s.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
 		s.Logger.Error(ctx, "failed to publish marketplace webhook event",
 			"error", err, "event_name", eventName, "event_id", webhookEvent.ID, "entity_id", entityID)
+		return err
 	}
+	return nil
 }

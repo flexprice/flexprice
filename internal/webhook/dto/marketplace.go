@@ -5,6 +5,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -23,13 +24,20 @@ type MarketplaceUsageRecord struct {
 	Syncs              map[string]types.UsageRecordSyncEntry `json:"syncs,omitempty"`
 }
 
-// MarketplaceError is the failure a marketplace event reports. Reason is always a stable constant
-// tenants can branch on; Message is populated only when the marketplace itself returned an error
-// (with tenant secrets removed).
+// MarketplaceError carries a stable failure reason and a structured provider error code when available.
 type MarketplaceError struct {
-	Reason     types.MarketplaceFailureReason `json:"reason"`
-	Message    string                         `json:"message,omitempty"`
-	OccurredAt time.Time                      `json:"occurred_at"`
+	Reason            types.MarketplaceFailureReason `json:"reason"`
+	ProviderErrorCode string                         `json:"provider_error_code,omitempty"`
+	OccurredAt        time.Time                      `json:"occurred_at"`
+}
+
+// NewMarketplaceError timestamps a webhook failure.
+func NewMarketplaceError(reason types.MarketplaceFailureReason, providerErrorCode string) *MarketplaceError {
+	return &MarketplaceError{
+		Reason:            reason,
+		ProviderErrorCode: providerErrorCode,
+		OccurredAt:        clock.Now(),
+	}
 }
 
 // InternalMarketplaceEvent is what the publisher puts in WebhookEvent.Payload for every marketplace

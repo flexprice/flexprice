@@ -19869,7 +19869,7 @@ const docTemplate = `{
         },
         "/webhook-events/marketplace.connection.auth_failed": {
             "post": {
-                "description": "Fired when a marketplace connection fails to authenticate during a reporting run, for example an expired Azure client secret or an AWS role that can no longer be assumed. Carries connection_id and error. Doc-only for parsing.",
+                "description": "Fired when a marketplace rejects a connection's credentials. Repeated failures for the same connection reuse the event ID within each three-hour UTC window. Carries connection_id and error. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19892,7 +19892,7 @@ const docTemplate = `{
         },
         "/webhook-events/marketplace.usage_flush.completed": {
             "post": {
-                "description": "Fired once a cancelled subscription's final usage has been reported. Delink the mapping or end the marketplace agreement only after this event. Doc-only for parsing.",
+                "description": "Fired once a cancelled subscription's final usage flush completes without a reporting failure. A flush can complete without sending a final record when no final window is needed or when the record is skipped, such as for non-USD, negative, or zero-quantity Azure usage. Delink the mapping or end the marketplace agreement only after this event. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19915,7 +19915,7 @@ const docTemplate = `{
         },
         "/webhook-events/marketplace.usage_flush.failed": {
             "post": {
-                "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason (plus marketplace error message when reached). Doc-only for parsing.",
+                "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason, occurrence time, and provider_error_code when available. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19938,7 +19938,7 @@ const docTemplate = `{
         },
         "/webhook-events/marketplace.usage_report.failed": {
             "post": {
-                "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Carries connection_id, subscription_id, agreement_id, usage_record, and error. Doc-only for parsing.",
+                "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Retries for the same record, destination, and reason reuse the event ID. Carries connection_id, subscription_id, agreement_id, usage_record, and error. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19961,7 +19961,7 @@ const docTemplate = `{
         },
         "/webhook-events/marketplace.usage_report.succeeded": {
             "post": {
-                "description": "Fired when AWS, GCP or Azure Marketplace accepts a usage record from the reporting cron. usage_record.syncs carries the marketplace's reporting id. Not fired when Azure's zero quantity is skipped. Doc-only for parsing.",
+                "description": "Fired after AWS, GCP or Azure Marketplace accepts a usage record and Flexprice saves the marketplace's reporting receipt in usage_record.syncs. Skipped records, such as zero-quantity Azure records, produce no success event. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -48834,10 +48834,10 @@ const docTemplate = `{
         "webhookDto.MarketplaceError": {
             "type": "object",
             "properties": {
-                "message": {
+                "occurred_at": {
                     "type": "string"
                 },
-                "occurred_at": {
+                "provider_error_code": {
                     "type": "string"
                 },
                 "reason": {

@@ -50344,12 +50344,12 @@
       "webhookDto.MarketplaceError": {
         "type": "object",
         "properties": {
-          "message": {
-            "type": "string"
-          },
           "occurred_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "provider_error_code": {
+            "type": "string"
           },
           "reason": {
             "$ref": "#/components/schemas/types.MarketplaceFailureReason"
