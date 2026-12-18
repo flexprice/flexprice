@@ -65,10 +65,14 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	}
 	ctx = types.SetUserID(ctx, userID)
 
-	newTenant := (&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx)
-	if req.CreateProduction {
-		newTenant = tenant.NewBuilder(newTenant).WithInternalStatus(types.TenantInternalStatusActive).Build()
+	tenantBuilder := tenant.NewBuilder((&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx))
+	if s.Config != nil {
+		tenantBuilder = tenantBuilder.WithBillingScope(s.Config.Billing.NormalizedTenantScope())
 	}
+	if req.CreateProduction {
+		tenantBuilder = tenantBuilder.WithInternalStatus(types.TenantInternalStatusActive)
+	}
+	newTenant := tenantBuilder.Build()
 	owner := newOwner(ctx, userID, req.Email)
 	envs := newEnvironments(ctx, req.CreateProduction)
 
@@ -214,14 +218,14 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 	}
 
 	resp := admindto.NewTenantDetailResponse(t)
-	resp.CloudSynced = lo.ToPtr(s.syncsToCloud(tenantID))
+	resp.CloudSynced = lo.ToPtr(s.syncsToCloud(t))
 	return resp, nil
 }
 
-func (s *tenantService) syncsToCloud(tenantID string) bool {
-	if s.Config == nil {
+func (s *tenantService) syncsToCloud(t *tenant.Tenant) bool {
+	if s.Config == nil || t == nil {
 		return false
 	}
 	billing := s.Config.Billing
-	return billing.IsSelfBillingEnabled() && !billing.IsBillingTenant(tenantID)
+	return billing.IsSelfBillingEnabled() && billing.BillsTenant(t.ID, t.BillingScope)
 }

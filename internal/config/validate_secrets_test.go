@@ -215,3 +215,28 @@ func TestNewValidatedConfigNonLocalRejectsDefaults(t *testing.T) {
 		t.Fatal("non-local mode with default secrets must fail")
 	}
 }
+
+func TestNewValidatedConfigRejectsOverlongBillingTenantScope(t *testing.T) {
+	t.Setenv("FLEXPRICE_DEPLOYMENT_MODE", string(types.ModeAPI))
+	t.Setenv("FLEXPRICE_AUTH_SECRET", "a-real-32-byte-production-secret-value")
+	t.Setenv("FLEXPRICE_AUTH_API_KEY_KEYS", "{}")
+	t.Setenv("FLEXPRICE_SECRETS_ENCRYPTION_KEY", "a-real-production-encryption-key")
+
+	tests := []struct {
+		name    string
+		scope   string
+		wantErr bool
+	}{
+		{"valid_scope", "partner", false},
+		{"too_long_scope", strings.Repeat("a", maxTenantScopeLength+1), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("FLEXPRICE_BILLING_TENANT_SCOPE", tt.scope)
+			_, err := NewValidatedConfig()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("scope %q: err=%v wantErr=%v", tt.scope, err, tt.wantErr)
+			}
+		})
+	}
+}

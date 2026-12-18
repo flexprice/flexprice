@@ -18,6 +18,9 @@ func (s *selfBillingService) Summary(ctx context.Context, tenantID string) (_ *d
 	if err != nil {
 		return nil, err
 	}
+	if !s.billsTenant(t) {
+		return nil, errDisabled
+	}
 
 	remote, err := s.client.Summary(ctx, s.extID(tenantID))
 	if err != nil {
@@ -33,8 +36,8 @@ func (s *selfBillingService) Summary(ctx context.Context, tenantID string) (_ *d
 	out := &dto.SelfBillingSummaryResponse{
 		Status:   status,
 		Invoices: lo.Map(remote.invoices, toSelfBillingInvoice),
-		Usage: remote.usage,
-		Plans: remote.plans,
+		Usage:    remote.usage,
+		Plans:    remote.plans,
 	}
 	if remote.subscription != nil {
 		out.SubscriptionStatus = remote.subscription.status
@@ -48,6 +51,14 @@ func (s *selfBillingService) PortalSession(ctx context.Context, tenantID string)
 	defer func() { s.logRemoteFailure(ctx, "portal_session", tenantID, err) }()
 
 	if !s.enabled() {
+		return nil, errDisabled
+	}
+
+	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.billsTenant(t) {
 		return nil, errDisabled
 	}
 

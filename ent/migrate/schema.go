@@ -3843,6 +3843,7 @@ var (
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(100)"}},
 		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "internal_status", Type: field.TypeString, Default: "trialing", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "billing_scope", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(64)"}},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "billing_details", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
@@ -3857,7 +3858,7 @@ var (
 			{
 				Name:    "idx_tenant_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{TenantsColumns[4]},
+				Columns: []*schema.Column{TenantsColumns[5]},
 			},
 		},
 	}

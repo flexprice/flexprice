@@ -84,6 +84,14 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			updated = t
 			return nil
 		}
+		// Reject cross-scope status writes before touching the shared row: skipping Cloud sync here
+		// would let the owning deployment's next hourly sync revert the local change.
+		if s.Config != nil && !s.Config.Billing.MatchesTenantScope(t.BillingScope) {
+			return ierr.NewError("tenant belongs to another billing scope").
+				WithHint("Manage this tenant's status from the deployment that owns its billing scope").
+				WithReportableDetails(map[string]any{"tenant_id": tenantID, "billing_scope": t.BillingScope}).
+				Mark(ierr.ErrInvalidOperation)
+		}
 		if prev == types.TenantInternalStatusActive && target == types.TenantInternalStatusTrialing {
 			return ierr.NewError("cannot transition active tenant back to trialing").
 				WithHint("Only transitions to suspended are allowed from active").
@@ -124,7 +132,7 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			"to", target,
 			"trial_days", change.TrialDays,
 			"plan_id", change.PlanID,
-			"cloud_synced", s.syncsToCloud(tenantID),
+			"cloud_synced", s.billsTenant(updated),
 		)
 
 		event, reason := adminStatusAlert(target)
@@ -152,15 +160,11 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	return updated, nil
 }
 
-func (s *selfBillingService) syncsToCloud(tenantID string) bool {
-	return s.enabled() && !s.Config.Billing.IsBillingTenant(tenantID)
-}
-
 // syncRemoteForStatusChange moves the tenant's Flexprice Cloud subscription to match the change and reports whether it
 // created a trial.
 func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *tenant.Tenant, from types.TenantInternalStatus, change TenantStatusChange) (bool, error) {
 	tenantID := t.ID
-	if !s.syncsToCloud(tenantID) {
+	if !s.billsTenant(t) {
 		if change.customTrial() {
 			return false, ierr.NewError("trial_days and plan_id need Flexprice Cloud").
 				WithHint("This tenant is not synced to Flexprice Cloud; omit trial_days and plan_id to change its status locally").

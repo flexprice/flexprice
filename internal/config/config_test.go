@@ -228,6 +228,62 @@ func TestBillingConfig_IsBillingTenant(t *testing.T) {
 	assert.False(t, BillingConfig{TenantID: "t_b"}.IsBillingTenant("t_x"))
 }
 
+func TestBillingConfig_TenantScope(t *testing.T) {
+	tests := []struct {
+		name         string
+		cfg          BillingConfig
+		tenantID     string
+		billingScope string
+		wantMatch    bool
+		wantBills    bool
+	}{
+		{"unscoped_matches_unscoped", BillingConfig{}, "t1", "", true, true},
+		{"unscoped_rejects_scoped", BillingConfig{}, "t1", "partner", false, false},
+		{"scoped_matches_same_scope", BillingConfig{TenantScope: "partner"}, "t1", "partner", true, true},
+		{"scoped_trims_whitespace", BillingConfig{TenantScope: " partner "}, "t1", "partner", true, true},
+		{"scoped_rejects_unscoped", BillingConfig{TenantScope: "partner"}, "t1", "", false, false},
+		{"scoped_rejects_other_scope", BillingConfig{TenantScope: "partner"}, "t1", "other", false, false},
+		{"billing_tenant_excluded_even_when_scope_matches", BillingConfig{TenantID: "t_b", TenantScope: "partner"}, "t_b", "partner", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantMatch, tt.cfg.MatchesTenantScope(tt.billingScope))
+			assert.Equal(t, tt.wantBills, tt.cfg.BillsTenant(tt.tenantID, tt.billingScope))
+		})
+	}
+}
+
+func TestBillingConfig_ValidateTenantScope(t *testing.T) {
+	tests := []struct {
+		name    string
+		scope   string
+		wantErr bool
+	}{
+		{"empty_ok", "", false},
+		{"max_ascii_ok", strings.Repeat("a", maxTenantScopeLength), false},
+		{"over_max_ascii_rejected", strings.Repeat("a", maxTenantScopeLength+1), true},
+		{"max_runes_ok", strings.Repeat("é", maxTenantScopeLength), false},
+		{"over_max_runes_rejected", strings.Repeat("é", maxTenantScopeLength+1), true},
+		{"whitespace_trimmed_before_limit", " " + strings.Repeat("a", maxTenantScopeLength) + " ", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := BillingConfig{TenantScope: tt.scope}.validateTenantScope()
+			assert.Equal(t, tt.wantErr, err != nil)
+		})
+	}
+}
+
+func TestBillingTenantScope_FromEnv(t *testing.T) {
+	t.Setenv("FLEXPRICE_BILLING_TENANT_SCOPE", "partner")
+
+	cfg, err := NewConfig()
+	if err != nil {
+		t.Fatalf("NewConfig() error: %v", err)
+	}
+	assert.Equal(t, "partner", cfg.Billing.TenantScope)
+}
+
 func TestBillingConfig_HasSecureZapierWebhookURL(t *testing.T) {
 	tests := []struct {
 		url  string
