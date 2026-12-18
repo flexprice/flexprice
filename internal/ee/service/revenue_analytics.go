@@ -49,6 +49,7 @@ func (s *revenueAnalyticsService) GetDetailedCostAnalytics(
 		Expand:             req.Expand,
 		PropertyFilters:    req.PropertyFilters,
 		IncludeChildren:    req.IncludeChildren,
+		BilledCostsOnly:    true,
 	})
 	if err != nil {
 		return nil, err
