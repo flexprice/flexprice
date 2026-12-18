@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1425,6 +1426,12 @@ func (s *LineItemProrationServiceSuite) TestLatestCancellationCreditsPrepaidRene
 	cancel(0)
 	s.recordBilledPeriod(lines[0].ID, paid.Amount, start, end)
 	cancel(-20)
-	s.recordBilledPeriod(lines[0].ID, decimal.NewFromInt(-90), start, end)
+	s.recordBilledPeriod(lines[0].ID, decimal.NewFromInt(-80), start, end)
+	s.recordBilledPeriod(lines[1].ID, decimal.NewFromInt(-10), start, end)
 	cancel(-10)
+
+	s.recordBilledPeriod(lines[1].ID, next.Amount, start, end)
+	_, err = NewProrationService(s.params).CalculateSubscriptionCancellationProration(
+		ctx, sub, lines[1:], types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+	s.True(ierr.IsValidation(err), "conflicting prepaid versions need reconciliation, got %v", err)
 }

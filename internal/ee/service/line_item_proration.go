@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -22,6 +23,9 @@ import (
 // The credited side (Current*) is set by every action that credits, the charged side (New*)
 // by every action that charges. An action that only does one carries nil on the other.
 type LineItemProrationEntry struct {
+	// Latest charges share a service window, so cancellation reads their billed amounts in one batch.
+	prepaid *invoice.BilledAmounts
+
 	LineItem *subscription.SubscriptionLineItem
 	Action   types.ProrationAction
 
@@ -563,6 +567,9 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	entry LineItemProrationEntry,
 	window periodWindow,
 ) (originalAmountPaid, previousCredits decimal.Decimal, err error) {
+	if entry.prepaid != nil {
+		return entry.prepaid.Charged(), entry.prepaid.Credited(), nil
+	}
 	listTotal := s.priceService.CalculateCost(ctx, entry.CurrentPrice, entry.LineItem.Quantity)
 
 	switch entry.Action {
