@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -471,6 +472,9 @@ func (s *InMemoryEventStore) GetEvents(ctx context.Context, params *events.GetEv
 	for _, event := range s.events {
 		// Apply filters
 		if params.ExternalCustomerID != "" && event.ExternalCustomerID != params.ExternalCustomerID {
+			continue
+		}
+		if len(params.ExternalCustomerIDs) > 0 && !slices.Contains(params.ExternalCustomerIDs, event.ExternalCustomerID) {
 			continue
 		}
 		if params.EventName != "" && event.EventName != params.EventName {
