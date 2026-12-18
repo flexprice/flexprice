@@ -8753,6 +8753,26 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
 	_, err = svc.GetDetailedAnalytics(ctx, &params)
 	s.Error(err, "missing instalments cannot be reported as zero cost")
 
+	other := s.dailyMeter("meter_new", types.AggregationSum)
+	price := s.createPriceForMeter(ctx, "price_new", other.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_new", other.ID, price.ID)
+	store.afterList = func() error {
+		added := s.newCommitment("cmt_new", types.CommitmentScopeMeter, other.ID, "10")
+		added.Measurement = types.CommitmentMeasurementWindow
+		added.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(added)
+		return nil
+	}
+	svc.BillingInstalmentRepo = store
+	params.MeterIDs = []string{m.ID, other.ID}
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "newly visible commitment must be retried, got %v", err)
+
+	params.MeterIDs = []string{m.ID}
+	svc.BillingInstalmentRepo = store.InstalmentRepository
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "unselected commitments need no instalment snapshot")
+
 	store.afterList = func() error {
 		terminated := commitment.NewCommitmentBuilder(c).
 			WithCommitmentStatus(types.CommitmentStatusTerminated).
@@ -8766,4 +8786,10 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
 	svc.BillingInstalmentRepo = store
 	_, err = svc.GetDetailedAnalytics(ctx, &params)
 	s.True(ierr.IsVersionConflict(err), "mixed termination state must be retried, got %v", err)
+
+	store.afterList = func() error { return ierr.ErrInternal }
+	svc.BillingInstalmentRepo = store
+	params.StartTime = s.periodStart.AddDate(0, 0, 10)
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "a commitment terminated at the report start needs no instalment read")
 }
