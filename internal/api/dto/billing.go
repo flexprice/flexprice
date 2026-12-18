@@ -96,6 +96,7 @@ type PrepareSubscriptionInvoiceRequestParams struct {
 	PeriodStart    time.Time                   `validate:"required"`
 	PeriodEnd      time.Time                   `validate:"required"`
 	ReferencePoint types.InvoiceReferencePoint `validate:"required"`
+	BillingReason  types.InvoiceBillingReason  `json:"-"`
 	// ExcludeInvoiceID excludes lines already invoiced for the same price/period (empty = no exclusion).
 	ExcludeInvoiceID string `json:"-"`
 	// OpeningInvoiceAdjustmentAmount is the credit from the cancelled subscription to apply to the

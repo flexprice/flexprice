@@ -1636,13 +1636,26 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		return true, nil
 	}
 
-	// Only the latest renewal invoice decides, so fetch just that one rather than the whole history.
+	ctx = types.WithForceWriter(ctx)
+	renewalFilter := renewalInvoiceFilter(sub.ID)
+	renewalFilter.PeriodStartLTE = &cga.PeriodStart
+	renewalFilter.PeriodEndGT = &cga.PeriodStart
+	renewal, err := firstRenewalInvoice(ctx, s.InvoiceRepo, renewalFilter)
+	if err != nil {
+		return false, err
+	}
+	if renewalCoversPeriod(renewal) {
+		return renewal.InvoiceStatus != types.InvoiceStatusVoided &&
+			(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive()), nil
+	}
+
+	// The closing cycle covers advance charges when the renewal did not compute them.
 	filter := types.NewInvoiceFilter()
 	filter.Limit = lo.ToPtr(1)
 	filter.Sort = []*types.SortCondition{{Field: "period_end", Direction: types.SortDirectionDesc}}
 	filter.SubscriptionID = sub.ID
 	filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
-	filter.PeriodEndLTE = lo.ToPtr(cga.PeriodStart)
+	filter.PeriodEndLTE = &cga.PeriodStart
 	filter.InvoiceStatus = []types.InvoiceStatus{
 		types.InvoiceStatusDraft,
 		types.InvoiceStatusFinalized,

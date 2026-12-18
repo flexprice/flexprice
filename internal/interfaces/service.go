@@ -172,7 +172,7 @@ type SubscriptionService interface {
 	UpdateSubscription(ctx context.Context, subscriptionID string, req dto.UpdateSubscriptionRequest) (*dto.SubscriptionResponse, error)
 	CancelSubscription(ctx context.Context, subscriptionID string, req *dto.CancelSubscriptionRequest) (*dto.CancelSubscriptionResponse, error)
 	HandleSubscriptionActivatingInvoicePaid(ctx context.Context, inv *invoice.Invoice) error
-	// MarkSubscriptionIncomplete moves an active payment-gated subscription to incomplete when its renewal invoice is unpaid.
+	// MarkSubscriptionIncomplete handles failed cycle payments for payment-gated subscriptions.
 	MarkSubscriptionIncomplete(ctx context.Context, invoiceID string) error
 	// HasMarketplaceMapping reports whether the subscription has a published marketplace mapping.
 	HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error)
@@ -295,6 +295,8 @@ type SubscriptionService interface {
 	// ExternalCustomerIDsForSubscription returns distinct non-empty external customer IDs
 	// for the subscription owner plus all active/trialing/draft inherited children.
 	ExternalCustomerIDsForSubscription(ctx context.Context, sub *subscription.Subscription) ([]string, error)
+
+	RaiseDueRenewalInvoices(ctx context.Context) error
 }
 
 // SubscriptionModificationService handles mid-cycle subscription modifications:

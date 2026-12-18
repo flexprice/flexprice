@@ -15770,6 +15770,7 @@ definitions:
     - SUBSCRIPTION_RESUME
     - BILLING_TERMS
     - COMMITMENT_TERMINATION
+    - SUBSCRIPTION_RENEWAL
     type: string
     x-enum-varnames:
     - InvoiceBillingReasonSubscriptionCreate
@@ -15785,6 +15786,7 @@ definitions:
     - InvoiceBillingReasonSubscriptionResume
     - InvoiceBillingReasonBillingTerms
     - InvoiceBillingReasonCommitmentTermination
+    - InvoiceBillingReasonSubscriptionRenewal
   types.InvoiceCadence:
     enum:
     - ARREAR

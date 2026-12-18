@@ -321,6 +321,9 @@ const (
 	// InvoiceBillingReasonCommitmentTermination bills what terminating a commitment owes: its cancellation fee, its
 	// billing-terms settlement, or both.
 	InvoiceBillingReasonCommitmentTermination InvoiceBillingReason = "COMMITMENT_TERMINATION"
+
+	// InvoiceBillingReasonSubscriptionRenewal bills the next period's advance charges before the renewal date.
+	InvoiceBillingReasonSubscriptionRenewal InvoiceBillingReason = "SUBSCRIPTION_RENEWAL"
 )
 
 // PaymentRenewalReasons groups invoices reported as renewal payments.
@@ -361,6 +364,7 @@ func (r InvoiceBillingReason) Validate() error {
 		InvoiceBillingReasonSubscriptionResume,
 		InvoiceBillingReasonBillingTerms,
 		InvoiceBillingReasonCommitmentTermination,
+		InvoiceBillingReasonSubscriptionRenewal,
 	}
 
 	if r != "" && !lo.Contains(allowed, r) {
@@ -397,6 +401,7 @@ func (r InvoiceBillingReason) IsPaymentGatingAllowedInvoiceReason() bool {
 		InvoiceBillingReasonSubscriptionTrialEnd,
 		InvoiceBillingReasonSubscriptionUpdate,
 		InvoiceBillingReasonSubscriptionCycle,
+		InvoiceBillingReasonSubscriptionRenewal,
 	}, r)
 }
 

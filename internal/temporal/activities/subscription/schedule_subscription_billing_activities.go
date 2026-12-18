@@ -163,3 +163,7 @@ func (s *SubscriptionActivities) ScheduleBillingActivity(ctx context.Context, in
 	logger.Info("Completed processing all subscriptions", "total_processed", totalProcessed)
 	return response, nil
 }
+
+func (s *SubscriptionActivities) RaiseRenewalInvoicesActivity(ctx context.Context) error {
+	return s.subscriptionService.RaiseDueRenewalInvoices(ctx)
+}

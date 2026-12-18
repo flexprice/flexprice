@@ -456,6 +456,7 @@ func IssueDateFor(reason types.InvoiceBillingReason, periodStart, periodEnd *tim
 		types.InvoiceBillingReasonSubscriptionPaused:
 		return periodEnd
 	case types.InvoiceBillingReasonSubscriptionCreate,
+		types.InvoiceBillingReasonSubscriptionRenewal,
 		types.InvoiceBillingReasonSubscriptionTrialStart,
 		types.InvoiceBillingReasonSubscriptionTrialEnd,
 		types.InvoiceBillingReasonSubscriptionResume,

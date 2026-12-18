@@ -42783,7 +42783,8 @@ const docTemplate = `{
                 "SUBSCRIPTION_PAUSED",
                 "SUBSCRIPTION_RESUME",
                 "BILLING_TERMS",
-                "COMMITMENT_TERMINATION"
+                "COMMITMENT_TERMINATION",
+                "SUBSCRIPTION_RENEWAL"
             ],
             "x-enum-varnames": [
                 "InvoiceBillingReasonSubscriptionCreate",
@@ -42798,7 +42799,8 @@ const docTemplate = `{
                 "InvoiceBillingReasonSubscriptionPaused",
                 "InvoiceBillingReasonSubscriptionResume",
                 "InvoiceBillingReasonBillingTerms",
-                "InvoiceBillingReasonCommitmentTermination"
+                "InvoiceBillingReasonCommitmentTermination",
+                "InvoiceBillingReasonSubscriptionRenewal"
             ]
         },
         "types.InvoiceCadence": {

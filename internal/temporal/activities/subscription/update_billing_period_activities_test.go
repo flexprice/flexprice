@@ -426,6 +426,94 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_AdvancesGrouped
 	s.True(updatedInherited.CurrentPeriodEnd.Equal(oldEnd), "inherited children are not cascaded by this activity")
 }
 
+func (s *BillingActivitiesSuite) TestDeclinedRenewalDoesNotInterruptScheduledPlanChange() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_renewal_plan_change")
+	x := s.testData.now.Add(-time.Hour)
+	y := x.AddDate(0, 1, 0)
+	sub := &subscription.Subscription{
+		ID:                 "sub_plan_change_with_declined_renewal",
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		SubscriptionType:   types.SubscriptionTypeStandalone,
+		StartDate:          x.AddDate(0, -1, 0),
+		CurrentPeriodStart: x.AddDate(0, -1, 0),
+		CurrentPeriodEnd:   x,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCadence:     types.BILLING_CADENCE_RECURRING,
+		Currency:           "usd",
+		CollectionMethod:   string(types.CollectionMethodChargeAutomatically),
+		PaymentBehavior:    string(types.PaymentBehaviorAllowIncomplete),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+	stores := s.GetStores()
+	s.Require().NoError(stores.SubscriptionRepo.CreateWithLineItems(ctx, sub, nil))
+	target := &plan.Plan{ID: "plan_after_declined_renewal", Name: "New plan", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(stores.PlanRepo.Create(ctx, target))
+	s.Require().NoError(stores.PriceRepo.Create(ctx, &price.Price{
+		ID:                 "price_after_declined_renewal",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           target.ID,
+		Type:               types.PRICE_TYPE_FIXED,
+		Amount:             decimal.NewFromInt(20),
+		Currency:           sub.Currency,
+		BillingPeriod:      sub.BillingPeriod,
+		BillingPeriodCount: 1,
+		BillingCadence:     types.BILLING_CADENCE_RECURRING,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}))
+	schedule := &subscription.SubscriptionSchedule{
+		ID:             "schedule_plan_change_with_declined_renewal",
+		SubscriptionID: sub.ID,
+		ScheduleType:   types.SubscriptionScheduleChangeTypePlanChange,
+		ScheduledAt:    x,
+		Status:         types.ScheduleStatusPending,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		StatusColumn:   types.StatusPublished,
+	}
+	s.Require().NoError(schedule.SetPlanChangeV2Config(&subscription.PlanChangeV2Configuration{TargetPlanID: target.ID}))
+	s.Require().NoError(stores.SubscriptionScheduleRepo.Create(ctx, schedule))
+	s.Require().NoError(stores.InvoiceRepo.Create(ctx, &invoice.Invoice{
+		ID:              "inv_declined_renewal",
+		SubscriptionID:  &sub.ID,
+		CustomerID:      sub.CustomerID,
+		BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusFailed,
+		PeriodStart:     &x,
+		PeriodEnd:       &y,
+		AmountRemaining: decimal.NewFromInt(10),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}))
+
+	_, err := s.activities.UpdateCurrentPeriodActivity(ctx, subscriptionModels.UpdateSubscriptionPeriodActivityInput{
+		SubscriptionID: sub.ID,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		UserID:         types.GetUserID(ctx),
+		PeriodStart:    x,
+		PeriodEnd:      y,
+	})
+	s.Require().NoError(err)
+	result, err := s.activities.ProcessPendingPlanChangesActivity(ctx, subscriptionModels.ProcessPendingPlanChangesActivityInput{
+		SubscriptionID: sub.ID,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		UserID:         types.GetUserID(ctx),
+	})
+	s.Require().NoError(err)
+	s.True(result.WasChanged)
+	updated, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(target.ID, updated.PlanID)
+	s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
+
+}
+
 func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_GroupedMarkupCatchUpAndRetry() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "env_markup_rollover")
 	boundary := s.testData.now.AddDate(0, -2, 0)
