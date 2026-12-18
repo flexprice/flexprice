@@ -43,8 +43,11 @@ func (c *Check) runTrackWorkflow(
 		err        error
 	)
 
+	// Re-read usage until its lag SLA passes.
+	usageFrom := w.Start.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer - c.cfg.SLA.MaxWorkflowLag)
+
 	if len(enabledEnvs) > 0 {
-		activities, err = ws.ListActiveUsageCustomers(ctx, enabledEnvs, w.Start, w.End, c.cfg.MaxBatchSize)
+		activities, err = ws.ListActiveUsageCustomers(ctx, enabledEnvs, usageFrom, w.End, c.cfg.MaxBatchSize)
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +87,7 @@ func (c *Check) runTrackWorkflow(
 		return nil, nil
 	}
 
-	startAfter := w.Start.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
+	startAfter := usageFrom.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
 	openByFP := make(map[string]struct{}, len(scopedOpen))
 	for _, oc := range scopedOpen {
 		openByFP[oc.Fingerprint] = struct{}{}
@@ -143,8 +146,12 @@ func (c *Check) runTrackWorkflow(
 
 		exec := selectResponsibleExecution(workflows[wfID], act.MaxIngestedAt)
 		eval := evaluateWorkflowHop(act.TenantID, act.EnvironmentID, customerID, fp, wfID, usageHop, exec, expectedAt, deadline, lagSLA, now)
-		if _, isOpen := openByFP[fp]; isOpen && eval.Verdict == core.VerdictOK && isPendingWorkflow(exec) {
+		_, isOpen := openByFP[fp]
+		if isOpen && eval.Verdict == core.VerdictOK && isPendingWorkflow(exec) {
 			delete(seenCustomers, fp)
+			continue
+		}
+		if !isOpen && eval.Verdict == core.VerdictOK && judgedByEarlierTick(act.MaxIngestedAt, exec, w.Start) {
 			continue
 		}
 		evals = append(evals, eval)
@@ -259,6 +266,14 @@ func isFailedWorkflow(exec *sources.WorkflowExecution) bool {
 
 func isPendingWorkflow(exec *sources.WorkflowExecution) bool {
 	return exec == nil || exec.Status == sources.WorkflowStatusRunning || exec.Status == sources.WorkflowStatusContinuedAsNew
+}
+
+// judgedByEarlierTick: re-read usage, run closed before window.
+func judgedByEarlierTick(usageAt time.Time, exec *sources.WorkflowExecution, windowStart time.Time) bool {
+	if !usageAt.Before(windowStart) || exec == nil || exec.CloseTime == nil {
+		return false
+	}
+	return exec.CloseTime.Before(windowStart)
 }
 
 func selectSubsequentCompleted(execs []sources.WorkflowExecution, prevRunID string, prevObservedAt time.Time) *sources.WorkflowExecution {
