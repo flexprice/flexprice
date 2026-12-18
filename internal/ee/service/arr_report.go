@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
@@ -18,6 +19,7 @@ const (
 	arrReportDateLayout    = "2006-01-02"
 	arrReportDefaultLimit  = 50
 	arrReportMaxLimit      = 500
+	arrReportMaxFilterIDs  = 500
 	arrReportDefaultMonths = 12
 	arrReportMaxMonths     = 36
 	arrReportMaxWeeks      = 104
@@ -113,6 +115,10 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 		return nil, ierr.NewError("offset must not be negative").
 			WithHint("Offset must be 0 or greater").
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := validateARRFilterIDs(req); err != nil {
+		return nil, err
 	}
 
 	startDate, endDate, err := resolveARRReportDateRange(req.StartDate, req.EndDate, granularity, now)
@@ -256,25 +262,12 @@ func (s *arrService) resolveARRReportAsOf(ctx context.Context, envID string) (ti
 			return time.Time{}, false, err
 		}
 		for _, exec := range execs {
-			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
-				continue
-			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
+			backfill, backfillEnd, replayEnd := inspectARRReportExec(exec)
+			if backfill {
 				hasBackfill = true
-				completedAt := exec.StartTime
-				if exec.EndTime != nil && !exec.EndTime.IsZero() {
-					completedAt = *exec.EndTime
-				}
-				if completedAt.After(latestBackfillEnd) {
-					latestBackfillEnd = completedAt
-				}
-				continue
+				latestBackfillEnd = maxTime(latestBackfillEnd, backfillEnd)
 			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-				if end := parseARRWindowEnd(exec.Metadata); !end.IsZero() && end.After(latestReplayEnd) {
-					latestReplayEnd = end
-				}
-			}
+			latestReplayEnd = maxTime(latestReplayEnd, replayEnd)
 		}
 		if len(execs) < arrEnvironmentPageSize {
 			break
@@ -284,70 +277,111 @@ func (s *arrService) resolveARRReportAsOf(ctx context.Context, envID string) (ti
 	if !hasBackfill {
 		return time.Time{}, false, nil
 	}
-	asOf := latestBackfillEnd
-	if latestReplayEnd.After(asOf) {
-		asOf = latestReplayEnd
+	return maxTime(latestBackfillEnd, latestReplayEnd).UTC(), true, nil
+}
+
+func inspectARRReportExec(exec *workflowexecution.WorkflowExecution) (bool, time.Time, time.Time) {
+	if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
+		return false, time.Time{}, time.Time{}
 	}
-	return asOf.UTC(), true, nil
+	if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
+		completedAt := exec.StartTime
+		if exec.EndTime != nil && !exec.EndTime.IsZero() {
+			completedAt = *exec.EndTime
+		}
+		return true, completedAt, time.Time{}
+	}
+	if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
+		return false, time.Time{}, parseARRWindowEnd(exec.Metadata)
+	}
+	return false, time.Time{}, time.Time{}
+}
+
+func validateARRFilterIDs(req *dto.ArrWaterfallRequest) error {
+	if len(req.CustomerIDs) > arrReportMaxFilterIDs {
+		return arrFilterLimitErr("customer_ids")
+	}
+	if len(req.PlanIDs) > arrReportMaxFilterIDs {
+		return arrFilterLimitErr("plan_ids")
+	}
+	if len(req.ProductIDs) > arrReportMaxFilterIDs {
+		return arrFilterLimitErr("product_ids")
+	}
+	return nil
+}
+
+func arrFilterLimitErr(field string) error {
+	return ierr.NewErrorf("%s exceeds maximum of %d items", field, arrReportMaxFilterIDs).
+		WithHintf("Provide at most %d values for %s", arrReportMaxFilterIDs, field).
+		Mark(ierr.ErrValidation)
 }
 
 func (s *arrService) hydrateARRWaterfallNames(ctx context.Context, items []analytics.ARRWaterfallItem, classifyBy types.ARRWaterfallClassifyBy) (map[string]string, map[string]string, error) {
-	customerNames := make(map[string]string)
-	productNames := make(map[string]string)
-	if len(items) == 0 {
-		return customerNames, productNames, nil
+	customerIDs, productIDs := collectARRItemIDs(items, classifyBy)
+	customerNames, err := s.loadARRCustomerNames(ctx, customerIDs)
+	if err != nil {
+		return nil, nil, err
 	}
+	productNames, err := s.loadARRProductNames(ctx, productIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	return customerNames, productNames, nil
+}
 
+func collectARRItemIDs(items []analytics.ARRWaterfallItem, classifyBy types.ARRWaterfallClassifyBy) ([]string, []string) {
 	customerIDs := make([]string, 0, len(items))
-	productIDs := make([]string, 0)
-	seenCustomers := make(map[string]struct{}, len(items))
-	seenProducts := make(map[string]struct{})
+	var productIDs []string
+	includeProducts := classifyBy == types.ARRWaterfallClassifyByProduct
 	for _, item := range items {
 		if item.CustomerID != "" {
-			if _, ok := seenCustomers[item.CustomerID]; !ok {
-				seenCustomers[item.CustomerID] = struct{}{}
-				customerIDs = append(customerIDs, item.CustomerID)
-			}
+			customerIDs = append(customerIDs, item.CustomerID)
 		}
-		if classifyBy == types.ARRWaterfallClassifyByProduct && item.ProductID != "" {
-			if _, ok := seenProducts[item.ProductID]; !ok {
-				seenProducts[item.ProductID] = struct{}{}
-				productIDs = append(productIDs, item.ProductID)
-			}
+		if includeProducts && item.ProductID != "" {
+			productIDs = append(productIDs, item.ProductID)
 		}
 	}
+	return lo.Uniq(customerIDs), lo.Uniq(productIDs)
+}
 
-	if len(customerIDs) > 0 && s.CustomerRepo != nil {
-		customers, err := s.CustomerRepo.List(ctx, &types.CustomerFilter{
-			QueryFilter: types.NewNoLimitQueryFilter(),
-			CustomerIDs: customerIDs,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, c := range customers {
-			if c != nil {
-				customerNames[c.ID] = c.Name
-			}
+func (s *arrService) loadARRCustomerNames(ctx context.Context, ids []string) (map[string]string, error) {
+	names := make(map[string]string, len(ids))
+	if len(ids) == 0 || s.CustomerRepo == nil {
+		return names, nil
+	}
+	customers, err := s.CustomerRepo.List(ctx, &types.CustomerFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		CustomerIDs: ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range customers {
+		if c != nil {
+			names[c.ID] = c.Name
 		}
 	}
+	return names, nil
+}
 
-	if len(productIDs) > 0 && s.ProductRepo != nil {
-		products, err := s.ProductRepo.List(ctx, &productRepo.Filter{
-			QueryFilter: types.NewNoLimitQueryFilter(),
-			ProductIDs:  productIDs,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, p := range products {
-			if p != nil {
-				productNames[p.ID()] = p.Name()
-			}
+func (s *arrService) loadARRProductNames(ctx context.Context, ids []string) (map[string]string, error) {
+	names := make(map[string]string, len(ids))
+	if len(ids) == 0 || s.ProductRepo == nil {
+		return names, nil
+	}
+	products, err := s.ProductRepo.List(ctx, &productRepo.Filter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		ProductIDs:  ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range products {
+		if p != nil {
+			names[p.ID()] = p.Name()
 		}
 	}
-
-	return customerNames, productNames, nil
+	return names, nil
 }
 
 func mapARRWaterfallResponse(
