@@ -8793,3 +8793,69 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
 	_, err = svc.GetDetailedAnalytics(ctx, &params)
 	s.NoError(err, "a commitment terminated at the report start needs no instalment read")
 }
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationEligibilityChanges() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_eligible", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_eligible", m.ID, dec("1"))
+	line := s.createLineItemForMeter(ctx, "li_eligible", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(c)
+	s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodEnd)
+	_, err := s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_eligible", s.periodStart, []string{"advance"})
+	s.Require().NoError(err)
+
+	svc := s.svc.(*meterUsageService)
+	store := analyticsInstalmentStore{svc.BillingInstalmentRepo, func() error { return ierr.ErrInternal }}
+	svc.BillingInstalmentRepo = store
+	resp, err := svc.GetDetailedUsageAnalytics(ctx, &dto.GetUsageAnalyticsRequest{
+		ExternalCustomerID: s.customer.ExternalID,
+		CustomerID:         s.customer.ID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		GroupBy:            []string{"feature_id"},
+	})
+	s.NoError(err, "CSV and invoice callers only need billed costs")
+	if err == nil {
+		s.NotEmpty(resp.Items)
+	}
+
+	params := events.MeterUsageDetailedAnalyticsParams{
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		WindowSize:         types.WindowSizeDay,
+	}
+	cut := s.periodStart.AddDate(0, 0, 14)
+	store.afterList = func() error {
+		terminated := commitment.NewCommitmentBuilder(c).
+			WithCommitmentStatus(types.CommitmentStatusTerminated).
+			WithTerminatedAt(cut).Build()
+		_, err := s.GetStores().CommitmentRepo.Update(ctx, terminated)
+		return err
+	}
+	svc.BillingInstalmentRepo = store
+	params.StartTime = cut
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "owner omitted by loader, got %v", err)
+
+	params.StartTime = s.periodStart
+	store.afterList = func() error {
+		_, err := store.CancelInvoiced(ctx, "inv_eligible", []string{"advance"})
+		return err
+	}
+	svc.BillingInstalmentRepo = store
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "void cancelled an instalment, got %v", err)
+
+	late := subscription.NewSubscriptionLineItemBuilder(line).WithStartDate(cut).Build()
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, late))
+	store.afterList = func() error { return ierr.ErrInternal }
+	svc.BillingInstalmentRepo = store
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "line starting at termination has no allocation")
+}
