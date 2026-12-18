@@ -20,12 +20,14 @@ type ARRComputeInput struct {
 	Scope             types.ARRComputeScope `json:"scope"`
 	ScopeID           string                `json:"scope_id,omitempty"`
 	ARRCalcVersion    int                   `json:"arr_calc_version"`
+	BackfillStartedAt *time.Time            `json:"backfill_started_at,omitempty"`
 	WindowStart       *time.Time            `json:"window_start,omitempty"`
 	WindowEnd         *time.Time            `json:"window_end,omitempty"`
 	Cursor            string                `json:"cursor,omitempty"`
 	ReplayEventsDone  bool                  `json:"replay_events_done,omitempty"`
 	ReplayBulkTargets []ARRReplayBulkTarget `json:"replay_bulk_targets,omitempty"`
 	ProcessedCount    int                   `json:"processed_count,omitempty"`
+	FailedCount       int                   `json:"failed_count,omitempty"`
 	FailedIDs         []string              `json:"failed_ids,omitempty"`
 }
 
@@ -46,7 +48,7 @@ func (i *ARRComputeInput) Validate() error {
 	}
 	if i.Scope.RequiresScopeID() && i.ScopeID == "" {
 		return ierr.NewError("scope_id is required").
-			WithHint("Scope ID is required for customer, plan, and addon scopes").
+			WithHint("Scope ID is required for customer, plan, addon, and price scopes").
 			Mark(ierr.ErrValidation)
 	}
 	if i.Scope == types.ARRComputeScopeReplay {
@@ -72,6 +74,7 @@ func (i *ARRComputeInput) Validate() error {
 // ARRComputeResult is returned when ARRCompute finishes all pages.
 type ARRComputeResult struct {
 	ProcessedCount int      `json:"processed_count"`
+	FailedCount    int      `json:"failed_count,omitempty"`
 	FailedIDs      []string `json:"failed_ids,omitempty"`
 }
 

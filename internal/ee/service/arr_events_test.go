@@ -272,16 +272,16 @@ func (s *ARREventsSuite) TestBulkEventsStartWorkflow() {
 			eventID:   "sev_3",
 			eventName: types.WebhookEventPriceProductAssigned,
 			payload:   webhookDto.InternalPriceProductAssignedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_2", ProductID: "prod_1"},
-			wantScope: types.ARRComputeScopePlan,
-			wantID:    "plan_2",
+			wantScope: types.ARRComputeScopePrice,
+			wantID:    "p1",
 		},
 		{
 			name:      "product_assigned addon",
 			eventID:   "sev_4",
 			eventName: types.WebhookEventPriceProductAssigned,
 			payload:   webhookDto.InternalPriceProductAssignedEvent{PriceID: "p2", EntityType: types.PRICE_ENTITY_TYPE_ADDON, EntityID: "addon_2", ProductID: "prod_1"},
-			wantScope: types.ARRComputeScopeAddon,
-			wantID:    "addon_2",
+			wantScope: types.ARRComputeScopePrice,
+			wantID:    "p2",
 		},
 	}
 

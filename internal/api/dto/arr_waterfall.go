@@ -30,7 +30,7 @@ type ArrWaterfallResponse struct {
 	Status     types.ARRWaterfallStatus  `json:"status"`
 	AsOf       *time.Time                `json:"as_of"`
 	Currency   string                    `json:"currency,omitempty"`
-	Currencies []string                  `json:"currencies,omitempty"`
+	Currencies []string                  `json:"currencies"`
 	Totals     []ArrWaterfallPeriodTotal `json:"totals"`
 	Items      []ArrWaterfallItem        `json:"items"`
 	Pagination *types.PaginationResponse `json:"pagination,omitempty"`

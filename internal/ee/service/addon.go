@@ -651,6 +651,11 @@ func (s *addonService) SyncAddonPrices(ctx context.Context, addonID string) (*dt
 	lineItemsCreated := 0
 	lineItemsTerminated := 0
 	associationsProcessed := 0
+	defer func() {
+		if lineItemsCreated+lineItemsTerminated > 0 {
+			publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypeAddon, addonID)
+		}
+	}()
 
 	// Page through behind associations doing create -> terminate -> stamp. Stamping
 	// is the cursor: stamped associations fall out of the next discovery.
@@ -698,7 +703,6 @@ func (s *addonService) SyncAddonPrices(ctx context.Context, addonID string) (*dt
 	// New line items can carry a meter the usage rollup cannot hold.
 	if lineItemsCreated+lineItemsTerminated > 0 {
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, addonID)
-		publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypeAddon, addonID)
 	}
 
 	s.Logger.Info(ctx, "completed addon usage price synchronization",

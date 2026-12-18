@@ -41,6 +41,6 @@ func TestTriggerARRReplayActivity_IsolatesPerEnvErrors(t *testing.T) {
 	svc := &stubARRReplayService{envs: envs, errByID: map[string]error{"e2": errors.New("boom")}}
 	acts := NewARRReplayActivities(svc, logger.NewNoopLogger())
 
-	require.NoError(t, acts.TriggerARRReplayActivity(context.Background(), time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)))
+	require.ErrorContains(t, acts.TriggerARRReplayActivity(context.Background(), time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)), "boom")
 	require.Equal(t, envs, svc.called)
 }

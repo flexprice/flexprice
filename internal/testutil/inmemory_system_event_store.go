@@ -187,11 +187,13 @@ func (s *InMemorySystemEventStore) OnDelivered(_ context.Context, eventID string
 	defer s.mu.Unlock()
 	row, ok := s.byID[eventID]
 	if !ok {
-		return nil
+		return ierr.NewError("system event not found").Mark(ierr.ErrNotFound)
 	}
 	now := clock.Now()
 	row.UpdatedAt = now
-	row.WebhookMessageID = webhookMessageID
+	if webhookMessageID != nil {
+		row.WebhookMessageID = webhookMessageID
+	}
 	row.PublishedAt = &now
 	return nil
 }
@@ -204,7 +206,7 @@ func (s *InMemorySystemEventStore) OnFailed(_ context.Context, eventID, reason s
 	defer s.mu.Unlock()
 	row, ok := s.byID[eventID]
 	if !ok {
-		return nil
+		return ierr.NewError("system event not found").Mark(ierr.ErrNotFound)
 	}
 	row.UpdatedAt = clock.Now()
 	row.FailureReason = &reason

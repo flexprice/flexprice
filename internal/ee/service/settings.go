@@ -35,6 +35,10 @@ type SettingsService interface {
 	// Use this for API endpoints that accept partial updates
 	UpdateSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)
 
+	// UpdateSettingByKeyUnchecked updates a setting without the public API read-only guard.
+	// Use only from operator-only admin or internal flows.
+	UpdateSettingByKeyUnchecked(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)
+
 	// DeleteSettingByKey deletes a setting by key
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
 
@@ -113,6 +117,10 @@ func rejectAPIReadOnlySetting(key types.SettingKey) error {
 	case types.SettingKeyBrandingConfig:
 		return ierr.NewError("branding_config cannot be changed through the settings API").
 			WithHint("Upload or remove the logo and icon through the environment branding endpoints").
+			Mark(ierr.ErrValidation)
+	case types.SettingKeyARRConfig:
+		return ierr.NewError("arr_config cannot be changed through the settings API").
+			WithHint("ARR settings are managed by operators").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -445,10 +453,14 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 //   - Don't use in business logic if you want to replace the entire setting
 //   - Don't call repository methods directly - always use service methods
 func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
-	if err := s.requireSAMLEnabled(key); err != nil {
+	if err := rejectAPIReadOnlySetting(key); err != nil {
 		return nil, err
 	}
-	if err := rejectAPIReadOnlySetting(key); err != nil {
+	return s.UpdateSettingByKeyUnchecked(ctx, key, req)
+}
+
+func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	if err := s.requireSAMLEnabled(key); err != nil {
 		return nil, err
 	}
 
@@ -522,7 +534,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		if err != nil {
 			return nil, err
 		}
-		s.handleSideEffects(ctx, key)
+		s.triggerARRBackfillIfEnabled(ctx)
 		return resp, nil
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
@@ -531,28 +543,31 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	}
 }
 
-func (s *settingsService) handleSideEffects(ctx context.Context, key types.SettingKey) {
-	switch key {
-	case types.SettingKeyARRConfig:
-		enabled, err := s.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+func (s *settingsService) triggerARRBackfillIfEnabled(ctx context.Context) {
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		enabled, err := s.IsFeatureEnabled(runCtx, types.FeatureFlagARR)
 		if err != nil {
-			s.Logger.Error(ctx, "failed to check ARR feature flag after updating arr_config", "error", err)
+			s.Logger.Error(runCtx, "failed to check ARR feature flag after updating arr_config", "error", err)
 			return
 		}
 		if !enabled {
 			return
 		}
-		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(ctx, false)
+		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(runCtx, false)
 		if berr != nil {
-			s.Logger.Error(ctx, "failed to start ARR backfill after updating arr_config",
+			s.Logger.Error(runCtx, "failed to start ARR backfill after updating arr_config",
 				"workflow_id", wfID,
 				"error", berr,
 			)
 		} else if started {
-			s.Logger.Info(ctx, "started ARR backfill after updating arr_config", "workflow_id", wfID)
+			s.Logger.Info(runCtx, "started ARR backfill after updating arr_config", "workflow_id", wfID)
 		} else {
-			s.Logger.Info(ctx, "skipped ARR backfill after updating arr_config", "workflow_id", wfID)
+			s.Logger.Info(runCtx, "skipped ARR backfill after updating arr_config", "workflow_id", wfID)
 		}
+	}
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
 	}
 }
 

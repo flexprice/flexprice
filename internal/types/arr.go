@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
@@ -15,6 +16,7 @@ const (
 	ARRComputeScopeCustomer    ARRComputeScope = "customer"
 	ARRComputeScopePlan        ARRComputeScope = "plan"
 	ARRComputeScopeAddon       ARRComputeScope = "addon"
+	ARRComputeScopePrice       ARRComputeScope = "price"
 	ARRComputeScopeEnvironment ARRComputeScope = "environment"
 	ARRComputeScopeReplay      ARRComputeScope = "replay"
 )
@@ -23,6 +25,7 @@ var allowedARRComputeScopes = []ARRComputeScope{
 	ARRComputeScopeCustomer,
 	ARRComputeScopePlan,
 	ARRComputeScopeAddon,
+	ARRComputeScopePrice,
 	ARRComputeScopeEnvironment,
 	ARRComputeScopeReplay,
 }
@@ -32,17 +35,12 @@ func (s ARRComputeScope) String() string {
 }
 
 func (s ARRComputeScope) Validate() error {
-	if lo.Contains(allowedARRComputeScopes, s) {
-		return nil
-	}
-	return ierr.NewError("invalid ARR compute scope").
-		WithHint(fmt.Sprintf("ARR compute scope must be one of: %s", strings.Join(lo.Map(allowedARRComputeScopes, func(v ARRComputeScope, _ int) string { return string(v) }), ", "))).
-		Mark(ierr.ErrValidation)
+	return validateARREnum(s, allowedARRComputeScopes, "ARR compute scope")
 }
 
-// RequiresScopeID reports whether the scope targets a specific entity ID (customer, plan, or addon).
+// RequiresScopeID reports whether the scope targets a specific entity ID (customer, plan, addon, or price).
 func (s ARRComputeScope) RequiresScopeID() bool {
-	return s == ARRComputeScopeCustomer || s == ARRComputeScopePlan || s == ARRComputeScopeAddon
+	return s == ARRComputeScopeCustomer || s == ARRComputeScopePlan || s == ARRComputeScopeAddon || s == ARRComputeScopePrice
 }
 
 // ARRWaterfallStatus is the readiness state returned by the ARR waterfall report.
@@ -85,6 +83,31 @@ func (g ARRWaterfallGranularity) String() string { return string(g) }
 
 func (g ARRWaterfallGranularity) Validate() error {
 	return validateARREnum(g, allowedARRWaterfallGranularities, "ARR waterfall granularity")
+}
+
+// PeriodStart returns the UTC midnight start of the reporting bucket containing d.
+func (g ARRWaterfallGranularity) PeriodStart(d time.Time) time.Time {
+	switch g {
+	case ARRWaterfallGranularityMonth:
+		return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case ARRWaterfallGranularityWeek:
+		offset := (int(d.Weekday()) + 6) % 7
+		return time.Date(d.Year(), d.Month(), d.Day()-offset, 0, 0, 0, 0, time.UTC)
+	default:
+		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+	}
+}
+
+// PeriodEnd returns the UTC midnight inclusive end of the reporting bucket containing d.
+func (g ARRWaterfallGranularity) PeriodEnd(d time.Time) time.Time {
+	switch g {
+	case ARRWaterfallGranularityMonth:
+		return time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+	case ARRWaterfallGranularityWeek:
+		return g.PeriodStart(d).AddDate(0, 0, 6)
+	default:
+		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+	}
 }
 
 // ARRWaterfallMetric selects annualized (arr) or monthly (mrr) run rate.

@@ -26,10 +26,7 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 	if sub.Status != "" && sub.Status != types.StatusPublished {
 		return arrDaySpan{}, false
 	}
-	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
-		return arrDaySpan{}, false
-	}
-	if sub.SubscriptionStatus == types.SubscriptionStatusTrialing && sub.TrialEnd == nil {
+	if sub.SubscriptionStatus == types.SubscriptionStatusDraft || sub.SubscriptionStatus == types.SubscriptionStatusTrialing {
 		return arrDaySpan{}, false
 	}
 
@@ -54,6 +51,10 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 		if !sub.UpdatedAt.IsZero() {
 			endTS = &sub.UpdatedAt
 		}
+	}
+
+	if (sub.SubscriptionStatus == types.SubscriptionStatusCancelled || sub.SubscriptionStatus == types.SubscriptionStatusIncomplete) && endTS == nil {
+		return arrDaySpan{}, false
 	}
 
 	var endDay *time.Time

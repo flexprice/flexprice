@@ -277,6 +277,9 @@ func extractWorkflowContext(args []interface{}) (tenantID, environmentID, userID
 		}
 
 		if !isZeroValue(fieldVal) {
+			if field.Name == "FailedIDs" || field.Name == "ReplayBulkTargets" {
+				continue
+			}
 			metadata[toSnakeCase(field.Name)] = fieldVal.Interface()
 		}
 	}

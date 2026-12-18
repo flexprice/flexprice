@@ -186,7 +186,7 @@ func (s *ARRBackfillSuite) enableARR(ctx context.Context) {
 	orig := arrTemporalService
 	arrTemporalService = func() temporalservice.TemporalService { return nil }
 	defer func() { arrTemporalService = orig }()
-	_, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+	_, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
 		Value: map[string]interface{}{"enabled": true},
 	})
 	s.Require().NoError(err)
@@ -211,7 +211,7 @@ func (s *ARRBackfillSuite) TestStartBackfill_IdempotentAndVersionBump() {
 	s.Require().True(started)
 	s.Require().Equal("arr-backfill-"+envID+"-v1", wfID)
 	s.Require().Len(s.temporalSvc.calls, 1)
-	s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, s.temporalSvc.calls[0].opts.WorkflowIDReusePolicy)
+	s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, s.temporalSvc.calls[0].opts.WorkflowIDReusePolicy)
 	s.Require().Equal(types.ARRComputeScopeEnvironment, s.temporalSvc.calls[0].input.Scope)
 	s.Require().Equal(1, s.temporalSvc.calls[0].input.ARRCalcVersion)
 
@@ -230,7 +230,7 @@ func (s *ARRBackfillSuite) TestStartBackfill_IdempotentAndVersionBump() {
 	s.Require().Len(s.temporalSvc.calls, 2)
 
 	// Bumping calc_version to 2 starts a new backfill arr-backfill-{env}-v2.
-	_, err = s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+	_, err = s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
 		Value: map[string]interface{}{"enabled": true, "calc_version": 2},
 	})
 	s.Require().NoError(err)
@@ -279,7 +279,7 @@ func (s *ARRBackfillSuite) TestUpdateSettingByKey_VersionOnlyWithGlobalEnabled()
 	ctx := s.testCtx()
 	s.GetConfig().FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: true}}
 
-	_, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+	_, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
 		Value: map[string]interface{}{"calc_version": 2},
 	})
 	s.Require().NoError(err)
@@ -291,7 +291,7 @@ func (s *ARRBackfillSuite) TestUpdateSettingByKey_TemporalUnavailableDoesNotFail
 	ctx := s.testCtx()
 	arrTemporalService = func() temporalservice.TemporalService { return nil }
 
-	resp, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+	resp, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
 		Value: map[string]interface{}{"enabled": true},
 	})
 	s.Require().NoError(err)

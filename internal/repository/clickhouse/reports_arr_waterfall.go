@@ -14,8 +14,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const arrDateLayout = "2006-01-02"
-
 // QueryARRWaterfall computes the ARR waterfall report from PeerDB-mirrored arr_facts.
 func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.ARRWaterfallQuery) (*analytics.ARRWaterfallResult, error) {
 	if r.conn == nil {
@@ -33,8 +31,11 @@ func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.
 		return nil, err
 	}
 
-	rangeStart := arrPeriodStart(q.StartDate, q.Granularity).AddDate(0, 0, -1)
-	rangeEnd := arrPeriodEnd(q.EndDate, q.Granularity)
+	rangeStart := q.Granularity.PeriodStart(q.StartDate).AddDate(0, 0, -1)
+	rangeEnd := q.Granularity.PeriodEnd(q.EndDate)
+	if q.EndDate.Before(rangeEnd) {
+		rangeEnd = q.EndDate
+	}
 
 	currencies, err := r.queryARRCurrencies(ctx, tenantID, environmentID, rangeEnd)
 	if err != nil {
@@ -89,7 +90,7 @@ func (r *ReportsRepository) queryARRCurrencies(ctx context.Context, tenantID, en
 		Params: map[string]string{
 			"tenant_id":      tenantID,
 			"environment_id": environmentID,
-			"as_of":          asOf.Format(arrDateLayout),
+			"as_of":          asOf.Format(time.DateOnly),
 		},
 		Columns: make([]analytics.ReportColumn, 1),
 	}
@@ -129,10 +130,10 @@ func (r *ReportsRepository) buildARRWaterfallCTE(q *analytics.ARRWaterfallQuery,
 	params := map[string]string{
 		"tenant_id":      tenantID,
 		"environment_id": environmentID,
-		"start_date":     q.StartDate.Format(arrDateLayout),
-		"end_date":       q.EndDate.Format(arrDateLayout),
-		"range_start":    rangeStart.Format(arrDateLayout),
-		"range_end":      rangeEnd.Format(arrDateLayout),
+		"start_date":     q.StartDate.Format(time.DateOnly),
+		"end_date":       q.EndDate.Format(time.DateOnly),
+		"range_start":    rangeStart.Format(time.DateOnly),
+		"range_end":      rangeEnd.Format(time.DateOnly),
 		"currency":       currency,
 	}
 
@@ -345,11 +346,11 @@ LIMIT %d OFFSET %d`, where, limit, offset)
 }
 
 func parseARRWaterfallTotal(row []string, filter types.ARRWaterfallMovement) (analytics.ARRWaterfallPeriodTotal, error) {
-	periodStart, err := time.Parse(arrDateLayout, row[0])
+	periodStart, err := time.Parse(time.DateOnly, row[0])
 	if err != nil {
 		return analytics.ARRWaterfallPeriodTotal{}, ierr.WithError(err).WithHint("parse period_start").Mark(ierr.ErrDatabase)
 	}
-	periodEnd, err := time.Parse(arrDateLayout, row[1])
+	periodEnd, err := time.Parse(time.DateOnly, row[1])
 	if err != nil {
 		return analytics.ARRWaterfallPeriodTotal{}, ierr.WithError(err).WithHint("parse period_end").Mark(ierr.ErrDatabase)
 	}
@@ -428,7 +429,7 @@ func filterARRMovements(m analytics.ARRWaterfallMovements, keep types.ARRWaterfa
 }
 
 func parseARRWaterfallItem(row []string) (analytics.ARRWaterfallItem, int, error) {
-	periodStart, err := time.Parse(arrDateLayout, row[0])
+	periodStart, err := time.Parse(time.DateOnly, row[0])
 	if err != nil {
 		return analytics.ARRWaterfallItem{}, 0, ierr.WithError(err).WithHint("parse item period_start").Mark(ierr.ErrDatabase)
 	}
@@ -493,25 +494,19 @@ func appendARRInFilter(conds []string, expr, prefix string, values []string, par
 	if len(values) == 0 {
 		return conds
 	}
-	placeholders := make([]string, len(values))
-	for i, v := range values {
-		name := prefix + "_" + strconv.Itoa(i)
-		params[name] = v
-		placeholders[i] = "{" + name + ":String}"
-	}
-	return append(conds, expr+" IN ("+strings.Join(placeholders, ", ")+")")
+	return append(conds, expr+" IN ("+inStringPlaceholders(prefix, values, params)+")")
 }
 
 func arrPeriodsSQL(granularity types.ARRWaterfallGranularity) (string, error) {
 	switch granularity {
 	case types.ARRWaterfallGranularityMonth:
 		return "SELECT toDate32(addMonths(toStartOfMonth(toDate32({start_date:String})), number)) AS period_start," +
-			" toDate32(toLastDayOfMonth(addMonths(toStartOfMonth(toDate32({start_date:String})), number))) AS period_end," +
+			" toDate32(least(toLastDayOfMonth(addMonths(toStartOfMonth(toDate32({start_date:String})), number)), toDate32({end_date:String}))) AS period_end," +
 			" toDate32(addDays(addMonths(toStartOfMonth(toDate32({start_date:String})), number), -1)) AS prev_end" +
 			" FROM numbers(toUInt64(dateDiff('month', toStartOfMonth(toDate32({start_date:String})), toStartOfMonth(toDate32({end_date:String}))) + 1))", nil
 	case types.ARRWaterfallGranularityWeek:
 		return "SELECT toDate32(addWeeks(toMonday(toDate32({start_date:String})), number)) AS period_start," +
-			" toDate32(addDays(addWeeks(toMonday(toDate32({start_date:String})), number), 6)) AS period_end," +
+			" toDate32(least(addDays(addWeeks(toMonday(toDate32({start_date:String})), number), 6), toDate32({end_date:String}))) AS period_end," +
 			" toDate32(addDays(addWeeks(toMonday(toDate32({start_date:String})), number), -1)) AS prev_end" +
 			" FROM numbers(toUInt64(intDiv(dateDiff('day', toMonday(toDate32({start_date:String})), toMonday(toDate32({end_date:String}))), 7) + 1))", nil
 	case types.ARRWaterfallGranularityDay:
@@ -521,28 +516,5 @@ func arrPeriodsSQL(granularity types.ARRWaterfallGranularity) (string, error) {
 			" FROM numbers(toUInt64(dateDiff('day', toDate32({start_date:String}), toDate32({end_date:String})) + 1))", nil
 	default:
 		return "", ierr.NewErrorf("unsupported ARR waterfall granularity %q", granularity).Mark(ierr.ErrValidation)
-	}
-}
-
-func arrPeriodStart(d time.Time, granularity types.ARRWaterfallGranularity) time.Time {
-	switch granularity {
-	case types.ARRWaterfallGranularityMonth:
-		return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
-	case types.ARRWaterfallGranularityWeek:
-		offset := (int(d.Weekday()) + 6) % 7
-		return time.Date(d.Year(), d.Month(), d.Day()-offset, 0, 0, 0, 0, time.UTC)
-	default:
-		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
-	}
-}
-
-func arrPeriodEnd(d time.Time, granularity types.ARRWaterfallGranularity) time.Time {
-	switch granularity {
-	case types.ARRWaterfallGranularityMonth:
-		return time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, time.UTC)
-	case types.ARRWaterfallGranularityWeek:
-		return arrPeriodStart(d, granularity).AddDate(0, 0, 6)
-	default:
-		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 	}
 }

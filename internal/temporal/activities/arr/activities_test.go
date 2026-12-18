@@ -36,7 +36,7 @@ func (s *stubARRService) ComputeSubscription(_ context.Context, subscriptionID s
 	return nil
 }
 
-func (s *stubARRService) CalcVersion(_ context.Context) int { return 1 }
+func (s *stubARRService) CalcVersion(_ context.Context) (int, error) { return 1, nil }
 func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool, error) {
 	return "", false, nil
 }

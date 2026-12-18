@@ -462,18 +462,24 @@ func (s *ARRServiceSuite) TestComputeSubscription_TenantIsolationAndCalcVersion(
 	ctxA := s.GetContext()
 	ctxB := context.WithValue(ctxA, types.CtxTenantID, "tenant_other")
 
-	s.Equal(1, s.arrService.CalcVersion(ctxA))
+	mustCalcVersion := func(ctx context.Context) int {
+		v, err := s.arrService.CalcVersion(ctx)
+		s.Require().NoError(err)
+		return v
+	}
+
+	s.Equal(1, mustCalcVersion(ctxA))
 	s.GetConfig().ARR.CalcVersion = 3
-	s.Equal(3, s.arrService.CalcVersion(ctxA))
-	s.Equal(3, s.arrService.CalcVersion(ctxB))
+	s.Equal(3, mustCalcVersion(ctxA))
+	s.Equal(3, mustCalcVersion(ctxB))
 
 	s.Require().NoError(s.GetStores().SettingsRepo.Create(ctxA, &settings.Setting{
 		ID: "set_arr_a", Key: types.SettingKeyARRConfig,
 		Value:         map[string]interface{}{"enabled": true, "calc_version": 7},
 		EnvironmentID: types.GetEnvironmentID(ctxA), BaseModel: types.GetDefaultBaseModel(ctxA),
 	}))
-	s.Equal(7, s.arrService.CalcVersion(ctxA))
-	s.Equal(3, s.arrService.CalcVersion(ctxB))
+	s.Equal(7, mustCalcVersion(ctxA))
+	s.Equal(3, mustCalcVersion(ctxB))
 
 	s.Error(types.ValidateSettingValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 0}))
 	s.NoError(types.ValidateSettingValue(types.SettingKeyARRConfig, map[string]interface{}{"enabled": true, "calc_version": 2}))
