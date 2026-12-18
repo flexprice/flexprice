@@ -454,6 +454,7 @@ func NewRouter(
 			revenueReport.POST("/rollforward", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetWaterfall)
 			revenueReport.POST("/invoicing_schedule", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetInvoicingSchedule)
+			revenueReport.POST("/arr_waterfall", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetArrWaterfall)
 		}
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")
