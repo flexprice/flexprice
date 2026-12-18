@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
@@ -37,7 +38,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 // @Router /workflows/definitions [post]
 func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 	var req dto.CreateWorkflowDefinitionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid request format").
 			Mark(ierr.ErrValidation))
@@ -145,7 +146,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionByLookupKey(c *gin.Cont
 // @Router /workflows/definitions/{id} [put]
 func (h *WorkflowDefinitionHandler) UpdateWorkflowDefinition(c *gin.Context) {
 	var req dto.UpdateWorkflowDefinitionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid request format").
 			Mark(ierr.ErrValidation))
