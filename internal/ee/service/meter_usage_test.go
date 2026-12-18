@@ -8822,6 +8822,14 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationEligibilityChanges() 
 		s.NotEmpty(resp.Items)
 	}
 
+	revenue := NewRevenueAnalyticsService(svc.ServiceParams, noCostsheet{})
+	_, err = revenue.GetDetailedCostAnalytics(ctx, &dto.GetCostAnalyticsRequest{
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+	})
+	s.NoError(err, "cost analytics only needs billed revenue")
+
 	params := events.MeterUsageDetailedAnalyticsParams{
 		TenantID:           types.GetTenantID(ctx),
 		EnvironmentID:      types.GetEnvironmentID(ctx),
@@ -8858,4 +8866,54 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationEligibilityChanges() 
 	svc.BillingInstalmentRepo = store
 	_, err = svc.GetDetailedAnalytics(ctx, &params)
 	s.NoError(err, "line starting at termination has no allocation")
+}
+
+type analyticsCommitmentStore struct {
+	commitment.Repository
+	afterPeriodRead func()
+}
+
+func (r *analyticsCommitmentStore) List(ctx context.Context, filter *commitment.Filter) ([]*commitment.Commitment, error) {
+	rows, err := r.Repository.List(ctx, filter)
+	if err == nil && filter.ActiveFrom != nil && r.afterPeriodRead != nil {
+		r.afterPeriodRead()
+	}
+	return rows, err
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_EmptyAllocationChangesDuringPricing() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_new", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_new", m.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_new", m.ID, p.ID)
+	s.createLineItemForMeter(ctx, "li_plain", s.meterAPI.ID, s.priceAPI.ID)
+	s.storeCommitment(s.newCommitment("cmt_other", types.CommitmentScopeMeter, s.meterAPI.ID, "5"))
+
+	svc := s.svc.(*meterUsageService)
+	reads := 0
+	svc.CommitmentRepo = &analyticsCommitmentStore{svc.CommitmentRepo, func() {
+		reads++
+		if reads != 2 {
+			return
+		}
+		c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+		c.Measurement = types.CommitmentMeasurementWindow
+		c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(c)
+		s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodStart)
+	}}
+	params := events.MeterUsageDetailedAnalyticsParams{
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		WindowSize:         types.WindowSizeDay,
+		MeterIDs:           []string{m.ID},
+	}
+	_, err := svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "commitment appeared after period read, got %v", err)
+	retry := s.customerAnalytics(params)
+	s.Require().Len(retry.Items, 1)
+	s.True(retry.Items[0].CommitmentInfo.AllocatedCommitmentCost.Equal(dec("310")))
 }
