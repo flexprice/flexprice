@@ -348,6 +348,7 @@ func (s *meterUsageService) GetDetailedUsageAnalytics(ctx context.Context, req *
 		Expand:               req.Expand,
 		IncludeChildren:      req.IncludeChildren,
 		ForceApplyCommitment: req.ForceApplyCommitment,
+		BilledCostsOnly:      true,
 		CustomerID:           req.CustomerID,
 	})
 }
@@ -3554,9 +3555,13 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
-	snapshot, err := s.capacityInstalments(ctx, overlapping, usage, selectedCharges, types.Period{Start: params.StartTime, End: end})
-	if err != nil {
-		return nil, err
+	span := types.Period{Start: params.StartTime, End: end}
+	snapshot := &capacitySnapshot{}
+	if !params.BilledCostsOnly {
+		snapshot, err = s.capacityInstalments(ctx, overlapping, usage, selectedCharges, span)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	breakdownsByPeriod := make([]map[string]*types.CommitmentInfo, len(periods))
@@ -3571,6 +3576,22 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		breakdownsByPeriod[i], windowsByPeriod[i] = breakdowns, windows
 		for lineID := range breakdowns {
 			covered[lineID] = true
+		}
+	}
+
+	// A backdated termination can remove an owner from later periods. An invoice void
+	// can cancel an instalment without changing its owner. Check both after all periods.
+	if len(snapshot.terminatedAt) > 0 {
+		current, err := svc.ListOverlapping(ctx, sub.ID, span.Start, span.End)
+		if err != nil {
+			return nil, err
+		}
+		latest, err := s.capacityInstalments(ctx, current, usage, selectedCharges, span)
+		if err != nil {
+			return nil, err
+		}
+		if !maps.EqualFunc(snapshot.terminatedAt, latest.terminatedAt, time.Time.Equal) || !maps.Equal(snapshot.eligibleIDs(), latest.eligibleIDs()) {
+			return nil, ierr.NewError("commitment allocation changed during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
 		}
 	}
 
@@ -3694,8 +3715,37 @@ type capacitySnapshot struct {
 	instalments  map[string][]*billingterm.Instalment
 }
 
-func hasWindowInstalments(c *commitment.Commitment) bool {
-	return c.Measurement == types.CommitmentMeasurementWindow && lo.FromPtr(c.CollectionMethod) == types.CommitmentCollectionBillingTerms
+// Bill dates can move without changing the service period or amount. Compare
+// eligible IDs independently of the repository's bill-date ordering.
+func (s *capacitySnapshot) eligibleIDs() map[string]bool {
+	ids := make(map[string]bool)
+	for _, instalments := range s.instalments {
+		for _, inst := range instalments {
+			ids[inst.ID] = true
+		}
+	}
+	return ids
+}
+
+func selectedWindowTerms(
+	c *commitment.Commitment,
+	usage *SubscriptionMeterUsage,
+	selected map[string]*dto.SubscriptionUsageByMetersResponse,
+	span types.Period,
+) bool {
+	if c.Measurement != types.CommitmentMeasurementWindow || lo.FromPtr(c.CollectionMethod) != types.CommitmentCollectionBillingTerms {
+		return false
+	}
+	start, end := maxTime(span.Start, c.StartDate), c.Until(span.End)
+	for _, line := range usage.Subscription.LineItems {
+		if selected[line.ID] == nil || !line.GetPeriodStart(start).Before(line.GetPeriodEnd(end)) {
+			continue
+		}
+		if commitmentCoversLine(c, line, usage.PriceMap[line.PriceID]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Service dates determine allocation. An advance or arrears bill can fall outside the requested range.
@@ -3711,14 +3761,8 @@ func (s *meterUsageService) capacityInstalments(
 		instalments:  make(map[string][]*billingterm.Instalment),
 	}
 	for _, c := range overlapping {
-		if !hasWindowInstalments(c) || c.EndedBy(span.Start) {
-			continue
-		}
-		for _, line := range usage.Subscription.LineItems {
-			if _, ok := selected[line.ID]; ok && commitmentCoversLine(c, line, usage.PriceMap[line.PriceID]) {
-				snapshot.terminatedAt[c.ID] = lo.FromPtr(c.TerminatedAt)
-				break
-			}
+		if selectedWindowTerms(c, usage, selected, span) {
+			snapshot.terminatedAt[c.ID] = lo.FromPtr(c.TerminatedAt)
 		}
 	}
 	if len(snapshot.terminatedAt) == 0 {
@@ -3775,21 +3819,16 @@ func (s *meterUsageService) periodCommitments(
 		queried[lineID] = true
 	}
 
-	covering := loader.CommitmentsCovering(queried)
-	if len(covering) == 0 {
+	if len(loader.CommitmentsCovering(queried)) == 0 {
 		return nil, nil, nil
 	}
 
-	// Creation and termination change instalment eligibility atomically. Only commitments
-	// covering queried lines are expected in the earlier instalment read.
-	selected := lo.SliceToMap(covering, func(id string) (string, bool) { return id, true })
-	for _, sc := range loader.commitments {
-		if !selected[sc.ID] || !hasWindowInstalments(sc.Commitment) {
-			continue
-		}
-		at, ok := snapshot.terminatedAt[sc.ID]
-		if !ok || !at.Equal(lo.FromPtr(sc.TerminatedAt)) {
-			return nil, nil, ierr.NewError("commitments changed during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
+	// A newly created commitment may be absent from even an empty initial snapshot.
+	if !params.BilledCostsOnly {
+		for _, sc := range loader.commitments {
+			if _, ok := snapshot.terminatedAt[sc.ID]; !ok && selectedWindowTerms(sc.Commitment, usage, selectedCharges, period) {
+				return nil, nil, ierr.NewError("commitment appeared during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
+			}
 		}
 	}
 
