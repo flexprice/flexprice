@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -47,6 +48,9 @@ func (f *fakeARRService) ResolveEventTarget(_ context.Context, _ types.WebhookEv
 	return "", "", "", nil
 }
 func (f *fakeARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {
+}
+func (f *fakeARRService) GetARRWaterfall(_ context.Context, _ *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error) {
+	return nil, nil
 }
 func (f *fakeARRService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
 	envID := types.GetEnvironmentID(ctx)

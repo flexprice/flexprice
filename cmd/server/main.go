@@ -527,6 +527,7 @@ func provideHandlers(
 	usageAnalyticsService service.UsageAnalyticsService,
 	revenueService interfaces.RevenueService,
 	selfBillingService selfbilling.Service,
+	arrService service.ARRService,
 ) api.Handlers {
 	return api.Handlers{
 		Events:                   v1.NewEventsHandler(eventService, rawEventsReprocessingService, rawEventConsumptionService, meterUsageService, eventDeletionService, cfg, logger),
@@ -580,7 +581,7 @@ func provideHandlers(
 		PerformanceObligation:    v1.NewPerformanceObligationHandler(pobService, logger),
 		AccountingPeriod:         v1.NewAccountingPeriodHandler(accountingPeriodService, logger),
 		JournalEntry:             v1.NewJournalEntryHandler(journalService, logger),
-		RevenueReport:            v1.NewRevenueReportHandler(revenueReportService, logger),
+		RevenueReport:            v1.NewRevenueReportHandler(revenueReportService, arrService, logger),
 		RevenueRecognition:       v1.NewRevenueRecognitionHandler(revenueRecognitionService, logger),
 		Commitment:               v1.NewCommitmentHandler(commitmentService, logger),
 		Settings:                 v1.NewSettingsHandler(settingsService, logger),
