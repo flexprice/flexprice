@@ -202,6 +202,41 @@ func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
 	total, err := p.lr.Count(ctx, search)
 	require.NoError(t, err)
 	require.Equal(t, 1000, total)
+
+	batch := types.NewNoLimitSubscriptionLineItemFilter()
+	batch.PriceIDs = []string{p.old}
+	batch.CustomerIDs = []string{"cust_bulk"}
+	bulk, err := p.lr.List(ctx, batch)
+	require.NoError(t, err)
+	require.Len(t, bulk, 500)
+	batch.CustomerIDs = nil
+	batch.SubscriptionIDs = []string{p.latest}
+	single, err := p.lr.List(ctx, batch)
+	require.NoError(t, err)
+	require.Len(t, single, 1)
+
+	bySubscription := types.NewSubscriptionLineItemFilter()
+	byLine := types.NewSubscriptionLineItemFilter()
+	for _, item := range bulk {
+		bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, item.SubscriptionID)
+		byLine.SubscriptionLineItemIDs = append(byLine.SubscriptionLineItemIDs, item.ID)
+	}
+	bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, p.manual)
+	_, total, err = p.lr.ListWithCount(ctx, bySubscription)
+	require.NoError(t, err)
+	require.Equal(t, 1001, total)
+
+	bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, p.latest)
+	byLine.SubscriptionLineItemIDs = append(byLine.SubscriptionLineItemIDs, single[0].ID)
+	for name, filter := range map[string]*types.SubscriptionLineItemFilter{
+		"subscription IDs": bySubscription,
+		"line item IDs":    byLine,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := p.lr.ListWithCount(ctx, filter)
+			require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
+		})
+	}
 }
 
 func (p *planPricingFixture) grantCheck(t *testing.T, ctx context.Context) {
