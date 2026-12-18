@@ -1198,7 +1198,7 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 }
 
 // GetMeterUsageForExport retrieves meter usage data for export in batches.
-func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, batchSize int, offset int) ([]*events.MeterUsage, error) {
+func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*events.MeterUsage, error) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
@@ -1209,8 +1209,12 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		"offset":         offset,
 		"start_time":     startTime,
 		"end_time":       endTime,
+		"customer_count": len(externalCustomerIDs),
 	})
 	defer FinishSpan(span)
+
+	customerClause, args := exportCustomerClause(externalCustomerIDs, tenantID, environmentID, startTime, endTime)
+	args = append(args, batchSize, offset)
 
 	query := `
 		SELECT
@@ -1230,13 +1234,13 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		WHERE tenant_id = ?
 		  AND environment_id = ?
 		  AND timestamp >= ?
-		  AND timestamp < ?
+		  AND timestamp < ?` + customerClause + `
 		ORDER BY timestamp DESC
 		LIMIT ? OFFSET ?
 		SETTINGS max_memory_usage = 96636764160
 	`
 
-	rows, err := r.store.GetConn().Query(ctx, query, tenantID, environmentID, startTime, endTime, batchSize, offset)
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).
@@ -1307,7 +1311,7 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 // CountMeterUsageForExport returns an approximate row count for the export window.
 // Uses count() without FINAL so the gate stays cheap; duplicates may inflate the
 // count slightly, which is acceptable for a fail-fast volume check.
-func (r *MeterUsageRepository) CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time) (int, error) {
+func (r *MeterUsageRepository) CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string) (int, error) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
@@ -1316,21 +1320,23 @@ func (r *MeterUsageRepository) CountMeterUsageForExport(ctx context.Context, sta
 		"environment_id": environmentID,
 		"start_time":     startTime,
 		"end_time":       endTime,
+		"customer_count": len(externalCustomerIDs),
 	})
 	defer FinishSpan(span)
 
+	customerClause, args := exportCustomerClause(externalCustomerIDs, tenantID, environmentID, startTime, endTime)
 	query := `
 		SELECT count()
 		FROM meter_usage
 		WHERE tenant_id = ?
 		  AND environment_id = ?
 		  AND timestamp >= ?
-		  AND timestamp < ?
+		  AND timestamp < ?` + customerClause + `
 		SETTINGS max_memory_usage = 96636764160
 	`
 
 	var count uint64
-	if err := r.store.GetConn().QueryRow(ctx, query, tenantID, environmentID, startTime, endTime).Scan(&count); err != nil {
+	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
 		SetSpanError(span, err)
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count meter_usage rows for export").
@@ -1339,6 +1345,15 @@ func (r *MeterUsageRepository) CountMeterUsageForExport(ctx context.Context, sta
 
 	SetSpanSuccess(span)
 	return int(count), nil
+}
+
+// exportCustomerClause returns the export window args and optional customer filter.
+func exportCustomerClause(externalCustomerIDs []string, tenantID, environmentID string, startTime, endTime time.Time) (string, []interface{}) {
+	args := []interface{}{tenantID, environmentID, startTime, endTime}
+	if len(externalCustomerIDs) == 0 {
+		return "", args
+	}
+	return "\n\t\t  AND external_customer_id IN ?", append(args, externalCustomerIDs)
 }
 
 // GetDailyUsageByMeter returns per-day SUM(qty_total) over

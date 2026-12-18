@@ -15757,7 +15757,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nemail_config recipients are allowed only for daily, weekly, monthly and manual exports; hourly rejects them.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config cannot be changed later. Clients should tolerate new entity_type values.\norigin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage and usage_analytics exports and for reports with a customer dimension; entity_type customers requires it. Until customer filtered exports are enabled for the deployment, customer_filter and entity_type customers return 400.\nAn empty customer_filter exports published customers only; add a status filter to include archived ones. Supported customer_filter fields are filters, metadata, email, billing_entity_id and status; unknown fields and customer id lists are rejected, and limit, offset and sort are ignored.\nA customers export is a snapshot of the customer list at run time and ignores the run window; it allows interval daily, weekly, monthly or manual.\nrun_now (manual exports only) starts a run right after creation, optionally over run_window; the response then carries run.workflow_id. If the run cannot start, the request fails and the export is deleted best-effort; if that delete fails, the error names the export id.\nsource_config is required for report and analytics_view exports and for customers exports; other entity types accept only customer_filter in it, and only when it is allowed for them. run_window needs both start_time and end_time.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
+                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nemail_config recipients are allowed only for daily, weekly, monthly and manual exports; hourly rejects them.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config cannot be changed later. Clients should tolerate new entity_type values.\norigin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage, usage_analytics, events and raw_events exports and for reports with a customer dimension; entity_type customers requires it. Until customer filtered exports are enabled for the deployment, customer_filter and entity_type customers return 400.\nAn empty customer_filter exports published customers only; add a status filter to include archived ones. Supported customer_filter fields are filters, metadata, email, billing_entity_id and status; unknown fields and customer id lists are rejected, and limit, offset and sort are ignored.\nA customers export is a snapshot of the customer list at run time and ignores the run window; it allows interval daily, weekly, monthly or manual.\nrun_now (manual exports only) starts a run right after creation, optionally over run_window; the response then carries run.workflow_id. If the run cannot start, the request fails and the export is deleted best-effort; if that delete fails, the error names the export id.\nsource_config is required for report and analytics_view exports and for customers exports; other entity types accept only customer_filter in it, and only when it is allowed for them. run_window needs both start_time and end_time.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -19862,6 +19862,121 @@ const docTemplate = `{
                         "description": "Webhook payload",
                         "schema": {
                             "$ref": "#/definitions/webhookDto.MandateWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.connection.auth_failed": {
+            "post": {
+                "description": "Fired when a marketplace rejects a connection's credentials. Repeated failures for the same connection reuse the event ID within each three-hour UTC window. Carries connection_id and error. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.connection.auth_failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_flush.completed": {
+            "post": {
+                "description": "Fired once a cancelled subscription's final usage flush completes without a reporting failure. A flush can complete without sending a final record when no final window is needed or when the record is skipped, such as for non-USD, negative, or zero-quantity Azure usage. Delink the mapping or end the marketplace agreement only after this event. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_flush.completed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_flush.failed": {
+            "post": {
+                "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason, occurrence time, and provider_error_code when available. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_flush.failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_report.failed": {
+            "post": {
+                "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Retries for the same record, destination, and reason reuse the event ID. Carries connection_id, subscription_id, agreement_id, usage_record, and error. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_report.failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_report.succeeded": {
+            "post": {
+                "description": "Fired after AWS, GCP or Azure Marketplace accepts a usage record and Flexprice saves the marketplace's reporting receipt in usage_record.syncs. Skipped records, such as zero-quantity Azure records, produce no success event. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_report.succeeded",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
                         }
                     }
                 }
@@ -45752,7 +45867,12 @@ const docTemplate = `{
                 "mandate.cancelled",
                 "mandate.setup_attempt_failed",
                 "mandate.setup_expired",
-                "event.rejected"
+                "event.rejected",
+                "marketplace.usage_report.failed",
+                "marketplace.usage_report.succeeded",
+                "marketplace.connection.auth_failed",
+                "marketplace.usage_flush.completed",
+                "marketplace.usage_flush.failed"
             ],
             "x-enum-varnames": [
                 "WebhookEventSubscriptionCreated",
@@ -45834,7 +45954,12 @@ const docTemplate = `{
                 "WebhookEventMandateCancelled",
                 "WebhookEventMandateSetupAttemptFailed",
                 "WebhookEventMandateSetupExpired",
-                "WebhookEventEventRejected"
+                "WebhookEventEventRejected",
+                "WebhookEventMarketplaceUsageReportFailed",
+                "WebhookEventMarketplaceUsageReportSucceeded",
+                "WebhookEventMarketplaceConnectionAuthFailed",
+                "WebhookEventMarketplaceUsageFlushCompleted",
+                "WebhookEventMarketplaceUsageFlushFailed"
             ]
         },
         "types.WindowSize": {
@@ -47667,6 +47792,25 @@ const docTemplate = `{
                 }
             }
         },
+        "types.MarketplaceFailureReason": {
+            "type": "string",
+            "enum": [
+                "auth_failed",
+                "connection_unavailable",
+                "missing_mapping",
+                "invalid_quantity",
+                "provider_error",
+                "flush_failed"
+            ],
+            "x-enum-varnames": [
+                "MarketplaceFailureReasonAuthFailed",
+                "MarketplaceFailureReasonConnectionUnavailable",
+                "MarketplaceFailureReasonMissingMapping",
+                "MarketplaceFailureReasonInvalidQuantity",
+                "MarketplaceFailureReasonProviderError",
+                "MarketplaceFailureReasonFlushFailed"
+            ]
+        },
         "types.MatchClassification": {
             "type": "string",
             "enum": [
@@ -48717,6 +48861,96 @@ const docTemplate = `{
                 },
                 "mandate": {
                     "$ref": "#/definitions/webhookDto.Mandate"
+                }
+            }
+        },
+        "webhookDto.MarketplaceError": {
+            "type": "object",
+            "properties": {
+                "occurred_at": {
+                    "type": "string"
+                },
+                "provider_error_code": {
+                    "type": "string"
+                },
+                "reason": {
+                    "$ref": "#/definitions/types.MarketplaceFailureReason"
+                }
+            }
+        },
+        "webhookDto.MarketplaceUsageRecord": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_external_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "type": "string"
+                },
+                "period_start": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "synced": {
+                    "type": "boolean"
+                },
+                "syncs": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/types.UsageRecordSyncEntry"
+                    }
+                }
+            }
+        },
+        "webhookDto.MarketplaceWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "agreement_id": {
+                    "type": "string"
+                },
+                "cancel_at": {
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/webhookDto.MarketplaceError"
+                },
+                "event_type": {
+                    "$ref": "#/definitions/types.WebhookEventName"
+                },
+                "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/webhookDto.MarketplaceUsageRecord"
+                    }
+                },
+                "marketplace": {
+                    "$ref": "#/definitions/types.SecretProvider"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "usage_record": {
+                    "$ref": "#/definitions/webhookDto.MarketplaceUsageRecord"
                 }
             }
         },

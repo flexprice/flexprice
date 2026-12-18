@@ -68,7 +68,8 @@ func TestScheduledTaskEntityType_FilteredCustomerCaps(t *testing.T) {
 		{ScheduledTaskEntityTypeReport, true, MaxReportFilteredCustomers},
 		{ScheduledTaskEntityTypeInvoice, true, MaxExportFilteredCustomers},
 		{ScheduledTaskEntityTypeWalletLedger, true, MaxExportFilteredCustomers},
-		{ScheduledTaskEntityTypeEvents, false, MaxExportFilteredCustomers},
+		{ScheduledTaskEntityTypeEvents, true, MaxReportFilteredCustomers},
+		{ScheduledTaskEntityTypeRawEvents, true, MaxReportFilteredCustomers},
 		{ScheduledTaskEntityTypeAnalyticsView, false, MaxExportFilteredCustomers},
 	}
 	for _, tt := range tests {

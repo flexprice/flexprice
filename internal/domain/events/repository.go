@@ -149,7 +149,9 @@ type GetProcessedEventsParams struct {
 }
 
 type GetEventsParams struct {
-	ExternalCustomerID      string              `json:"external_customer_id"`
+	ExternalCustomerID string `json:"external_customer_id"`
+	// ExternalCustomerIDs limits results to any of these customers.
+	ExternalCustomerIDs     []string            `json:"-"`
 	EventName               string              `json:"event_name" validate:"required"`
 	EventID                 string              `json:"event_id"`
 	StartTime               time.Time           `json:"start_time" validate:"required"`

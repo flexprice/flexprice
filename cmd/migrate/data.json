@@ -189,6 +189,26 @@
             "description": "Fired when a mandate setup link expires without being authorised"
         },
         {
+            "name": "marketplace.connection.auth_failed",
+            "description": "Fired when a marketplace connection fails to authenticate during a reporting or flush run"
+        },
+        {
+            "name": "marketplace.usage_flush.completed",
+            "description": "Fired once a cancelled subscription's final marketplace usage has been reported"
+        },
+        {
+            "name": "marketplace.usage_flush.failed",
+            "description": "Fired once a cancelled subscription's final marketplace usage flush fails after its last retry"
+        },
+        {
+            "name": "marketplace.usage_report.failed",
+            "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace"
+        },
+        {
+            "name": "marketplace.usage_report.succeeded",
+            "description": "Fired when AWS, GCP or Azure Marketplace accepts a usage record from the reporting cron"
+        },
+        {
             "name": "payment.success",
             "description": "Fired when a payment is successful"
         },

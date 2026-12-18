@@ -246,6 +246,19 @@ func NewPayloadBuilderFactory(services *Services) PayloadBuilderFactory {
 		return NewRejectedEventPayloadBuilder(f.services)
 	}
 
+	// marketplace usage reporting builders
+	for _, event := range []types.WebhookEventName{
+		types.WebhookEventMarketplaceUsageReportFailed,
+		types.WebhookEventMarketplaceUsageReportSucceeded,
+		types.WebhookEventMarketplaceConnectionAuthFailed,
+		types.WebhookEventMarketplaceUsageFlushCompleted,
+		types.WebhookEventMarketplaceUsageFlushFailed,
+	} {
+		f.builders[event] = func() PayloadBuilder {
+			return NewMarketplacePayloadBuilder(f.services)
+		}
+	}
+
 	// spend alert builders (alert_settings table)
 	f.builders[types.WebhookEventSubscriptionSpendThresholdReached] = func() PayloadBuilder {
 		return NewAlertPayloadBuilder(f.services)

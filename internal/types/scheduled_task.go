@@ -100,7 +100,7 @@ const (
 // MaxFilteredCustomers is the customer cap for an export source.
 func (e ScheduledTaskEntityType) MaxFilteredCustomers() int {
 	switch e {
-	case ScheduledTaskEntityTypeReport:
+	case ScheduledTaskEntityTypeReport, ScheduledTaskEntityTypeEvents, ScheduledTaskEntityTypeRawEvents:
 		return MaxReportFilteredCustomers
 	}
 	return MaxExportFilteredCustomers
