@@ -18,11 +18,44 @@ import (
 const (
 	slackPostMessageURL = "https://slack.com/api/chat.postMessage"
 	maxTraceEntities    = 3
+	runbookURL          = "https://github.com/flexprice/flexprice/blob/develop/docs/runbooks/reconprobe.md"
+
+	colorCritical = "#E01E5A"
+	colorWarning  = "#ECB22E"
+	colorResolved = "#2EB67D"
+	colorDigest   = "#1D9BD1"
+
+	// Slack Block Kit text limits.
+	maxHeaderChars  = 150
+	maxSectionChars = 3000
 )
 
-// SlackNotifier delivers grouped reconciliation alerts to an incoming Slack webhook
-// or via chat.postMessage when a bot token is set (the bot token takes precedence
-// and requires a channel). Mirrors internal/ee/e2eprobe/incident/slack.go.
+// SlackMessage is one Block Kit alert payload.
+type SlackMessage struct {
+	Text        string            `json:"text"`
+	Channel     string            `json:"channel,omitempty"`
+	Blocks      []slackBlock      `json:"blocks,omitempty"`
+	Attachments []slackAttachment `json:"attachments,omitempty"`
+}
+
+type slackAttachment struct {
+	Color  string       `json:"color"`
+	Blocks []slackBlock `json:"blocks"`
+}
+
+type slackBlock struct {
+	Type     string      `json:"type"`
+	Text     *slackText  `json:"text,omitempty"`
+	Fields   []slackText `json:"fields,omitempty"`
+	Elements []slackText `json:"elements,omitempty"`
+}
+
+type slackText struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// SlackNotifier posts alerts via webhook or bot.
 type SlackNotifier struct {
 	endpoint string
 	botToken string
@@ -31,8 +64,7 @@ type SlackNotifier struct {
 	log      *slog.Logger
 }
 
-// NewSlackNotifier creates a SlackNotifier. If neither webhookURL nor botToken is set,
-// callers should use NopNotifier instead.
+// NewSlackNotifier builds a webhook or bot notifier.
 func NewSlackNotifier(webhookURL, botToken, channel string, client *http.Client, lg *slog.Logger) *SlackNotifier {
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
@@ -69,20 +101,16 @@ func (s *SlackNotifier) NotifyDigest(ctx context.Context, stats core.DigestStats
 	return s.post(ctx, FormatDigest(stats))
 }
 
-// post delivers one message; transport errors strip *url.Error so webhook URL
-// secrets are never leaked into logs or wrapped error strings.
-func (s *SlackNotifier) post(ctx context.Context, text string) error {
+// post strips *url.Error to hide webhook secrets.
+func (s *SlackNotifier) post(ctx context.Context, msg SlackMessage) error {
 	if s.endpoint == "" {
 		return errors.New("slack: endpoint not configured")
 	}
-	body := map[string]any{"text": text}
-	// A channel override is only meaningful for chat.postMessage (bot token). An
-	// incoming webhook is bound to its own channel and Slack answers 404
-	// (channel_not_found) when the payload names a channel it does not accept.
+	// Webhooks reject channel overrides.
 	if s.channel != "" && s.botToken != "" {
-		body["channel"] = s.channel
+		msg.Channel = s.channel
 	}
-	buf, err := json.Marshal(body)
+	buf, err := json.Marshal(msg)
 	if err != nil {
 		return s.fail("marshal", err)
 	}
@@ -136,177 +164,277 @@ func (s *SlackNotifier) fail(step string, err error) error {
 	return fmt.Errorf("slack %s: %w", step, err)
 }
 
-// FormatIncident renders the grouped Slack alert layout from ERD §6 using
-// opaque IDs and numbers only (zero customer PII).
-func FormatIncident(g IncidentGroup) string {
-	var b strings.Builder
+// FormatIncident renders the card, IDs only.
+func FormatIncident(g IncidentGroup) SlackMessage {
+	verdict := strings.ToUpper(string(g.Verdict))
+	affected := pluralEntity(g.AffectedCount, firstEntityType(g.Findings))
 
 	emoji := ":rotating_light:"
-	tag := fmt.Sprintf("[RECON %s]", strings.ToUpper(string(g.Verdict)))
+	color := colorCritical
+	if g.Severity == core.SeverityWarning {
+		emoji = ":warning:"
+		color = colorWarning
+	}
+
+	headline := fmt.Sprintf("%s %s %s for %s", g.Key.CheckName, g.Key.FailedHop, strings.ToLower(verdict), affected)
+	tag := "RECON " + verdict
 	if g.IsReminder {
 		emoji = ":hourglass_flowing_sand:"
-		tag = fmt.Sprintf("[RECON REMINDER · %s]", strings.ToUpper(string(g.Verdict)))
-	} else if g.Severity == core.SeverityWarning {
-		emoji = ":warning:"
+		tag = "RECON REMINDER · " + verdict
+		headline = "Still open: " + headline
 	}
 
-	fmt.Fprintf(&b, "%s %s %s | tenant=%s (%s) | failed_hop=%s",
-		emoji, tag, g.Key.CheckName, g.Key.TenantID, g.Key.EnvironmentID, g.Key.FailedHop)
+	fields := []slackText{
+		mrkdwn(fmt.Sprintf("*Check*\n`%s` · %s", escape(g.Key.CheckName), verdict)),
+		mrkdwn(fmt.Sprintf("*Broken hop*\n`%s`", escape(g.Key.FailedHop))),
+		mrkdwn(fmt.Sprintf("*Tenant / env*\n`%s` / `%s`", escape(g.Key.TenantID), escape(g.Key.EnvironmentID))),
+	}
+	if impact := incidentImpact(g); impact != "" {
+		fields = append(fields, mrkdwn("*Impact*\n"+impact))
+	}
 
-	// Summary stats line.
-	var statsParts []string
-	statsParts = append(statsParts, fmt.Sprintf("Affected entities: %d", g.AffectedCount))
+	body := []slackBlock{{Type: "section", Fields: fields}, divider()}
+
+	limit := min(len(g.Findings), maxTraceEntities)
+	for _, f := range g.Findings[:limit] {
+		body = append(body, section(findingTrace(f)))
+	}
+
+	footer := []string{}
+	if g.AffectedCount > limit {
+		footer = append(footer, fmt.Sprintf("+%d more with the same broken hop", g.AffectedCount-limit))
+	}
+	if !g.OldestFirstSeen.IsZero() {
+		footer = append(footer, "first seen "+g.OldestFirstSeen.UTC().Format("2006-01-02 15:04Z"))
+	}
+	footer = append(footer, fmt.Sprintf("<%s|Runbook>", runbookURL))
+	body = append(body, contextBlock(strings.Join(footer, " · ")))
+
+	return SlackMessage{
+		Text: fmt.Sprintf("%s [%s] %s | tenant=%s (%s) | failed_hop=%s | %s",
+			emoji, tag, g.Key.CheckName, g.Key.TenantID, g.Key.EnvironmentID, g.Key.FailedHop, affected),
+		Blocks:      []slackBlock{header(emoji + " " + headline)},
+		Attachments: []slackAttachment{{Color: color, Blocks: body}},
+	}
+}
+
+func incidentImpact(g IncidentGroup) string {
+	var parts []string
 	if g.MaxLagMs != nil {
-		statsParts = append(statsParts, fmt.Sprintf("Max lag: %s", formatLagMs(*g.MaxLagMs)))
+		parts = append(parts, "max lag "+formatLagMs(*g.MaxLagMs))
 	}
 	if g.WorstValue != nil {
-		valStr := g.WorstValue.StringFixed(2)
-		curr := g.WorstValueCurrency
-		if curr == "" {
-			curr = g.Currency
-		}
-		if curr != "" {
-			valStr += " " + curr
-		}
-		statsParts = append(statsParts, fmt.Sprintf("Worst value: %s", valStr))
+		parts = append(parts, "worst value "+withCurrency(g.WorstValue.StringFixed(2), g.WorstValueCurrency, g.Currency))
 	} else if g.WorstDrift != nil {
-		driftStr := g.WorstDrift.StringFixed(2)
-		curr := g.WorstDriftCurrency
-		if curr == "" {
-			curr = g.Currency
-		}
-		if curr != "" {
-			driftStr += " " + curr
-		}
-		statsParts = append(statsParts, fmt.Sprintf("Worst overshoot: %s", driftStr))
+		parts = append(parts, "worst overshoot "+withCurrency(g.WorstDrift.StringFixed(2), g.WorstDriftCurrency, g.Currency))
 	}
 	if g.IsReminder && !g.OldestFirstSeen.IsZero() && !g.Now.IsZero() {
-		statsParts = append(statsParts, fmt.Sprintf("Open for: %s", humanDuration(g.Now.Sub(g.OldestFirstSeen))))
+		parts = append(parts, "open "+humanDuration(g.Now.Sub(g.OldestFirstSeen)))
 	}
-	fmt.Fprintf(&b, "\n%s", strings.Join(statsParts, "  |  "))
+	return strings.Join(parts, " · ")
+}
 
-	// Top 3 hop-by-hop entity traces.
-	limit := min(len(g.Findings), maxTraceEntities)
-	for i := 0; i < limit; i++ {
-		f := g.Findings[i]
-		fmt.Fprintf(&b, "\n\n%d) %s=%s", i+1, f.EntityType, f.EntityID)
-		if f.CustomerID != "" {
-			fmt.Fprintf(&b, " (customer=%s)", f.CustomerID)
-		}
-		if f.ActualValue != nil && f.ExpectedValue != nil {
-			fmt.Fprintf(&b, " [actual=%s expected=%s", f.ActualValue.StringFixed(2), f.ExpectedValue.StringFixed(2))
-			if f.DriftValue != nil {
-				fmt.Fprintf(&b, " overshoot=%s", f.DriftValue.StringFixed(2))
-			}
-			b.WriteString("]")
-		}
+func findingTrace(f core.Finding) string {
+	var b strings.Builder
 
-		maxNameLen := 0
-		for _, h := range f.Hops {
-			if len(h.Name) > maxNameLen {
-				maxNameLen = len(h.Name)
-			}
-		}
-		for _, h := range f.Hops {
-			b.WriteString("\n   • ")
-			b.WriteString(padRight(h.Name, maxNameLen))
-			b.WriteString(" ")
-			b.WriteString(hopBadge(h.Status))
-			if h.ObservedAt != nil {
-				fmt.Fprintf(&b, " %s", h.ObservedAt.UTC().Format("15:04:05Z"))
-			}
-			if h.LagMs != nil {
-				fmt.Fprintf(&b, " +%s", formatLagMs(*h.LagMs))
-			}
-			if h.RefID != "" {
-				fmt.Fprintf(&b, " ref=%s", h.RefID)
-			}
-			if h.Detail != "" {
-				fmt.Fprintf(&b, " %s", h.Detail)
-			}
+	fmt.Fprintf(&b, "*%s* `%s`", escape(f.EntityType), escape(f.EntityID))
+	if f.CustomerID != "" {
+		fmt.Fprintf(&b, " · customer `%s`", escape(f.CustomerID))
+	}
+	if f.ActualValue != nil && f.ExpectedValue != nil {
+		fmt.Fprintf(&b, " · actual %s vs expected %s", f.ActualValue.StringFixed(2), f.ExpectedValue.StringFixed(2))
+		if f.DriftValue != nil {
+			fmt.Fprintf(&b, " (overshoot %s)", f.DriftValue.StringFixed(2))
 		}
 	}
 
-	if g.AffectedCount > limit {
-		fmt.Fprintf(&b, "\n\n… and %d more affected entities", g.AffectedCount-limit)
+	chain := make([]string, 0, len(f.Hops))
+	for _, h := range f.Hops {
+		hop := hopEmoji(h.Status) + " " + escape(h.Name)
+		if h.Status != core.HopOK {
+			hop = hopEmoji(h.Status) + " *" + escape(h.Name) + "*"
+		}
+		if h.LagMs != nil {
+			hop += " +" + formatLagMs(*h.LagMs)
+		}
+		chain = append(chain, hop)
+	}
+	if len(chain) > 0 {
+		b.WriteString("\n" + strings.Join(chain, "  →  "))
 	}
 
+	for _, h := range f.Hops {
+		if h.Status == core.HopOK {
+			continue
+		}
+		fmt.Fprintf(&b, "\n↳ `%s` %s", escape(h.Name), h.Status)
+		if h.ObservedAt != nil {
+			fmt.Fprintf(&b, " · %s", h.ObservedAt.UTC().Format("15:04:05Z"))
+		}
+		if h.RefID != "" {
+			fmt.Fprintf(&b, " · ref `%s`", escape(h.RefID))
+		}
+		if h.Detail != "" {
+			fmt.Fprintf(&b, " · %s", escape(h.Detail))
+		}
+	}
 	return b.String()
 }
 
-// FormatResolved renders the green recovery summary for a resolved incident group.
-func FormatResolved(g ResolvedGroup) string {
+// FormatResolved renders the green recovery card.
+func FormatResolved(g ResolvedGroup) SlackMessage {
 	dur := "0s"
 	if !g.FirstSeenAt.IsZero() && !g.ResolvedAt.IsZero() && g.ResolvedAt.After(g.FirstSeenAt) {
 		dur = humanDuration(g.ResolvedAt.Sub(g.FirstSeenAt))
 	}
-	return fmt.Sprintf(":white_check_mark: [RECON RESOLVED] %s | tenant=%s (%s) | failed_hop=%s\nRecovered %d affected entities after %s",
-		g.Key.CheckName, g.Key.TenantID, g.Key.EnvironmentID, g.Key.FailedHop, g.ResolvedCount, dur)
+	recovered := pluralEntity(g.ResolvedCount, firstEntityType(g.Findings))
+
+	return SlackMessage{
+		Text: fmt.Sprintf(":white_check_mark: [RECON RESOLVED] %s | tenant=%s (%s) | failed_hop=%s | %s recovered after %s",
+			g.Key.CheckName, g.Key.TenantID, g.Key.EnvironmentID, g.Key.FailedHop, recovered, dur),
+		Blocks: []slackBlock{header(fmt.Sprintf(":white_check_mark: Resolved: %s %s for %s", g.Key.CheckName, g.Key.FailedHop, recovered))},
+		Attachments: []slackAttachment{{Color: colorResolved, Blocks: []slackBlock{
+			{Type: "section", Fields: []slackText{
+				mrkdwn(fmt.Sprintf("*Check*\n`%s`", escape(g.Key.CheckName))),
+				mrkdwn(fmt.Sprintf("*Broken hop*\n`%s`", escape(g.Key.FailedHop))),
+				mrkdwn(fmt.Sprintf("*Tenant / env*\n`%s` / `%s`", escape(g.Key.TenantID), escape(g.Key.EnvironmentID))),
+				mrkdwn("*Open for*\n" + dur),
+			}},
+		}}},
+	}
 }
 
-// FormatInfraError renders a [RECON INFRA] warning when a check fails repeatedly.
-func FormatInfraError(a InfraAlert) string {
-	return fmt.Sprintf(":warning: [RECON INFRA] %s failed %d consecutive runs\nError: %s",
-		a.CheckName, a.ConsecutiveErrors, a.Error)
+// FormatInfraError renders the repeated-failure card.
+func FormatInfraError(a InfraAlert) SlackMessage {
+	title := fmt.Sprintf("%s failed %d consecutive runs", a.CheckName, a.ConsecutiveErrors)
+	errText := strings.ReplaceAll(escape(a.Error), "```", "'''")
+
+	return SlackMessage{
+		Text:   ":warning: [RECON INFRA] " + title,
+		Blocks: []slackBlock{header(":warning: " + title)},
+		Attachments: []slackAttachment{{Color: colorWarning, Blocks: []slackBlock{
+			section("*Error*\n```" + errText + "```"),
+			contextBlock(fmt.Sprintf("Source or store failure, not a billing finding · <%s|Runbook>", runbookURL)),
+		}}},
+	}
 }
 
-// FormatDigest renders the daily 24h reconciliation digest.
-func FormatDigest(d core.DigestStats) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, ":bar_chart: [RECON DAILY DIGEST] %s → %s",
+// FormatDigest renders the daily digest card.
+func FormatDigest(d core.DigestStats) SlackMessage {
+	window := fmt.Sprintf("%s → %s",
 		d.WindowStart.UTC().Format("2006-01-02 15:04Z"),
 		d.WindowEnd.UTC().Format("2006-01-02 15:04Z"),
 	)
-	fmt.Fprintf(&b, "\nRuns: %d (failed: %d)  |  Evaluations: %d  |  Open findings: %d  |  Resolved (24h): %d",
-		d.TotalRuns, d.FailedRuns, d.TotalEvaluations, d.OpenFindings, d.ResolvedInWindow)
 
-	var lagParts []string
-	if d.P50LagMs != nil {
-		lagParts = append(lagParts, "p50 lag: "+formatLagMs(*d.P50LagMs))
+	fields := []slackText{
+		mrkdwn(fmt.Sprintf("*Runs*\n%d (%d failed)", d.TotalRuns, d.FailedRuns)),
+		mrkdwn(fmt.Sprintf("*Evaluations*\n%d", d.TotalEvaluations)),
+		mrkdwn(fmt.Sprintf("*Open findings*\n%d", d.OpenFindings)),
+		mrkdwn(fmt.Sprintf("*Resolved (24h)*\n%d", d.ResolvedInWindow)),
 	}
-	if d.P95LagMs != nil {
-		lagParts = append(lagParts, "p95 lag: "+formatLagMs(*d.P95LagMs))
+	if d.P50LagMs != nil && d.P95LagMs != nil {
+		fields = append(fields, mrkdwn(fmt.Sprintf("*Lag p50 / p95*\n%s / %s", formatLagMs(*d.P50LagMs), formatLagMs(*d.P95LagMs))))
 	}
 	if d.WorstDrift != nil {
-		drift := d.WorstDrift.StringFixed(2)
-		if d.WorstDriftCurrency != "" {
-			drift += " " + d.WorstDriftCurrency
+		fields = append(fields, mrkdwn("*Worst overshoot*\n"+withCurrency(d.WorstDrift.StringFixed(2), d.WorstDriftCurrency, "")))
+	}
+
+	body := []slackBlock{{Type: "section", Fields: fields}}
+	if len(d.ByCheck) > 0 {
+		var lines []string
+		for _, cs := range d.ByCheck {
+			lines = append(lines, fmt.Sprintf("• `%s` %d runs (%d failed) · %d evals · %d open · %d resolved",
+				escape(cs.CheckName), cs.Runs, cs.FailedRuns, cs.Evaluations, cs.OpenFindings, cs.ResolvedInWindow))
 		}
-		lagParts = append(lagParts, "worst overshoot: "+drift)
+		body = append(body, divider(), section(strings.Join(lines, "\n")))
 	}
-	if len(lagParts) > 0 {
-		fmt.Fprintf(&b, "\n%s", strings.Join(lagParts, "  |  "))
-	}
+	body = append(body, contextBlock(window))
 
-	for _, cs := range d.ByCheck {
-		fmt.Fprintf(&b, "\n• %s: %d runs (%d failed), %d evals, %d open, %d resolved",
-			cs.CheckName, cs.Runs, cs.FailedRuns, cs.Evaluations, cs.OpenFindings, cs.ResolvedInWindow)
-	}
-	return b.String()
-}
-
-func hopBadge(st core.HopStatus) string {
-	switch st {
-	case core.HopOK:
-		return "✓"
-	case core.HopLate:
-		return "⏱ LATE"
-	case core.HopMissing:
-		return "✗ MISSING"
-	case core.HopFailed:
-		return "✗ FAILED"
-	case core.HopSkipped:
-		return "– SKIPPED"
-	default:
-		return string(st)
+	return SlackMessage{
+		Text:        fmt.Sprintf(":bar_chart: [RECON DAILY DIGEST] %s · %d open findings", window, d.OpenFindings),
+		Blocks:      []slackBlock{header(":bar_chart: Recon daily digest")},
+		Attachments: []slackAttachment{{Color: colorDigest, Blocks: body}},
 	}
 }
 
-func padRight(s string, width int) string {
-	if len(s) >= width {
+func header(text string) slackBlock {
+	return slackBlock{Type: "header", Text: &slackText{Type: "plain_text", Text: truncate(text, maxHeaderChars)}}
+}
+
+func section(text string) slackBlock {
+	t := mrkdwn(truncate(text, maxSectionChars))
+	return slackBlock{Type: "section", Text: &t}
+}
+
+func contextBlock(text string) slackBlock {
+	return slackBlock{Type: "context", Elements: []slackText{mrkdwn(text)}}
+}
+
+func divider() slackBlock {
+	return slackBlock{Type: "divider"}
+}
+
+func mrkdwn(text string) slackText {
+	return slackText{Type: "mrkdwn", Text: text}
+}
+
+var mrkdwnEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// escape stops text forming Slack links.
+func escape(s string) string {
+	return mrkdwnEscaper.Replace(s)
+}
+
+func truncate(s string, maxChars int) string {
+	runes := []rune(s)
+	if len(runes) <= maxChars {
 		return s
 	}
-	return s + strings.Repeat(" ", width-len(s))
+	return string(runes[:maxChars-1]) + "…"
+}
+
+func firstEntityType(findings []core.Finding) string {
+	if len(findings) == 0 || findings[0].EntityType == "" {
+		return "entity"
+	}
+	return findings[0].EntityType
+}
+
+func pluralEntity(count int, entityType string) string {
+	if count == 1 {
+		return "1 " + entityType
+	}
+	if entityType == "entity" {
+		return fmt.Sprintf("%d entities", count)
+	}
+	return fmt.Sprintf("%d %ss", count, entityType)
+}
+
+func withCurrency(amount, currency, fallback string) string {
+	if currency == "" {
+		currency = fallback
+	}
+	if currency == "" {
+		return amount
+	}
+	return amount + " " + currency
+}
+
+func hopEmoji(st core.HopStatus) string {
+	switch st {
+	case core.HopOK:
+		return ":white_check_mark:"
+	case core.HopLate:
+		return ":stopwatch:"
+	case core.HopMissing:
+		return ":x:"
+	case core.HopFailed:
+		return ":x:"
+	case core.HopSkipped:
+		return ":heavy_minus_sign:"
+	default:
+		return ":grey_question:"
+	}
 }
 
 func formatLagMs(ms int64) string {

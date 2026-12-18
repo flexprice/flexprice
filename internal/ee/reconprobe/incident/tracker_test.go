@@ -149,9 +149,12 @@ func TestTrackerGroups50FindingsIntoOneMessage(t *testing.T) {
 	}
 
 	// Verify Slack formatter caps traces at 3 and includes "+47 more".
-	rendered := incident.FormatIncident(grp)
-	if !strings.Contains(rendered, "… and 47 more affected entities") {
+	rendered := slackTexts(t, incident.FormatIncident(grp))
+	if !strings.Contains(rendered, "+47 more with the same broken hop") {
 		t.Fatalf("expected overflow summary in Slack text, got:\n%s", rendered)
+	}
+	if n := strings.Count(rendered, "*wallet* `"); n != 3 {
+		t.Fatalf("expected 3 entity traces, got %d:\n%s", n, rendered)
 	}
 }
 
@@ -381,7 +384,7 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 				Hops: []core.Hop{
 					{Name: "alert_evaluated", Status: core.HopOK, ObservedAt: &obs1, Detail: "value=-18.90"},
 					{Name: "event_persisted", Status: core.HopOK, ObservedAt: &obs2, LagMs: &lag1, RefID: "se_123"},
-					{Name: "webhook_delivered", Status: core.HopFailed, Detail: `reason="svix 503"`},
+					{Name: "webhook_delivered", Status: core.HopFailed, Detail: `reason="svix 503" <!channel>`},
 				},
 			},
 		},
@@ -394,21 +397,32 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 	if ch, ok := received["channel"]; ok {
 		t.Errorf("webhook payload must not carry channel override, got %v", ch)
 	}
-	text, _ := received["text"].(string)
+	fallback, _ := received["text"].(string)
+	if want := "[RECON MISSED] wallet_alerts | tenant=t_acme (env_prod) | failed_hop=webhook_delivered | 1 wallet"; !strings.Contains(fallback, want) {
+		t.Errorf("notification fallback missing %q, got %q", want, fallback)
+	}
+	attachments, _ := received["attachments"].([]any)
+	if len(attachments) != 1 || attachments[0].(map[string]any)["color"] != "#E01E5A" {
+		t.Errorf("expected one critical-red attachment, got %v", received["attachments"])
+	}
+
+	text := slackTexts(t, received)
 	for _, want := range []string{
-		"[RECON MISSED] wallet_alerts | tenant=t_acme (env_prod) | failed_hop=webhook_delivered",
-		"Affected entities: 1",
-		"Max lag: 18m 40s",
-		"Worst value: -18.90 USD",
-		"wallet=wlt_01J9 (customer=cus_01J2)",
+		"wallet_alerts webhook_delivered missed for 1 wallet",
+		"max lag 18m 40s",
+		"worst value -18.90 USD",
+		"*wallet* `wlt_01J9` · customer `cus_01J2`",
 		"alert_evaluated",
-		"event_persisted",
-		"webhook_delivered",
-		`reason="svix 503"`,
+		"event_persisted +1s",
+		"*webhook_delivered*",
+		`reason="svix 503" &lt;!channel&gt;`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Slack payload missing %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "<!channel>") {
+		t.Errorf("check detail must be escaped so it cannot ping the channel:\n%s", text)
 	}
 
 	// Verify transport errors do NOT leak webhook secret URL.
@@ -426,6 +440,40 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 	if strings.Contains(err.Error(), "SUPER_SECRET_WEBHOOK") {
 		t.Fatalf("webhook secret leaked in error string: %v", err)
 	}
+}
+
+// slackTexts joins every "text" value in a payload.
+func slackTexts(t *testing.T, payload any) string {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	var texts []string
+	var walk func(any)
+	walk = func(node any) {
+		switch v := node.(type) {
+		case map[string]any:
+			for key, child := range v {
+				if s, ok := child.(string); ok && key == "text" {
+					texts = append(texts, s)
+					continue
+				}
+				walk(child)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	walk(tree)
+	return strings.Join(texts, "\n")
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
