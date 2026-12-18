@@ -491,11 +491,9 @@ type UsageAnalyticPoint struct {
 
 	// Usage units behind the commitment breakdown, for v2 commitments
 	ComputedCommitmentUtilizedQuantity decimal.Decimal `json:"computed_commitment_utilized_quantity,omitzero" swaggertype:"string"`
-	ComputedCommitmentUnusedQuantity   decimal.Decimal `json:"computed_commitment_unused_quantity,omitzero" swaggertype:"string"`
-	// Capacity is utilized plus unused units for windowed quantity commitments, including prepaid units.
-	ComputedCommitmentCapacityQuantity decimal.Decimal `json:"computed_commitment_capacity_quantity,omitzero" swaggertype:"string"`
-	ComputedOverageQuantity            decimal.Decimal `json:"computed_overage_quantity,omitzero" swaggertype:"string"`
-	ComputedTrueUpQuantity             decimal.Decimal `json:"computed_true_up_quantity,omitzero" swaggertype:"string"`
+	types.WindowCapacity
+	ComputedOverageQuantity decimal.Decimal `json:"computed_overage_quantity,omitzero" swaggertype:"string"`
+	ComputedTrueUpQuantity  decimal.Decimal `json:"computed_true_up_quantity,omitzero" swaggertype:"string"`
 
 	// Buckets lists every commitment bucket this (possibly rolled-up) window
 	// overlaps — only populated when BreakdownBucket=true and the line item has

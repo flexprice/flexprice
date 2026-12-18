@@ -38576,11 +38576,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/PointBucket"
                     }
                 },
-                "computed_commitment_capacity_quantity": {
-                    "description": "Capacity is utilized plus unused units for windowed quantity commitments, including prepaid units.",
+                "committed_amount": {
                     "type": "string"
                 },
-                "computed_commitment_unused_quantity": {
+                "committed_quantity": {
                     "type": "string"
                 },
                 "computed_commitment_utilized_amount": {
@@ -38618,6 +38617,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timestamp": {
+                    "type": "string"
+                },
+                "unused_amount": {
+                    "type": "string"
+                },
+                "unused_quantity": {
                     "type": "string"
                 },
                 "usage": {
@@ -41161,11 +41166,10 @@ const docTemplate = `{
                     "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2).",
                     "type": "string"
                 },
-                "computed_commitment_capacity_quantity": {
-                    "description": "Capacity is utilized plus unused units for windowed quantity commitments, including prepaid units.",
+                "committed_amount": {
                     "type": "string"
                 },
-                "computed_commitment_unused_quantity": {
+                "committed_quantity": {
                     "type": "string"
                 },
                 "computed_commitment_utilized_amount": {
@@ -41206,6 +41210,12 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/types.CommitmentType"
+                },
+                "unused_amount": {
+                    "type": "string"
+                },
+                "unused_quantity": {
+                    "type": "string"
                 }
             }
         },
@@ -41701,9 +41711,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
+                604800000000000,
                 7200000000000,
-                604800000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -41714,9 +41724,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
