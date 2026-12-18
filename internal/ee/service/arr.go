@@ -25,6 +25,7 @@ const arrFactDecimalScale = 9
 type ARRService interface {
 	ComputeSubscription(ctx context.Context, subscriptionID string) error
 	CalcVersion(ctx context.Context) int
+	StartBackfill(ctx context.Context, force bool) (workflowID string, started bool, err error)
 }
 
 type arrService struct {

@@ -518,11 +518,41 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
 	case types.SettingKeyARRConfig:
-		return updateSettingByKey[types.ARRConfig](s, ctx, key, req)
+		resp, err := updateSettingByKey[types.ARRConfig](s, ctx, key, req)
+		if err != nil {
+			return nil, err
+		}
+		s.handleSideEffects(ctx, key)
+		return resp, nil
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
 			Mark(ierr.ErrValidation)
+	}
+}
+
+func (s *settingsService) handleSideEffects(ctx context.Context, key types.SettingKey) {
+	switch key {
+	case types.SettingKeyARRConfig:
+		enabled, err := s.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to check ARR feature flag after updating arr_config", "error", err)
+			return
+		}
+		if !enabled {
+			return
+		}
+		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(ctx, false)
+		if berr != nil {
+			s.Logger.Error(ctx, "failed to start ARR backfill after updating arr_config",
+				"workflow_id", wfID,
+				"error", berr,
+			)
+		} else if started {
+			s.Logger.Info(ctx, "started ARR backfill after updating arr_config", "workflow_id", wfID)
+		} else {
+			s.Logger.Info(ctx, "skipped ARR backfill after updating arr_config", "workflow_id", wfID)
+		}
 	}
 }
 
