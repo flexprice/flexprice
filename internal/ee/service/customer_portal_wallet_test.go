@@ -510,18 +510,18 @@ func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
 
 	tests := []struct {
 		name      string
-		cfg       *types.CustomerPortalConfig
+		cfg       *settings.CustomerPortalConfig
 		wantAllow bool
 	}{
 		{name: "default missing config denies", cfg: nil, wantAllow: false},
 		{
 			name: "show_cost_metrics false denies",
-			cfg: &types.CustomerPortalConfig{
-				Sections: []types.CustomerPortalSection{{
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
 					ID: "usage", Enabled: true,
-					Tabs: []types.CustomerPortalTab{{
+					Tabs: []settings.CustomerPortalTab{{
 						ID: "1", Type: "metric_cards", Enabled: true,
-						MetricCards: &types.CustomerPortalMetricCards{ShowCostMetrics: false},
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: false},
 					}},
 				}},
 			},
@@ -529,12 +529,12 @@ func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
 		},
 		{
 			name: "disabled tab denies",
-			cfg: &types.CustomerPortalConfig{
-				Sections: []types.CustomerPortalSection{{
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
 					ID: "usage", Enabled: true,
-					Tabs: []types.CustomerPortalTab{{
+					Tabs: []settings.CustomerPortalTab{{
 						ID: "1", Type: "metric_cards", Enabled: false,
-						MetricCards: &types.CustomerPortalMetricCards{ShowCostMetrics: true},
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
 					}},
 				}},
 			},
@@ -542,12 +542,12 @@ func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
 		},
 		{
 			name: "disabled section denies",
-			cfg: &types.CustomerPortalConfig{
-				Sections: []types.CustomerPortalSection{{
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
 					ID: "usage", Enabled: false,
-					Tabs: []types.CustomerPortalTab{{
+					Tabs: []settings.CustomerPortalTab{{
 						ID: "1", Type: "metric_cards", Enabled: true,
-						MetricCards: &types.CustomerPortalMetricCards{ShowCostMetrics: true},
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
 					}},
 				}},
 			},
@@ -555,12 +555,12 @@ func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
 		},
 		{
 			name: "enabled section and metric_cards tab allows",
-			cfg: &types.CustomerPortalConfig{
-				Sections: []types.CustomerPortalSection{{
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
 					ID: "usage", Enabled: true,
-					Tabs: []types.CustomerPortalTab{{
+					Tabs: []settings.CustomerPortalTab{{
 						ID: "1", Type: "metric_cards", Enabled: true,
-						MetricCards: &types.CustomerPortalMetricCards{ShowCostMetrics: true},
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
 					}},
 				}},
 			},
@@ -625,16 +625,12 @@ func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
 			s.True(resp.TotalRevenue.Equal(decimal.NewFromInt(300)))
 			s.True(resp.TotalCost.Equal(decimal.NewFromInt(10)))
 			s.Equal("Cost is unavailable.", resp.CostUnavailableReason)
-			s.Require().Len(resp.CostAnalytics, 1)
-			s.True(resp.CostAnalytics[0].TotalCost.Equal(decimal.NewFromInt(10)))
-			s.True(resp.CostAnalytics[0].TotalQuantity.Equal(decimal.NewFromInt(20)))
-			s.Equal(int64(2), resp.CostAnalytics[0].TotalEvents)
 
 			raw, err := json.Marshal(resp)
 			s.Require().NoError(err)
 			body := string(raw)
 			for _, forbidden := range []string{
-				"margin", "margin_percent", "roi", "roi_percent",
+				"cost_analytics", "margin", "margin_percent", "roi", "roi_percent",
 				"costsheet_id", "price_id", "meter_id", "meter_name", "source",
 				"twilio_internal", "cost_internal", "price_internal", "meter_internal",
 			} {

@@ -16,8 +16,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // CustomerPortalService provides customer portal functionality
@@ -196,7 +198,14 @@ func (s *customerPortalService) GetSubscriptions(ctx context.Context, req dto.Po
 		QueryFilter: queryFilter,
 	}
 
-	return subscriptionService.ListSubscriptions(ctx, filter)
+	resp, err := subscriptionService.ListSubscriptions(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	for _, sub := range resp.Items {
+		hideMarkupFromCustomer(sub)
+	}
+	return resp, nil
 }
 
 // GetSubscription returns a specific subscription
@@ -221,7 +230,23 @@ func (s *customerPortalService) GetSubscription(ctx context.Context, subscriptio
 			Mark(ierr.ErrNotFound)
 	}
 
+	hideMarkupFromCustomer(subscription)
 	return subscription, nil
+}
+
+// hideMarkupFromCustomer clears the reseller's markup from a subscription shown to its own customer, who
+// sees only the marked-up prices: the percentage, and which plan price each marked-up price was built from.
+func hideMarkupFromCustomer(resp *dto.SubscriptionResponse) {
+	if resp == nil || resp.Subscription == nil {
+		return
+	}
+	resp.MarkupPercent = nil
+	for _, li := range resp.LineItems {
+		if li != nil && li.Price != nil {
+			li.Price.OverriddenPriceID = ""
+			li.Price.OverrideSource = ""
+		}
+	}
 }
 
 // GetInvoices returns invoices for the portal customer
@@ -455,11 +480,11 @@ func (s *customerPortalService) GetCostAnalytics(ctx context.Context, req dto.Po
 		return nil, ierr.NewError("customer not found in context").Mark(ierr.ErrPermissionDenied)
 	}
 
-	portalCfg, err := GetSetting[types.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+	enabled, err := s.costMetricsEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !portalCfg.CostMetricsEnabled() {
+	if !enabled {
 		return nil, ierr.NewError("cost metrics are not enabled for the customer portal").
 			WithHint("Cost analytics is disabled for this workspace").
 			Mark(ierr.ErrPermissionDenied)
@@ -614,9 +639,26 @@ func (s *customerPortalService) validatePropertyKeys(ctx context.Context, req dt
 	return nil
 }
 
+// costMetricsEnabled reads the environment's portal config without the per-process cache
+// so toggling show_cost_metrics takes effect immediately across replicas.
+func (s *customerPortalService) costMetricsEnabled(ctx context.Context) (bool, error) {
+	stored, err := s.SettingsRepo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), types.SettingKeyCustomerPortalConfig)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	cfg, err := utils.ToStruct[domainSettings.CustomerPortalConfig](stored.Value)
+	if err != nil {
+		return false, err
+	}
+	return cfg.CostMetricsEnabled(), nil
+}
+
 // usageProperties returns the tenant's portal usage-property config, or nil when unset.
-func (s *customerPortalService) usageProperties(ctx context.Context) (*types.CustomerPortalUsageProperties, error) {
-	cfg, err := GetSetting[types.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+func (s *customerPortalService) usageProperties(ctx context.Context) (*domainSettings.CustomerPortalUsageProperties, error) {
+	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +669,7 @@ func (s *customerPortalService) usageProperties(ctx context.Context) (*types.Cus
 }
 
 // visiblePropertyKey reports whether portal users may group or filter by the property key.
-func visiblePropertyKey(key string, cfg *types.CustomerPortalUsageProperties, aggregationKeys map[string]struct{}) bool {
+func visiblePropertyKey(key string, cfg *domainSettings.CustomerPortalUsageProperties, aggregationKeys map[string]struct{}) bool {
 	if _, ok := aggregationKeys[key]; ok {
 		return false
 	}

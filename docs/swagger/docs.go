@@ -24750,6 +24750,9 @@ const docTemplate = `{
         "ConfigurationDetails": {
             "type": "object",
             "properties": {
+                "markup_change": {
+                    "$ref": "#/definitions/SubModifyMarkupParams"
+                },
                 "plan_change": {
                     "$ref": "#/definitions/PlanChangeScheduleDetails"
                 }
@@ -27514,6 +27517,10 @@ const docTemplate = `{
                 "lookup_key": {
                     "type": "string"
                 },
+                "markup_percent": {
+                    "description": "MarkupPercent raises every usage price from the plan by this percentage for this subscription.\nGreater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.",
+                    "type": "string"
+                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {
@@ -29165,6 +29172,9 @@ const docTemplate = `{
                 },
                 "line_item_change_params": {
                     "$ref": "#/definitions/SubModifyLineItemChangeRequest"
+                },
+                "markup_params": {
+                    "$ref": "#/definitions/SubModifyMarkupParams"
                 },
                 "quantity_change_params": {
                     "$ref": "#/definitions/SubModifyQuantityChangeRequest"
@@ -32672,6 +32682,18 @@ const docTemplate = `{
                     "type": "string",
                     "x-nullable": true
                 },
+                "overridden_price_id": {
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
+                    "type": "string"
+                },
+                "override_source": {
+                    "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PriceOverrideSource"
+                        }
+                    ]
+                },
                 "parent_price_id": {
                     "description": "ParentPriceID references the root price (always set for price lineage tracking)",
                     "type": "string"
@@ -34750,6 +34772,45 @@ const docTemplate = `{
                 }
             }
         },
+        "SubModifyMarkupAction": {
+            "type": "string",
+            "enum": [
+                "set",
+                "remove"
+            ],
+            "x-enum-varnames": [
+                "SubModifyMarkupActionSet",
+                "SubModifyMarkupActionRemove"
+            ]
+        },
+        "SubModifyMarkupParams": {
+            "type": "object",
+            "required": [
+                "action"
+            ],
+            "properties": {
+                "action": {
+                    "description": "Required. \"set\" to add or change the markup; \"remove\" to bill the standard rates again.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/SubModifyMarkupAction"
+                        }
+                    ]
+                },
+                "change_at": {
+                    "description": "When to apply the change. Defaults to immediate.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ScheduleType"
+                        }
+                    ]
+                },
+                "markup_percent": {
+                    "description": "Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places.",
+                    "type": "string"
+                }
+            }
+        },
         "SubModifyQuantityChangeRequest": {
             "type": "object",
             "required": [
@@ -35472,6 +35533,15 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "is_scheduled": {
+                    "type": "boolean"
+                },
+                "schedule_id": {
+                    "type": "string"
+                },
+                "scheduled_at": {
+                    "type": "string"
+                },
                 "subscription": {
                     "description": "The subscription after the modification.",
                     "allOf": [
@@ -35492,7 +35562,8 @@ const docTemplate = `{
                 "coupon",
                 "tax",
                 "addon",
-                "line_item_change"
+                "line_item_change",
+                "markup"
             ],
             "x-enum-varnames": [
                 "SubscriptionModifyTypeInheritance",
@@ -35502,7 +35573,8 @@ const docTemplate = `{
                 "SubscriptionModifyTypeCoupon",
                 "SubscriptionModifyTypeTax",
                 "SubscriptionModifyTypeAddon",
-                "SubscriptionModifyTypeLineItemChange"
+                "SubscriptionModifyTypeLineItemChange",
+                "SubscriptionModifyTypeMarkup"
             ]
         },
         "SubscriptionPauseResponse": {
@@ -35963,6 +36035,10 @@ const docTemplate = `{
                     "description": "LookupKey is the key used to lookup the subscription in our system",
                     "type": "string"
                 },
+                "markup_percent": {
+                    "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup.",
+                    "type": "string"
+                },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
                 },
@@ -36233,6 +36309,10 @@ const docTemplate = `{
                 },
                 "lookup_key": {
                     "description": "LookupKey is the key used to lookup the subscription in our system",
+                    "type": "string"
+                },
+                "markup_percent": {
+                    "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup.",
                     "type": "string"
                 },
                 "metadata": {
@@ -41607,9 +41687,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 3600000000000,
-                604800000000000
+                604800000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -41620,9 +41700,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -44646,10 +44726,12 @@ const docTemplate = `{
         "types.SubscriptionScheduleChangeType": {
             "type": "string",
             "enum": [
+                "markup_change",
                 "plan_change",
                 "cancellation"
             ],
             "x-enum-varnames": [
+                "SubscriptionScheduleChangeTypeMarkupChange",
                 "SubscriptionScheduleChangeTypePlanChange",
                 "SubscriptionScheduleChangeTypeCancellation"
             ]
@@ -46430,6 +46512,18 @@ const docTemplate = `{
                     "type": "string",
                     "x-nullable": true
                 },
+                "overridden_price_id": {
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
+                    "type": "string"
+                },
+                "override_source": {
+                    "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PriceOverrideSource"
+                        }
+                    ]
+                },
                 "parent_price_id": {
                     "description": "ParentPriceID references the root price (always set for price lineage tracking)",
                     "type": "string"
@@ -46933,6 +47027,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amount": {
+                    "type": "string"
+                },
+                "amount_remaining": {
                     "type": "string"
                 },
                 "invoice_id": {
@@ -47634,6 +47731,17 @@ const docTemplate = `{
                 "PaymentViewNeedsReview",
                 "PaymentViewMatched",
                 "PaymentViewExcluded"
+            ]
+        },
+        "types.PriceOverrideSource": {
+            "type": "string",
+            "enum": [
+                "MANUAL",
+                "MARKUP"
+            ],
+            "x-enum-varnames": [
+                "PriceOverrideSourceManual",
+                "PriceOverrideSourceMarkup"
             ]
         },
         "types.ReminderStatus": {

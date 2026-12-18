@@ -42,8 +42,8 @@ type PortalCostAnalyticsRequest struct {
 	FeatureIDs []string  `json:"feature_ids,omitempty" example:"feat_123,feat_456"`
 	StartTime  time.Time `json:"start_time" binding:"required" example:"2024-01-01T00:00:00Z"`
 	EndTime    time.Time `json:"end_time" binding:"required" example:"2024-01-31T23:59:59Z"`
-	// Expand specifies which related entities to include. Supported values: "meter", "price"
-	Expand []string `json:"expand,omitempty" example:"meter,price"`
+	// Deprecated: ignored; kept for backwards-compatible JSON binding.
+	Expand []string `json:"expand,omitempty"`
 	// PropertyFilters filters usage events by property key and values, e.g. {"region": ["us-east-1"]}
 	PropertyFilters map[string][]string `json:"property_filters,omitempty"`
 }
@@ -62,49 +62,20 @@ func (r *PortalCostAnalyticsRequest) ToInternalRequest(externalCustomerID string
 }
 
 // PortalCostAnalyticsResponse is the end-customer projection of GetDetailedCostAnalyticsResponse.
-// It omits tenant-internal margin, ROI, and costsheet metadata so end customers only see
-// cost and revenue figures for their own usage.
+// It returns only top-level cost and revenue figures for the authenticated customer's usage.
 type PortalCostAnalyticsResponse struct {
-	CostAnalytics         []PortalCostAnalyticItem `json:"cost_analytics"`
-	TotalRevenue          decimal.Decimal          `json:"total_revenue" swaggertype:"string"`
-	TotalCost             decimal.Decimal          `json:"total_cost" swaggertype:"string"`
-	CostUnavailableReason string                   `json:"cost_unavailable_reason,omitempty"`
-	Currency              string                   `json:"currency"`
-	StartTime             time.Time                `json:"start_time"`
-	EndTime               time.Time                `json:"end_time"`
-}
-
-// PortalCostAnalyticItem is the end-customer projection of CostAnalyticItem,
-// omitting internal meter, price, source, and costsheet fields.
-type PortalCostAnalyticItem struct {
-	CustomerID         string            `json:"customer_id,omitempty"`
-	ExternalCustomerID string            `json:"external_customer_id,omitempty"`
-	Properties         map[string]string `json:"properties,omitempty"`
-	TotalCost          decimal.Decimal   `json:"total_cost" swaggertype:"string"`
-	TotalQuantity      decimal.Decimal   `json:"total_quantity" swaggertype:"string"`
-	TotalEvents        int64             `json:"total_events"`
-	CostByPeriod       []CostPoint       `json:"cost_by_period,omitempty"`
-	Currency           string            `json:"currency"`
+	TotalRevenue          decimal.Decimal `json:"total_revenue" swaggertype:"string"`
+	TotalCost             decimal.Decimal `json:"total_cost" swaggertype:"string"`
+	CostUnavailableReason string          `json:"cost_unavailable_reason,omitempty"`
+	Currency              string          `json:"currency"`
+	StartTime             time.Time       `json:"start_time"`
+	EndTime               time.Time       `json:"end_time"`
 }
 
 // NewPortalCostAnalyticsResponse projects an internal detailed cost analytics response
 // into the customer-portal-safe DTO.
 func NewPortalCostAnalyticsResponse(resp *GetDetailedCostAnalyticsResponse) *PortalCostAnalyticsResponse {
-	items := make([]PortalCostAnalyticItem, 0, len(resp.CostAnalytics))
-	for _, item := range resp.CostAnalytics {
-		items = append(items, PortalCostAnalyticItem{
-			CustomerID:         item.CustomerID,
-			ExternalCustomerID: item.ExternalCustomerID,
-			Properties:         item.Properties,
-			TotalCost:          item.TotalCost,
-			TotalQuantity:      item.TotalQuantity,
-			TotalEvents:        item.TotalEvents,
-			CostByPeriod:       item.CostByPeriod,
-			Currency:           item.Currency,
-		})
-	}
 	return &PortalCostAnalyticsResponse{
-		CostAnalytics:         items,
 		TotalRevenue:          resp.TotalRevenue,
 		TotalCost:             resp.TotalCost,
 		CostUnavailableReason: resp.CostUnavailableReason,

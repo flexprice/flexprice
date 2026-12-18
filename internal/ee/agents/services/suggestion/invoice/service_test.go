@@ -125,9 +125,16 @@ func TestSuggest_Rules(t *testing.T) {
 			s := got[0].GetInvoice()
 			require.Equal(t, lo.Compact([]string{tt.signal}), s.Evidence.Signals, s.Evidence.Reason)
 			require.Equal(t, reasons[tt.name], s.Evidence.Reason, "the reason shown for why it matches")
+			remainingByID := make(map[string]decimal.Decimal, len(tt.invoices))
+			for _, rec := range tt.invoices {
+				remainingByID[rec.ID] = rec.Remaining
+			}
 			applied := map[string]int64{}
 			for _, c := range s.Invoices {
 				applied[c.InvoiceID] = c.Amount.IntPart()
+				require.NotNil(t, c.AmountRemaining, "amount_remaining must be populated for %s", c.InvoiceID)
+				require.True(t, remainingByID[c.InvoiceID].Equal(*c.AmountRemaining),
+					"amount_remaining for %s: got %s want %s", c.InvoiceID, c.AmountRemaining, remainingByID[c.InvoiceID])
 			}
 			require.Equal(t, lo.Ternary(tt.applied == nil, map[string]int64{}, tt.applied), applied)
 			require.Equal(t, tt.unapplied, s.UnappliedAmount.IntPart())
