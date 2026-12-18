@@ -76,7 +76,9 @@ func TestValidateSourceConfig_CustomerFilter(t *testing.T) {
 	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeCustomers, nil))
 	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeCustomers, &types.ExportSourceConfig{}))
 	require.NoError(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeInvoice, &types.ExportSourceConfig{CustomerFilter: cf}))
-	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeEvents, &types.ExportSourceConfig{CustomerFilter: cf}))
+	require.NoError(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeEvents, &types.ExportSourceConfig{CustomerFilter: cf}))
+	require.NoError(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeRawEvents, &types.ExportSourceConfig{CustomerFilter: cf}))
+	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeRevenueFacts, &types.ExportSourceConfig{CustomerFilter: cf}))
 	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeAnalyticsView, &types.ExportSourceConfig{ViewID: "v", CustomerFilter: cf}))
 	require.Error(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeInvoice, &types.ExportSourceConfig{ReportKey: "k", CustomerFilter: cf}))
 	require.NoError(t, ValidateSourceConfig(types.ScheduledTaskEntityTypeInvoice, nil))
@@ -93,7 +95,9 @@ func TestAllowsCustomerFilter(t *testing.T) {
 		types.ScheduledTaskEntityTypeReport:        true,
 		types.ScheduledTaskEntityTypeInvoice:       true,
 		types.ScheduledTaskEntityTypeWalletLedger:  true,
-		types.ScheduledTaskEntityTypeEvents:        false,
+		types.ScheduledTaskEntityTypeEvents:        true,
+		types.ScheduledTaskEntityTypeRawEvents:     true,
+		types.ScheduledTaskEntityTypeRevenueFacts:  false,
 		types.ScheduledTaskEntityTypeAnalyticsView: false,
 	} {
 		require.Equal(t, want, AllowsCustomerFilter(entity), entity)

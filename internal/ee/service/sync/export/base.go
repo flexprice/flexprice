@@ -457,9 +457,9 @@ func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.Export
 func (s *ExportService) getExporter(ctx context.Context, entityType types.ScheduledTaskEntityType) Exporter {
 	switch entityType {
 	case types.ScheduledTaskEntityTypeEvents:
-		return NewMeterUsageEventsExporter(s.meterUsageRepo, s.priceRepo, s.integrationFactory, s.config, s.logger)
+		return NewMeterUsageEventsExporter(s.meterUsageRepo, s.priceRepo, s.customerRepo, s.integrationFactory, s.config, s.logger)
 	case types.ScheduledTaskEntityTypeRawEvents:
-		return NewEventsExporter(s.eventRepo, s.logger)
+		return NewEventsExporter(s.eventRepo, s.customerRepo, s.logger)
 	case types.ScheduledTaskEntityTypeInvoice:
 		return NewInvoiceExporter(s.invoiceRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeCreditTopups:

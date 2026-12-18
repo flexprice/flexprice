@@ -63,3 +63,24 @@ func statusFilter(stored *types.CustomerFilter) *types.CustomerFilter {
 func refIDs(refs []customer.Ref) []string {
 	return lo.Map(refs, func(r customer.Ref, _ int) string { return r.ID })
 }
+
+// externalIDs returns the filtered customers' external ids; matchesNone is true when a filter matches no one.
+func (s customerScope) externalIDs(ctx context.Context, request *dto.ExportRequest) (ids []string, matchesNone bool, err error) {
+	refs, scoped, err := s.resolve(ctx, request)
+	if err != nil || !scoped {
+		return nil, false, err
+	}
+
+	seen := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		if ref.ExternalID == "" {
+			continue
+		}
+		if _, ok := seen[ref.ExternalID]; ok {
+			continue
+		}
+		seen[ref.ExternalID] = struct{}{}
+		ids = append(ids, ref.ExternalID)
+	}
+	return ids, len(ids) == 0, nil
+}
