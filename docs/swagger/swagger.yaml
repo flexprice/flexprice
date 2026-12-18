@@ -12712,6 +12712,10 @@ definitions:
     type: object
   UsageAnalyticPoint:
     properties:
+      allocated_commitment_cost:
+        description: AllocatedCommitmentCost is the share of scheduled and invoiced
+          instalments for this capacity. It is excluded from billed cost.
+        type: string
       buckets:
         description: |-
           Buckets lists every commitment bucket this (possibly rolled-up) window
@@ -14565,6 +14569,10 @@ definitions:
     - CommitmentTerminationBillRemaining
   types.CommitmentInfo:
     properties:
+      allocated_commitment_cost:
+        description: AllocatedCommitmentCost is the share of scheduled and invoiced
+          instalments for this capacity. It is excluded from billed cost.
+        type: string
       amount:
         description: Amount is the commitment amount (v1), or computed_commitment_utilized_amount
           + computed_true_up_amount (v2).
@@ -14969,9 +14977,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 604800000000000
     - 3600000000000
     - 7200000000000
-    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14979,9 +14987,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
-    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
