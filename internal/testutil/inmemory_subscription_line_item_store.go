@@ -573,7 +573,7 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 			len(f.EntityIDs) > 0 && !slices.Contains(f.EntityIDs, owner.PlanID) ||
 			len(f.Currencies) > 0 && !slices.Contains(f.Currencies, owner.Currency)
 	})
-	if err := f.ValidatePlanLineScope(len(owners)); err != nil {
+	if err := types.ValidatePlanLineScope(len(owners)); err != nil {
 		return nil, err
 	}
 	var result []*subscription.SubscriptionLineItem

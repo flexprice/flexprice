@@ -120,19 +120,16 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 	return f.QueryFilter.IsUnlimited()
 }
 
-// PlanLineOwnerLimit bounds catalogue projection for open-ended line searches.
-// Explicit ID batches are already bounded by their inputs.
-func (f *SubscriptionLineItemFilter) PlanLineOwnerLimit() int {
-	return max(500, len(f.SubscriptionIDs), len(f.SubscriptionLineItemIDs))
-}
+// PlanLineOwnerLimit bounds the subscriptions whose price schedules one search can load.
+const PlanLineOwnerLimit = 500
 
 // ValidatePlanLineScope prevents a partial page or count when a search is too broad.
-func (f *SubscriptionLineItemFilter) ValidatePlanLineScope(owners int) error {
-	if owners <= f.PlanLineOwnerLimit() {
+func ValidatePlanLineScope(owners int) error {
+	if owners <= PlanLineOwnerLimit {
 		return nil
 	}
 	return ierr.NewError("too many subscriptions for plan charge search").
-		WithHint("Narrow the search to at most 500 latest subscriptions using subscription IDs, customer IDs or a plan.").
+		WithHint("Narrow the search or split IDs into batches of at most 500 latest subscriptions.").
 		Mark(ierr.ErrValidation)
 }
 

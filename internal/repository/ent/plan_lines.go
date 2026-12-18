@@ -190,7 +190,7 @@ func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *t
 	}
 	c := r.client.Reader(ctx)
 	q := planLineOwners(ctx, c, f)
-	rows, err := q.Limit(f.PlanLineOwnerLimit() + 1).All(ctx)
+	rows, err := q.Limit(types.PlanLineOwnerLimit + 1).All(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to load plan-priced subscriptions").Mark(ierr.ErrDatabase)
@@ -199,7 +199,7 @@ func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *t
 		SetSpanSuccess(span)
 		return nil, nil
 	}
-	if err := f.ValidatePlanLineScope(len(rows)); err != nil {
+	if err := types.ValidatePlanLineScope(len(rows)); err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}

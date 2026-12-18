@@ -37,7 +37,7 @@ Invoice lines retain the concrete price ID and a stable subscription line refere
 
 Each subscription has one source of charges. A direct Latest read resolves the schedule without persisting rows. For a mixed search, PostgreSQL applies the same filters and ordering to projected charges and stored rows before pagination. The page and its count share one schedule resolution.
 
-Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. One-time fees can occur on any cadence. A search that still selects more than 500 latest subscriptions must supply explicit subscription or line IDs, or narrow the scope further. Both list and count reject overly broad searches before reading the price schedules. This limit applies to subscription candidates, independent of the number of lines requested. It does not limit stored manual charges.
+Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. One-time fees can occur on any cadence. List and count reject searches matching more than 500 Latest subscriptions before loading price schedules, even with explicit subscription or line IDs. Split larger searches by subscription. Stored Manual charges and the number of lines per subscription do not count toward this limit.
 
 ## Modules touched
 
