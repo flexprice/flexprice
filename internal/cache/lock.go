@@ -135,7 +135,7 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 	}, nil
 }
 
-// Reads masters, not lagging replicas.
+// On error, failed keys read false.
 func (l *redisLocker) KeysExist(ctx context.Context, keys ...string) ([]bool, error) {
 	pipesByReader := make(map[redis.Cmdable]redis.Pipeliner)
 	cmds := make([]*redis.IntCmd, len(keys))
@@ -152,20 +152,21 @@ func (l *redisLocker) KeysExist(ctx context.Context, keys ...string) ([]bool, er
 		cmds[i] = pipe.Exists(ctx, key)
 	}
 
+	var firstErr error
 	for _, pipe := range pipesByReader {
-		if _, err := pipe.Exec(ctx); err != nil {
-			return nil, err
+		if _, err := pipe.Exec(ctx); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
 
 	exists := make([]bool, len(keys))
 	for i, cmd := range cmds {
-		exists[i] = cmd.Val() > 0
+		exists[i] = cmd.Err() == nil && cmd.Val() > 0
 	}
-	return exists, nil
+	return exists, firstErr
 }
 
-// Cluster pipelines may read replicas.
+// Reads masters, never lagging replicas.
 func (l *redisLocker) masterFor(ctx context.Context, key string) (redis.Cmdable, error) {
 	cluster, ok := l.client.(*redis.ClusterClient)
 	if !ok {

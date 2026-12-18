@@ -1278,20 +1278,21 @@ type markerLookupLocker struct {
 	recordingLocker
 	marked     map[string]bool
 	lookupErr  error
+	partial    bool
 	lookups    [][]string
 	markedKeys []string
 }
 
 func (m *markerLookupLocker) KeysExist(_ context.Context, keys ...string) ([]bool, error) {
 	m.lookups = append(m.lookups, keys)
-	if m.lookupErr != nil {
+	if m.lookupErr != nil && !m.partial {
 		return nil, m.lookupErr
 	}
 	exists := make([]bool, len(keys))
 	for i, key := range keys {
 		exists[i] = m.marked[key]
 	}
-	return exists, nil
+	return exists, m.lookupErr
 }
 
 func (m *markerLookupLocker) MarkKeys(_ context.Context, _ time.Duration, keys ...string) error {
@@ -1320,10 +1321,12 @@ func TestProcessBulkMessage_BatchedDedupLookup(t *testing.T) {
 		ids          []string
 		marked       []string
 		lookupErr    error
+		partial      bool
 		wantInserted int
 	}{
-		{"repeat and marked ids skipped", []string{"e1", "e2", "e1", "e3"}, []string{"e2"}, nil, 2},
-		{"lookup error fails open but drops repeats", []string{"e1", "e2", "e1"}, []string{"e2"}, errors.New("redis down"), 2},
+		{"repeat and marked ids skipped", []string{"e1", "e2", "e1", "e3"}, []string{"e2"}, nil, false, 2},
+		{"lookup error fails open but drops repeats", []string{"e1", "e2", "e1"}, []string{"e2"}, errors.New("redis down"), false, 2},
+		{"partial lookup error keeps markers read", []string{"e1", "e2", "e3"}, []string{"e2"}, errors.New("one master down"), true, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1334,7 +1337,7 @@ func TestProcessBulkMessage_BatchedDedupLookup(t *testing.T) {
 				Aggregation: meter.Aggregation{Type: types.AggregationCount},
 				BaseModel:   types.GetDefaultBaseModel(ctx),
 			}))
-			locker := &markerLookupLocker{marked: map[string]bool{}, lookupErr: tt.lookupErr}
+			locker := &markerLookupLocker{marked: map[string]bool{}, lookupErr: tt.lookupErr, partial: tt.partial}
 			for _, id := range tt.marked {
 				locker.marked[key(id)] = true
 			}

@@ -712,13 +712,12 @@ func (s *meterUsageTrackingService) processedEventKeys(ctx context.Context, keys
 	exists, err := checker.KeysExist(ctx, keys...)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to check meter usage dedup markers", "error", err, "keys", len(keys))
-		return nil
 	}
 
 	processed := make(map[string]bool, len(keys))
-	for i, key := range keys {
-		if exists[i] {
-			processed[key] = true
+	for i, held := range exists {
+		if held {
+			processed[keys[i]] = true
 		}
 	}
 	return processed
