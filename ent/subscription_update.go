@@ -621,6 +621,26 @@ func (_u *SubscriptionUpdate) ClearAutoInvoiceThreshold() *SubscriptionUpdate {
 	return _u
 }
 
+// SetMarkupPercent sets the "markup_percent" field.
+func (_u *SubscriptionUpdate) SetMarkupPercent(v decimal.Decimal) *SubscriptionUpdate {
+	_u.mutation.SetMarkupPercent(v)
+	return _u
+}
+
+// SetNillableMarkupPercent sets the "markup_percent" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableMarkupPercent(v *decimal.Decimal) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetMarkupPercent(*v)
+	}
+	return _u
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (_u *SubscriptionUpdate) ClearMarkupPercent() *SubscriptionUpdate {
+	_u.mutation.ClearMarkupPercent()
+	return _u
+}
+
 // SetSyncedPriceSequence sets the "synced_price_sequence" field.
 func (_u *SubscriptionUpdate) SetSyncedPriceSequence(v int64) *SubscriptionUpdate {
 	_u.mutation.ResetSyncedPriceSequence()
@@ -1183,6 +1203,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.AutoInvoiceThresholdCleared() {
 		_spec.ClearField(subscription.FieldAutoInvoiceThreshold, field.TypeOther)
+	}
+	if value, ok := _u.mutation.MarkupPercent(); ok {
+		_spec.SetField(subscription.FieldMarkupPercent, field.TypeOther, value)
+	}
+	if _u.mutation.MarkupPercentCleared() {
+		_spec.ClearField(subscription.FieldMarkupPercent, field.TypeOther)
 	}
 	if value, ok := _u.mutation.SyncedPriceSequence(); ok {
 		_spec.SetField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)
@@ -2143,6 +2169,26 @@ func (_u *SubscriptionUpdateOne) ClearAutoInvoiceThreshold() *SubscriptionUpdate
 	return _u
 }
 
+// SetMarkupPercent sets the "markup_percent" field.
+func (_u *SubscriptionUpdateOne) SetMarkupPercent(v decimal.Decimal) *SubscriptionUpdateOne {
+	_u.mutation.SetMarkupPercent(v)
+	return _u
+}
+
+// SetNillableMarkupPercent sets the "markup_percent" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableMarkupPercent(v *decimal.Decimal) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetMarkupPercent(*v)
+	}
+	return _u
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (_u *SubscriptionUpdateOne) ClearMarkupPercent() *SubscriptionUpdateOne {
+	_u.mutation.ClearMarkupPercent()
+	return _u
+}
+
 // SetSyncedPriceSequence sets the "synced_price_sequence" field.
 func (_u *SubscriptionUpdateOne) SetSyncedPriceSequence(v int64) *SubscriptionUpdateOne {
 	_u.mutation.ResetSyncedPriceSequence()
@@ -2735,6 +2781,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if _u.mutation.AutoInvoiceThresholdCleared() {
 		_spec.ClearField(subscription.FieldAutoInvoiceThreshold, field.TypeOther)
+	}
+	if value, ok := _u.mutation.MarkupPercent(); ok {
+		_spec.SetField(subscription.FieldMarkupPercent, field.TypeOther, value)
+	}
+	if _u.mutation.MarkupPercentCleared() {
+		_spec.ClearField(subscription.FieldMarkupPercent, field.TypeOther)
 	}
 	if value, ok := _u.mutation.SyncedPriceSequence(); ok {
 		_spec.SetField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)

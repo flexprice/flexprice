@@ -2708,6 +2708,8 @@ definitions:
     type: object
   ConfigurationDetails:
     properties:
+      markup_change:
+        $ref: '#/definitions/SubModifyMarkupParams'
       plan_change:
         $ref: '#/definitions/PlanChangeScheduleDetails'
     type: object
@@ -4745,6 +4747,11 @@ definitions:
         type: array
       lookup_key:
         type: string
+      markup_percent:
+        description: |-
+          MarkupPercent raises every usage price from the plan by this percentage for this subscription.
+          Greater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.
+        type: string
       metadata:
         additionalProperties:
           type: string
@@ -5934,6 +5941,8 @@ definitions:
         $ref: '#/definitions/SubModifyInheritanceRequest'
       line_item_change_params:
         $ref: '#/definitions/SubModifyLineItemChangeRequest'
+      markup_params:
+        $ref: '#/definitions/SubModifyMarkupParams'
       quantity_change_params:
         $ref: '#/definitions/SubModifyQuantityChangeRequest'
       tax_params:
@@ -8492,6 +8501,18 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is MARKUP.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -9954,6 +9975,32 @@ definitions:
     required:
     - line_items
     type: object
+  SubModifyMarkupAction:
+    enum:
+    - set
+    - remove
+    type: string
+    x-enum-varnames:
+    - SubModifyMarkupActionSet
+    - SubModifyMarkupActionRemove
+  SubModifyMarkupParams:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/SubModifyMarkupAction'
+        description: Required. "set" to add or change the markup; "remove" to bill
+          the standard rates again.
+      change_at:
+        allOf:
+        - $ref: '#/definitions/types.ScheduleType'
+        description: When to apply the change. Defaults to immediate.
+      markup_percent:
+        description: Required for the set action. Greater than 0 and at most 1000,
+          with at most 2 decimal places.
+        type: string
+    required:
+    - action
+    type: object
   SubModifyQuantityChangeRequest:
     properties:
       line_items:
@@ -10452,6 +10499,12 @@ definitions:
           CheckoutSession is set on pay-first execute when payment must be collected
           before line-item changes apply. Reuses CheckoutSessionResponse (payment_action
           at session root). Omitted for pay-later and preview.
+      is_scheduled:
+        type: boolean
+      schedule_id:
+        type: string
+      scheduled_at:
+        type: string
       subscription:
         allOf:
         - $ref: '#/definitions/SubscriptionResponse'
@@ -10467,6 +10520,7 @@ definitions:
     - tax
     - addon
     - line_item_change
+    - markup
     type: string
     x-enum-varnames:
     - SubscriptionModifyTypeInheritance
@@ -10477,6 +10531,7 @@ definitions:
     - SubscriptionModifyTypeTax
     - SubscriptionModifyTypeAddon
     - SubscriptionModifyTypeLineItemChange
+    - SubscriptionModifyTypeMarkup
   SubscriptionPauseResponse:
     description: Response object containing subscription pause information
     properties:
@@ -10829,6 +10884,10 @@ definitions:
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
         type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
+        type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
       overage_factor:
@@ -11050,6 +11109,10 @@ definitions:
         type: array
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
+        type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
@@ -14881,9 +14944,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 3600000000000
     - 604800000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14891,9 +14954,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -17218,10 +17281,12 @@ definitions:
     type: object
   types.SubscriptionScheduleChangeType:
     enum:
+    - markup_change
     - plan_change
     - cancellation
     type: string
     x-enum-varnames:
+    - SubscriptionScheduleChangeTypeMarkupChange
     - SubscriptionScheduleChangeTypePlanChange
     - SubscriptionScheduleChangeTypeCancellation
   types.SubscriptionStatus:
@@ -18593,6 +18658,18 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is MARKUP.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -18954,6 +19031,8 @@ definitions:
   suggestion.InvoiceCandidate:
     properties:
       amount:
+        type: string
+      amount_remaining:
         type: string
       invoice_id:
         type: string
@@ -19462,6 +19541,14 @@ definitions:
     - PaymentViewNeedsReview
     - PaymentViewMatched
     - PaymentViewExcluded
+  types.PriceOverrideSource:
+    enum:
+    - MANUAL
+    - MARKUP
+    type: string
+    x-enum-varnames:
+    - PriceOverrideSourceManual
+    - PriceOverrideSourceMarkup
   types.ReminderStatus:
     enum:
     - pending

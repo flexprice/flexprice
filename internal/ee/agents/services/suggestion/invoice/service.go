@@ -107,7 +107,12 @@ func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRec
 		}
 		apply := decimal.Min(left, inv.Remaining)
 		left = left.Sub(apply)
-		out.Invoices = append(out.Invoices, &suggestiondomain.InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: apply})
+		out.Invoices = append(out.Invoices, &suggestiondomain.InvoiceCandidate{
+			InvoiceID:       inv.ID,
+			InvoiceNumber:   inv.Number,
+			Amount:          apply,
+			AmountRemaining: lo.ToPtr(inv.Remaining),
+		})
 	}
 	out.UnappliedAmount = left
 	if strings.Contains(reason, "%s") {

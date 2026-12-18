@@ -28,6 +28,12 @@ type KeyReleaser interface {
 	ReleaseKeys(ctx context.Context, keys ...string) error
 }
 
+// KeyMarker reads and sets bare marker keys.
+type KeyMarker interface {
+	KeyExists(ctx context.Context, key string) (bool, error)
+	MarkKeys(ctx context.Context, ttl time.Duration, keys ...string) error
+}
+
 type Lock interface {
 	AcquiredSuccessfully() bool
 	Release(ctx context.Context) error
@@ -127,6 +133,35 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 		token:   token,
 		success: ok,
 	}, nil
+}
+
+// KeyExists reads the master, never a lagging replica.
+func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
+	var reader redis.Cmdable = l.client
+	if cluster, ok := l.client.(*redis.ClusterClient); ok {
+		master, err := cluster.MasterForKey(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		reader = master
+	}
+
+	n, err := reader.Exists(ctx, key).Result()
+	return n > 0, err
+}
+
+// MarkKeys pipelines one SET per key, avoiding CROSSSLOT.
+func (l *redisLocker) MarkKeys(ctx context.Context, ttl time.Duration, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	pipe := l.client.Pipeline()
+	for _, key := range keys {
+		pipe.Set(ctx, key, 1, ttl)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 func (l *redisLock) AcquiredSuccessfully() bool {

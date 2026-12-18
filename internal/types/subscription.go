@@ -535,12 +535,14 @@ func (s SubscriptionChangeType) Validate() error {
 type SubscriptionScheduleChangeType string
 
 const (
+	SubscriptionScheduleChangeTypeMarkupChange SubscriptionScheduleChangeType = "markup_change"
 	SubscriptionScheduleChangeTypePlanChange   SubscriptionScheduleChangeType = "plan_change"
 	SubscriptionScheduleChangeTypeCancellation SubscriptionScheduleChangeType = "cancellation"
 )
 
 var SubscriptionScheduleChangeTypeValues = []SubscriptionScheduleChangeType{
 	SubscriptionScheduleChangeTypePlanChange,
+	SubscriptionScheduleChangeTypeMarkupChange,
 	SubscriptionScheduleChangeTypeCancellation,
 }
 
@@ -551,7 +553,7 @@ func (s SubscriptionScheduleChangeType) String() string {
 func (s SubscriptionScheduleChangeType) Validate() error {
 	if s != "" && !lo.Contains(SubscriptionScheduleChangeTypeValues, s) {
 		return ierr.NewError("invalid subscription schedule change type").
-			WithHint("Subscription schedule change type must be plan_change or cancellation").
+			WithHint("Subscription schedule change type must be plan_change, markup_change or cancellation").
 			WithReportableDetails(map[string]any{
 				"allowed_values": SubscriptionScheduleChangeTypeValues,
 				"provided_value": s,
