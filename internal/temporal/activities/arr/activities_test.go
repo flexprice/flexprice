@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
+	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -34,6 +35,7 @@ func (s *stubARRService) CalcVersion(_ context.Context) int { return 1 }
 func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool, error) {
 	return "", false, nil
 }
+func (s *stubARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {}
 
 func newTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()

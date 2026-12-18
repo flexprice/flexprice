@@ -270,6 +270,7 @@ func main() {
 		fx.Provide(
 			provideWalletBalanceAlertPubSub,
 			provideEmailEventsPubSub,
+			provideARREventsPubSub,
 			provideUsageBenchmarkPubSub,
 		),
 	)
@@ -746,6 +747,7 @@ func startServer(
 	meterUsageTrackingSvc service.MeterUsageTrackingService,
 	activityConsumer *activity.Consumer,
 	emailNotificationService service.EmailNotificationService,
+	arrService service.ARRService,
 	params service.ServiceParams,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
@@ -764,7 +766,7 @@ func startServer(
 			log.Fatal(context.Background(), "Kafka consumer required for local mode")
 		}
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, true)
 		startRouter(lc, router, log)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 
@@ -772,7 +774,7 @@ func startServer(
 		startAPIServer(lc, r, cfg, log)
 	case types.ModeAPI:
 		// Register all handlers and start router once (no event consumption)
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, false)
 		startRouter(lc, router, log)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
@@ -782,7 +784,7 @@ func startServer(
 		// Register webhook handler and start router so that webhook events
 		// published by temporal activities (e.g. invoice finalization) are
 		// consumed and delivered via Svix/native in the same process.
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, false)
 		startRouter(lc, router, log)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 	case types.ModeConsumer:
@@ -791,7 +793,7 @@ func startServer(
 		}
 
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, true)
 		startRouter(lc, router, log)
 	case types.ModeAdmin:
 		startAPIServer(lc, adminRouter, cfg, log)
@@ -915,6 +917,7 @@ func registerRouterHandlers(
 	meterUsageTrackingSvc service.MeterUsageTrackingService,
 	activityConsumer *activity.Consumer,
 	emailNotificationService service.EmailNotificationService,
+	arrService service.ARRService,
 	cfg *config.Configuration,
 	includeProcessingHandlers bool,
 ) {
@@ -934,6 +937,7 @@ func registerRouterHandlers(
 		meterUsageTrackingSvc.RegisterBulkHandler(router, cfg)
 		activityConsumer.RegisterHandler(router, cfg)
 		emailNotificationService.RegisterHandler(router, cfg)
+		arrService.RegisterHandler(router, cfg)
 	}
 }
 
@@ -1020,6 +1024,22 @@ func provideEmailEventsPubSub(
 		return types.EmailEventsPubSub{}
 	}
 	return types.EmailEventsPubSub{PubSub: pubSub}
+}
+
+func provideARREventsPubSub(
+	cfg *config.Configuration,
+	logger *logger.Logger,
+) types.ARREventsPubSub {
+	if !cfg.ARREvents.Enabled {
+		return types.ARREventsPubSub{}
+	}
+	// A new group skips the topic's history; historical subscriptions are populated by backfill.
+	pubSub, err := kafkaPubsub.NewPubSubFromConfig(cfg, logger, cfg.ARREvents.ConsumerGroup, kafkaPubsub.StartAtNewest())
+	if err != nil {
+		logger.Fatal(context.Background(), "failed to create pubsub for arr events", "error", err)
+		return types.ARREventsPubSub{}
+	}
+	return types.ARREventsPubSub{PubSub: pubSub}
 }
 
 // serviceParamsProviders build the ServiceParams every service consumes from the base params.
