@@ -954,6 +954,8 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		return nil, err
 	}
 
+	// A rejected publication must leave the fetched price and its lineage intact.
+	existingPrice = existingPrice.CopyWith(ctx, nil)
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
@@ -1043,14 +1045,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 					terminationEndDate = clock.Now()
 				}
 			}
-			// bumpSequence when end date is changed
-			var bumpSequence bool
-			if existingPrice.EndDate == nil && !terminationEndDate.IsZero() {
-				bumpSequence = true
-			} else if existingPrice.EndDate != nil && !terminationEndDate.Equal(*existingPrice.EndDate) {
-				bumpSequence = true
-			}
-
 			ctx = activity.WithAction(ctx, existingPrice.ID, activity.PriceTerminated)
 			// Terminate the existing price
 			existingPrice.EndDate = &terminationEndDate
@@ -1066,7 +1060,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 				}
 			}
 
-			if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+			if err := s.PriceRepo.Update(ctx, existingPrice, true); err != nil {
 				return err
 			}
 
@@ -1106,11 +1100,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 		return newPriceResp, nil
 	} else {
-		// Keep the cached rate unchanged until publication is accepted.
-		candidate := *existingPrice
-		existingPrice = &candidate
-		bumpSequence := false
-
 		// Update non-critical fields
 		if req.LookupKey != "" {
 			existingPrice.LookupKey = req.LookupKey
@@ -1124,10 +1113,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		if req.Metadata != nil {
 			existingPrice.Metadata = req.Metadata
 		}
-		if req.EffectiveFrom != nil {
-			existingPrice.EndDate = req.EffectiveFrom
-			bumpSequence = true
-		}
 
 		// Handle group update: nil = don't change, "" = clear, "group-id" = set and validate
 		if req.GroupID != nil {
@@ -1140,17 +1125,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if bumpSequence && existingPrice.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
-			err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-				if _, err := s.checkPlanTermination(txCtx, existingPrice.EntityID, id, req.EffectiveFrom); err != nil {
-					return err
-				}
-				return s.PriceRepo.Update(txCtx, existingPrice, true)
-			})
-		} else {
-			err = s.PriceRepo.Update(ctx, existingPrice, bumpSequence)
-		}
-		if err != nil {
+		if err := s.PriceRepo.Update(ctx, existingPrice, false); err != nil {
 			return nil, err
 		}
 
@@ -1208,14 +1183,14 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 				Mark(ierr.ErrValidation)
 		}
 
-		terminated := *price
+		terminated := price.CopyWith(ctx, nil)
 		terminated.EndDate = &endDate
 
 		ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
-		if err := s.PriceRepo.Update(ctx, &terminated, true); err != nil {
+		if err := s.PriceRepo.Update(ctx, terminated, true); err != nil {
 			return err
 		}
-		s.markPriceSourceChanged(ctx, &terminated)
+		s.markPriceSourceChanged(ctx, terminated)
 
 		return nil
 	})

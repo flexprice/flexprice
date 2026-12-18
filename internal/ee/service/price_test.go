@@ -3473,16 +3473,35 @@ func (s *PriceServiceSuite) TestCreatePrice_FixedWithoutStartDateReturnsWarning(
 
 func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	ctx := s.ctx
-	p := &plan.Plan{ID: types.GenerateUUIDWithPrefix("plan"), Name: "Growth", BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
+	p := &plan.Plan{
+		ID:            types.GenerateUUIDWithPrefix("plan"),
+		Name:          "Growth",
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+	}
 	s.Require().NoError(s.planRepo.Create(ctx, p))
-	sub := &subscription.Subscription{ID: types.GenerateUUIDWithPrefix("subs"), PricingMode: types.SubscriptionPricingLatest, SubscriptionStatus: types.SubscriptionStatusDraft, PlanID: p.ID, BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID}
+	sub := &subscription.Subscription{
+		ID:                 types.GenerateUUIDWithPrefix("subs"),
+		PricingMode:        types.SubscriptionPricingLatest,
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+		PlanID:             p.ID,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+		EnvironmentID:      p.EnvironmentID,
+	}
 	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
 	now := clock.Now()
 	past := now.Add(-time.Hour)
 	req := dto.CreatePriceRequest{
-		Amount: lo.ToPtr(decimal.NewFromInt(100)), Currency: "usd", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: p.ID,
-		Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
-		BillingModel: types.BILLING_MODEL_FLAT_FEE, InvoiceCadence: types.InvoiceCadenceAdvance, StartDate: &past,
+		Amount:             lo.ToPtr(decimal.NewFromInt(100)),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           p.ID,
+		Type:               types.PRICE_TYPE_FIXED,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		StartDate:          &past,
 	}
 	_, err := s.priceService.CreatePrice(ctx, req)
 	s.Require().True(ierr.IsValidation(err), "%v", err)
