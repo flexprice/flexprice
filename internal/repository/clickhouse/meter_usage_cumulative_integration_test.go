@@ -35,6 +35,7 @@ func newRealClickHouseTestStore(t *testing.T) *clickhouse.ClickHouseStore {
 	cfg := &config.Configuration{
 		ClickHouse: config.ClickHouseConfig{
 			Address:        address,
+			Protocol:       chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_PROTOCOL", "native"),
 			Username:       username,
 			Password:       password,
 			Database:       database,
