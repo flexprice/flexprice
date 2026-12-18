@@ -426,11 +426,14 @@ func (c *Check) runTrackDelivery(
 	return evals, nil
 }
 
-// balancesBeforeAlerts loads pre-alert balances for absolute alerts.
+// balancesBeforeAlerts loads pre-alert balances for absolute credit alerts.
 func balancesBeforeAlerts(ctx context.Context, ws sources.WalletAlertSources, logs []sources.AlertLogRecord) (map[string]decimal.Decimal, error) {
 	breached := make([]sources.AlertLogRecord, 0, len(logs))
 	for _, al := range logs {
 		if sources.AlertState(al.AlertStatus) == sources.AlertStateOK || al.AlertSettings == nil {
+			continue
+		}
+		if al.AlertType != alertTypeLowCreditBalance {
 			continue
 		}
 		if al.AlertSettings.AlertThresholdType == sources.AlertThresholdTypePercentage {
@@ -445,7 +448,6 @@ func balancesBeforeAlerts(ctx context.Context, ws sources.WalletAlertSources, lo
 }
 
 // crossedInOneTransaction: no earlier alert was possible.
-// ponytail: credit balance bounds ongoing balance loosely.
 func crossedInOneTransaction(al sources.AlertLogRecord, thr *sources.AlertThreshold, balancesBefore map[string]decimal.Decimal) (decimal.Decimal, bool) {
 	before, ok := balancesBefore[al.ID]
 	if !ok {

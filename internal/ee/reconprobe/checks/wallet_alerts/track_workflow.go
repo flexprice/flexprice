@@ -302,21 +302,6 @@ func selectResponsibleExecution(execs []sources.WorkflowExecution, newestEvent t
 			best = e
 		}
 	}
-	if best != nil && isFailedWorkflow(best) {
-		var retry *sources.WorkflowExecution
-		for i := range execs {
-			e := &execs[i]
-			if e.Status != sources.WorkflowStatusCompleted || !e.StartTime.After(best.StartTime) {
-				continue
-			}
-			if retry == nil || e.StartTime.Before(retry.StartTime) {
-				retry = e
-			}
-		}
-		if retry != nil {
-			best = retry
-		}
-	}
 	// Follow CONTINUED_AS_NEW chains to the earliest successor starting at or after CloseTime
 	// so a stale run that continued as new is judged by its successor's outcome.
 	visited := make(map[*sources.WorkflowExecution]struct{})
@@ -342,6 +327,21 @@ func selectResponsibleExecution(execs []sources.WorkflowExecution, newestEvent t
 			break
 		}
 		best = next
+	}
+	if best != nil && isFailedWorkflow(best) {
+		var retry *sources.WorkflowExecution
+		for i := range execs {
+			e := &execs[i]
+			if e.Status != sources.WorkflowStatusCompleted || !e.StartTime.After(best.StartTime) {
+				continue
+			}
+			if retry == nil || e.StartTime.Before(retry.StartTime) {
+				retry = e
+			}
+		}
+		if retry != nil {
+			best = retry
+		}
 	}
 	return best
 }

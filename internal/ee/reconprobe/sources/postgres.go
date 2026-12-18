@@ -625,7 +625,7 @@ func (p *PostgresSource) ListSystemEventsForEntities(
 	return out, nil
 }
 
-// GetBalancesBeforeAlerts reads pre-alert transaction balances.
+// GetBalancesBeforeAlerts reads balances before each alert's transaction.
 func (p *PostgresSource) GetBalancesBeforeAlerts(ctx context.Context, alerts []AlertLogRecord) (map[string]decimal.Decimal, error) {
 	out := make(map[string]decimal.Decimal, len(alerts))
 	if len(alerts) == 0 {
@@ -637,19 +637,21 @@ func (p *PostgresSource) GetBalancesBeforeAlerts(ctx context.Context, alerts []A
 	envIDs := make([]string, 0, len(alerts))
 	walletIDs := make([]string, 0, len(alerts))
 	alertTimes := make([]string, 0, len(alerts))
+	alertValues := make([]string, 0, len(alerts))
 	for _, al := range alerts {
 		alertIDs = append(alertIDs, al.ID)
 		tenants = append(tenants, al.TenantID)
 		envIDs = append(envIDs, al.EnvironmentID)
 		walletIDs = append(walletIDs, al.EntityID)
 		alertTimes = append(alertTimes, al.CreatedAt.UTC().Format(time.RFC3339Nano))
+		alertValues = append(alertValues, al.ValueAtTime.String())
 	}
 
 	err := p.withReadOnlyTx(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 			SELECT a.alert_id, t.credit_balance_before
-			FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
-				AS a(alert_id, tenant_id, environment_id, wallet_id, alerted_at)
+			FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::numeric[])
+				AS a(alert_id, tenant_id, environment_id, wallet_id, alerted_at, value_at_time)
 			INNER JOIN LATERAL (
 				SELECT wt.credit_balance_before
 				FROM wallet_transactions wt
@@ -658,10 +660,10 @@ func (p *PostgresSource) GetBalancesBeforeAlerts(ctx context.Context, alerts []A
 				  AND wt.wallet_id = a.wallet_id
 				  AND wt.transaction_status = 'completed'
 				  AND wt.created_at <= a.alerted_at
-				ORDER BY wt.created_at DESC
+				ORDER BY (wt.credit_balance_after = a.value_at_time) DESC, wt.created_at DESC
 				LIMIT 1
 			) t ON TRUE
-		`, pq.Array(alertIDs), pq.Array(tenants), pq.Array(envIDs), pq.Array(walletIDs), pq.Array(alertTimes))
+		`, pq.Array(alertIDs), pq.Array(tenants), pq.Array(envIDs), pq.Array(walletIDs), pq.Array(alertTimes), pq.Array(alertValues))
 		if err != nil {
 			return fmt.Errorf("sources/postgres: query balances before alerts: %w", err)
 		}
