@@ -142,7 +142,7 @@ func (r *workflowDefinitionRepository) GetByLookupKey(ctx context.Context, looku
 	return workflowDefinitionFromEnt(f), nil
 }
 
-func (r *workflowDefinitionRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainWorkflowDefinition.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) ListByIDs(ctx context.Context, ids []string) ([]*workflows.WorkflowDefinition, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -169,10 +169,10 @@ func (r *workflowDefinitionRepository) ListByIDs(ctx context.Context, ids []stri
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.FromEntList(definitions), nil
+	return workflowDefinitionFromEntList(definitions), nil
 }
 
-func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*domainWorkflowDefinition.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflows.WorkflowDefinition, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "list", map[string]interface{}{

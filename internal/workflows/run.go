@@ -1,9 +1,8 @@
-package workflowdefinition
+package workflows
 
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -36,48 +35,6 @@ func (r *Run) Failure() *types.WorkflowRunError {
 	out := &types.WorkflowRunError{Message: *r.FailureMessage}
 	if r.FailedStepID != nil {
 		out.StepID = *r.FailedStepID
-	}
-	return out
-}
-
-// RunFromEnt converts an ent WorkflowRun to a domain Run.
-func RunFromEnt(e *ent.WorkflowRun) *Run {
-	if e == nil {
-		return nil
-	}
-
-	return &Run{
-		ID:                          e.ID,
-		WorkflowDefinitionID:        e.WorkflowDefinitionID,
-		WorkflowDefinitionVersionID: e.WorkflowDefinitionVersionID,
-		IdempotencyKey:              e.IdempotencyKey,
-		RequestHash:                 e.RequestHash,
-		Input:                       e.Input,
-		RunStatus:                   e.RunStatus,
-		Output:                      e.Output,
-		FailedStepID:                e.FailedStepID,
-		FailureMessage:              e.FailureMessage,
-		TemporalWorkflowID:          e.TemporalWorkflowID,
-		TemporalRunID:               e.TemporalRunID,
-		StartedAt:                   e.StartedAt,
-		CompletedAt:                 e.CompletedAt,
-		EnvironmentID:               e.EnvironmentID,
-		BaseModel: types.BaseModel{
-			TenantID:  e.TenantID,
-			Status:    types.Status(e.Status),
-			CreatedAt: e.CreatedAt,
-			UpdatedAt: e.UpdatedAt,
-			CreatedBy: e.CreatedBy,
-			UpdatedBy: e.UpdatedBy,
-		},
-	}
-}
-
-// RunFromEntList converts ent WorkflowRuns to domain Runs.
-func RunFromEntList(list []*ent.WorkflowRun) []*Run {
-	out := make([]*Run, 0, len(list))
-	for _, e := range list {
-		out = append(out, RunFromEnt(e))
 	}
 	return out
 }

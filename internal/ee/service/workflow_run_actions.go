@@ -5,16 +5,16 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"github.com/samber/lo"
 )
 
 // FindOrCreateCustomer finds the customer by external id or creates it.
-func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in workflowdef.FindOrCreateCustomerInput) (*workflowdef.FindOrCreateCustomerOutput, error) {
+func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error) {
 	customers := NewCustomerService(s.ServiceParams)
 	existing, err := customers.GetCustomerByLookupKey(ctx, in.ExternalID)
 	if err == nil {
-		return &workflowdef.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
+		return &actions.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 	}
 	if !ierr.IsNotFound(err) {
 		return nil, err
@@ -31,7 +31,7 @@ func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, st
 		SkipOnboardingWorkflow: true,
 	})
 	if err == nil {
-		return &workflowdef.FindOrCreateCustomerOutput{CustomerID: created.ID}, nil
+		return &actions.FindOrCreateCustomerOutput{CustomerID: created.ID}, nil
 	}
 	if !ierr.IsAlreadyExists(err) {
 		return nil, err
@@ -42,5 +42,5 @@ func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, st
 	if err != nil {
 		return nil, err
 	}
-	return &workflowdef.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
+	return &actions.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 }

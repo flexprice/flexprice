@@ -1,22 +1,26 @@
-package workflows
+package runner
 
 import (
 	"errors"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
 
-const WorkflowWorkflowRun = "WorkflowRunWorkflow"
+// Bookkeeping activities of the workflow run workflow.
+const (
+	ActivityMarkRunStarted = "MarkWorkflowRunStartedActivity"
+	ActivityFinishRun      = "FinishWorkflowRunActivity"
+)
 
 const workflowStepFailedMessage = "The step could not be completed. Run the workflow again."
 
 // WorkflowRunWorkflow walks a workflow definition version's steps, one activity per action, and records the outcome. It stops at the first failed step.
-func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInput) error {
+func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) error {
 	if err := in.Validate(); err != nil {
 		return err
 	}
@@ -25,21 +29,21 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		StartToCloseTimeout: 10 * time.Second,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
 	})
-	mark := models.MarkWorkflowRunStartedInput{
+	mark := MarkWorkflowRunStartedInput{
 		TenantID:      in.TenantID,
 		EnvironmentID: in.EnvironmentID,
 		UserID:        in.UserID,
 		WorkflowRunID: in.WorkflowRunID,
 		TemporalRunID: workflow.GetInfo(ctx).WorkflowExecution.RunID,
 	}
-	var started models.MarkWorkflowRunStartedOutput
-	if err := workflow.ExecuteLocalActivity(markCtx, workflowdef.ActivityMarkRunStarted, mark).Get(ctx, &started); err != nil {
+	var started MarkWorkflowRunStartedOutput
+	if err := workflow.ExecuteLocalActivity(markCtx, ActivityMarkRunStarted, mark).Get(ctx, &started); err != nil {
 		workflow.GetLogger(ctx).Error("failed to mark workflow run started", "error", err, "workflow_run_id", in.WorkflowRunID)
 	}
 
 	run := &workflowRunWalk{
 		in:     in,
-		state:  workflowdef.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
+		state:  workflows.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
 		output: types.WorkflowRunOutput{},
 	}
 
@@ -56,7 +60,7 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		StartToCloseTimeout: time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 0},
 	})
-	finish := models.FinishWorkflowRunInput{
+	finish := FinishWorkflowRunInput{
 		TenantID:      in.TenantID,
 		EnvironmentID: in.EnvironmentID,
 		UserID:        in.UserID,
@@ -64,16 +68,16 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		Output:        run.output,
 		Error:         runErr,
 	}
-	return workflow.ExecuteActivity(finishCtx, workflowdef.ActivityFinishRun, finish).Get(finishCtx, nil)
+	return workflow.ExecuteActivity(finishCtx, ActivityFinishRun, finish).Get(finishCtx, nil)
 }
 
 type workflowRunWalk struct {
-	in     models.WorkflowRunWorkflowInput
-	state  workflowdef.RunState
+	in     WorkflowRunWorkflowInput
+	state  workflows.RunState
 	output types.WorkflowRunOutput
 }
 
-func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflowdef.Step) *types.WorkflowRunError {
+func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflows.Step) *types.WorkflowRunError {
 	for _, step := range steps {
 		if failure := r.runAction(ctx, step); failure != nil {
 			return failure
@@ -82,7 +86,7 @@ func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflowdef.Step) *
 	return nil
 }
 
-func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step) *types.WorkflowRunError {
+func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflows.Step) *types.WorkflowRunError {
 	opts, ok := r.in.Actions[step.ID]
 	if !ok {
 		return r.fail(step.ID, errors.New("no activity options for step"))
@@ -97,13 +101,13 @@ func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step)
 			MaximumAttempts:    opts.Retry.MaximumAttempts,
 		},
 	})
-	input := models.WorkflowActionInput{
+	input := WorkflowActionInput{
 		TenantID:      r.in.TenantID,
 		EnvironmentID: r.in.EnvironmentID,
 		UserID:        r.in.UserID,
 		WorkflowRunID: r.in.WorkflowRunID,
 		StepID:        step.ID,
-		Inputs:        workflowdef.ResolveInputs(step.Inputs, r.state),
+		Inputs:        workflows.ResolveInputs(step.Inputs, r.state),
 	}
 
 	var result map[string]any
@@ -120,7 +124,7 @@ func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step)
 func (r *workflowRunWalk) fail(stepID string, err error) *types.WorkflowRunError {
 	failure := &types.WorkflowRunError{StepID: stepID, Message: workflowStepFailedMessage}
 
-	var stepErr *workflowdef.StepError
+	var stepErr *actions.StepError
 	var appErr *temporal.ApplicationError
 	switch {
 	case errors.As(err, &stepErr):

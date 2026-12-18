@@ -1,4 +1,4 @@
-package interceptor
+package runner
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/tracking"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/temporal"
@@ -20,8 +20,8 @@ const finalStepErrorType = "workflow_step_failed"
 
 // workflowDefinitionBookkeepingActivities run even with workflows off, so waiting runs still reach a final status.
 var workflowDefinitionBookkeepingActivities = []string{
-	workflowdef.ActivityMarkRunStarted,
-	workflowdef.ActivityFinishRun,
+	ActivityMarkRunStarted,
+	ActivityFinishRun,
 	tracking.ActivityTrackWorkflowStart,
 	tracking.ActivityTrackWorkflowEnd,
 }
@@ -68,7 +68,7 @@ func finalWorkflowDefinitionError(err error) error {
 		return err
 	}
 
-	var stepErr *workflowdef.StepError
+	var stepErr *actions.StepError
 	if errors.As(err, &stepErr) {
 		return temporal.NewNonRetryableApplicationError(stepErr.Message, finalStepErrorType, nil)
 	}

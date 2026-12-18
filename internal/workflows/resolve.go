@@ -1,4 +1,4 @@
-package workflowdef
+package workflows
 
 import (
 	"encoding/json"
@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"github.com/samber/lo"
 )
 
@@ -56,7 +57,7 @@ func ResolveInputs(inputs map[string]Value, st RunState) map[string]any {
 
 // CheckRunInput checks a trigger's input against the declared inputs.
 func (d *Definition) CheckRunInput(input map[string]any) error {
-	var fieldErrors FieldErrors
+	var fieldErrors actions.FieldErrors
 
 	names := make([]string, 0, len(input))
 	for name := range input {
@@ -66,7 +67,7 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 
 	for _, name := range names {
 		if _, ok := d.Inputs[name]; !ok {
-			fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s isn't defined by this workflow.", name)})
+			fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s isn't defined by this workflow.", name)})
 		}
 	}
 
@@ -78,13 +79,13 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 		v, ok := input[name]
 		if !ok || v == nil {
 			if spec.Required {
-				fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s is required.", name)})
+				fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s is required.", name)})
 			}
 			continue
 		}
 
 		if !matchesInputType(v, spec.Type) {
-			fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be a %s.", name, spec.Type)})
+			fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be a %s.", name, spec.Type)})
 		}
 	}
 

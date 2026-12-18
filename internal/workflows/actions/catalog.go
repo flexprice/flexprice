@@ -44,12 +44,6 @@ var defaultRetry = RetryPolicy{
 
 const defaultStartToClose = 2 * time.Minute
 
-// Bookkeeping activities of the workflow run workflow.
-const (
-	ActivityMarkRunStarted = "MarkWorkflowRunStartedActivity"
-	ActivityFinishRun      = "FinishWorkflowRunActivity"
-)
-
 // Input is an action input that validates itself.
 type Input interface {
 	Validate() error

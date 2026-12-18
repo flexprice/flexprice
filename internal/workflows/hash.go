@@ -1,4 +1,4 @@
-package workflowdef
+package workflows
 
 import (
 	"crypto/sha256"

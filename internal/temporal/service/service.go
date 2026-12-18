@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/workflows/runner"
+
 	"github.com/cenkalti/backoff/v4"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/errors"
@@ -372,7 +374,7 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 	}
 
 	if taskQueue == types.TemporalTaskQueueWorkflowRuns {
-		options.Interceptors = append(options.Interceptors, temporalInterceptor.NewWorkflowRunActivityInterceptor(s.definitions.Enabled))
+		options.Interceptors = append(options.Interceptors, runner.NewWorkflowRunActivityInterceptor(s.definitions.Enabled))
 	}
 
 	// Tracing goes first so its span wraps every other interceptor.

@@ -10,10 +10,10 @@ import (
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/clock"
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/workflows"
 	"github.com/lib/pq"
 )
 
@@ -22,7 +22,7 @@ type workflowRunRepository struct {
 	queryOpts WorkflowRunQueryOptions
 }
 
-func NewWorkflowRunRepository(client postgres.IClient) domainWorkflowDefinition.RunRepository {
+func NewWorkflowRunRepository(client postgres.IClient) workflows.RunRepository {
 	return &workflowRunRepository{
 		client:    client,
 		queryOpts: WorkflowRunQueryOptions{},
@@ -37,7 +37,7 @@ func (r *workflowRunRepository) scope(ctx context.Context, id string) []predicat
 	}
 }
 
-func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflowDefinition.Run) error {
+func (r *workflowRunRepository) Create(ctx context.Context, run *workflows.Run) error {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "create", map[string]interface{}{
@@ -87,7 +87,7 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflowD
 	return nil
 }
 
-func (r *workflowRunRepository) Get(ctx context.Context, id string) (*domainWorkflowDefinition.Run, error) {
+func (r *workflowRunRepository) Get(ctx context.Context, id string) (*workflows.Run, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "get", map[string]interface{}{
@@ -114,10 +114,10 @@ func (r *workflowRunRepository) Get(ctx context.Context, id string) (*domainWork
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.RunFromEnt(run), nil
+	return workflowRunFromEnt(run), nil
 }
 
-func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*domainWorkflowDefinition.Run, error) {
+func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflows.Run, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "get_by_idempotency_key", map[string]interface{}{
@@ -146,10 +146,10 @@ func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflo
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.RunFromEnt(run), nil
+	return workflowRunFromEnt(run), nil
 }
 
-func (r *workflowRunRepository) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*domainWorkflowDefinition.Run, error) {
+func (r *workflowRunRepository) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*workflows.Run, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "list", map[string]interface{}{
@@ -169,7 +169,7 @@ func (r *workflowRunRepository) List(ctx context.Context, filter *types.Workflow
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.RunFromEntList(runs), nil
+	return workflowRunFromEntList(runs), nil
 }
 
 func (r *workflowRunRepository) Count(ctx context.Context, filter *types.WorkflowRunFilter) (int, error) {
@@ -380,4 +380,46 @@ func (o WorkflowRunQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 	}
 
 	return query
+}
+
+// workflowRunFromEnt converts an ent WorkflowRun to a domain Run.
+func workflowRunFromEnt(e *ent.WorkflowRun) *workflows.Run {
+	if e == nil {
+		return nil
+	}
+
+	return &workflows.Run{
+		ID:                          e.ID,
+		WorkflowDefinitionID:        e.WorkflowDefinitionID,
+		WorkflowDefinitionVersionID: e.WorkflowDefinitionVersionID,
+		IdempotencyKey:              e.IdempotencyKey,
+		RequestHash:                 e.RequestHash,
+		Input:                       e.Input,
+		RunStatus:                   e.RunStatus,
+		Output:                      e.Output,
+		FailedStepID:                e.FailedStepID,
+		FailureMessage:              e.FailureMessage,
+		TemporalWorkflowID:          e.TemporalWorkflowID,
+		TemporalRunID:               e.TemporalRunID,
+		StartedAt:                   e.StartedAt,
+		CompletedAt:                 e.CompletedAt,
+		EnvironmentID:               e.EnvironmentID,
+		BaseModel: types.BaseModel{
+			TenantID:  e.TenantID,
+			Status:    types.Status(e.Status),
+			CreatedAt: e.CreatedAt,
+			UpdatedAt: e.UpdatedAt,
+			CreatedBy: e.CreatedBy,
+			UpdatedBy: e.UpdatedBy,
+		},
+	}
+}
+
+// workflowRunFromEntList converts ent WorkflowRuns to domain Runs.
+func workflowRunFromEntList(list []*ent.WorkflowRun) []*workflows.Run {
+	out := make([]*workflows.Run, 0, len(list))
+	for _, e := range list {
+		out = append(out, workflowRunFromEnt(e))
+	}
+	return out
 }

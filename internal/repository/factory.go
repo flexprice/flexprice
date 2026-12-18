@@ -386,7 +386,7 @@ func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflows.Versio
 	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
-func NewWorkflowRunRepository(p RepositoryParams) workflowdefinition.RunRepository {
+func NewWorkflowRunRepository(p RepositoryParams) workflows.RunRepository {
 	return entRepo.NewWorkflowRunRepository(p.EntClient)
 }
 

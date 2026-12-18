@@ -6,15 +6,17 @@ import (
 	stderrors "errors"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/workflows/runner"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -36,20 +38,20 @@ type WorkflowRunService interface {
 	// MarkStarted moves a queued run to running; final reports a run that already finished.
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error
-	FindOrCreateCustomer(ctx context.Context, runID, stepID string, in workflowdef.FindOrCreateCustomerInput) (*workflowdef.FindOrCreateCustomerOutput, error)
+	FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error)
 	// GetRunForDelivery reads a run and its workflow without the workflows gate, so webhooks still go out after a switch-off.
-	GetRunForDelivery(ctx context.Context, id string) (*domainWorkflowDefinition.Run, *domainWorkflowDefinition.WorkflowDefinition, error)
+	GetRunForDelivery(ctx context.Context, id string) (*workflows.Run, *workflows.WorkflowDefinition, error)
 }
 
 type workflowRunService struct {
 	ServiceParams
-	catalog *workflowdef.Catalog
+	catalog *actions.Catalog
 }
 
 func NewWorkflowRunService(params ServiceParams) WorkflowRunService {
 	return &workflowRunService{
 		ServiceParams: params,
-		catalog:       workflowdef.NewCatalog(),
+		catalog:       actions.NewCatalog(),
 	}
 }
 
@@ -69,7 +71,7 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 		return nil, false, err
 	}
 
-	hash, err := workflowdef.RequestHash(f.ID, req.Input)
+	hash, err := workflows.RequestHash(f.ID, req.Input)
 	if err != nil {
 		return nil, false, err
 	}
@@ -91,7 +93,7 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 		return nil, false, err
 	}
 
-	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), s.catalog.Entities(def), "run", f.LookupKey); err != nil {
+	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), def.Entities(s.catalog), "run", f.LookupKey); err != nil {
 		return nil, false, err
 	}
 
@@ -114,7 +116,7 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 }
 
 // insertRun inserts the run, or returns the row another request with the same key inserted first.
-func (s *workflowRunService) insertRun(ctx context.Context, run *domainWorkflowDefinition.Run, key string) (*domainWorkflowDefinition.Run, error) {
+func (s *workflowRunService) insertRun(ctx context.Context, run *workflows.Run, key string) (*workflows.Run, error) {
 	err := s.WorkflowRunRepo.Create(ctx, run)
 	if err == nil || !ierr.IsAlreadyExists(err) {
 		return nil, err
@@ -130,7 +132,7 @@ func (s *workflowRunService) insertRun(ctx context.Context, run *domainWorkflowD
 	return raced, nil
 }
 
-func (s *workflowRunService) resolveWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowRunRequest) (*domainWorkflowDefinition.WorkflowDefinition, error) {
+func (s *workflowRunService) resolveWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowRunRequest) (*workflows.WorkflowDefinition, error) {
 	if req.WorkflowDefinitionID != "" {
 		return s.WorkflowDefinitionRepo.Get(ctx, req.WorkflowDefinitionID)
 	}
@@ -144,7 +146,7 @@ func workflowDefinitionNotFound(req dto.CreateWorkflowRunRequest) error {
 		Mark(ierr.ErrNotFound)
 }
 
-func (s *workflowRunService) findByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*domainWorkflowDefinition.Run, error) {
+func (s *workflowRunService) findByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflows.Run, error) {
 	run, err := s.WorkflowRunRepo.GetByIdempotencyKey(ctx, workflowDefinitionID, key)
 	if ierr.IsNotFound(err) {
 		return nil, nil
@@ -153,7 +155,7 @@ func (s *workflowRunService) findByIdempotencyKey(ctx context.Context, workflowD
 }
 
 // replay returns the run an idempotency key already created, or starts it if its start never went through.
-func (s *workflowRunService) replay(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition, run *domainWorkflowDefinition.Run, hash string) (*dto.WorkflowRunResponse, bool, error) {
+func (s *workflowRunService) replay(ctx context.Context, f *workflows.WorkflowDefinition, run *workflows.Run, hash string) (*dto.WorkflowRunResponse, bool, error) {
 	if run.RequestHash != hash {
 		return nil, false, ierr.NewError("idempotency key reused with a different request").
 			WithHint("This idempotency_key was already used with a different request.").
@@ -173,20 +175,20 @@ func (s *workflowRunService) replay(ctx context.Context, f *domainWorkflowDefini
 		return dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version), true, nil
 	}
 
-	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), s.catalog.Entities(def), "run", f.LookupKey); err != nil {
+	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), def.Entities(s.catalog), "run", f.LookupKey); err != nil {
 		return nil, false, err
 	}
 
 	return s.start(ctx, f, run, version.Version, def)
 }
 
-func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) (*domainWorkflowDefinition.Version, *workflowdef.Definition, error) {
+func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) (*workflows.Version, *workflows.Definition, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, versionID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	def, err := workflowdef.ParseDefinition(version.Definition)
+	def, err := workflows.ParseDefinition(version.Definition)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -195,7 +197,7 @@ func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) 
 }
 
 // start starts the run's workflow; a start that already went through, from a same-key retry, is recorded as is.
-func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition, run *domainWorkflowDefinition.Run, version int, def *workflowdef.Definition) (*dto.WorkflowRunResponse, bool, error) {
+func (s *workflowRunService) start(ctx context.Context, f *workflows.WorkflowDefinition, run *workflows.Run, version int, def *workflows.Definition) (*dto.WorkflowRunResponse, bool, error) {
 	temporal := temporalservice.GetGlobalTemporalService()
 	if temporal == nil {
 		return nil, false, ierr.NewError("temporal service not initialized").
@@ -236,21 +238,21 @@ func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinit
 	return s.recordStart(ctx, f, run, version, resp.GetWorkflowExecutionInfo().GetExecution().GetRunId()), false, nil
 }
 
-func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkflowDefinition.Run, def *workflowdef.Definition) (models.WorkflowRunWorkflowInput, error) {
-	actions := make(map[string]models.WorkflowActionOptions)
+func (s *workflowRunService) workflowInput(ctx context.Context, run *workflows.Run, def *workflows.Definition) (runner.WorkflowRunWorkflowInput, error) {
+	actions := make(map[string]runner.WorkflowActionOptions)
 	for _, step := range def.Steps {
 		a, err := s.catalog.Lookup(step.Action)
 		if err != nil {
-			return models.WorkflowRunWorkflowInput{}, err
+			return runner.WorkflowRunWorkflowInput{}, err
 		}
-		actions[step.ID] = models.WorkflowActionOptions{
+		actions[step.ID] = runner.WorkflowActionOptions{
 			ActivityName: a.ActivityName,
 			StartToClose: a.StartToClose,
 			Retry:        a.Retry,
 		}
 	}
 
-	return models.WorkflowRunWorkflowInput{
+	return runner.WorkflowRunWorkflowInput{
 		TenantID:             types.GetTenantID(ctx),
 		EnvironmentID:        types.GetEnvironmentID(ctx),
 		UserID:               types.GetUserID(ctx),
@@ -263,7 +265,7 @@ func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkf
 }
 
 // recordStart stores the Temporal run id after a start; the run already started, so a failure is only logged.
-func (s *workflowRunService) recordStart(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition, run *domainWorkflowDefinition.Run, version int, temporalRunID string) *dto.WorkflowRunResponse {
+func (s *workflowRunService) recordStart(ctx context.Context, f *workflows.WorkflowDefinition, run *workflows.Run, version int, temporalRunID string) *dto.WorkflowRunResponse {
 	if err := s.WorkflowRunRepo.SetTemporalRunID(ctx, run.ID, temporalRunID); err != nil {
 		s.Logger.Error(ctx, "failed to record workflow run start", "error", err, "workflow_run_id", run.ID)
 	}
@@ -286,7 +288,7 @@ func describeWorkflow(ctx context.Context, temporal temporalservice.TemporalServ
 }
 
 // workflowClosed reports whether a started run's workflow is no longer running; unknown is not closed.
-func (s *workflowRunService) workflowClosed(ctx context.Context, run *domainWorkflowDefinition.Run) bool {
+func (s *workflowRunService) workflowClosed(ctx context.Context, run *workflows.Run) bool {
 	temporal := temporalservice.GetGlobalTemporalService()
 	if temporal == nil || run.TemporalRunID == nil {
 		return false
@@ -305,7 +307,7 @@ func (s *workflowRunService) workflowClosed(ctx context.Context, run *domainWork
 	return resp.GetWorkflowExecutionInfo().GetStatus() != enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING
 }
 
-func (s *workflowRunService) markFailedWorkflowClosed(ctx context.Context, run *domainWorkflowDefinition.Run) (*domainWorkflowDefinition.Run, error) {
+func (s *workflowRunService) markFailedWorkflowClosed(ctx context.Context, run *workflows.Run) (*workflows.Run, error) {
 	failure := types.WorkflowRunError{Message: workflowRunClosedMessage}
 	moved, err := s.WorkflowRunRepo.MarkFailed(ctx, run.ID, run.Output, failure, clock.Now())
 	if err != nil {
@@ -441,7 +443,7 @@ func (s *workflowRunService) failIfRunClosed(ctx context.Context, runID, stepID 
 	}
 
 	s.Logger.Info(ctx, "workflow run already final, step stopped", "workflow_run_id", runID, "step_id", stepID)
-	return &workflowdef.StepError{Message: workflowRunClosedMessage}
+	return &actions.StepError{Message: workflowRunClosedMessage}
 }
 
 func (s *workflowRunService) FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error {
@@ -472,7 +474,7 @@ func (s *workflowRunService) FinishRun(ctx context.Context, runID string, output
 }
 
 // publishRunEvent sends workflow_run.completed or workflow_run.failed; the id is fixed per run and status, so a repeat is deduplicated.
-func (s *workflowRunService) publishRunEvent(ctx context.Context, run *domainWorkflowDefinition.Run) error {
+func (s *workflowRunService) publishRunEvent(ctx context.Context, run *workflows.Run) error {
 	eventName := types.WebhookEventWorkflowRunCompleted
 	if run.RunStatus == types.WorkflowRunStatusFailed {
 		eventName = types.WebhookEventWorkflowRunFailed
@@ -501,7 +503,7 @@ func (s *workflowRunService) publishRunEvent(ctx context.Context, run *domainWor
 	})
 }
 
-func (s *workflowRunService) GetRunForDelivery(ctx context.Context, id string) (*domainWorkflowDefinition.Run, *domainWorkflowDefinition.WorkflowDefinition, error) {
+func (s *workflowRunService) GetRunForDelivery(ctx context.Context, id string) (*workflows.Run, *workflows.WorkflowDefinition, error) {
 	run, err := s.WorkflowRunRepo.Get(ctx, id)
 	if err != nil {
 		return nil, nil, err

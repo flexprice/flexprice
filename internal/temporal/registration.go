@@ -40,7 +40,6 @@ import (
 	taskActivities "github.com/flexprice/flexprice/internal/temporal/activities/task"
 	whopActivities "github.com/flexprice/flexprice/internal/temporal/activities/whop"
 	workflowActivities "github.com/flexprice/flexprice/internal/temporal/activities/workflow"
-	workflowRunActivities "github.com/flexprice/flexprice/internal/temporal/activities/workflowrun"
 	zohoActivities "github.com/flexprice/flexprice/internal/temporal/activities/zoho"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/temporal/workflows"
@@ -52,6 +51,8 @@ import (
 	subscriptionWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/webhook"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/workflows/activities"
+	"github.com/flexprice/flexprice/internal/workflows/runner"
 )
 
 // WorkerConfig defines the configuration for a specific task queue worker
@@ -702,7 +703,7 @@ func buildWorkerConfig(
 
 	case types.TemporalTaskQueueWorkflowRuns:
 		workflowsList = append(workflowsList,
-			workflows.WorkflowRunWorkflow,
+			runner.WorkflowRunWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			workflowDefinitionActs.MarkWorkflowRunStartedActivity,
