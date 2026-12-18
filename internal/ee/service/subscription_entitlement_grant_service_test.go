@@ -114,8 +114,7 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantGuard_BulkPriceC
 	s.Contains(err.Error(), "tiered")
 }
 
-// The test DB has no real transactions, so this checks the refusal; Postgres rolls the subscription back.
-func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSubscriptionEntitlementGrant() {
+func (s *SubscriptionServiceSuite) enableSubscriptionGrants() {
 	ctx := s.GetContext()
 	cfg := s.GetConfig()
 	prev := cfg.UsageAlerts
@@ -130,6 +129,12 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSub
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}))
 
+}
+
+// The test DB has no real transactions, so this checks the refusal; Postgres rolls the subscription back.
+func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSubscriptionEntitlementGrant() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
 	// The test plan carries a tiered usage price, which a subscription entitlement grant cannot cover.
 	_, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:         s.testData.customer.ID,
@@ -167,4 +172,27 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesGrantsWithCommi
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "cannot be combined with commitments")
+}
+
+func (s *SubscriptionServiceSuite) TestLatestSubscriptionGrantFollowsCompatiblePlanPrices() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+	}}
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	grants, err := s.GetStores().EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
+	s.Require().NoError(err)
+	s.Require().Len(grants, 1)
+	s.True(grants[0].GrantQuota.Equal(decimal.NewFromInt(50)))
+	lines, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, sub.Subscription)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 1)
+	s.Equal("price_"+plan.ID, lines[0].PriceID)
 }
