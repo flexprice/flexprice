@@ -1,11 +1,16 @@
 package clickhouse
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	ch "github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/ext"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSelfBillingEventCountQuery(t *testing.T) {
@@ -31,4 +36,33 @@ func TestSelfBillingEventCountQuery(t *testing.T) {
 
 	assert.Equal(t, 4, strings.Count(selfBillingEventCountQuery, "?"))
 	assert.Equal(t, 30*24*time.Hour, selfBillingLateEventHorizon)
+}
+
+func TestSelfBillingLargeTenantScope(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	repo := NewSelfBillingRepository(store, nil)
+	hour := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	ids := make([]string, 10_000)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("tenant_%026d", i)
+	}
+
+	events, err := ext.NewTable("events",
+		ext.Column("tenant_id", "String"),
+		ext.Column("environment_id", "String"),
+		ext.Column("id", "String"),
+		ext.Column("ingested_at", "DateTime64(3, 'UTC')"),
+		ext.Column("timestamp", "DateTime64(3, 'UTC')"),
+	)
+	require.NoError(t, err)
+	for _, id := range []string{ids[0], ids[len(ids)-1], "foreign"} {
+		require.NoError(t, events.Append(id, "env", "event", hour, hour))
+	}
+
+	ctx := ch.Context(context.Background(), ch.WithExternalTable(events),
+		ch.WithSettings(ch.Settings{"max_query_size": 262144}))
+	rows, err := repo.CountEventsByTenantHour(ctx, hour, hour.Add(time.Hour), ids)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.ElementsMatch(t, []string{ids[0], ids[len(ids)-1]}, []string{rows[0].TenantID, rows[1].TenantID})
 }
