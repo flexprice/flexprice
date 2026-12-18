@@ -3556,7 +3556,7 @@ func (s *meterUsageService) calculateLineItemCommitments(
 	}
 
 	span := types.Period{Start: params.StartTime, End: end}
-	snapshot := &capacitySnapshot{}
+	var snapshot *capacitySnapshot
 	if !params.BilledCostsOnly {
 		snapshot, err = s.capacityInstalments(ctx, overlapping, usage, selectedCharges, span)
 		if err != nil {
@@ -3579,19 +3579,9 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		}
 	}
 
-	// A backdated termination can remove an owner from later periods. An invoice void
-	// can cancel an instalment without changing its owner. Check both after all periods.
-	if len(snapshot.terminatedAt) > 0 {
-		current, err := svc.ListOverlapping(ctx, sub.ID, span.Start, span.End)
-		if err != nil {
+	if snapshot != nil {
+		if err := s.validateCapacitySnapshot(ctx, snapshot, usage, selectedCharges, span); err != nil {
 			return nil, err
-		}
-		latest, err := s.capacityInstalments(ctx, current, usage, selectedCharges, span)
-		if err != nil {
-			return nil, err
-		}
-		if !maps.EqualFunc(snapshot.terminatedAt, latest.terminatedAt, time.Time.Equal) || !maps.Equal(snapshot.eligibleIDs(), latest.eligibleIDs()) {
-			return nil, ierr.NewError("commitment allocation changed during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
 		}
 	}
 
@@ -3715,11 +3705,48 @@ type capacitySnapshot struct {
 	instalments  map[string][]*billingterm.Instalment
 }
 
+func newCapacitySnapshot() *capacitySnapshot {
+	return &capacitySnapshot{
+		terminatedAt: make(map[string]time.Time),
+		instalments:  make(map[string][]*billingterm.Instalment),
+	}
+}
+
+func (s *capacitySnapshot) byCommitment() map[string][]*billingterm.Instalment {
+	if s == nil {
+		return nil
+	}
+	return s.instalments
+}
+
+// A creation can change an empty selection, a backdated termination can remove an
+// owner from later periods, and a void can cancel an instalment without changing its owner.
+func (s *meterUsageService) validateCapacitySnapshot(
+	ctx context.Context,
+	snapshot *capacitySnapshot,
+	usage *SubscriptionMeterUsage,
+	selected map[string]*dto.SubscriptionUsageByMetersResponse,
+	span types.Period,
+) error {
+	current, err := newCommitmentService(s.ServiceParams).ListOverlapping(ctx, usage.Subscription.ID, span.Start, span.End)
+	if err != nil {
+		return err
+	}
+	latest, err := s.capacityInstalments(ctx, current, usage, selected, span)
+	if err != nil {
+		return err
+	}
+	if !maps.EqualFunc(snapshot.terminatedAt, latest.terminatedAt, time.Time.Equal) || !maps.Equal(snapshot.eligibleIDs(), latest.eligibleIDs()) {
+		return ierr.NewError("commitment allocation changed during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
+	}
+	return nil
+}
+
 // Bill dates can move without changing the service period or amount. Compare
 // eligible IDs independently of the repository's bill-date ordering.
 func (s *capacitySnapshot) eligibleIDs() map[string]bool {
 	ids := make(map[string]bool)
-	for _, instalments := range s.instalments {
+	for _, instalments := range s.byCommitment() {
 		for _, inst := range instalments {
 			ids[inst.ID] = true
 		}
@@ -3756,10 +3783,7 @@ func (s *meterUsageService) capacityInstalments(
 	selected map[string]*dto.SubscriptionUsageByMetersResponse,
 	span types.Period,
 ) (*capacitySnapshot, error) {
-	snapshot := &capacitySnapshot{
-		terminatedAt: make(map[string]time.Time),
-		instalments:  make(map[string][]*billingterm.Instalment),
-	}
+	snapshot := newCapacitySnapshot()
 	for _, c := range overlapping {
 		if selectedWindowTerms(c, usage, selected, span) {
 			snapshot.terminatedAt[c.ID] = lo.FromPtr(c.TerminatedAt)
@@ -3823,15 +3847,6 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, nil
 	}
 
-	// A newly created commitment may be absent from even an empty initial snapshot.
-	if !params.BilledCostsOnly {
-		for _, sc := range loader.commitments {
-			if _, ok := snapshot.terminatedAt[sc.ID]; !ok && selectedWindowTerms(sc.Commitment, usage, selectedCharges, period) {
-				return nil, nil, ierr.NewError("commitment appeared during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
-			}
-		}
-	}
-
 	// The lines read include those a meter filter left out. A period holding the whole range reuses the queried usage,
 	// except a running meter's, which bills its total.
 	affecting := loader.LinesAffecting(queried)
@@ -3868,7 +3883,7 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, err
 	}
 
-	placer := newWindowPlacer(ctx, loader, billing, params.WindowSize, billingAnchor, period, snapshot.instalments)
+	placer := newWindowPlacer(ctx, loader, billing, params.WindowSize, billingAnchor, period, snapshot.byCommitment())
 
 	breakdownByLine := map[string]*types.CommitmentInfo{}
 	for _, sc := range loader.commitments {

@@ -140,10 +140,11 @@ The bill date can fall outside the query. Idle buckets retain their share.
 The range holding a meter bucket's end receives its allocation even when billing projects the open period.
 Read the allocation in the item's currency, which can vary between subscriptions.
 Analytics loads instalments only where a selected line and commitment overlap within the report.
-After pricing, it checks the effective term and eligible instalment IDs again. Retry a version conflict
+After pricing, it rechecks membership even for an empty selection, along with term dates and eligible
+instalment IDs. Retry a version conflict
 if creation, termination or an invoice void changes the allocation inputs during the report.
-A required read failure fails the report so missing costs cannot appear as zero. The internal CSV
-and invoice requests use billed costs only and skip this allocation.
+A required read failure fails the report so missing costs cannot appear as zero. CSV exports, invoices
+and detailed cost analytics use billed costs only and skip this allocation.
 Cancelled instalments, settlement charges and cancellation fees are excluded. Cumulative decimal shares
 keep partial ranges additive. The allocation is for reporting only. For an amortized view, add it to the
 point's `cost`. The billed totals and true-up fields stay unchanged, and `total_cost_with_instalments`
