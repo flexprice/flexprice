@@ -51,6 +51,8 @@ import (
 	subscriptionWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/webhook"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/workflows/activities"
+	"github.com/flexprice/flexprice/internal/workflows/runner"
 )
 
 // WorkerConfig defines the configuration for a specific task queue worker
@@ -334,6 +336,15 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	workflowRunService := service.NewWorkflowRunService(params)
+	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
+	customerActions := service.NewCustomerWorkflowActions(service.NewCustomerService(params), workflowRunService)
+	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
+	workflowRunActivityFuncs := []interface{}{
+		lifecycle.MarkWorkflowRunStartedActivity,
+		lifecycle.FinishWorkflowRunActivity,
+		customerWorkflowActs.FindOrCreateCustomerActivity,
+	}
 
 	// Reprocess raw events activities
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
@@ -435,6 +446,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			workflowRunActivityFuncs,
 			cronBundle,
 			alertActs,
 			marketplaceFlushActivities,
@@ -492,6 +504,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	workflowRunActivityFuncs []interface{},
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
@@ -695,6 +708,12 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			eventDeletionActivities,
 		)
+
+	case types.TemporalTaskQueueWorkflowRuns:
+		workflowsList = append(workflowsList,
+			runner.WorkflowRunWorkflow,
+		)
+		activitiesList = append(activitiesList, workflowRunActivityFuncs...)
 
 	case types.TemporalTaskQueueCron:
 		workflowsList = append(workflowsList,

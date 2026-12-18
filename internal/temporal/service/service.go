@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/workflows/runner"
+
 	"github.com/cenkalti/backoff/v4"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/errors"
@@ -38,25 +40,27 @@ type temporalService struct {
 	logger        *logger.Logger
 	tracing       *tracing.Service
 	workerConfig  config.TemporalWorkerConfig
+	definitions   config.WorkflowsConfig
 }
 
 const temporalStartTimeout = 2 * time.Minute
 
 // NewTemporalService creates a new temporal service instance
-func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) TemporalService {
+func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, definitions config.WorkflowsConfig) TemporalService {
 	return &temporalService{
 		client:        client,
 		workerManager: workerManager,
 		logger:        logger,
 		tracing:       tracingSvc,
 		workerConfig:  cfg.Worker,
+		definitions:   definitions,
 	}
 }
 
 // InitializeGlobalTemporalService initializes the global Temporal service instance
-func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) {
+func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, definitions config.WorkflowsConfig) {
 	globalTemporalOnce.Do(func() {
-		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg)
+		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg, definitions)
 	})
 }
 
@@ -367,6 +371,10 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 		temporalInterceptor.NewActorInterceptor(),
 		temporalInterceptor.NewRequestIDInterceptor(),
 		temporalInterceptor.NewTimePrecisionInterceptor(),
+	}
+
+	if taskQueue == types.TemporalTaskQueueWorkflowRuns {
+		options.Interceptors = append(options.Interceptors, runner.NewWorkflowRunActivityInterceptor(s.definitions.Enabled))
 	}
 
 	// Tracing goes first so its span wraps every other interceptor.

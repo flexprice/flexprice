@@ -386,6 +386,10 @@ func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflows.Versio
 	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
+func NewWorkflowRunRepository(p RepositoryParams) workflows.RunRepository {
+	return entRepo.NewWorkflowRunRepository(p.EntClient)
+}
+
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
 	return entRepo.NewScheduledTaskRepository(p.EntClient, p.Logger)
 }

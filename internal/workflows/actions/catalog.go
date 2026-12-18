@@ -14,10 +14,10 @@ import (
 
 // RetryPolicy is the Temporal retry policy of an action's activity.
 type RetryPolicy struct {
-	InitialInterval    time.Duration
-	BackoffCoefficient float64
-	MaximumInterval    time.Duration
-	MaximumAttempts    int32
+	InitialInterval    time.Duration `json:"initial_interval"`
+	BackoffCoefficient float64       `json:"backoff_coefficient"`
+	MaximumInterval    time.Duration `json:"maximum_interval"`
+	MaximumAttempts    int32         `json:"maximum_attempts"`
 }
 
 var defaultRetry = RetryPolicy{

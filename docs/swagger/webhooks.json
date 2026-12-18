@@ -37,6 +37,9 @@
     },
     {
       "name": "Webhook Events"
+    },
+    {
+      "name": "Workflow Runs"
     }
   ],
   "webhooks": {
@@ -4570,6 +4573,112 @@
           "href": "/api-reference/webhook-events/mandatesetup_expired"
         }
       }
+    },
+    "workflow_run.completed": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "workflow_run.completed",
+        "description": "Fired when a workflow run completes; every step succeeded. Step results come from GET /workflows/runs/{id}.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "workflow_run.completed"
+                    ]
+                  },
+                  "workflow_run": {
+                    "$ref": "#/components/schemas/webhookDto.WorkflowRunSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Workflow run completed",
+            "sidebarTitle": "workflow_run.completed"
+          },
+          "href": "/api-reference/webhook-events/workflow_runcompleted"
+        }
+      }
+    },
+    "workflow_run.failed": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "workflow_run.failed",
+        "description": "Fired when a workflow run fails. `workflow_run.error` names the failed step and its message.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "workflow_run.failed"
+                    ]
+                  },
+                  "workflow_run": {
+                    "$ref": "#/components/schemas/webhookDto.WorkflowRunSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Workflow run failed",
+            "sidebarTitle": "workflow_run.failed"
+          },
+          "href": "/api-reference/webhook-events/workflow_runfailed"
+        }
+      }
     }
   },
   "components": {
@@ -6536,6 +6645,35 @@
         ],
         "x-speakeasy-name-override": "WindowSize"
       },
+      "types.WorkflowRunError": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string",
+            "description": "StepID is the failed step; empty when the run stopped outside a step."
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunError"
+      },
+      "types.WorkflowRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowRunStatusQueued",
+          "WorkflowRunStatusRunning",
+          "WorkflowRunStatusCompleted",
+          "WorkflowRunStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowRunStatus"
+      },
       "webhookDto.CheckoutSession": {
         "type": "object",
         "properties": {
@@ -7784,6 +7922,40 @@
             "$ref": "#/components/schemas/types.TransactionType"
           },
           "wallet_id": {
+            "type": "string"
+          }
+        }
+      },
+      "webhookDto.WorkflowRunSummary": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
             "type": "string"
           }
         }

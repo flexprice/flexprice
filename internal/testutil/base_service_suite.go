@@ -143,6 +143,7 @@ type Stores struct {
 
 	WorkflowDefinitionRepo workflows.Repository
 	WorkflowVersionRepo    workflows.VersionRepository
+	WorkflowRunRepo        workflows.RunRepository
 }
 
 // BaseServiceTestSuite provides common functionality for all service test suites
@@ -333,6 +334,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		BillingEntityRepo:            NewInMemoryBillingEntityStore(),
 		WorkflowDefinitionRepo:       NewInMemoryWorkflowDefinitionStore(),
 		WorkflowVersionRepo:          NewInMemoryWorkflowDefinitionVersionStore(),
+		WorkflowRunRepo:              NewInMemoryWorkflowRunStore(),
 	}
 
 	// Cache stores
@@ -413,6 +415,7 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.BillingEntityRepo.(*InMemoryBillingEntityStore).Clear()
 	s.stores.WorkflowDefinitionRepo.(*InMemoryWorkflowDefinitionStore).Clear()
 	s.stores.WorkflowVersionRepo.(*InMemoryWorkflowDefinitionVersionStore).Clear()
+	s.stores.WorkflowRunRepo.(*InMemoryWorkflowRunStore).Clear()
 }
 
 func (s *BaseServiceTestSuite) ClearStores() {

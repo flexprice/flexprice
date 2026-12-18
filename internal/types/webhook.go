@@ -137,6 +137,12 @@ const (
 	WebhookEventCommitmentTerminated WebhookEventName = "commitment.terminated"
 )
 
+// workflow run event names
+const (
+	WebhookEventWorkflowRunCompleted WebhookEventName = "workflow_run.completed"
+	WebhookEventWorkflowRunFailed    WebhookEventName = "workflow_run.failed"
+)
+
 // billing term and instalment event names
 const (
 	WebhookEventBillingTermsCreated        WebhookEventName = "billing_terms.created"
@@ -158,13 +164,13 @@ const (
 
 // payment event names
 const (
-	WebhookEventPaymentCreated       WebhookEventName = "payment.created"
-	WebhookEventPaymentUpdated       WebhookEventName = "payment.updated"
-	WebhookEventPaymentFailed        WebhookEventName = "payment.failed"
+	WebhookEventPaymentCreated          WebhookEventName = "payment.created"
+	WebhookEventPaymentUpdated          WebhookEventName = "payment.updated"
+	WebhookEventPaymentFailed           WebhookEventName = "payment.failed"
 	WebhookEventPaymentAttemptFailed    WebhookEventName = "payment.attempt.failed"
 	WebhookEventPaymentAttemptSucceeded WebhookEventName = "payment.attempt.succeeded"
-	WebhookEventPaymentSuccess       WebhookEventName = "payment.success"
-	WebhookEventPaymentPending       WebhookEventName = "payment.pending"
+	WebhookEventPaymentSuccess          WebhookEventName = "payment.success"
+	WebhookEventPaymentPending          WebhookEventName = "payment.pending"
 )
 
 // refund event names

@@ -262,6 +262,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowRunsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowRunResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowsResponse:
     properties:
       items:
@@ -5082,6 +5091,21 @@ definitions:
     - definition
     - lookup_key
     - name
+    type: object
+  CreateWorkflowRunRequest:
+    properties:
+      idempotency_key:
+        maxLength: 255
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      workflow_definition_id:
+        type: string
+      workflow_definition_lookup_key:
+        type: string
+    required:
+    - idempotency_key
     type: object
   CreditGrantApplicationResponse:
     properties:
@@ -13373,6 +13397,36 @@ definitions:
       workflow_type:
         type: string
     type: object
+  WorkflowRunResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      output:
+        $ref: '#/definitions/types.WorkflowRunOutput'
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      workflow_definition_id:
+        type: string
+      workflow_definition_lookup_key:
+        type: string
+      workflow_definition_version:
+        type: integer
+      workflow_definition_version_id:
+        type: string
+    type: object
   errors.ErrorCode:
     enum:
     - http_client_error
@@ -15092,9 +15146,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15102,9 +15156,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -18117,6 +18171,8 @@ definitions:
     - commitment.created
     - commitment.updated
     - commitment.terminated
+    - workflow_run.completed
+    - workflow_run.failed
     - billing_terms.created
     - billing_terms.updated
     - billing_instalment.created
@@ -18199,6 +18255,8 @@ definitions:
     - WebhookEventCommitmentCreated
     - WebhookEventCommitmentUpdated
     - WebhookEventCommitmentTerminated
+    - WebhookEventWorkflowRunCompleted
+    - WebhookEventWorkflowRunFailed
     - WebhookEventBillingTermsCreated
     - WebhookEventBillingTermsUpdated
     - WebhookEventBillingInstalmentCreated
@@ -19812,6 +19870,49 @@ definitions:
       provider:
         type: string
     type: object
+  types.WorkflowRunError:
+    properties:
+      message:
+        type: string
+      step_id:
+        description: StepID is the failed step; empty when the run stopped outside
+          a step.
+        type: string
+    type: object
+  types.WorkflowRunOutput:
+    additionalProperties:
+      $ref: '#/definitions/types.WorkflowStepResult'
+    type: object
+  types.WorkflowRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowRunStatusQueued
+    - WorkflowRunStatusRunning
+    - WorkflowRunStatusCompleted
+    - WorkflowRunStatusFailed
+  types.WorkflowStepResult:
+    properties:
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      output:
+        additionalProperties: true
+        type: object
+      status:
+        $ref: '#/definitions/types.WorkflowStepStatus'
+    type: object
+  types.WorkflowStepStatus:
+    enum:
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowStepStatusSucceeded
+    - WorkflowStepStatusFailed
   webhookDto.AlertWebhookPayload:
     properties:
       alert_status:
@@ -20858,6 +20959,34 @@ definitions:
         $ref: '#/definitions/types.WebhookEventName'
       wallet:
         $ref: '#/definitions/webhookDto.Wallet'
+    type: object
+  webhookDto.WorkflowRunSummary:
+    properties:
+      completed_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      workflow_definition_id:
+        type: string
+      workflow_definition_lookup_key:
+        type: string
+      workflow_definition_version_id:
+        type: string
+    type: object
+  webhookDto.WorkflowRunWebhookPayload:
+    properties:
+      event_type:
+        $ref: '#/definitions/types.WebhookEventName'
+      workflow_run:
+        $ref: '#/definitions/webhookDto.WorkflowRunSummary'
     type: object
 info:
   contact:
@@ -34931,6 +35060,38 @@ paths:
       summary: wallet.updated
       tags:
       - Wallet
+  /webhook-events/workflow_run.completed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run completes; every step succeeded. Step
+        results come from GET /workflows/runs/{id}. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.completed
+      tags:
+      - Workflow Runs
+  /webhook-events/workflow_run.failed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run fails. `workflow_run.error` names the
+        failed step and its message. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.failed
+      tags:
+      - Workflow Runs
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: every action a
@@ -35321,6 +35482,167 @@ paths:
       summary: Get workflow definition by lookup key
       tags:
       - Workflow
+  /workflows/runs:
+    get:
+      description: Use when listing runs, newest first, filtered by workflow, status
+        or creation time.
+      operationId: listWorkflowRuns
+      parameters:
+      - in: query
+        name: end_time
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - in: query
+        name: start_time
+        type: string
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          type: string
+        name: status
+        type: array
+      - in: query
+        name: workflow_definition_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowRunsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List workflow runs
+      tags:
+      - Workflow Runs
+    post:
+      consumes:
+      - application/json
+      description: 'Use when starting a workflow, by workflow_definition_lookup_key
+        or workflow_definition_id, with its input. The run executes the workflow''s
+        current version in the background: 202 returns it queued, and GET /workflows/runs/{id}
+        or the workflow_run.completed and workflow_run.failed webhooks give the outcome.
+        Sending the same idempotency_key and request again returns the same run with
+        200.'
+      operationId: createWorkflowRun
+      parameters:
+      - description: Workflow run
+        in: body
+        name: workflow_run
+        required: true
+        schema:
+          $ref: '#/definitions/CreateWorkflowRunRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Run already created for this idempotency_key
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "202":
+          description: Run accepted
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request or input
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: 'details.reason is idempotency_key_reused: the same idempotency_key
+            was sent with a different request'
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Trigger workflow run
+      tags:
+      - Workflow Runs
+  /workflows/runs/{id}:
+    get:
+      description: 'Use when checking a run''s outcome: its status, input, the version
+        it executed, each step''s result and, when it failed, the error with the failed
+        step and message.'
+      operationId: getWorkflowRun
+      parameters:
+      - description: Workflow run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow run
+      tags:
+      - Workflow Runs
   /workflows/search:
     post:
       consumes:
