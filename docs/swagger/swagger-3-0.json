@@ -47331,7 +47331,12 @@
           "mandate.cancelled",
           "mandate.setup_attempt_failed",
           "mandate.setup_expired",
-          "event.rejected"
+          "event.rejected",
+          "marketplace.usage_report.failed",
+          "marketplace.usage_report.succeeded",
+          "marketplace.connection.auth_failed",
+          "marketplace.usage_flush.completed",
+          "marketplace.usage_flush.failed"
         ],
         "x-enum-varnames": [
           "WebhookEventSubscriptionCreated",
@@ -47413,7 +47418,12 @@
           "WebhookEventMandateCancelled",
           "WebhookEventMandateSetupAttemptFailed",
           "WebhookEventMandateSetupExpired",
-          "WebhookEventEventRejected"
+          "WebhookEventEventRejected",
+          "WebhookEventMarketplaceUsageReportFailed",
+          "WebhookEventMarketplaceUsageReportSucceeded",
+          "WebhookEventMarketplaceConnectionAuthFailed",
+          "WebhookEventMarketplaceUsageFlushCompleted",
+          "WebhookEventMarketplaceUsageFlushFailed"
         ],
         "x-speakeasy-name-override": "WebhookEventName",
         "x-speakeasy-unknown-values": "allow"
@@ -49234,6 +49244,27 @@
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
       },
+      "types.MarketplaceFailureReason": {
+        "type": "string",
+        "enum": [
+          "auth_failed",
+          "connection_unavailable",
+          "missing_mapping",
+          "invalid_quantity",
+          "provider_error",
+          "flush_failed"
+        ],
+        "x-enum-varnames": [
+          "MarketplaceFailureReasonAuthFailed",
+          "MarketplaceFailureReasonConnectionUnavailable",
+          "MarketplaceFailureReasonMissingMapping",
+          "MarketplaceFailureReasonInvalidQuantity",
+          "MarketplaceFailureReasonProviderError",
+          "MarketplaceFailureReasonFlushFailed"
+        ],
+        "x-speakeasy-name-override": "MarketplaceFailureReason",
+        "x-speakeasy-unknown-values": "allow"
+      },
       "types.MatchClassification": {
         "type": "string",
         "enum": [
@@ -50314,6 +50345,101 @@
           },
           "mandate": {
             "$ref": "#/components/schemas/webhookDto.Mandate"
+          }
+        },
+        "x-speakeasy-include": true
+      },
+      "webhookDto.MarketplaceError": {
+        "type": "object",
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider_error_code": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/types.MarketplaceFailureReason"
+          }
+        }
+      },
+      "webhookDto.MarketplaceUsageRecord": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_external_id": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "synced": {
+            "type": "boolean"
+          },
+          "syncs": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/types.UsageRecordSyncEntry"
+            }
+          }
+        }
+      },
+      "webhookDto.MarketplaceWebhookPayload": {
+        "type": "object",
+        "properties": {
+          "agreement_id": {
+            "type": "string"
+          },
+          "cancel_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "connection_id": {
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/types.WebhookEventName"
+          },
+          "failed_usage_records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+            }
+          },
+          "marketplace": {
+            "$ref": "#/components/schemas/types.SecretProvider"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "usage_record": {
+            "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
           }
         },
         "x-speakeasy-include": true
