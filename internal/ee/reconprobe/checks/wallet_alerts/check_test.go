@@ -98,7 +98,7 @@ func (f *fakeWalletAlertSources) MapExternalCustomersWithPrepaidWallets(_ contex
 	return f.customerMap, nil
 }
 
-func (f *fakeWalletAlertSources) ListActiveUsageCustomers(_ context.Context, envs []sources.TenantEnv, _, _ time.Time, _ int) ([]sources.UsageActivity, error) {
+func (f *fakeWalletAlertSources) ListActiveUsageCustomers(_ context.Context, envs []sources.TenantEnv, from, to time.Time, _ int) ([]sources.UsageActivity, error) {
 	f.seenUsageEnvs = append([]sources.TenantEnv(nil), envs...)
 	allowed := make(map[sources.TenantEnv]struct{}, len(envs))
 	for _, e := range envs {
@@ -106,6 +106,9 @@ func (f *fakeWalletAlertSources) ListActiveUsageCustomers(_ context.Context, env
 	}
 	var out []sources.UsageActivity
 	for _, act := range f.usageActivities {
+		if act.MaxIngestedAt.Before(from) || act.MaxIngestedAt.After(to) {
+			continue
+		}
 		if _, ok := allowed[sources.TenantEnv{TenantID: act.TenantID, EnvironmentID: act.EnvironmentID}]; ok {
 			out = append(out, act)
 		}
@@ -473,7 +476,7 @@ func TestTrackWorkflow(t *testing.T) {
 		// Default delay = 5m30s, buffer = 5m, max_workflow_lag = 20m.
 		// Custom env e_fast has schedule_delay_seconds = 60 (1m).
 		t20Ago := now.Add(-20 * time.Minute)
-		t3Ago := now.Add(-3 * time.Minute)
+		t6Ago := now.Add(-6 * time.Minute)
 
 		src := &fakeWalletAlertSources{
 			hasClickHouse: true,
@@ -485,13 +488,13 @@ func TestTrackWorkflow(t *testing.T) {
 			usageActivities: []sources.UsageActivity{
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_ok", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 3},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_late", MinIngestedAt: now.Add(-30 * time.Minute), MaxIngestedAt: now.Add(-30 * time.Minute), EventCount: 3},
-				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_ok", MinIngestedAt: t3Ago, MaxIngestedAt: t3Ago, EventCount: 1},
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_ok", MinIngestedAt: t6Ago, MaxIngestedAt: t6Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_late", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_pending", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_failed_retry", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_failed", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_missing", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
-				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_grace", MinIngestedAt: t3Ago, MaxIngestedAt: t3Ago, EventCount: 1},
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_grace", MinIngestedAt: t6Ago, MaxIngestedAt: t6Ago, EventCount: 1},
 				// e_fast: 1m delay + 5m buffer = 6m; ingested 7m ago -> past deadline -> missed (while default 5m30s+5m=10m30s would still be ok)
 				{TenantID: "t1", EnvironmentID: "e_fast", ExternalCustomerID: "ext_fast_miss", MinIngestedAt: now.Add(-7 * time.Minute), MaxIngestedAt: now.Add(-7 * time.Minute), EventCount: 1},
 				// Continuous usage for 20h; the workflow picked up the newest event promptly. The lag SLA is
@@ -529,7 +532,7 @@ func TestTrackWorkflow(t *testing.T) {
 				}},
 				WorkflowID("t1", "e1", "c_run_ok"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_run_ok"), RunID: "r3", Status: sources.WorkflowStatusRunning,
-					StartTime: t3Ago.Add(10 * time.Second),
+					StartTime: t6Ago.Add(10 * time.Second),
 				}},
 				WorkflowID("t1", "e1", "c_run_late"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_run_late"), RunID: "r4", Status: sources.WorkflowStatusRunning,
@@ -1008,6 +1011,44 @@ func TestTrackWorkflowReviewRegressions(t *testing.T) {
 			if e.Fingerprint == fp && e.Verdict == core.VerdictOK {
 				t.Fatalf("pending new usage must not resolve open missing finding: %+v", e)
 			}
+		}
+	})
+
+	t.Run("usage before the window is re-read until max_workflow_lag passes", func(t *testing.T) {
+		stuckUsage := now.Add(-30 * time.Minute)
+		doneUsage := now.Add(-25 * time.Minute)
+		stuckWF := WorkflowID("t1", "e1", "c_stuck")
+		doneWF := WorkflowID("t1", "e1", "c_done")
+		src := &fakeWalletAlertSources{
+			hasClickHouse: true,
+			hasTemporal:   true,
+			envConfigs:    []sources.EnvAlertConfig{{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "10", "", "")}},
+			usageActivities: []sources.UsageActivity{
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_stuck", MinIngestedAt: stuckUsage, MaxIngestedAt: stuckUsage, EventCount: 1},
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_done", MinIngestedAt: doneUsage, MaxIngestedAt: doneUsage, EventCount: 1},
+			},
+			customerMap: map[string]string{
+				sources.ExternalCustomerKey("t1", "e1", "ext_stuck"): "c_stuck",
+				sources.ExternalCustomerKey("t1", "e1", "ext_done"):  "c_done",
+			},
+			workflows: map[string][]sources.WorkflowExecution{
+				stuckWF: {{WorkflowID: stuckWF, RunID: "r_stuck", Status: sources.WorkflowStatusRunning, StartTime: stuckUsage.Add(6 * time.Minute)}},
+				doneWF:  {{WorkflowID: doneWF, RunID: "r_done", Status: sources.WorkflowStatusCompleted, StartTime: doneUsage.Add(6 * time.Minute), CloseTime: timePtr(doneUsage.Add(7 * time.Minute))}},
+			},
+		}
+		evals, err := defaultTestCheck(now).Run(context.Background(), win, src)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		byCust := map[string]core.Evaluation{}
+		for _, e := range evals {
+			byCust[e.CustomerID] = e
+		}
+		if got, ok := byCust["c_stuck"]; !ok || got.Verdict != core.VerdictLate {
+			t.Fatalf("expected on-time run still pending past max_workflow_lag to be Late, got %+v", byCust["c_stuck"])
+		}
+		if got, ok := byCust["c_done"]; ok {
+			t.Fatalf("completion already judged by an earlier tick must not be re-recorded, got %+v", got)
 		}
 	})
 }
