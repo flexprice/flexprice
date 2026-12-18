@@ -8705,3 +8705,58 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationKeepsItemCurrency() {
 		s.Equal("price_"+item.Currency, item.PriceID)
 	}
 }
+
+type analyticsInstalmentStore struct {
+	billingterm.InstalmentRepository
+	afterList func() error
+}
+
+func (r analyticsInstalmentStore) List(ctx context.Context, filter *billingterm.InstalmentFilter) ([]*billingterm.Instalment, error) {
+	rows, err := r.InstalmentRepository.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return rows, r.afterList()
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_reserved", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_reserved", m.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_reserved", m.ID, p.ID)
+	s.createLineItemForMeter(ctx, "li_plain", s.meterAPI.ID, s.priceAPI.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(c)
+	s.scheduleInstalment("advance", types.InstalmentKindInstalment, "310", s.periodStart)
+
+	svc := s.svc.(*meterUsageService)
+	store := analyticsInstalmentStore{svc.BillingInstalmentRepo, func() error { return ierr.ErrInternal }}
+	svc.BillingInstalmentRepo = store
+	params := events.MeterUsageDetailedAnalyticsParams{
+		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		StartTime:          s.periodStart, EndTime: s.periodEnd, WindowSize: types.WindowSizeDay,
+		MeterIDs: []string{s.meterAPI.ID},
+	}
+	_, err := svc.GetDetailedAnalytics(ctx, &params)
+	s.NoError(err, "unrelated usage remains available")
+	params.MeterIDs = []string{m.ID}
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.Error(err, "missing instalments cannot be reported as zero cost")
+
+	store.afterList = func() error {
+		terminated := commitment.NewCommitmentBuilder(c).
+			WithCommitmentStatus(types.CommitmentStatusTerminated).
+			WithTerminatedAt(s.periodStart.AddDate(0, 0, 10)).
+			Build()
+		_, err := s.GetStores().CommitmentRepo.Update(ctx, terminated)
+		s.Require().NoError(err)
+		_, err = store.Cancel(ctx, types.BillingTermOwnerCommitment, c.ID, []types.InstalmentStatus{types.InstalmentStatusScheduled})
+		return err
+	}
+	svc.BillingInstalmentRepo = store
+	_, err = svc.GetDetailedAnalytics(ctx, &params)
+	s.True(ierr.IsVersionConflict(err), "mixed termination state must be retried, got %v", err)
+}
