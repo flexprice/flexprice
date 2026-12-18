@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -33,6 +34,7 @@ type ARRService interface {
 	ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error)
 	ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (subscriptionID string, bulkScope types.ARRComputeScope, bulkScopeID string, err error)
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
+	GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error)
 }
 
 type arrService struct {

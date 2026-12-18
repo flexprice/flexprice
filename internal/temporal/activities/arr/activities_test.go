@@ -8,6 +8,7 @@ import (
 	"time"
 
 	flexent "github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -46,6 +47,9 @@ func (s *stubARRService) ListEnabledEnvironments(_ context.Context) ([]types.Ten
 	return nil, nil
 }
 func (s *stubARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {}
+func (s *stubARRService) GetARRWaterfall(_ context.Context, _ *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error) {
+	return nil, nil
+}
 func (s *stubARRService) ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (string, types.ARRComputeScope, string, error) {
 	if s.resolveFn != nil {
 		return s.resolveFn(ctx, eventName, payload)
