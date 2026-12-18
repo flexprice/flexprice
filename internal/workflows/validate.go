@@ -1,4 +1,4 @@
-package workflowdef
+package workflows
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // MaxSteps is the most steps a workflow can have.
@@ -32,13 +33,13 @@ type EntityRef struct {
 
 type definitionValidator struct {
 	def         *Definition
-	cat         *Catalog
+	cat         *actions.Catalog
 	steps       map[string]Step
-	fieldErrors FieldErrors
+	fieldErrors actions.FieldErrors
 }
 
 // Validate checks a definition against the catalog and returns every field error in one ErrValidation.
-func Validate(def *Definition, cat *Catalog) error {
+func Validate(def *Definition, cat *actions.Catalog) error {
 	v := &definitionValidator{def: def, cat: cat, steps: map[string]Step{}}
 
 	if len(def.Steps) > MaxSteps {
@@ -53,7 +54,7 @@ func Validate(def *Definition, cat *Catalog) error {
 }
 
 func (v *definitionValidator) addError(path, reason string) {
-	v.fieldErrors = append(v.fieldErrors, NewFieldError(path, reason))
+	v.fieldErrors = append(v.fieldErrors, actions.NewFieldError(path, reason))
 }
 
 func (v *definitionValidator) checkShape() {
@@ -126,7 +127,7 @@ func (v *definitionValidator) checkAction(s Step, path string, earlier map[strin
 }
 
 // checkInputs decodes the fixed values into the action's input struct and checks every reference.
-func (v *definitionValidator) checkInputs(a *Action, s Step, path string, earlier map[string]bool) {
+func (v *definitionValidator) checkInputs(a *actions.Action, s Step, path string, earlier map[string]bool) {
 	in := a.NewInput()
 	inputsPath := path + ".inputs"
 	reportedPaths := map[string]bool{}
@@ -150,13 +151,13 @@ func (v *definitionValidator) checkInputs(a *Action, s Step, path string, earlie
 		return
 	}
 
-	var fieldErrors FieldErrors
+	var fieldErrors actions.FieldErrors
 	if !ierr.As(in.Validate(), &fieldErrors) {
 		return
 	}
 	for _, p := range fieldErrors {
 		if !isReported(reportedPaths, p.Path) {
-			v.fieldErrors = append(v.fieldErrors, p.under(inputsPath))
+			v.fieldErrors = append(v.fieldErrors, p.Under(inputsPath))
 		}
 	}
 }
@@ -171,11 +172,11 @@ func isReported(reportedPaths map[string]bool, path string) bool {
 }
 
 // buildFixedInputs builds the JSON object of fixed values for a struct type; reportedPaths gets the leaves it left out on purpose.
-func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string]Value, inputsPath, prefix string, reportedPaths map[string]bool, a *Action, earlier map[string]bool) map[string]any {
-	t = derefType(t)
+func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string]Value, inputsPath, prefix string, reportedPaths map[string]bool, a *actions.Action, earlier map[string]bool) map[string]any {
+	t = actions.DerefType(t)
 	fields := map[string]reflect.StructField{}
 	for i := range t.NumField() {
-		fields[jsonName(t.Field(i))] = t.Field(i)
+		fields[actions.JSONName(t.Field(i))] = t.Field(i)
 	}
 
 	out := map[string]any{}
@@ -263,7 +264,7 @@ func (v *definitionValidator) checkOutputKey(path string, ref Ref) bool {
 	if err != nil {
 		return false
 	}
-	if !slices.Contains(a.outputKeys(), ref.OutputKey) {
+	if !slices.Contains(a.OutputKeys(), ref.OutputKey) {
 		v.addError(path, fmt.Sprintf("refers to %s, but %s has no output %s.", ref, a.Name, ref.OutputKey))
 		return false
 	}
@@ -271,7 +272,7 @@ func (v *definitionValidator) checkOutputKey(path string, ref Ref) bool {
 }
 
 // FixedEntityRefs returns the fixed ids of x-entity fields, so the caller can check they exist.
-func FixedEntityRefs(def *Definition, cat *Catalog) []EntityRef {
+func FixedEntityRefs(def *Definition, cat *actions.Catalog) []EntityRef {
 	var out []EntityRef
 	for _, s := range def.Steps {
 		a, err := cat.Lookup(s.Action)
@@ -284,15 +285,15 @@ func FixedEntityRefs(def *Definition, cat *Catalog) []EntityRef {
 }
 
 func fixedEntityRefs(t reflect.Type, values map[string]Value, path string) []EntityRef {
-	t = derefType(t)
+	t = actions.DerefType(t)
 	var out []EntityRef
 	for i := range t.NumField() {
 		f := t.Field(i)
-		value, ok := values[jsonName(f)]
+		value, ok := values[actions.JSONName(f)]
 		if !ok {
 			continue
 		}
-		fieldPath := path + "." + jsonName(f)
+		fieldPath := path + "." + actions.JSONName(f)
 
 		if isGroupType(f.Type) {
 			out = append(out, fixedEntityRefs(f.Type, value.Fields, fieldPath)...)
@@ -318,12 +319,12 @@ func entityOf(f reflect.StructField) string {
 }
 
 func isGroupType(t reflect.Type) bool {
-	t = derefType(t)
+	t = actions.DerefType(t)
 	return t.Kind() == reflect.Struct && t != timeType
 }
 
 func jsonKind(t reflect.Type) string {
-	switch derefType(t).Kind() {
+	switch actions.DerefType(t).Kind() {
 	case reflect.String:
 		return "a string"
 	case reflect.Bool:

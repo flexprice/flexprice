@@ -1,4 +1,4 @@
-package workflowdefinition
+package workflows
 
 import (
 	"context"

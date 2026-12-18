@@ -1,17 +1,8 @@
-package workflowdef
+package actions
 
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
-
-// StepError is a final step failure with a finished client message.
-type StepError struct {
-	Message string
-}
-
-func (e *StepError) Error() string {
-	return e.Message
-}
 
 // FieldError is one invalid field, with its JSON path.
 type FieldError struct {
@@ -26,7 +17,7 @@ func NewFieldError(path, reason string) FieldError {
 }
 
 // under moves the field error below prefix.
-func (p FieldError) under(prefix string) FieldError {
+func (p FieldError) Under(prefix string) FieldError {
 	if p.reason == "" {
 		return FieldError{Path: prefix + "." + p.Path, Message: p.Message}
 	}
@@ -52,4 +43,13 @@ func (p FieldErrors) Err() error {
 		WithHint(p[0].Message).
 		WithReportableDetails(map[string]any{"errors": p}).
 		Mark(ierr.ErrValidation)
+}
+
+// StepError is a final step failure with a finished client message.
+type StepError struct {
+	Message string
+}
+
+func (e *StepError) Error() string {
+	return e.Message
 }

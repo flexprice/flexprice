@@ -2,15 +2,16 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/workflows"
 	"github.com/lib/pq"
 )
 
@@ -18,11 +19,11 @@ type workflowDefinitionVersionRepository struct {
 	client postgres.IClient
 }
 
-func NewWorkflowDefinitionVersionRepository(client postgres.IClient) domainWorkflowDefinition.VersionRepository {
+func NewWorkflowDefinitionVersionRepository(client postgres.IClient) workflows.VersionRepository {
 	return &workflowDefinitionVersionRepository{client: client}
 }
 
-func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *domainWorkflowDefinition.Version) error {
+func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *workflows.Version) error {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "create", map[string]interface{}{
@@ -70,7 +71,7 @@ func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *dom
 	return nil
 }
 
-func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string) (*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string) (*workflows.Version, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "get", map[string]interface{}{
@@ -101,10 +102,10 @@ func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEnt(v), nil
+	return workflowVersionFromEnt(v), nil
 }
 
-func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*workflows.Version, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "get_by_number", map[string]interface{}{
@@ -138,7 +139,7 @@ func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, w
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEnt(v), nil
+	return workflowVersionFromEnt(v), nil
 }
 
 func (r *workflowDefinitionVersionRepository) GetLatestNumber(ctx context.Context, workflowDefinitionID string) (int, error) {
@@ -173,7 +174,7 @@ func (r *workflowDefinitionVersionRepository) GetLatestNumber(ctx context.Contex
 	return v.Version, nil
 }
 
-func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids []string) ([]*workflows.Version, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -200,7 +201,7 @@ func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEntList(versions), nil
+	return workflowVersionFromEntList(versions), nil
 }
 
 func (r *workflowDefinitionVersionRepository) ListNumbersByIDs(ctx context.Context, ids []string) (map[string]int, error) {
@@ -237,4 +238,37 @@ func (r *workflowDefinitionVersionRepository) ListNumbersByIDs(ctx context.Conte
 
 	SetSpanSuccess(span)
 	return numbers, nil
+}
+
+// workflowVersionFromEnt converts an ent WorkflowDefinitionVersion to a domain Version.
+func workflowVersionFromEnt(e *ent.WorkflowDefinitionVersion) *workflows.Version {
+	if e == nil {
+		return nil
+	}
+
+	return &workflows.Version{
+		ID:                   e.ID,
+		WorkflowDefinitionID: e.WorkflowDefinitionID,
+		Version:              e.Version,
+		SchemaVersion:        e.SchemaVersion,
+		Definition:           json.RawMessage(e.Definition),
+		EnvironmentID:        e.EnvironmentID,
+		BaseModel: types.BaseModel{
+			TenantID:  e.TenantID,
+			Status:    types.Status(e.Status),
+			CreatedAt: e.CreatedAt,
+			UpdatedAt: e.UpdatedAt,
+			CreatedBy: e.CreatedBy,
+			UpdatedBy: e.UpdatedBy,
+		},
+	}
+}
+
+// workflowVersionFromEntList converts ent WorkflowDefinitionVersions to domain Versions.
+func workflowVersionFromEntList(list []*ent.WorkflowDefinitionVersion) []*workflows.Version {
+	out := make([]*workflows.Version, 0, len(list))
+	for _, e := range list {
+		out = append(out, workflowVersionFromEnt(e))
+	}
+	return out
 }

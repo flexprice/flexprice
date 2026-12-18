@@ -1,4 +1,4 @@
-package workflowdef
+package actions
 
 import (
 	"slices"
@@ -9,21 +9,26 @@ import (
 	"github.com/samber/lo"
 )
 
+func subscriptionActions() []*Action {
+	return []*Action{
+		{
+			Name:         "change_plan",
+			Version:      1,
+			Kind:         ActionKindAction,
+			Category:     CategorySubscription,
+			Title:        "Change plan",
+			Description:  "Puts the customer on the plan: creates, changes or leaves the subscription as it is.",
+			ActivityName: "ChangePlanActivity",
+			StartToClose: defaultStartToClose,
+			Retry:        defaultRetry,
+			Entities:     []types.Entity{types.EntitySubscription},
+			input:        func() any { return &ChangePlanInput{} },
+			output:       func() any { return &ChangePlanOutput{} },
+		},
+	}
+}
+
 const ReplaceAny = "any"
-
-type FindOrCreateCustomerInput struct {
-	ExternalID string `json:"external_id" validate:"required" jsonschema:"title=External customer id"`
-	Name       string `json:"name,omitempty" jsonschema:"title=Name,description=Defaults to the external id"`
-	Email      string `json:"email,omitempty" validate:"omitempty,email" jsonschema:"title=Email,format=email"`
-}
-
-func (in *FindOrCreateCustomerInput) Validate() error {
-	return validateStruct(in).Err()
-}
-
-type FindOrCreateCustomerOutput struct {
-	CustomerID string `json:"customer_id" jsonschema:"title=Customer id"`
-}
 
 type ChangePlanInput struct {
 	CustomerID string              `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`

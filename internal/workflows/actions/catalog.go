@@ -1,4 +1,4 @@
-package workflowdef
+package actions
 
 import (
 	"reflect"
@@ -82,7 +82,7 @@ func (a *Action) OutputSchema() *jsonschema.Schema {
 }
 
 // outputKeys lists the keys a later step may reference.
-func (a *Action) outputKeys() []string {
+func (a *Action) OutputKeys() []string {
 	return jsonFieldNames(reflect.TypeOf(a.output()))
 }
 
@@ -100,39 +100,10 @@ type Catalog struct {
 }
 
 func NewCatalog() *Catalog {
-	actions := []*Action{
-		{
-			Name:         "find_or_create_customer",
-			Version:      1,
-			Kind:         ActionKindAction,
-			Category:     CategoryCustomer,
-			Title:        "Find or create customer",
-			Description:  "Finds the customer by external id, or creates it.",
-			ActivityName: "FindOrCreateCustomerActivity",
-			StartToClose: defaultStartToClose,
-			Retry:        defaultRetry,
-			Entities:     []types.Entity{types.EntityCustomer},
-			input:        func() any { return &FindOrCreateCustomerInput{} },
-			output:       func() any { return &FindOrCreateCustomerOutput{} },
-		},
-		{
-			Name:         "change_plan",
-			Version:      1,
-			Kind:         ActionKindAction,
-			Category:     CategorySubscription,
-			Title:        "Change plan",
-			Description:  "Puts the customer on the plan: creates, changes or leaves the subscription as it is.",
-			ActivityName: "ChangePlanActivity",
-			StartToClose: defaultStartToClose,
-			Retry:        defaultRetry,
-			Entities:     []types.Entity{types.EntitySubscription},
-			input:        func() any { return &ChangePlanInput{} },
-			output:       func() any { return &ChangePlanOutput{} },
-		},
-	}
+	entries := slices.Concat(customerActions(), subscriptionActions())
 
-	c := &Catalog{actions: make(map[string]*Action, len(actions))}
-	for _, a := range actions {
+	c := &Catalog{actions: make(map[string]*Action, len(entries))}
+	for _, a := range entries {
 		c.actions[a.Name+"@"+strconv.Itoa(a.Version)] = a
 	}
 	return c
@@ -170,24 +141,5 @@ func (c *Catalog) List() []*Action {
 		}
 		return a.Version - b.Version
 	})
-	return out
-}
-
-// Entities returns the sorted entities the definition's actions write.
-func (c *Catalog) Entities(def *Definition) []types.Entity {
-	var out []types.Entity
-	for _, s := range def.Steps {
-		a, err := c.Lookup(s.Action)
-		if err != nil {
-			continue
-		}
-		for _, e := range a.Entities {
-			if !slices.Contains(out, e) {
-				out = append(out, e)
-			}
-		}
-	}
-
-	slices.Sort(out)
 	return out
 }

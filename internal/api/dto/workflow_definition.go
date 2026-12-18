@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // CreateWorkflowDefinitionRequest saves a new workflow as version 1.
@@ -21,8 +21,8 @@ func (r *CreateWorkflowDefinitionRequest) Validate() error {
 	return validator.ValidateRequest(r)
 }
 
-func (r *CreateWorkflowDefinitionRequest) ToWorkflowDefinition(ctx context.Context) *domainWorkflowDefinition.WorkflowDefinition {
-	return &domainWorkflowDefinition.WorkflowDefinition{
+func (r *CreateWorkflowDefinitionRequest) ToWorkflowDefinition(ctx context.Context) *workflows.WorkflowDefinition {
+	return &workflows.WorkflowDefinition{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_DEFINITION),
 		LookupKey:     r.LookupKey,
 		Name:          r.Name,
@@ -42,12 +42,12 @@ func (r *UpdateWorkflowDefinitionRequest) Validate() error {
 }
 
 // ToWorkflowDefinitionVersion builds a version of a workflow from a validated definition.
-func ToWorkflowDefinitionVersion(ctx context.Context, workflowDefinitionID string, number int, definition json.RawMessage) *domainWorkflowDefinition.Version {
-	return &domainWorkflowDefinition.Version{
+func ToWorkflowDefinitionVersion(ctx context.Context, workflowDefinitionID string, number int, definition json.RawMessage) *workflows.Version {
+	return &workflows.Version{
 		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_DEFINITION_VERSION),
 		WorkflowDefinitionID: workflowDefinitionID,
 		Version:              number,
-		SchemaVersion:        workflowdef.SchemaVersion,
+		SchemaVersion:        workflows.SchemaVersion,
 		Definition:           definition,
 		EnvironmentID:        types.GetEnvironmentID(ctx),
 		BaseModel:            types.GetDefaultBaseModel(ctx),
@@ -56,9 +56,9 @@ func ToWorkflowDefinitionVersion(ctx context.Context, workflowDefinitionID strin
 
 // WorkflowDefinitionResponse is a workflow with its current version number and, outside lists, its current definition.
 type WorkflowDefinitionResponse struct {
-	*domainWorkflowDefinition.WorkflowDefinition
-	CurrentVersion int                     `json:"current_version"`
-	Definition     *workflowdef.Definition `json:"definition,omitempty" swaggertype:"object"`
+	*workflows.WorkflowDefinition
+	CurrentVersion int                   `json:"current_version"`
+	Definition     *workflows.Definition `json:"definition,omitempty" swaggertype:"object"`
 }
 
 // ListWorkflowDefinitionsResponse is a page of workflows.
@@ -66,8 +66,8 @@ type ListWorkflowDefinitionsResponse = types.ListResponse[*WorkflowDefinitionRes
 
 // WorkflowDefinitionVersionResponse is one saved version of a workflow.
 type WorkflowDefinitionVersionResponse struct {
-	*domainWorkflowDefinition.Version
-	Definition *workflowdef.Definition `json:"definition" swaggertype:"object"`
+	*workflows.Version
+	Definition *workflows.Definition `json:"definition" swaggertype:"object"`
 }
 
 // WorkflowActionResponse is one palette entry.
@@ -80,7 +80,7 @@ type WorkflowActionResponse struct {
 	Description string `json:"description"`
 }
 
-func ToWorkflowActionResponse(a *workflowdef.Action) WorkflowActionResponse {
+func ToWorkflowActionResponse(a *actions.Action) WorkflowActionResponse {
 	return WorkflowActionResponse{
 		Name:        a.Name,
 		Kind:        string(a.Kind),

@@ -1,4 +1,4 @@
-package workflowdef
+package workflows
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
-
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,7 +95,7 @@ func TestParseRef(t *testing.T) {
 }
 
 func TestCatalogSchemas(t *testing.T) {
-	cat := NewCatalog()
+	cat := actions.NewCatalog()
 
 	var names, categories []string
 	for _, a := range cat.List() {
@@ -143,7 +143,7 @@ func TestCatalogSchemas(t *testing.T) {
 }
 
 func TestCatalogLookup(t *testing.T) {
-	cat := NewCatalog()
+	cat := actions.NewCatalog()
 
 	for _, ref := range []string{"find_or_create_customer", "find_or_create_customer@1"} {
 		a, err := cat.Lookup(ref)
@@ -275,7 +275,7 @@ func TestValidate(t *testing.T) {
 			def, err := ParseDefinition(json.RawMessage(tt.def))
 			require.NoError(t, err)
 
-			err = Validate(def, NewCatalog())
+			err = Validate(def, actions.NewCatalog())
 			if len(tt.wantPaths) == 0 {
 				require.NoError(t, err)
 				return
@@ -289,7 +289,7 @@ func TestValidate(t *testing.T) {
 func fieldErrorPaths(t *testing.T, err error) []string {
 	require.Error(t, err)
 	assert.True(t, ierr.IsValidation(err))
-	var fieldErrors FieldErrors
+	var fieldErrors actions.FieldErrors
 	require.True(t, ierr.As(err, &fieldErrors))
 	paths := make([]string, len(fieldErrors))
 	for i, p := range fieldErrors {
@@ -355,6 +355,6 @@ func TestFixedEntityRefs(t *testing.T) {
 	def, err := ParseDefinition(json.RawMessage(example(immediateChange, `"MONTHLY"`)))
 	require.NoError(t, err)
 
-	refs := FixedEntityRefs(def, NewCatalog())
+	refs := FixedEntityRefs(def, actions.NewCatalog())
 	assert.Equal(t, []EntityRef{{Path: "steps.plan.inputs.plan_id", Entity: "plan", ID: "plan_pro"}}, refs)
 }

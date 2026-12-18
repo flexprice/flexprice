@@ -1,4 +1,4 @@
-package workflowdef
+package workflows
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // SchemaVersion is the definition format this release reads.
@@ -70,36 +71,36 @@ const MaxDefinitionBytes = 256 << 10
 // checked again: Postgres returns jsonb with extra whitespace.
 func CheckDefinitionSize(raw json.RawMessage) error {
 	if len(raw) > MaxDefinitionBytes {
-		return FieldErrors{NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
+		return actions.FieldErrors{actions.NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
 	}
 	return nil
 }
 
-// ParseDefinition strictly decodes a definition; shape errors come back as FieldErrors.
+// ParseDefinition strictly decodes a definition; shape errors come back as actions.FieldErrors.
 func ParseDefinition(raw json.RawMessage) (*Definition, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 
 	var def Definition
 	if err := dec.Decode(&def); err != nil {
-		return nil, FieldErrors{decodeFieldError(err, raw)}.Err()
+		return nil, actions.FieldErrors{decodeFieldError(err, raw)}.Err()
 	}
 	if dec.More() {
-		return nil, FieldErrors{NewFieldError("definition", "must be a single JSON object.")}.Err()
+		return nil, actions.FieldErrors{actions.NewFieldError("definition", "must be a single JSON object.")}.Err()
 	}
 
 	return &def, nil
 }
 
 // decodeFieldError turns a JSON decode error into a field error at the field it names.
-func decodeFieldError(err error, raw json.RawMessage) FieldError {
+func decodeFieldError(err error, raw json.RawMessage) actions.FieldError {
 	var typeErr *json.UnmarshalTypeError
 	if ierr.As(err, &typeErr) {
 		path := stepsPath(raw, typeErr.Field)
 		if path == "" {
 			path = "definition"
 		}
-		return NewFieldError(path, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
+		return actions.NewFieldError(path, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
 	}
 
 	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
@@ -110,10 +111,10 @@ func decodeFieldError(err error, raw json.RawMessage) FieldError {
 		if field, found := unknownFieldPath(raw, reflect.TypeOf(Definition{}), "", name); found {
 			path = stepsPath(raw, field)
 		}
-		return NewFieldError(path, "is not a field of a workflow definition.")
+		return actions.NewFieldError(path, "is not a field of a workflow definition.")
 	}
 
-	return NewFieldError("definition", "must be a JSON object.")
+	return actions.NewFieldError("definition", "must be a JSON object.")
 }
 
 // decoderPath turns a decoder field path such as steps.0.id into steps[0].id.
@@ -200,7 +201,7 @@ func isIndex(s string) bool {
 
 // unknownFieldPath finds the first key called name that isn't a field of the struct holding it, and returns its path.
 func unknownFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) (string, bool) {
-	t = derefType(t)
+	t = actions.DerefType(t)
 	if reflect.PointerTo(t).Implements(unmarshalerType) {
 		return "", false
 	}
@@ -257,7 +258,7 @@ var unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 // fieldByJSONName matches a key to a struct field the way the decoder does, ignoring case.
 func fieldByJSONName(t reflect.Type, key string) (reflect.StructField, bool) {
 	for i := range t.NumField() {
-		if strings.EqualFold(jsonName(t.Field(i)), key) {
+		if strings.EqualFold(actions.JSONName(t.Field(i)), key) {
 			return t.Field(i), true
 		}
 	}

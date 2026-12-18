@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflows"
+	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // WorkflowDefinitionService saves workflows and serves the action catalog.
@@ -27,13 +27,13 @@ type WorkflowDefinitionService interface {
 
 type workflowDefinitionService struct {
 	ServiceParams
-	catalog *workflowdef.Catalog
+	catalog *actions.Catalog
 }
 
 func NewWorkflowDefinitionService(params ServiceParams) WorkflowDefinitionService {
 	return &workflowDefinitionService{
 		ServiceParams: params,
-		catalog:       workflowdef.NewCatalog(),
+		catalog:       actions.NewCatalog(),
 	}
 }
 
@@ -185,8 +185,8 @@ func (s *workflowDefinitionService) UpdateWorkflowDefinition(ctx context.Context
 		return nil, err
 	}
 
-	var version *domainWorkflowDefinition.Version
-	var updated *domainWorkflowDefinition.WorkflowDefinition
+	var version *workflows.Version
+	var updated *workflows.WorkflowDefinition
 	save := func() error {
 		return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 			latest, err := s.WorkflowVersionRepo.GetLatestNumber(txCtx, f.ID)
@@ -230,7 +230,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinitionVersion(ctx context.Con
 		return nil, err
 	}
 
-	def, err := workflowdef.ParseDefinition(v.Definition)
+	def, err := workflows.ParseDefinition(v.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -297,18 +297,18 @@ func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, 
 }
 
 // prepareDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
-func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*workflowdef.Definition, json.RawMessage, error) {
-	if err := workflowdef.CheckDefinitionSize(raw); err != nil {
+func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*workflows.Definition, json.RawMessage, error) {
+	if err := workflows.CheckDefinitionSize(raw); err != nil {
 		return nil, nil, err
 	}
 
-	def, err := workflowdef.ParseDefinition(raw)
+	def, err := workflows.ParseDefinition(raw)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Plans are looked up only in a definition that passed validation, so a rejected one costs no reads.
-	if err := workflowdef.Validate(def, s.catalog); err != nil {
+	if err := workflows.Validate(def, s.catalog); err != nil {
 		return nil, nil, err
 	}
 
@@ -320,7 +320,7 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 		return nil, nil, err
 	}
 
-	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), s.catalog.Entities(def), "save", "this workflow"); err != nil {
+	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), def.Entities(s.catalog), "save", "this workflow"); err != nil {
 		return nil, nil, err
 	}
 
@@ -336,8 +336,8 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 }
 
 // checkPlans reports every fixed plan id in the definition that isn't a published plan.
-func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflowdef.Definition) (workflowdef.FieldErrors, error) {
-	refs := workflowdef.FixedEntityRefs(def, s.catalog)
+func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflows.Definition) (actions.FieldErrors, error) {
+	refs := workflows.FixedEntityRefs(def, s.catalog)
 	var planIDs []string
 	for _, ref := range refs {
 		if ref.Entity == string(types.EntityPlan) {
@@ -357,23 +357,23 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 		published[plan.ID] = plan.Status == types.StatusPublished
 	}
 
-	var fieldErrors workflowdef.FieldErrors
+	var fieldErrors actions.FieldErrors
 	for _, ref := range refs {
 		if ref.Entity == string(types.EntityPlan) && !published[ref.ID] {
-			fieldErrors = append(fieldErrors, workflowdef.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
+			fieldErrors = append(fieldErrors, actions.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
 		}
 	}
 
 	return fieldErrors, nil
 }
 
-func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
+func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *workflows.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, f.CurrentVersionID)
 	if err != nil {
 		return nil, err
 	}
 
-	def, err := workflowdef.ParseDefinition(version.Definition)
+	def, err := workflows.ParseDefinition(version.Definition)
 	if err != nil {
 		return nil, err
 	}

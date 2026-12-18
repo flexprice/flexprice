@@ -1,4 +1,4 @@
-package workflowdef
+package actions
 
 import (
 	"fmt"
@@ -53,13 +53,13 @@ func jsonPath(t reflect.Type, namespace string) string {
 	names := make([]string, 0, len(parts))
 
 	for _, goName := range parts[1:] {
-		t = derefType(t)
+		t = DerefType(t)
 		f, ok := structFields(t)[goName]
 		if !ok {
 			names = append(names, goName)
 			continue
 		}
-		names = append(names, jsonName(f))
+		names = append(names, JSONName(f))
 		t = f.Type
 	}
 	return strings.Join(names, ".")
@@ -98,17 +98,17 @@ func checkEnum[T ~string](fieldErrors FieldErrors, path string, value T, allowed
 
 // jsonFieldNames lists the JSON names of a struct's fields.
 func jsonFieldNames(t reflect.Type) []string {
-	t = derefType(t)
+	t = DerefType(t)
 	names := make([]string, 0, t.NumField())
 	for i := range t.NumField() {
-		if name := jsonName(t.Field(i)); name != "-" {
+		if name := JSONName(t.Field(i)); name != "-" {
 			names = append(names, name)
 		}
 	}
 	return names
 }
 
-func jsonName(f reflect.StructField) string {
+func JSONName(f reflect.StructField) string {
 	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 	if name == "" {
 		return f.Name
@@ -116,7 +116,7 @@ func jsonName(f reflect.StructField) string {
 	return name
 }
 
-func derefType(t reflect.Type) reflect.Type {
+func DerefType(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
