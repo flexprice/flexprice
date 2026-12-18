@@ -120,6 +120,20 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 	return f.QueryFilter.IsUnlimited()
 }
 
+// IncludesPlanLines reports whether the search can match a projected plan charge.
+func (f *SubscriptionLineItemFilter) IncludesPlanLines() bool {
+	status := f.GetStatus()
+	return len(f.AddonAssociationIDs) == 0 &&
+		(f.EntityType == nil || *f.EntityType == SubscriptionLineItemEntityTypePlan) &&
+		(status == "" || status == string(StatusPublished))
+}
+
+// FiltersPlanOwnersByPrice narrows unscoped searches to plans that carry a matching rate.
+func (f *SubscriptionLineItemFilter) FiltersPlanOwnersByPrice() bool {
+	return len(f.SubscriptionIDs) == 0 && len(f.SubscriptionLineItemIDs) == 0 &&
+		(len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0)
+}
+
 // PlanLineOwnerLimit bounds the subscriptions whose price schedules one search can load.
 const PlanLineOwnerLimit = 500
 

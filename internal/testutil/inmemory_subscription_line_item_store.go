@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -553,11 +554,32 @@ func (s *InMemorySubscriptionLineItemStore) GetByPlanID(ctx context.Context, pla
 	return s.List(ctx, filter)
 }
 
-func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	if s.subscriptions == nil || f == nil {
+func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.Subscription, error) {
+	if s.subscriptions == nil || f == nil || !f.IncludesPlanLines() {
 		return nil, nil
 	}
-	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitPublishedQueryFilter(), PricingMode: types.SubscriptionPricingLatest, SubscriptionIDs: f.SubscriptionIDs})
+	var plans map[string]bool
+	if f.FiltersPlanOwnersByPrice() {
+		prices, err := s.prices.List(ctx, &types.PriceFilter{
+			QueryFilter:        types.NewNoLimitPublishedQueryFilter(),
+			EntityType:         lo.ToPtr(types.PRICE_ENTITY_TYPE_PLAN),
+			PriceIDs:           f.PriceIDs,
+			MeterIDs:           f.MeterIDs,
+			AllowExpiredPrices: true,
+		})
+		if err != nil || len(prices) == 0 {
+			return nil, err
+		}
+		plans = make(map[string]bool)
+		for _, rate := range prices {
+			plans[rate.EntityID] = true
+		}
+	}
+	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:     types.NewNoLimitPublishedQueryFilter(),
+		PricingMode:     types.SubscriptionPricingLatest,
+		SubscriptionIDs: f.SubscriptionIDs,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -567,18 +589,34 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 		ownerIDs[subscription.PlanLineOwner(id)] = true
 	}
 	owners = slices.DeleteFunc(owners, func(owner *subscription.Subscription) bool {
-		return len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
+		return plans != nil && !plans[owner.PlanID] ||
+			len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
 			len(periods) > 0 && !slices.Contains(periods, owner.BillingPeriod) ||
 			len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, owner.CustomerID) ||
 			len(f.EntityIDs) > 0 && !slices.Contains(f.EntityIDs, owner.PlanID) ||
 			len(f.Currencies) > 0 && !slices.Contains(f.Currencies, owner.Currency)
 	})
-	if err := types.ValidatePlanLineScope(len(owners)); err != nil {
+	return owners, types.ValidatePlanLineScope(len(owners))
+}
+
+func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	owners, err := s.planLineOwners(ctx, f)
+	if err != nil || len(owners) == 0 {
 		return nil, err
 	}
+	planIDs := lo.Map(owners, func(sub *subscription.Subscription, _ int) string { return sub.PlanID })
+	filter := types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithEntityIDs(lo.Uniq(planIDs)).
+		WithAllowExpiredPrices(true)
+	rates, err := s.prices.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	ratesByPlan := lo.GroupBy(rates, func(rate *price.Price) string { return rate.EntityID })
 	var result []*subscription.SubscriptionLineItem
 	for _, owner := range owners {
-		items, err := s.resolvePlanLines(ctx, owner)
+		items, err := owner.ResolvePlanLines(ratesByPlan[owner.PlanID], "", nil)
 		if err != nil {
 			return nil, err
 		}

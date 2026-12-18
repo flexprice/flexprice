@@ -157,7 +157,7 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 	if periods := f.PlanLineOwnerPeriods(); len(periods) > 0 {
 		q.Where(sub.BillingPeriodIn(periods...))
 	}
-	if len(f.SubscriptionIDs) == 0 && len(f.SubscriptionLineItemIDs) == 0 && (len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0) {
+	if f.FiltersPlanOwnersByPrice() {
 		q.Where(func(sel *sql.Selector) {
 			rates := sel.New().Select(price.FieldEntityID).From(sql.Table(price.Table))
 			price.TenantID(tenant)(rates)
@@ -183,8 +183,7 @@ func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *t
 		"subscription_ids": f.SubscriptionIDs, "tenant_id": types.GetTenantID(ctx), "environment_id": types.GetEnvironmentID(ctx),
 	})
 	defer FinishSpan(span)
-	if len(f.AddonAssociationIDs) > 0 || f.EntityType != nil && *f.EntityType != types.SubscriptionLineItemEntityTypePlan ||
-		f.GetStatus() != "" && f.GetStatus() != string(types.StatusPublished) {
+	if !f.IncludesPlanLines() {
 		SetSpanSuccess(span)
 		return nil, nil
 	}

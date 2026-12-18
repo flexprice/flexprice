@@ -2155,7 +2155,8 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() 
 	fixed, err := s.GetStores().PriceRepo.Get(ctx, "price_"+fixedPlan.ID)
 	s.Require().NoError(err)
 	fixed = fixed.CopyWith(ctx, &price.PriceCloneOverrides{
-		ID: lo.ToPtr(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)), EntityID: &p.ID,
+		ID:       lo.ToPtr(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)),
+		EntityID: &p.ID,
 	})
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, fixed))
 	inv, _, err := buildCheckoutDraftInvoice(ctx, s.service.(*subscriptionService).ServiceParams, dto.CreateSubscriptionDraftInvoiceRequest{
@@ -2179,8 +2180,8 @@ func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstan
 
 	edge := clock.Now().Truncate(time.Second).Add(-time.Minute)
 	created := edge.Add(-time.Minute)
-	draft.CreatedAt = created
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, draft.Subscription))
+	earlier := subscription.NewSubscriptionBuilder(draft.Subscription).WithCreatedAt(created).Build()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, earlier))
 	base, err := s.GetStores().PriceRepo.Get(ctx, "price_"+p.ID)
 	s.Require().NoError(err)
 	for _, offset := range []time.Duration{100 * time.Millisecond, 800 * time.Millisecond} {
@@ -2208,6 +2209,12 @@ func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstan
 func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 	ctx := s.GetContext()
 	match := s.seedUsageOnlyPlan(types.GenerateUUID())
+	meterID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER)
+	usage, err := s.GetStores().PriceRepo.Get(ctx, "price_"+match.ID)
+	s.Require().NoError(err)
+	usage = usage.CopyWith(ctx, nil)
+	usage.MeterID = meterID
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, usage, false))
 	other := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(20), 0)
 	start := clock.Now().Truncate(time.Second)
 	for i := 0; i <= types.PlanLineOwnerLimit; i++ {
@@ -2237,7 +2244,7 @@ func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 		{"entity", types.SubscriptionLineItemFilter{EntityType: lo.ToPtr(types.SubscriptionLineItemEntityTypeAddon)}, 0},
 		{"archived", types.SubscriptionLineItemFilter{QueryFilter: &types.QueryFilter{Status: lo.ToPtr(types.StatusArchived)}}, 0},
 		{"price", types.SubscriptionLineItemFilter{PriceIDs: []string{"price_" + match.ID}}, 1},
-		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{s.testData.meters.apiCalls.ID}}, 1},
+		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{meterID}}, 1},
 		{"unmatched price", types.SubscriptionLineItemFilter{PriceIDs: []string{"unknown"}}, 0},
 	} {
 		s.Run(tc.name, func() {
