@@ -54,6 +54,12 @@ func (Tenant) Fields() []ent.Field {
 				"postgres": "varchar(20)",
 			}).
 			Default("trialing"),
+		field.String("billing_scope").
+			SchemaType(map[string]string{
+				"postgres": "varchar(64)",
+			}).
+			Default("").
+			Immutable(),
 		field.Time("created_at").
 			Immutable().
 			Default(time.Now),

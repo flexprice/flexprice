@@ -259,7 +259,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 	addonAssociationStore := NewInMemoryAddonAssociationStore()
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
 	couponStore := NewInMemoryCouponStore()
-	selfBillingStore := NewInMemorySelfBillingStore()
+	tenantStore := NewInMemoryTenantStore()
+	selfBillingStore := NewInMemorySelfBillingStore(tenantStore)
 	paymentStore := NewInMemoryPaymentStore()
 	bankTransactionStore := NewInMemoryBankTransactionStore(customerStore, invoiceStore)
 	s.stores = Stores{
@@ -282,7 +283,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		AliasRepo:                    NewInMemoryAliasStore(),
 		AuthRepo:                     NewInMemoryAuthRepository(),
 		UserRepo:                     NewInMemoryUserStore(),
-		TenantRepo:                   NewInMemoryTenantStore(),
+		TenantRepo:                   tenantStore,
 		EnvironmentRepo:              NewInMemoryEnvironmentStore(),
 		EntitlementRepo:              NewInMemoryEntitlementStore(),
 		EntitlementGrantRepo:         NewInMemoryEntitlementGrantStore(),

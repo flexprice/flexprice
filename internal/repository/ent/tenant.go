@@ -50,6 +50,7 @@ func (r *tenantRepository) Create(ctx context.Context, tenant *domainTenant.Tena
 		SetName(tenant.Name).
 		SetStatus(string(tenant.Status)).
 		SetInternalStatus(string(tenant.InternalStatus)).
+		SetBillingScope(tenant.BillingScope).
 		SetCreatedAt(tenant.CreatedAt).
 		SetUpdatedAt(tenant.UpdatedAt).
 		SetBillingDetails(tenant.BillingDetails.ToSchema())

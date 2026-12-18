@@ -116,6 +116,62 @@ func TestSyncStatuses_SkipsUnpublishedAndBillingTenant(t *testing.T) {
 	assert.False(t, fc.hasCustomer("us:t_archived"))
 }
 
+func TestSyncStatuses_FiltersByTenantScope(t *testing.T) {
+	tests := []struct {
+		name       string
+		cfgScope   string
+		wantSynced []string
+		wantIdle   []string
+	}{
+		{
+			name:       "unscoped_syncs_only_unscoped_tenants",
+			cfgScope:   "",
+			wantSynced: []string{"t_default"},
+			wantIdle:   []string{"t_partner", "t_other"},
+		},
+		{
+			name:       "scoped_syncs_only_matching_tenants",
+			cfgScope:   "partner",
+			wantSynced: []string{"t_partner"},
+			wantIdle:   []string{"t_default", "t_other"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fc := newFakeClient()
+			s, d := newTestService(fc)
+			s.Config.Billing.TenantScope = tt.cfgScope
+
+			for _, item := range []struct{ id, scope string }{
+				{"t_default", ""},
+				{"t_partner", "partner"},
+				{"t_other", "other"},
+			} {
+				require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+					ID:             item.id,
+					Name:           item.id,
+					Status:         types.StatusPublished,
+					InternalStatus: types.TenantInternalStatusTrialing,
+					BillingScope:   item.scope,
+				}))
+				fc.subs["us:"+item.id] = &remoteSubscription{
+					id:     "sub_" + item.id,
+					status: types.SubscriptionStatusActive,
+				}
+			}
+
+			require.NoError(t, s.syncStatuses(context.Background()))
+
+			for _, id := range tt.wantSynced {
+				assert.Equal(t, types.TenantInternalStatusActive, tenantStatus(t, d, id), "expected %s to sync", id)
+			}
+			for _, id := range tt.wantIdle {
+				assert.Equal(t, types.TenantInternalStatusTrialing, tenantStatus(t, d, id), "expected %s to be skipped", id)
+			}
+		})
+	}
+}
+
 func TestSyncStatuses_OneFailureDoesNotStopOthers(t *testing.T) {
 	cloudDown := errors.New("flexprice cloud down")
 	fc := newFakeClient()

@@ -9,25 +9,22 @@ import (
 
 // syncStatuses aligns every tenant's status with its Flexprice Cloud subscription; one tenant's failure never stops the rest.
 func (s *selfBillingService) syncStatuses(ctx context.Context) error {
-	tenants, err := s.TenantRepo.List(ctx)
+	billing := s.Config.Billing
+	tenantIDs, err := s.SelfBillingPostgresRepo.ListPublishedBillingTenantIDs(ctx, billing.NormalizedTenantScope(), billing.TenantID)
 	if err != nil {
 		return err
 	}
 
 	var errs []error
-	for _, t := range tenants {
+	for _, tenantID := range tenantIDs {
 		if err := ctx.Err(); err != nil {
 			errs = append(errs, err)
 			break
 		}
 
-		if t.Status != types.StatusPublished || s.Config.Billing.IsBillingTenant(t.ID) {
-			continue
-		}
-
-		tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, t.ID), "")
-		if err := s.syncTenant(tenantCtx, t.ID); err != nil {
-			s.Logger.Error(tenantCtx, "self-billing status sync failed", "error", err, "tenant_id", t.ID)
+		tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
+		if err := s.syncTenant(tenantCtx, tenantID); err != nil {
+			s.Logger.Error(tenantCtx, "self-billing status sync failed", "error", err, "tenant_id", tenantID)
 			errs = append(errs, err)
 		}
 	}
@@ -49,7 +46,7 @@ func (s *selfBillingService) syncTenant(ctx context.Context, tenantID string) er
 
 	// A trialing tenant without a subscription missed provisioning at signup, so retry it.
 	if remote == nil && t.InternalStatus == types.TenantInternalStatusTrialing {
-		return s.provision(ctx, t.ID, t.Name, t.BillingDetails.Email)
+		return s.provision(ctx, tenantID, t.Name, t.BillingDetails.Email)
 	}
 
 	_, err = s.updateTenantStatus(ctx, t, remote)

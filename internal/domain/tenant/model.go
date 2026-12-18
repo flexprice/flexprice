@@ -40,6 +40,7 @@ type Tenant struct {
 	Name           string                     `json:"name"`
 	Status         types.Status               `json:"status"`
 	InternalStatus types.TenantInternalStatus `json:"internal_status"`
+	BillingScope   string                     `json:"billing_scope,omitempty"`
 	BillingDetails TenantBillingDetails       `json:"billing_details"`
 	Metadata       types.Metadata             `json:"metadata"`
 	CreatedAt      time.Time                  `json:"created_at"`
@@ -57,6 +58,7 @@ func FromEnt(e *ent.Tenant) *Tenant {
 		Name:           e.Name,
 		Status:         types.Status(e.Status),
 		InternalStatus: types.TenantInternalStatus(e.InternalStatus),
+		BillingScope:   e.BillingScope,
 		Metadata:       e.Metadata,
 		CreatedAt:      e.CreatedAt,
 		UpdatedAt:      e.UpdatedAt,
