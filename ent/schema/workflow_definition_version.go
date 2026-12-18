@@ -40,7 +40,8 @@ func (WorkflowDefinitionVersion) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
-			Immutable(),
+			Immutable().
+			NotEmpty(),
 
 		field.Int("version").
 			Immutable(),
@@ -64,7 +65,7 @@ func (WorkflowDefinitionVersion) Edges() []ent.Edge {
 // Indexes of the WorkflowDefinitionVersion.
 func (WorkflowDefinitionVersion) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("workflow_definition_id", "version").
+		index.Fields("tenant_id", "environment_id", "workflow_definition_id", "version").
 			Unique().
 			StorageKey(WorkflowDefinitionVersionWorkflowDefinitionIDVersionConstraint),
 	}

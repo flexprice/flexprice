@@ -270,11 +270,7 @@ func (o WorkflowDefinitionQueryOptions) ApplyTenantFilter(ctx context.Context, q
 }
 
 func (o WorkflowDefinitionQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query WorkflowDefinitionQuery) WorkflowDefinitionQuery {
-	environmentID := types.GetEnvironmentID(ctx)
-	if environmentID != "" {
-		return query.Where(workflowdefinition.EnvironmentID(environmentID))
-	}
-	return query
+	return query.Where(workflowdefinition.EnvironmentID(types.GetEnvironmentID(ctx)))
 }
 
 func (o WorkflowDefinitionQueryOptions) ApplyStatusFilter(query WorkflowDefinitionQuery, status string) WorkflowDefinitionQuery {

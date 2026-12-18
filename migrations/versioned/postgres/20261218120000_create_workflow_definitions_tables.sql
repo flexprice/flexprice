@@ -10,7 +10,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_workflow_definitions_tenant_env_lookup_ke
 
 CREATE INDEX IF NOT EXISTS "idx_workflow_definitions_tenant_env_status_created" ON "workflow_definitions" ("tenant_id", "environment_id", "status", "created_at");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_workflow_definition_versions_definition_version_unique" ON "workflow_definition_versions" ("workflow_definition_id", "version");
+CREATE UNIQUE INDEX IF NOT EXISTS "idx_workflow_definition_versions_definition_version_unique" ON "workflow_definition_versions" ("tenant_id", "environment_id", "workflow_definition_id", "version");
 
 -- migrate:down
 DROP TABLE IF EXISTS "workflow_definition_versions";

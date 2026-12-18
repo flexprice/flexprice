@@ -78,6 +78,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
+	WorkflowDefinitionIDValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the WorkflowDefinitionVersion queries.
