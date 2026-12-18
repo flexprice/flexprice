@@ -518,14 +518,20 @@ func (s *MeterUsageServiceSuite) createPriceForMeter(
 func (s *MeterUsageServiceSuite) createLineItemForMeter(
 	ctx context.Context, id, meterID, priceID string,
 ) *subscription.SubscriptionLineItem {
+	return s.createMeterLineForSubscription(ctx, s.sub, id, meterID, priceID)
+}
+
+func (s *MeterUsageServiceSuite) createMeterLineForSubscription(
+	ctx context.Context, sub *subscription.Subscription, id, meterID, priceID string,
+) *subscription.SubscriptionLineItem {
 	li := &subscription.SubscriptionLineItem{
 		ID:             id,
-		SubscriptionID: s.sub.ID,
+		SubscriptionID: sub.ID,
 		CustomerID:     s.customer.ID,
 		PriceID:        priceID,
 		PriceType:      types.PRICE_TYPE_USAGE,
 		MeterID:        meterID,
-		Currency:       "usd",
+		Currency:       sub.Currency,
 		BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
 		InvoiceCadence: types.InvoiceCadenceArrear,
 		StartDate:      s.periodStart,
@@ -8668,9 +8674,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationKeepsItemCurrency() {
 		p := *s.priceAPI
 		p.ID, p.MeterID, p.Currency = "price_"+currency, m.ID, currency
 		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &p))
-		li := s.createLineItemForMeter(ctx, "li_"+currency, m.ID, p.ID)
-		li.SubscriptionID, li.Currency = sub.ID, currency
-		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
+		s.createMeterLineForSubscription(ctx, &sub, "li_"+currency, m.ID, p.ID)
 		c := s.newCommitment("cmt_"+currency, types.CommitmentScopeMeter, m.ID, "10")
 		c.SubscriptionID, c.Currency = sub.ID, currency
 		c.Measurement = types.CommitmentMeasurementWindow
@@ -8735,10 +8739,13 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocationReadConsistency() {
 	store := analyticsInstalmentStore{svc.BillingInstalmentRepo, func() error { return ierr.ErrInternal }}
 	svc.BillingInstalmentRepo = store
 	params := events.MeterUsageDetailedAnalyticsParams{
-		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
 		ExternalCustomerID: s.customer.ExternalID,
-		StartTime:          s.periodStart, EndTime: s.periodEnd, WindowSize: types.WindowSizeDay,
-		MeterIDs: []string{s.meterAPI.ID},
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		WindowSize:         types.WindowSizeDay,
+		MeterIDs:           []string{s.meterAPI.ID},
 	}
 	_, err := svc.GetDetailedAnalytics(ctx, &params)
 	s.NoError(err, "unrelated usage remains available")

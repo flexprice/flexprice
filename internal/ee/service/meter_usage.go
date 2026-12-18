@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	ca "github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -3553,13 +3554,7 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
-	var prepaidIDs []string
-	for _, c := range overlapping {
-		if c.Measurement == types.CommitmentMeasurementWindow && lo.FromPtr(c.CollectionMethod) == types.CommitmentCollectionBillingTerms {
-			prepaidIDs = append(prepaidIDs, c.ID)
-		}
-	}
-	instalments, err := s.capacityInstalments(ctx, prepaidIDs, sub.Currency, types.Period{Start: params.StartTime, End: end})
+	snapshot, err := s.capacityInstalments(ctx, overlapping, usage, selectedCharges, types.Period{Start: params.StartTime, End: end})
 	if err != nil {
 		return nil, err
 	}
@@ -3568,7 +3563,7 @@ func (s *meterUsageService) calculateLineItemCommitments(
 	windowsByPeriod := make([]map[string][]billedWindow, len(periods))
 	covered := map[string]bool{}
 	for i, period := range periods {
-		breakdowns, windows, err := s.periodCommitments(ctx, usage, selectedCharges, params, billingAnchor, period, end, now, instalments)
+		breakdowns, windows, err := s.periodCommitments(ctx, usage, selectedCharges, params, billingAnchor, period, end, now, snapshot)
 		if err != nil {
 			return nil, err
 		}
@@ -3694,32 +3689,58 @@ func billingPeriodsIn(sub *subscription.Subscription, span types.Period, now tim
 	return periods, nil
 }
 
+type capacitySnapshot struct {
+	terminatedAt map[string]time.Time
+	instalments  map[string][]*billingterm.Instalment
+}
+
 // Service dates determine allocation. An advance or arrears bill can fall outside the requested range.
-func (s *meterUsageService) capacityInstalments(ctx context.Context, ids []string, currency string, span types.Period) (map[string][]*billingterm.Instalment, error) {
-	if len(ids) == 0 {
-		return nil, nil
+func (s *meterUsageService) capacityInstalments(
+	ctx context.Context,
+	overlapping []*commitment.Commitment,
+	usage *SubscriptionMeterUsage,
+	selected map[string]*dto.SubscriptionUsageByMetersResponse,
+	span types.Period,
+) (*capacitySnapshot, error) {
+	snapshot := &capacitySnapshot{
+		terminatedAt: make(map[string]time.Time),
+		instalments:  make(map[string][]*billingterm.Instalment),
+	}
+	for _, c := range overlapping {
+		if c.Measurement != types.CommitmentMeasurementWindow || lo.FromPtr(c.CollectionMethod) != types.CommitmentCollectionBillingTerms {
+			continue
+		}
+		for _, line := range usage.Subscription.LineItems {
+			if _, ok := selected[line.ID]; ok && commitmentCoversLine(c, line, usage.PriceMap[line.PriceID]) {
+				snapshot.terminatedAt[c.ID] = lo.FromPtr(c.TerminatedAt)
+				break
+			}
+		}
+	}
+	if len(snapshot.terminatedAt) == 0 {
+		return snapshot, nil
 	}
 
 	listed, err := s.BillingInstalmentRepo.List(ctx, &billingterm.InstalmentFilter{
 		OwnerType: types.BillingTermOwnerCommitment,
-		OwnerIDs:  ids,
+		OwnerIDs:  slices.Collect(maps.Keys(snapshot.terminatedAt)),
 		Statuses:  []types.InstalmentStatus{types.InstalmentStatusScheduled, types.InstalmentStatusInvoiced},
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	byCommitment := make(map[string][]*billingterm.Instalment)
+	byCommitment := snapshot.instalments
 	for _, inst := range listed {
 		if inst.Kind != types.InstalmentKindInstalment || !inst.ServicePeriodStart.Before(span.End) || !inst.ServicePeriodEnd.After(span.Start) {
 			continue
 		}
-		if !strings.EqualFold(inst.Currency, currency) {
+		if !strings.EqualFold(inst.Currency, usage.Subscription.Currency) {
 			return nil, ierr.NewError("instalment currency differs from subscription currency").Mark(ierr.ErrInternal)
 		}
 		byCommitment[inst.OwnerID] = append(byCommitment[inst.OwnerID], inst)
 	}
-	return byCommitment, nil
+	return snapshot, nil
 }
 
 // periodCommitments prices one billing period's part of the range through the billing commitment loader: what its
@@ -3732,7 +3753,7 @@ func (s *meterUsageService) periodCommitments(
 	billingAnchor *time.Time,
 	period types.Period,
 	end, now time.Time,
-	instalments map[string][]*billingterm.Instalment,
+	snapshot *capacitySnapshot,
 ) (map[string]*types.CommitmentInfo, map[string][]billedWindow, error) {
 	// The loader finds the commitments from the subscription's lines, so their usage is added once it knows which.
 	commitmentCharges := map[string][]*dto.SubscriptionUsageByMetersResponse{}
@@ -3752,6 +3773,14 @@ func (s *meterUsageService) periodCommitments(
 
 	if len(loader.CommitmentsCovering(queried)) == 0 {
 		return nil, nil, nil
+	}
+
+	// Termination cancels scheduled instalments atomically. Never combine the earlier
+	// instalment read with a term shortened by a concurrent termination.
+	for _, sc := range loader.commitments {
+		if at, ok := snapshot.terminatedAt[sc.ID]; ok && !at.Equal(lo.FromPtr(sc.TerminatedAt)) {
+			return nil, nil, ierr.NewError("commitment terminated during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
+		}
 	}
 
 	// The lines read include those a meter filter left out. A period holding the whole range reuses the queried usage,
@@ -3790,7 +3819,7 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, err
 	}
 
-	placer := newWindowPlacer(ctx, loader, billing, params.WindowSize, billingAnchor, period, instalments)
+	placer := newWindowPlacer(ctx, loader, billing, params.WindowSize, billingAnchor, period, snapshot.instalments)
 
 	breakdownByLine := map[string]*types.CommitmentInfo{}
 	for _, sc := range loader.commitments {
