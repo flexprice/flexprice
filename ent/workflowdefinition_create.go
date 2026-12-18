@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
@@ -18,6 +20,7 @@ type WorkflowDefinitionCreate struct {
 	config
 	mutation *WorkflowDefinitionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -261,6 +264,7 @@ func (_c *WorkflowDefinitionCreate) createSpec() (*WorkflowDefinition, *sqlgraph
 		_node = &WorkflowDefinition{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(workflowdefinition.Table, sqlgraph.NewFieldSpec(workflowdefinition.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -308,11 +312,305 @@ func (_c *WorkflowDefinitionCreate) createSpec() (*WorkflowDefinition, *sqlgraph
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WorkflowDefinition.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WorkflowDefinitionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WorkflowDefinitionCreate) OnConflict(opts ...sql.ConflictOption) *WorkflowDefinitionUpsertOne {
+	_c.conflict = opts
+	return &WorkflowDefinitionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WorkflowDefinitionCreate) OnConflictColumns(columns ...string) *WorkflowDefinitionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WorkflowDefinitionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// WorkflowDefinitionUpsertOne is the builder for "upsert"-ing
+	//  one WorkflowDefinition node.
+	WorkflowDefinitionUpsertOne struct {
+		create *WorkflowDefinitionCreate
+	}
+
+	// WorkflowDefinitionUpsert is the "OnConflict" setter.
+	WorkflowDefinitionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *WorkflowDefinitionUpsert) SetStatus(v string) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateStatus() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowDefinitionUpsert) SetUpdatedAt(v time.Time) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateUpdatedAt() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowDefinitionUpsert) SetUpdatedBy(v string) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateUpdatedBy() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowDefinitionUpsert) ClearUpdatedBy() *WorkflowDefinitionUpsert {
+	u.SetNull(workflowdefinition.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *WorkflowDefinitionUpsert) SetName(v string) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateName() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldName)
+	return u
+}
+
+// SetCurrentVersionID sets the "current_version_id" field.
+func (u *WorkflowDefinitionUpsert) SetCurrentVersionID(v string) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldCurrentVersionID, v)
+	return u
+}
+
+// UpdateCurrentVersionID sets the "current_version_id" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateCurrentVersionID() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldCurrentVersionID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(workflowdefinition.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WorkflowDefinitionUpsertOne) UpdateNewValues() *WorkflowDefinitionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(workflowdefinition.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(workflowdefinition.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(workflowdefinition.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(workflowdefinition.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(workflowdefinition.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.LookupKey(); exists {
+			s.SetIgnore(workflowdefinition.FieldLookupKey)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *WorkflowDefinitionUpsertOne) Ignore() *WorkflowDefinitionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WorkflowDefinitionUpsertOne) DoNothing() *WorkflowDefinitionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WorkflowDefinitionCreate.OnConflict
+// documentation for more info.
+func (u *WorkflowDefinitionUpsertOne) Update(set func(*WorkflowDefinitionUpsert)) *WorkflowDefinitionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WorkflowDefinitionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WorkflowDefinitionUpsertOne) SetStatus(v string) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateStatus() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowDefinitionUpsertOne) SetUpdatedAt(v time.Time) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateUpdatedAt() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowDefinitionUpsertOne) SetUpdatedBy(v string) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateUpdatedBy() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowDefinitionUpsertOne) ClearUpdatedBy() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *WorkflowDefinitionUpsertOne) SetName(v string) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateName() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetCurrentVersionID sets the "current_version_id" field.
+func (u *WorkflowDefinitionUpsertOne) SetCurrentVersionID(v string) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetCurrentVersionID(v)
+	})
+}
+
+// UpdateCurrentVersionID sets the "current_version_id" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateCurrentVersionID() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateCurrentVersionID()
+	})
+}
+
+// Exec executes the query.
+func (u *WorkflowDefinitionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WorkflowDefinitionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WorkflowDefinitionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *WorkflowDefinitionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: WorkflowDefinitionUpsertOne.ID is not supported by MySQL driver. Use WorkflowDefinitionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *WorkflowDefinitionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // WorkflowDefinitionCreateBulk is the builder for creating many WorkflowDefinition entities in bulk.
 type WorkflowDefinitionCreateBulk struct {
 	config
 	err      error
 	builders []*WorkflowDefinitionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the WorkflowDefinition entities in the database.
@@ -342,6 +640,7 @@ func (_c *WorkflowDefinitionCreateBulk) Save(ctx context.Context) ([]*WorkflowDe
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -388,6 +687,212 @@ func (_c *WorkflowDefinitionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *WorkflowDefinitionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WorkflowDefinition.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WorkflowDefinitionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WorkflowDefinitionCreateBulk) OnConflict(opts ...sql.ConflictOption) *WorkflowDefinitionUpsertBulk {
+	_c.conflict = opts
+	return &WorkflowDefinitionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WorkflowDefinitionCreateBulk) OnConflictColumns(columns ...string) *WorkflowDefinitionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WorkflowDefinitionUpsertBulk{
+		create: _c,
+	}
+}
+
+// WorkflowDefinitionUpsertBulk is the builder for "upsert"-ing
+// a bulk of WorkflowDefinition nodes.
+type WorkflowDefinitionUpsertBulk struct {
+	create *WorkflowDefinitionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(workflowdefinition.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WorkflowDefinitionUpsertBulk) UpdateNewValues() *WorkflowDefinitionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(workflowdefinition.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(workflowdefinition.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(workflowdefinition.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(workflowdefinition.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(workflowdefinition.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.LookupKey(); exists {
+				s.SetIgnore(workflowdefinition.FieldLookupKey)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowDefinition.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *WorkflowDefinitionUpsertBulk) Ignore() *WorkflowDefinitionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WorkflowDefinitionUpsertBulk) DoNothing() *WorkflowDefinitionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WorkflowDefinitionCreateBulk.OnConflict
+// documentation for more info.
+func (u *WorkflowDefinitionUpsertBulk) Update(set func(*WorkflowDefinitionUpsert)) *WorkflowDefinitionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WorkflowDefinitionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WorkflowDefinitionUpsertBulk) SetStatus(v string) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateStatus() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowDefinitionUpsertBulk) SetUpdatedAt(v time.Time) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateUpdatedAt() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowDefinitionUpsertBulk) SetUpdatedBy(v string) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateUpdatedBy() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowDefinitionUpsertBulk) ClearUpdatedBy() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *WorkflowDefinitionUpsertBulk) SetName(v string) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateName() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetCurrentVersionID sets the "current_version_id" field.
+func (u *WorkflowDefinitionUpsertBulk) SetCurrentVersionID(v string) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetCurrentVersionID(v)
+	})
+}
+
+// UpdateCurrentVersionID sets the "current_version_id" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateCurrentVersionID() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateCurrentVersionID()
+	})
+}
+
+// Exec executes the query.
+func (u *WorkflowDefinitionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the WorkflowDefinitionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WorkflowDefinitionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WorkflowDefinitionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -787,6 +787,8 @@ feature_configs:
     enabled: false
   transactions:
     enabled: false
+  arr:
+    enabled: false
 workflows:
   enabled: false  # FLEXPRICE_WORKFLOWS_ENABLED
 

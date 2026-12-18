@@ -519,6 +519,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
+	case types.SettingKeyARRConfig:
+		return updateSettingByKey[types.FeatureConfig](s, ctx, key, req)
 	case types.SettingKeyWorkflowsConfig:
 		return updateSettingByKey[types.WorkflowsConfig](s, ctx, key, req)
 	default:
