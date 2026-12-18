@@ -47,26 +47,26 @@ func (s *InMemorySelfBillingStore) AddEnvironment(id string, envType types.Envir
 	s.envTypes[id] = envType
 }
 
-func (s *InMemorySelfBillingStore) CountEventsByTenantHour(_ context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourEvents, error) {
+func (s *InMemorySelfBillingStore) CountEventsByTenantHour(_ context.Context, from, to time.Time) ([]*domainsb.TenantHourEvents, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var out []*domainsb.TenantHourEvents
 	for _, row := range s.events {
-		if slices.Contains(tenantIDs, row.TenantID) && !row.Hour.Before(from) && row.Hour.Before(to) {
+		if !row.Hour.Before(from) && row.Hour.Before(to) {
 			out = append(out, row)
 		}
 	}
 	return out, nil
 }
 
-func (s *InMemorySelfBillingStore) SumInvoicesByTenantHour(_ context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourInvoices, error) {
+func (s *InMemorySelfBillingStore) SumInvoicesByTenantHour(_ context.Context, from, to time.Time) ([]*domainsb.TenantHourInvoices, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var out []*domainsb.TenantHourInvoices
 	for _, row := range s.invoices {
-		if slices.Contains(tenantIDs, row.TenantID) && !row.Hour.Before(from) && row.Hour.Before(to) {
+		if !row.Hour.Before(from) && row.Hour.Before(to) {
 			out = append(out, row)
 		}
 	}
@@ -86,7 +86,7 @@ func (s *InMemorySelfBillingStore) ListEnvironmentTypes(_ context.Context, envir
 	return out, nil
 }
 
-func (s *InMemorySelfBillingStore) ListBillingTenantIDs(ctx context.Context, scope, billingTenantID string, status types.Status) ([]string, error) {
+func (s *InMemorySelfBillingStore) ListPublishedBillingTenantIDs(ctx context.Context, scope, billingTenantID string) ([]string, error) {
 	tenants, err := s.tenants.List(ctx)
 	if err != nil {
 		return nil, err
@@ -96,11 +96,25 @@ func (s *InMemorySelfBillingStore) ListBillingTenantIDs(ctx context.Context, sco
 		if t.ID == billingTenantID || t.BillingScope != scope {
 			continue
 		}
-		if status == "" || t.Status == status {
+		if t.Status == types.StatusPublished {
 			ids = append(ids, t.ID)
 		}
 	}
 	return ids, nil
+}
+
+func (s *InMemorySelfBillingStore) ListTenantBillingScopes(ctx context.Context, tenantIDs []string) (map[string]string, error) {
+	tenants, err := s.tenants.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scopes := make(map[string]string, len(tenantIDs))
+	for _, t := range tenants {
+		if slices.Contains(tenantIDs, t.ID) {
+			scopes[t.ID] = t.BillingScope
+		}
+	}
+	return scopes, nil
 }
 
 func (s *InMemorySelfBillingStore) Clear() {

@@ -36,9 +36,9 @@ func TestInMemorySelfBillingStore_FiltersHalfOpenWindow(t *testing.T) {
 				Hour:     tt.hour,
 			})
 
-			events, err := s.CountEventsByTenantHour(context.Background(), from, to, []string{"t1"})
+			events, err := s.CountEventsByTenantHour(context.Background(), from, to)
 			require.NoError(t, err)
-			invoices, err := s.SumInvoicesByTenantHour(context.Background(), from, to, []string{"t1"})
+			invoices, err := s.SumInvoicesByTenantHour(context.Background(), from, to)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, len(events) == 1)

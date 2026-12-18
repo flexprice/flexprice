@@ -3,6 +3,7 @@ package selfbilling
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,24 +35,39 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	from := to.Add(-s.Config.Billing.UsageLookback())
 	region := s.Config.Billing.Region
 
-	billing := s.Config.Billing
-	tenantIDs, err := s.SelfBillingPostgresRepo.ListBillingTenantIDs(ctx, billing.NormalizedTenantScope(), billing.TenantID, "")
-	if err != nil {
-		return err
-	}
-	if len(tenantIDs) == 0 {
-		return nil
-	}
-
-	counts, err := s.SelfBillingClickHouseRepo.CountEventsByTenantHour(ctx, from, to, tenantIDs)
+	counts, err := s.SelfBillingClickHouseRepo.CountEventsByTenantHour(ctx, from, to)
 	if err != nil {
 		return err
 	}
 
-	invoices, err := s.SelfBillingPostgresRepo.SumInvoicesByTenantHour(ctx, from, to, tenantIDs)
+	invoices, err := s.SelfBillingPostgresRepo.SumInvoicesByTenantHour(ctx, from, to)
 	if err != nil {
 		return err
 	}
+
+	tenantIDs := make([]string, 0, len(counts)+len(invoices))
+	for _, row := range counts {
+		tenantIDs = append(tenantIDs, row.TenantID)
+	}
+	for _, row := range invoices {
+		tenantIDs = append(tenantIDs, row.TenantID)
+	}
+	scopes, err := s.SelfBillingPostgresRepo.ListTenantBillingScopes(ctx, lo.Uniq(tenantIDs))
+	if err != nil {
+		return err
+	}
+
+	// A missing tenant must never match the empty scope.
+	excluded := func(id string) bool {
+		scope, found := scopes[id]
+		return !found || !s.Config.Billing.BillsTenant(id, scope)
+	}
+	counts = slices.DeleteFunc(counts, func(row *domainsb.TenantHourEvents) bool {
+		return excluded(row.TenantID)
+	})
+	invoices = slices.DeleteFunc(invoices, func(row *domainsb.TenantHourInvoices) bool {
+		return excluded(row.TenantID)
+	})
 
 	envIDs := make([]string, 0, len(counts)+len(invoices))
 	for _, c := range counts {

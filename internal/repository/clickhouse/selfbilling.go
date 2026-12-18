@@ -4,14 +4,12 @@ import (
 	"context"
 	"time"
 
-	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 )
 
-// selfBillingEventCountQuery counts events for the selected tenants.
 // Hours are pinned to UTC. Events ingested over 30 days late go uncounted.
 const selfBillingEventCountQuery = `
 SELECT
@@ -20,10 +18,9 @@ SELECT
 	toStartOfHour(ingested_at, 'UTC') AS hour,
 	uniqExact(id) AS cnt
 FROM events
-WHERE ingested_at >= {start:DateTime64(3, 'UTC')} AND ingested_at < {end:DateTime64(3, 'UTC')}
+WHERE ingested_at >= ? AND ingested_at < ?
 	AND timestamp >= ingested_at - INTERVAL 30 DAY
-	AND timestamp >= {earliest:DateTime64(3, 'UTC')}
-	AND tenant_id IN {tenants:Array(String)}
+	AND timestamp >= ?
 GROUP BY tenant_id, environment_id, hour
 SETTINGS ` + maxMemoryUsageSetting
 
@@ -42,18 +39,8 @@ func NewSelfBillingRepository(store *clickhouse.ClickHouseStore, logger *logger.
 	}
 }
 
-func (r *selfBillingRepository) CountEventsByTenantHour(ctx context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourEvents, error) {
-	if len(tenantIDs) == 0 {
-		return nil, nil
-	}
-
-	// Native parameters keep large tenant lists out of the SQL text and below max_query_size.
-	rows, err := r.store.GetConn().Query(ctx, selfBillingEventCountQuery,
-		ch.Named("start", from.UTC()),
-		ch.Named("end", to.UTC()),
-		ch.Named("earliest", from.UTC().Add(-selfBillingLateEventHorizon)),
-		ch.Named("tenants", tenantIDs),
-	)
+func (r *selfBillingRepository) CountEventsByTenantHour(ctx context.Context, from, to time.Time) ([]*domainsb.TenantHourEvents, error) {
+	rows, err := r.store.GetConn().Query(ctx, selfBillingEventCountQuery, from.UTC(), to.UTC(), from.UTC().Add(-selfBillingLateEventHorizon))
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to count events for self-billing").

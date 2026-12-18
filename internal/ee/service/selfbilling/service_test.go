@@ -690,11 +690,8 @@ type listFailingStore struct {
 	err error
 }
 
-func (s *listFailingStore) ListBillingTenantIDs(ctx context.Context, scope, billingTenantID string, status types.Status) ([]string, error) {
-	if status == types.StatusPublished {
-		return nil, s.err
-	}
-	return s.InMemorySelfBillingStore.ListBillingTenantIDs(ctx, scope, billingTenantID, status)
+func (s *listFailingStore) ListPublishedBillingTenantIDs(context.Context, string, string) ([]string, error) {
+	return nil, s.err
 }
 
 func TestRunHourly(t *testing.T) {

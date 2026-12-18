@@ -10,7 +10,7 @@ import (
 // syncStatuses aligns every tenant's status with its Flexprice Cloud subscription; one tenant's failure never stops the rest.
 func (s *selfBillingService) syncStatuses(ctx context.Context) error {
 	billing := s.Config.Billing
-	tenantIDs, err := s.SelfBillingPostgresRepo.ListBillingTenantIDs(ctx, billing.NormalizedTenantScope(), billing.TenantID, types.StatusPublished)
+	tenantIDs, err := s.SelfBillingPostgresRepo.ListPublishedBillingTenantIDs(ctx, billing.NormalizedTenantScope(), billing.TenantID)
 	if err != nil {
 		return err
 	}

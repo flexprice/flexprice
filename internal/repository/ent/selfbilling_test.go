@@ -70,7 +70,6 @@ func TestSelfBillingRepository_SumInvoicesByTenantHour(t *testing.T) {
 	hour := time.Date(2001, 3, 4, 10, 0, 0, 0, time.UTC)
 
 	invoices := []selfBillingTestInvoice{
-		{types.GenerateUUIDWithPrefix("tenant"), types.InvoiceStatusFinalized, "usd", hour, 999, nil},
 		{tenantA, types.InvoiceStatusFinalized, "usd", hour.Add(5 * time.Minute), 100, lo.ToPtr(int64(10))},
 		{tenantA, types.InvoiceStatusFinalized, "usd", hour.Add(50 * time.Minute), 50, nil},
 		{tenantA, types.InvoiceStatusFinalized, "eur", hour.Add(time.Minute), 7, nil},
@@ -83,10 +82,13 @@ func TestSelfBillingRepository_SumInvoicesByTenantHour(t *testing.T) {
 		createSelfBillingTestInvoice(t, client, in)
 	}
 
-	rows, err := repo.SumInvoicesByTenantHour(context.Background(), hour, hour.Add(time.Hour), []string{tenantA, tenantB})
+	rows, err := repo.SumInvoicesByTenantHour(context.Background(), hour, hour.Add(time.Hour))
 	require.NoError(t, err)
 
-	byKey := lo.KeyBy(rows, func(r *domainsb.TenantHourInvoices) string {
+	got := lo.Filter(rows, func(r *domainsb.TenantHourInvoices, _ int) bool {
+		return r.TenantID == tenantA || r.TenantID == tenantB
+	})
+	byKey := lo.KeyBy(got, func(r *domainsb.TenantHourInvoices) string {
 		return r.TenantID + ":" + r.Currency
 	})
 
@@ -101,7 +103,7 @@ func TestSelfBillingRepository_SumInvoicesByTenantHour(t *testing.T) {
 		{"currencies_kept_apart", tenantA + ":eur", 1, 7, 0},
 		{"tenants_kept_apart", tenantB + ":usd", 1, 3, 0},
 	}
-	require.Len(t, rows, len(tests))
+	require.Len(t, got, len(tests))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			row, ok := byKey[tt.key]
@@ -179,7 +181,7 @@ func TestSelfBillingRepository_ListEnvironmentTypes(t *testing.T) {
 	}
 }
 
-func TestSelfBillingRepository_ListBillingTenantIDs(t *testing.T) {
+func TestSelfBillingRepository_BillingScope(t *testing.T) {
 	client := newRealPostgresTestClient(t)
 	repo := NewSelfBillingRepository(client, logger.NewNoopLogger())
 	ctx := context.Background()
@@ -208,22 +210,16 @@ func TestSelfBillingRepository_ListBillingTenantIDs(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	for _, tt := range []struct {
-		name   string
-		status types.Status
-		want   []string
-	}{
-		{"usage_includes_archived", "", []string{published, archived}},
-		{"sync_only_published", types.StatusPublished, []string{published}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			ids, err := repo.ListBillingTenantIDs(ctx, scope, billing, tt.status)
-			require.NoError(t, err)
-			assert.ElementsMatch(t, tt.want, ids)
-		})
-	}
-	ids, err := repo.ListBillingTenantIDs(ctx, "", billing, types.StatusPublished)
+	ids, err := repo.ListPublishedBillingTenantIDs(ctx, scope, billing)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{published}, ids)
+
+	ids, err = repo.ListPublishedBillingTenantIDs(ctx, "", billing)
 	require.NoError(t, err)
 	assert.Contains(t, ids, foreign)
 	assert.NotContains(t, ids, published)
+
+	scopes, err := repo.ListTenantBillingScopes(ctx, []string{published, archived, foreign, "missing"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{published: scope, archived: scope, foreign: ""}, scopes)
 }

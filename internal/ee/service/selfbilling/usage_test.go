@@ -471,8 +471,16 @@ func TestPushUsage_TenantScope(t *testing.T) {
 			s.Config.Billing.TenantScope = tt.cfgScope
 
 			seedTenant(t, d, "t_default", types.TenantInternalStatusActive)
-			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{ID: "t_partner", BillingScope: "partner", Status: types.StatusPublished}))
-			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{ID: "t_other", BillingScope: "other", Status: types.StatusPublished}))
+			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+				ID:           "t_partner",
+				BillingScope: "partner",
+				Status:       types.StatusPublished,
+			}))
+			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+				ID:           "t_other",
+				BillingScope: "other",
+				Status:       types.StatusPublished,
+			}))
 
 			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_default", EnvironmentID: "env_d", Hour: hour, Count: 10})
 			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_partner", EnvironmentID: "env_p", Hour: hour, Count: 20})
@@ -500,7 +508,7 @@ type scopeLookupFailingStore struct {
 	err error
 }
 
-func (s *scopeLookupFailingStore) ListBillingTenantIDs(context.Context, string, string, types.Status) ([]string, error) {
+func (s *scopeLookupFailingStore) ListTenantBillingScopes(context.Context, []string) (map[string]string, error) {
 	return nil, s.err
 }
 
