@@ -18,6 +18,7 @@ import (
 	priceDomain "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -209,6 +210,10 @@ func (s *entitlementGrantService) hasActiveCommitment(ctx context.Context, sub *
 	return lo.SomeBy(active, func(c *commitment.Commitment) bool { return !c.EndedBy(sub.CurrentPeriodStart) }), nil
 }
 
+func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.LockRequest {
+	return postgres.LockRequest{Key: "subscription_grant:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + subscriptionID}
+}
+
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
 // starts now unless the request dates it; inside a caller's transaction the webhook waits for its commit.
 func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Context, req dto.CreateEntitlementRequest, sub *subscription.Subscription) (*dto.EntitlementResponse, error) {
@@ -241,10 +246,15 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if sub.PricingMode == types.SubscriptionPricingLatest {
+		// Plan changes conflict with every grant on the plan. Different subscribers
+		// can still enroll together while direct edits serialize by subscription.
+		if sub.PlanID != "" {
 			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
 				return err
 			}
+		}
+		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {
+			return err
 		}
 		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
 			return err

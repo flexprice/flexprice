@@ -627,10 +627,6 @@ func (r *entitlementRepository) DeleteBulk(ctx context.Context, ids []string) er
 }
 
 func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType types.EntitlementEntityType, entityID string) ([]*domainEntitlement.Entitlement, error) {
-	if entityID == "" {
-		return []*domainEntitlement.Entitlement{}, nil
-	}
-
 	span := StartRepositorySpan(ctx, "entitlement", "list_by_entity", map[string]interface{}{
 		"entity_type": entityType,
 		"entity_id":   entityID,
@@ -638,9 +634,19 @@ func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType typ
 	})
 	defer FinishSpan(span)
 
-	if cached := r.getEntityCache(ctx, entityType, entityID); cached != nil {
+	if entityID == "" {
 		SetSpanSuccess(span)
-		return cached, nil
+		return []*domainEntitlement.Entitlement{}, nil
+	}
+
+	// A transaction validating grants under a lock needs the current committed
+	// plan plus its own writes. Neither may be replaced by a cached snapshot.
+	useCache := r.client.TxFromContext(ctx) == nil
+	if useCache {
+		if cached := r.getEntityCache(ctx, entityType, entityID); cached != nil {
+			SetSpanSuccess(span)
+			return cached, nil
+		}
 	}
 
 	filter := &types.EntitlementFilter{
@@ -656,7 +662,9 @@ func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType typ
 		return nil, err
 	}
 
-	r.setEntityCache(ctx, entityType, entityID, entitlements)
+	if useCache {
+		r.setEntityCache(ctx, entityType, entityID, entitlements)
+	}
 	SetSpanSuccess(span)
 	return entitlements, nil
 }
