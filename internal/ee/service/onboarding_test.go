@@ -30,3 +30,20 @@ func TestOnboardingCandidates(t *testing.T) {
 	_, ok = onboardingCandidates(info)
 	require.False(t, ok)
 }
+
+func TestOnboardingCandidatesAggregationFieldDefaults(t *testing.T) {
+	for _, aggType := range []types.AggregationType{
+		types.AggregationSum,
+		types.AggregationCountUnique,
+		types.AggregationAvg,
+		types.AggregationMax,
+	} {
+		t.Run(string(aggType), func(t *testing.T) {
+			candidates, ok := onboardingCandidates(types.MeterInfo{
+				Aggregation: types.AggregationInfo{Type: aggType, Field: "peak_value"},
+			})
+			require.True(t, ok)
+			require.Len(t, candidates["peak_value"], 100)
+		})
+	}
+}
