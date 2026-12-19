@@ -175,7 +175,7 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 	sub *subscription.Subscription,
 	change dto.LineItemChange,
 	effectiveDate time.Time,
-	allowAlreadyApplied bool,
+	replayCheckout bool,
 ) (*lineItemChangeMod, error) {
 	sp := s.serviceParams
 	subSvc := NewSubscriptionService(sp).(*subscriptionService)
@@ -208,7 +208,7 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 			Mark(ierr.ErrValidation)
 	}
 
-	alreadyApplied := allowAlreadyApplied && !lineItem.EndDate.IsZero() && lineItem.EndDate.Equal(effectiveDate)
+	alreadyApplied := replayCheckout && !lineItem.EndDate.IsZero() && lineItem.EndDate.Equal(effectiveDate)
 	if !alreadyApplied {
 		if successor, err := subSvc.findPublishedSuccessor(ctx, lineItem); err != nil {
 			return nil, err
@@ -242,6 +242,17 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 			return nil, err
 		}
 
+		// Checkout completion replays a modification accepted before payment.
+		if !replayCheckout {
+			settingsSvc := NewSettingsService(sp).(*settingsService)
+			config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+			if err != nil {
+				return nil, err
+			}
+			if err := override.ValidatePriceOverrideRange(config.PriceOverrideRange); err != nil {
+				return nil, err
+			}
+		}
 		newPriceReq, err = buildOverridePriceRequest(oldPrice, override, sub.ID)
 		if err != nil {
 			return nil, err

@@ -279,6 +279,15 @@ func (s *SubscriptionServiceSuite) TestAddonAttach_PriceOverride_PreviewQuotesTh
 		Amount:  lo.ToPtr(decimal.NewFromInt(10)),
 	}}
 
+	setTestPriceOverrideRange(ctx, s.T(), s.service.(*subscriptionService).ServiceParams, true, "10", "20")
+	add.Request.OverrideLineItems[0].Amount = lo.ToPtr(decimal.NewFromInt(21))
+	_, _, err := s.addonChangeService().Preview(ctx, AddonChangeRequest{Subscription: sub, Adds: []AddonAdd{add}})
+	s.Require().ErrorContains(err, "outside the price override range")
+	_, err = s.attachOne(sub, add.Request, nil)
+	s.Require().ErrorContains(err, "outside the price override range")
+	s.Empty(s.oneOffInvoicesFor(sub.ID))
+
+	add.Request.OverrideLineItems[0].Amount = lo.ToPtr(decimal.NewFromInt(10))
 	previewed, _, err := s.addonChangeService().Preview(ctx, AddonChangeRequest{Subscription: sub, Adds: []AddonAdd{add}})
 	s.Require().NoError(err)
 

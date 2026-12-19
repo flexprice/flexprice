@@ -282,6 +282,42 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 	}
 }
 
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_PriceOverrideRange() {
+	ctx := s.GetContext()
+	key := types.SettingKeySubscriptionConfig
+	update := func(bounds any) (*dto.SettingResponse, error) {
+		return s.update(s.service, ctx, key, map[string]any{"price_override_range": bounds})
+	}
+	_, err := update(map[string]any{"enabled": true, "min_amount": "10", "max_amount": "250"})
+	s.Require().NoError(err)
+
+	for _, tc := range []struct {
+		name, want string
+		bounds     any
+	}{
+		{"omitted_enabled", "enabled must be a boolean", map[string]any{"max_amount": "500"}},
+		{"null_enabled", "enabled must be a boolean", map[string]any{"enabled": nil}},
+		{"null_range", "enabled must be a boolean", nil},
+		{"missing_bound", "requires both bounds", map[string]any{"enabled": true, "max_amount": "500"}},
+		{"negative_bound", "cannot be negative", map[string]any{"enabled": true, "min_amount": "-1", "max_amount": "250"}},
+		{"inverted_bounds", "minimum exceeds maximum", map[string]any{"enabled": true, "min_amount": "500", "max_amount": "250"}},
+	} {
+		s.Run(tc.name, func() {
+			_, err := update(tc.bounds)
+			s.Require().ErrorContains(err, tc.want)
+			s.True(ierr.IsValidation(err))
+		})
+	}
+
+	resp, err := s.update(s.service, ctx, key, map[string]any{"grace_period_days": 7})
+	s.Require().NoError(err)
+	s.Equal(map[string]any{"enabled": true, "min_amount": "10", "max_amount": "250"}, resp.Value["price_override_range"])
+
+	resp, err = update(map[string]any{"enabled": false})
+	s.Require().NoError(err)
+	s.Equal(map[string]any{"enabled": false}, resp.Value["price_override_range"])
+}
+
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.

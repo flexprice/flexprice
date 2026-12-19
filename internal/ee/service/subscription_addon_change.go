@@ -694,6 +694,15 @@ func (s *addonChangeService) applyPriceOverrides(
 	config *addonChangeConfig,
 ) (map[string][]types.AddonPriceOverrideRef, error) {
 	refs := map[string][]types.AddonPriceOverrideRef{}
+	if !config.hasPriceOverrides() {
+		return refs, nil
+	}
+
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, attach := range config.getAttaches() {
 		overrides := attach.getRequest().OverrideLineItems
@@ -707,7 +716,7 @@ func (s *addonChangeService) applyPriceOverrides(
 		})
 
 		if err := s.sub.ProcessSubscriptionPriceOverrides(
-			ctx, config.getSubscription(), overrides, lineItems, attach.getPriceMap(),
+			ctx, config.getSubscription(), overrides, lineItems, attach.getPriceMap(), subscriptionConfig.PriceOverrideRange,
 		); err != nil {
 			return nil, err
 		}
@@ -1041,12 +1050,20 @@ func (s *addonChangeService) previewPriceOverrides(ctx context.Context, config *
 		return nil
 	}
 
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return err
+	}
 	sub := config.getSubscription()
 	for _, attach := range config.getAttaches() {
 		priceMap := attach.getPriceMap()
 		lineItems := lo.KeyBy(attach.getLineItems(), func(li *subscription.SubscriptionLineItem) string { return li.PriceID })
 		for _, override := range attach.getRequest().OverrideLineItems {
 			if err := override.Validate(priceMap, lineItems, sub.PlanID); err != nil {
+				return err
+			}
+			if err := override.ValidatePriceOverrideRange(subscriptionConfig.PriceOverrideRange); err != nil {
 				return err
 			}
 			priceReq, err := buildOverridePriceRequest(priceMap[override.PriceID], override, sub.ID)
