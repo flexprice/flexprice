@@ -776,6 +776,72 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_DuplicateC
 	s.Require().Error(err)
 }
 
+// TestExecuteInheritance_RepeatedExternalIDCreatesOneChild verifies that an external id listed
+// twice in one request gives the child a single inherited subscription.
+func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_RepeatedExternalIDCreatesOneChild() {
+	ctx := s.GetContext()
+
+	parent := s.createCustomer("ext-parent-repeat")
+	child := s.createCustomer("ext-child-repeat")
+	sub := s.createActiveSub(parent.ID)
+
+	req := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeInheritance,
+		InheritanceParams: &dto.SubModifyInheritanceRequest{
+			ExternalCustomerIDsToInheritSubscription: []string{child.ExternalID, child.ExternalID},
+		},
+	}
+
+	_, err := s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.CustomerID = child.ID
+	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeInherited}
+	inherited, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Len(inherited, 1)
+}
+
+// TestExecuteInheritance_ChecksChildUnderHierarchyLock verifies that the last read of the child's
+// subscriptions, which the one-parent rule is decided on, runs while the child is locked, and
+// that the parent subscription row is locked before any hierarchy lock.
+func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_ChecksChildUnderHierarchyLock() {
+	ctx := s.GetContext()
+
+	parent := s.createCustomer("ext-parent-locked")
+	child := s.createCustomer("ext-child-locked")
+	sub := s.createActiveSub(parent.ID)
+
+	locks := newHierarchyLockRecorder(s.GetDB())
+	childReads := &customerSubscriptionReadRecorder{
+		Repository: s.GetStores().SubscriptionRepo,
+		locks:      locks,
+		customerID: child.ID,
+	}
+	params := s.buildServiceParams()
+	params.DB = locks
+	params.SubRepo = childReads
+	svc := NewSubscriptionModificationService(params)
+
+	req := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeInheritance,
+		InheritanceParams: &dto.SubModifyInheritanceRequest{
+			ExternalCustomerIDsToInheritSubscription: []string{child.ExternalID},
+		},
+	}
+
+	_, err := svc.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	s.True(childReads.lastReadUnderLock(), "one-parent check must run while the child is locked")
+	s.Empty(locks.heldKeys, "locks are released when the transaction ends")
+
+	// A plan change locks the subscription row and then the hierarchy; the same order here
+	// keeps the two from deadlocking.
+	s.Require().NotEmpty(locks.lockOrder)
+	s.Equal("subscription_row:"+sub.ID, locks.lockOrder[0])
+}
+
 // TestExecuteInheritance_ChildHasStandaloneSubRejected verifies that a customer with an
 // existing standalone subscription cannot be added as a child via the modification path.
 func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_ChildHasStandaloneSubRejected() {

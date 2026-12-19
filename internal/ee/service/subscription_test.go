@@ -28,6 +28,7 @@ import (
 	taxrate "github.com/flexprice/flexprice/internal/domain/tax"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1975,6 +1976,172 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithInheritanceChildren
 	s.Equal(child.ID, inherited[0].CustomerID)
 	s.NotNil(inherited[0].ParentSubscriptionID)
 	s.Equal(resp.ID, *inherited[0].ParentSubscriptionID)
+}
+
+// hierarchyLockRecorder holds advisory lock keys until the outermost WithTx returns, as
+// pg_advisory_xact_lock does, so a test can see which customer locks are held at any point.
+type hierarchyLockRecorder struct {
+	postgres.IClient
+	txDepth  int
+	heldKeys map[string]bool
+	// lockOrder lists every lock taken, hierarchy keys and subscription rows, in order.
+	lockOrder []string
+}
+
+func newHierarchyLockRecorder(db postgres.IClient) *hierarchyLockRecorder {
+	return &hierarchyLockRecorder{IClient: db, heldKeys: map[string]bool{}}
+}
+
+func (r *hierarchyLockRecorder) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	r.txDepth++
+	defer func() {
+		r.txDepth--
+		if r.txDepth == 0 {
+			r.heldKeys = map[string]bool{}
+		}
+	}()
+	return r.IClient.WithTx(ctx, fn)
+}
+
+func (r *hierarchyLockRecorder) LockWithWait(ctx context.Context, req postgres.LockRequest) error {
+	if r.txDepth == 0 {
+		return ierr.NewError("advisory lock requested outside a transaction").Mark(ierr.ErrInternal)
+	}
+	r.heldKeys[req.Key] = true
+	r.lockOrder = append(r.lockOrder, req.Key)
+	return nil
+}
+
+func (r *hierarchyLockRecorder) holdsCustomerLock(customerID string) bool {
+	for key := range r.heldKeys {
+		if strings.HasPrefix(key, "customer_hierarchy:") && strings.HasSuffix(key, ":"+customerID) {
+			return true
+		}
+	}
+	return false
+}
+
+// customerSubscriptionReadRecorder records, for every subscription list of one customer,
+// whether that customer's hierarchy lock was held at the time of the read.
+type customerSubscriptionReadRecorder struct {
+	subscription.Repository
+	locks          *hierarchyLockRecorder
+	customerID     string
+	readsUnderLock []bool
+}
+
+func (r *customerSubscriptionReadRecorder) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
+	if filter != nil && filter.CustomerID == r.customerID {
+		r.readsUnderLock = append(r.readsUnderLock, r.locks.holdsCustomerLock(r.customerID))
+	}
+	return r.Repository.List(ctx, filter)
+}
+
+func (r *customerSubscriptionReadRecorder) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
+	r.locks.lockOrder = append(r.locks.lockOrder, "subscription_row:"+id)
+	return r.Repository.GetForUpdate(ctx, id)
+}
+
+func (r *customerSubscriptionReadRecorder) lastReadUnderLock() bool {
+	if len(r.readsUnderLock) == 0 {
+		return false
+	}
+	return r.readsUnderLock[len(r.readsUnderLock)-1]
+}
+
+// TestCreateSubscriptionChecksInheritanceChildUnderHierarchyLock verifies that the last read of the
+// child's subscriptions, which the one-parent rule is decided on, runs while the child is locked.
+func (s *SubscriptionServiceSuite) TestCreateSubscriptionChecksInheritanceChildUnderHierarchyLock() {
+	ctx := s.GetContext()
+
+	childExternal := "ext_child_locked"
+	child := &customer.Customer{
+		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
+		ExternalID: childExternal,
+		Name:       "Child Org Locked",
+		Email:      "child-locked@example.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, child))
+
+	locks := newHierarchyLockRecorder(s.GetDB())
+	childReads := &customerSubscriptionReadRecorder{
+		Repository: s.GetStores().SubscriptionRepo,
+		locks:      locks,
+		customerID: child.ID,
+	}
+	params := s.service.(*subscriptionService).ServiceParams
+	params.DB = locks
+	params.SubRepo = childReads
+	svc := NewSubscriptionService(params)
+
+	req := dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		StartDate:          &s.testData.now,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		Inheritance: &dto.SubscriptionInheritanceConfig{
+			ExternalCustomerIDsToInheritSubscription: []string{childExternal},
+		},
+	}
+
+	_, err := svc.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.True(childReads.lastReadUnderLock(), "one-parent check must run while the child is locked")
+	s.Empty(locks.heldKeys, "locks are released when the transaction ends")
+}
+
+// TestCreateSubscriptionLocksGroupedInvoicingRowsBeforeHierarchy verifies that a parent created over
+// existing subscriptions row-locks them before any hierarchy lock, the order plan changes and
+// inheritance take, so the paths serialise instead of deadlocking.
+func (s *SubscriptionServiceSuite) TestCreateSubscriptionLocksGroupedInvoicingRowsBeforeHierarchy() {
+	ctx := s.GetContext()
+
+	member := &customer.Customer{
+		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
+		ExternalID: "ext_grouped_member_locked",
+		Name:       "Grouped Member Locked",
+		Email:      "grouped-member-locked@example.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, member))
+
+	baseReq := dto.CreateSubscriptionRequest{
+		PlanID:             s.testData.plan.ID,
+		StartDate:          &s.testData.now,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+	}
+	memberReq := baseReq
+	memberReq.CustomerID = member.ID
+	memberSub, err := s.service.CreateSubscription(ctx, memberReq)
+	s.Require().NoError(err)
+
+	locks := newHierarchyLockRecorder(s.GetDB())
+	params := s.service.(*subscriptionService).ServiceParams
+	params.DB = locks
+	params.SubRepo = &customerSubscriptionReadRecorder{
+		Repository: s.GetStores().SubscriptionRepo,
+		locks:      locks,
+		customerID: member.ID,
+	}
+	svc := NewSubscriptionService(params)
+
+	parentReq := baseReq
+	parentReq.CustomerID = s.testData.customer.ID
+	parentReq.Inheritance = &dto.SubscriptionInheritanceConfig{
+		SubscriptionsIDsForGroupedInvoicing: []string{memberSub.ID},
+	}
+	_, err = svc.CreateSubscription(ctx, parentReq)
+	s.Require().NoError(err)
+
+	s.Require().NotEmpty(locks.lockOrder)
+	s.Equal("subscription_row:"+memberSub.ID, locks.lockOrder[0])
 }
 
 func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoInvoiceThresholdRejectedWithInheritanceChildren() {
