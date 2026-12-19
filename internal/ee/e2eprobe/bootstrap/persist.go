@@ -1,18 +1,22 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net"
+	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
+	"strings"
+	"time"
 )
 
 // SecretIDKey is the Secret field holding the minted key's secret id, so a
@@ -25,29 +29,87 @@ type SecretStore interface {
 	Write(ctx context.Context, namespace, name, key string, creds *Credentials) error
 }
 
+const (
+	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+	patchContentType  = "application/strategic-merge-patch+json"
+)
+
+// client-go is too heavy for two calls
 type k8sStore struct {
-	client kubernetes.Interface
+	baseURL   string
+	tokenPath string
+	client    *http.Client
 }
 
 // NewK8sStore builds a store from the pod's in-cluster config. The bool
 // reports whether we are in a cluster at all: outside one (make run-e2eprobe,
 // plain Docker) there is no Secret to write, which is not an error.
 func NewK8sStore() (SecretStore, bool, error) {
-	cfg, err := rest.InClusterConfig()
-	if err != nil {
+	host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
+	if host == "" || port == "" {
 		return nil, false, nil
 	}
-	cs, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		return nil, true, fmt.Errorf("build kubernetes client: %w", err)
+	if _, err := os.Stat(filepath.Join(serviceAccountDir, "token")); err != nil {
+		return nil, false, nil
 	}
-	return &k8sStore{client: cs}, true, nil
+	caPEM, err := os.ReadFile(filepath.Join(serviceAccountDir, "ca.crt"))
+	if err != nil {
+		return nil, true, fmt.Errorf("read cluster CA: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, true, errors.New("cluster CA has no certificates")
+	}
+	return &k8sStore{
+		baseURL:   "https://" + net.JoinHostPort(host, port),
+		tokenPath: filepath.Join(serviceAccountDir, "token"),
+		client: &http.Client{
+			Timeout:   30 * time.Second,
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+		},
+	}, true, nil
+}
+
+func (s *k8sStore) do(ctx context.Context, method, namespace, name, contentType string, body []byte) ([]byte, error) {
+	token, err := os.ReadFile(s.tokenPath)
+	if err != nil {
+		return nil, fmt.Errorf("read service account token: %w", err)
+	}
+	url := fmt.Sprintf("%s/api/v1/namespaces/%s/secrets/%s", s.baseURL, neturl.PathEscape(namespace), neturl.PathEscape(name))
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	req.Header.Set("Accept", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("apiserver returned %s", resp.Status)
+	}
+	return data, nil
 }
 
 func (s *k8sStore) Read(ctx context.Context, namespace, name, key string) (string, string, error) {
-	secret, err := s.client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	data, err := s.do(ctx, http.MethodGet, namespace, name, "", nil)
 	if err != nil {
 		return "", "", fmt.Errorf("read secret %s/%s: %w", namespace, name, err)
+	}
+	var secret struct {
+		Data map[string][]byte `json:"data"`
+	}
+	if err := json.Unmarshal(data, &secret); err != nil {
+		return "", "", fmt.Errorf("decode secret %s/%s: %w", namespace, name, err)
 	}
 	return string(secret.Data[key]), string(secret.Data[SecretIDKey]), nil
 }
@@ -65,10 +127,7 @@ func (s *k8sStore) Write(ctx context.Context, namespace, name, key string, creds
 	if err != nil {
 		return fmt.Errorf("encode patch: %w", err)
 	}
-
-	if _, err := s.client.CoreV1().Secrets(namespace).Patch(
-		ctx, name, types.StrategicMergePatchType, patch, metav1.PatchOptions{},
-	); err != nil {
+	if _, err := s.do(ctx, http.MethodPatch, namespace, name, patchContentType, patch); err != nil {
 		return fmt.Errorf("patch secret %s/%s: %w", namespace, name, err)
 	}
 	return nil
