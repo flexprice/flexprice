@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -1013,11 +1014,12 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RecalculationFailureIsPr
 		TotalAmount:      decimal.NewFromFloat(10.00),
 		LineItems: []*creditnote.CreditNoteLineItem{
 			{
-				ID:          "finalize_recalc_fail_line_1",
-				DisplayName: "Adjustment for Product C",
-				Amount:      decimal.NewFromFloat(10.00),
-				Currency:    "USD",
-				BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
+				ID:                "finalize_recalc_fail_line_1",
+				InvoiceLineItemID: "line_3",
+				DisplayName:       "Adjustment for Product C",
+				Amount:            decimal.NewFromFloat(10.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
 			},
 		},
 		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
@@ -1025,11 +1027,12 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RecalculationFailureIsPr
 	s.NoError(s.GetStores().CreditNoteRepo.CreateWithLineItems(s.GetContext(), cn))
 
 	failingService := NewCreditNoteService(ServiceParams{
-		Logger:           s.GetLogger(),
-		DB:               s.GetDB(),
-		CreditNoteRepo:   s.GetStores().CreditNoteRepo,
-		InvoiceRepo:      &failOnUpdateInvoiceRepo{Repository: s.GetStores().InvoiceRepo, failInvoiceID: cn.InvoiceID},
-		WebhookPublisher: s.GetWebhookPublisher(),
+		Logger:              s.GetLogger(),
+		DB:                  s.GetDB(),
+		CreditNoteRepo:      s.GetStores().CreditNoteRepo,
+		InvoiceRepo:         &failOnUpdateInvoiceRepo{Repository: s.GetStores().InvoiceRepo, failInvoiceID: cn.InvoiceID},
+		InvoiceLineItemRepo: s.GetStores().InvoiceLineItemRepo,
+		WebhookPublisher:    s.GetWebhookPublisher(),
 	})
 
 	// setupTestData's createTestWallets() already publishes webhooks via the same
@@ -1086,11 +1089,12 @@ func (s *CreditNoteServiceSuite) TestProcessDraftCreditNote() {
 		TotalAmount:      decimal.NewFromFloat(20.00),
 		LineItems: []*creditnote.CreditNoteLineItem{
 			{
-				ID:          "draft_line_1",
-				DisplayName: "Refund for Product A",
-				Amount:      decimal.NewFromFloat(20.00),
-				Currency:    "USD",
-				BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
+				ID:                "draft_line_1",
+				InvoiceLineItemID: "line_1",
+				DisplayName:       "Refund for Product A",
+				Amount:            decimal.NewFromFloat(20.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
 			},
 		},
 		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
@@ -1244,6 +1248,172 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RefundCapacityRecheck() 
 		"expected wallet balance %s, got %s", expectedBalance, walletAfter.Balance)
 }
 
+func (s *CreditNoteServiceSuite) TestLineItemCreditCap_IgnoresFinalizedNegativeLines() {
+	// A finalized note from before line amounts had to be positive: -30 on line_1, 50 on line_2.
+	legacy := &creditnote.CreditNote{
+		ID:               "cn_legacy_negative_line",
+		CustomerID:       s.testData.customer.ID,
+		InvoiceID:        s.testData.invoices.finalized.ID,
+		CreditNoteNumber: "CN-LEGACY-NEGATIVE-LINE",
+		CreditNoteStatus: types.CreditNoteStatusFinalized,
+		CreditNoteType:   types.CreditNoteTypeRefund,
+		Reason:           types.CreditNoteReasonBillingError,
+		Currency:         "USD",
+		TotalAmount:      decimal.NewFromFloat(20.00),
+		LineItems: []*creditnote.CreditNoteLineItem{
+			{
+				ID:                "legacy_negative_line_1",
+				InvoiceLineItemID: "line_1",
+				Amount:            decimal.NewFromFloat(-30.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+			},
+			{
+				ID:                "legacy_negative_line_2",
+				InvoiceLineItemID: "line_2",
+				Amount:            decimal.NewFromFloat(50.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+			},
+		},
+		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.Require().NoError(s.GetStores().CreditNoteRepo.CreateWithLineItems(s.GetContext(), legacy))
+
+	idempotencyKey := "legacy-negative-line-follow-up"
+	_, err := s.service.CreateCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
+		InvoiceID:      s.testData.invoices.finalized.ID,
+		Reason:         types.CreditNoteReasonUnsatisfactory,
+		IdempotencyKey: &idempotencyKey,
+		LineItems: []dto.CreateCreditNoteLineItemRequest{
+			{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(60.00)},
+		},
+	})
+	s.Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+}
+
+func (s *CreditNoteServiceSuite) TestCreateCreditNote_RetryOfFinalizedRequestReturnsOriginal() {
+	// The request credits 40 of line_1's 50, so its retry would be over the line's charge if
+	// the finalized original were counted against it.
+	explicitKey := "finalized-retry-explicit-key"
+	tests := []struct {
+		name           string
+		idempotencyKey *string
+		reason         types.CreditNoteReason
+	}{
+		{name: "explicit_idempotency_key", idempotencyKey: &explicitKey, reason: types.CreditNoteReasonUnsatisfactory},
+		{name: "generated_idempotency_key", reason: types.CreditNoteReasonService},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			newRequest := func() *dto.CreateCreditNoteRequest {
+				return &dto.CreateCreditNoteRequest{
+					InvoiceID:         s.testData.invoices.finalized.ID,
+					Reason:            tt.reason,
+					IdempotencyKey:    tt.idempotencyKey,
+					ProcessCreditNote: true,
+					LineItems: []dto.CreateCreditNoteLineItemRequest{
+						{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(40.00)},
+					},
+				}
+			}
+
+			original, err := s.service.CreateCreditNote(s.GetContext(), newRequest())
+			s.Require().NoError(err)
+			s.Require().Equal(types.CreditNoteStatusFinalized, original.CreditNoteStatus)
+
+			retried, err := s.service.CreateCreditNote(s.GetContext(), newRequest())
+			s.Require().NoError(err)
+			s.Equal(original.ID, retried.ID)
+			s.Equal(types.CreditNoteStatusFinalized, retried.CreditNoteStatus)
+		})
+	}
+}
+
+func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheck() {
+	// Two drafts, each within line_1's 50 charge and together within the invoice's 110
+	// refundable, whose combined credit on line_1 (80) exceeds what that line charged.
+	draftReq := func(idempotencyKey string) *dto.CreateCreditNoteRequest {
+		return &dto.CreateCreditNoteRequest{
+			InvoiceID:      s.testData.invoices.finalized.ID,
+			Reason:         types.CreditNoteReasonUnsatisfactory,
+			IdempotencyKey: &idempotencyKey,
+			LineItems: []dto.CreateCreditNoteLineItemRequest{
+				{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(40.00)},
+			},
+		}
+	}
+
+	first, err := s.service.CreateCreditNote(s.GetContext(), draftReq("line-credit-recheck-1"))
+	s.Require().NoError(err)
+	second, err := s.service.CreateCreditNote(s.GetContext(), draftReq("line-credit-recheck-2"))
+	s.Require().NoError(err)
+
+	s.NoError(s.service.FinalizeCreditNote(s.GetContext(), first.ID, nil))
+
+	err = s.service.FinalizeCreditNote(s.GetContext(), second.ID, nil)
+	s.Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+
+	secondAfter, err := s.GetStores().CreditNoteRepo.Get(s.GetContext(), second.ID)
+	s.NoError(err)
+	s.Equal(types.CreditNoteStatusDraft, secondAfter.CreditNoteStatus)
+
+	inv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), s.testData.invoices.finalized.ID)
+	s.NoError(err)
+	s.True(inv.RefundedAmount.Equal(decimal.NewFromFloat(40.00)),
+		"expected refunded amount 40, got %s", inv.RefundedAmount)
+}
+
+// linelessGetCreditNoteRepo returns credit notes from Get without their line items, as a
+// stale or incomplete cache entry would.
+type linelessGetCreditNoteRepo struct {
+	creditnote.Repository
+}
+
+func (r *linelessGetCreditNoteRepo) Get(ctx context.Context, id string) (*creditnote.CreditNote, error) {
+	cn, err := r.Repository.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	cn.LineItems = nil
+	return cn, nil
+}
+
+func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheckIgnoresGetLineItems() {
+	draftReq := func(idempotencyKey string) *dto.CreateCreditNoteRequest {
+		return &dto.CreateCreditNoteRequest{
+			InvoiceID:      s.testData.invoices.finalized.ID,
+			Reason:         types.CreditNoteReasonUnsatisfactory,
+			IdempotencyKey: &idempotencyKey,
+			LineItems: []dto.CreateCreditNoteLineItemRequest{
+				{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(40.00)},
+			},
+		}
+	}
+
+	first, err := s.service.CreateCreditNote(s.GetContext(), draftReq("lineless-get-recheck-1"))
+	s.Require().NoError(err)
+	second, err := s.service.CreateCreditNote(s.GetContext(), draftReq("lineless-get-recheck-2"))
+	s.Require().NoError(err)
+	s.Require().NoError(s.service.FinalizeCreditNote(s.GetContext(), first.ID, nil))
+
+	params := s.service.(*creditNoteService).ServiceParams
+	params.CreditNoteRepo = &linelessGetCreditNoteRepo{Repository: s.GetStores().CreditNoteRepo}
+	linelessGetService := NewCreditNoteService(params)
+
+	err = linelessGetService.FinalizeCreditNote(s.GetContext(), second.ID, nil)
+	s.Require().Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+
+	secondAfter, err := s.GetStores().CreditNoteRepo.Get(s.GetContext(), second.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CreditNoteStatusDraft, secondAfter.CreditNoteStatus)
+}
+
 func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_AdjustmentCapacityRecheck() {
 	// Same race as the refund case, but for ADJUSTMENT type, which has no wallet
 	// idempotency backstop against a double-applied recalculation.
@@ -1294,7 +1464,7 @@ func (s *CreditNoteServiceSuite) TestMaxCreditableAmountValidation() {
 		errString string
 	}{
 		{
-			name: "error_total_amount_exceeds_max_creditable_for_adjustment",
+			name: "error_repeated_line_exceeds_line_charge_for_adjustment",
 			req: &dto.CreateCreditNoteRequest{
 				InvoiceID: s.testData.invoices.pending.ID,
 				Reason:    types.CreditNoteReasonBillingError,
@@ -1305,12 +1475,12 @@ func (s *CreditNoteServiceSuite) TestMaxCreditableAmountValidation() {
 					},
 					{
 						InvoiceLineItemID: "line_3",
-						Amount:            decimal.NewFromFloat(20.00), // Total: 100.00, but invoice total is 88.00
+						Amount:            decimal.NewFromFloat(20.00), // Total: 100.00, but line_3 only charged 80.00
 					},
 				},
 			},
 			wantErr:   true,
-			errString: "credit amount exceeds available limit",
+			errString: "credit amount too high for line item",
 		},
 		{
 			name: "error_total_amount_exceeds_max_creditable_for_refund",
@@ -1433,12 +1603,124 @@ func (s *CreditNoteServiceSuite) TestMultipleCreditNotesValidation() {
 	}
 
 	_, err = s.service.CreateCreditNote(s.GetContext(), thirdReq)
-	if err != nil {
-		s.Contains(err.Error(), "credit amount exceeds available limit")
-	} else {
-		// If no error occurred, it means the calculation logic allows this,
-		// which is fine given the new stored amounts approach
-		s.T().Log("Third credit note was created successfully, which is acceptable with the new calculation logic")
+	s.Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+}
+
+func (s *CreditNoteServiceSuite) TestLineItemCreditCap() {
+	type creditLine struct {
+		lineID string
+		amount float64
+	}
+	type priorCreditNote struct {
+		invoiceID string
+		lines     []creditLine
+		finalize  bool
+		void      bool
+	}
+
+	// The refund invoice charged 50 on each of line_1 and line_2 and has 110 refundable.
+	// The adjustment invoice charged 80 on line_3 and has 88 adjustable.
+	refundInvoiceID := s.testData.invoices.finalized.ID
+	adjustmentInvoiceID := s.testData.invoices.pending.ID
+
+	tests := []struct {
+		name      string
+		prior     []priorCreditNote
+		invoiceID string
+		lines     []creditLine
+		errString string
+	}{
+		{
+			name:      "negative_line_amount_is_rejected",
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 20}, {"line_2", -10}},
+			errString: "credit amount must be positive",
+		},
+		{
+			name:      "zero_line_amount_is_rejected",
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 0}},
+			errString: "credit amount must be positive",
+		},
+		{
+			name:      "repeated_line_in_one_request_summed_against_line_charge",
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 30}, {"line_1", 30}},
+			errString: "credit amount too high for line item",
+		},
+		{
+			name:      "repeated_line_in_one_request_within_line_charge",
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 25}, {"line_1", 25}},
+		},
+		{
+			name:      "finalized_credit_on_line_reduces_what_remains",
+			prior:     []priorCreditNote{{invoiceID: refundInvoiceID, lines: []creditLine{{"line_1", 40}}, finalize: true}},
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 20}},
+			errString: "credit amount too high for line item",
+		},
+		{
+			name:      "follow_up_within_remaining_line_credit",
+			prior:     []priorCreditNote{{invoiceID: refundInvoiceID, lines: []creditLine{{"line_1", 40}}, finalize: true}},
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 10}, {"line_2", 50}},
+		},
+		{
+			name:      "draft_credit_does_not_consume_line_until_finalized",
+			prior:     []priorCreditNote{{invoiceID: refundInvoiceID, lines: []creditLine{{"line_1", 40}}}},
+			invoiceID: refundInvoiceID,
+			lines:     []creditLine{{"line_1", 20}},
+		},
+		{
+			name: "voided_credit_frees_the_line",
+			prior: []priorCreditNote{
+				{invoiceID: adjustmentInvoiceID, lines: []creditLine{{"line_3", 60}}, finalize: true, void: true},
+			},
+			invoiceID: adjustmentInvoiceID,
+			lines:     []creditLine{{"line_3", 60}},
+		},
+	}
+
+	toRequest := func(invoiceID string, lines []creditLine, idempotencyKey string) *dto.CreateCreditNoteRequest {
+		lineItems := make([]dto.CreateCreditNoteLineItemRequest, 0, len(lines))
+		for _, line := range lines {
+			lineItems = append(lineItems, dto.CreateCreditNoteLineItemRequest{
+				InvoiceLineItemID: line.lineID,
+				Amount:            decimal.NewFromFloat(line.amount),
+			})
+		}
+		return &dto.CreateCreditNoteRequest{
+			InvoiceID:      invoiceID,
+			Reason:         types.CreditNoteReasonBillingError,
+			IdempotencyKey: &idempotencyKey,
+			LineItems:      lineItems,
+		}
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+
+			for i, prior := range tt.prior {
+				priorReq := toRequest(prior.invoiceID, prior.lines, fmt.Sprintf("%s-prior-%d", tt.name, i))
+				priorReq.ProcessCreditNote = prior.finalize
+				created, err := s.service.CreateCreditNote(s.GetContext(), priorReq)
+				s.Require().NoError(err)
+				if prior.void {
+					s.Require().NoError(s.service.VoidCreditNote(s.GetContext(), created.ID))
+				}
+			}
+
+			_, err := s.service.CreateCreditNote(s.GetContext(), toRequest(tt.invoiceID, tt.lines, tt.name))
+			if tt.errString != "" {
+				s.Error(err)
+				s.Contains(err.Error(), tt.errString)
+				return
+			}
+			s.NoError(err)
+		})
 	}
 }
 
