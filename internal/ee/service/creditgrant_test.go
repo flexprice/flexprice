@@ -520,6 +520,63 @@ func (s *CreditGrantServiceTestSuite) TestProcessScheduledCreditGrantApplication
 	s.Equal(decimal.NewFromInt(75), processedApp.Credits)
 }
 
+func (s *CreditGrantServiceTestSuite) TestProcessScheduledCreditGrantApplications_OnlyDueApplications() {
+	tests := []struct {
+		name         string
+		scheduledFor time.Duration
+		wantTotal    int
+		wantStatus   types.ApplicationStatus
+	}{
+		{name: "past application is applied", scheduledFor: -time.Hour, wantTotal: 1, wantStatus: types.ApplicationStatusApplied},
+		{name: "future application stays pending", scheduledFor: 24 * time.Hour, wantTotal: 0, wantStatus: types.ApplicationStatusPending},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+
+			grant, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), dto.CreateCreditGrantRequest{
+				Name:           "Due Check Grant",
+				Scope:          types.CreditGrantScopeSubscription,
+				SubscriptionID: &s.testData.subscription.ID,
+				PlanID:         &s.testData.plan.ID,
+				Credits:        decimal.NewFromInt(25),
+				Cadence:        types.CreditGrantCadenceOneTime,
+				ExpirationType: types.CreditGrantExpiryTypeNever,
+				StartDate:      &s.testData.now,
+			})
+			s.NoError(err)
+
+			periodEnd := s.testData.now.Add(60 * 24 * time.Hour)
+			application := &creditgrantapplication.CreditGrantApplication{
+				ID:                              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CREDIT_GRANT_APPLICATION),
+				CreditGrantID:                   grant.CreditGrant.ID,
+				SubscriptionID:                  s.testData.subscription.ID,
+				ScheduledFor:                    s.testData.now.Add(tt.scheduledFor),
+				PeriodStart:                     s.testData.now.Add(30 * 24 * time.Hour),
+				PeriodEnd:                       &periodEnd,
+				ApplicationStatus:               types.ApplicationStatusPending,
+				ApplicationReason:               types.ApplicationReasonRecurringCreditGrant,
+				SubscriptionStatusAtApplication: s.testData.subscription.SubscriptionStatus,
+				Credits:                         decimal.NewFromInt(25),
+				Metadata:                        types.Metadata{},
+				IdempotencyKey:                  "due_check_" + tt.name,
+				EnvironmentID:                   types.GetEnvironmentID(s.GetContext()),
+				BaseModel:                       types.GetDefaultBaseModel(s.GetContext()),
+			}
+			s.NoError(s.GetStores().CreditGrantApplicationRepo.Create(s.GetContext(), application))
+
+			response, err := s.creditGrantService.ProcessScheduledCreditGrantApplications(s.GetContext())
+			s.NoError(err)
+			s.Equal(tt.wantTotal, response.TotalApplicationsCount)
+
+			stored, err := s.GetStores().CreditGrantApplicationRepo.Get(s.GetContext(), application.ID)
+			s.NoError(err)
+			s.Equal(tt.wantStatus, stored.ApplicationStatus)
+		})
+	}
+}
+
 // Test Case 7: Create a credit grant application with default values and check processing
 func (s *CreditGrantServiceTestSuite) TestCreditGrantApplicationDefaultProcessing() {
 	// Create a basic credit grant
