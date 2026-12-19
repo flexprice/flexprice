@@ -1838,7 +1838,7 @@ func (s *PaymentService) CreateExternalPaymentRecord(ctx context.Context, paymen
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     invoiceID,
 		PaymentMethodType: types.PaymentMethodTypeCard, // Mark as card payment
-		Amount:            amount,
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          strings.ToUpper(string(paymentIntent.Currency)),
 		PaymentGateway:    &gatewayType,
 		ProcessPayment:    false, // Don't process - already succeeded in Stripe

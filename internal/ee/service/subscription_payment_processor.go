@@ -793,7 +793,7 @@ func (s *subscriptionPaymentProcessor) processPaymentMethodCharge(
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypeCard,
 		PaymentMethodID:   paymentMethodID,
-		Amount:            amount,
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          inv.Currency,
 		ProcessPayment:    true,
 		Metadata: types.Metadata{

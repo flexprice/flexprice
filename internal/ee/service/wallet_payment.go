@@ -331,7 +331,7 @@ func (s *walletPaymentService) createWalletPayment(
 
 	// Create payment request
 	paymentReq := dto.CreatePaymentRequest{
-		Amount:            paymentAmount,
+		Amount:            decimal.NewNullDecimal(paymentAmount),
 		Currency:          inv.Currency,
 		PaymentMethodType: types.PaymentMethodTypeCredits,
 		PaymentMethodID:   w.ID,
@@ -411,9 +411,8 @@ func (s *walletPaymentService) calculateAllowedPaymentAmount(
 		}
 	}
 
-	// Return the minimum of allowed amount and wallet balance
-	// Don't limit by remainingAmount here as priceTypeAmounts already reflects what's left
-	return decimal.Min(allowedAmount, w.Balance)
+	// Line item totals ignore earlier partial payments, so the invoice's remaining balance still caps the amount.
+	return decimal.Min(allowedAmount, w.Balance, remainingAmount)
 }
 
 // updatePriceTypeAmountsAfterPayment updates the price type amounts after a payment is made

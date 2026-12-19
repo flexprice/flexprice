@@ -47,10 +47,12 @@ type fakePaymentService struct {
 	mu    sync.Mutex
 	byKey map[string]string
 	byID  map[string]dto.PaymentResponse
+	// amounts holds the amount of each payment created, by id.
+	amounts map[string]decimal.Decimal
 }
 
 func newFakePaymentService() *fakePaymentService {
-	return &fakePaymentService{byKey: map[string]string{}, byID: map[string]dto.PaymentResponse{}}
+	return &fakePaymentService{byKey: map[string]string{}, byID: map[string]dto.PaymentResponse{}, amounts: map[string]decimal.Decimal{}}
 }
 
 func (f *fakePaymentService) seed(key string, p dto.PaymentResponse) {
@@ -84,6 +86,7 @@ func (f *fakePaymentService) CreatePayment(_ context.Context, req *dto.CreatePay
 	p := dto.PaymentResponse{ID: "pay_" + req.IdempotencyKey, PaymentStatus: types.PaymentStatusInitiated}
 	f.byKey[req.IdempotencyKey] = p.ID
 	f.byID[p.ID] = p
+	f.amounts[p.ID] = req.Amount.Decimal
 	return &p, nil
 }
 
@@ -131,6 +134,7 @@ func (d *fakeDB) WithTx(ctx context.Context, fn func(context.Context) error) err
 	d.payments.mu.Lock()
 	savedByID := maps.Clone(d.payments.byID)
 	savedByKey := maps.Clone(d.payments.byKey)
+	savedAmounts := maps.Clone(d.payments.amounts)
 	d.payments.mu.Unlock()
 
 	err := fn(ctx)
@@ -141,6 +145,7 @@ func (d *fakeDB) WithTx(ctx context.Context, fn func(context.Context) error) err
 	defer d.payments.mu.Unlock()
 	d.payments.byID = savedByID
 	d.payments.byKey = savedByKey
+	d.payments.amounts = savedAmounts
 	return err
 }
 
@@ -151,6 +156,7 @@ type fakeInvoiceService struct {
 	mu            sync.Mutex
 	reconciled    int
 	failReconcile int
+	applied       []decimal.Decimal
 }
 
 func (f *fakeInvoiceService) GetInvoice(_ context.Context, id string) (*dto.InvoiceResponse, error) {
@@ -165,6 +171,7 @@ func (f *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.R
 		return ierr.NewError("reconcile failed").Mark(ierr.ErrInternal)
 	}
 	f.reconciled++
+	f.applied = append(f.applied, *req.Amount)
 	return nil
 }
 
@@ -289,4 +296,140 @@ func TestHandleExternalPaymentFromWebhook_RollbackKeepsPaymentUnfinished(t *test
 
 	require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
 	require.Equal(t, 1, invoices.reconciled)
+}
+
+// The payment recorded for a Flexprice invoice carries only the lines QuickBooks applied to that invoice, the same
+// amount the invoice is reconciled with, so the invoice's succeeded payments never exceed what was paid against it.
+func TestHandleExternalPaymentFromWebhook_RecordsInvoiceAllocation(t *testing.T) {
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+
+	invoiceLine := func(amount float64, qbInvoiceIDs ...string) PaymentLine {
+		line := PaymentLine{Amount: amount}
+		for _, id := range qbInvoiceIDs {
+			line.LinkedTxn = append(line.LinkedTxn, LinkedTxn{TxnId: id, TxnType: "Invoice"})
+		}
+		return line
+	}
+	creditMemoLine := PaymentLine{Amount: 25, LinkedTxn: []LinkedTxn{{TxnId: "qb_cm_1", TxnType: "CreditMemo"}}}
+
+	tests := []struct {
+		name        string
+		lines       []PaymentLine
+		wantApplied string
+		wantUnknown bool
+	}{
+		{name: "one invoice", lines: []PaymentLine{invoiceLine(40, "qb_inv_1")}, wantApplied: "40"},
+		{name: "split across two invoices", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), invoiceLine(60, "qb_inv_2")}, wantApplied: "40"},
+		{name: "invoice beside a credit memo", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), creditMemoLine}, wantApplied: "40"},
+		{name: "two lines on the same invoice", lines: []PaymentLine{invoiceLine(30.1, "qb_inv_1"), invoiceLine(9.9, "qb_inv_1"), invoiceLine(60, "qb_inv_2")}, wantApplied: "40"},
+		{name: "one line over two invoices is not split", lines: []PaymentLine{invoiceLine(100, "qb_inv_1", "qb_inv_2")}, wantUnknown: true},
+		{name: "own line beside a shared line is not split", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), invoiceLine(60, "qb_inv_1", "qb_inv_2")}, wantUnknown: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payments := newFakePaymentService()
+			invoices := &fakeInvoiceService{}
+			svc := NewPaymentService(PaymentServiceParams{
+				Client:                       &fakeQBClient{payment: &PaymentResponse{ID: "qb_pay_1", TotalAmt: 100, Line: tt.lines}},
+				EntityIntegrationMappingRepo: fakeMappingRepo{},
+				Logger:                       log,
+			})
+
+			err := svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, &fakeDB{payments: payments})
+
+			if tt.wantUnknown {
+				require.Error(t, err)
+				require.False(t, ierr.IsValidation(err), "the webhook must answer a server error, not 400")
+				require.Empty(t, payments.byID)
+				require.Empty(t, invoices.applied)
+				return
+			}
+			require.NoError(t, err)
+			want := decimal.RequireFromString(tt.wantApplied)
+			require.Len(t, payments.amounts, 1)
+			for _, recorded := range payments.amounts {
+				require.True(t, want.Equal(recorded), "recorded %s", recorded)
+			}
+			require.Len(t, invoices.applied, 1)
+			require.True(t, want.Equal(invoices.applied[0]), "applied %s", invoices.applied[0])
+		})
+	}
+}
+
+// A payment whose share of the invoice is unknown is left unrecorded, so a later delivery with its lines split per
+// invoice records the invoice's full share.
+func TestHandleExternalPaymentFromWebhook_UnknownAllocationIsImportedOnRedelivery(t *testing.T) {
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+
+	qbClient := &fakeQBClient{payment: &PaymentResponse{ID: "qb_pay_1", TotalAmt: 100, Line: []PaymentLine{
+		{Amount: 40, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 60, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}, {TxnId: "qb_inv_2", TxnType: "Invoice"}}},
+	}}}
+	payments := newFakePaymentService()
+	invoices := &fakeInvoiceService{}
+	db := &fakeDB{payments: payments}
+	svc := NewPaymentService(PaymentServiceParams{
+		Client:                       qbClient,
+		EntityIntegrationMappingRepo: fakeMappingRepo{},
+		Logger:                       log,
+	})
+
+	require.Error(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
+	require.Empty(t, payments.byID)
+
+	qbClient.payment = &PaymentResponse{ID: "qb_pay_1", TotalAmt: 100, Line: []PaymentLine{
+		{Amount: 40, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 25, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 35, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_2", TxnType: "Invoice"}}},
+	}}
+	require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
+
+	want := decimal.NewFromInt(65)
+	require.Len(t, invoices.applied, 1)
+	require.True(t, want.Equal(invoices.applied[0]), "applied %s", invoices.applied[0])
+}
+
+type emptyMappingRepo struct {
+	entityintegrationmapping.Repository
+}
+
+func (emptyMappingRepo) List(_ context.Context, _ *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+	return nil, nil
+}
+
+// A shared line only fails the webhook for a payment that would otherwise be imported now.
+func TestHandleExternalPaymentFromWebhook_UnknownAllocationOutsideImportIsSkipped(t *testing.T) {
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+
+	sharedLine := PaymentLine{Amount: 100, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}, {TxnId: "qb_inv_2", TxnType: "Invoice"}}}
+	qbPaymentID := "qb_pay_1"
+
+	tests := []struct {
+		name            string
+		mappings        entityintegrationmapping.Repository
+		alreadyImported bool
+	}{
+		{name: "invoice not in Flexprice", mappings: emptyMappingRepo{}},
+		{name: "payment already imported", mappings: fakeMappingRepo{}, alreadyImported: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payments := newFakePaymentService()
+			if tt.alreadyImported {
+				payments.byID["pay_existing"] = dto.PaymentResponse{GatewayPaymentID: &qbPaymentID}
+			}
+			invoices := &fakeInvoiceService{}
+			svc := NewPaymentService(PaymentServiceParams{
+				Client:                       &fakeQBClient{payment: &PaymentResponse{ID: qbPaymentID, TotalAmt: 100, Line: []PaymentLine{sharedLine}}},
+				EntityIntegrationMappingRepo: tt.mappings,
+				Logger:                       log,
+			})
+
+			require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), qbPaymentID, payments, invoices, &fakeDB{payments: payments}))
+			require.Empty(t, invoices.applied)
+		})
+	}
 }

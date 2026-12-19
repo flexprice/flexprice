@@ -1576,7 +1576,7 @@ func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
 
 				// Create a payment record and process it to succeeded status
 				payment, err := paymentService.CreatePayment(s.GetContext(), &dto.CreatePaymentRequest{
-					Amount:            decimal.NewFromFloat(100),
+					Amount:            decimal.NewNullDecimal(decimal.NewFromFloat(100)),
 					Currency:          "usd",
 					PaymentMethodType: types.PaymentMethodTypeOffline,
 					DestinationType:   types.PaymentDestinationTypeInvoice,
