@@ -981,6 +981,63 @@ func (s *CreditNoteServiceSuite) TestVoidCreditNote() {
 	}
 }
 
+func (s *CreditNoteServiceSuite) TestVoidCreditNote_ReopensSettledInvoice() {
+	tests := []struct {
+		name       string
+		amountPaid int64
+		adjustment int64
+	}{
+		{name: "unpaid invoice", amountPaid: 0, adjustment: 100},
+		{name: "partly paid invoice", amountPaid: 40, adjustment: 60},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			total := decimal.NewFromInt(100)
+			paid := decimal.NewFromInt(tt.amountPaid)
+			inv := &invoice.Invoice{
+				ID:              s.GetUUID(),
+				CustomerID:      s.testData.customer.ID,
+				InvoiceType:     types.InvoiceTypeOneOff,
+				InvoiceStatus:   types.InvoiceStatusFinalized,
+				PaymentStatus:   types.PaymentStatusPending,
+				Currency:        "usd",
+				Subtotal:        total,
+				Total:           total,
+				AmountDue:       total,
+				AmountPaid:      paid,
+				AmountRemaining: total.Sub(paid),
+				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+			}
+			lineItem := &invoice.InvoiceLineItem{
+				ID:        s.GetUUID(),
+				InvoiceID: inv.ID,
+				Amount:    total,
+				Currency:  "usd",
+				BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+			}
+			inv.LineItems = []*invoice.InvoiceLineItem{lineItem}
+			s.Require().NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(s.GetContext(), inv))
+
+			creditNote, err := s.service.CreateCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
+				InvoiceID:         inv.ID,
+				Reason:            types.CreditNoteReasonBillingError,
+				ProcessCreditNote: true,
+				LineItems: []dto.CreateCreditNoteLineItemRequest{
+					{InvoiceLineItemID: lineItem.ID, Amount: decimal.NewFromInt(tt.adjustment)},
+				},
+			})
+			s.Require().NoError(err)
+			s.Require().NoError(s.service.VoidCreditNote(s.GetContext(), creditNote.ID))
+
+			voided, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), inv.ID)
+			s.Require().NoError(err)
+			s.True(voided.AmountRemaining.Equal(total.Sub(paid)), "amount remaining = %s", voided.AmountRemaining)
+			s.Equal(types.PaymentStatusPending, voided.PaymentStatus)
+		})
+	}
+}
+
 // failOnUpdateInvoiceRepo wraps a real invoice.Repository and forces Update to
 // fail for one specific invoice ID, leaving every other method (including
 // GetForUpdate) delegated to the real repo. This is the only way to make
