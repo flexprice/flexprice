@@ -296,7 +296,7 @@ func (s *eventConsumptionService) RegisterHandler(
 			cfg.EventProcessing.BatchFlushSize,
 			cfg.EventProcessing.BatchFlushMillis,
 			defaultWriteTimeout,
-			s.eventRepo.BulkInsertEvents,
+			s.eventRepo.InsertEventBatch,
 			s.Logger,
 		)
 	}

@@ -22,7 +22,7 @@ func mkEvents(n int) []*events.Event {
 
 func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 	var calls int32
-	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		atomic.AddInt32(&calls, 1)
 		return nil
 	}, nil)
@@ -47,7 +47,7 @@ func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 }
 
 func TestEventBatcher_TimeTriggerFlushes(t *testing.T) {
-	b := newEventBatcher(10_000, 50, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(10_000, 50, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		return nil
 	}, nil)
 	defer b.Close()
@@ -60,7 +60,7 @@ func TestEventBatcher_TimeTriggerFlushes(t *testing.T) {
 
 func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 	want := errors.New("boom")
-	b := newEventBatcher(2, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(2, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		return want
 	}, nil)
 	defer b.Close()
@@ -78,10 +78,79 @@ func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 	wg.Wait()
 }
 
+// Landed-but-failed attempts never duplicate.
+func TestEventBatcher_RetryReusesDedupToken(t *testing.T) {
+	errReset := errors.New("connection reset")
+	tests := []struct {
+		name      string
+		attempt   func(n int) (lands bool, err error)
+		wantErr   bool
+		wantCalls int
+	}{
+		{"landed but reported failure is written once", func(n int) (bool, error) {
+			if n == 1 {
+				return true, errReset
+			}
+			return true, nil
+		}, false, 2},
+		{"failed before landing lands on retry", func(n int) (bool, error) {
+			if n == 1 {
+				return false, errReset
+			}
+			return true, nil
+		}, false, 2},
+		{"every attempt failing nacks", func(int) (bool, error) {
+			return false, errReset
+		}, true, writeAttempts},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var tokens []string
+			landedTokens := make(map[string]bool)
+			written := make(map[string]int)
+
+			b := newEventBatcher(2, maxFlushMillis, 0, func(_ context.Context, evts []*events.Event, token string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				tokens = append(tokens, token)
+				lands, err := tt.attempt(len(tokens))
+				if lands && !landedTokens[token] {
+					landedTokens[token] = true
+					for _, e := range evts {
+						written[e.ID]++
+					}
+				}
+				return err
+			}, nil)
+			defer b.Close()
+
+			err := b.Enqueue(context.Background(), []*events.Event{{ID: "a"}, {ID: "b"}})
+
+			mu.Lock()
+			defer mu.Unlock()
+			if tt.wantErr != (err != nil) {
+				t.Fatalf("wantErr %v, got %v", tt.wantErr, err)
+			}
+			if len(tokens) != tt.wantCalls {
+				t.Fatalf("want %d attempts, got %d", tt.wantCalls, len(tokens))
+			}
+			for _, token := range tokens {
+				if token == "" || token != tokens[0] {
+					t.Fatalf("attempts must share one token, got %v", tokens)
+				}
+			}
+			if !tt.wantErr && (written["a"] != 1 || written["b"] != 1) {
+				t.Fatalf("each event written once, got %v", written)
+			}
+		})
+	}
+}
+
 func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		close(started)
 		<-release
 		return nil
@@ -116,7 +185,7 @@ func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 // Panic fails waiters; collector survives.
 func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 	var boom int32 = 1
-	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		if atomic.LoadInt32(&boom) == 1 {
 			panic("kaboom")
 		}
@@ -153,7 +222,7 @@ func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 	block := make(chan struct{})
 	entered := make(chan struct{}, 1)
-	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -185,7 +254,7 @@ func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 	var publishDone int32
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		close(entered)
 		<-release
 		atomic.StoreInt32(&publishDone, 1)
@@ -214,7 +283,7 @@ func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 // Router drains first; batcher still flushes.
 func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 	published := make(chan struct{}, 1)
-	b := newEventBatcher(100, 20, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, 20, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		published <- struct{}{}
 		return nil
 	}, nil)
@@ -248,7 +317,7 @@ func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
 	var published, calls int32
 	release, stalled := make(chan struct{}), make(chan struct{})
-	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event, _ string) error {
 		// Stall the collector so items stay queued.
 		if atomic.AddInt32(&calls, 1) == 1 {
 			close(stalled)
@@ -303,7 +372,7 @@ func TestEventBatcher_FlushMillisBounds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b := newEventBatcher(1, tt.millis, 0, func(context.Context, []*events.Event) error { return nil }, nil)
+			b := newEventBatcher(1, tt.millis, 0, func(context.Context, []*events.Event, string) error { return nil }, nil)
 			defer b.Close()
 			if b.flushMillis != tt.want {
 				t.Fatalf("flushMillis = %d, want %d", b.flushMillis, tt.want)

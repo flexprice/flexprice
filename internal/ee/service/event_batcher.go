@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // Returned by Enqueue after Close.
@@ -20,6 +21,12 @@ const maxFlushMillis = 10 * 1000
 // Bounds one flush; stalls cannot hang shutdown.
 const defaultWriteTimeout = 30 * time.Second
 
+// Attempts per flush, all within writeTimeout.
+const writeAttempts = 3
+
+// Pause between attempts of one flush.
+const writeRetryBackoff = 100 * time.Millisecond
+
 // One message's events plus its result barrier.
 type batchItem struct {
 	events []*events.Event
@@ -29,7 +36,7 @@ type batchItem struct {
 // Coalesces Enqueue callers into one write.
 type eventBatcher struct {
 	input        chan batchItem
-	write        func(ctx context.Context, evts []*events.Event) error
+	write        func(ctx context.Context, evts []*events.Event, dedupToken string) error
 	flushSize    int
 	flushMillis  int
 	writeTimeout time.Duration
@@ -44,7 +51,7 @@ type eventBatcher struct {
 func newEventBatcher(
 	flushSize, flushMillis int,
 	writeTimeout time.Duration,
-	write func(ctx context.Context, evts []*events.Event) error,
+	write func(ctx context.Context, evts []*events.Event, dedupToken string) error,
 	log *logger.Logger,
 ) *eventBatcher {
 	if flushSize <= 0 {
@@ -125,7 +132,7 @@ func (b *eventBatcher) run() {
 		for _, it := range pending {
 			all = append(all, it.events...)
 		}
-		err := b.writeRecovered(all)
+		err := b.writeWithRetry(all)
 		for _, it := range pending {
 			it.result <- err
 		}
@@ -159,19 +166,46 @@ func (b *eventBatcher) run() {
 	}
 }
 
+// One token lets ClickHouse drop resends.
+func (b *eventBatcher) writeWithRetry(all []*events.Event) error {
+	ctx, cancel := context.WithTimeout(context.Background(), b.writeTimeout)
+	defer cancel()
+
+	dedupToken := types.GenerateUUID()
+	attemptTimeout := b.writeTimeout / writeAttempts
+
+	var err error
+	for attempt := 1; attempt <= writeAttempts; attempt++ {
+		err = b.writeRecovered(ctx, attemptTimeout, all, dedupToken)
+		if err == nil {
+			return nil
+		}
+		if attempt == writeAttempts {
+			break
+		}
+
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(writeRetryBackoff):
+		}
+	}
+	return err
+}
+
 // Turns a write panic into an error.
-func (b *eventBatcher) writeRecovered(all []*events.Event) (err error) {
+func (b *eventBatcher) writeRecovered(ctx context.Context, timeout time.Duration, all []*events.Event, dedupToken string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("write panicked: %v", r)
 			if b.logger != nil {
-				b.logger.Error(context.Background(), "event batcher write panicked", "error", err)
+				b.logger.Error(ctx, "event batcher write panicked", "error", err)
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), b.writeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return b.write(ctx, all)
+	return b.write(ctx, all, dedupToken)
 }
 
 // Close flushes pending items and stops.

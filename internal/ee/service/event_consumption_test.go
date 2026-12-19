@@ -30,6 +30,10 @@ func (r *recordingEventRepo) BulkInsertEvents(_ context.Context, evs []*events.E
 	return nil
 }
 
+func (r *recordingEventRepo) InsertEventBatch(ctx context.Context, evs []*events.Event, _ string) error {
+	return r.BulkInsertEvents(ctx, evs)
+}
+
 // TestEventConsumption_NoBillingCopy checks only the tenant's own event is stored, even where the billing tenant is local.
 func TestEventConsumption_NoBillingCopy(t *testing.T) {
 	cfg := &config.Configuration{Billing: config.BillingConfig{
@@ -149,7 +153,7 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 					eventRepo:     repo,
 				}
 				if batched {
-					s.batcher = newEventBatcher(1, maxFlushMillis, 0, repo.BulkInsertEvents, s.Logger)
+					s.batcher = newEventBatcher(1, maxFlushMillis, 0, repo.InsertEventBatch, s.Logger)
 					defer s.batcher.Close()
 				}
 				payload, err := json.Marshal(tt.evt)
@@ -181,7 +185,7 @@ type flakyEventRepo struct {
 	fail     func(ctx context.Context, call int) error
 }
 
-func (r *flakyEventRepo) BulkInsertEvents(ctx context.Context, evs []*events.Event) error {
+func (r *flakyEventRepo) InsertEventBatch(ctx context.Context, evs []*events.Event, _ string) error {
 	r.mu.Lock()
 	r.calls++
 	call := r.calls
@@ -254,7 +258,7 @@ func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
 			if flushSize == 0 {
 				flushSize = 1
 			}
-			s.batcher = newEventBatcher(flushSize, maxFlushMillis, tt.writeTimeout, repo.BulkInsertEvents, s.Logger)
+			s.batcher = newEventBatcher(flushSize, maxFlushMillis, tt.writeTimeout, repo.InsertEventBatch, s.Logger)
 			if tt.closeFirst {
 				s.batcher.Close()
 			}
@@ -318,7 +322,7 @@ func TestBatchInsert_RandomFailuresNeverLose(t *testing.T) {
 		ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
 		eventRepo:     repo,
 	}
-	s.batcher = newEventBatcher(25, 5, 0, repo.BulkInsertEvents, s.Logger)
+	s.batcher = newEventBatcher(25, 5, 0, repo.InsertEventBatch, s.Logger)
 	defer s.batcher.Close()
 
 	var wg sync.WaitGroup
