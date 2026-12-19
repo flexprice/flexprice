@@ -709,6 +709,9 @@ func (s *creditNoteService) VoidCreditNote(ctx context.Context, id string) error
 	// Publish webhook event after successful transaction
 	s.publishSystemEvent(ctx, types.WebhookEventCreditNoteUpdated, cn.ID)
 	postCreditNoteJournal(ctx, s.ServiceParams, cn.ID)
+	if originalStatus == types.CreditNoteStatusFinalized && cn.CreditNoteType == types.CreditNoteTypeAdjustment {
+		rematchBankTransactions(ctx, s.ServiceParams)
+	}
 
 	s.Logger.Info(ctx, "credit note voided successfully",
 		"credit_note_id", id,
@@ -755,6 +758,7 @@ func (s *creditNoteService) FinalizeCreditNote(ctx context.Context, id string, r
 
 	refundService := NewRefundService(s.ServiceParams)
 	var plannedRefunds []*refund.Refund
+	remainingChanged := false
 
 	// Process the credit note in transaction
 	err = s.DB.WithTx(ctx, func(tx context.Context) error {
@@ -811,9 +815,11 @@ func (s *creditNoteService) FinalizeCreditNote(ctx context.Context, id string, r
 		}
 
 		// Same tx as the refund rows above, so both commit/roll back together.
+		prevRemaining := lockedInv.AmountRemaining
 		if err := s.RecalculateInvoiceAmountsForCreditNote(tx, lockedInv, cn); err != nil {
 			return err
 		}
+		remainingChanged = !lockedInv.AmountRemaining.Equal(prevRemaining)
 
 		// The money going back includes tax the tenant already filed, so that part of the
 		// invoice's transaction is undone here, against the rows written when the credit note
@@ -866,6 +872,9 @@ func (s *creditNoteService) FinalizeCreditNote(ctx context.Context, id string, r
 	// Publish webhook event after successful transaction
 	s.publishSystemEvent(ctx, types.WebhookEventCreditNoteUpdated, cn.ID)
 	postCreditNoteJournal(ctx, s.ServiceParams, cn.ID)
+	if remainingChanged {
+		rematchBankTransactions(ctx, s.ServiceParams)
+	}
 
 	s.Logger.Info(ctx, "credit note processed successfully",
 		"credit_note_id", id,
