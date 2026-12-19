@@ -4555,6 +4555,9 @@ func (s *invoiceService) RecalculateInvoiceAmounts(ctx context.Context, invoiceI
 	} else if inv.AmountRemaining.Equal(decimal.Zero) {
 		s.Logger.Info(ctx, "invoice is fully paid, updating payment status to succeeded", "invoice_id", inv.ID)
 		inv.PaymentStatus = types.PaymentStatusSucceeded
+	} else if inv.PaymentStatus == types.PaymentStatusSucceeded || inv.PaymentStatus == types.PaymentStatusOverpaid {
+		// Voiding an adjustment credit note can leave a settled invoice owing money again.
+		inv.PaymentStatus = types.PaymentStatusPending
 	}
 
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
