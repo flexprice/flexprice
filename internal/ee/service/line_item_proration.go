@@ -316,7 +316,10 @@ func (s *lineItemProrationService) Compute(ctx context.Context, req LineItemPror
 				}
 			}
 
-			originalPaid, creditsIssued := s.creditBasisForWindow(ctx, req, entry, w)
+			originalPaid, creditsIssued, err := s.creditBasisForWindow(ctx, req, entry, w)
+			if err != nil {
+				return nil, err
+			}
 			// A merged invoice row spans every window, so earlier windows' credits draw on it too.
 			// e.g. one $30 row for a monthly item's quarter: windows credit 13.33 + 16.67 + 0, not 3 × up to $30.
 			if sub.LineItemGrouping.MergesIntoBillingPeriod() {
@@ -552,38 +555,38 @@ func (s *lineItemProrationService) applyCoupons(
 	return nil
 }
 
-// creditBasisForWindow caps a window's credit at what was billed for that window.
+// creditBasisForWindow caps a window's credit at what was invoiced for that window.
 // e.g. monthly item on a quarterly sub removed Apr 11: Apr reads April's $20 row, May its own, June its own.
+// A line item no invoice has billed earns no credit: the credit is spendable wallet balance.
 func (s *lineItemProrationService) creditBasisForWindow(
 	ctx context.Context,
 	req LineItemProrationRequest,
 	entry LineItemProrationEntry,
 	window periodWindow,
-) (originalAmountPaid, previousCredits decimal.Decimal) {
-	listTotal := s.priceService.CalculateCost(ctx, entry.CurrentPrice, entry.LineItem.Quantity)
-
-	switch entry.Action {
-	case types.ProrationActionRemoveItem, types.ProrationActionPriceChange, types.ProrationActionCancellation:
-	default:
-		return listTotal, decimal.Zero
+) (originalAmountPaid, previousCredits decimal.Decimal, err error) {
+	if !entry.Action.CapsCreditAtBilled() {
+		listTotal := s.priceService.CalculateCost(ctx, entry.CurrentPrice, entry.LineItem.Quantity)
+		return listTotal, decimal.Zero, nil
 	}
 
 	asOf := req.EffectiveDate
 	if window.Start.After(asOf) {
 		asOf = window.Start
 	}
+	// An item starting later in the window was billed from its own start date.
+	if itemStart := entry.LineItem.StartDate; itemStart.After(asOf) && itemStart.Before(window.End) {
+		asOf = itemStart
+	}
 
 	billed, err := s.params.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(
 		ctx, []string{entry.LineItem.ID}, asOf,
 	)
 	if err != nil {
-		s.params.Logger.Info(ctx, "failed to read billed amounts for credit basis, falling back to list price",
-			"error", err,
-			"subscription_id", req.Subscription.ID,
-			"line_item_id", entry.LineItem.ID)
+		return decimal.Zero, decimal.Zero, err
 	}
 
-	return creditBasis(entry.LineItem, billed, listTotal)
+	originalAmountPaid, previousCredits = creditBasis(entry.LineItem, billed)
+	return originalAmountPaid, previousCredits, nil
 }
 
 func (s *lineItemProrationService) buildProrationParams(

@@ -126,6 +126,19 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription_ImmediateProrationKeyU
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(
 		s.GetContext(), sub, []*subscription.SubscriptionLineItem{lineItem}))
+	s.NoError(s.GetStores().InvoiceLineItemRepo.Create(s.GetContext(), &invoice.InvoiceLineItem{
+		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+		InvoiceID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:             sub.CustomerID,
+		SubscriptionID:         &sub.ID,
+		SubscriptionLineItemID: &lineItem.ID,
+		Amount:                 advancePrice.Amount,
+		Quantity:               lineItem.Quantity,
+		Currency:               sub.Currency,
+		PeriodStart:            &periodStart,
+		PeriodEnd:              &periodEnd,
+		BaseModel:              types.GetDefaultBaseModel(s.GetContext()),
+	}))
 
 	// Snapshot the pre-cancellation period, which is what the key must be built from.
 	preCancellation := *sub

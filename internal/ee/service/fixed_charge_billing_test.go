@@ -12,6 +12,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -1962,6 +1963,7 @@ func (s *PropSuite) runScenario(sc propScenario, seed int64, res *propResult) {
 
 	s.checkLines(sc, seed, res, sub, amount, periods, attachIdx, itemStart, loc, lines)
 	if !sc.midAttach && sc.cadence == types.InvoiceCadenceAdvance {
+		s.recordBilledLines(sub, item, lines)
 		s.checkCredits(sc, seed, res, sub, item, pr, periods, r, loc)
 	}
 }
@@ -2098,6 +2100,27 @@ func (s *PropSuite) checkLines(sc propScenario, seed int64, res *propResult, sub
 
 func (sc propScenario) cadenceShorterOrEqual() bool {
 	return !(sc.itemCad.months() > 0 && sc.subCad.months() > 0 && sc.itemCad.months() > sc.subCad.months())
+}
+
+// recordBilledLines stores the lines the scenario billed, since credits are capped at what was invoiced.
+func (s *PropSuite) recordBilledLines(sub *subscription.Subscription, item *subscription.SubscriptionLineItem, lines []propLine) {
+	ctx := s.GetContext()
+	for _, l := range lines {
+		start, end := l.start, l.end
+		s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+			ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+			InvoiceID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+			CustomerID:             sub.CustomerID,
+			SubscriptionID:         &sub.ID,
+			SubscriptionLineItemID: &item.ID,
+			Amount:                 l.amount,
+			Quantity:               item.Quantity,
+			Currency:               item.Currency,
+			PeriodStart:            &start,
+			PeriodEnd:              &end,
+			BaseModel:              types.GetDefaultBaseModel(ctx),
+		}))
+	}
 }
 
 // checkCredits: remove == cancel, and add at t == remove at t, for an item active since the sub start.
