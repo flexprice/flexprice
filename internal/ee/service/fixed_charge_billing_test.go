@@ -1454,15 +1454,41 @@ func (s *FixedChargeProrationSuite) TestBackdatedAddonPeriodsCreateProrations() 
 // Anchor later on the start day: the first period ends at the anchor.
 // e.g. start Jan 31 00:00, anchor Jan 31 12:00 → [Jan 31 00:00, Jan 31 12:00) of [Dec 31 12:00, Jan 31 12:00) = $0.50.
 func (s *FixedChargeProrationSuite) TestAnchorLaterInTheDayFirstPeriod() {
-	start := pvUTC(2026, time.January, 31)
-	sc := s.build(pvSubSpec{
-		cycle: types.BillingCycleAnniversary, period: types.BILLING_PERIOD_MONTHLY,
-		start: start, anchor: start.Add(12 * time.Hour), behavior: types.ProrationBehaviorCreateProrations,
-		items: []pvItemSpec{flat("plan", types.BILLING_PERIOD_MONTHLY, "31")},
-	})
-	s.Equal(time.Date(2026, time.January, 31, 12, 0, 0, 0, time.UTC), sc.sub.CurrentPeriodEnd)
-	total, _ := s.current(sc)
-	s.expect("stub up to the anchor", "0.50", total)
+	cases := []struct {
+		name       string
+		period     types.BillingPeriod
+		tz         string
+		start      time.Time
+		fullEnd    time.Time
+		amount     string
+		stubAmount string
+	}{
+		{"monthly", types.BILLING_PERIOD_MONTHLY, "UTC", pvUTC(2026, time.January, 31), time.Date(2026, time.February, 28, 12, 0, 0, 0, time.UTC), "31", "0.50"},
+		{"daily IST", types.BILLING_PERIOD_DAILY, "Asia/Calcutta", pvAt(2027, time.January, 15, "Asia/Calcutta"), pvAt(2027, time.January, 16, "Asia/Calcutta").Add(12 * time.Hour), "10", "5.00"},
+		{"weekly IST", types.BILLING_PERIOD_WEEKLY, "Asia/Calcutta", pvAt(2027, time.January, 15, "Asia/Calcutta"), pvAt(2027, time.January, 22, "Asia/Calcutta").Add(12 * time.Hour), "14", "1.00"},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			anchor := tc.start.Add(12 * time.Hour)
+			sc := s.build(pvSubSpec{
+				cycle: types.BillingCycleAnniversary, period: tc.period, tz: tc.tz,
+				start: tc.start, anchor: anchor, behavior: types.ProrationBehaviorCreateProrations,
+				items: []pvItemSpec{flat("plan", tc.period, tc.amount)},
+			})
+			s.Equal(anchor, sc.sub.CurrentPeriodEnd)
+			total, _ := s.current(sc)
+			s.expect("stub up to the anchor", tc.stubAmount, total)
+			next, err := types.NextBillingDate(&types.NextBillingDateParams{
+				CurrentPeriodStart: sc.sub.CurrentPeriodEnd, BillingAnchor: anchor,
+				Unit: 1, Period: tc.period, Timezone: tc.tz,
+			})
+			s.Require().NoError(err)
+			s.Equal(tc.fullEnd, next)
+			sc.setCurrent(anchor, next)
+			total, _ = s.current(sc)
+			s.expect("first full renewal", tc.amount, total)
+		})
+	}
 }
 
 // A longer item on an anniversary sub whose anchor is later in the day than the start: the item's
@@ -1671,13 +1697,7 @@ func propSameLocalDay(a, b time.Time, loc *time.Location) bool {
 // checkSubPeriods: the first sub period ends on the first grid date after the start; every later
 // period is one grid step.
 func (s *PropSuite) checkSubPeriods(sc propScenario, seed int64, res *propResult, start, anchor time.Time, periods []types.Period, loc *time.Location) bool {
-	st, a := start.In(loc), anchor.In(loc)
-	from := st
-	if sc.subCad.months() == 0 {
-		// DAILY/WEEKLY still compare on the anchor's clock.
-		from = time.Date(st.Year(), st.Month(), st.Day(), a.Hour(), a.Minute(), a.Second(), 0, loc)
-	}
-	if want := propNextBoundary(anchor, sc.subCad, from.Add(time.Second), loc); !periods[0].End.Equal(want) {
+	if want := propNextBoundary(anchor, sc.subCad, start.Add(time.Second), loc); !periods[0].End.Equal(want) {
 		res.failf(sc, seed, "first sub period [%s, %s) should end %s (anchor %s)", start, periods[0].End, want, anchor)
 		return false
 	}
@@ -1694,8 +1714,8 @@ func (s *PropSuite) checkSubPeriods(sc propScenario, seed int64, res *propResult
 // ---------- scenario building ----------
 
 var (
-	propSubCads  = []propCad{{types.BILLING_PERIOD_DAILY, 1}, {types.BILLING_PERIOD_WEEKLY, 1}, {types.BILLING_PERIOD_MONTHLY, 1}, {types.BILLING_PERIOD_MONTHLY, 2}, {types.BILLING_PERIOD_QUARTER, 1}, {types.BILLING_PERIOD_HALF_YEAR, 1}, {types.BILLING_PERIOD_ANNUAL, 1}}
-	propItemCads = []propCad{{types.BILLING_PERIOD_DAILY, 1}, {types.BILLING_PERIOD_WEEKLY, 1}, {types.BILLING_PERIOD_MONTHLY, 1}, {types.BILLING_PERIOD_MONTHLY, 2}, {types.BILLING_PERIOD_MONTHLY, 3}, {types.BILLING_PERIOD_QUARTER, 1}, {types.BILLING_PERIOD_HALF_YEAR, 1}, {types.BILLING_PERIOD_MONTHLY, 6}, {types.BILLING_PERIOD_ANNUAL, 1}, {types.BILLING_PERIOD_ANNUAL, 2}}
+	propSubCads  = []propCad{{types.BILLING_PERIOD_DAILY, 1}, {types.BILLING_PERIOD_DAILY, 3}, {types.BILLING_PERIOD_WEEKLY, 1}, {types.BILLING_PERIOD_WEEKLY, 2}, {types.BILLING_PERIOD_MONTHLY, 1}, {types.BILLING_PERIOD_MONTHLY, 2}, {types.BILLING_PERIOD_QUARTER, 1}, {types.BILLING_PERIOD_HALF_YEAR, 1}, {types.BILLING_PERIOD_ANNUAL, 1}}
+	propItemCads = []propCad{{types.BILLING_PERIOD_DAILY, 1}, {types.BILLING_PERIOD_DAILY, 3}, {types.BILLING_PERIOD_WEEKLY, 1}, {types.BILLING_PERIOD_WEEKLY, 2}, {types.BILLING_PERIOD_MONTHLY, 1}, {types.BILLING_PERIOD_MONTHLY, 2}, {types.BILLING_PERIOD_MONTHLY, 3}, {types.BILLING_PERIOD_QUARTER, 1}, {types.BILLING_PERIOD_HALF_YEAR, 1}, {types.BILLING_PERIOD_MONTHLY, 6}, {types.BILLING_PERIOD_ANNUAL, 1}, {types.BILLING_PERIOD_ANNUAL, 2}}
 	propTZs      = []string{"UTC", "America/New_York", "Asia/Kolkata", "Australia/Sydney", "Asia/Kathmandu"}
 	propAmounts  = []string{"31", "90", "365", "100", "12.34", "999.99", "0.07"}
 )

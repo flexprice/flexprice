@@ -107,21 +107,6 @@ func behaviorName(prorate bool) string {
 	return "none"
 }
 
-// knownIssueFor names a product deviation from the spec an opening row would hit. Daily and
-// weekly NextBillingDate still steps from the start instead of using the anchor grid: with
-// count > 1 and an anchor off the start, or a daily anchor later on the start's local day, the
-// first period ends one step past the anchor and create_prorations over-charges.
-func knownIssueFor(spec subSpec) string {
-	if spec.cad.days() == 0 {
-		return ""
-	}
-	if (spec.cad.n() > 1 && (spec.calendar || spec.anchorMode != anchorDefault)) ||
-		(spec.cad.period == periodDaily && spec.anchorMode == anchorNear) {
-		return "daily/weekly first period ends one step past the anchor (NextBillingDate ignores the anchor grid)"
-	}
-	return ""
-}
-
 // lifecycleSpecs is the creation matrix: sub cadence × cycle/anchor × proration, with
 // timezone and pricing model rotated across rows.
 func lifecycleSpecs() []struct {
@@ -161,7 +146,7 @@ func buildCatalog() []scenario {
 	for _, row := range lifecycleSpecs() {
 		spec := row.spec
 		all = append(all,
-			scenario{family: FamilyOpening, name: "opening/" + row.name, knownIssue: knownIssueFor(spec), run: func(ctx context.Context, e *env) error {
+			scenario{family: FamilyOpening, name: "opening/" + row.name, run: func(ctx context.Context, e *env) error {
 				b, err := e.build(ctx, spec)
 				if err != nil {
 					return err

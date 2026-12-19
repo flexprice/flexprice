@@ -543,11 +543,11 @@ func TestNextBillingDate_Weekly_Anniversary(t *testing.T) {
 			want:               time.Date(2024, time.March, 13, 12, 30, 45, 0, time.UTC), // Next Wednesday
 		},
 		{
-			name:               "weekly: Same weekday (Friday), unit 2",
+			name:               "weekly: off-grid Friday snaps to the next two-week anchor",
 			currentPeriodStart: time.Date(2024, time.March, 8, 18, 0, 0, 0, time.UTC),   // Friday
 			billingAnchor:      time.Date(2023, time.January, 6, 18, 0, 0, 0, time.UTC), // Friday, older date
 			unit:               2,
-			want:               time.Date(2024, time.March, 22, 18, 0, 0, 0, time.UTC), // Skip to 2nd Friday
+			want:               time.Date(2024, time.March, 15, 18, 0, 0, 0, time.UTC), // Next grid point after an off-grid start
 		},
 		{
 			name:               "weekly: Different weekday (Wed → Mon), unit 1",
@@ -575,7 +575,7 @@ func TestNextBillingDate_Weekly_Anniversary(t *testing.T) {
 			currentPeriodStart: time.Date(2024, time.March, 6, 0, 0, 0, 0, ist),     // Wednesday in IST
 			billingAnchor:      time.Date(2023, time.January, 4, 14, 30, 0, 0, ist), // Wednesday in IST
 			unit:               1,
-			want:               time.Date(2024, time.March, 13, 14, 30, 0, 0, ist), // Next Wednesday in IST
+			want:               time.Date(2024, time.March, 6, 14, 30, 0, 0, ist), // Same-day anchor has not happened yet
 		},
 	}
 
@@ -639,11 +639,11 @@ func TestNextBillingDate_Weekly_CalendarBilling(t *testing.T) {
 			want:               time.Date(2024, time.March, 18, 0, 0, 0, 0, time.UTC), // Next Monday
 		},
 		{
-			name:               "weekly: unit 2 → skip a week",
+			name:               "weekly: unit 2 opening stub ends at the calendar anchor",
 			currentPeriodStart: time.Date(2024, time.March, 6, 0, 0, 0, 0, time.UTC), // Wednesday
 			billingAnchor:      CalculateCalendarBillingAnchor(time.Date(2024, time.March, 6, 0, 0, 0, 0, time.UTC), BILLING_PERIOD_WEEKLY, ""),
 			unit:               2,
-			want:               time.Date(2024, time.March, 18, 0, 0, 0, 0, time.UTC), // Monday after next
+			want:               time.Date(2024, time.March, 11, 0, 0, 0, 0, time.UTC), // Opening stub ends at the anchor
 		},
 		{
 			name:               "weekly: crossing month boundary",
@@ -700,9 +700,56 @@ func TestNextBillingDate_Daily_Anniversary(t *testing.T) {
 		billingAnchor time.Time
 		unit          int
 		want          time.Time
+		next          []time.Time
 		wantErr       bool
 		errMsg        string
 	}{
+		{
+			name:          "fractional legacy anchor still produces whole-second billing edges",
+			currentPeriod: time.Date(2027, time.January, 15, 0, 0, 0, 987654000, ist),
+			billingAnchor: time.Date(2027, time.January, 15, 0, 0, 0, 987654000, ist),
+			unit:          1,
+			want:          time.Date(2027, time.January, 16, 0, 0, 0, 0, ist),
+		},
+		{
+			name:          "New York spring DST retains noon after the opening stub",
+			currentPeriod: time.Date(2027, time.March, 13, 0, 0, 0, 0, LoadTimezone("America/New_York")),
+			billingAnchor: time.Date(2027, time.March, 13, 12, 0, 0, 0, LoadTimezone("America/New_York")),
+			unit:          1,
+			want:          time.Date(2027, time.March, 13, 17, 0, 0, 0, time.UTC),
+			next:          []time.Time{time.Date(2027, time.March, 14, 16, 0, 0, 0, time.UTC), time.Date(2027, time.March, 15, 16, 0, 0, 0, time.UTC)},
+		},
+		{
+			name:          "New York fall DST retains noon after the opening stub",
+			currentPeriod: time.Date(2027, time.November, 6, 0, 0, 0, 0, LoadTimezone("America/New_York")),
+			billingAnchor: time.Date(2027, time.November, 6, 12, 0, 0, 0, LoadTimezone("America/New_York")),
+			unit:          1,
+			want:          time.Date(2027, time.November, 6, 16, 0, 0, 0, time.UTC),
+			next:          []time.Time{time.Date(2027, time.November, 7, 17, 0, 0, 0, time.UTC)},
+		},
+		{
+			name:          "Sydney DST retains noon after the opening stub",
+			currentPeriod: time.Date(2027, time.April, 3, 0, 0, 0, 0, LoadTimezone("Australia/Sydney")),
+			billingAnchor: time.Date(2027, time.April, 3, 12, 0, 0, 0, LoadTimezone("Australia/Sydney")),
+			unit:          1,
+			want:          time.Date(2027, time.April, 3, 1, 0, 0, 0, time.UTC),
+			next:          []time.Time{time.Date(2027, time.April, 4, 2, 0, 0, 0, time.UTC)},
+		},
+		{
+			name:          "same-day IST custom anchor ends the opening stub",
+			currentPeriod: time.Date(2027, time.January, 15, 0, 0, 0, 0, ist),
+			billingAnchor: time.Date(2027, time.January, 15, 12, 0, 0, 0, ist),
+			unit:          1,
+			want:          time.Date(2027, time.January, 15, 12, 0, 0, 0, ist),
+			next:          []time.Time{time.Date(2027, time.January, 16, 12, 0, 0, 0, ist)},
+		},
+		{
+			name:          "three-day cadence retains an earlier anchor grid",
+			currentPeriod: time.Date(2027, time.January, 16, 0, 0, 0, 0, ist),
+			billingAnchor: time.Date(2027, time.January, 15, 12, 0, 0, 0, ist),
+			unit:          3,
+			want:          time.Date(2027, time.January, 18, 12, 0, 0, 0, ist),
+		},
 		{
 			name:          "simple 10 days",
 			currentPeriod: time.Date(2024, time.March, 10, 0, 0, 0, 0, time.UTC),
@@ -791,6 +838,16 @@ func TestNextBillingDate_Daily_Anniversary(t *testing.T) {
 			}
 			if !got.Equal(tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
+			}
+			for _, want := range tt.next {
+				next, err := NextBillingDate(&NextBillingDateParams{
+					CurrentPeriodStart: got, BillingAnchor: tt.billingAnchor,
+					Unit: tt.unit, Period: BILLING_PERIOD_DAILY,
+					Timezone: tt.currentPeriod.Location().String(),
+				})
+				require.NoError(t, err)
+				require.True(t, next.Equal(want), "renewal got %v, want %v", next, want)
+				got = next
 			}
 		})
 	}
@@ -2881,8 +2938,8 @@ func TestAdvanceDays(t *testing.T) {
 
 // The first billing date is after the start, within one period, and never past an anchor ahead of the start.
 func TestNextBillingDate_FirstPeriodBounds(t *testing.T) {
-	periods := []BillingPeriod{BILLING_PERIOD_MONTHLY, BILLING_PERIOD_QUARTER, BILLING_PERIOD_HALF_YEAR, BILLING_PERIOD_ANNUAL}
-	zones := []string{"UTC", "Asia/Kolkata", "America/New_York"}
+	periods := []BillingPeriod{BILLING_PERIOD_DAILY, BILLING_PERIOD_WEEKLY, BILLING_PERIOD_MONTHLY, BILLING_PERIOD_QUARTER, BILLING_PERIOD_HALF_YEAR, BILLING_PERIOD_ANNUAL}
+	zones := []string{"UTC", "Asia/Calcutta", "Asia/Kolkata", "Asia/Kathmandu", "America/New_York", "Australia/Sydney"}
 	anchorOffsetsDays := []int{0, 5, 17, 40, 100, 200, 300}
 
 	for _, tz := range zones {
@@ -2892,7 +2949,13 @@ func TestNextBillingDate_FirstPeriodBounds(t *testing.T) {
 				for day := 0; day < 730; day += 5 {
 					start := time.Date(2024, 1, 1, 10, 37, 0, 0, loc).AddDate(0, 0, day).UTC()
 					onePeriodLater := AddMonthsClamped(start.In(loc), unit*MonthsPerPeriod(period))
+					if period == BILLING_PERIOD_DAILY {
+						onePeriodLater = start.In(loc).AddDate(0, 0, unit)
+					} else if period == BILLING_PERIOD_WEEKLY {
+						onePeriodLater = start.In(loc).AddDate(0, 0, unit*7)
+					}
 					anchors := []time.Time{CalculateCalendarBillingAnchor(start, period, tz)}
+					anchors = append(anchors, start.Add(12*time.Hour))
 					for _, offset := range anchorOffsetsDays {
 						if anchor := AdvanceDays(start, offset, tz); !anchor.After(onePeriodLater) {
 							anchors = append(anchors, anchor)
