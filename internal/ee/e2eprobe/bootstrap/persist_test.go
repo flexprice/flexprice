@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -56,7 +58,11 @@ func TestK8sStore_WriteUsesStringData(t *testing.T) {
 
 func TestK8sStore_ReadReturnsExistingKey(t *testing.T) {
 	store := newTestK8sStore(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"data":{"api-key":"c2tfZXhpc3Rpbmc=","secret-id":"c2VjcmV0X29sZA=="}}`))
+		body, _ := json.Marshal(map[string]any{"data": map[string][]byte{
+			"api-key":   []byte("sk_existing"),
+			SecretIDKey: []byte("secret_old"),
+		}})
+		_, _ = w.Write(body)
 	})
 
 	apiKey, secretID, err := store.Read(context.Background(), "flexprice", "probe-bootstrap", "api-key")
@@ -91,6 +97,42 @@ func TestK8sStore_ReadMissingSecretErrors(t *testing.T) {
 	})
 	if _, _, err := store.Read(context.Background(), "flexprice", "absent", "api-key"); err == nil {
 		t.Fatal("expected an error when the Secret does not exist")
+	}
+}
+
+func TestAPIServerClient_VerifiesTLSAgainstClusterCA(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+
+	resp, err := newAPIServerClient(caPEM).Get(srv.URL)
+	if err != nil {
+		t.Fatalf("cluster CA must verify the apiserver: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if resp, err := newAPIServerClient(nil).Get(srv.URL); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("an untrusted apiserver cert must be rejected, not skipped")
+	}
+}
+
+func TestAPIServerClient_HonorsProxyEnv(t *testing.T) {
+	transport := newAPIServerClient(nil).Transport.(*http.Transport)
+	if transport.Proxy == nil {
+		t.Fatal("proxy settings from the environment must be kept")
+	}
+}
+
+func TestK8sStore_OversizedResponseIsExplicitError(t *testing.T) {
+	store := newTestK8sStore(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, maxResponseBytes+1))
+	})
+	_, _, err := store.Read(context.Background(), "flexprice", "big", "api-key")
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("want an explicit size error, got %v", err)
 	}
 }
 

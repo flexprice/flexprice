@@ -32,6 +32,7 @@ type SecretStore interface {
 const (
 	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 	patchContentType  = "application/strategic-merge-patch+json"
+	maxResponseBytes  = 16 << 20
 )
 
 // client-go is too heavy for two calls
@@ -53,21 +54,27 @@ func NewK8sStore() (SecretStore, bool, error) {
 		return nil, false, nil
 	}
 	caPEM, err := os.ReadFile(filepath.Join(serviceAccountDir, "ca.crt"))
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, true, fmt.Errorf("read cluster CA: %w", err)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(caPEM) {
-		return nil, true, errors.New("cluster CA has no certificates")
 	}
 	return &k8sStore{
 		baseURL:   "https://" + net.JoinHostPort(host, port),
 		tokenPath: filepath.Join(serviceAccountDir, "token"),
-		client: &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
-		},
+		client:    newAPIServerClient(caPEM),
 	}, true, nil
+}
+
+// newAPIServerClient verifies the apiserver against caPEM, or the system
+// roots when the pod mounts no CA. It keeps proxy settings from the env.
+func newAPIServerClient(caPEM []byte) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	pool := x509.NewCertPool()
+	if pool.AppendCertsFromPEM(caPEM) {
+		tlsConfig.RootCAs = pool
+	}
+	transport.TLSClientConfig = tlsConfig
+	return &http.Client{Timeout: 30 * time.Second, Transport: transport}
 }
 
 func (s *k8sStore) do(ctx context.Context, method, namespace, name, contentType string, body []byte) ([]byte, error) {
@@ -90,9 +97,12 @@ func (s *k8sStore) do(ctx context.Context, method, namespace, name, contentType 
 		return nil, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxResponseBytes {
+		return nil, fmt.Errorf("apiserver response exceeds %d bytes", maxResponseBytes)
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("apiserver returned %s", resp.Status)
