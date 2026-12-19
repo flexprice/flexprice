@@ -27,8 +27,10 @@ type BillingEntityScope interface {
 	ScopeToDefault(ctx context.Context) (context.Context, error)
 	// ScopeToPayment puts the entity that owns the payment's connection in ctx, else its customer's entity; a removed connection is a validation error.
 	ScopeToPayment(ctx context.Context, p *payment.Payment) (context.Context, error)
-	// ScopeToConnection puts the published connection's owner entity in ctx; a removed or another provider's connection is not found.
+	// ScopeToConnection puts the published connection and its owner entity in ctx, so provider lookups resolve to it; a removed or another provider's connection is not found.
 	ScopeToConnection(ctx context.Context, connectionID string, provider types.SecretProvider) (context.Context, error)
+	// ScopeToOnlyConnection pins the provider's one published connection in scope; with none ctx is unchanged, and several are an invalid operation.
+	ScopeToOnlyConnection(ctx context.Context, provider types.SecretProvider) (context.Context, error)
 	// RequireProviderConnected returns a validation error when the entity in ctx has no connection for the provider.
 	RequireProviderConnected(ctx context.Context, provider types.SecretProvider) error
 }

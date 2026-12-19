@@ -164,8 +164,7 @@ func (r *connectionRepository) Get(ctx context.Context, id string) (*domainConne
 	return domainConn, nil
 }
 
-// GetByProvider is used for providers that does not support multiple connections per environment.
-// this method returns the first result only and should NOT be used if the provider supports multiple connections per environment.
+// GetByProvider returns the provider's connection for ctx; see domainConnection.ForProvider.
 func (r *connectionRepository) GetByProvider(ctx context.Context, provider types.SecretProvider) (*domainConnection.Connection, error) {
 	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "connection", "get_by_provider", map[string]interface{}{
@@ -176,31 +175,32 @@ func (r *connectionRepository) GetByProvider(ctx context.Context, provider types
 	r.log.Debug(ctx, "getting connection by provider",
 		"provider_type", provider)
 
-	notFound := ierr.NewError("connection not found").
-		WithHintf("Connection with provider %s was not found in this environment", provider).
-		Mark(ierr.ErrNotFound)
-
 	connections, err := r.ListAllPublished(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
 
-	isProvider := func(c *domainConnection.Connection) bool { return c.ProviderType == provider }
-	if c, ok := lo.Find(domainConnection.InScope(ctx, connections), isProvider); ok {
-		SetSpanSuccess(span)
-		return c, nil
+	conn, err := domainConnection.ForProvider(ctx, connections, provider)
+	if ierr.IsNotFound(err) {
+		for _, other := range connections {
+			if other.ProviderType == provider {
+				r.log.Info(ctx, "no connection for billing entity",
+					"tenant_id", types.GetTenantID(ctx),
+					"billing_entity_id", types.GetBillingEntityID(ctx),
+					"connection_id", types.GetConnectionID(ctx),
+					"provider_type", provider)
+				break
+			}
+		}
+	}
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
 	}
 
-	if lo.ContainsBy(connections, isProvider) {
-		r.log.Info(ctx, "no connection for billing entity",
-			"tenant_id", types.GetTenantID(ctx),
-			"billing_entity_id", types.GetBillingEntityID(ctx),
-			"provider_type", provider)
-	}
-
-	SetSpanError(span, notFound)
-	return nil, notFound
+	SetSpanSuccess(span)
+	return conn, nil
 }
 
 // ListPublishedByProvider returns every published connection for a provider across all tenants and
