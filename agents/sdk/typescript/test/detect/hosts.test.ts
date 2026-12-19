@@ -7,6 +7,12 @@ describe("providerFromBaseUrl", () => {
     expect(providerFromBaseUrl("https://api.anthropic.com/")).toBe("anthropic");
   });
 
+  it("knows OpenAI, Azure OpenAI and OpenRouter", () => {
+    expect(providerFromBaseUrl("https://api.openai.com/v1")).toBe("openai");
+    expect(providerFromBaseUrl("https://my-resource.openai.azure.com/openai/v1")).toBe("azure");
+    expect(providerFromBaseUrl("https://openrouter.ai/api/v1")).toBe("openrouter");
+  });
+
   it("does not match a look-alike or a non-URL", () => {
     expect(providerFromBaseUrl("https://api.anthropic.com.evil.net")).toBeUndefined();
     expect(providerFromBaseUrl("https://notanthropic.com")).toBeUndefined();

@@ -2,6 +2,8 @@ import type { Core } from "../core.js";
 import { asId } from "../labels.js";
 import type { Labels } from "../types.js";
 import { type AnthropicLikeClient, attachToAnthropic, copyAnthropic, isAnthropicClient } from "./anthropic.js";
+import { type OpenAILikeClient, attachToOpenAI, copyOpenAI, isOpenAIClient } from "./openai.js";
+import { type OpenRouterLikeClient, attachToOpenRouter, copyOpenRouter, isOpenRouterClient } from "./openrouter.js";
 
 export type WrapOptions = {
   /** Labels for every call through this client. withCustomer(), withAgent() and withTags() copies win over them. */
@@ -44,6 +46,13 @@ export function wrapClient<T>(client: T, core: Core, enabled: boolean, options: 
   try {
     if (!enabled) {
       decorate(client, undefined);
+    } else if (isOpenRouterClient(client)) {
+      const metered = attachToOpenRouter(client, core, {
+        clientLabels: { customerId: options.customerId, agentId: options.agentId, tags: options.tags },
+        provider: options.provider,
+        gateway: options.gateway,
+      });
+      decorate(client, metered ? openRouterCopier(core) : undefined);
     } else if (isAnthropicClient(client)) {
       const metered = attachToAnthropic(client, core, {
         clientLabels: { customerId: options.customerId, agentId: options.agentId, tags: options.tags },
@@ -51,6 +60,13 @@ export function wrapClient<T>(client: T, core: Core, enabled: boolean, options: 
         gateway: options.gateway,
       });
       decorate(client, metered ? anthropicCopier(core) : undefined);
+    } else if (isOpenAIClient(client)) {
+      const metered = attachToOpenAI(client, core, {
+        clientLabels: { customerId: options.customerId, agentId: options.agentId, tags: options.tags },
+        provider: options.provider,
+        gateway: options.gateway,
+      });
+      decorate(client, metered ? openAICopier(core) : undefined);
     } else {
       core.report(new Error("This client is not one the SDK can meter yet, so its calls are not metered."), "wrap");
       decorate(client, undefined);
@@ -65,6 +81,26 @@ export function wrapClient<T>(client: T, core: Core, enabled: boolean, options: 
 function anthropicCopier(core: Core): Copier {
   return (client, options, labels, refused) =>
     copyAnthropic(client as AnthropicLikeClient, core, options, {
+      clientLabels: labels,
+      provider: undefined,
+      gateway: undefined,
+      customerRefused: refused,
+    });
+}
+
+function openAICopier(core: Core): Copier {
+  return (client, options, labels, refused) =>
+    copyOpenAI(client as OpenAILikeClient, core, options, {
+      clientLabels: labels,
+      provider: undefined,
+      gateway: undefined,
+      customerRefused: refused,
+    });
+}
+
+function openRouterCopier(core: Core): Copier {
+  return (client, options, labels, refused) =>
+    copyOpenRouter(client as OpenRouterLikeClient, core, options, {
       clientLabels: labels,
       provider: undefined,
       gateway: undefined,
