@@ -556,6 +556,20 @@ func (r *CreateInvoiceRequest) validateIssueDate() error {
 	return nil
 }
 
+// ValidateClientMetadata rejects server-owned keys in metadata a client sent, since they
+// would bind the invoice to another invoice's pending credit purchase.
+func (r *CreateInvoiceRequest) ValidateClientMetadata() error {
+	for key := range r.Metadata {
+		if types.IsServerOwnedInvoiceMetadataKey(key) {
+			return ierr.NewError("metadata key is reserved").
+				WithHintf("metadata key %q is set by the server and cannot be provided", key).
+				WithReportableDetails(map[string]any{"metadata_key": key}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
 func (r *CreateInvoiceRequest) Validate() error {
 	if err := validator.ValidateRequest(r); err != nil {
 		return err

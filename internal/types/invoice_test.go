@@ -201,3 +201,48 @@ func TestInvoiceFilter_Validate_LimitWithLineItems(t *testing.T) {
 		})
 	}
 }
+
+func TestWithServerOwnedInvoiceMetadata(t *testing.T) {
+	stored := Metadata{
+		InvoiceMetadataKeyWalletTransactionID: "wtxn_stored",
+		InvoiceMetadataKeyWalletID:            "wallet_stored",
+		InvoiceMetadataKeyCreditsAmount:       "6",
+		"note":                                "old",
+	}
+	tests := []struct {
+		name      string
+		requested Metadata
+		stored    Metadata
+		want      Metadata
+	}{
+		{
+			name:      "keeps stored server-owned keys over requested values",
+			requested: Metadata{InvoiceMetadataKeyWalletTransactionID: "wtxn_forged", InvoiceMetadataKeyCreditsAmount: "600", "note": "new"},
+			stored:    stored,
+			want:      Metadata{InvoiceMetadataKeyWalletTransactionID: "wtxn_stored", InvoiceMetadataKeyWalletID: "wallet_stored", InvoiceMetadataKeyCreditsAmount: "6", "note": "new"},
+		},
+		{
+			name:      "drops requested server-owned keys the invoice never had",
+			requested: Metadata{InvoiceMetadataKeyWalletTransactionID: "wtxn_forged", "note": "new"},
+			stored:    Metadata{"note": "old"},
+			want:      Metadata{"note": "new"},
+		},
+		{
+			name:      "an empty request still keeps the purchase link",
+			requested: Metadata{},
+			stored:    stored,
+			want:      Metadata{InvoiceMetadataKeyWalletTransactionID: "wtxn_stored", InvoiceMetadataKeyWalletID: "wallet_stored", InvoiceMetadataKeyCreditsAmount: "6"},
+		},
+		{
+			name:      "nil stored metadata",
+			requested: Metadata{"note": "new"},
+			stored:    nil,
+			want:      Metadata{"note": "new"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, WithServerOwnedInvoiceMetadata(tt.requested, tt.stored))
+		})
+	}
+}

@@ -54,6 +54,11 @@ func (h *InvoiceHandler) CreateOneOffInvoice(c *gin.Context) {
 		return
 	}
 
+	if err := req.ValidateClientMetadata(); err != nil {
+		c.Error(err)
+		return
+	}
+
 	invoice, err := h.invoiceService.CreateOneOffInvoice(c.Request.Context(), req)
 	if err != nil {
 		h.logger.Error(c.Request.Context(), "failed to create invoice", "error", err)

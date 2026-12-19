@@ -39,7 +39,42 @@ const (
 	InvoiceMetadataKeyCollapsedInvoiceDisplayName InvoiceMetadataKey = "collapsed_invoice_display_name"
 	InvoiceMetadataKeyStripeHostedInvoiceURL      InvoiceMetadataKey = "stripe_hosted_invoice_url"
 	InvoiceMetadataKeyStripeInvoiceID             InvoiceMetadataKey = "stripe_invoice_id"
+
+	// The purchased-credit keys bind an invoice to the pending wallet transaction it pays
+	// for. Only the server writes them; paying an invoice that carries them grants credits.
+	InvoiceMetadataKeyWalletTransactionID InvoiceMetadataKey = "wallet_transaction_id"
+	InvoiceMetadataKeyWalletID            InvoiceMetadataKey = "wallet_id"
+	InvoiceMetadataKeyCreditsAmount       InvoiceMetadataKey = "credits_amount"
 )
+
+// IsServerOwnedInvoiceMetadataKey reports whether key may only be written by the server,
+// never taken from a client's invoice metadata.
+func IsServerOwnedInvoiceMetadataKey(key string) bool {
+	switch key {
+	case InvoiceMetadataKeyWalletTransactionID, InvoiceMetadataKeyWalletID, InvoiceMetadataKeyCreditsAmount:
+		return true
+	}
+	return false
+}
+
+// WithServerOwnedInvoiceMetadata returns requested with every server-owned key replaced by
+// its value in stored, or removed when stored has none.
+func WithServerOwnedInvoiceMetadata(requested, stored Metadata) Metadata {
+	merged := make(Metadata, len(requested))
+	for key, value := range requested {
+		if IsServerOwnedInvoiceMetadataKey(key) {
+			continue
+		}
+		merged[key] = value
+	}
+
+	for key, value := range stored {
+		if IsServerOwnedInvoiceMetadataKey(key) {
+			merged[key] = value
+		}
+	}
+	return merged
+}
 
 func CollapsedInvoiceDisplayName(md Metadata) string {
 	if md == nil {
