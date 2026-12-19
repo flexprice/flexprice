@@ -558,6 +558,11 @@ event_processing:
   # DLQ (kafka.topic_dlq) — messages are never dropped. Create the topic
   # (or enable auto.create.topics.enable) before enabling in an environment.
   topic_dlq: "event_processing_dlq"
+  # One repository call per flush, chunked.
+  batch_insert: false
+  batch_flush_size: 500
+  # Max 10000; throughput ceiling partitions/flush_millis.
+  batch_flush_millis: 50
 
 event_processing_lazy:
   enabled: true

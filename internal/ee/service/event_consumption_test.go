@@ -3,6 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +28,10 @@ type recordingEventRepo struct {
 func (r *recordingEventRepo) BulkInsertEvents(_ context.Context, evs []*events.Event) error {
 	r.inserted = append(r.inserted, evs...)
 	return nil
+}
+
+func (r *recordingEventRepo) InsertEventBatch(ctx context.Context, evs []*events.Event, _ string) error {
+	return r.BulkInsertEvents(ctx, evs)
 }
 
 // TestEventConsumption_NoBillingCopy checks only the tenant's own event is stored, even where the billing tenant is local.
@@ -127,28 +135,221 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 		mdEnv    string
 		evt      *events.Event
 		want     int
+		wantErr  bool
 	}{
-		{"consistent", "tA", "e1", mkEvt("a", "tA", "e1"), 1},
-		{"empty metadata uses payload", "", "", mkEvt("a", "tA", "e1"), 1},
-		{"tenant mismatch", "tA", "e1", mkEvt("a", "tB", "e1"), 0},
-		{"env mismatch", "tA", "e1", mkEvt("a", "tA", "e2"), 0},
+		{"consistent", "tA", "e1", mkEvt("a", "tA", "e1"), 1, false},
+		{"empty metadata uses payload", "", "", mkEvt("a", "tA", "e1"), 1, false},
+		{"empty payload scope uses metadata", "tA", "e1", mkEvt("a", "", ""), 1, false},
+		{"no environment anywhere", "tA", "", mkEvt("a", "tA", ""), 0, true},
+		{"tenant mismatch", "tA", "e1", mkEvt("a", "tB", "e1"), 0, false},
+		{"env mismatch", "tA", "e1", mkEvt("a", "tA", "e2"), 0, false},
+	}
+	for _, tt := range tests {
+		for _, batched := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/batched=%v", tt.name, batched), func(t *testing.T) {
+				repo := &recordingEventRepo{}
+				s := &eventConsumptionService{
+					ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
+					eventRepo:     repo,
+				}
+				if batched {
+					s.batcher = newEventBatcher(1, maxFlushMillis, 0, repo.InsertEventBatch, s.Logger)
+					defer s.batcher.Close()
+				}
+				payload, err := json.Marshal(tt.evt)
+				require.NoError(t, err)
+				ctx := context.WithValue(context.Background(), types.CtxTenantID, tt.mdTenant)
+				ctx = context.WithValue(ctx, types.CtxEnvironmentID, tt.mdEnv)
+
+				err = s.processMessage(ctx, message.NewMessage("m1", payload))
+				if tt.wantErr {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+				}
+				require.Len(t, repo.inserted, tt.want)
+				if tt.want > 0 {
+					assert.Equal(t, "tA", repo.inserted[0].TenantID)
+					assert.Equal(t, "e1", repo.inserted[0].EnvironmentID)
+				}
+			})
+		}
+	}
+}
+
+type flakyEventRepo struct {
+	events.Repository
+	mu       sync.Mutex
+	calls    int
+	inserted map[string]bool
+	fail     func(ctx context.Context, call int) error
+}
+
+func (r *flakyEventRepo) InsertEventBatch(ctx context.Context, evs []*events.Event, _ string) error {
+	r.mu.Lock()
+	r.calls++
+	call := r.calls
+	r.mu.Unlock()
+
+	if r.fail != nil {
+		if err := r.fail(ctx, call); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inserted == nil {
+		r.inserted = make(map[string]bool)
+	}
+	for _, e := range evs {
+		r.inserted[e.ID] = true
+	}
+	return nil
+}
+
+func (r *flakyEventRepo) has(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inserted[id]
+}
+
+// Invariant: ack implies inserted.
+func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
+	errCH := errors.New("clickhouse unavailable")
+	blank := mkEvt("blank", "tA", "e1")
+	blank.ExternalCustomerID = ""
+
+	tests := []struct {
+		name         string
+		evts         []*events.Event
+		flushSize    int
+		writeTimeout time.Duration
+		fail         func(ctx context.Context, call int) error
+		closeFirst   bool
+		cancelMid    bool
+		wantAcked    int
+	}{
+		{"insert ok", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, false, false, 1},
+		{"insert error nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
+			func(context.Context, int) error { return errCH }, false, false, 0},
+		{"failed flush nacks every waiter", []*events.Event{mkEvt("a", "tA", "e1"), mkEvt("b", "tB", "e1")}, 2, 0,
+			func(context.Context, int) error { return errCH }, false, false, 0},
+		{"insert panic nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
+			func(context.Context, int) error { panic("driver bug") }, false, false, 0},
+		{"stalled insert times out and nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 50 * time.Millisecond,
+			func(ctx context.Context, _ int) error { <-ctx.Done(); return ctx.Err() }, false, false, 0},
+		{"handler ctx cancelled mid-insert nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, false, true, 0},
+		{"enqueue after close nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, true, false, 0},
+		{"invalid event fails alone", []*events.Event{blank, mkEvt("a", "tA", "e1")}, 1, 0, nil, false, false, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &recordingEventRepo{}
+			repo := &flakyEventRepo{fail: tt.fail}
+			entered, release := make(chan struct{}), make(chan struct{})
+			if tt.cancelMid {
+				repo.fail = func(context.Context, int) error { close(entered); <-release; return nil }
+			}
 			s := &eventConsumptionService{
 				ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
 				eventRepo:     repo,
 			}
-			payload, err := json.Marshal(tt.evt)
-			require.NoError(t, err)
-			ctx := context.WithValue(context.Background(), types.CtxTenantID, tt.mdTenant)
-			ctx = context.WithValue(ctx, types.CtxEnvironmentID, tt.mdEnv)
+			flushSize := tt.flushSize
+			if flushSize == 0 {
+				flushSize = 1
+			}
+			s.batcher = newEventBatcher(flushSize, maxFlushMillis, tt.writeTimeout, repo.InsertEventBatch, s.Logger)
+			if tt.closeFirst {
+				s.batcher.Close()
+			}
+			defer s.batcher.Close()
 
-			require.NoError(t, s.processMessage(ctx, message.NewMessage("m1", payload)))
-			assert.Len(t, repo.inserted, tt.want)
+			results := make([]error, len(tt.evts))
+			var wg sync.WaitGroup
+			for i, evt := range tt.evts {
+				payload, err := json.Marshal(evt)
+				require.NoError(t, err)
+
+				ctx, cancel := context.WithCancel(scopedCtx(evt.TenantID, evt.EnvironmentID))
+				if tt.cancelMid {
+					go func() { <-entered; cancel() }()
+				}
+				defer cancel()
+
+				wg.Add(1)
+				go func(i int, msg *message.Message) {
+					defer wg.Done()
+					results[i] = s.processMessage(ctx, msg)
+				}(i, message.NewMessage("m"+evt.ID, payload))
+			}
+			wg.Wait()
+			if tt.cancelMid {
+				close(release)
+			}
+
+			acked := 0
+			for i, err := range results {
+				if err != nil {
+					continue
+				}
+				acked++
+				assert.True(t, repo.has(tt.evts[i].ID), "event %s acked but not inserted", tt.evts[i].ID)
+			}
+			assert.Equal(t, tt.wantAcked, acked)
 		})
 	}
+}
+
+// Redelivery until ack; nothing may vanish.
+func TestBatchInsert_RandomFailuresNeverLose(t *testing.T) {
+	const total = 300
+	var rngMu sync.Mutex
+	rng := rand.New(rand.NewSource(42)) // #nosec G404 -- test fault injection
+	repo := &flakyEventRepo{fail: func(context.Context, int) error {
+		rngMu.Lock()
+		roll := rng.Intn(100)
+		rngMu.Unlock()
+
+		switch {
+		case roll < 5:
+			panic("driver bug")
+		case roll < 25:
+			return errors.New("clickhouse unavailable")
+		}
+		return nil
+	}}
+	s := &eventConsumptionService{
+		ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
+		eventRepo:     repo,
+	}
+	s.batcher = newEventBatcher(25, 5, 0, repo.InsertEventBatch, s.Logger)
+	defer s.batcher.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		tenant := fmt.Sprintf("t%d", i%4)
+		evt := mkEvt(fmt.Sprintf("e%d", i), tenant, "env")
+		payload, err := json.Marshal(evt)
+		require.NoError(t, err)
+
+		wg.Add(1)
+		go func(id string, ctx context.Context, payload []byte) {
+			defer wg.Done()
+			for attempt := 0; attempt < 50; attempt++ {
+				if err := s.processMessage(ctx, message.NewMessage(id, payload)); err != nil {
+					continue
+				}
+				assert.True(t, repo.has(id), "event %s acked before insert", id)
+				return
+			}
+			t.Errorf("event %s never acked", id)
+		}(evt.ID, scopedCtx(tenant, "env"), payload)
+	}
+	wg.Wait()
+
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	assert.Len(t, repo.inserted, total)
 }
 
 func TestMeterUsageTracking_ScopeMismatchDropped(t *testing.T) {

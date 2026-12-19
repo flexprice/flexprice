@@ -1146,6 +1146,12 @@ type EventProcessingConfig struct {
 	RateLimitBackfill     int64  `mapstructure:"rate_limit_backfill" default:"1"`
 	ConsumerGroupBackfill string `mapstructure:"consumer_group_backfill" default:"v1_event_processing_backfill"`
 	TopicDLQ              string `mapstructure:"topic_dlq" default:""`
+
+	// One repository call per flush, chunked.
+	BatchInsert    bool `mapstructure:"batch_insert" default:"false"`
+	BatchFlushSize int  `mapstructure:"batch_flush_size" default:"500"`
+	// Max 10000; throughput ceiling partitions/flush_millis.
+	BatchFlushMillis int `mapstructure:"batch_flush_millis" default:"50"`
 }
 
 type EventProcessingLazyConfig struct {

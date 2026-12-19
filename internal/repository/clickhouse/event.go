@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -123,93 +124,93 @@ func (r *EventRepository) InsertEvent(ctx context.Context, event *events.Event) 
 	return nil
 }
 
-// BulkInsertEvents inserts multiple events in a bulk operation for better performance
+// BulkInsertEvents writes one INSERT per chunk.
 func (r *EventRepository) BulkInsertEvents(ctx context.Context, events []*events.Event) error {
-	if len(events) == 0 {
+	for start := 0; start < len(events); start += bulkInsertChunkSize {
+		end := min(start+bulkInsertChunkSize, len(events))
+		if err := r.insertEvents(ctx, events[start:end]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InsertEventBatch writes one deduplicated INSERT.
+func (r *EventRepository) InsertEventBatch(ctx context.Context, evts []*events.Event, dedupToken string) error {
+	if len(evts) == 0 {
 		return nil
 	}
+	ctx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
+		"insert_deduplicate":         1,
+		"insert_deduplication_token": dedupToken,
+		"async_insert_deduplicate":   1,
+	}))
+	return r.insertEvents(ctx, evts)
+}
 
-	// Start a span for this repository operation
-	// span := StartRepositorySpan(ctx, "event", "bulk_insert", map[string]interface{}{
-	// 	"event_count": len(events),
-	// })
-	// defer FinishSpan(span)
+const bulkInsertChunkSize = 100
 
-	// split events in batches of 100
-	eventsBatches := lo.Chunk(events, 100)
+// insertEvents writes evts as a single INSERT.
+func (r *EventRepository) insertEvents(ctx context.Context, evts []*events.Event) error {
+	ctx, cancel := context.WithTimeout(ctx, insertTimeout)
+	defer cancel()
 
-	for _, eventsBatch := range eventsBatches {
-		batchCtx, cancel := context.WithTimeout(ctx, insertTimeout)
-		defer cancel()
-
-		// Prepare batch statement
-		batch, err := r.store.GetConn().PrepareBatch(batchCtx, `
+	batch, err := r.store.GetConn().PrepareBatch(ctx, `
 		INSERT INTO events (
 			id, external_customer_id, customer_id, tenant_id, event_name, timestamp, source, properties, environment_id
 		)
 	`)
+	if err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to prepare batch for events").
+			Mark(ierr.ErrDatabase)
+	}
+
+	for _, event := range evts {
+		if err := event.Validate(); err != nil {
+			return err
+		}
+
+		propertiesJSON, err := json.Marshal(event.Properties)
 		if err != nil {
-			// SetSpanError(span, err)
 			return ierr.WithError(err).
-				WithHint("Failed to prepare batch for events").
-				Mark(ierr.ErrDatabase)
-		}
-
-		// Validate all events before inserting
-		for _, event := range eventsBatch {
-			if err := event.Validate(); err != nil {
-				// SetSpanError(span, err)
-				return err
-			}
-
-			propertiesJSON, err := json.Marshal(event.Properties)
-			if err != nil {
-				// SetSpanError(span, err)
-				return ierr.WithError(err).
-					WithHint("Failed to marshal event properties").
-					WithReportableDetails(map[string]interface{}{
-						"event_id": event.ID,
-					}).
-					Mark(ierr.ErrValidation)
-			}
-
-			err = batch.Append(
-				event.ID,
-				event.ExternalCustomerID,
-				event.CustomerID,
-				event.TenantID,
-				event.EventName,
-				event.Timestamp,
-				event.Source,
-				string(propertiesJSON),
-				event.EnvironmentID,
-			)
-
-			if err != nil {
-				// SetSpanError(span, err)
-				return ierr.WithError(err).
-					WithHint("Failed to append event to batch").
-					WithReportableDetails(map[string]interface{}{
-						"event_id":   event.ID,
-						"event_name": event.EventName,
-					}).
-					Mark(ierr.ErrDatabase)
-			}
-		}
-
-		// Execute the batch
-		if err := batch.Send(); err != nil {
-			// SetSpanError(span, err)
-			return ierr.WithError(err).
-				WithHint("Failed to execute batch insert for events").
+				WithHint("Failed to marshal event properties").
 				WithReportableDetails(map[string]interface{}{
-					"event_count": len(events),
+					"event_id": event.ID,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+
+		err = batch.Append(
+			event.ID,
+			event.ExternalCustomerID,
+			event.CustomerID,
+			event.TenantID,
+			event.EventName,
+			event.Timestamp,
+			event.Source,
+			string(propertiesJSON),
+			event.EnvironmentID,
+		)
+		if err != nil {
+			return ierr.WithError(err).
+				WithHint("Failed to append event to batch").
+				WithReportableDetails(map[string]interface{}{
+					"event_id":   event.ID,
+					"event_name": event.EventName,
 				}).
 				Mark(ierr.ErrDatabase)
 		}
 	}
 
-	// SetSpanSuccess(span)
+	if err := batch.Send(); err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to execute batch insert for events").
+			WithReportableDetails(map[string]interface{}{
+				"event_count": len(evts),
+			}).
+			Mark(ierr.ErrDatabase)
+	}
 	return nil
 }
 
