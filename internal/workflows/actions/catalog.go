@@ -1,0 +1,130 @@
+package actions
+
+import (
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/invopop/jsonschema"
+)
+
+// RetryPolicy is the Temporal retry policy of an action's activity.
+type RetryPolicy struct {
+	InitialInterval    time.Duration
+	BackoffCoefficient float64
+	MaximumInterval    time.Duration
+	MaximumAttempts    int32
+}
+
+var defaultRetry = RetryPolicy{
+	InitialInterval:    time.Second,
+	BackoffCoefficient: 2.0,
+	MaximumInterval:    time.Minute,
+	MaximumAttempts:    3,
+}
+
+const defaultStartToClose = 2 * time.Minute
+
+// Input is an action input that validates itself.
+type Input interface {
+	Validate() error
+}
+
+// Action is one catalog entry.
+type Action struct {
+	Name         string
+	Version      int
+	Kind         types.WorkflowActionKind
+	Category     types.WorkflowActionCategory
+	Title        string
+	Description  string
+	ActivityName string
+	StartToClose time.Duration
+	Retry        RetryPolicy
+	Entities     []types.Entity
+
+	input  func() any
+	output func() any
+}
+
+// NewInput returns an empty input struct of the action.
+func (a *Action) NewInput() Input {
+	return a.input().(Input)
+}
+
+// InputSchema returns the JSON Schema of the action's input.
+func (a *Action) InputSchema() *jsonschema.Schema {
+	return reflectSchema(a.input())
+}
+
+// OutputSchema returns the JSON Schema of the action's output.
+func (a *Action) OutputSchema() *jsonschema.Schema {
+	return reflectSchema(a.output())
+}
+
+// outputKeys lists the keys a later step may reference.
+func (a *Action) OutputKeys() []string {
+	return jsonFieldNames(reflect.TypeOf(a.output()))
+}
+
+func reflectSchema(v any) *jsonschema.Schema {
+	r := jsonschema.Reflector{DoNotReference: true, ExpandedStruct: true}
+	s := r.Reflect(v)
+	s.Version = ""
+	s.ID = ""
+	return s
+}
+
+// Catalog holds every action a workflow can use.
+type Catalog struct {
+	actions map[string]*Action
+}
+
+func NewCatalog() *Catalog {
+	entries := slices.Concat(customerActions(), subscriptionActions())
+
+	c := &Catalog{actions: make(map[string]*Action, len(entries))}
+	for _, a := range entries {
+		c.actions[a.Name+"@"+strconv.Itoa(a.Version)] = a
+	}
+	return c
+}
+
+// Lookup resolves name or name@N; a bare name is version 1.
+func (c *Catalog) Lookup(ref string) (*Action, error) {
+	name, version := ref, "1"
+	if i := strings.LastIndex(ref, "@"); i >= 0 {
+		name, version = ref[:i], ref[i+1:]
+	}
+
+	if a, ok := c.actions[name+"@"+version]; ok {
+		return a, nil
+	}
+
+	return nil, ierr.NewErrorf("unknown workflow action %q", ref).
+		WithHintf("Workflow action %s was not found.", ref).
+		Mark(ierr.ErrNotFound)
+}
+
+// List returns every action ordered by category, name and version.
+func (c *Catalog) List() []*Action {
+	out := make([]*Action, 0, len(c.actions))
+	for _, a := range c.actions {
+		out = append(out, a)
+	}
+
+	slices.SortFunc(out, func(a, b *Action) int {
+		if d := slices.Index(types.WorkflowActionCategoryValues, a.Category) - slices.Index(types.WorkflowActionCategoryValues, b.Category); d != 0 {
+			return d
+		}
+		if d := strings.Compare(a.Name, b.Name); d != 0 {
+			return d
+		}
+		return a.Version - b.Version
+	})
+	return out
+}

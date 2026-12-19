@@ -78,6 +78,7 @@ import (
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/tracing"
+	"github.com/flexprice/flexprice/internal/workflows"
 	"go.uber.org/fx"
 )
 
@@ -375,6 +376,14 @@ func NewSystemEventDomainRepository(repo *entRepo.SystemEventRepository) domains
 
 func NewGroupRepository(p RepositoryParams) group.Repository {
 	return entRepo.NewGroupRepository(p.EntClient, p.Logger, p.InMemoryCache)
+}
+
+func NewWorkflowDefinitionRepository(p RepositoryParams) workflows.Repository {
+	return entRepo.NewWorkflowDefinitionRepository(p.EntClient)
+}
+
+func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflows.VersionRepository {
+	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {

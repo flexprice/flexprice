@@ -253,6 +253,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowDefinitionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowDefinitionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowsResponse:
     properties:
       items:
@@ -5059,6 +5068,21 @@ definitions:
     required:
     - currency
     type: object
+  CreateWorkflowDefinitionRequest:
+    properties:
+      definition:
+        type: object
+      lookup_key:
+        maxLength: 255
+        type: string
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - lookup_key
+    - name
+    type: object
   CreditGrantApplicationResponse:
     properties:
       application_reason:
@@ -7881,6 +7905,13 @@ definitions:
       items:
         items:
           $ref: '#/definitions/ViewResponse'
+        type: array
+    type: object
+  ListWorkflowActionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowActionResponse'
         type: array
     type: object
   ManualBalanceDebitRequest:
@@ -12546,6 +12577,17 @@ definitions:
       name:
         type: string
     type: object
+  UpdateWorkflowDefinitionRequest:
+    properties:
+      definition:
+        type: object
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - name
+    type: object
   UsageAnalyticInstalment:
     properties:
       amount:
@@ -13214,6 +13256,96 @@ definitions:
       customer_id:
         type: string
       pob_id:
+        type: string
+    type: object
+  WorkflowActionResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      title:
+        type: string
+      version:
+        type: integer
+    type: object
+  WorkflowActionSchemaResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      input_schema:
+        type: object
+      kind:
+        type: string
+      name:
+        type: string
+      output_schema:
+        type: object
+      title:
+        type: string
+      version:
+        type: integer
+    type: object
+  WorkflowDefinitionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version:
+        type: integer
+      current_version_id:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  WorkflowDefinitionVersionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      id:
+        type: string
+      schema_version:
+        type: integer
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+      workflow_definition_id:
         type: string
     type: object
   WorkflowExecutionDTO:
@@ -17408,6 +17540,7 @@ definitions:
     - commitment
     - billing_term
     - billing_instalment
+    - workflow_run
     type: string
     x-enum-varnames:
     - SystemEntityTypeFeature
@@ -17429,6 +17562,7 @@ definitions:
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
+    - SystemEntityTypeWorkflowRun
   types.TaskStatus:
     enum:
     - PENDING
@@ -34981,6 +35115,396 @@ paths:
       summary: wallet.updated
       tags:
       - Wallet
+  /workflows/actions:
+    get:
+      description: 'Use when building the workflow editor palette: every action a
+        workflow can use, with its kind, category and version.'
+      operationId: listWorkflowActions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowActionsResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List workflow actions
+      tags:
+      - Workflow Actions
+  /workflows/actions/{name}:
+    get:
+      description: 'Use when rendering a step''s form: the action''s input and output
+        JSON Schemas. x-entity marks a field filled from an entity list and x-format
+        currency marks a currency field.'
+      operationId: getWorkflowAction
+      parameters:
+      - description: Action name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Action version (default 1)
+        in: query
+        name: version
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowActionSchemaResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow action not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow action
+      tags:
+      - Workflow Actions
+  /workflows/definitions:
+    get:
+      description: Use when listing the environment's workflows, each with its current
+        version number. Definitions are not included; get a workflow by id for its
+        definition.
+      operationId: listWorkflowDefinitions
+      parameters:
+      - in: query
+        name: end_time
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: lookup_keys
+        type: array
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - in: query
+        name: start_time
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowDefinitionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List workflow definitions
+      tags:
+      - Workflow
+    post:
+      consumes:
+      - application/json
+      description: 'Use when saving a new workflow: a named sequence of actions, such
+        as finding or creating a customer and changing its plan, that later runs through
+        POST /workflows/runs. The definition is validated step by step and saved as
+        version 1. A 400 lists every invalid field in details.errors.'
+      operationId: createWorkflowDefinition
+      parameters:
+      - description: Workflow
+        in: body
+        name: workflow
+        required: true
+        schema:
+          $ref: '#/definitions/CreateWorkflowDefinitionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A workflow with this lookup key already exists
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create workflow definition
+      tags:
+      - Workflow
+  /workflows/definitions/{id}:
+    delete:
+      description: 'Use when retiring a workflow. The workflow is archived: new runs
+        are refused, runs in flight finish, and its lookup key can be used by a new
+        workflow.'
+      operationId: deleteWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SuccessResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete workflow definition
+      tags:
+      - Workflow
+    get:
+      description: Use when you need a workflow and its current definition, for example
+        to open it in the builder.
+      operationId: getWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition
+      tags:
+      - Workflow
+    put:
+      consumes:
+      - application/json
+      description: Use when changing a workflow. Send the name and the whole definition;
+        they are validated and saved as a new version, which new runs use at once.
+        Runs already started keep their version.
+      operationId: updateWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Workflow
+        in: body
+        name: workflow
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateWorkflowDefinitionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Another request saved this workflow at the same time
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update workflow definition
+      tags:
+      - Workflow
+  /workflows/definitions/{id}/versions/{version}:
+    get:
+      description: Use when you need the definition of one saved version of a workflow,
+        for example the version a run executed.
+      operationId: getWorkflowDefinitionVersion
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version number
+        in: path
+        name: version
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionVersionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow or version not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition version
+      tags:
+      - Workflow
+  /workflows/definitions/lookup/{lookup_key}:
+    get:
+      description: Use when you know a workflow's lookup key (for example migrate-to-pro)
+        and need the workflow and its current definition. Archived workflows are not
+        found.
+      operationId: getWorkflowDefinitionByLookupKey
+      parameters:
+      - description: Workflow lookup key
+        in: path
+        name: lookup_key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "403":
+          description: Workflows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition by lookup key
+      tags:
+      - Workflow
   /workflows/search:
     post:
       consumes:

@@ -1,0 +1,171 @@
+package types
+
+import (
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/samber/lo"
+)
+
+// WorkflowTriggerType is how a workflow's runs start.
+type WorkflowTriggerType string
+
+const (
+	// WorkflowTriggerTypeManual starts runs from POST /v1/workflows/runs.
+	WorkflowTriggerTypeManual WorkflowTriggerType = "manual"
+)
+
+// WorkflowTriggerTypeValues lists the trigger types a definition may use.
+var WorkflowTriggerTypeValues = []WorkflowTriggerType{WorkflowTriggerTypeManual}
+
+func (t WorkflowTriggerType) Validate() error {
+	if !lo.Contains(WorkflowTriggerTypeValues, t) {
+		return ierr.NewErrorf("invalid workflow trigger type %q", t).
+			WithHint("The trigger type must be manual.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// WorkflowInputType is the type of a workflow run input.
+type WorkflowInputType string
+
+const (
+	WorkflowInputTypeString    WorkflowInputType = "string"
+	WorkflowInputTypeNumber    WorkflowInputType = "number"
+	WorkflowInputTypeBoolean   WorkflowInputType = "boolean"
+	WorkflowInputTypeTimestamp WorkflowInputType = "timestamp"
+)
+
+// WorkflowInputTypeValues lists the run input types.
+var WorkflowInputTypeValues = []WorkflowInputType{
+	WorkflowInputTypeString,
+	WorkflowInputTypeNumber,
+	WorkflowInputTypeBoolean,
+	WorkflowInputTypeTimestamp,
+}
+
+func (t WorkflowInputType) Validate() error {
+	if !lo.Contains(WorkflowInputTypeValues, t) {
+		return ierr.NewErrorf("invalid workflow input type %q", t).
+			WithHint("The input type must be string, number, boolean or timestamp.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+type WorkflowStepKind string
+
+const WorkflowStepKindAction WorkflowStepKind = "action"
+
+var WorkflowStepKindValues = []WorkflowStepKind{WorkflowStepKindAction}
+
+func (k WorkflowStepKind) Validate() error {
+	if !lo.Contains(WorkflowStepKindValues, k) {
+		return ierr.NewErrorf("invalid workflow step kind %q", k).
+			WithHint("The step kind must be action.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// WorkflowActionKind is the kind of a workflow action catalog entry.
+type WorkflowActionKind string
+
+const WorkflowActionKindAction WorkflowActionKind = "action"
+
+var WorkflowActionKindValues = []WorkflowActionKind{WorkflowActionKindAction}
+
+func (k WorkflowActionKind) Validate() error {
+	if !lo.Contains(WorkflowActionKindValues, k) {
+		return ierr.NewErrorf("invalid workflow action kind %q", k).
+			WithHint("The action kind must be action.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// WorkflowActionCategory groups workflow actions in the dashboard palette.
+type WorkflowActionCategory string
+
+const (
+	WorkflowActionCategoryCustomer     WorkflowActionCategory = "customer"
+	WorkflowActionCategorySubscription WorkflowActionCategory = "subscription"
+)
+
+var WorkflowActionCategoryValues = []WorkflowActionCategory{
+	WorkflowActionCategoryCustomer,
+	WorkflowActionCategorySubscription,
+}
+
+func (c WorkflowActionCategory) Validate() error {
+	if !lo.Contains(WorkflowActionCategoryValues, c) {
+		return ierr.NewErrorf("invalid workflow action category %q", c).
+			WithHint("The action category must be customer or subscription.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// WorkflowDefinitionFilter represents the filter options for workflows
+type WorkflowDefinitionFilter struct {
+	*QueryFilter
+	*TimeRangeFilter
+
+	LookupKeys []string `form:"lookup_keys" json:"lookup_keys"`
+}
+
+func NewWorkflowDefinitionFilter() *WorkflowDefinitionFilter {
+	return &WorkflowDefinitionFilter{
+		QueryFilter: NewDefaultQueryFilter(),
+	}
+}
+
+func (f *WorkflowDefinitionFilter) GetLimit() int {
+	if f.QueryFilter == nil {
+		return 0
+	}
+	return f.QueryFilter.GetLimit()
+}
+
+func (f *WorkflowDefinitionFilter) GetOffset() int {
+	if f.QueryFilter == nil {
+		return 0
+	}
+	return f.QueryFilter.GetOffset()
+}
+
+func (f *WorkflowDefinitionFilter) GetStatus() string {
+	if f.QueryFilter == nil {
+		return ""
+	}
+	return f.QueryFilter.GetStatus()
+}
+
+func (f *WorkflowDefinitionFilter) GetSort() string {
+	if f.QueryFilter == nil {
+		return ""
+	}
+	return f.QueryFilter.GetSort()
+}
+
+func (f *WorkflowDefinitionFilter) GetOrder() string {
+	if f.QueryFilter == nil {
+		return ""
+	}
+	return f.QueryFilter.GetOrder()
+}
+
+func (f *WorkflowDefinitionFilter) Validate() error {
+	if f.QueryFilter != nil {
+		if err := f.QueryFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if f.TimeRangeFilter != nil {
+		if err := f.TimeRangeFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

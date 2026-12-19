@@ -412,6 +412,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.RevenueRecognitionConfig](s, ctx, key)
 	case types.SettingKeyRevenueAnalyticsConfig:
 		return getSettingByKey[types.RevenueAnalyticsConfig](s, ctx, key)
+	case types.SettingKeyWorkflowsConfig:
+		return getSettingByKey[types.WorkflowsConfig](s, ctx, key)
 	case types.SettingKeyBillingEntityConfig:
 		return getSettingByKey[types.BillingEntityConfig](s, ctx, key)
 	case types.SettingKeyEmailNotificationConfig:
@@ -519,6 +521,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
 	case types.SettingKeyARRConfig:
 		return updateSettingByKey[types.FeatureConfig](s, ctx, key, req)
+	case types.SettingKeyWorkflowsConfig:
+		return updateSettingByKey[types.WorkflowsConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

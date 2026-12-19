@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 )
 
@@ -81,6 +82,17 @@ const (
 	PaymentTermsTypeEndOfMonth     PaymentTermsType = "END_OF_MONTH"
 	PaymentTermsTypeEndOfNextMonth PaymentTermsType = "END_OF_NEXT_MONTH"
 )
+
+var PaymentTermsTypeValues = []PaymentTermsType{
+	PaymentTermsTypeDays,
+	PaymentTermsTypeDueOnReceipt,
+	PaymentTermsTypeEndOfMonth,
+	PaymentTermsTypeEndOfNextMonth,
+}
+
+func (PaymentTermsType) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(PaymentTermsTypeValues)}
+}
 
 // NewPaymentTerms builds payment terms from a type and, for DAYS only, a day count.
 func NewPaymentTerms(termsType PaymentTermsType, days *int) (PaymentTerms, error) {
