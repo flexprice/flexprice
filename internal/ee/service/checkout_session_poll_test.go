@@ -8,13 +8,16 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
@@ -55,6 +58,12 @@ type fakeCheckoutProvider struct {
 	state *interfaces.PaymentState
 	err   error
 
+	// connections, when set, makes FetchPaymentState look up its connection as a real
+	// adapter does, so an unscoped ctx fails as it would in production.
+	connections connection.Repository
+	// entities records the billing entity in ctx on each FetchPaymentState.
+	entities []string
+
 	// linkRequests records what callCheckoutProvider asked for, so a test can assert on
 	// the expiry we send rather than recomputing it.
 	linkRequests []interfaces.CheckoutProviderRequest
@@ -88,10 +97,16 @@ func (f *fakeCheckoutProvider) ExpirePaymentLink(_ context.Context, req interfac
 }
 
 func (f *fakeCheckoutProvider) FetchPaymentState(
-	_ context.Context, req interfaces.PaymentStateRequest,
+	ctx context.Context, req interfaces.PaymentStateRequest,
 ) (*interfaces.PaymentState, error) {
+	if f.connections != nil {
+		if _, err := f.connections.GetByProvider(ctx, types.SecretProviderRazorpay); err != nil {
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, req)
+	f.entities = append(f.entities, types.GetBillingEntityID(ctx))
 	f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
@@ -224,6 +239,7 @@ func (s *CheckoutPollSuite) buildParams() ServiceParams {
 		CouponApplicationRepo:        s.GetStores().CouponApplicationRepo,
 		AddonRepo:                    s.GetStores().AddonRepo,
 		AddonAssociationRepo:         s.GetStores().AddonAssociationRepo,
+		BillingEntityRepo:            s.GetStores().BillingEntityRepo,
 		ConnectionRepo:               s.GetStores().ConnectionRepo,
 		SettingsRepo:                 s.GetStores().SettingsRepo,
 		TaxAssociationRepo:           s.GetStores().TaxAssociationRepo,
@@ -379,6 +395,70 @@ func (s *CheckoutPollSuite) TestWebhookLost_PollCompletesSession() {
 	s.Require().NoError(err)
 	s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus,
 		"the draft subscription the session provisioned is now live")
+}
+
+// With billing entities enabled, an unscoped connection lookup finds nothing, so the
+// poll must reach the gateway through the connection that took the payment.
+func (s *CheckoutPollSuite) TestEntityOwnedConnection_PollCompletesSession() {
+	ctx := s.GetContext()
+	env := types.GetEnvironmentID(ctx)
+	_ = s.GetStores().TenantRepo.Create(ctx, &tenant.Tenant{
+		ID:     types.GetTenantID(ctx),
+		Name:   "Acme",
+		Status: types.StatusPublished,
+	})
+	_ = s.GetStores().EnvironmentRepo.Create(ctx, &environment.Environment{
+		ID:   env,
+		Name: "Test",
+		Type: types.EnvironmentDevelopment,
+	})
+	entities := NewBillingEntityService(s.buildParams()).(*billingEntityService)
+	s.Require().NoError(entities.setMode(ctx, types.BillingEntityModeEnabled))
+
+	for _, id := range []string{"be_default", "be_eu"} {
+		s.Require().NoError(s.GetStores().BillingEntityRepo.Create(ctx, &billingentity.BillingEntity{
+			ID:                  id,
+			Name:                id,
+			IsDefault:           id == "be_default",
+			InvoiceNumberPrefix: strings.ToUpper(strings.TrimPrefix(id, "be_")),
+			EnvironmentID:       env,
+			BaseModel:           types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	s.Require().NoError(s.GetStores().ConnectionRepo.Create(ctx, &connection.Connection{
+		ID:              "conn_rzp_eu",
+		ProviderType:    types.SecretProviderRazorpay,
+		EnvironmentID:   env,
+		BillingEntityID: lo.ToPtr("be_eu"),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}))
+	s.provider.connections = s.GetStores().ConnectionRepo
+
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	p, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
+	s.Require().NoError(err)
+	p.ConnectionID = lo.ToPtr("conn_rzp_eu")
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+	s.provider.state = &interfaces.PaymentState{
+		Status:           types.PaymentStatusSucceeded,
+		GatewayPaymentID: "pay_rzp_eu",
+	}
+
+	result := s.svc.refreshSessionFromGateway(ctx, session)
+
+	s.False(result.stale)
+	s.True(result.completed)
+	s.Require().Equal(1, s.provider.callCount())
+	s.Equal([]string{"be_eu"}, s.provider.entities, "the gateway is called in the connection owner's scope")
+
+	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusCompleted, stored.CheckoutStatus)
+
+	p, err = s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusSucceeded, p.PaymentStatus)
+	s.Equal("pay_rzp_eu", lo.FromPtr(p.GatewayPaymentID))
 }
 
 // A payment id already known is the better question to ask, so the pre-payment
