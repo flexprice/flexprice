@@ -3,6 +3,7 @@ package stripe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -1681,6 +1682,13 @@ func (s *PaymentService) ProcessExternalStripePayment(ctx context.Context, payme
 	}
 
 	completed, err := s.completeHostedInvoicePayment(ctx, paymentIntent, flexpriceInvoiceID, stripeInvoiceID, paymentService)
+	if errors.Is(err, errSettledByConcurrentDelivery) {
+		s.logger.Info(ctx, "hosted invoice payment already settled by a concurrent delivery, skipping",
+			"invoice_id", flexpriceInvoiceID,
+			"stripe_invoice_id", stripeInvoiceID,
+			"payment_intent_id", paymentIntent.ID)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1796,15 +1804,23 @@ func (s *PaymentService) completeHostedInvoicePayment(ctx context.Context, payme
 	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
 	filter.DestinationID = lo.ToPtr(invoiceID)
 	filter.PaymentMethodType = lo.ToPtr(string(types.PaymentMethodTypePaymentLink))
-	filter.PaymentStatus = lo.ToPtr(string(types.PaymentStatusPending))
 	filter.PaymentGateway = lo.ToPtr(string(types.PaymentGatewayTypeStripe))
 	payments, err := paymentService.ListPayments(ctx, filter)
 	if err != nil {
 		return false, err
 	}
 
-	pending, found := lo.Find(payments.Items, func(p *dto.PaymentResponse) bool {
+	forInvoice := lo.Filter(payments.Items, func(p *dto.PaymentResponse, _ int) bool {
 		return p.GatewayMetadata[types.GatewayMetadataKeyStripeInvoiceID] == stripeInvoiceID
+	})
+	// A delivery arriving after the winning claim.
+	if lo.ContainsBy(forInvoice, func(p *dto.PaymentResponse) bool {
+		return p.PaymentStatus == types.PaymentStatusSucceeded && lo.FromPtr(p.GatewayPaymentID) == paymentIntent.ID
+	}) {
+		return false, errSettledByConcurrentDelivery
+	}
+	pending, found := lo.Find(forInvoice, func(p *dto.PaymentResponse) bool {
+		return p.PaymentStatus == types.PaymentStatusPending
 	})
 	if !found {
 		return false, nil
@@ -1814,17 +1830,38 @@ func (s *PaymentService) completeHostedInvoicePayment(ctx context.Context, payme
 		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
 		GatewayPaymentID: lo.ToPtr(paymentIntent.ID),
 		SucceededAt:      lo.ToPtr(clock.Now()),
+		ExpectedStatus:   lo.ToPtr(types.PaymentStatusPending),
 	}
 	if paymentIntent.PaymentMethod != nil {
 		updateReq.PaymentMethodID = lo.ToPtr(paymentIntent.PaymentMethod.ID)
 	}
 	if _, err := paymentService.UpdatePayment(ctx, pending.ID, updateReq); err != nil {
+		if s.settledByConcurrentDelivery(ctx, paymentService, pending.ID, err) {
+			return false, errSettledByConcurrentDelivery
+		}
 		return false, err
 	}
 
 	s.logger.Info(ctx, "completed hosted invoice page payment",
 		"payment_id", pending.ID, "invoice_id", invoiceID, "stripe_invoice_id", stripeInvoiceID, "payment_intent_id", paymentIntent.ID)
 	return true, nil
+}
+
+var errSettledByConcurrentDelivery = errors.New("payment already settled by a concurrent delivery")
+
+// settledByConcurrentDelivery reports whether a lost payment claim lost to another delivery that
+// settled the payment. A claim lost to a void or failure is not a duplicate: Stripe holds the money
+// while Flexprice does not, so it must stay an error.
+func (s *PaymentService) settledByConcurrentDelivery(ctx context.Context, paymentService interfaces.PaymentService, paymentID string, err error) bool {
+	if !ierr.IsVersionConflict(err) {
+		return false
+	}
+	current, getErr := paymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: paymentID, SkipGatewaySync: true})
+	if getErr != nil {
+		s.logger.Error(ctx, "failed to read payment after a lost claim", "error", getErr, "payment_id", paymentID)
+		return false
+	}
+	return current.PaymentStatus == types.PaymentStatusSucceeded
 }
 
 // CreateExternalPaymentRecord creates a payment record in the given status for an external Stripe payment
@@ -2009,9 +2046,11 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 	// Mark payment as succeeded
 	paymentStatus := string(types.PaymentStatusSucceeded)
 
-	// Update payment record
+	// Claimed from the status the caller saw, so concurrent deliveries of the same
+	// event settle the payment once; the losers stop before touching the invoice.
 	updateReq := dto.UpdatePaymentRequest{
-		PaymentStatus: &paymentStatus,
+		PaymentStatus:  &paymentStatus,
+		ExpectedStatus: lo.ToPtr(payment.PaymentStatus),
 	}
 
 	actualAmount := types.FromSmallestUnit(session.AmountTotal, string(session.Currency))
@@ -2084,6 +2123,12 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 	}
 
 	_, err = paymentService.UpdatePayment(ctx, payment.ID, updateReq)
+	if s.settledByConcurrentDelivery(ctx, paymentService, payment.ID, err) {
+		s.logger.Info(ctx, "payment already settled by a concurrent delivery, skipping",
+			"payment_id", payment.ID,
+			"expected_status", payment.PaymentStatus)
+		return nil
+	}
 	if err != nil {
 		s.logger.Error(ctx, "failed to update payment record",
 			"error", err,
