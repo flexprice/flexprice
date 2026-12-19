@@ -37,6 +37,11 @@ func NewSubscriptionActivities(subscriptionService service.SubscriptionService) 
 	}
 }
 
+// RaiseRenewalInvoicesActivity drafts and computes the advance renewal invoices due in their lead window.
+func (s *SubscriptionActivities) RaiseRenewalInvoicesActivity(ctx context.Context) error {
+	return s.subscriptionService.RaiseDueRenewalInvoices(ctx)
+}
+
 // ScheduleBillingActivity schedules billing workflows for subscriptions
 // This method will be registered as "ScheduleBillingActivity" in Temporal
 func (s *SubscriptionActivities) ScheduleBillingActivity(ctx context.Context, input subscriptionModels.ScheduleSubscriptionBillingWorkflowInput) (*subscriptionModels.ScheduleSubscriptionBillingWorkflowResult, error) {

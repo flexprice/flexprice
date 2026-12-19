@@ -20,6 +20,14 @@ Billing threads multiple engines:
 
 Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations sync) invoked from deeper service methods (`GetGlobalTemporalService` hotspots remain).
 
+### Advance renewal invoices
+
+When `subscription_config.renewal_invoice_lead_days` is above 0, the two-minute `ScheduleSubscriptionBillingWorkflow` runs `RaiseRenewalInvoicesActivity` after it dispatches the rollovers. For each active standalone or parent subscription whose renewal date X is less than lead days away, and whose own line items in the next period `[X, Y)` all bill in advance, `RaiseDueRenewalInvoices` in `internal/ee/service/subscription.go` drafts one `SUBSCRIPTION_RENEWAL` invoice for `[X, Y)`, computes it, and when auto-finalization is on finalizes and collects it. The invoice holds only advance charges, including continuing grouped children's. Its issue date is finalization time and its due date counts from X.
+
+- A renewal is computed once. A renewal that is computed and not skipped keeps its charges, even if voided. An empty renewal is marked skipped without setting `last_computed_at`.
+- The cycle invoice for `[W, X)` leaves out the next period's advance charges while the period is open with lead days enabled, or whenever a computed renewal billed them. Otherwise it bills them, as it does without the setting.
+- For payment-gated subscriptions, early renewal payment or decline before X does not change current subscription status; once the period starts, the overdue sweep marks the subscription incomplete after `due_date + grace_period_days`, and recurring credits for the period check the renewal invoice.
+
 ## Modules touched
 
 - Core: `internal/ee/service/billing*.go`, `subscription.go`, `invoice.go`, `payment*.go`

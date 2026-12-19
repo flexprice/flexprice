@@ -106,6 +106,9 @@ type PrepareSubscriptionInvoiceRequestParams struct {
 	AsOf time.Time `json:"-"`
 	// LineItems are the active line items at PeriodStart; empty loads them.
 	LineItems []*subscription.SubscriptionLineItem `json:"-"`
+	// BillingReason is the reason of the invoice being computed. A cycle leaves the next period's advance charges to its
+	// renewal invoice; a renewal bills only the advance charges of its period.
+	BillingReason types.InvoiceBillingReason `json:"-"`
 }
 
 // Validate enforces struct tags and the reference point.

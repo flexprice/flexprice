@@ -1636,6 +1636,17 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		return true, nil
 	}
 
+	// Match any renewal covering cga.PeriodStart so sub-period recurring grants (e.g. weekly on monthly) are also gated.
+	// Force writer reads so payment settlement or renewal computation is immediately visible.
+	ctx = types.WithForceWriter(ctx)
+	renewal, err := findRenewalCoveringTime(ctx, s.InvoiceRepo, sub.ID, cga.PeriodStart)
+	if err != nil {
+		return false, err
+	}
+	if renewalBillsAdvanceCharges(renewal) {
+		return renewalAwaitingPayment(renewal), nil
+	}
+
 	// Only the latest renewal invoice decides, so fetch just that one rather than the whole history.
 	filter := types.NewInvoiceFilter()
 	filter.Limit = lo.ToPtr(1)

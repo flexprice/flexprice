@@ -78,6 +78,14 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 			"amount_paid", result.AmountPaid,
 		)
 
+		// An advance renewal never changes subscription status on early payment/failure; post-rollover payment activates via subscription service.
+		if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+			if result.Success {
+				return NewSubscriptionService(*s.ServiceParams).HandleSubscriptionActivatingInvoicePaid(ctx, &inv.Invoice)
+			}
+			return nil
+		}
+
 		// If payment succeeded completely, mark subscription as active
 		if result.Success && sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
 			s.Logger.Info(ctx, "manual flow payment successful - activating subscription",
@@ -126,6 +134,10 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 	behavior types.PaymentBehavior,
 	flowType types.InvoiceFlowType,
 ) error {
+	// Advance renewals sent by invoice never change subscription status at issuance; the overdue sweep handles unpaid ones.
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 	switch behavior {
 	case types.PaymentBehaviorDefaultActive:
 		// Default active behavior - always create active subscription without payment attempt
@@ -219,6 +231,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 	flowType types.InvoiceFlowType,
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorAllowIncomplete, flowType)
+
+	// Early renewal declines never suspend current access; the overdue sweep handles unpaid renewals once their period starts.
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		if result.Success {
+			return NewSubscriptionService(*s.ServiceParams).HandleSubscriptionActivatingInvoicePaid(ctx, &inv.Invoice)
+		}
+		return nil
+	}
 
 	// Only creation, trial-end and renewal invoices drive status; threshold and cancel invoices don't.
 	if flowType == types.InvoiceFlowCancel || !types.InvoiceBillingReason(inv.BillingReason).IsPaymentGatingAllowedInvoiceReason() {
@@ -325,6 +345,10 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 	flowType types.InvoiceFlowType,
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorDefaultActive, flowType)
+	// Early renewal payments under default_active never modify the current subscription status.
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 
 	// Get the latest subscription status to check if it was already activated
 	// by payment reconciliation (this can happen when payment succeeds and

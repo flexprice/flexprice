@@ -459,7 +459,8 @@ func IssueDateFor(reason types.InvoiceBillingReason, periodStart, periodEnd *tim
 		types.InvoiceBillingReasonSubscriptionTrialStart,
 		types.InvoiceBillingReasonSubscriptionTrialEnd,
 		types.InvoiceBillingReasonSubscriptionResume,
-		types.InvoiceBillingReasonSubscriptionUpdate:
+		types.InvoiceBillingReasonSubscriptionUpdate,
+		types.InvoiceBillingReasonSubscriptionRenewal:
 		return periodStart
 	default:
 		return nil
