@@ -242,7 +242,7 @@ func (s *SubscriptionThresholdBillingTestSuite) insertEvents(n int, ts time.Time
 			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meter.EventName, id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, meterUsageRecords))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, meterUsageRecords, 0))
 }
 
 // TestThresholdBilling_InvoiceCreatedWhenThresholdExceeded verifies that when

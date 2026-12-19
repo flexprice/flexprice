@@ -245,7 +245,7 @@ func (h *checkpointHarness) ingest(t *testing.T, externalCustomerID, id string, 
 			QtyTotal: decimal.NewFromInt(qty),
 		})
 	}
-	require.NoError(t, h.usage.BulkInsertMeterUsage(usageRollupCtx(), records))
+	require.NoError(t, h.usage.BulkInsertMeterUsage(usageRollupCtx(), records, 0))
 }
 
 // totals returns a customer's November usage by meter, folded across their daily rows (MAX keeps the highest),

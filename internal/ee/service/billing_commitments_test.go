@@ -261,7 +261,7 @@ func (s *BillingServiceSuite) seedAPICalls(sub *subscription.Subscription, at ti
 			MeterID:    s.testData.meters.apiCalls.ID,
 			QtyTotal:   decimal.NewFromInt(1),
 			UniqueHash: event.ID,
-		}}))
+		}}, 0))
 	}
 }
 
@@ -572,7 +572,7 @@ func (s *BillingServiceSuite) TestCommitmentLoader_StackedWindowed_Simplismart()
 			MeterID:    gpuMeter.ID,
 			QtyTotal:   decimal.NewFromInt(gpus),
 			UniqueHash: id,
-		}}))
+		}}, 0))
 	}
 
 	insert(time.Date(2026, 8, 25, 3, 0, 0, 0, ist), 10)
@@ -2112,7 +2112,7 @@ func (s *EntitlementQuantityTestSuite) recalcFixture(
 		})
 	}
 
-	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 
 	for _, c := range commitments {
 		c.SubscriptionID, c.CustomerID, c.ScopeEntityID = sub.ID, sub.CustomerID, li.PriceID
@@ -2466,7 +2466,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_MidPeriodWindow() {
 			MeterID:    dayMeter.ID,
 			QtyTotal:   decimal.NewFromInt(gpus),
 			UniqueHash: id,
-		}}))
+		}}, 0))
 	}
 	insert(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC), 15)
 	insert(time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC), 4)
