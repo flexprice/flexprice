@@ -121,17 +121,33 @@ func TestGetLineItems(t *testing.T) {
 		require.Equal(t, int64(5000), charges[0].AmountMinor)
 	})
 
-	// The lines are what the customer agreed to; a drift is reported, never papered
-	// over by silently substituting a different charge.
-	t.Run("sum mismatch still sends our lines", func(t *testing.T) {
+	// Chargebee adds its own tax over the lines, so lines below the amount are sent as they are.
+	t.Run("lines below the amount are sent as they are", func(t *testing.T) {
 		charges, err := adapter.getLineItems(context.Background(), []interfaces.CheckoutLineItem{
 			line("Pro Plan", "4999.00", nil, nil),
-			line("Discount adjustment", "0.005", nil, nil),
-		}, decimal.RequireFromString("4999.00"), "INR", "inv_drift")
+		}, decimal.RequireFromString("5898.82"), "INR", "inv_taxed")
 
 		require.NoError(t, err)
-		require.Len(t, charges, 2, "no collapse to a single charge")
+		require.Len(t, charges, 1)
 		require.Equal(t, int64(499900), charges[0].AmountMinor)
+		require.False(t, charges[0].TaxIncluded)
+		require.Nil(t, charges[0].taxable(), "the tenant's Chargebee tax setting applies")
+	})
+
+	// An invoice already part paid still lists its full lines; charging them would
+	// collect what was paid a second time.
+	t.Run("lines above the amount collapse to one untaxed charge", func(t *testing.T) {
+		charges, err := adapter.getLineItems(context.Background(), []interfaces.CheckoutLineItem{
+			line("Pro Plan", "60.00", &from, &to),
+			line("API Calls", "40.00", &from, &to),
+		}, decimal.RequireFromString("60.00"), "USD", "inv_part_paid")
+
+		require.NoError(t, err)
+		require.Len(t, charges, 1)
+		require.Equal(t, int64(6000), charges[0].AmountMinor, "never more than the balance")
+		require.True(t, charges[0].TaxIncluded)
+		require.NotNil(t, charges[0].taxable())
+		require.False(t, *charges[0].taxable(), "the balance already includes tax")
 	})
 
 	t.Run("no line items is an error", func(t *testing.T) {

@@ -7,10 +7,11 @@ package webhook
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/metrics/metricstest"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/shopspring/decimal"
@@ -20,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration/chargebee"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -437,12 +439,22 @@ func (s *ChargebeeWebhookCheckoutSuite) TestHostedPageWebhook_UnmappedInvoiceCom
 
 type fakeInvoiceService struct {
 	interfaces.InvoiceService
-	reconciled []string
+	reconciled         []string
+	reconciledAmounts  []decimal.Decimal
+	reconciledStatuses []types.PaymentStatus
+}
+
+func (s *fakeInvoiceService) GetInvoiceWithoutLineItems(_ context.Context, id string) (*invoice.Invoice, error) {
+	return &invoice.Invoice{ID: id, AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100)}, nil
 }
 
 func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	id := req.InvoiceID
 	s.reconciled = append(s.reconciled, id)
+	s.reconciledStatuses = append(s.reconciledStatuses, req.PaymentStatus)
+	if req.Amount != nil {
+		s.reconciledAmounts = append(s.reconciledAmounts, *req.Amount)
+	}
 	return nil
 }
 
@@ -465,6 +477,96 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentIsSettle
 	s.Equal(string(types.PaymentStatusSucceeded), *s.paymentSvc.updateReqs[0].PaymentStatus)
 	s.Equal(testChargebeeTxnID, *s.paymentSvc.updateReqs[0].GatewayPaymentID)
 	s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
+}
+
+// Chargebee charges its own line sum plus the tax it computes, so a valid capture can
+// differ from the $100 payment. The ledger credits the payment, never more than collected.
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentCreditsAtMostTheCapture() {
+	tests := []struct {
+		name         string
+		amount       int64
+		wantCredited string
+		wantRewrite  bool
+	}{
+		{name: "exact capture", amount: 10000, wantCredited: "100"},
+		{name: "provider tax on top", amount: 11800, wantCredited: "100"},
+		{name: "partial link charged in full", amount: 25000, wantCredited: "100"},
+		{name: "partial capture", amount: 4000, wantCredited: "40", wantRewrite: true},
+		{name: "one cent", amount: 1, wantCredited: "0.01", wantRewrite: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			invoiceSvc := &fakeInvoiceService{}
+			s.services.InvoiceService = invoiceSvc
+			s.paymentSvc.payment.DestinationType = types.PaymentDestinationTypeInvoice
+			s.paymentSvc.payment.DestinationID = testFlexpriceInvoiceID
+
+			content, err := json.Marshal(map[string]any{
+				"transaction": map[string]any{"id": testChargebeeTxnID, "amount": tt.amount, "currency_code": "usd"},
+				"invoice":     map[string]any{"id": "cb_inv_unmapped", "notes": paymentNotes(testFlexpricePaymentID)},
+			})
+			s.Require().NoError(err)
+			event := s.event(EventPaymentSucceeded)
+			event.Content = content
+
+			s.Require().NoError(s.handler.handlePaymentSucceeded(s.ctx, event, s.services))
+
+			wantCredited := decimal.RequireFromString(tt.wantCredited)
+			s.Require().Len(s.paymentSvc.updateReqs, 1)
+			update := s.paymentSvc.updateReqs[0]
+			s.Equal(string(types.PaymentStatusSucceeded), *update.PaymentStatus)
+			if tt.wantRewrite {
+				s.Require().NotNil(update.Amount, "the payment must be cut to what was collected")
+				s.True(wantCredited.Equal(*update.Amount), "payment amount %s", update.Amount)
+			} else {
+				s.Nil(update.Amount, "a capture at or above the payment keeps the stored amount")
+			}
+			s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
+			s.Require().Len(invoiceSvc.reconciledAmounts, 1)
+			s.True(wantCredited.Equal(invoiceSvc.reconciledAmounts[0]), "invoice credited %s", invoiceSvc.reconciledAmounts[0])
+			wantInvoiceStatus := types.PaymentStatusSucceeded
+			if tt.wantRewrite {
+				wantInvoiceStatus = types.PaymentStatusPending
+			}
+			s.Equal([]types.PaymentStatus{wantInvoiceStatus}, invoiceSvc.reconciledStatuses, "an unpaid balance keeps the invoice open")
+		})
+	}
+}
+
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_MismatchedLinkPaymentIsNotSettled() {
+	tests := []struct {
+		name     string
+		amount   int64
+		currency string
+	}{
+		{name: "zero amount", amount: 0, currency: "USD"},
+		{name: "negative amount", amount: -100, currency: "USD"},
+		{name: "different currency", amount: 10000, currency: "EUR"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			invoiceSvc := &fakeInvoiceService{}
+			s.services.InvoiceService = invoiceSvc
+			s.paymentSvc.payment.DestinationType = types.PaymentDestinationTypeInvoice
+			s.paymentSvc.payment.DestinationID = testFlexpriceInvoiceID
+
+			content, err := json.Marshal(map[string]any{
+				"transaction": map[string]any{"id": testChargebeeTxnID, "amount": tt.amount, "currency_code": tt.currency},
+				"invoice":     map[string]any{"id": "cb_inv_unmapped", "notes": paymentNotes(testFlexpricePaymentID)},
+			})
+			s.Require().NoError(err)
+			event := s.event(EventPaymentSucceeded)
+			event.Content = content
+
+			s.Require().NoError(s.handler.handlePaymentSucceeded(s.ctx, event, s.services))
+
+			s.Empty(s.paymentSvc.updateReqs, "a mismatched capture must not mark the payment succeeded")
+			s.Empty(invoiceSvc.reconciled)
+			s.Equal(types.PaymentStatusPending, s.paymentSvc.payment.PaymentStatus)
+		})
+	}
 }
 
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_FailedLinkPaymentIsRefundedAndStaysFailed() {
