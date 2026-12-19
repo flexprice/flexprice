@@ -19,6 +19,9 @@ type Repository interface {
 	// Update writes all mutable fields in a single SQL UPDATE. No transaction.
 	Update(ctx context.Context, session *CheckoutSession) error
 
+	// UpdateConfiguration writes the configuration of an active session.
+	UpdateConfiguration(ctx context.Context, session *CheckoutSession) error
+
 	// List returns checkout sessions matching the provided filter.
 	List(ctx context.Context, filter *types.CheckoutSessionFilter) ([]*CheckoutSession, error)
 

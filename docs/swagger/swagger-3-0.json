@@ -42403,14 +42403,16 @@
           "modify_subscription",
           "wallet_topup",
           "add_addon",
-          "pay_invoice"
+          "pay_invoice",
+          "change_plan"
         ],
         "x-enum-varnames": [
           "CheckoutActionCreateSubscription",
           "CheckoutActionModifySubscription",
           "CheckoutActionWalletTopup",
           "CheckoutActionAddAddon",
-          "CheckoutActionPayInvoice"
+          "CheckoutActionPayInvoice",
+          "CheckoutActionChangePlan"
         ],
         "x-speakeasy-name-override": "CheckoutAction",
         "x-speakeasy-unknown-values": "allow"
@@ -42426,6 +42428,9 @@
           },
           "add_addon_params": {
             "$ref": "#/components/schemas/types.AddAddonParams"
+          },
+          "change_plan_params": {
+            "$ref": "#/components/schemas/types.ChangePlanParams"
           },
           "create_subscription_params": {
             "$ref": "#/components/schemas/types.CreateSubscriptionParams"
@@ -48701,6 +48706,22 @@
           }
         }
       },
+      "types.ActorType": {
+        "type": "string",
+        "enum": [
+          "user",
+          "api_key",
+          "customer",
+          "system"
+        ],
+        "x-enum-varnames": [
+          "ActorTypeUser",
+          "ActorTypeAPIKey",
+          "ActorTypeCustomer",
+          "ActorTypeSystem"
+        ],
+        "x-speakeasy-name-override": "ActorType"
+      },
       "types.BankAccountSource": {
         "type": "string",
         "enum": [
@@ -48789,6 +48810,62 @@
           }
         },
         "x-speakeasy-name-override": "CardDetails"
+      },
+      "types.ChangePlanParams": {
+        "required": [
+          "addon_behaviour",
+          "effective_at",
+          "from_plan_id",
+          "on_pending_schedule",
+          "proration_behavior",
+          "subscription_id",
+          "target_plan_id"
+        ],
+        "type": "object",
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "actor_type": {
+            "$ref": "#/components/schemas/types.ActorType"
+          },
+          "addon_behaviour": {
+            "$ref": "#/components/schemas/types.EntityChangeBehaviour"
+          },
+          "applied_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_plan_id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "on_pending_schedule": {
+            "$ref": "#/components/schemas/types.OnPendingSchedulePolicy"
+          },
+          "proration_behavior": {
+            "$ref": "#/components/schemas/types.ProrationBehavior"
+          },
+          "quoted_charge": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.Source"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "target_plan_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ChangePlanParams"
       },
       "types.CheckoutConfigurationFilter": {
         "type": "object",
@@ -49487,6 +49564,28 @@
           }
         },
         "x-speakeasy-name-override": "ReportParams"
+      },
+      "types.Source": {
+        "type": "string",
+        "enum": [
+          "dashboard",
+          "api",
+          "customer_portal",
+          "workflow",
+          "webhook",
+          "consumer",
+          "hosted_invoice"
+        ],
+        "x-enum-varnames": [
+          "SourceDashboard",
+          "SourceAPI",
+          "SourceCustomerPortal",
+          "SourceWorkflow",
+          "SourceWebhook",
+          "SourceConsumer",
+          "SourceHostedInvoice"
+        ],
+        "x-speakeasy-name-override": "Source"
       },
       "types.StatementDateOrder": {
         "type": "string",

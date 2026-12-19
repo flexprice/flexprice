@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -17,6 +18,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSubscriptionPayloadBuilder_UsesTransitionSnapshotWithoutPublicAttribution(t *testing.T) {
+	builder := NewSubscriptionPayloadBuilder(&Services{})
+	data, err := json.Marshal(webhookDto.InternalSubscriptionEvent{
+		SubscriptionID: "sub_1",
+		Actor:          &webhookDto.EventActor{Type: types.ActorTypeCustomer, ID: "cust_1"},
+		Source:         types.SourceCustomerPortal,
+		Subscription:   &dto.SubscriptionResponse{Subscription: &subscription.Subscription{ID: "sub_1", PlanID: "plan_pro"}},
+	})
+	require.NoError(t, err)
+
+	out, err := builder.BuildPayload(context.Background(), types.WebhookEventSubscriptionPlanChanged, data)
+	require.NoError(t, err)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(out, &payload))
+	require.Equal(t, "plan_pro", payload["subscription"].(map[string]any)["plan_id"])
+	require.NotContains(t, payload, "actor")
+	require.NotContains(t, payload, "source")
+}
 
 func TestRejectedEventPayloadBuilder_BuildPayload(t *testing.T) {
 	b := NewRejectedEventPayloadBuilder(nil)

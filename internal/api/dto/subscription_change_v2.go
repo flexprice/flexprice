@@ -28,6 +28,8 @@ type SubscriptionChangeV2Request struct {
 	BillingPeriodConfig    *BillingPeriodConfig         `json:"billing_period_config,omitempty"`
 
 	Metadata map[string]string `json:"metadata,omitempty"`
+
+	ExpectedPlanID string `json:"-"`
 }
 
 func (r *SubscriptionChangeV2Request) IsDeferred() bool {

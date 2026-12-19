@@ -1,6 +1,7 @@
 package types
 
 import (
+	"context"
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -15,6 +16,7 @@ type CheckoutConfiguration struct {
 	AddAddonParams           *AddAddonParams           `json:"add_addon_params,omitempty"`
 	AddAddonBatchParams      []*AddAddonParams         `json:"add_addon_batch_params,omitempty"`
 	PayInvoiceParams         *PayInvoiceParams         `json:"pay_invoice_params,omitempty"`
+	ChangePlanParams         *ChangePlanParams         `json:"change_plan_params,omitempty"`
 }
 
 // Validate validates that the configuration holds all required fields
@@ -65,6 +67,13 @@ func (c *CheckoutConfiguration) Validate(action CheckoutAction) error {
 				Mark(ierr.ErrValidation)
 		}
 		return c.PayInvoiceParams.Validate()
+	case CheckoutActionChangePlan:
+		if c.ChangePlanParams == nil {
+			return ierr.NewError("change_plan_params is required for change_plan action").
+				WithHint("Provide change_plan_params in configuration").
+				Mark(ierr.ErrValidation)
+		}
+		return c.ChangePlanParams.Validate()
 	}
 	return nil
 }
@@ -555,4 +564,58 @@ func (c *CheckoutPaymentProviderConfig) Validate() error {
 		return ierr.NewError("mandate_limit must be greater than zero").Mark(ierr.ErrValidation)
 	}
 	return c.LinkExpiry.Validate()
+}
+
+type ChangePlanParams struct {
+	SubscriptionID     string                  `json:"subscription_id" validate:"required"`
+	FromPlanID         string                  `json:"from_plan_id" validate:"required"`
+	TargetPlanID       string                  `json:"target_plan_id" validate:"required"`
+	ProrationBehavior  ProrationBehavior       `json:"proration_behavior" validate:"required"`
+	AddonBehaviour     EntityChangeBehaviour   `json:"addon_behaviour" validate:"required"`
+	OnPendingSchedule  OnPendingSchedulePolicy `json:"on_pending_schedule" validate:"required"`
+	EffectiveAt        time.Time               `json:"effective_at" validate:"required"`
+	QuotedCharge       decimal.Decimal         `json:"quoted_charge" swaggertype:"string"`
+	AppliedAt          *time.Time              `json:"applied_at,omitempty"`
+	OpeningLineItemIDs map[string]string       `json:"opening_line_item_ids,omitempty" swaggerignore:"true"`
+	Events             []*WebhookEvent         `json:"events,omitempty" swaggerignore:"true"`
+	EventsPublishedAt  *time.Time              `json:"events_published_at,omitempty" swaggerignore:"true"`
+	IdempotencyKey     *string                 `json:"idempotency_key,omitempty"`
+	ActorType          ActorType               `json:"actor_type,omitempty"`
+	ActorID            string                  `json:"actor_id,omitempty"`
+	Source             Source                  `json:"source,omitempty"`
+}
+
+func (p *ChangePlanParams) WithActorFromContext(ctx context.Context) *ChangePlanParams {
+	actor, source, ok := GetActor(ctx)
+	if !ok {
+		return p
+	}
+	p.ActorType = actor.Type
+	p.ActorID = actor.ID
+	p.Source = source
+	return p
+}
+
+func (p *ChangePlanParams) ActorContext(ctx context.Context) context.Context {
+	if p.ActorType == "" {
+		return ctx
+	}
+	return SetActor(ctx, Actor{Type: p.ActorType, ID: p.ActorID}, p.Source)
+}
+
+func (p *ChangePlanParams) Validate() error {
+	if p == nil {
+		return ierr.NewError("change_plan_params is required").
+			Mark(ierr.ErrValidation)
+	}
+	if err := validator.ValidateRequest(p); err != nil {
+		return err
+	}
+	if err := p.ProrationBehavior.Validate(); err != nil {
+		return err
+	}
+	if err := p.AddonBehaviour.Validate(); err != nil {
+		return err
+	}
+	return p.OnPendingSchedule.Validate()
 }
