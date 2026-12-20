@@ -77,44 +77,64 @@ func planPricingLock(ctx context.Context, planID string) postgres.LockRequest {
 	return postgres.LockRequest{Key: "plan_pricing:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + planID}
 }
 
-func (s *priceService) lockPlanPricing(ctx context.Context, planID string) (bool, error) {
-	if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, planID)); err != nil {
-		return false, err
-	}
+// Mirror MatchesPlanPrice under the plan lock. Drafts can still activate, and
+// historical invoices must keep their rates even after cancellation.
+func (s *priceService) hasLatestForPrice(ctx context.Context, rate *price.Price) (bool, error) {
 	f := types.NewDefaultQueryFilter()
 	f.Limit = lo.ToPtr(1)
 	f.Sort = lo.ToPtr("id")
 	f.Status = lo.ToPtr(types.StatusPublished)
-	// Drafts must still activate, and historical invoice references must survive cancellation.
-	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+	filter := &types.SubscriptionFilter{
 		QueryFilter:        f,
-		PlanID:             planID,
+		PlanID:             rate.EntityID,
 		PricingMode:        types.SubscriptionPricingLatest,
+		PriceCurrency:      rate.Currency,
 		SubscriptionStatus: types.AllSubscriptionStatuses(),
-	})
+	}
+	if rate.BillingPeriod != types.BILLING_PERIOD_ONETIME {
+		filter.BillingPeriod = []types.BillingPeriod{rate.BillingPeriod}
+		filter.PricePeriodCount = max(1, rate.BillingPeriodCount)
+	}
+	subs, err := s.SubRepo.List(ctx, filter)
 	return len(subs) > 0, err
 }
 
 // preparePlanPublication locks distinct plans in the same order for single and bulk writes.
 func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.CreatePriceRequest, prices []*price.Price) error {
-	plans := map[string]bool{}
+	plans := make(map[string]struct{})
 	for _, item := range items {
 		if item.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
-			plans[item.EntityID] = false
+			plans[item.EntityID] = struct{}{}
 		}
 	}
 	ids := lo.Keys(plans)
 	sort.Strings(ids)
 	for _, id := range ids {
-		latest, err := s.lockPlanPricing(ctx, id)
-		if err != nil {
+		if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, id)); err != nil {
 			return err
 		}
-		plans[id] = latest
 	}
+
+	type scope struct {
+		planID, currency string
+		period           types.BillingPeriod
+		count            int
+	}
+	matches := make(map[scope]bool)
 	for i := range items {
 		item := &items[i]
-		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN || !plans[item.EntityID] {
+		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN {
+			continue
+		}
+		key := scope{item.EntityID, item.Currency, item.BillingPeriod, item.BillingPeriodCount}
+		if _, ok := matches[key]; !ok {
+			latest, err := s.hasLatestForPrice(ctx, prices[i])
+			if err != nil {
+				return err
+			}
+			matches[key] = latest
+		}
+		if !matches[key] {
 			continue
 		}
 		if err := subscription.ValidateLatestPlanPrice(prices[i]); err != nil {
@@ -140,15 +160,18 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 
 // Re-read through the transaction after acquiring the plan lock. A cached rate
 // may still look open after a concurrent edit has committed its replacement.
-func (s *priceService) checkPlanTermination(ctx context.Context, planID, priceID string, effective *time.Time) (bool, error) {
-	latest, err := s.lockPlanPricing(ctx, planID)
+func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Price, effective *time.Time) (bool, error) {
+	if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, rate.EntityID)); err != nil {
+		return false, err
+	}
+	latest, err := s.hasLatestForPrice(ctx, rate)
 	if err != nil || !latest {
 		return false, err
 	}
 	if effective != nil && effective.Before(clock.Now()) {
 		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
 	}
-	f := types.NewNoLimitPriceFilter().WithPriceIDs([]string{priceID}).WithAllowExpiredPrices(true)
+	f := types.NewNoLimitPriceFilter().WithPriceIDs([]string{rate.ID}).WithAllowExpiredPrices(true)
 	fresh, err := s.PriceRepo.List(ctx, f)
 	if err != nil {
 		return false, err
@@ -1126,7 +1149,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 		if err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 			if existingPrice.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
-				latest, err := s.checkPlanTermination(ctx, existingPrice.EntityID, id, req.EffectiveFrom)
+				latest, err := s.checkPlanTermination(ctx, existingPrice, req.EffectiveFrom)
 				if err != nil {
 					return err
 				}
@@ -1237,7 +1260,7 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 
 	return s.DB.WithTx(ctx, func(ctx context.Context) error {
 		if price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
-			if _, err := s.checkPlanTermination(ctx, price.EntityID, id, req.EndDate); err != nil {
+			if _, err := s.checkPlanTermination(ctx, price, req.EndDate); err != nil {
 				return err
 			}
 		}

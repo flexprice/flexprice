@@ -61,6 +61,12 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
+	if f.PriceCurrency != "" && !types.IsMatchingCurrency(f.PriceCurrency, sub.Currency) {
+		return false
+	}
+	if f.PricePeriodCount > 0 && f.PricePeriodCount != max(sub.BillingPeriodCount, 1) {
+		return false
+	}
 	if f.PricingMode != "" && sub.PricingMode.Default() != f.PricingMode {
 		return false
 	}

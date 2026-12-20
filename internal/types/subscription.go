@@ -321,7 +321,9 @@ func (s PauseStatus) Validate() error {
 
 // SubscriptionFilter represents filters for subscription queries
 type SubscriptionFilter struct {
-	PricingMode SubscriptionPricingMode `json:"-" form:"-"`
+	PricingMode      SubscriptionPricingMode `json:"-" form:"-"`
+	PriceCurrency    string                  `json:"-" form:"-"`
+	PricePeriodCount int                     `json:"-" form:"-"`
 
 	*QueryFilter
 	*TimeRangeFilter
@@ -753,8 +755,6 @@ type ManualPricingFeature string
 const (
 	ManualPriceSelection ManualPricingFeature = "selecting specific plan prices or mixing recurring billing periods"
 	ManualBackdatedPrice ManualPricingFeature = "backdating plan prices"
-	ManualAdvanceUsage   ManualPricingFeature = "usage billed in advance"
-	ManualOneTimeUsage   ManualPricingFeature = "one-time usage charges"
 	ManualLineChanges    ManualPricingFeature = "line item changes, overrides and seat quantities"
 	ManualLineCoupons    ManualPricingFeature = "line item coupons"
 	ManualCommitments    ManualPricingFeature = "commitments"
@@ -771,7 +771,7 @@ const (
 // Validate limits the pricing error hint to known operations.
 func (f ManualPricingFeature) Validate() error {
 	switch f {
-	case ManualPriceSelection, ManualBackdatedPrice, ManualAdvanceUsage, ManualOneTimeUsage,
+	case ManualPriceSelection, ManualBackdatedPrice,
 		ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
 		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds:
 		return nil
@@ -795,9 +795,7 @@ func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) err
 		WithReportableDetails(map[string]any{"feature": feature})
 	switch feature {
 	case ManualBackdatedPrice:
-		return err.WithHint("This plan has Latest subscriptions. Omit the effective date to publish now or schedule a future change.").Mark(ierr.ErrValidation)
-	case ManualAdvanceUsage, ManualOneTimeUsage:
-		return err.WithHint("Latest subscriptions require recurring usage prices billed in arrears.").Mark(ierr.ErrValidation)
+		return err.WithHint("Latest subscriptions use this rate. Omit the effective date to publish now or schedule a future change.").Mark(ierr.ErrValidation)
 	default:
 		return err.WithHintf("Use manual pricing for %s.", feature).Mark(ierr.ErrValidation)
 	}

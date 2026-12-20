@@ -837,6 +837,14 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 	if f.PricingMode != "" {
 		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
 	}
+	if f.PriceCurrency != "" {
+		query = query.Where(subscription.CurrencyEqualFold(f.PriceCurrency))
+	}
+	if f.PricePeriodCount == 1 {
+		query = query.Where(subscription.BillingPeriodCountLTE(1))
+	} else if f.PricePeriodCount > 1 {
+		query = query.Where(subscription.BillingPeriodCountEQ(f.PricePeriodCount))
+	}
 	if f.PlanID != "" {
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}

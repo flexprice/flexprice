@@ -134,13 +134,17 @@ func ValidateLatestPlanPrice(p *price.Price) error {
 			Mark(ierr.ErrValidation)
 	}
 	if p.BillingPeriod == types.BILLING_PERIOD_ONETIME {
-		return types.SubscriptionPricingLatest.RequireManual(types.ManualOneTimeUsage)
+		return ierr.NewError("one-time usage charges are unsupported").
+			WithHint("Choose a recurring billing period for metered usage.").
+			Mark(ierr.ErrValidation)
 	}
 	switch p.InvoiceCadence {
 	case types.InvoiceCadenceArrear:
 		return nil
 	case types.InvoiceCadenceAdvance:
-		return types.SubscriptionPricingLatest.RequireManual(types.ManualAdvanceUsage)
+		return ierr.NewError("usage charges cannot be billed in advance").
+			WithHint("Bill usage in arrears after the metering period closes.").
+			Mark(ierr.ErrValidation)
 	default:
 		return ierr.NewError("invalid usage invoice cadence").WithHint("Set an invoice cadence for this usage price.").Mark(ierr.ErrValidation)
 	}
