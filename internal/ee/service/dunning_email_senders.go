@@ -241,6 +241,10 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grant.GrantID}},
 		Metadata:            metadata,
 	})
+	if ierr.IsAlreadyExists(err) {
+		// A concurrent authorization of the same mailbox connected it first.
+		return "already_connected", nil
+	}
 	if err != nil {
 		return "", err
 	}

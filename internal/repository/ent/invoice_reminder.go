@@ -154,8 +154,8 @@ LEFT JOIN LATERAL (
   SELECT cc.case_status, cc.pause_reason,
          count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
          max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST)
-            FILTER (WHERE t.metadata ? 'ferry'))[1] AS insight
+         -- The newest thread's reading, or none while Ferry has yet to read its latest message.
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight
   FROM collection_cases cc
   LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
@@ -223,8 +223,8 @@ LEFT JOIN LATERAL (
   SELECT cc.case_status, cc.pause_reason,
          count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
          max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST)
-            FILTER (WHERE t.metadata ? 'ferry'))[1] AS insight
+         -- The newest thread's reading, or none while Ferry has yet to read its latest message.
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight
   FROM collection_cases cc
   LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3

@@ -18,6 +18,9 @@ import (
 const (
 	nylasMessageCreated          = "message.created"
 	nylasMessageCreatedTruncated = "message.created.truncated"
+	// A message the mailbox sends can sit in Outbox first; its move to Sent arrives as an update.
+	nylasMessageUpdated          = "message.updated"
+	nylasMessageUpdatedTruncated = "message.updated.truncated"
 	nylasGrantExpired            = "grant.expired"
 	nylasGrantDeleted            = "grant.deleted"
 )
@@ -53,12 +56,14 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 	}
 
 	switch event.Type {
-	case nylasMessageCreated, nylasMessageCreatedTruncated:
+	case nylasMessageCreated, nylasMessageCreatedTruncated, nylasMessageUpdated, nylasMessageUpdatedTruncated:
 		var msg nylas.Message
 		if err := json.Unmarshal(event.Data.Object, &msg); err != nil {
 			return ierr.WithError(err).WithHint("Invalid Nylas message payload").Mark(ierr.ErrValidation)
 		}
-		return s.recordNylasMessage(ctx, &msg, event.Type == nylasMessageCreatedTruncated)
+		updated := event.Type == nylasMessageUpdated || event.Type == nylasMessageUpdatedTruncated
+		truncated := event.Type == nylasMessageCreatedTruncated || event.Type == nylasMessageUpdatedTruncated
+		return s.recordNylasMessage(ctx, &msg, truncated, updated)
 	case nylasGrantExpired, nylasGrantDeleted:
 		var grant struct {
 			GrantID string `json:"grant_id"`
@@ -71,7 +76,9 @@ func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, h
 	return nil
 }
 
-func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated bool) error {
+// recordNylasMessage stores a created message. An update matters only for the mailbox's own message reaching Sent,
+// so updates to other messages (read state, labels) are ignored before any provider call.
+func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated, updated bool) error {
 	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
 		return nil
 	}
@@ -79,20 +86,72 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if err != nil || match == nil {
 		return err
 	}
+	if updated && (len(msg.From) == 0 || !strings.EqualFold(msg.From[0].Email, match.mailboxAddress)) {
+		return nil
+	}
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.tenantID), match.environmentID)
-
+	client, err := nylasClient(s.ServiceParams)
+	if err != nil {
+		return err
+	}
 	if truncated || msg.Body == "" {
-		client, err := nylasClient(s.ServiceParams)
-		if err != nil {
+		if msg, err = client.GetMessage(ctx, msg.GrantID, msg.ID); err != nil {
 			return err
 		}
-		full, err := client.GetMessage(ctx, msg.GrantID, msg.ID)
-		if err != nil {
-			return err
-		}
-		msg = full
 	}
 
+	row := nylasMessageRow(match.threadID, msg)
+	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
+	// filed as sent is the merchant's: it is outbound and resumes the case. Until then it is stored inbound and leaves
+	// the case alone, so the console never shows a forged message as the merchant's.
+	fromMailbox := row.FromAddress != "" && strings.EqualFold(row.FromAddress, match.mailboxAddress)
+	if fromMailbox {
+		sent, err := client.IsSent(ctx, msg)
+		if err != nil {
+			return err
+		}
+		if sent {
+			row.Direction = "outbound"
+		}
+	}
+	if fromMailbox && row.Direction == "inbound" {
+		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.threadID)
+	}
+	recorded, err := s.storeNylasMessage(ctx, row, match.mailboxAddress, !fromMailbox || row.Direction == "outbound")
+	if err != nil {
+		return err
+	}
+	if recorded {
+		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.threadID, "direction", row.Direction)
+	}
+	return nil
+}
+
+// storeNylasMessage records the message in its thread and, when it may move the case, sets the case's reply state.
+// It reports whether the message was new to the thread or newly known as sent.
+func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessageRow, mailbox string, updatesCase bool) (bool, error) {
+	recorded := false
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		if _, recorded, err = insertEmailMessage(txCtx, s.ServiceParams, row); err != nil {
+			return err
+		}
+		if !recorded && row.Direction == "outbound" {
+			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
+			if recorded, err = markMessageSent(txCtx, s.ServiceParams, row, mailbox); err != nil {
+				return err
+			}
+		}
+		if !recorded || !updatesCase {
+			return nil
+		}
+		return setCaseReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt)
+	})
+	return recorded, err
+}
+
+// nylasMessageRow is a provider message as a dunning thread stores it, inbound until shown otherwise.
+func nylasMessageRow(threadID string, msg *nylas.Message) emailMessageRow {
 	from, fromName := "", ""
 	if len(msg.From) > 0 {
 		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
@@ -101,46 +160,34 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
 	}
-	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
-	// filed as sent is the merchant's: it is outbound and resumes the case. A forged one stays inbound, so the
-	// console never shows it as sent by the merchant, and it leaves the case alone.
-	direction := "inbound"
-	updatesCase := true
-	if from != "" && strings.EqualFold(from, match.mailboxAddress) {
-		if msg.InSentFolder() {
-			direction = "outbound"
-		} else {
-			updatesCase = false
-			s.Logger.Info(ctx, "message claims the mailbox as sender but was not sent by it", "thread_id", match.threadID)
-		}
-	}
 	sentAt := clock.Now()
 	if msg.Date > 0 {
 		sentAt = time.Unix(msg.Date, 0).UTC()
 	}
-	text := nylas.HTMLToText(msg.Body)
-	reply, quoted := nylas.SplitQuoted(text)
+	reply, quoted := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
+	return emailMessageRow{
+		ThreadID: threadID, Direction: "inbound", ProviderMessageID: msg.ID,
+		FromAddress: from, FromName: fromName, ToAddresses: to, Subject: msg.Subject,
+		BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: sentAt,
+	}
+}
 
-	recorded := false
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		var err error
-		_, recorded, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
-			ThreadID: match.threadID, Direction: direction, ProviderMessageID: msg.ID,
-			FromAddress: from, FromName: fromName, ToAddresses: to, Subject: msg.Subject,
-			BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: sentAt,
-		})
-		if err != nil || !recorded || !updatesCase {
-			return err
-		}
-		return setCaseReplyState(txCtx, s.ServiceParams, match.threadID, direction == "inbound", sentAt)
-	})
+// markMessageSent turns a stored inbound message from the mailbox into an outbound one, once its provider filed it
+// as sent. It reports whether a row changed, so the case moves only on the first such update.
+func markMessageSent(ctx context.Context, p ServiceParams, row emailMessageRow, mailbox string) (bool, error) {
+	res, err := p.DB.Writer(ctx).ExecContext(ctx, `
+		UPDATE email_messages SET direction = 'outbound', updated_at = now()
+		WHERE tenant_id = $1 AND environment_id = $2 AND thread_id = $3 AND provider_message_id = $4
+		  AND direction = 'inbound' AND lower(from_address) = lower($5)`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), row.ThreadID, row.ProviderMessageID, mailbox)
 	if err != nil {
-		return err
+		return false, ierr.WithError(err).WithHint("Failed to update the email message").Mark(ierr.ErrDatabase)
 	}
-	if recorded {
-		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.threadID, "direction", direction)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to update the email message").Mark(ierr.ErrDatabase)
 	}
-	return nil
+	return n > 0, nil
 }
 
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part

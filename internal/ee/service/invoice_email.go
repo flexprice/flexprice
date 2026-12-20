@@ -107,12 +107,17 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 }
 
 // attachInvoicePDF attaches Flexprice's stored PDF, or links the invoice's own PDF; a billing
-// provider's expiring link and PDFs over the size cap are left out.
+// provider's expiring link is left out. A PDF over the size cap is linked only when there is no hosted invoice page.
 func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
 	src, err := invoiceSvc.pdfSource(ctx, inv, false)
 	if err != nil {
 		return err
 	}
+	return attachPDFFrom(ctx, src, inv, view, composed, maxBytes)
+}
+
+func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
+	var err error
 	switch {
 	case lo.FromPtr(inv.InvoicePDFURL) != "":
 		view.PDFURL = src.url
@@ -131,6 +136,12 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 	}
 	if len(data) > maxBytes {
 		composed.metadata[emailMetaPDF] = emailPDFTooLarge
+		if view.ViewURL == "" {
+			// Without a hosted invoice page the email would carry no document at all, so link the stored PDF.
+			if view.PDFURL, err = src.store.PresignGet(ctx, src.key, src.presignExpiry); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	composed.attachments = []email.Attachment{{Filename: view.Number + ".pdf", Content: data}}

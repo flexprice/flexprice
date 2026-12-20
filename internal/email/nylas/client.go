@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -116,19 +117,123 @@ type Message struct {
 	Date     int64     `json:"date"`
 	Body     string    `json:"body"`
 	Snippet  string    `json:"snippet"`
-	// Folders are the message's folder (Microsoft) or label (Google) ids; Google's sent label is "SENT".
+	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
 }
 
-// InSentFolder reports a message the mailbox itself sent, as its provider filed it. Unlike the From header, a
-// sender outside the mailbox cannot set this.
-func (m *Message) InSentFolder() bool {
+// InFolders reports whether the message is filed in any of the folder ids.
+func (m *Message) InFolders(ids []string) bool {
 	for _, f := range m.Folders {
-		if strings.EqualFold(f, "SENT") {
+		for _, id := range ids {
+			if strings.EqualFold(f, id) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Folder is a mailbox folder or label.
+type Folder struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	SystemFolder bool     `json:"system_folder"`
+	Attributes   []string `json:"attributes"`
+}
+
+// isSent reports the mailbox's own Sent folder: Google's SENT label, or the folder Microsoft and IMAP mark \Sent.
+func (f Folder) isSent() bool {
+	if strings.EqualFold(f.ID, "SENT") {
+		return true
+	}
+	for _, a := range f.Attributes {
+		if strings.EqualFold(a, `\Sent`) {
 			return true
 		}
 	}
 	return false
+}
+
+// sentFolderTTL is how long a grant's Sent folder ids are reused; they change only if the mailbox is rebuilt.
+const sentFolderTTL = time.Hour
+
+type sentFolders struct {
+	ids       []string
+	fetchedAt time.Time
+}
+
+var (
+	sentFolderMu    sync.Mutex
+	sentFolderCache = map[string]sentFolders{}
+)
+
+// IsSent reports a message the mailbox itself sent, as its provider filed it: in the grant's Sent folder. Unlike the
+// From header, a sender outside the mailbox cannot set this. Google labels it SENT; Microsoft and IMAP use their own
+// folder ids, which are looked up once per grant and cached.
+func (c *Client) IsSent(ctx context.Context, msg *Message) (bool, error) {
+	if msg.InFolders([]string{"SENT"}) {
+		return true, nil
+	}
+	if len(msg.Folders) == 0 {
+		return false, nil
+	}
+	ids, err := c.sentFolderIDs(ctx, msg.GrantID)
+	if err != nil {
+		return false, err
+	}
+	return msg.InFolders(ids), nil
+}
+
+func (c *Client) sentFolderIDs(ctx context.Context, grantID string) ([]string, error) {
+	sentFolderMu.Lock()
+	cached, ok := sentFolderCache[grantID]
+	sentFolderMu.Unlock()
+	if ok && time.Since(cached.fetchedAt) < sentFolderTTL {
+		return cached.ids, nil
+	}
+	folders, err := c.ListFolders(ctx, grantID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, f := range folders {
+		if f.isSent() {
+			ids = append(ids, f.ID)
+		}
+	}
+	sentFolderMu.Lock()
+	sentFolderCache[grantID] = sentFolders{ids: ids, fetchedAt: time.Now()}
+	sentFolderMu.Unlock()
+	return ids, nil
+}
+
+// maxFolderPages bounds the folder listing; system folders such as Sent come back on the first page.
+const maxFolderPages = 10
+
+// ListFolders lists the grant's folders or labels.
+func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, error) {
+	var folders []Folder
+	cursor := ""
+	for page := 0; page < maxFolderPages; page++ {
+		query := url.Values{"limit": {"200"}}
+		if cursor != "" {
+			query.Set("page_token", cursor)
+		}
+		var result struct {
+			Data       []Folder `json:"data"`
+			NextCursor string   `json:"next_cursor"`
+		}
+		path := "/v3/grants/" + url.PathEscape(grantID) + "/folders?" + query.Encode()
+		if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
+			return nil, err
+		}
+		folders = append(folders, result.Data...)
+		if result.NextCursor == "" {
+			break
+		}
+		cursor = result.NextCursor
+	}
+	return folders, nil
 }
 
 // Send sends msg from the grant's mailbox. A replyToMessageID keeps the message in that message's thread.

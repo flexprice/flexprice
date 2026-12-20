@@ -110,10 +110,40 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 	}
 }
 
-func TestMessageInSentFolder(t *testing.T) {
-	require.True(t, (&Message{Folders: []string{"INBOX", "SENT"}}).InSentFolder())
-	require.False(t, (&Message{Folders: []string{"INBOX"}}).InSentFolder(), "a forged From still lands in the inbox")
-	require.False(t, (&Message{}).InSentFolder())
+func TestIsSent(t *testing.T) {
+	folderCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v3/grants/ms-grant/folders", r.URL.Path)
+		folderCalls++
+		_, _ = w.Write([]byte(`{"data":[` +
+			`{"id":"AAMkInbox","name":"Inbox","system_folder":true,"attributes":["\\Inbox"]},` +
+			`{"id":"AAMkSent","name":"Sent Items","system_folder":true,"attributes":["\\Sent"]},` +
+			`{"id":"AAMkCustom","name":"Sent by vendors","attributes":[]}]}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	sent, err := c.IsSent(ctx, &Message{GrantID: "google-grant", Folders: []string{"INBOX", "SENT"}})
+	require.NoError(t, err)
+	require.True(t, sent, "Google's SENT label")
+	require.Zero(t, folderCalls, "Google's label needs no lookup")
+
+	sent, err = c.IsSent(ctx, &Message{GrantID: "ms-grant", Folders: []string{"AAMkSent"}})
+	require.NoError(t, err)
+	require.True(t, sent, "Microsoft's Sent folder is matched by its attribute, not its opaque id")
+
+	for _, folders := range [][]string{{"AAMkInbox"}, {"AAMkCustom"}} {
+		sent, err = c.IsSent(ctx, &Message{GrantID: "ms-grant", Folders: folders})
+		require.NoError(t, err)
+		require.False(t, sent, "a forged From still lands outside Sent: %v", folders)
+	}
+	require.Equal(t, 1, folderCalls, "the grant's Sent folder is cached")
+
+	sent, err = c.IsSent(ctx, &Message{GrantID: "other"})
+	require.NoError(t, err)
+	require.False(t, sent, "a message in no folder")
 }
 
 func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {

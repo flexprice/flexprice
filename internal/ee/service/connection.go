@@ -779,6 +779,11 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 		if err := requireNoDuplicateConnection(txCtx, s.ConnectionRepo, conn.ProviderType, owner); err != nil {
 			return err
 		}
+		if conn.ProviderType == types.SecretProviderNylas {
+			if err := requireNewMailbox(txCtx, s.ServiceParams, metadataString(conn.Metadata, "email_address")); err != nil {
+				return err
+			}
+		}
 		conn.BillingEntityID = owner
 		return s.ConnectionRepo.Create(txCtx, conn)
 	}); err != nil {
