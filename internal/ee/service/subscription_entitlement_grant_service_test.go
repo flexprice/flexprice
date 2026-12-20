@@ -5,8 +5,10 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -524,4 +526,127 @@ func (s *SubscriptionServiceSuite) TestLatestPricePublicationKeepsAlreadyEarnedG
 	change.StartDate = &sub.CurrentPeriodEnd
 	_, err = prices.CreatePrice(ctx, change)
 	s.Require().NoError(err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestGrantTermExtensionRechecksPublishedRates() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	params := s.service.(*subscriptionService).ServiceParams
+	prices := NewPriceService(params)
+	schedules := NewSubscriptionScheduleService(params, NewSubscriptionChangeService(params))
+
+	for _, tc := range []struct {
+		name                          string
+		scheduled, extend, compatible bool
+	}{
+		{"clear cancellation", false, false, false},
+		{"move cancellation beyond a new rate", false, true, false},
+		{"cancel scheduled cancellation", true, false, false},
+		{"clear cancellation with compatible rates", false, false, true},
+		{"restore compatible scheduled cancellation", true, false, true},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+				GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+				GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+			}}
+			sub, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			end := sub.CurrentPeriodStart.AddDate(0, 0, 10)
+			if tc.scheduled {
+				_, err = s.service.CancelSubscription(ctx, sub.ID, &dto.CancelSubscriptionRequest{
+					CancellationType: types.CancellationTypeScheduledDate, CancelAt: &end, Reason: "scheduled",
+				})
+			} else {
+				_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: &end})
+			}
+			s.Require().NoError(err)
+
+			if !tc.compatible {
+				change := tieredGrantPlanPrice(plan.ID, s.testData.meters.apiCalls.ID)
+				change.StartDate = &end
+				_, err = prices.CreatePrice(ctx, change)
+				s.Require().NoError(err)
+			}
+
+			switch {
+			case tc.scheduled:
+				err = schedules.CancelBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypeCancellation)
+			case tc.extend:
+				_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: lo.ToPtr(end.AddDate(0, 0, 1))})
+			default:
+				_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAtPeriodEnd: lo.ToPtr(false)})
+			}
+			if tc.compatible {
+				s.Require().NoError(err)
+			} else {
+				s.Require().ErrorContains(err, "tiered")
+			}
+
+			saved, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+			s.Require().NoError(err)
+			if tc.compatible {
+				s.Nil(saved.EndDate)
+				s.True(saved.CurrentPeriodEnd.Equal(sub.CurrentPeriodEnd))
+				return
+			}
+			s.True(lo.FromPtr(saved.EndDate).Equal(end))
+			s.True(lo.FromPtr(saved.CancelAt).Equal(end))
+			s.True(saved.CurrentPeriodEnd.Equal(end))
+			if tc.scheduled {
+				pending, err := schedules.GetPendingBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypeCancellation)
+				s.Require().NoError(err)
+				s.Require().NotNil(pending)
+			}
+		})
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestGrantMultiDayBillingBoundaries() {
+	start := time.Date(2027, time.March, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                  string
+		period                types.BillingPeriod
+		firstDays, windowDays int
+	}{
+		{"two days", types.BILLING_PERIOD_DAILY, 2, 1},
+		{"two weeks starting on Monday", types.BILLING_PERIOD_WEEKLY, 14, 7},
+	} {
+		s.Run(tc.name, func() {
+			anchor := types.CalculateCalendarBillingAnchor(start, tc.period, "UTC")
+			sub := &subscription.Subscription{
+				StartDate: start, CurrentPeriodStart: start, BillingAnchor: anchor, BillingPeriod: tc.period,
+				BillingPeriodCount: 2, Timezone: "UTC", BillingCycle: types.BillingCycleCalendar,
+			}
+			end, err := types.NextBillingDate(&types.NextBillingDateParams{
+				CurrentPeriodStart: start, BillingAnchor: anchor, Period: tc.period, Unit: 2, Timezone: "UTC",
+			})
+			s.Require().NoError(err)
+			sub.CurrentPeriodEnd = end
+			s.Require().True(end.Equal(start.Truncate(24*time.Hour).AddDate(0, 0, tc.firstDays)))
+
+			grant := &entitlement.Entitlement{GrantDurationUnit: types.EntitlementGrantDurationUnitDay, GrantDurationValue: &tc.windowDays, EndDate: &anchor}
+			periods, err := latestGrantPeriods(sub, []*entitlement.Entitlement{grant})
+			s.Require().NoError(err)
+			s.Require().Equal([]types.Period{{Start: start, End: end}}, periods)
+
+			grant.GrantDurationUnit = types.EntitlementGrantDurationUnitSubscriptionPeriod
+			grant.GrantDurationValue = nil
+			periods, err = latestGrantPeriods(sub, []*entitlement.Entitlement{grant})
+			s.Require().NoError(err)
+			s.True(overlapsGrantPeriod(periods, anchor.Add(time.Hour), time.Time{}))
+			s.False(overlapsGrantPeriod(periods, end, time.Time{}))
+
+			grant.StartDate = &end
+			grant.EndDate = lo.ToPtr(end.Add(time.Hour))
+			next := end.AddDate(0, 0, tc.firstDays)
+			periods, err = latestGrantPeriods(sub, []*entitlement.Entitlement{grant})
+			s.Require().NoError(err)
+			s.Equal([]types.Period{{Start: end, End: next}}, periods)
+		})
+	}
 }
