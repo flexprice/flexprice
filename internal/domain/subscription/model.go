@@ -124,10 +124,6 @@ type Subscription struct {
 
 	PricingMode types.SubscriptionPricingMode `db:"pricing_mode" json:"pricing_mode"`
 
-	// ActivatedAt records the effective instant of explicit Latest draft activation.
-	// Direct signups use CreatedAt. Renewals never move this boundary.
-	ActivatedAt *time.Time `db:"activated_at" json:"-" activity:"drop"`
-
 	// LineItemGrouping controls whether a charge shorter than the billing period bills
 	// as one line item per charge period (default) or one per billing period.
 	LineItemGrouping types.LineItemGrouping `db:"line_item_grouping" json:"line_item_grouping"`
@@ -295,7 +291,6 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		Timezone:             sub.Timezone,
 		ProrationBehavior:    types.ProrationBehavior(sub.ProrationBehavior),
 		PricingMode:          sub.PricingMode.Default(),
-		ActivatedAt:          sub.ActivatedAt,
 		LineItemGrouping:     types.LineItemGrouping(sub.LineItemGrouping),
 		EnableTrueUp:         sub.EnableTrueUp,
 		InvoicingCustomerID:  sub.InvoicingCustomerID,

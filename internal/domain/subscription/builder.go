@@ -3,7 +3,6 @@ package subscription
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -27,16 +26,6 @@ func (b *subscriptionBuilder) WithMarkupPercent(percent *decimal.Decimal) *subsc
 
 func (b *subscriptionBuilder) WithCreatedAt(at time.Time) *subscriptionBuilder {
 	b.sub.CreatedAt = at
-	return b
-}
-
-func (b *subscriptionBuilder) WithSubscriptionStatus(status types.SubscriptionStatus) *subscriptionBuilder {
-	b.sub.SubscriptionStatus = status
-	return b
-}
-
-func (b *subscriptionBuilder) WithActivatedAt(at time.Time) *subscriptionBuilder {
-	b.sub.ActivatedAt = &at
 	return b
 }
 

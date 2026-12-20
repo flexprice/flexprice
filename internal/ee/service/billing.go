@@ -1686,7 +1686,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		}
 	}
 
-	// Checkout computes after signup commits. Validate the exact schedule this opening will use.
+	// A price published after signup can add an advance charge to a future opening.
 	if sub.PricingMode == types.SubscriptionPricingLatest && referencePoint == types.ReferencePointPeriodStart && periodStart.Equal(sub.StartDate) {
 		if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
 			return nil, err

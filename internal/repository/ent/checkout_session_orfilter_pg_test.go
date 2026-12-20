@@ -19,8 +19,8 @@ import (
 // The in-memory store mirrors this predicate, but only real Postgres executes the sqljson
 // Path/Or the guard actually depends on. Run with:
 //
-//	go test -tags pgintegration ./internal/repository/ent -run TestCheckoutConfigFilter_SubscriptionActions
-func TestCheckoutConfigFilter_SubscriptionActions(t *testing.T) {
+//	go test -tags pgintegration ./internal/repository/ent -run TestCheckoutConfigFilter_ORsBothParamsBlobs
+func TestCheckoutConfigFilter_ORsBothParamsBlobs(t *testing.T) {
 	cfg, err := config.NewConfig()
 	require.NoError(t, err)
 	log, err := logger.NewLogger(cfg)
@@ -54,12 +54,6 @@ func TestCheckoutConfigFilter_SubscriptionActions(t *testing.T) {
 	}
 
 	sessions := []*domainCheckout.CheckoutSession{
-		mk("cs_create_"+runID, types.CheckoutActionCreateSubscription, types.CheckoutConfiguration{
-			CreateSubscriptionParams: &types.CreateSubscriptionParams{SubscriptionID: subID},
-		}),
-		mk("cs_diff_"+runID, types.CheckoutActionCreateSubscription, types.CheckoutConfiguration{
-			CreateSubscriptionParams: &types.CreateSubscriptionParams{SubscriptionID: "subs_other_" + runID},
-		}),
 		mk("cs_modify_"+runID, types.CheckoutActionModifySubscription, types.CheckoutConfiguration{
 			ModifySubscriptionParams: &types.ModifySubscriptionParams{SubscriptionID: subID},
 		}),
@@ -79,26 +73,14 @@ func TestCheckoutConfigFilter_SubscriptionActions(t *testing.T) {
 		}
 	})
 
-	filter := &types.CheckoutSessionFilter{
+	got, err := repo.List(ctx, &types.CheckoutSessionFilter{
 		QueryFilter:   types.NewNoLimitPublishedQueryFilter(),
 		CustomerIDs:   []string{customerID},
 		Configuration: &types.CheckoutConfigurationFilter{SubscriptionID: subID},
-	}
-	got, err := repo.List(ctx, filter)
+	})
 	require.NoError(t, err)
 
 	ids := lo.Map(got, func(s *domainCheckout.CheckoutSession, _ int) string { return s.ID })
-	require.ElementsMatch(t, []string{"cs_create_" + runID, "cs_modify_" + runID, "cs_addaddon_" + runID}, ids)
-
-	filter.Actions = []types.CheckoutAction{types.CheckoutActionCreateSubscription}
-	filter.CheckoutStatuses = types.ActiveCheckoutStatuses()
-	got, err = repo.List(ctx, filter)
-	require.NoError(t, err)
-	require.Len(t, got, 1)
-	require.Equal(t, "cs_create_"+runID, got[0].ID)
-
-	otherEnv := types.SetEnvironmentID(ctx, types.GenerateUUID())
-	got, err = repo.List(otherEnv, filter)
-	require.NoError(t, err)
-	require.Empty(t, got)
+	require.ElementsMatch(t, []string{"cs_modify_" + runID, "cs_addaddon_" + runID}, ids,
+		"the JSON-path predicate must OR modify_subscription_params and add_addon_params")
 }

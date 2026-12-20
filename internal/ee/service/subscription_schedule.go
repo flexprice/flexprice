@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+
+	"github.com/samber/lo"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -144,23 +147,12 @@ func (s *subscriptionScheduleService) Cancel(ctx context.Context, scheduleID str
 			return fmt.Errorf("failed to get schedule: %w", err)
 		}
 
-		var sub *subscription.Subscription
-		switch schedule.ScheduleType {
-		case types.SubscriptionScheduleChangeTypeCancellation:
-			sub, err = s.SubRepo.Get(txCtx, schedule.SubscriptionID)
+		// A paused subscription's cancellation is its auto-cancel; without it the pause would run past the period end.
+		if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation || schedule.ScheduleType == types.SubscriptionScheduleChangeTypeMarkupChange {
+			sub, err := s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID)
 			if err != nil {
 				return err
 			}
-			sub, err = lockSubscriptionForPricing(txCtx, s.ServiceParams, sub)
-		case types.SubscriptionScheduleChangeTypeMarkupChange:
-			sub, err = s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID)
-		}
-		if err != nil {
-			return err
-		}
-
-		if sub != nil {
-			// A paused subscription's cancellation is its auto-cancel.
 			if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation && sub.SubscriptionStatus == types.SubscriptionStatusPaused {
 				return ierr.NewError("the cancellation of a paused subscription cannot be cancelled").
 					WithHint("Resume the subscription instead, which removes its scheduled cancellation").
@@ -177,24 +169,23 @@ func (s *subscriptionScheduleService) Cancel(ctx context.Context, scheduleID str
 			}
 		}
 
-		return s.cancelSchedule(txCtx, schedule, sub)
+		return s.cancelSchedule(txCtx, schedule)
 	})
 }
 
 // cancelSchedule restores the subscription to its state before the schedule and marks the schedule cancelled.
-func (s *subscriptionScheduleService) cancelSchedule(ctx context.Context, schedule *subscription.SubscriptionSchedule, sub *subscription.Subscription) error {
+func (s *subscriptionScheduleService) cancelSchedule(ctx context.Context, schedule *subscription.SubscriptionSchedule) error {
 	if !schedule.CanBeCancelled() {
 		return fmt.Errorf("schedule cannot be cancelled (status: %s)", schedule.Status)
 	}
 
-	if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation {
-		if err := s.restoreCancellationState(ctx, schedule, sub); err != nil {
-			s.Logger.Error(ctx, "failed to restore subscription state",
-				"schedule_id", schedule.ID,
-				"error", err,
-			)
-			return err
-		}
+	// Restore subscription state based on schedule type
+	if err := s.restoreSubscriptionState(ctx, schedule); err != nil {
+		s.Logger.Error(ctx, "failed to restore subscription state",
+			"schedule_id", schedule.ID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to restore subscription state: %w", err)
 	}
 
 	now := clock.Now()
@@ -471,16 +462,48 @@ func (s *subscriptionScheduleService) MarkAsFailed(ctx context.Context, schedule
 	return nil
 }
 
+// restoreSubscriptionState restores subscription to its pre-schedule state
+func (s *subscriptionScheduleService) restoreSubscriptionState(
+	ctx context.Context,
+	schedule *subscription.SubscriptionSchedule,
+) error {
+	switch schedule.ScheduleType {
+	case types.SubscriptionScheduleChangeTypePlanChange:
+		// For plan change: just cancel schedule, subscription remains unchanged
+		s.Logger.Info(ctx, "plan change schedule cancelled, no state restoration needed",
+			"schedule_id", schedule.ID,
+		)
+		return nil
+
+	case types.SubscriptionScheduleChangeTypeCancellation:
+		// For cancellation: restore subscription fields that were changed
+		return s.restoreCancellationState(ctx, schedule)
+
+	default:
+		// Other types: no restoration needed
+		return nil
+	}
+}
+
 // restoreCancellationState restores subscription state when a cancellation schedule is cancelled
 func (s *subscriptionScheduleService) restoreCancellationState(
 	ctx context.Context,
 	schedule *subscription.SubscriptionSchedule,
-	sub *subscription.Subscription,
 ) error {
 	// Parse the cancellation configuration to get original state
 	config, err := schedule.GetCancellationConfig()
 	if err != nil {
 		return fmt.Errorf("failed to parse cancellation configuration: %w", err)
+	}
+
+	// Enrich context with tenant and environment from the schedule
+	ctx = types.SetTenantID(ctx, schedule.TenantID)
+	ctx = types.SetEnvironmentID(ctx, schedule.EnvironmentID)
+
+	// Get the subscription
+	sub, err := s.SubRepo.Get(ctx, schedule.SubscriptionID)
+	if err != nil {
+		return fmt.Errorf("failed to get subscription: %w", err)
 	}
 
 	s.Logger.Info(ctx, "restoring subscription state after cancellation schedule cancellation",
@@ -489,42 +512,33 @@ func (s *subscriptionScheduleService) restoreCancellationState(
 		"current_cancel_at_period_end", sub.CancelAtPeriodEnd,
 	)
 
-	current := *sub
+	// Restore the original state
 	sub.CancelAtPeriodEnd = config.OriginalCancelAtPeriodEnd
 	sub.CancelAt = config.OriginalCancelAt
 	sub.EndDate = config.OriginalEndDate
-
-	if originalEnd := config.OriginalCurrentPeriodEnd; originalEnd != nil && originalEnd.After(sub.CurrentPeriodEnd) {
-		sub.CurrentPeriodEnd = *originalEnd
-	} else if originalEnd != nil && !originalEnd.After(sub.CurrentPeriodStart) && sub.CurrentPeriodEnd.Equal(schedule.ScheduledAt) {
-		// The scheduled cutoff shortened a later renewal. The saved boundary belongs to an earlier cycle.
-		end, err := periodEndForTerm(sub)
-		if err != nil {
-			return err
-		}
-		if end.After(sub.CurrentPeriodEnd) {
-			sub.CurrentPeriodEnd = end
-		}
-	}
-
-	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-	if err := grants.validateTermExtension(ctx, sub, current.EndDate); err != nil {
-		return err
-	}
-
-	if !sub.CurrentPeriodEnd.Equal(current.CurrentPeriodEnd) {
-		// Locate the open draft by its shortened period before restoring the boundary.
-		if _, err := NewInvoiceService(s.ServiceParams).MoveCycleDraft(ctx, &current, sub.CurrentPeriodEnd,
-			types.InvoiceBillingReasonSubscriptionCycle); err != nil {
-			return err
-		}
-	}
-
-	// Scheduling requires no prior cancellation. Clearing its markers also allows plan changes again.
+	// A subscription can't already have a pending cancellation when a new one is scheduled
+	// (cancelAllPendingSchedules/CancelSubscription's own validation prevent that), so nil is
+	// always the correct prior value here. Without this, CancelledAt (set unconditionally by
+	// updateSubscriptionForCancellation at scheduling time) stays permanently non-nil after a
+	// revert, which later spuriously blocks executePlanChange's cancellation guard.
 	sub.CancelledAt = nil
+	// For the same reason, the cancellation keys written at scheduling time had no prior value.
 	delete(sub.Metadata, "cancellation_type")
 	delete(sub.Metadata, "cancellation_reason")
 	delete(sub.Metadata, "effective_date")
+	// Restore CurrentPeriodEnd if it was shortened at scheduling time (scheduled_date with effectiveDate < period end).
+	// Nil-safe: old schedule records without this field are handled gracefully.
+	if config.OriginalCurrentPeriodEnd != nil {
+		originalEnd := lo.FromPtr(config.OriginalCurrentPeriodEnd)
+		if !originalEnd.Equal(sub.CurrentPeriodEnd) {
+			// The open draft was moved to the scheduled date; move it back with the period.
+			if _, err := NewInvoiceService(s.ServiceParams).MoveCycleDraft(ctx, sub, originalEnd,
+				types.InvoiceBillingReasonSubscriptionCycle); err != nil {
+				return fmt.Errorf("failed to restore the open draft's period end: %w", err)
+			}
+		}
+		sub.CurrentPeriodEnd = originalEnd
+	}
 
 	// Update the subscription
 	if err := s.SubRepo.Update(ctx, sub); err != nil {

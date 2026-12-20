@@ -390,15 +390,6 @@ func (s *checkoutSessionService) CleanupCheckoutSession(ctx context.Context, ses
 	return s.cleanupCheckoutSession(ctx, session, reason, false)
 }
 
-// Keep the invoice available for recovery if returning prepaid credits fails.
-func (s *checkoutSessionService) discardCheckoutInvoice(ctx context.Context, session *domainCheckout.CheckoutSession, invoiceID string) error {
-	if err := s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, invoiceID); err != nil {
-		return err
-	}
-
-	return archiveDraftInvoice(ctx, s.ServiceParams, invoiceID)
-}
-
 func (s *checkoutSessionService) voidCheckoutInvoiceIfPartiallyPaid(ctx context.Context, session *domainCheckout.CheckoutSession, invoiceID string) error {
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
 	if err != nil {
@@ -591,7 +582,12 @@ func (s *checkoutSessionService) cleanupCheckoutResources(ctx context.Context, s
 	}
 
 	if invoiceID != "" {
-		return s.discardCheckoutInvoice(ctx, session, invoiceID)
+		if err := s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, invoiceID); err != nil {
+			return err
+		}
+		if err := archiveDraftInvoice(ctx, s.ServiceParams, invoiceID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -847,20 +843,12 @@ func buildCheckoutDraftInvoice(
 	invSvc := NewInvoiceService(params)
 	req.ReferencePoint = types.ReferencePointPeriodStart
 	req.SourceType = types.InvoiceSourceTypeCheckout
-	// A catalog change can invalidate an opening between insertion and computation.
-	// Commit the draft only after the schedule used for billing has passed validation.
-	var invResp *dto.InvoiceResponse
-	var inv *invoice.Invoice
-	var skipped bool
-	err := params.DB.WithTx(ctx, func(txCtx context.Context) error {
-		var err error
-		invResp, err = invSvc.CreateDraftInvoiceForSubscription(txCtx, req)
-		if err != nil {
-			return err
-		}
-		inv, skipped, err = invSvc.ComputeInvoice(txCtx, invResp.ID, nil)
-		return err
-	})
+	invResp, err := invSvc.CreateDraftInvoiceForSubscription(ctx, req)
+	if err != nil {
+		return nil, false, err
+	}
+
+	inv, skipped, err := invSvc.ComputeInvoice(ctx, invResp.ID, nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -930,49 +918,6 @@ func (s *checkoutSessionService) scopeCheckout(ctx context.Context, customerID s
 	return ctx, requireProviderConnected(ctx, s.ServiceParams, types.SecretProvider(gateway))
 }
 
-// A draft may have changed while the invoice was computed. Check the actual
-// session deadline and publish the initiated session under the same row lock.
-func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	params := session.Configuration.CreateSubscriptionParams
-	if session.Action != types.CheckoutActionCreateSubscription || params == nil || params.SubscriptionID == "" {
-		return s.CheckoutSessionRepo.Create(ctx, session)
-	}
-
-	if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingManual {
-		return s.CheckoutSessionRepo.Create(ctx, session)
-	}
-
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		sub, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID)
-		if err != nil {
-			return err
-		}
-
-		if sub.PricingMode == types.SubscriptionPricingLatest {
-			if sub.SubscriptionStatus != types.SubscriptionStatusDraft {
-				return ierr.NewError("subscription is no longer a checkout draft").
-					WithHint("Reload the subscription before starting checkout.").
-					Mark(ierr.ErrValidation)
-			}
-
-			// Only payable openings reach this point. Until service starts,
-			// publication can still replace the entire opening schedule.
-			if sub.StartDate.After(clock.Now()) {
-				return ierr.NewError("cannot prepay a future start with latest pricing").
-					WithHint("Start checkout when service begins, or use manual pricing.").
-					Mark(ierr.ErrValidation)
-			}
-
-			if err := validateLatestCheckoutEnd(sub.EndDate, checkoutSettlementDeadline(session)); err != nil {
-				return err
-			}
-		}
-
-		session.Result = &domainCheckout.JSONBCheckoutResult{SubscriptionPricingMode: sub.PricingMode.Default()}
-		return s.CheckoutSessionRepo.Create(txCtx, session)
-	})
-}
-
 // StartPayFirstCheckoutSession creates a checkout session on an existing DRAFT invoice,
 // fulfills payment + provider link, and publishes checkout.session.initiated.
 // On session create failure the draft is archived. On fulfill failure the session is cleaned up.
@@ -1000,32 +945,26 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session := req.ToCheckoutSession(ctx, req.CustomerID)
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
-	if err := s.createPayFirstSession(ctx, session); err != nil {
-		cleanupCtx := types.WithForceWriter(context.WithoutCancel(ctx))
-		invoiceErr := s.discardCheckoutInvoice(cleanupCtx, session, draftInvoiceID)
-		if invoiceErr != nil {
-			s.Logger.Error(cleanupCtx, "failed to clean up invoice after checkout session creation failed",
+	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+		// Compute already debited prepaid credits; archiving alone would not return them.
+		s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, draftInvoiceID)
+		if delErr := archiveDraftInvoice(ctx, s.ServiceParams, draftInvoiceID); delErr != nil {
+			s.Logger.Error(ctx, "failed to archive draft invoice after checkout session create failure",
 				"invoice_id", draftInvoiceID,
-				"error", invoiceErr,
+				"error", delErr,
 				"original_err", err,
 			)
 		}
 
-		// A pending purchase never changed the balance and can block later top-ups.
 		if params := req.Configuration.WalletTopupParams; params != nil && params.WalletTransactionID != "" {
 			walletSvc := NewWalletService(s.ServiceParams)
-			if failErr := walletSvc.FailPurchasedCreditTransaction(cleanupCtx, params.WalletTransactionID, err.Error()); failErr != nil {
-				s.Logger.Error(cleanupCtx, "failed to fail wallet top-up transaction after checkout session create failure",
+			if failErr := walletSvc.FailPurchasedCreditTransaction(ctx, params.WalletTransactionID, err.Error()); failErr != nil {
+				s.Logger.Error(ctx, "failed to fail wallet top-up transaction after checkout session create failure",
 					"wallet_transaction_id", params.WalletTransactionID,
 					"error", failErr,
 					"original_err", err,
 				)
 			}
-			return nil, err
-		}
-
-		if invoiceErr != nil {
-			return nil, invoiceErr
 		}
 		return nil, err
 	}
@@ -1051,19 +990,6 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	sessionResp := s.toPollableResponse(ctx, session, false)
 	metrics.RecordCounter(ctx, metrics.CheckoutSessions, 1, checkoutMetricLabels(session, types.CheckoutStatusInitiated)...)
 	s.publishCheckoutEvent(ctx, sessionResp, types.WebhookEventCheckoutSessionInitiated)
-
-	// An off-session order with no payment ID may already be paid. Check once
-	// even for unattended checkout, where nobody may poll the session.
-	if req.SubscriptionPricingMode == types.SubscriptionPricingLatest &&
-		session.PaymentProvider == types.CheckoutPaymentProviderRazorpay && sessionResp.IsAutoCharge() &&
-		session.ProviderResult != nil && session.ProviderResult.ProviderPaymentIntentID == "" {
-		refreshed, err := s.GetAndReconcile(types.WithForceWriter(ctx), session.ID, types.NewExpand(""))
-		if err == nil {
-			return refreshed, nil
-		}
-		s.Logger.Error(ctx, "failed to reconcile saved debit order", "session_id", session.ID, "error", err)
-	}
-
 	return sessionResp, nil
 }
 
@@ -1091,12 +1017,6 @@ func (s *checkoutSessionService) fulfillCheckoutSession(
 		}
 		return err
 	}
-
-	if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest &&
-		providerResult.NextAction == nil {
-		ctx = types.WithForceWriter(context.WithoutCancel(ctx))
-	}
-
 	s.recordGatewayHandles(ctx, payResp.ID, providerResult)
 	session.ProviderResult = (*domainCheckout.JSONBCheckoutProviderResult)(providerResult)
 	session.CheckoutStatus = types.CheckoutStatusPending

@@ -2519,6 +2519,12 @@ func (r CreateSubscriptionRequest) ValidatePricingMode() error {
 		return nil
 	}
 	switch {
+	case r.SubscriptionStatus == types.SubscriptionStatusDraft:
+		return r.PricingMode.RequireManual(types.ManualDrafts)
+	case r.Checkout != nil && (r.EndDate != nil || lo.FromPtr(r.StartDate).After(clock.Now())):
+		return r.PricingMode.RequireManual(types.ManualTermCheckout)
+	case len(r.SubscriptionEntitlementGrants) > 0:
+		return r.PricingMode.RequireManual(types.ManualMonetaryGrants)
 	case r.IncludePriceIDs != nil:
 		return r.PricingMode.RequireManual(types.ManualPriceSelection)
 	case len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 || r.MarkupPercent != nil:

@@ -46,7 +46,7 @@ func PlanLineID(subID, priceID string) (string, error) {
 	return planLinePrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
 }
 
-// PlanBillingAnchor aligns Latest prices, grants and usage reports with renewals.
+// PlanBillingAnchor aligns Latest prices and usage reports with renewals.
 // For multi-day and multi-week cycles, the calendar anchor gives the clock
 // and weekday. The first renewal sets the phase of the repeating cycle.
 func (s *Subscription) PlanBillingAnchor() (time.Time, error) {
@@ -159,12 +159,7 @@ func (s *Subscription) signupBoundary(t *time.Time) time.Time {
 		return time.Time{}
 	}
 
-	signup := s.CreatedAt
-	if s.ActivatedAt != nil {
-		signup = *s.ActivatedAt
-	}
-
-	if !t.After(signup) && t.Truncate(time.Second).Equal(s.StartDate) {
+	if !t.After(s.CreatedAt) && t.Truncate(time.Second).Equal(s.StartDate) {
 		return s.StartDate
 	}
 

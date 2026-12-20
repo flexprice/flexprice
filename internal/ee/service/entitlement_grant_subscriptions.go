@@ -18,7 +18,6 @@ import (
 	priceDomain "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -39,7 +38,6 @@ type subscriptionEntitlementGrantState struct {
 	hasActiveCommitment        bool
 	commitmentLineIDs          map[string]bool
 	periodStart                time.Time
-	periodEnd                  time.Time
 }
 
 // subscriptionEntitlementGrantBlocker returns why the subscription cannot carry a subscription entitlement grant, or nil.
@@ -56,10 +54,6 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 			continue
 		}
 
-		// Activation checks all covered periods. Billing only checks the cycle being priced.
-		if st.sub.PricingMode == types.SubscriptionPricingLatest && !st.periodEnd.IsZero() && !item.StartDate.Before(st.periodEnd) {
-			continue
-		}
 		if !item.EndDate.IsZero() && !item.EndDate.After(st.periodStart) {
 			continue
 		}
@@ -96,7 +90,6 @@ func isFeatureEntitlementGrant(e *entitlement.Entitlement) bool {
 // subscriptionEntitlementGrantChange is a write about to land on a subscription: line items it adds or
 // replaces, prices not stored yet, and entitlements it adds.
 type subscriptionEntitlementGrantChange struct {
-	grantPeriods []types.Period
 	items        []*subscription.SubscriptionLineItem
 	prices       []*priceDomain.Price
 	entitlements []*entitlement.Entitlement
@@ -166,11 +159,6 @@ func (s *entitlementGrantService) subscriptionEntitlementGrantStateAfter(ctx con
 		byID[li.ID] = li
 	}
 	items := lo.Values(byID)
-	if len(change.grantPeriods) > 0 {
-		items = slices.DeleteFunc(items, func(li *subscription.SubscriptionLineItem) bool {
-			return !overlapsGrantPeriod(change.grantPeriods, li.StartDate, li.EndDate)
-		})
-	}
 
 	usageItems := lo.Filter(items, func(li *subscription.SubscriptionLineItem, _ int) bool {
 		return li.PriceType == types.PRICE_TYPE_USAGE
@@ -226,126 +214,13 @@ func (s *entitlementGrantService) hasActiveCommitment(ctx context.Context, sub *
 	return lo.SomeBy(active, func(c *commitment.Commitment) bool { return !c.EndedBy(sub.CurrentPeriodStart) }), nil
 }
 
-func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.LockRequest {
-	return postgres.LockRequest{Key: "subscription_grant:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + subscriptionID}
-}
-
-// A grant uses the entire billing cycle for rating, even if its own window is shorter.
-// Only the subscription term can shorten a cycle. A grant end selects the last cycle it enters.
-func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.Entitlement) ([]types.Period, error) {
-	anchor, err := sub.PlanBillingAnchor()
-	if err != nil {
-		return nil, err
-	}
-
-	grid, err := types.NewBillingPeriodGrid(anchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
-	if err != nil {
-		return nil, err
-	}
-
-	periods := make([]types.Period, 0, len(grants))
-	for _, grant := range grants {
-		start := types.LatestOf(sub.CurrentPeriodStart, lo.FromPtr(grant.StartDate))
-		if grant.EndDate != nil && !grant.EndDate.After(start) || sub.EndDate != nil && !sub.EndDate.After(start) {
-			continue
-		}
-
-		first := types.Period{Start: sub.CurrentPeriodStart, End: sub.CurrentPeriodEnd}
-		if !start.Before(first.End) {
-			first = types.FullBillingPeriod(start, grid)
-			if sub.EndDate != nil && sub.EndDate.Before(first.End) {
-				first.End = *sub.EndDate
-			}
-		}
-
-		coverage := types.Period{Start: first.Start, End: lo.FromPtr(sub.EndDate)}
-		if grant.EndDate != nil {
-			last := types.FullBillingPeriod(*grant.EndDate, grid)
-			end := last.End
-			if grant.EndDate.Equal(last.Start) {
-				end = last.Start
-			}
-			if coverage.End.IsZero() || end.Before(coverage.End) {
-				coverage.End = end
-			}
-		}
-
-		if grant.GrantDurationUnit != types.EntitlementGrantDurationUnitSubscriptionPeriod {
-			shortest := min(first.End.Sub(first.Start), grid.ShortestPeriodDuration(coverage))
-			if err := validateSubscriptionGrantDuration(grant, shortest); err != nil {
-				return nil, err
-			}
-		}
-
-		periods = append(periods, coverage)
-	}
-
-	return periods, nil
-}
-
-func overlapsGrantPeriod(periods []types.Period, start, end time.Time) bool {
-	for _, period := range periods {
-		if (end.IsZero() || end.After(period.Start)) && (period.End.IsZero() || start.Before(period.End)) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func validateSubscriptionGrantDuration(e *entitlement.Entitlement, cycleLength time.Duration) error {
-	if duration, err := e.GrantDuration(); err == nil && duration > 0 && duration >= cycleLength {
-		return ierr.NewError("grant window is as long as the billing period").
-			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
-			Mark(ierr.ErrValidation)
-	}
-
-	return nil
-}
-
-// A price outside the old term can become billable when cancellation is reversed or postponed.
-func (s *entitlementGrantService) validateTermExtension(ctx context.Context, sub *subscription.Subscription, previousEnd *time.Time) error {
-	if sub.PricingMode != types.SubscriptionPricingLatest || previousEnd == nil {
-		return nil
-	}
-	if sub.EndDate != nil && !sub.EndDate.After(*previousEnd) {
-		return nil
-	}
-
-	return s.validateLatestGrantSchedule(ctx, sub)
-}
-
-func (s *entitlementGrantService) validateLatestGrantSchedule(ctx context.Context, sub *subscription.Subscription) error {
-	grants, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
-	if err != nil || len(grants) == 0 {
-		return err
-	}
-
-	return s.validateSubscriptionGrants(ctx, sub, grants)
-}
-
-func (s *entitlementGrantService) validateSubscriptionGrants(ctx context.Context, sub *subscription.Subscription, grants []*entitlement.Entitlement) error {
-	if sub.PricingMode != types.SubscriptionPricingLatest {
-		for _, grant := range grants {
-			if err := validateSubscriptionGrantDuration(grant, sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart)); err != nil {
-				return err
-			}
-		}
-
-		return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{})
-	}
-
-	periods, err := latestGrantPeriods(sub, grants)
-	if err != nil || len(periods) == 0 {
-		return err
-	}
-
-	return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{grantPeriods: periods})
-}
-
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
 // starts now unless the request dates it; inside a caller's transaction the webhook waits for its commit.
 func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Context, req dto.CreateEntitlementRequest, sub *subscription.Subscription) (*dto.EntitlementResponse, error) {
+	if err := sub.PricingMode.RequireManual(types.ManualMonetaryGrants); err != nil {
+		return nil, err
+	}
+
 	e := req.ToEntitlement(ctx)
 	e.EntityType = types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION
 	e.EntityID = sub.ID
@@ -355,6 +230,12 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 	e.ApplyGrantDefaults()
 	if err := e.Validate(); err != nil {
 		return nil, err
+	}
+	// Windows as long as the cycle never open; that grant is what subscription_period is for.
+	if dur, err := e.GrantDuration(); err == nil && dur > 0 && dur >= sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart) {
+		return nil, ierr.NewError("grant window is as long as the billing period").
+			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
+			Mark(ierr.ErrValidation)
 	}
 
 	enabled, err := s.entitlementAlertsEnabled(ctx)
@@ -369,31 +250,12 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		// Activation and cancellation edits can change grant coverage while we wait.
-		if sub.PricingMode == types.SubscriptionPricingLatest {
-			locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, sub)
-			if err != nil {
-				return err
-			}
-			sub = locked
-		} else if sub.PlanID != "" {
-			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
-				return err
-			}
-		}
-
-		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {
-			return err
-		}
 		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
 			return err
 		}
-
-		grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-		if err := grants.validateSubscriptionGrants(txCtx, sub, []*entitlement.Entitlement{e}); err != nil {
+		if err := (&entitlementGrantService{ServiceParams: s.ServiceParams}).validateChange(txCtx, sub, subscriptionEntitlementGrantChange{}); err != nil {
 			return err
 		}
-
 		created, err = s.EntitlementRepo.Create(txCtx, e)
 		return err
 	}); err != nil {
@@ -442,19 +304,18 @@ func sameGrantWindow(a, b *entitlement.Entitlement) bool {
 		a.GrantAllocationBehavior == b.GrantAllocationBehavior
 }
 
-// Latest price publication needs grants that expired during the current cycle because
-// billing still applies their earned allowances. Each caller selects the relevant dates.
+// Restrict the owner query before loading grant configurations in batches.
 func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlementOn(
 	ctx context.Context,
 	entityType types.EntitlementEntityType,
 	entityID string,
-) ([]*subscription.Subscription, map[string][]*entitlement.Entitlement, error) {
+) ([]*subscription.Subscription, error) {
 	if s.EntitlementRepo == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 
 	if entityID == "" {
-		return nil, nil, ierr.NewError("missing grant owner ID").Mark(ierr.ErrValidation)
+		return nil, ierr.NewError("missing grant owner ID").Mark(ierr.ErrValidation)
 	}
 
 	subFilter := types.NewNoLimitSubscriptionFilter()
@@ -472,20 +333,23 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 	case types.ENTITLEMENT_ENTITY_TYPE_ADDON:
 		subFilter.AddonID = entityID
 	default:
-		return nil, nil, ierr.NewError("expected a plan or add-on for grant eligibility").Mark(ierr.ErrValidation)
+		return nil, ierr.NewError("expected a plan or add-on for grant eligibility").Mark(ierr.ErrValidation)
 	}
 
 	subs, err := s.SubRepo.List(ctx, subFilter)
 	if err != nil || len(subs) == 0 {
-		return nil, nil, err
+		return nil, err
 	}
 
 	configs, err := s.subscriptionEntitlementGrantConfigsBySub(ctx, subs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return subs, configs, nil
+	now := clock.Now()
+	return slices.DeleteFunc(subs, func(sub *subscription.Subscription) bool {
+		return !hasUnexpiredGrant(configs[sub.ID], now)
+	}), nil
 }
 
 // updateSubscriptionEntitlementGrant changes a subscription entitlement grant's quota. The live window closes and a successor

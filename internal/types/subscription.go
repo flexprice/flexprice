@@ -760,6 +760,9 @@ const (
 	ManualLineChanges    ManualPricingFeature = "line item changes, overrides and seat quantities"
 	ManualLineCoupons    ManualPricingFeature = "line item coupons"
 	ManualCommitments    ManualPricingFeature = "commitments"
+	ManualDrafts         ManualPricingFeature = "creating, editing or activating drafts outside checkout"
+	ManualTermCheckout   ManualPricingFeature = "checkout with a future start or fixed end date"
+	ManualMonetaryGrants ManualPricingFeature = "subscription-wide monetary entitlement grants"
 	ManualTrials         ManualPricingFeature = "trials"
 	ManualPhases         ManualPricingFeature = "subscription phases"
 	ManualAddons         ManualPricingFeature = "add-ons"
@@ -775,7 +778,8 @@ func (f ManualPricingFeature) Validate() error {
 	switch f {
 	case ManualPriceSelection, ManualBackdatedPrice,
 		ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
-		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds:
+		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds,
+		ManualDrafts, ManualTermCheckout, ManualMonetaryGrants:
 		return nil
 	default:
 		return ierr.NewError("unknown manual pricing feature").Mark(ierr.ErrValidation)

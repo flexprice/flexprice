@@ -219,14 +219,12 @@ func checkoutSessionFilterFn(ctx context.Context, session *domainCheckout.Checko
 			}
 		}
 		if cfg.SubscriptionID != "" {
-			matchesCreate := sessionCfg.CreateSubscriptionParams != nil &&
-				sessionCfg.CreateSubscriptionParams.SubscriptionID == cfg.SubscriptionID
 			matchesModify := sessionCfg.ModifySubscriptionParams != nil &&
 				sessionCfg.ModifySubscriptionParams.SubscriptionID == cfg.SubscriptionID
 			matchesAddAddon := lo.ContainsBy(sessionCfg.AddAddonEntries(), func(p *types.AddAddonParams) bool {
 				return p.SubscriptionID == cfg.SubscriptionID
 			})
-			if !matchesCreate && !matchesModify && !matchesAddAddon {
+			if !matchesModify && !matchesAddAddon {
 				return false
 			}
 		}

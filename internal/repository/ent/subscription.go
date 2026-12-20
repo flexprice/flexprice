@@ -78,7 +78,6 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetCurrency(sub.Currency).
 		SetBillingAnchor(sub.BillingAnchor).
 		SetStartDate(sub.StartDate).
-		SetNillableActivatedAt(sub.ActivatedAt).
 		SetNillableEndDate(sub.EndDate).
 		SetCurrentPeriodStart(sub.CurrentPeriodStart).
 		SetCurrentPeriodEnd(sub.CurrentPeriodEnd).
@@ -281,7 +280,6 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 	query.
 		SetLookupKey(sub.LookupKey).
 		SetStartDate(sub.StartDate).
-		SetNillableActivatedAt(sub.ActivatedAt).
 		SetBillingAnchor(sub.BillingAnchor).
 		SetSubscriptionStatus(sub.SubscriptionStatus).
 		SetSubscriptionType(sub.SubscriptionType).
@@ -1355,8 +1353,7 @@ func (r *subscriptionRepository) GetWithPauses(ctx context.Context, id string) (
 }
 
 func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Subscription) {
-	// The public JSON cached here omits a draft's precise activation instant.
-	if r.client.TxFromContext(ctx) != nil || sub.ActivatedAt != nil {
+	if r.client.TxFromContext(ctx) != nil {
 		return
 	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "set", map[string]interface{}{

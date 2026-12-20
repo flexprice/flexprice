@@ -544,7 +544,6 @@ func (s *billingService) loadSubscriptionEntitlementGrants(
 		hasFeatureEntitlementGrant: hasFeatureEntitlementGrant,
 		commitmentLineIDs:          commitmentLineIDs,
 		periodStart:                periodStart,
-		periodEnd:                  periodEnd,
 	})
 	if reason != nil {
 		s.Logger.Error(ctx, "subscription entitlement grant overage: subscription rejected, grants not applied",

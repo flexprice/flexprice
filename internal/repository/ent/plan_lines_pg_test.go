@@ -339,31 +339,7 @@ func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
 }
 
 func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {
-	p.exec(t, ctx, "UPDATE subscriptions SET created_at=$1 WHERE id=$2 AND tenant_id=$3 AND environment_id=$4", p.start.Add(-time.Minute), p.latest, p.tenant, p.env)
-	repo := NewSubscriptionRepository(p.client, p.log, newFakeRedisCache())
-	draft, err := repo.Get(ctx, p.latest)
-	require.NoError(t, err)
-	activatedAt := p.start.Add(500 * time.Millisecond)
-	activated := subscription.NewSubscriptionBuilder(draft).WithActivatedAt(activatedAt).Build()
-	var inside *subscription.Subscription
-	err = p.client.WithTx(ctx, func(txCtx context.Context) error {
-		if err := repo.Update(txCtx, activated); err != nil {
-			return err
-		}
-		var err error
-		inside, err = repo.Get(txCtx, p.latest)
-		return err
-	})
-	require.NoError(t, err)
-	require.NotNil(t, inside.ActivatedAt)
-	require.True(t, inside.ActivatedAt.Equal(activatedAt))
-	for range 2 {
-		current, err := repo.Get(ctx, p.latest)
-		require.NoError(t, err)
-		require.NotNil(t, current.ActivatedAt)
-		require.True(t, current.ActivatedAt.Equal(activatedAt))
-	}
-
+	p.exec(t, ctx, "UPDATE subscriptions SET created_at=$1 WHERE id=$2 AND tenant_id=$3 AND environment_id=$4", p.start.Add(500*time.Millisecond), p.latest, p.tenant, p.env)
 	fee := types.GenerateUUIDWithPrefix("price")
 	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
  VALUES ($1,$2,$3,'published',now(),now(),25,'usd','FIXED','ONETIME',1,'FLAT_FEE','PLAN',$4,$5,'ADVANCE')`, fee, p.tenant, p.env, p.planID, p.start.Add(100*time.Millisecond))

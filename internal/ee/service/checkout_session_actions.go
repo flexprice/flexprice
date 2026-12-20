@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -12,7 +11,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
@@ -136,7 +134,7 @@ func (s *checkoutSessionService) callCheckoutProvider(
 	}
 
 	var resp *interfaces.CheckoutProviderResponse
-	var latestDebit bool
+
 	var maxAmount *decimal.Decimal
 
 	switch cfg.CollectionMethod {
@@ -164,12 +162,17 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			NotifyCustomer:  req.NotifyCustomer,
 		}
 
-		resp, err = s.trySavedMethod(ctx, session, provider, authReq)
-		if err != nil {
-			return nil, err
-		}
-		if resp != nil {
-			latestDebit = session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest
+		// Prefer an existing confirmed token (off-session). If none / amount above
+		// mandate max, fall back to registration+charge auth link.
+		if chargedResp, charged, chargeErr := provider.TryAutoChargingSavedMethod(ctx, authReq); chargeErr != nil {
+			return nil, chargeErr
+		} else if charged {
+			resp = chargedResp
+			// The debit lands after the settlement window, so the session must outlive it
+			// or the late capture is refunded.
+			if settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(chargedResp.PaymentMethod)); settleBy.After(session.ExpiresAt) {
+				session.ExpiresAt = settleBy
+			}
 			break
 		}
 
@@ -230,12 +233,7 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			ProviderType:     session.PaymentProvider.String(),
 			ProviderEntityID: resp.ProviderSessionID,
 		}); err != nil {
-			// Razorpay also echoes the payment ID in the debit notes. A failed
-			// secondary mapping must not discard a possibly captured payment.
-			if !latestDebit || session.PaymentProvider != types.CheckoutPaymentProviderRazorpay {
-				return nil, err
-			}
-			s.Logger.Error(ctx, "failed to map saved debit order", "payment_id", payResp.ID, "error", err)
+			return nil, err
 		}
 	}
 
@@ -244,65 +242,9 @@ func (s *checkoutSessionService) callCheckoutProvider(
 		ProviderPaymentIntentID: resp.ProviderPaymentIntentID,
 		ExpiresAt:               resp.ExpiresAt,
 		ProviderMetadata:        resp.ProviderMetadata,
+		NextAction:              lo.ToPtr(resp.NextAction),
 	}
-	if !latestDebit || resp.NextAction.Type != "" {
-		result.NextAction = lo.ToPtr(resp.NextAction)
-	}
-
 	return result, nil
-}
-
-// A saved debit may settle after the link expires. Bound the request to
-// leave the grace window available for a notification already in flight.
-func (s *checkoutSessionService) trySavedMethod(
-	ctx context.Context,
-	session *domainCheckout.CheckoutSession,
-	provider interfaces.CheckoutProvider,
-	req interfaces.AuthorizationLinkRequest,
-) (*interfaces.CheckoutProviderResponse, error) {
-	latest := session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest
-	if latest {
-		if !clock.Now().Before(*req.ExpiresAt) {
-			return nil, ierr.NewError("checkout expired before charge submission").
-				WithHint("Start a new checkout before charging the saved method.").
-				Mark(ierr.ErrValidation)
-		}
-
-		if session.PaymentProvider == types.CheckoutPaymentProviderRazorpay {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithDeadline(ctx, *req.ExpiresAt)
-			defer cancel()
-		}
-	}
-
-	resp, charged, err := provider.TryAutoChargingSavedMethod(ctx, req)
-	if err != nil {
-		if !latest || resp == nil || resp.ProviderSessionID == "" {
-			return nil, err
-		}
-
-		s.Logger.Info(ctx, "saved debit outcome unknown, keeping checkout open for reconciliation",
-			"session_id", session.ID, "payment_id", req.PaymentID, "error", err)
-		session.ExpiresAt = checkoutSettlementDeadline(session)
-		return resp, nil
-	}
-	if !charged {
-		if err := ctx.Err(); err != nil {
-			return nil, ierr.WithError(err).WithHint("Checkout ended while looking up a saved method.").Mark(ierr.ErrInvalidOperation)
-		}
-
-		return nil, nil
-	}
-
-	settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(resp.PaymentMethod))
-	if latest {
-		// An SDK may deliver a response after cancellation. The locked term
-		// covers at most the settlement deadline reserved at session creation.
-		settleBy = lo.Earliest(settleBy, checkoutSettlementDeadline(session))
-	}
-
-	session.ExpiresAt = lo.Latest(session.ExpiresAt, settleBy)
-	return resp, nil
 }
 
 // recordGatewayHandles writes the provider's identifiers onto the payment. Without it
@@ -383,20 +325,7 @@ func capMandateLimit(
 func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, session *domainCheckout.CheckoutSession, providerResult *types.CheckoutProviderResult) error {
 	switch session.Action {
 	case types.CheckoutActionCreateSubscription:
-		err := s.completeSubscriptionCheckout(ctx, session, providerResult)
-		if !ierr.IsNotFound(err) {
-			return err
-		}
-
-		// Cleanup can commit between the term check, invoice settlement and activation.
-		current, readErr := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
-		if readErr != nil {
-			return readErr
-		}
-		if current.CheckoutStatus == types.CheckoutStatusExpired || current.CheckoutStatus == types.CheckoutStatusFailed {
-			return ierr.WithError(err).WithHint("Checkout ended before the payment could be applied.").Mark(ierr.ErrAlreadyExists)
-		}
-		return err
+		return s.completeSubscriptionCheckout(ctx, session, providerResult)
 	case types.CheckoutActionModifySubscription:
 		return s.completeModifySubscriptionCheckout(ctx, session, providerResult)
 	case types.CheckoutActionWalletTopup:
@@ -580,65 +509,21 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 			Mark(ierr.ErrValidation)
 	}
 
-	// Older pay-first sessions have no recorded mode. Check their current term
-	// just as we do for Latest. Direct checkout always creates a Manual subscription.
-	var sub *subscription.Subscription
-	var receivedAt time.Time
-	if session.Result == nil || session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest {
-		var err error
-		sub, receivedAt, err = s.checkoutSubscriptionTerm(ctx, session, subscriptionId)
-		if err != nil {
-			return err
-		}
-	}
-
 	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
 		return err
 	}
 
-	if sub == nil {
-		var err error
-		sub, err = s.SubRepo.Get(ctx, subscriptionId)
-		if err != nil {
-			return err
-		}
+	sub, err := s.SubRepo.Get(ctx, subscriptionId)
+	if err != nil {
+		return err
 	}
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	return subSvc.activateDraftSubscription(ctx, sub, receivedAt)
-}
-
-func (s *checkoutSessionService) checkoutSubscriptionTerm(ctx context.Context, session *domainCheckout.CheckoutSession, subscriptionID string) (*subscription.Subscription, time.Time, error) {
-	var receivedAt time.Time
-	var sub *subscription.Subscription
-	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		var err error
-		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionID)
-		if err != nil {
-			return err
-		}
-
-		receivedAt = clock.Now()
-		return nil
-	})
-	if err != nil {
-		return nil, time.Time{}, err
+	if err := subSvc.activateDraftSubscription(ctx, sub); err != nil {
+		return err
 	}
 
-	// A checkout created before term validation may outlive its draft. Use the
-	// existing expired-session path so a late capture can be reconciled.
-	if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft &&
-		sub.EndDate != nil && !sub.EndDate.After(receivedAt) {
-		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
-			return nil, time.Time{}, err
-		}
-
-		return nil, time.Time{}, ierr.NewError("checkout subscription term expired").
-			WithHint("The subscription ended before checkout completed.").
-			Mark(ierr.ErrAlreadyExists)
-	}
-
-	return sub, receivedAt, nil
+	return nil
 }
 
 // finalizeCheckoutInvoiceAndPayment finalizes a DRAFT checkout invoice (idempotent),

@@ -195,13 +195,11 @@ type CreateCheckoutPaymentRequest struct {
 }
 
 type PayFirstCheckoutRequest struct {
-	// Only the subscription service supplies this immutable mode.
-	SubscriptionPricingMode types.SubscriptionPricingMode `json:"-"`
-	CustomerID              string
-	Action                  types.CheckoutAction
-	Configuration           types.CheckoutConfiguration
-	DraftInvoice            *invoice.Invoice
-	Checkout                *CheckoutParams
+	CustomerID    string
+	Action        types.CheckoutAction
+	Configuration types.CheckoutConfiguration
+	DraftInvoice  *invoice.Invoice
+	Checkout      *CheckoutParams
 }
 
 func (r *PayFirstCheckoutRequest) Validate() error {
@@ -224,7 +222,7 @@ func (r *PayFirstCheckoutRequest) Validate() error {
 }
 
 func (r *PayFirstCheckoutRequest) ToCheckoutSession(ctx context.Context, customerID string) *domainCheckout.CheckoutSession {
-	session := &domainCheckout.CheckoutSession{
+	return &domainCheckout.CheckoutSession{
 		ID:                    types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION),
 		EnvironmentID:         types.GetEnvironmentID(ctx),
 		CustomerID:            customerID,
@@ -241,11 +239,6 @@ func (r *PayFirstCheckoutRequest) ToCheckoutSession(ctx context.Context, custome
 		Metadata:              r.Checkout.Metadata,
 		BaseModel:             types.GetDefaultBaseModel(ctx),
 	}
-
-	if r.Action == types.CheckoutActionCreateSubscription && r.SubscriptionPricingMode != "" {
-		session.Result = &domainCheckout.JSONBCheckoutResult{SubscriptionPricingMode: r.SubscriptionPricingMode}
-	}
-	return session
 }
 
 func ValidateCheckoutSessionForCompletion(session *domainCheckout.CheckoutSession) error {

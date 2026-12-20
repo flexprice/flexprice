@@ -613,38 +613,3 @@ func TestLinkDescription(t *testing.T) {
 		}
 	}
 }
-
-type recurringDebitClient struct {
-	RazorpayClient
-	err error
-}
-
-func (c recurringDebitClient) CreateRecurringPayment(context.Context, map[string]interface{}) (map[string]interface{}, error) {
-	return nil, c.err
-}
-
-func TestRecurringDebitOrderRecovery(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		failure   error
-		keepOrder bool
-	}{
-		{"lost response", context.DeadlineExceeded, true},
-		{"gateway unavailable", ierr.NewError("gateway unavailable").Mark(ierr.ErrInternal), true},
-		{"decline", ierr.NewError("invalid mandate").Mark(ierr.ErrValidation), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			svc := &PaymentService{client: recurringDebitClient{err: tc.failure}, logger: logger.NewNoopLogger()}
-			result, err := svc.submitRecurringPayment(t.Context(), AutoChargeRequest{}, "order_pending")
-			require.ErrorIs(t, err, tc.failure)
-			if !tc.keepOrder {
-				require.Nil(t, result)
-				return
-			}
-
-			require.NotNil(t, result)
-			require.Equal(t, "order_pending", result.RazorpayOrderID)
-			require.Empty(t, result.RazorpayPaymentID)
-		})
-	}
-}

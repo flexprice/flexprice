@@ -295,8 +295,11 @@ func (a *CheckoutAdapter) TryAutoChargingSavedMethod(
 		FlexPricePaymentID: req.PaymentID,
 		PreferredMethod:    req.PreferredMethod,
 	})
-	if result == nil {
+	if err != nil {
 		return nil, false, err
+	}
+	if !charged || result == nil {
+		return nil, false, nil
 	}
 
 	sessionID := result.RazorpayOrderID
@@ -308,7 +311,7 @@ func (a *CheckoutAdapter) TryAutoChargingSavedMethod(
 		ProviderPaymentIntentID: result.RazorpayPaymentID,
 		PaymentMethod:           result.Method,
 		// No NextAction — off-session charge; completion via payment webhook.
-	}, charged, err
+	}, true, nil
 }
 
 // HasAutoChargeableMethod implements interfaces.CheckoutProvider by checking

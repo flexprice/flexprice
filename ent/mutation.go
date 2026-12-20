@@ -94586,7 +94586,6 @@ type SubscriptionMutation struct {
 	gateway_payment_method_id  *string
 	timezone                   *string
 	proration_behavior         *types.ProrationBehavior
-	activated_at               *time.Time
 	pricing_mode               *types.SubscriptionPricingMode
 	line_item_grouping         *types.LineItemGrouping
 	enable_true_up             *bool
@@ -96334,55 +96333,6 @@ func (m *SubscriptionMutation) ResetProrationBehavior() {
 	m.proration_behavior = nil
 }
 
-// SetActivatedAt sets the "activated_at" field.
-func (m *SubscriptionMutation) SetActivatedAt(t time.Time) {
-	m.activated_at = &t
-}
-
-// ActivatedAt returns the value of the "activated_at" field in the mutation.
-func (m *SubscriptionMutation) ActivatedAt() (r time.Time, exists bool) {
-	v := m.activated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldActivatedAt returns the old "activated_at" field's value of the Subscription entity.
-// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SubscriptionMutation) OldActivatedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldActivatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldActivatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldActivatedAt: %w", err)
-	}
-	return oldValue.ActivatedAt, nil
-}
-
-// ClearActivatedAt clears the value of the "activated_at" field.
-func (m *SubscriptionMutation) ClearActivatedAt() {
-	m.activated_at = nil
-	m.clearedFields[subscription.FieldActivatedAt] = struct{}{}
-}
-
-// ActivatedAtCleared returns if the "activated_at" field was cleared in this mutation.
-func (m *SubscriptionMutation) ActivatedAtCleared() bool {
-	_, ok := m.clearedFields[subscription.FieldActivatedAt]
-	return ok
-}
-
-// ResetActivatedAt resets all changes to the "activated_at" field.
-func (m *SubscriptionMutation) ResetActivatedAt() {
-	m.activated_at = nil
-	delete(m.clearedFields, subscription.FieldActivatedAt)
-}
-
 // SetPricingMode sets the "pricing_mode" field.
 func (m *SubscriptionMutation) SetPricingMode(tpm types.SubscriptionPricingMode) {
 	m.pricing_mode = &tpm
@@ -97316,7 +97266,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 50)
+	fields := make([]string, 0, 49)
 	if m.tenant_id != nil {
 		fields = append(fields, subscription.FieldTenantID)
 	}
@@ -97430,9 +97380,6 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.proration_behavior != nil {
 		fields = append(fields, subscription.FieldProrationBehavior)
-	}
-	if m.activated_at != nil {
-		fields = append(fields, subscription.FieldActivatedAt)
 	}
 	if m.pricing_mode != nil {
 		fields = append(fields, subscription.FieldPricingMode)
@@ -97551,8 +97498,6 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.Timezone()
 	case subscription.FieldProrationBehavior:
 		return m.ProrationBehavior()
-	case subscription.FieldActivatedAt:
-		return m.ActivatedAt()
 	case subscription.FieldPricingMode:
 		return m.PricingMode()
 	case subscription.FieldLineItemGrouping:
@@ -97660,8 +97605,6 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldTimezone(ctx)
 	case subscription.FieldProrationBehavior:
 		return m.OldProrationBehavior(ctx)
-	case subscription.FieldActivatedAt:
-		return m.OldActivatedAt(ctx)
 	case subscription.FieldPricingMode:
 		return m.OldPricingMode(ctx)
 	case subscription.FieldLineItemGrouping:
@@ -97959,13 +97902,6 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetProrationBehavior(v)
 		return nil
-	case subscription.FieldActivatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetActivatedAt(v)
-		return nil
 	case subscription.FieldPricingMode:
 		v, ok := value.(types.SubscriptionPricingMode)
 		if !ok {
@@ -98157,9 +98093,6 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(subscription.FieldGatewayPaymentMethodID) {
 		fields = append(fields, subscription.FieldGatewayPaymentMethodID)
 	}
-	if m.FieldCleared(subscription.FieldActivatedAt) {
-		fields = append(fields, subscription.FieldActivatedAt)
-	}
 	if m.FieldCleared(subscription.FieldInvoicingCustomerID) {
 		fields = append(fields, subscription.FieldInvoicingCustomerID)
 	}
@@ -98236,9 +98169,6 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldGatewayPaymentMethodID:
 		m.ClearGatewayPaymentMethodID()
-		return nil
-	case subscription.FieldActivatedAt:
-		m.ClearActivatedAt()
 		return nil
 	case subscription.FieldInvoicingCustomerID:
 		m.ClearInvoicingCustomerID()
@@ -98379,9 +98309,6 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldProrationBehavior:
 		m.ResetProrationBehavior()
-		return nil
-	case subscription.FieldActivatedAt:
-		m.ResetActivatedAt()
 		return nil
 	case subscription.FieldPricingMode:
 		m.ResetPricingMode()

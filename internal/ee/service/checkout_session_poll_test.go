@@ -5,11 +5,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -24,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -68,7 +65,6 @@ type fakeCheckoutProvider struct {
 	charged bool
 	// chargedMethod is the method that charge reports using.
 	chargedMethod types.PaymentMethodType
-	acceptAt      time.Time
 	// onCharge runs inside TryAutoChargingSavedMethod, standing in for a webhook that beats the response.
 	onCharge func(req interfaces.AuthorizationLinkRequest)
 	// chargeErr fails the charge call after onCharge, as a timeout after the gateway charged would.
@@ -131,16 +127,9 @@ func (f *fakeCheckoutProvider) CreateAuthorizationLink(context.Context, interfac
 		NextAction:        types.PaymentAction{Type: types.PaymentActionTypeCheckoutURL, URL: "https://rzp.io/auth"},
 	}, nil
 }
-func (f *fakeCheckoutProvider) TryAutoChargingSavedMethod(ctx context.Context, req interfaces.AuthorizationLinkRequest) (*interfaces.CheckoutProviderResponse, bool, error) {
+func (f *fakeCheckoutProvider) TryAutoChargingSavedMethod(_ context.Context, req interfaces.AuthorizationLinkRequest) (*interfaces.CheckoutProviderResponse, bool, error) {
 	if !f.charged {
 		return nil, false, nil
-	}
-	if !f.acceptAt.IsZero() {
-		select {
-		case <-ctx.Done():
-			return &interfaces.CheckoutProviderResponse{ProviderSessionID: "order_inflight", PaymentMethod: f.chargedMethod}, false, ctx.Err()
-		case <-time.After(time.Until(f.acceptAt)):
-		}
 	}
 	if f.onCharge != nil {
 		f.onCharge(req)
@@ -948,7 +937,6 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 			ctx := s.GetContext()
 			s.provider.charged = true
 			session := s.seedSession(types.CheckoutStatusInitiated, "", "")
-			session.CreatedAt = clock.Now().Add(-time.Hour)
 			session.PaymentProvider = provider
 			session.PaymentProviderConfig = domainCheckout.ToJSONBCheckoutPaymentProviderConfig(
 				&types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically},
@@ -958,10 +946,6 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 			payment, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
 			s.Require().NoError(err)
 
-			var submittedAt time.Time
-			s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
-				submittedAt = clock.Now()
-			}
 			_, err = s.svc.callCheckoutProvider(ctx, session, dto.NewPaymentResponse(payment))
 			s.Require().NoError(err)
 
@@ -970,8 +954,7 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 				s.Equal(linkExpiry, session.ExpiresAt, "an instant charge keeps the link-sized expiry")
 				return
 			}
-			s.Require().False(submittedAt.IsZero())
-			s.False(session.ExpiresAt.Before(submittedAt.Add(settlement)),
+			s.False(session.ExpiresAt.Before(time.Now().UTC().Add(settlement-time.Minute)),
 				"the session must outlive the debit it is waiting on")
 		})
 	}
@@ -1112,36 +1095,6 @@ func (s *CheckoutPollSuite) seedAutoChargeSession() (*domainCheckout.CheckoutSes
 	return session, inv
 }
 
-func (s *CheckoutPollSuite) TestLatestSavedDebitGetsFullSettlementWindow() {
-	ctx := s.GetContext()
-	session, inv := s.seedAutoChargeSession()
-	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	session.CreatedAt = clock.Now().Add(-time.Hour)
-	session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeCard
-	s.provider.charged = true
-	s.provider.chargedMethod = types.PaymentMethodTypeCard
-
-	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(72*time.Hour + time.Second))
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-
-	var submittedAt time.Time
-	s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
-		submittedAt = clock.Now()
-	}
-	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
-	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv))
-
-	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusPending, stored.CheckoutStatus)
-	s.Require().False(submittedAt.IsZero())
-	s.False(stored.ExpiresAt.Before(submittedAt.Add(72 * time.Hour)))
-	s.True(stored.ExpiresAt.Before(*sub.EndDate))
-}
-
 // Chargebee charges inside the create call and can webhook before it returns. The webhook
 // must find the session by its payment, and the fulfilment must not reset what it completed.
 func (s *CheckoutPollSuite) TestFulfil_WebhookDuringProviderCall() {
@@ -1203,321 +1156,4 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 			s.Equal(tt.want, stored.CheckoutStatus)
 		})
 	}
-}
-
-type checkoutLockWait struct {
-	subscription.Repository
-	until time.Time
-}
-
-func (r checkoutLockWait) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
-	// The virtual clock advances to the term boundary while checkout waits for the row.
-	<-time.After(time.Until(r.until))
-	return r.Repository.GetForUpdate(ctx, id)
-}
-
-func (s *CheckoutPollSuite) TestLatestCheckoutTermEndsWhileWaitingForLock() {
-	synctest.Test(s.T(), func(t *testing.T) {
-		ctx := s.GetContext()
-		session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-		sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-		require.NoError(t, err)
-		end := session.ExpiresAt.Add(time.Second)
-		sub.PricingMode = types.SubscriptionPricingLatest
-		sub.EndDate = &end
-		require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
-		s.svc.SubRepo = checkoutLockWait{Repository: s.svc.SubRepo, until: end}
-
-		err = s.svc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_001"})
-		require.True(t, ierr.IsAlreadyExists(err), "expected expired checkout, got %v", err)
-		saved, err := s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
-		require.NoError(t, err)
-		require.Equal(t, types.CheckoutStatusExpired, saved.CheckoutStatus)
-
-		bill, err := s.svc.InvoiceRepo.Get(ctx, *session.CheckoutInvoiceID)
-		require.NoError(t, err)
-		require.Equal(t, types.StatusDeleted, bill.Status)
-		require.NotEqual(t, types.InvoiceStatusFinalized, bill.InvoiceStatus)
-	})
-}
-
-func (s *CheckoutPollSuite) TestLatestSavedDebitRejectsInsufficientTermBeforeSubmission() {
-	ctx := s.GetContext()
-	session, _ := s.seedAutoChargeSession()
-	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	session.CreatedAt = clock.Now().Add(-time.Hour)
-	session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeENACH
-	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.EndDate = lo.ToPtr(clock.Now().Add(7*24*time.Hour - time.Minute))
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-
-	err = s.svc.createPayFirstSession(ctx, session)
-	s.Require().True(ierr.IsValidation(err), "expected an insufficient term, got %v", err)
-	_, err = s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
-	s.True(ierr.IsNotFound(err))
-}
-
-func (s *CheckoutPollSuite) TestLatestSavedDebitStopsAtSubmissionDeadline() {
-	ctx := s.GetContext()
-	session, inv := s.seedAutoChargeSession()
-	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(7 * 24 * time.Hour))
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-	err = s.svc.createPayFirstSession(ctx, session)
-	s.Require().True(ierr.IsValidation(err), "expected rejection at the exact settlement boundary, got %v", err)
-
-	sub.EndDate = lo.ToPtr(sub.EndDate.Add(time.Second))
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
-	session.ExpiresAt = clock.Now()
-	s.provider.charged = true
-	s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
-		s.Fail("submitted an expired debit")
-	}
-
-	err = s.svc.fulfillCheckoutSession(ctx, session, inv)
-	s.True(ierr.IsValidation(err), "expected rejection before charge, got %v", err)
-}
-
-func (s *CheckoutPollSuite) TestLatestSavedDebitReconcilesLostResponseWithoutWebhook() {
-	synctest.Test(s.T(), func(t *testing.T) {
-		ctx := s.GetContext()
-		session, inv := s.seedAutoChargeSession()
-		sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-		require.NoError(t, err)
-		sub.PricingMode = types.SubscriptionPricingLatest
-		require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
-
-		s.provider.charged = true
-		s.provider.chargedMethod = types.PaymentMethodTypeCard
-		s.provider.acceptAt = clock.Now().Add(48 * time.Hour)
-		s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_captured"}
-
-		svc := &subscriptionService{ServiceParams: s.svc.ServiceParams}
-		response := &dto.SubscriptionResponse{Subscription: sub}
-		err = svc.startCreateSubscriptionCheckout(ctx, response, dto.NewInvoiceResponse(inv), &dto.CheckoutParams{
-			PaymentProvider:       session.PaymentProvider,
-			PaymentProviderConfig: session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig(),
-		})
-		require.NoError(t, err)
-		require.NotNil(t, response.CheckoutSession)
-		require.Equal(t, types.CheckoutStatusCompleted, response.CheckoutSession.CheckoutStatus)
-		require.Equal(t, types.SubscriptionStatusActive, response.SubscriptionStatus)
-		paid, err := s.svc.PaymentRepo.Get(ctx, *response.CheckoutSession.CheckoutPaymentID)
-		require.NoError(t, err)
-		require.Equal(t, types.PaymentStatusSucceeded, paid.PaymentStatus)
-		require.Equal(t, "pay_captured", lo.FromPtr(paid.GatewayPaymentID))
-		active, err := s.svc.SubRepo.Get(ctx, sub.ID)
-		require.NoError(t, err)
-		require.Equal(t, types.SubscriptionStatusActive, active.SubscriptionStatus)
-	})
-}
-
-func (s *CheckoutPollSuite) TestLatestPaidCheckoutRejectsFutureStartBeforePayment() {
-	ctx := s.GetContext()
-	session, _ := s.seedAutoChargeSession()
-	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.StartDate = clock.Now().AddDate(0, 0, 1)
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-
-	err = s.svc.createPayFirstSession(ctx, session)
-	s.Require().True(ierr.IsValidation(err), "expected future prepayment rejection, got %v", err)
-	_, err = s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
-	s.True(ierr.IsNotFound(err))
-}
-
-func (s *CheckoutPollSuite) TestLatestSavedDebitProviderAcceptance() {
-	ctx := s.GetContext()
-	for _, tc := range []struct {
-		name         string
-		fromExpiry   time.Duration
-		lateResponse bool
-	}{
-		{"full window from delayed acceptance", -10 * time.Minute, false},
-		{"timeout with a recoverable order", 2 * time.Second, false},
-		{"response after the session deadline", 2 * time.Second, true},
-	} {
-		s.Run(tc.name, func() {
-			synctest.Test(s.T(), func(t *testing.T) {
-				session, inv := s.seedAutoChargeSession()
-				session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-				session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeCard
-				sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-				require.NoError(t, err)
-				sub.PricingMode = types.SubscriptionPricingLatest
-				sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(72*time.Hour + time.Second))
-				require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
-				require.NoError(t, s.svc.createPayFirstSession(ctx, session))
-
-				s.provider.charged = true
-				s.provider.chargedMethod = types.PaymentMethodTypeCard
-				expires := session.ExpiresAt
-				respondAt := expires.Add(tc.fromExpiry)
-				if tc.lateResponse {
-					s.provider.acceptAt = time.Time{}
-					s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
-						<-time.After(time.Until(respondAt))
-					}
-				} else {
-					s.provider.acceptAt = respondAt
-				}
-
-				require.NoError(t, s.svc.fulfillCheckoutSession(ctx, session, inv))
-				stored, err := s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
-				require.NoError(t, err)
-				require.Equal(t, types.CheckoutStatusPending, stored.CheckoutStatus)
-				require.True(t, stored.ExpiresAt.Before(*sub.EndDate))
-				if respondAt.Before(expires) {
-					require.Equal(t, respondAt.Add(72*time.Hour), stored.ExpiresAt)
-					return
-				}
-
-				require.Equal(t, expires.Add(72*time.Hour), stored.ExpiresAt)
-				if tc.lateResponse {
-					return
-				}
-				require.Equal(t, expires.Add(-session.PaymentProvider.SessionGrace()), clock.Now())
-				pay, err := s.svc.PaymentRepo.Get(ctx, *stored.CheckoutPaymentID)
-				require.NoError(t, err)
-				require.Equal(t, "order_inflight", lo.FromPtr(pay.GatewayTrackingID))
-				require.True(t, dto.ToCheckoutSessionResponse(stored).IsAutoCharge())
-
-				s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_recovered"}
-				require.True(t, s.svc.refreshSessionFromGateway(ctx, stored).completed)
-				pay, err = s.svc.PaymentRepo.Get(ctx, pay.ID)
-				require.NoError(t, err)
-				require.Equal(t, types.PaymentStatusSucceeded, pay.PaymentStatus)
-				require.Equal(t, "pay_recovered", lo.FromPtr(pay.GatewayPaymentID))
-			})
-		})
-	}
-}
-
-func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock() {
-	ctx := s.GetContext()
-	_, inv := s.seedAutoChargeSession()
-	repo := s.svc.SubRepo
-	draft, err := repo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	s.svc.SubRepo = &failingSubRepo{Repository: repo}
-
-	subSvc := &subscriptionService{ServiceParams: s.svc.ServiceParams}
-	response := &dto.SubscriptionResponse{Subscription: draft}
-	checkout := &dto.CheckoutParams{PaymentParams: dto.PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay}}
-	err = subSvc.startCreateSubscriptionCheckout(ctx, response, &dto.InvoiceResponse{Invoice: *inv}, checkout)
-	s.Require().NoError(err)
-	session := response.CheckoutSession
-	s.Require().NotNil(session)
-
-	err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
-	s.Require().True(ierr.IsDatabase(err), "expected a failed activation lock, got %v", err)
-	paid, err := s.svc.PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
-	s.Require().NoError(err)
-	s.Equal(types.PaymentStatusSucceeded, paid.PaymentStatus)
-
-	s.svc.SubRepo = repo
-	s.Require().NoError(s.svc.CompleteCheckoutSession(ctx, session.ID, nil))
-	sub, err := repo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
-}
-
-type missingCheckoutDraft struct {
-	subscription.Repository
-	permitTermRead bool
-	archive        func()
-}
-
-func (r *missingCheckoutDraft) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
-	if r.permitTermRead {
-		r.permitTermRead = false
-		return r.Repository.GetForUpdate(ctx, id)
-	}
-	r.archive()
-	return nil, ierr.NewError("draft archived").Mark(ierr.ErrNotFound)
-}
-
-func (s *CheckoutPollSuite) TestMissingCheckoutDraftRequiresTerminalSession() {
-	ctx := s.GetContext()
-	repo := s.svc.SubRepo
-	for _, tc := range []struct {
-		name          string
-		status        types.CheckoutStatus
-		afterTermRead bool
-	}{
-		{"expired before term check", types.CheckoutStatusExpired, false},
-		{"expired before activation", types.CheckoutStatusExpired, true},
-		{"failed before activation", types.CheckoutStatusFailed, true},
-		{"unrelated missing subscription", types.CheckoutStatusPending, false},
-	} {
-		s.Run(tc.name, func() {
-			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-			sub, err := repo.Get(ctx, s.subscriptionID)
-			s.Require().NoError(err)
-			sub.PricingMode = types.SubscriptionPricingLatest
-			s.Require().NoError(repo.Update(ctx, sub))
-
-			s.svc.SubRepo = &missingCheckoutDraft{
-				Repository:     repo,
-				permitTermRead: tc.afterTermRead,
-				archive: func() {
-					if tc.status.IsTerminal() {
-						claimed, err := s.svc.CheckoutSessionRepo.MarkTerminal(ctx, session.ID, tc.status, nil, false)
-						s.Require().NoError(err)
-						s.Require().True(claimed)
-					}
-				},
-			}
-
-			err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
-			if tc.status.IsTerminal() {
-				s.True(ierr.IsAlreadyExists(err), "expected late capture, got %v", err)
-			} else {
-				s.True(ierr.IsNotFound(err), "unexpected error for an open session: %v", err)
-			}
-		})
-	}
-}
-
-type failedCheckoutVoid struct{ invoice.Repository }
-
-func (r failedCheckoutVoid) GetForUpdate(context.Context, string) (*invoice.Invoice, error) {
-	return nil, ierr.NewError("void lock unavailable").Mark(ierr.ErrDatabase)
-}
-
-func (s *CheckoutPollSuite) TestRejectedCheckoutRetainsInvoiceWhenCreditReturnFails() {
-	ctx := s.GetContext()
-	session, inv := s.seedAutoChargeSession()
-	inv.TotalPrepaidCreditsApplied = decimal.NewFromInt(5)
-	inv.AmountRemaining = inv.AmountDue.Sub(inv.TotalPrepaidCreditsApplied)
-	s.Require().NoError(s.svc.InvoiceRepo.Update(ctx, inv))
-
-	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.EndDate = lo.ToPtr(clock.Now().Add(time.Minute))
-	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
-	s.svc.InvoiceRepo = failedCheckoutVoid{Repository: s.svc.InvoiceRepo}
-
-	_, err = s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
-		CustomerID:    session.CustomerID,
-		Action:        session.Action,
-		DraftInvoice:  inv,
-		Configuration: session.Configuration.ToCheckoutConfiguration(),
-		Checkout:      &dto.CheckoutParams{PaymentProvider: session.PaymentProvider},
-	})
-	s.True(ierr.IsDatabase(err), "expected credit return failure, got %v", err)
-	stored, err := s.svc.InvoiceRepo.Get(ctx, inv.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusPublished, stored.Status)
-	s.Equal(types.InvoiceStatusDraft, stored.InvoiceStatus)
-	s.True(stored.TotalPrepaidCreditsApplied.Equal(decimal.NewFromInt(5)))
 }

@@ -248,7 +248,7 @@ func (r *subscriptionLineItemRepository) findPlanSubscriptions(ctx context.Conte
 			sub.FieldID, sub.FieldCustomerID, sub.FieldPlanID, sub.FieldPricingMode,
 			sub.FieldTenantID, sub.FieldEnvironmentID, sub.FieldStatus, sub.FieldCurrency,
 			sub.FieldCreatedAt, sub.FieldCreatedBy, sub.FieldUpdatedAt, sub.FieldUpdatedBy,
-			sub.FieldStartDate, sub.FieldEndDate, sub.FieldActivatedAt, sub.FieldTimezone,
+			sub.FieldStartDate, sub.FieldEndDate, sub.FieldTimezone,
 			sub.FieldBillingPeriod, sub.FieldBillingPeriodCount, sub.FieldBillingAnchor, sub.FieldProrationBehavior,
 		).All(ctx)
 	if err != nil {
