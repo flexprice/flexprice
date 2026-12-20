@@ -433,6 +433,9 @@ type CheckoutProviderResult struct {
 	// Stripe returns this at link creation (pi_xxx); others populate it from the webhook payload.
 	ProviderPaymentIntentID string `json:"provider_payment_intent_id,omitempty"`
 
+	// PaymentEventAt is the provider's successful payment event or the first confirmed poll observation.
+	PaymentEventAt *time.Time `json:"payment_event_at,omitempty"`
+
 	// ExpiresAt is the provider URL expiry. When set and earlier than the session expiry,
 	// executeCheckoutAction tightens the session expiry to match.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`

@@ -71,12 +71,13 @@ func (mappingStore) Delete(_ context.Context, _ *entityintegrationmapping.Entity
 
 type fakeCheckoutSessionService struct {
 	interfaces.CheckoutSessionService
-	session        *dto.CheckoutSessionResponse
-	listErr        error
-	completeCalls  []string
-	completeErr    error
-	cleanupCalls   []string
-	cleanupReasons []error
+	session          *dto.CheckoutSessionResponse
+	listErr          error
+	completeCalls    []string
+	completeErr      error
+	expireOnComplete bool
+	cleanupCalls     []string
+	cleanupReasons   []error
 }
 
 func (s *fakeCheckoutSessionService) List(_ context.Context, filter *types.CheckoutSessionFilter) (*dto.ListCheckoutSessionsResponse, error) {
@@ -91,6 +92,10 @@ func (s *fakeCheckoutSessionService) List(_ context.Context, filter *types.Check
 
 func (s *fakeCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, _ *types.CheckoutProviderResult) error {
 	s.completeCalls = append(s.completeCalls, sessionID)
+	if s.expireOnComplete {
+		s.session.CheckoutStatus = types.CheckoutStatusExpired
+		return ierr.NewError("checkout expired").Mark(ierr.ErrAlreadyExists)
+	}
 	return s.completeErr
 }
 
@@ -294,6 +299,18 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_NoSessionFallsThrou
 	s.Require().NoError(err)
 	s.False(handled, "a standalone payment must still reach ReconcileInvoicePayment")
 	s.Empty(s.checkoutSvc.completeCalls)
+}
+
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_ExpiredDuringCompletionRefundsOnce() {
+	s.seedSession(types.CheckoutStatusPending)
+	s.checkoutSvc.expireOnComplete = true
+
+	for range 2 {
+		handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+		s.Require().NoError(err)
+		s.True(handled)
+		s.Equal([]int64{10000}, s.client.refundCalls)
+	}
 }
 
 // A late payment on a terminal session must not be completed — the invoice and
