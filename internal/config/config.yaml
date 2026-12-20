@@ -695,7 +695,10 @@ email:
     client_id: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_ID
     client_secret: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_SECRET
     callback_url: "" # FLEXPRICE_EMAIL_NYLAS_CALLBACK_URL; register exact URL with Nylas
-    webhook_secret: "" # FLEXPRICE_EMAIL_NYLAS_WEBHOOK_SECRET
+    # FLEXPRICE_EMAIL_NYLAS_WEBHOOK_SECRET. Signing secret of the Nylas webhook that posts to /v1/webhooks/email/nylas.
+    # The webhook must subscribe to message.created and message.updated (Outbox-to-Sent moves arrive as updates and
+    # resume cases), plus grant.expired and grant.deleted. Without the secret, mailbox sending stays off.
+    webhook_secret: ""
     base_url: "https://api.us.nylas.com" # Nylas regional v3 API base URL
   sender_domain: "mail.flexprice.io"
   sender_local_part: "invoices"
