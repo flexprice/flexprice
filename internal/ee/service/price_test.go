@@ -3488,7 +3488,6 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 		EnvironmentID:      p.EnvironmentID,
 	}
-	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
 	now := clock.Now()
 	past := now.Add(-time.Hour)
 	req := dto.CreatePriceRequest{
@@ -3503,20 +3502,27 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 		InvoiceCadence:     types.InvoiceCadenceAdvance,
 		StartDate:          &past,
 	}
-	_, err := s.priceService.CreatePrice(ctx, req)
+	existing, err := s.priceService.CreatePrice(ctx, req)
+	s.Require().NoError(err)
+	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
+	_, err = s.priceService.CreatePrice(ctx, req)
 	s.Require().True(ierr.IsValidation(err), "%v", err)
+
+	// Inside the old rate's interval so only the Latest backdating rule rejects it.
+	retroactive := past.Add(30 * time.Minute)
+	_, err = s.priceService.UpdatePrice(ctx, existing.ID, dto.UpdatePriceRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
+		EffectiveFrom: &retroactive,
+	})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	err = s.priceService.DeletePrice(ctx, existing.ID, dto.DeletePriceRequest{EndDate: &retroactive})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+
 	req.StartDate = nil
 	v1, err := s.priceService.CreatePrice(ctx, req)
 	s.Require().NoError(err)
 	s.Require().NotNil(v1.StartDate)
 	s.False(v1.StartDate.Before(now))
-	_, err = s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{
-		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
-		EffectiveFrom: v1.StartDate,
-	})
-	s.Require().True(ierr.IsValidation(err), "%v", err)
-	err = s.priceService.DeletePrice(ctx, v1.ID, dto.DeletePriceRequest{EndDate: &past})
-	s.Require().True(ierr.IsValidation(err), "%v", err)
 	future := now.AddDate(0, 1, 0)
 	params := s.serviceParams
 	params.GroupRepo = testutil.NewInMemoryGroupStore()
