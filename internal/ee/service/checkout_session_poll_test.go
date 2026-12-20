@@ -436,6 +436,9 @@ func (s *CheckoutPollSuite) TestLatestExpiryResumesPaidDraftAfterActivationFailu
 	s.Require().NoError(err)
 	s.Equal(types.StatusPublished, active.Status)
 	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
+	replayed, err := s.GetStores().PaymentRepo.Get(ctx, payment.ID)
+	s.Require().NoError(err)
+	s.Equal(payment.SucceededAt, replayed.SucceededAt)
 	s.Empty(s.provider.refunds)
 }
 
