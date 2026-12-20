@@ -786,6 +786,20 @@ func (f ManualPricingFeature) Validate() error {
 	}
 }
 
+// ValidateRequestedStatus checks explicit status changes. Checkout owns its internal draft.
+func (m SubscriptionPricingMode) ValidateRequestedStatus(status SubscriptionStatus) error {
+	switch status {
+	case SubscriptionStatusDraft:
+		return m.RequireManual(ManualDrafts)
+	case SubscriptionStatusPaused:
+		return m.RequireManual(ManualPause)
+	case SubscriptionStatusTrialing:
+		return m.RequireManual(ManualTrials)
+	default:
+		return m.Validate()
+	}
+}
+
 // RequireManual is the pricing policy shared by creation, preview, execution and replay.
 func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) error {
 	if err := m.Validate(); err != nil {

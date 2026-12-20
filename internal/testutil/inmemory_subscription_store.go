@@ -40,26 +40,14 @@ func NewInMemorySubscriptionStore() *InMemorySubscriptionStore {
 }
 
 // subscriptionFilterFn implements filtering logic for subscriptions
-func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, filter interface{}) bool {
+func subscriptionFilterFn(_ context.Context, sub *subscription.Subscription, filter interface{}) bool {
 	if sub == nil {
 		return false
 	}
 
 	f, ok := filter.(*types.SubscriptionFilter)
-	if !ok {
-		return true // No filter applied
-	}
-
-	// Check tenant ID
-	if tenantID, ok := ctx.Value(types.CtxTenantID).(string); ok {
-		if sub.TenantID != tenantID {
-			return false
-		}
-	}
-
-	// Apply environment filter
-	if !CheckEnvironmentFilter(ctx, sub.EnvironmentID) {
-		return false
+	if !ok || f == nil {
+		return true
 	}
 
 	// Filter by customer ID
@@ -111,7 +99,10 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
-	// Filter by billing cadence
+	return matchesSubscriptionSchedule(sub, f)
+}
+
+func matchesSubscriptionSchedule(sub *subscription.Subscription, f *types.SubscriptionFilter) bool {
 	if len(f.BillingCadence) > 0 && !lo.Contains(f.BillingCadence, sub.BillingCadence) {
 		return false
 	}
@@ -261,12 +252,8 @@ func (s *InMemorySubscriptionStore) GetForUpdate(ctx context.Context, id string)
 }
 
 func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *types.SubscriptionFilter) (FilterFunc[*subscription.Subscription], error) {
-	if f == nil || (!f.HasSubscriptionGrant && f.AddonID == "") {
-		return subscriptionFilterFn, nil
-	}
-
 	var granted, attached map[string]bool
-	if f.HasSubscriptionGrant {
+	if f != nil && f.HasSubscriptionGrant {
 		filter := types.NewNoLimitEntitlementFilter().WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION)
 		filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
 		configs, err := s.entitlements.List(ctx, filter)
@@ -282,7 +269,7 @@ func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *t
 		}
 	}
 
-	if f.AddonID != "" {
+	if f != nil && f.AddonID != "" {
 		filter := types.NewNoLimitAddonAssociationFilter()
 		filter.AddonIDs = []string{f.AddonID}
 		filter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
@@ -300,11 +287,15 @@ func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *t
 	}
 
 	return func(ctx context.Context, sub *subscription.Subscription, filter interface{}) bool {
-		if !subscriptionFilterFn(ctx, sub, filter) || sub.Status != types.StatusPublished {
+		if sub == nil || sub.TenantID != types.GetTenantID(ctx) || sub.EnvironmentID != types.GetEnvironmentID(ctx) {
+			return false
+		}
+		if (granted != nil || attached != nil) && sub.Status != types.StatusPublished {
 			return false
 		}
 
-		return (granted == nil || granted[sub.ID]) && (attached == nil || attached[sub.ID])
+		return (granted == nil || granted[sub.ID]) && (attached == nil || attached[sub.ID]) &&
+			subscriptionFilterFn(ctx, sub, filter)
 	}, nil
 }
 
@@ -496,7 +487,22 @@ func (s *InMemorySubscriptionStore) ListAll(ctx context.Context, filter *types.S
 
 // GetSubscriptionsForBillingPeriodUpdate returns subscriptions across all tenants for billing-period jobs.
 func (s *InMemorySubscriptionStore) GetSubscriptionsForBillingPeriodUpdate(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
-	return s.ListAll(ctx, filter)
+	return s.listForMaintenance(ctx, filter)
+}
+
+func (s *InMemorySubscriptionStore) listForMaintenance(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
+	if filter == nil {
+		filter = types.NewNoLimitSubscriptionFilter()
+	}
+
+	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, subscriptionSortFn)
+	if err != nil {
+		return nil, err
+	}
+	for i, sub := range subs {
+		subs[i] = copySubscription(sub)
+	}
+	return subs, nil
 }
 
 // CreateWithLineItems creates a subscription with its line items
@@ -663,7 +669,7 @@ func (s *InMemorySubscriptionStore) ListSubscriptionsDueForRenewal(ctx context.C
 		},
 	}
 
-	allSubs, err := s.ListAll(ctx, filter)
+	allSubs, err := s.listForMaintenance(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -722,7 +728,7 @@ func (s *InMemorySubscriptionStore) GetRecentSubscriptionsByPlan(ctx context.Con
 // GetSubscriptionsWithAutoInvoiceThreshold returns active subscriptions where
 // auto_invoice_threshold is set on the subscription (see subscription.Repository).
 func (s *InMemorySubscriptionStore) GetSubscriptionsWithAutoInvoiceThreshold(ctx context.Context, limit, offset int) ([]*subscription.Subscription, error) {
-	all, err := s.ListAll(ctx, &types.SubscriptionFilter{
+	all, err := s.listForMaintenance(ctx, &types.SubscriptionFilter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		SubscriptionStatus: []types.SubscriptionStatus{
 			types.SubscriptionStatusActive,

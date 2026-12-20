@@ -2141,7 +2141,11 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			Mark(ierr.ErrDatabase)
 	}
 
-	if subscription.SubscriptionStatus == types.SubscriptionStatusDraft || req.Status == types.SubscriptionStatusDraft {
+	if err := subscription.PricingMode.ValidateRequestedStatus(req.Status); err != nil {
+		return nil, err
+	}
+
+	if subscription.SubscriptionStatus == types.SubscriptionStatusDraft {
 		if err := subscription.PricingMode.RequireManual(types.ManualDrafts); err != nil {
 			return nil, err
 		}

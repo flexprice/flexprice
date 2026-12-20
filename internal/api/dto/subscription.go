@@ -2512,15 +2512,14 @@ type TriggerSubscriptionWorkflowResponse struct {
 
 // ValidatePricingMode also guards internal creation and previews before any writes.
 func (r CreateSubscriptionRequest) ValidatePricingMode() error {
-	if err := r.PricingMode.Validate(); err != nil {
+	if err := r.PricingMode.ValidateRequestedStatus(r.SubscriptionStatus); err != nil {
 		return err
 	}
 	if r.PricingMode != types.SubscriptionPricingLatest {
 		return nil
 	}
+
 	switch {
-	case r.SubscriptionStatus == types.SubscriptionStatusDraft:
-		return r.PricingMode.RequireManual(types.ManualDrafts)
 	case r.Checkout != nil && (r.EndDate != nil || lo.FromPtr(r.StartDate).After(clock.Now())):
 		return r.PricingMode.RequireManual(types.ManualTermCheckout)
 	case len(r.SubscriptionEntitlementGrants) > 0:

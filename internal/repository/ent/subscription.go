@@ -741,11 +741,7 @@ func (o SubscriptionQueryOptions) ApplyTenantFilter(ctx context.Context, query S
 }
 
 func (o SubscriptionQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query SubscriptionQuery) SubscriptionQuery {
-	environmentID := types.GetEnvironmentID(ctx)
-	if environmentID != "" {
-		return query.Where(subscription.EnvironmentIDEQ(environmentID))
-	}
-	return query
+	return query.Where(subscription.EnvironmentID(types.GetEnvironmentID(ctx)))
 }
 
 func (o SubscriptionQueryOptions) ApplyStatusFilter(query SubscriptionQuery, status string) SubscriptionQuery {
