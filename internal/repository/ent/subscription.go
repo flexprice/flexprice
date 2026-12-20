@@ -44,7 +44,7 @@ func NewSubscriptionRepository(client postgres.IClient, logger *logger.Logger, r
 }
 
 func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subscription) error {
-	span := StartRepositorySpan(ctx, "subscription", "create", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "create", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"customer_id":     sub.CustomerID,
 		"plan_id":         sub.PlanID,
@@ -132,8 +132,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 }
 
 func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub.Subscription, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "get", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -199,7 +198,7 @@ func (r *subscriptionRepository) GetTimezone(ctx context.Context, id string) (st
 
 // GetForUpdate row-locks the subscription and bypasses cache (cache can't hold a lock).
 func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*domainSub.Subscription, error) {
-	span := StartRepositorySpan(ctx, "subscription", "get_for_update", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get_for_update", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -223,10 +222,12 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 		return nil, ierr.WithError(rowErr).WithHint("subscription lock failed").Mark(ierr.ErrDatabase)
 	}
 	if !hasRow {
-		return nil, ierr.NewError("subscription not found").
+		err := ierr.NewError("subscription not found").
 			WithHint("Subscription not found").
 			WithReportableDetails(map[string]any{"id": id}).
 			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return nil, err
 	}
 
 	// Read on the same connection, so this sees the locked row.
@@ -259,8 +260,7 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 	client := r.client.Writer(ctx)
 	now := clock.Now()
 
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "update", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "update", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"version":         sub.Version,
 	})
@@ -480,8 +480,9 @@ func (r *subscriptionRepository) Delete(ctx context.Context, id string) error {
 
 // List retrieves a list of subscriptions based on the provided filter
 func (r *subscriptionRepository) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*domainSub.Subscription, error) {
-	span := StartRepositorySpan(ctx, "subscription", "list", map[string]interface{}{
-		"filter": filter,
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "list", map[string]interface{}{
+		"tenant_id":      types.GetTenantID(ctx),
+		"environment_id": types.GetEnvironmentID(ctx),
 	})
 	defer FinishSpan(span)
 
@@ -495,7 +496,7 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 
 	if err := filter.Validate(); err != nil {
 		SetSpanError(span, err)
-		return nil, fmt.Errorf("invalid filter: %w", err)
+		return nil, err
 	}
 
 	client := r.client.Reader(ctx)
@@ -514,9 +515,7 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to apply query options").
-			Mark(ierr.ErrDatabase)
+		return nil, err
 	}
 
 	// Apply common query options
@@ -526,7 +525,7 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 	if err != nil {
 		SetSpanError(span, err)
 		r.logger.Error(ctx, "failed to list subscriptions", "error", err)
-		return nil, fmt.Errorf("listing subscriptions: %w", err)
+		return nil, ierr.WithError(err).WithHint("Failed to list subscriptions").Mark(ierr.ErrDatabase)
 	}
 
 	result := domainSub.FromEntList(subs)
@@ -543,8 +542,10 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 
 // Resolve each subscription from one source, even on a mixed customer page.
 func (r *subscriptionRepository) loadSubscriptionLines(ctx context.Context, subs []*domainSub.Subscription) error {
-	span := StartRepositorySpan(ctx, "subscription", "load_subscription_lines", map[string]any{
-		"tenant_id": types.GetTenantID(ctx), "environment_id": types.GetEnvironmentID(ctx), "subscription_count": len(subs),
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "load_subscription_lines", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"environment_id":     types.GetEnvironmentID(ctx),
+		"subscription_count": len(subs),
 	})
 	defer FinishSpan(span)
 
@@ -945,7 +946,7 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 
 // Add new methods for line items
 func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *domainSub.Subscription, items []*domainSub.SubscriptionLineItem) error {
-	span := StartRepositorySpan(ctx, "subscription", "create_with_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "create_with_line_items", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"item_count":      len(items),
 	})
@@ -960,7 +961,10 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 	err := r.client.WithTx(ctx, func(ctx context.Context) error {
 		// Create subscription first
 		if err := r.Create(ctx, sub); err != nil {
-			return fmt.Errorf("failed to create subscription: %w", err)
+			return err
+		}
+		if len(items) == 0 {
+			return nil
 		}
 
 		// Create line items
@@ -1031,7 +1035,7 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 				end = len(bulk)
 			}
 			if err := client.SubscriptionLineItem.CreateBulk(bulk[i:end]...).Exec(ctx); err != nil {
-				return fmt.Errorf("failed to create subscription line items: %w", err)
+				return ierr.WithError(err).WithHint("Failed to create subscription line items").Mark(ierr.ErrDatabase)
 			}
 		}
 
@@ -1048,8 +1052,7 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 }
 
 func (r *subscriptionRepository) GetWithLineItems(ctx context.Context, id string) (*domainSub.Subscription, []*domainSub.SubscriptionLineItem, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "get_with_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get_with_line_items", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -1086,9 +1089,9 @@ func (r *subscriptionRepository) GetWithLineItems(ctx context.Context, id string
 		return nil, nil, err
 	}
 
-	s.LineItems = lineItems
+	s = domainSub.NewSubscriptionBuilder(s).WithLineItems(lineItems).Build()
 	SetSpanSuccess(span)
-	return s, s.LineItems, nil
+	return s, lineItems, nil
 }
 
 // CreatePause creates a new subscription pause

@@ -575,7 +575,7 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
 
-	span := StartRepositorySpan(ctx, "invoice_line_item", "get_billed_amounts_by_subscription_line_item", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "get_billed_amounts_by_subscription_line_item", map[string]interface{}{
 		"tenant_id":       tenantID,
 		"environment_id":  envID,
 		"as_of":           asOf,

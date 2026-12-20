@@ -197,7 +197,7 @@ func (r *subscriptionLineItemRepository) Create(ctx context.Context, item *subsc
 
 // Get retrieves a subscription line item by ID
 func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "get", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "get", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
@@ -261,7 +261,7 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 // GetForUpdate row-locks the line item so a read-decide-write sequence in the caller's
 // transaction is serialized against concurrent transactions doing the same.
 func (r *subscriptionLineItemRepository) GetForUpdate(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "get_for_update", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "get_for_update", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
@@ -594,12 +594,9 @@ func (r *subscriptionLineItemRepository) CreateBulk(ctx context.Context, items [
 	return nil
 }
 
-// ListBySubscription retrieves all line items for a subscription.
-// This is the source of truth for fetching subscription line items and should be used
-// whenever possible instead of implementing custom line item queries. This ensures
-// consistent behavior across the codebase, including proper caching and filtering.
+// ListBySubscription reads current and scheduled charges from the subscription's pricing source.
 func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "list_by_subscription", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "list_by_subscription", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"tenant_id":       types.GetTenantID(ctx),
 	})
@@ -647,7 +644,7 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 }
 
 func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id string) ([]*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "list_lineage", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "list_lineage", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
@@ -736,115 +733,144 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 	return subscription.GetLineItemFromEntList(items), nil
 }
 
-// List resolves one subscription directly for billing and usage reads.
 func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "list", map[string]any{
-		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs, "price_ids": filter.PriceIDs,
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "list", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"subscription_count": len(filter.SubscriptionIDs),
+		"price_count":        len(filter.PriceIDs),
 	})
 	defer FinishSpan(span)
 
-	lines, err := r.findPlanLines(ctx, filter)
+	search, err := r.lineQuery(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
-	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
-		SetSpanSuccess(span)
-		return subscription.PagePlanLines(lines, filter), nil
-	}
-
-	query, err := r.lineQuery(ctx, filter, lines)
+	items, err := search.page(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
-	}
-	rows, err := ApplyPagination(query, filter, r.queryOpts).All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
 	}
 	SetSpanSuccess(span)
-	return subscription.GetLineItemFromEntList(rows), nil
+	return items, nil
 }
 
 // ListWithCount resolves the plan schedule once for the page and its exact total.
 func (r *subscriptionLineItemRepository) ListWithCount(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, int, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "list_with_count", map[string]any{
-		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs, "price_ids": filter.PriceIDs,
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "list_with_count", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"subscription_count": len(filter.SubscriptionIDs),
+		"price_count":        len(filter.PriceIDs),
 	})
 	defer FinishSpan(span)
 
-	lines, err := r.findPlanLines(ctx, filter)
+	search, err := r.lineQuery(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, 0, err
 	}
-	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
-		SetSpanSuccess(span)
-		return subscription.PagePlanLines(lines, filter), len(lines), nil
-	}
-	query, err := r.lineQuery(ctx, filter, lines)
+	total, err := search.count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, 0, err
 	}
-	count, err := query.Clone().Count(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
-	}
-	if count == 0 {
+	if total == 0 {
 		SetSpanSuccess(span)
 		return nil, 0, nil
 	}
-	rows, err := ApplyPagination(query, filter, r.queryOpts).All(ctx)
+	items, err := search.page(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, 0, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
+		return nil, 0, err
 	}
 	SetSpanSuccess(span)
-	return subscription.GetLineItemFromEntList(rows), count, nil
+	return items, total, nil
 }
 
 func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "count", map[string]any{
-		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs,
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "count", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"subscription_count": len(filter.SubscriptionIDs),
 	})
 	defer FinishSpan(span)
 
-	lines, err := r.findPlanLines(ctx, filter)
+	search, err := r.lineQuery(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return 0, err
 	}
-	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
-		SetSpanSuccess(span)
-		return len(lines), nil
-	}
-	query, err := r.lineQuery(ctx, filter, lines)
+	total, err := search.count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return 0, err
-	}
-	count, err := query.Count(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
 	}
 	SetSpanSuccess(span)
-	return count, nil
+	return total, nil
 }
 
-func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *types.SubscriptionLineItemFilter, lines []*subscription.SubscriptionLineItem) (SubscriptionLineItemQuery, error) {
+// A search either has the complete filtered schedule in memory or a PostgreSQL
+// query that applies the same filters and ordering to stored and projected lines.
+type lineItemSearch struct {
+	query     SubscriptionLineItemQuery
+	projected []*subscription.SubscriptionLineItem
+}
+
+func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *types.SubscriptionLineItemFilter) (*lineItemSearch, error) {
+	owners, err := r.findPlanSubscriptions(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	var lines []*subscription.SubscriptionLineItem
+	for _, owner := range owners {
+		for _, item := range owner.LineItems {
+			if item.MatchesPlanFilter(filter) {
+				lines = append(lines, item)
+			}
+		}
+	}
+
+	allLatest := len(owners) > 0 && len(owners) == len(filter.SubscriptionIDs)
+	sortField := filter.GetSort()
+	simpleSort := sortField == "" || sortField == "created_at" || sortField == "id"
+	if allLatest && simpleSort && len(filter.Filters) == 0 && len(filter.Sort) == 0 {
+		return &lineItemSearch{projected: lines}, nil
+	}
+
 	query := r.client.Reader(ctx).SubscriptionLineItem.Query()
 	query = ApplyBaseFilters(ctx, query, filter, r.queryOpts)
 	query = ApplySorting(query, filter, r.queryOpts)
-	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	query, err = r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
 	if err != nil {
 		return nil, err
 	}
 	query = r.queryOpts.ApplySortFilter(query, subscriptionlineitem.FieldID, filter.GetOrder())
-	return withPlanLines(ctx, query, lines)
+	query, err = withPlanLines(ctx, query, lines)
+	if err != nil {
+		return nil, err
+	}
+	return &lineItemSearch{query: query}, nil
+}
+
+func (s *lineItemSearch) count(ctx context.Context) (int, error) {
+	if s.query == nil {
+		return len(s.projected), nil
+	}
+	total, err := s.query.Clone().Count(ctx)
+	if err != nil {
+		return 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
+	}
+	return total, nil
+}
+
+func (s *lineItemSearch) page(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
+	if s.query == nil {
+		return subscription.PagePlanLines(s.projected, filter), nil
+	}
+	rows, err := ApplyPagination(s.query, filter, SubscriptionLineItemQueryOptions{}).All(ctx)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
+	}
+	return subscription.GetLineItemFromEntList(rows), nil
 }
 
 // GetDistinctCustomerIDsWithCommitmentTrueUp returns distinct customer IDs from published

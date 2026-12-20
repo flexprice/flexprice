@@ -251,8 +251,7 @@ func (r *entitlementRepository) List(ctx context.Context, filter *types.Entitlem
 
 	client := r.client.Reader(ctx)
 
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "entitlement", "list", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "entitlement", "list", map[string]interface{}{
 		"tenant_id":    types.GetTenantID(ctx),
 		"entity_type":  filter.EntityType,
 		"entity_ids":   filter.EntityIDs,
@@ -627,7 +626,7 @@ func (r *entitlementRepository) DeleteBulk(ctx context.Context, ids []string) er
 }
 
 func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType types.EntitlementEntityType, entityID string) ([]*domainEntitlement.Entitlement, error) {
-	span := StartRepositorySpan(ctx, "entitlement", "list_by_entity", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "entitlement", "list_by_entity", map[string]interface{}{
 		"entity_type": entityType,
 		"entity_id":   entityID,
 		"tenant_id":   types.GetTenantID(ctx),

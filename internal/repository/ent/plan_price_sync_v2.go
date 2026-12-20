@@ -26,7 +26,7 @@ func (r *planPriceSyncRepository) CurrentPlanSequence(
 	ctx context.Context,
 	planID string,
 ) (int64, error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "current_plan_sequence", map[string]any{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "current_plan_sequence", map[string]any{
 		"plan_id": planID,
 	})
 	defer FinishSpan(span)
@@ -90,7 +90,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateV2Params,
 ) (items []planpricesync.PlanLineItemCreationDelta, staleSubIDs []string, err error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "list_plan_line_items_to_create", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "list_plan_line_items_to_create", map[string]interface{}{
 		"plan_id":    p.PlanID,
 		"target_seq": p.TargetSeq,
 		"limit":      p.Limit,
@@ -254,7 +254,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 	ctx context.Context,
 	p planpricesync.TerminatePlanPricesLineItemsV2Params,
 ) (int, error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "terminate_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "terminate_line_items", map[string]interface{}{
 		"plan_id":   p.PlanID,
 		"sub_count": len(p.SubIDs),
 	})
@@ -341,7 +341,7 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 	ctx context.Context,
 	p planpricesync.TerminatePlanPricesLineItemsV2Params,
 ) (int, error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "end_marked_up_plan_lines", map[string]any{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "end_marked_up_plan_lines", map[string]any{
 		"plan_id": p.PlanID, "sub_count": len(p.SubIDs),
 	})
 	defer FinishSpan(span)
@@ -418,7 +418,7 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 	planID string,
 	targetSeq int64,
 ) (int64, error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "count_unsynced_subscriptions", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "count_unsynced_subscriptions", map[string]interface{}{
 		"plan_id":    planID,
 		"target_seq": targetSeq,
 	})
@@ -487,7 +487,7 @@ func (r *planPriceSyncRepository) ReanchorSubSyncedSequence(
 	subscriptionID string,
 	seq int64,
 ) error {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "reanchor_sub_sequence", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "reanchor_sub_sequence", map[string]interface{}{
 		"subscription_id": subscriptionID,
 		"seq":             seq,
 	})
@@ -526,7 +526,7 @@ func (r *planPriceSyncRepository) StampSubsAsSynced(
 	ctx context.Context,
 	p planpricesync.StampSubsAsSyncedParams,
 ) (int, error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "stamp_subs", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "stamp_subs", map[string]interface{}{
 		"target_seq": p.TargetSeq,
 		"sub_count":  len(p.SubIDs),
 	})

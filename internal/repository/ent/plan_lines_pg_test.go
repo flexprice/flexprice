@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"entgo.io/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -170,14 +171,29 @@ func (p *planPricingFixture) filters(t *testing.T, ctx context.Context) {
 	require.Zero(t, total)
 	require.Empty(t, page)
 
-	search.PriceIDs = nil
+	// A scoped Latest search has exactly one source even when no price matches.
+	storedReads := 0
+	p.client.Reader(ctx).SubscriptionLineItem.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			storedReads++
+			return next.Query(ctx, query)
+		})
+	}))
 	search.SubscriptionIDs = []string{p.latest}
+	page, total, err = p.lr.ListWithCount(ctx, search)
+	require.NoError(t, err)
+	require.Zero(t, total)
+	require.Empty(t, page)
+	require.Zero(t, storedReads)
+
+	search.PriceIDs = nil
 	search.Offset, search.Limit = new(1), new(1)
 	page, total, err = p.lr.ListWithCount(ctx, search)
 	require.NoError(t, err)
 	require.Equal(t, 2, total)
 	require.Len(t, page, 1)
 	require.NotNil(t, page[0].Price)
+	require.Zero(t, storedReads)
 }
 
 func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
@@ -221,6 +237,13 @@ func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
 		bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, item.SubscriptionID)
 		byLine.SubscriptionLineItemIDs = append(byLine.SubscriptionLineItemIDs, item.ID)
 	}
+	bySubscription.Limit = new(1)
+	page, total, err := p.lr.ListWithCount(ctx, bySubscription)
+	require.NoError(t, err)
+	require.Equal(t, 1000, total)
+	require.Len(t, page, 1)
+	require.NotNil(t, page[0].Price)
+
 	bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, p.manual)
 	_, total, err = p.lr.ListWithCount(ctx, bySubscription)
 	require.NoError(t, err)

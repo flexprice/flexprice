@@ -35,7 +35,7 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 	ctx context.Context,
 	p planpricesync.TerminateExpiredPlanPricesLineItemsParams,
 ) (numTerminated int, err error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync", "terminate_expired_plan_prices_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync", "terminate_expired_plan_prices_line_items", map[string]interface{}{
 		"plan_id": p.PlanID,
 		"limit":   p.Limit,
 	})
@@ -178,7 +178,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToTerminateParams,
 ) (items []planpricesync.PlanLineItemTerminationDelta, err error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync", "list_line_items_to_terminate", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync", "list_line_items_to_terminate", map[string]interface{}{
 		"plan_id": p.PlanID,
 		"limit":   p.Limit,
 	})
@@ -321,7 +321,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateParams,
 ) (items []planpricesync.PlanLineItemCreationDelta, err error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync", "list_plan_line_items_to_create", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync", "list_plan_line_items_to_create", map[string]interface{}{
 		"plan_id":       p.PlanID,
 		"limit":         p.Limit,
 		"has_cursor":    p.AfterSubID != "",
@@ -537,7 +537,7 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateParams,
 ) (lastSubID *string, err error) {
-	span := StartRepositorySpan(ctx, "plan_price_sync", "get_last_subscription_id_in_batch", map[string]any{
+	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync", "get_last_subscription_id_in_batch", map[string]any{
 		"plan_id": p.PlanID, "limit": p.Limit, "cursor_sub_id": p.AfterSubID,
 	})
 	defer FinishSpan(span)

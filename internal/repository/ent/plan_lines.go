@@ -23,40 +23,31 @@ import (
 // loadPlanLines reads one set of rate versions per plan, even on a page of subscriptions.
 // from is the service window's lower bound, never the wall clock.
 func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscription.Subscription, from *time.Time) error {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "load_plan_lines", map[string]any{
-		"tenant_id": types.GetTenantID(ctx), "environment_id": types.GetEnvironmentID(ctx), "subscription_count": len(owners),
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "load_plan_lines", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"environment_id":     types.GetEnvironmentID(ctx),
+		"subscription_count": len(owners),
 	})
 	defer FinishSpan(span)
 
-	plans := map[string]string{}
+	planNames := map[string]string{}
 	for _, owner := range owners {
 		if owner.PricingMode == types.SubscriptionPricingLatest {
-			plans[owner.PlanID] = ""
+			planNames[owner.PlanID] = ""
 		}
 	}
-	if len(plans) == 0 {
+	if len(planNames) == 0 {
 		SetSpanSuccess(span)
 		return nil
 	}
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	ids := lo.Keys(plans)
-	planRows, err := client.Plan.Query().
-		Where(plan.TenantID(tenant), plan.EnvironmentID(env), plan.IDIn(ids...), plan.Status(string(types.StatusPublished))).
-		Select(plan.FieldID, plan.FieldName).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to load charge plans").Mark(ierr.ErrDatabase)
-	}
-	for _, p := range planRows {
-		plans[p.ID] = p.Name
-	}
+	planIDs := lo.Keys(planNames)
 	query := client.Price.Query().Where(
 		price.TenantID(tenant),
 		price.EnvironmentID(env),
 		price.Status(string(types.StatusPublished)),
 		price.EntityType(types.PRICE_ENTITY_TYPE_PLAN),
-		price.EntityIDIn(ids...),
+		price.EntityIDIn(planIDs...),
 	)
 	if from != nil && !from.IsZero() {
 		query = query.Where(price.Or(price.EndDateIsNil(), price.EndDateGT(*from)))
@@ -66,18 +57,42 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to load plan price schedule").Mark(ierr.ErrDatabase)
 	}
-	prices := map[string][]*domainprice.Price{}
-	meters := map[string]string{}
-	for _, row := range rows {
-		p := domainprice.FromEnt(row)
-		prices[p.EntityID] = append(prices[p.EntityID], p)
-		if p.MeterID != "" {
-			meters[p.MeterID] = ""
+	if len(rows) > 0 {
+		planRows, err := client.Plan.Query().
+			Where(
+				plan.TenantID(tenant),
+				plan.EnvironmentID(env),
+				plan.Status(string(types.StatusPublished)),
+				plan.IDIn(planIDs...),
+			).
+			Select(plan.FieldID, plan.FieldName).
+			All(ctx)
+		if err != nil {
+			SetSpanError(span, err)
+			return ierr.WithError(err).WithHint("Failed to load charge plans").Mark(ierr.ErrDatabase)
+		}
+		for _, p := range planRows {
+			planNames[p.ID] = p.Name
 		}
 	}
-	if len(meters) > 0 {
+
+	pricesByPlan := map[string][]*domainprice.Price{}
+	meterNames := map[string]string{}
+	for _, row := range rows {
+		p := domainprice.FromEnt(row)
+		pricesByPlan[p.EntityID] = append(pricesByPlan[p.EntityID], p)
+		if p.MeterID != "" {
+			meterNames[p.MeterID] = ""
+		}
+	}
+	if len(meterNames) > 0 {
 		meterRows, err := client.Meter.Query().
-			Where(meter.TenantID(tenant), meter.EnvironmentID(env), meter.IDIn(lo.Keys(meters)...), meter.Status(string(types.StatusPublished))).
+			Where(
+				meter.TenantID(tenant),
+				meter.EnvironmentID(env),
+				meter.Status(string(types.StatusPublished)),
+				meter.IDIn(lo.Keys(meterNames)...),
+			).
 			Select(meter.FieldID, meter.FieldName).
 			All(ctx)
 		if err != nil {
@@ -85,14 +100,14 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			return ierr.WithError(err).WithHint("Failed to load charge meters").Mark(ierr.ErrDatabase)
 		}
 		for _, m := range meterRows {
-			meters[m.ID] = m.Name
+			meterNames[m.ID] = m.Name
 		}
 	}
 	for i, owner := range owners {
 		if owner.PricingMode != types.SubscriptionPricingLatest {
 			continue
 		}
-		items, err := owner.ResolvePlanLines(prices[owner.PlanID], plans[owner.PlanID], meters)
+		items, err := owner.ResolvePlanLines(pricesByPlan[owner.PlanID], planNames[owner.PlanID], meterNames)
 		if err != nil {
 			SetSpanError(span, err)
 			return err
@@ -105,19 +120,25 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 
 // Resolve the requested ID against the scoped subscription before exposing its history.
 func (r *subscriptionLineItemRepository) lookupPlanLine(ctx context.Context, ownerID, id string) (*subscription.SubscriptionLineItem, []*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "lookup_plan_line", map[string]any{"subscription_id": ownerID, "line_item_id": id})
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "lookup_plan_line", map[string]any{
+		"subscription_id": ownerID,
+		"line_item_id":    id,
+	})
 	defer FinishSpan(span)
+
 	f := types.NewNoLimitSubscriptionLineItemFilter()
 	f.SubscriptionIDs = []string{ownerID}
-	items, err := r.findPlanLines(ctx, f)
+	owners, err := r.findPlanSubscriptions(ctx, f)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, nil, err
 	}
-	for _, item := range items {
-		if item.ID == id {
-			SetSpanSuccess(span)
-			return item, items, nil
+	if len(owners) == 1 {
+		for _, item := range owners[0].LineItems {
+			if item.ID == id {
+				SetSpanSuccess(span)
+				return item, owners[0].LineItems, nil
+			}
 		}
 	}
 	err = ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
@@ -135,15 +156,6 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 	)
 	if len(f.SubscriptionIDs) > 0 {
 		q.Where(sub.IDIn(f.SubscriptionIDs...))
-	}
-	if len(f.SubscriptionLineItemIDs) > 0 {
-		owners := []string{}
-		for _, id := range f.SubscriptionLineItemIDs {
-			if owner := subscription.PlanLineOwner(id); owner != "" {
-				owners = append(owners, owner)
-			}
-		}
-		q.Where(sub.IDIn(owners...))
 	}
 	if len(f.CustomerIDs) > 0 {
 		q.Where(sub.CustomerIDIn(f.CustomerIDs...))
@@ -178,18 +190,42 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 
 // Fetch one extra owner to reject a broad search before loading any price schedules.
 // A line limit cannot bound this work when none of the projected charges match.
-func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	span := StartRepositorySpan(ctx, "subscription_line_item", "find_plan_lines", map[string]any{
-		"subscription_ids": f.SubscriptionIDs, "tenant_id": types.GetTenantID(ctx), "environment_id": types.GetEnvironmentID(ctx),
+func (r *subscriptionLineItemRepository) findPlanSubscriptions(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.Subscription, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "find_plan_lines", map[string]any{
+		"subscription_count": len(f.SubscriptionIDs),
+		"tenant_id":          types.GetTenantID(ctx),
+		"environment_id":     types.GetEnvironmentID(ctx),
 	})
 	defer FinishSpan(span)
+
 	if !f.IncludesPlanLines() {
 		SetSpanSuccess(span)
 		return nil, nil
 	}
 	c := r.client.Reader(ctx)
 	q := planLineOwners(ctx, c, f)
-	rows, err := q.Limit(types.PlanLineOwnerLimit + 1).All(ctx)
+	if len(f.SubscriptionLineItemIDs) > 0 {
+		var ownerIDs []string
+		for _, id := range f.SubscriptionLineItemIDs {
+			if ownerID := subscription.PlanLineOwner(id); ownerID != "" {
+				ownerIDs = append(ownerIDs, ownerID)
+			}
+		}
+		if len(ownerIDs) == 0 {
+			SetSpanSuccess(span)
+			return nil, nil
+		}
+		q.Where(sub.IDIn(lo.Uniq(ownerIDs)...))
+	}
+
+	rows, err := q.Limit(types.PlanLineOwnerLimit+1).
+		Select(
+			sub.FieldID, sub.FieldCustomerID, sub.FieldPlanID, sub.FieldPricingMode,
+			sub.FieldTenantID, sub.FieldEnvironmentID, sub.FieldStatus, sub.FieldCurrency,
+			sub.FieldCreatedAt, sub.FieldCreatedBy, sub.FieldUpdatedAt, sub.FieldUpdatedBy,
+			sub.FieldStartDate, sub.FieldEndDate, sub.FieldActivatedAt, sub.FieldTimezone,
+			sub.FieldBillingPeriod, sub.FieldBillingPeriodCount, sub.FieldBillingAnchor, sub.FieldProrationBehavior,
+		).All(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to load plan-priced subscriptions").Mark(ierr.ErrDatabase)
@@ -212,16 +248,8 @@ func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *t
 		SetSpanError(span, err)
 		return nil, err
 	}
-	var found []*subscription.SubscriptionLineItem
-	for _, owner := range owners {
-		for _, item := range owner.LineItems {
-			if item.MatchesPlanFilter(f) {
-				found = append(found, item)
-			}
-		}
-	}
 	SetSpanSuccess(span)
-	return found, nil
+	return owners, nil
 }
 
 func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLineItemFilter) (*time.Time, error) {
@@ -239,10 +267,6 @@ func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLin
 		}
 	}
 	return &lower, nil
-}
-
-func needsChargeSearch(f *types.SubscriptionLineItemFilter) bool {
-	return len(f.Filters) > 0 || len(f.Sort) > 0 || f.GetSort() != "created_at" && f.GetSort() != "id" && f.GetSort() != ""
 }
 
 // Use a single relation for cross-subscription searches. PostgreSQL applies the
@@ -268,13 +292,14 @@ func withPlanLines(ctx context.Context, query SubscriptionLineItemQuery, items [
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to prepare plan charges").Mark(ierr.ErrDatabase)
 	}
+	recordsJSON := string(data)
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	return query.Where(func(sel *sql.Selector) {
 		stored := sel.New().From(sql.Table(subscriptionlineitem.Table))
 		subscriptionlineitem.TenantID(tenant)(stored)
 		subscriptionlineitem.EnvironmentID(env)(stored)
 		projected := sel.New().FromExpr(sql.ExprFunc(func(b *sql.Builder) {
-			b.WriteString("jsonb_populate_recordset(NULL::subscription_line_items, ").Arg(string(data)).WriteString("::jsonb)")
+			b.WriteString("jsonb_populate_recordset(NULL::subscription_line_items, ").Arg(recordsJSON).WriteString("::jsonb)")
 		}))
 		sel.From(stored.UnionAll(projected).As(subscriptionlineitem.Table))
 	}), nil
