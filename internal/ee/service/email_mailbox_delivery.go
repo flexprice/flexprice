@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/mail"
 	"strconv"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -15,18 +17,22 @@ import (
 	"github.com/samber/lo"
 )
 
+// mailboxSend is one attempt to send a queued email from a connected mailbox.
+type mailboxSend struct {
+	conn     *connection.Connection
+	email    emailtypes.OutboundEmail
+	composed *composedEmail
+}
+
 // deliverFromMailbox sends a queued email from the connected mailbox named on its log and records it as the first
 // message of a thread on the invoice's collection case, so the customer's reply can be matched to the invoice.
 // Like the shared-domain path, the log row stays locked from the final status check until the send is recorded, and
 // the log id is the provider idempotency key.
 func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
-	connectionID := e.Metadata[emailMetaNylasConnectionID]
-	if connectionID == "" {
-		return s.failIfPermanent(ctx, e, ierr.NewError("email has no mailbox").
-			WithHint("The mailbox this email was queued for is unknown").
-			Mark(ierr.ErrValidation))
+	if err := s.mailboxUsable(ctx, e); err != nil {
+		return s.failIfPermanent(ctx, e, err)
 	}
-	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, connectionID)
+	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, e.Metadata[emailMetaNylasConnectionID])
 	if err != nil {
 		return s.failIfPermanent(ctx, e, err)
 	}
@@ -34,127 +40,149 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	if err != nil {
 		return s.failIfPermanent(ctx, e, err)
 	}
-
-	attachments := make([]emailtypes.Attachment, 0, len(composed.attachments))
-	for _, a := range composed.attachments {
-		attachments = append(attachments, emailtypes.Attachment{Filename: a.Filename, Content: a.Content})
-	}
-
-	// After a 429 the log carries a new attempt number: Nylas caches the rejection against the old key.
-	key := e.ID
-	if n := e.Metadata[emailMetaSendAttempt]; n != "" {
-		key = e.ID + "-" + n
-	}
+	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
 	var sendErr error
 	var res emailtypes.SendResult
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
-		if err != nil {
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return err
 		}
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-			return nil
-		}
-		res, err = client.Send(txCtx, grantID, emailtypes.OutboundEmail{
-			IdempotencyKey: key,
-			From:           e.FromAddress,
-			ReplyTo:        e.ReplyTo,
-			To:             e.ToAddresses,
-			CC:             e.CCAddresses,
-			Subject:        e.Subject,
-			HTML:           composed.content.HTML,
-			Text:           composed.content.Text,
-			Attachments:    attachments,
-		}, "")
-		if err != nil {
-			sendErr = err
+		if res, sendErr = client.Send(txCtx, grantID, send.email, ""); sendErr != nil {
 			return nil
 		}
 		sent = true
-		sentAt := clock.Now()
-
-		b := emaillog.NewEmailLogBuilder(cur).
-			WithProviderMessageID(res.ProviderMessageID).
-			WithSentAt(sentAt).
-			WithDeliveryStatus(types.EmailDeliveryStatusSent)
-		for k, v := range composed.metadata {
-			b = b.WithMetadata(k, v)
-		}
-
-		// Only invoice emails open a dunning conversation.
-		if e.EntityType == types.SystemEntityTypeInvoice {
-			caseID, err := upsertCollectionCase(txCtx, s.ServiceParams, e.EntityID, sentAt)
-			if err != nil {
-				return err
-			}
-			threadID, err := upsertEmailThread(txCtx, s.ServiceParams, caseID, conn.ID, res.ProviderThreadID, e.Subject, sentAt)
-			if err != nil {
-				return err
-			}
-			messageID, _, err := insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
-				ThreadID:          threadID,
-				Direction:         "outbound",
-				ProviderMessageID: res.ProviderMessageID,
-				FromAddress:       bareAddress(e.FromAddress),
-				FromName:          metadataString(conn.Metadata, "display_name"),
-				ToAddresses:       e.ToAddresses,
-				Subject:           e.Subject,
-				BodyText:          composed.content.Text,
-				SentAt:            sentAt,
-			})
-			if err != nil {
-				return err
-			}
-			b = b.WithMetadata("email_thread_id", threadID).WithMetadata("email_message_id", messageID)
-		}
-		return s.EmailLogRepo.Update(txCtx, b.Build())
+		return s.recordMailboxSend(txCtx, cur, send, res)
 	})
-	if err != nil && sent {
-		// Nylas accepted the email but recording it failed. Mark the log sent on its own so a retry after the
-		// provider's one-hour idempotency window cannot email the customer again; the thread is not recorded.
-		s.Logger.Error(ctx, "mailbox email sent but not recorded", "error", err, "email_log_id", e.ID)
-		if markErr := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
-			if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-				return nil
-			}
-			return emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
-				WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent).Build()
-		}); markErr != nil {
-			s.Logger.Error(ctx, "could not mark the sent mailbox email", "error", markErr, "email_log_id", e.ID)
-		}
+	switch {
+	case err != nil && sent:
+		s.markSentAfterRecordingFailed(ctx, e.ID, res, err)
 		return err
-	}
-	if err != nil {
+	case err != nil:
 		return err
-	}
-	if sendErr != nil && nylas.IsRateLimited(sendErr) {
-		// Nothing was sent; the next attempt needs a new key.
-		prev, _ := strconv.Atoi(e.Metadata[emailMetaSendAttempt])
-		attempt := strconv.Itoa(prev + 1)
-		if markErr := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
-			if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-				return nil
-			}
-			return emaillog.NewEmailLogBuilder(cur).WithMetadata(emailMetaSendAttempt, attempt).Build()
-		}); markErr != nil {
-			return markErr
-		}
-		return sendErr
-	}
-	if sendErr != nil {
-		return s.failIfPermanent(ctx, e, sendErr)
-	}
-	if sent {
+	case sendErr != nil:
+		return s.mailboxSendFailed(ctx, e, sendErr)
+	case sent:
 		s.Logger.Info(ctx, "email sent from connected mailbox", "email_log_id", e.ID, "connection_id", conn.ID)
 	}
 	return nil
 }
 
+// mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
+func mailboxSendKey(e *emaillog.EmailLog) string {
+	if n := e.Metadata[emailMetaSendAttempt]; n != "" {
+		return e.ID + "-" + n
+	}
+	return e.ID
+}
+
+func outboundFor(e *emaillog.EmailLog, composed *composedEmail) emailtypes.OutboundEmail {
+	attachments := make([]emailtypes.Attachment, 0, len(composed.attachments))
+	for _, a := range composed.attachments {
+		attachments = append(attachments, emailtypes.Attachment{Filename: a.Filename, Content: a.Content})
+	}
+	return emailtypes.OutboundEmail{
+		IdempotencyKey: mailboxSendKey(e),
+		From:           e.FromAddress,
+		ReplyTo:        e.ReplyTo,
+		To:             e.ToAddresses,
+		CC:             e.CCAddresses,
+		Subject:        e.Subject,
+		HTML:           composed.content.HTML,
+		Text:           composed.content.Text,
+		Attachments:    attachments,
+	}
+}
+
+// recordMailboxSend marks the log sent and, for an invoice email, opens the dunning thread it started.
+func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult) error {
+	sentAt := clock.Now()
+	b := emaillog.NewEmailLogBuilder(cur).
+		WithProviderMessageID(res.ProviderMessageID).
+		WithSentAt(sentAt).
+		WithDeliveryStatus(types.EmailDeliveryStatusSent)
+	for k, v := range send.composed.metadata {
+		b = b.WithMetadata(k, v)
+	}
+	// Only invoice emails open a dunning conversation.
+	if cur.EntityType == types.SystemEntityTypeInvoice {
+		threadID, messageID, err := s.openMailboxThread(ctx, cur, send, res, sentAt)
+		if err != nil {
+			return err
+		}
+		b = b.WithMetadata("email_thread_id", threadID).WithMetadata("email_message_id", messageID)
+	}
+	return s.EmailLogRepo.Update(ctx, b.Build())
+}
+
+func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, string, error) {
+	caseID, err := upsertCollectionCase(ctx, s.ServiceParams, e.EntityID, sentAt)
+	if err != nil {
+		return "", "", err
+	}
+	threadID, err := upsertEmailThread(ctx, s.ServiceParams, caseID, send.conn.ID, res.ProviderThreadID, e.Subject, sentAt)
+	if err != nil {
+		return "", "", err
+	}
+	messageID, _, err := insertEmailMessage(ctx, s.ServiceParams, emailMessageRow{
+		ThreadID:          threadID,
+		Direction:         "outbound",
+		ProviderMessageID: res.ProviderMessageID,
+		FromAddress:       bareAddress(e.FromAddress),
+		FromName:          metadataString(send.conn.Metadata, "display_name"),
+		ToAddresses:       e.ToAddresses,
+		Subject:           e.Subject,
+		BodyText:          send.composed.content.Text,
+		SentAt:            sentAt,
+	})
+	return threadID, messageID, err
+}
+
+// markSentAfterRecordingFailed handles Nylas accepting the email when recording it failed: the log is marked sent
+// on its own so a retry after the provider's one-hour idempotency window cannot email the customer again. The thread
+// is not recorded.
+func (s *emailNotificationService) markSentAfterRecordingFailed(ctx context.Context, id string, res emailtypes.SendResult, cause error) {
+	s.Logger.Error(ctx, "mailbox email sent but not recorded", "error", cause, "email_log_id", id)
+	err := s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return nil
+		}
+		return emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
+			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent).Build()
+	})
+	if err != nil {
+		s.Logger.Error(ctx, "could not mark the sent mailbox email", "error", err, "email_log_id", id)
+	}
+}
+
+// mailboxSendFailed records what a failed send means for the next attempt. A 429 sent nothing and gets a new key.
+// Any other failure may have reached Nylas, so the email is marked as possibly sent: it is only ever retried from
+// this mailbox under the same key, never moved to the shared sender.
+func (s *emailNotificationService) mailboxSendFailed(ctx context.Context, e *emaillog.EmailLog, sendErr error) error {
+	change := types.Metadata{emailMetaSendUncertain: "true"}
+	if nylas.IsRateLimited(sendErr) {
+		prev, _ := strconv.Atoi(e.Metadata[emailMetaSendAttempt])
+		change = types.Metadata{emailMetaSendAttempt: strconv.Itoa(prev + 1)}
+	}
+	if err := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return nil
+		}
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, change)
+		return &next
+	}); err != nil {
+		return err
+	}
+	return s.failIfPermanent(ctx, e, sendErr)
+}
+
 // fallBackIfMailboxUnusable checks the queued mailbox before anything is sent. When it is disconnected or Nylas is
-// off, the email moves to the shared sending domain so the customer still gets it; nothing has reached a provider
-// yet, so this cannot send twice. A transient failure is returned for retry.
+// off, the email moves to the shared sending domain so the customer still gets it. An email that an earlier attempt
+// may have sent from the mailbox is never moved, since the shared provider cannot deduplicate against Nylas.
+// A transient failure is returned for retry.
 func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context, e *emaillog.EmailLog) (*emaillog.EmailLog, error) {
 	cause := s.mailboxUsable(ctx, e)
 	if cause == nil {
@@ -164,7 +192,8 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		return e, cause
 	}
 	sharedReplyTo := e.Metadata[emailMetaSharedReplyTo]
-	if !s.Config.Email.IsProviderConfigured() || s.EmailProvider == nil || sharedReplyTo == "" {
+	if !s.Config.Email.IsProviderConfigured() || s.EmailProvider == nil || sharedReplyTo == "" ||
+		e.Metadata[emailMetaSendUncertain] != "" {
 		return e, s.failIfPermanent(ctx, e, cause)
 	}
 	name := ""
@@ -173,9 +202,15 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 	}
 	reason := errors.FlattenHints(cause)
 	var moved *emaillog.EmailLog
-	err := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Provider != types.EmailProviderNylas {
-			moved = cur
+	switched := false
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
+		if err != nil {
+			return err
+		}
+		moved = cur
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Provider != types.EmailProviderNylas ||
+			cur.Metadata[emailMetaSendUncertain] != "" {
 			return nil
 		}
 		next := *cur
@@ -184,13 +219,19 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		next.ReplyTo = sharedReplyTo
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaMailboxFallback: reason})
 		delete(next.Metadata, emailMetaNylasConnectionID)
-		moved = &next
-		return moved
+		moved, switched = &next, true
+		return s.EmailLogRepo.SwitchSender(txCtx, &next)
 	})
 	if err != nil {
 		return e, err
 	}
-	s.Logger.Info(ctx, "mailbox unusable, sending from the shared domain", "email_log_id", e.ID, "reason", reason)
+	if !switched && moved.DeliveryStatus == types.EmailDeliveryStatusQueued && moved.Provider == types.EmailProviderNylas {
+		// A concurrent attempt marked it possibly sent: it stays on the mailbox.
+		return moved, s.failIfPermanent(ctx, moved, cause)
+	}
+	if switched {
+		s.Logger.Info(ctx, "mailbox unusable, sending from the shared domain", "email_log_id", e.ID, "reason", reason)
+	}
 	return moved, nil
 }
 

@@ -66,15 +66,15 @@ func (EmailLog) Fields() []ent.Field {
 			Immutable().
 			GoType(types.EmailTrigger("")),
 
+		// From, Reply-To and provider change only when a queued email falls back from a disconnected mailbox
+		// to the shared sender, before anything was sent (EmailLogRepository.SwitchSender).
 		field.String("from_address").
 			SchemaType(varchar("320")).
-			NotEmpty().
-			Immutable(),
+			NotEmpty(),
 
 		field.String("reply_to").
 			SchemaType(varchar("320")).
-			NotEmpty().
-			Immutable(),
+			NotEmpty(),
 
 		field.Strings("to_addresses").
 			SchemaType(map[string]string{"postgres": "jsonb"}).
@@ -92,7 +92,6 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("provider").
 			SchemaType(varchar("20")).
 			NotEmpty().
-			Immutable().
 			GoType(types.EmailProvider("")),
 
 		field.String("provider_message_id").

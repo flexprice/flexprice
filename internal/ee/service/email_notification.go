@@ -276,23 +276,32 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
+// requireCustomerEmailsEnabled refuses any customer email while the deployment or the environment has them off.
+// Every send honours it, including replies sent straight from a connected mailbox.
+func requireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
+	if !p.Config.Email.IsProviderConfigured() {
+		return ierr.NewError("customer emails are disabled").
+			WithHint("Emails to customers are not enabled in this deployment").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(p).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled {
+		return ierr.NewError("emails are disabled for this environment").
+			WithHint("Enable emails in this environment's settings to send them").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return nil
+}
+
 // queue checks the sender and recipients and records the email as queued for DispatchEmails.
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if !s.Config.Email.IsProviderConfigured() {
-		return nil, ierr.NewError("customer emails are disabled").
-			WithHint("Emails to customers are not enabled in this deployment").
-			Mark(ierr.ErrInvalidOperation)
-	}
-	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
-	if err != nil {
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
-	}
-	if !cfg.Enabled {
-		return nil, ierr.NewError("emails are disabled for this environment").
-			WithHint("Enable emails in this environment's settings to send them").
-			Mark(ierr.ErrInvalidOperation)
 	}
 
 	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))

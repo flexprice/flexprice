@@ -66,8 +66,27 @@ func (s *InMemoryEmailLogStore) GetForUpdate(ctx context.Context, id string) (*e
 	return s.Get(ctx, id)
 }
 
+// Update saves only the delivery fields, as the Postgres repository does.
 func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog) error {
-	return s.InMemoryStore.Update(ctx, e.ID, e)
+	cur, err := s.InMemoryStore.Get(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	next := *cur
+	next.ProviderMessageID, next.DeliveryStatus, next.StatusReason = e.ProviderMessageID, e.DeliveryStatus, e.StatusReason
+	next.SentAt, next.DeliveredAt, next.Metadata = e.SentAt, e.DeliveredAt, e.Metadata
+	return s.InMemoryStore.Update(ctx, e.ID, &next)
+}
+
+// SwitchSender saves the sender fields and metadata, as the Postgres repository does.
+func (s *InMemoryEmailLogStore) SwitchSender(ctx context.Context, e *emaillog.EmailLog) error {
+	cur, err := s.InMemoryStore.Get(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	next := *cur
+	next.Provider, next.FromAddress, next.ReplyTo, next.Metadata = e.Provider, e.FromAddress, e.ReplyTo, e.Metadata
+	return s.InMemoryStore.Update(ctx, e.ID, &next)
 }
 
 func (s *InMemoryEmailLogStore) List(ctx context.Context, filter *types.EmailLogFilter) ([]*emaillog.EmailLog, error) {

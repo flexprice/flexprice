@@ -204,6 +204,30 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 	return nil
 }
 
+func (r *emailLogRepository) SwitchSender(ctx context.Context, e *domainEmailLog.EmailLog) error {
+	span := StartRepositorySpan(ctx, "email_log", "switch_sender", map[string]interface{}{"email_log_id": e.ID})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).EmailLog.UpdateOneID(e.ID).
+		Where(
+			emaillog.TenantID(types.GetTenantID(ctx)),
+			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProvider(e.Provider).
+		SetFromAddress(e.FromAddress).
+		SetReplyTo(e.ReplyTo).
+		SetMetadata(e.Metadata).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return r.notFoundOrDatabase(err, "Email log was not found", map[string]any{"email_log_id": e.ID})
+	}
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *emailLogRepository) List(ctx context.Context, filter *types.EmailLogFilter) ([]*domainEmailLog.EmailLog, error) {
 	if filter == nil {
 		filter = types.NewEmailLogFilter()

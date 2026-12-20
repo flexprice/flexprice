@@ -22,6 +22,9 @@ type Repository interface {
 
 	// Update saves the delivery fields: provider message id, status, reason, timestamps and metadata.
 	Update(ctx context.Context, e *EmailLog) error
+	// SwitchSender saves the provider, From and Reply-To with the metadata, for an email moved to another sender
+	// before it was sent.
+	SwitchSender(ctx context.Context, e *EmailLog) error
 
 	List(ctx context.Context, filter *types.EmailLogFilter) ([]*EmailLog, error)
 	Count(ctx context.Context, filter *types.EmailLogFilter) (int, error)

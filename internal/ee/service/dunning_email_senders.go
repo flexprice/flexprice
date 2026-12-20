@@ -19,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 const (
@@ -74,8 +75,10 @@ func metadataBool(metadata map[string]interface{}, key string) bool {
 
 func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error) {
 	cfg := s.Config.Email.Nylas
-	if cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.CallbackURL == "" {
-		return nil, ierr.NewError("Nylas OAuth is not configured").WithHint("Configure the Nylas client ID, client secret and callback URL").Mark(ierr.ErrInvalidOperation)
+	// The webhook secret is required too: without it no reply notification can be verified, so a mailbox would
+	// send reminders whose replies never come back.
+	if cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.CallbackURL == "" || cfg.WebhookSecret == "" {
+		return nil, ierr.NewError("Nylas OAuth is not configured").WithHint("Configure the Nylas client ID, client secret, callback URL and webhook secret").Mark(ierr.ErrInvalidOperation)
 	}
 	if req.Provider != "google" && req.Provider != "microsoft" {
 		return nil, ierr.NewError("unsupported mailbox provider").WithHint("provider must be google or microsoft").Mark(ierr.ErrValidation)
@@ -339,7 +342,9 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 				return err
 			}
 			for _, existing := range connections {
-				if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && metadataBool(existing.Metadata, "is_default") {
+				// Each billing entity, and the environment-wide scope, keeps its own default.
+				sameOwner := lo.FromPtr(existing.BillingEntityID) == lo.FromPtr(conn.BillingEntityID)
+				if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && sameOwner && metadataBool(existing.Metadata, "is_default") {
 					existing.Metadata["is_default"] = false
 					if err := s.ConnectionRepo.Update(txCtx, existing); err != nil {
 						return err
@@ -359,21 +364,32 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	if conn.ProviderType != types.SecretProviderNylas {
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
-	// Revoke the grant so Nylas stops reading the mailbox; the connection is archived even if Nylas is unreachable.
-	// The same mailbox connected in another environment shares the grant, which then stays.
-	shared, err := s.grantSharedElsewhere(ctx, conn)
-	if err != nil {
+	// The grant is read before archiving, while the connection can still decrypt it.
+	_, grantID, grantErr := nylasGrant(ctx, s.ServiceParams, id)
+	conn.Status = types.StatusArchived
+	if err := s.ConnectionRepo.Delete(ctx, conn); err != nil {
 		return err
 	}
-	if _, grantID, err := nylasGrant(ctx, s.ServiceParams, id); err == nil && !shared {
-		if client, err := nylasClient(s.ServiceParams); err == nil {
-			if err := client.RevokeGrant(ctx, grantID); err != nil {
-				s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
-			}
+	// Revoke the grant so Nylas stops reading the mailbox, unless the same mailbox is still connected in another
+	// environment. Checking after this archive committed means two concurrent disconnects cannot both see the other
+	// as the remaining holder: the later check finds none and revokes. Revocation is best effort.
+	if grantErr != nil {
+		return nil
+	}
+	shared, err := s.grantSharedElsewhere(ctx, conn)
+	if err != nil {
+		s.Logger.Error(ctx, "could not check other holders of the Nylas grant", "error", err, "connection_id", id)
+		return nil
+	}
+	if shared {
+		return nil
+	}
+	if client, err := nylasClient(s.ServiceParams); err == nil {
+		if err := client.RevokeGrant(ctx, grantID); err != nil {
+			s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
 		}
 	}
-	conn.Status = types.StatusArchived
-	return s.ConnectionRepo.Delete(ctx, conn)
+	return nil
 }
 
 // grantSharedElsewhere reports another live connection, in any tenant or environment, holding conn's Nylas grant.
@@ -382,7 +398,7 @@ func (s *reminderService) grantSharedElsewhere(ctx context.Context, conn *domain
 	if hash == "" {
 		return false, nil
 	}
-	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
 		SELECT 1 FROM connections
 		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1 AND id <> $2
 		LIMIT 1`,

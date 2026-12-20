@@ -25,6 +25,8 @@ const (
 	emailMetaMailboxFallback = "mailbox_fallback"
 	// emailMetaSendAttempt numbers retries after Nylas rate limited a send, to give each a fresh idempotency key.
 	emailMetaSendAttempt = "nylas_send_attempt"
+	// emailMetaSendUncertain marks a mailbox email an earlier attempt may have sent, so it never moves providers.
+	emailMetaSendUncertain = "nylas_send_uncertain"
 )
 
 // Case pause reasons.
@@ -194,9 +196,10 @@ func nylasClient(p ServiceParams) (*nylas.Client, error) {
 
 // defaultNylasSender is the default connected mailbox for the billing entity in ctx, or nil when there is none or
 // Nylas is off. Mailboxes are environment-wide unless owned by an entity; one owned by another entity is never used,
-// and the entity's own default wins over the environment's.
+// and the entity's own default wins over the environment's. Without a webhook secret replies could not be received,
+// so reminders stay on the shared sender.
 func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Connection, error) {
-	if p.Config.Email.Nylas.APIKey == "" {
+	if p.Config.Email.Nylas.APIKey == "" || p.Config.Email.Nylas.WebhookSecret == "" {
 		return nil, nil
 	}
 	connections, err := p.ConnectionRepo.ListAllPublished(ctx)

@@ -69,6 +69,48 @@ func (_u *EmailLogUpdate) ClearUpdatedBy() *EmailLogUpdate {
 	return _u
 }
 
+// SetFromAddress sets the "from_address" field.
+func (_u *EmailLogUpdate) SetFromAddress(v string) *EmailLogUpdate {
+	_u.mutation.SetFromAddress(v)
+	return _u
+}
+
+// SetNillableFromAddress sets the "from_address" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableFromAddress(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetFromAddress(*v)
+	}
+	return _u
+}
+
+// SetReplyTo sets the "reply_to" field.
+func (_u *EmailLogUpdate) SetReplyTo(v string) *EmailLogUpdate {
+	_u.mutation.SetReplyTo(v)
+	return _u
+}
+
+// SetNillableReplyTo sets the "reply_to" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableReplyTo(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetReplyTo(*v)
+	}
+	return _u
+}
+
+// SetProvider sets the "provider" field.
+func (_u *EmailLogUpdate) SetProvider(v types.EmailProvider) *EmailLogUpdate {
+	_u.mutation.SetProvider(v)
+	return _u
+}
+
+// SetNillableProvider sets the "provider" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableProvider(v *types.EmailProvider) *EmailLogUpdate {
+	if v != nil {
+		_u.SetProvider(*v)
+	}
+	return _u
+}
+
 // SetProviderMessageID sets the "provider_message_id" field.
 func (_u *EmailLogUpdate) SetProviderMessageID(v string) *EmailLogUpdate {
 	_u.mutation.SetProviderMessageID(v)
@@ -218,6 +260,21 @@ func (_u *EmailLogUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdate) check() error {
+	if v, ok := _u.mutation.FromAddress(); ok {
+		if err := emaillog.FromAddressValidator(v); err != nil {
+			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ReplyTo(); ok {
+		if err := emaillog.ReplyToValidator(v); err != nil {
+			return &ValidationError{Name: "reply_to", err: fmt.Errorf(`ent: validator failed for field "EmailLog.reply_to": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := emaillog.ProviderValidator(string(v)); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailLog.provider": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DeliveryStatus(); ok {
 		if err := emaillog.DeliveryStatusValidator(string(v)); err != nil {
 			return &ValidationError{Name: "delivery_status", err: fmt.Errorf(`ent: validator failed for field "EmailLog.delivery_status": %w`, err)}
@@ -256,8 +313,17 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.FromAddress(); ok {
+		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ReplyTo(); ok {
+		_spec.SetField(emaillog.FieldReplyTo, field.TypeString, value)
+	}
 	if _u.mutation.CcAddressesCleared() {
 		_spec.ClearField(emaillog.FieldCcAddresses, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Provider(); ok {
+		_spec.SetField(emaillog.FieldProvider, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ProviderMessageID(); ok {
 		_spec.SetField(emaillog.FieldProviderMessageID, field.TypeString, value)
@@ -352,6 +418,48 @@ func (_u *EmailLogUpdateOne) SetNillableUpdatedBy(v *string) *EmailLogUpdateOne 
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *EmailLogUpdateOne) ClearUpdatedBy() *EmailLogUpdateOne {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetFromAddress sets the "from_address" field.
+func (_u *EmailLogUpdateOne) SetFromAddress(v string) *EmailLogUpdateOne {
+	_u.mutation.SetFromAddress(v)
+	return _u
+}
+
+// SetNillableFromAddress sets the "from_address" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableFromAddress(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetFromAddress(*v)
+	}
+	return _u
+}
+
+// SetReplyTo sets the "reply_to" field.
+func (_u *EmailLogUpdateOne) SetReplyTo(v string) *EmailLogUpdateOne {
+	_u.mutation.SetReplyTo(v)
+	return _u
+}
+
+// SetNillableReplyTo sets the "reply_to" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableReplyTo(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetReplyTo(*v)
+	}
+	return _u
+}
+
+// SetProvider sets the "provider" field.
+func (_u *EmailLogUpdateOne) SetProvider(v types.EmailProvider) *EmailLogUpdateOne {
+	_u.mutation.SetProvider(v)
+	return _u
+}
+
+// SetNillableProvider sets the "provider" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableProvider(v *types.EmailProvider) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetProvider(*v)
+	}
 	return _u
 }
 
@@ -517,6 +625,21 @@ func (_u *EmailLogUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdateOne) check() error {
+	if v, ok := _u.mutation.FromAddress(); ok {
+		if err := emaillog.FromAddressValidator(v); err != nil {
+			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ReplyTo(); ok {
+		if err := emaillog.ReplyToValidator(v); err != nil {
+			return &ValidationError{Name: "reply_to", err: fmt.Errorf(`ent: validator failed for field "EmailLog.reply_to": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := emaillog.ProviderValidator(string(v)); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailLog.provider": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DeliveryStatus(); ok {
 		if err := emaillog.DeliveryStatusValidator(string(v)); err != nil {
 			return &ValidationError{Name: "delivery_status", err: fmt.Errorf(`ent: validator failed for field "EmailLog.delivery_status": %w`, err)}
@@ -572,8 +695,17 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.FromAddress(); ok {
+		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ReplyTo(); ok {
+		_spec.SetField(emaillog.FieldReplyTo, field.TypeString, value)
+	}
 	if _u.mutation.CcAddressesCleared() {
 		_spec.ClearField(emaillog.FieldCcAddresses, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Provider(); ok {
+		_spec.SetField(emaillog.FieldProvider, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ProviderMessageID(); ok {
 		_spec.SetField(emaillog.FieldProviderMessageID, field.TypeString, value)

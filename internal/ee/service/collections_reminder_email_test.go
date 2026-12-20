@@ -427,7 +427,7 @@ func TestReminderEmail_ApproveSendsToReminderContactsWithoutCustomerEmail(t *tes
 }
 
 // queueForMailbox approves a1 and rewrites its queued email as if a connected mailbox had been the default.
-func queueForMailbox(t *testing.T, f *reminderFixture, ctx context.Context, sharedReplyTo string) *emaillog.EmailLog {
+func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture, sharedReplyTo string) *emaillog.EmailLog {
 	t.Helper()
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
@@ -439,13 +439,13 @@ func queueForMailbox(t *testing.T, f *reminderFixture, ctx context.Context, shar
 	if sharedReplyTo != "" {
 		e.Metadata[emailMetaSharedReplyTo] = sharedReplyTo
 	}
-	require.NoError(t, f.logs.Update(ctx, e))
+	require.NoError(t, f.logs.SwitchSender(ctx, e))
 	return e
 }
 
 func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(t, f, ctx, "billing@flex.test")
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
 	sent := f.sent.all()
@@ -463,11 +463,25 @@ func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.
 
 func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	e := queueForMailbox(t, f, ctx, "")
+	e := queueForMailbox(ctx, t, f, "")
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all())
 	got, err := f.logs.Get(ctx, e.ID)
 	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+}
+
+func TestReminderEmail_PossiblySentMailboxEmailNeverMovesToTheSharedSender(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e.Metadata[emailMetaSendUncertain] = "true"
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all(), "an earlier attempt may have reached the customer from the mailbox")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailProviderNylas, got.Provider)
 	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
 }

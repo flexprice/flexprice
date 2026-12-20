@@ -82,15 +82,18 @@ var (
 // an Outlook "Original Message" or From:/Sent: header block, or the first run of "> " lines.
 func SplitQuoted(text string) (reply, quoted string) {
 	lines := strings.Split(text, "\n")
+	// nextText[i] is the first non-blank line after line i; clients may put a blank line inside a quote header.
+	// Filled from the end so the lookahead stays linear.
+	nextText := make([]string, len(lines))
+	for i, following := len(lines)-2, ""; i >= 0; i-- {
+		if t := strings.TrimSpace(lines[i+1]); t != "" {
+			following = t
+		}
+		nextText[i] = following
+	}
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		// Clients may put a blank line between the parts of a quote header.
-		next := ""
-		for _, l := range lines[i+1:] {
-			if next = strings.TrimSpace(l); next != "" {
-				break
-			}
-		}
+		next := nextText[i]
 		cut := strings.HasPrefix(trimmed, ">") ||
 			wroteLine.MatchString(trimmed) ||
 			// Clients wrap a long "On ... wrote:" line in two.

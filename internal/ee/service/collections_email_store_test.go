@@ -29,6 +29,7 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 	mailbox("conn_entity_b", "be_b")
 	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
+	p.Config.Email.Nylas.WebhookSecret = "whsec"
 
 	got, err := defaultNylasSender(types.SetBillingEntityID(ctx, "be_a"), p)
 	require.NoError(t, err)
@@ -42,4 +43,21 @@ func TestDefaultNylasSender_NeverUsesAnotherEntitysMailbox(t *testing.T) {
 	got, err = defaultNylasSender(types.SetBillingEntityID(ctx, "be_b"), p)
 	require.NoError(t, err)
 	require.Equal(t, "conn_entity_b", got.ID, "an entity's own default wins")
+}
+
+func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	repo := testutil.NewInMemoryConnectionStore()
+	require.NoError(t, repo.Create(ctx, &connection.Connection{
+		ID: "conn_shared", ProviderType: types.SecretProviderNylas, EnvironmentID: "env_a",
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: "enc"}},
+		Metadata:            map[string]interface{}{"is_default": true, "sender_status": "connected"},
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}))
+	p := ServiceParams{ConnectionRepo: repo, Config: &config.Configuration{}}
+	p.Config.Email.Nylas.APIKey = "key"
+
+	got, err := defaultNylasSender(ctx, p)
+	require.NoError(t, err)
+	require.Nil(t, got, "without a webhook secret, reminders stay on the shared sender")
 }

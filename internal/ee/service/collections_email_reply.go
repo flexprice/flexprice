@@ -20,6 +20,9 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	bodyText := strings.TrimSpace(req.BodyText)
 	if bodyText == "" || len([]rune(bodyText)) > 50000 {
 		return nil, ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
