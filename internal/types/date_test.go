@@ -3178,3 +3178,34 @@ func TestCalendarDaysBetween(t *testing.T) {
 	ist := time.FixedZone("IST", 5*3600+1800)
 	require.Equal(t, 0, CalendarDaysBetween(time.Date(2026, 11, 20, 10, 0, 0, 0, ist), late), "days are counted in UTC")
 }
+
+func TestShortestPeriodDuration(t *testing.T) {
+	ny := LoadTimezone("America/New_York")
+	jan := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	march := time.Date(2027, time.March, 1, 0, 0, 0, 0, ny)
+	jan31 := jan.AddDate(0, 0, 30)
+	day := 24 * time.Hour
+
+	for _, tc := range []struct {
+		name     string
+		period   BillingPeriod
+		count    int
+		anchor   time.Time
+		coverage Period
+		want     time.Duration
+	}{
+		{"two months anchored on the 31st", BILLING_PERIOD_MONTHLY, 2, jan31, Period{Start: jan31}, 59 * day},
+		{"quarter can start in February", BILLING_PERIOD_QUARTER, 1, jan.AddDate(0, 1, 0), Period{Start: jan.AddDate(0, 1, 0)}, 89 * day},
+		{"short final period beyond one calendar repetition", BILLING_PERIOD_MONTHLY, 1, jan, Period{Start: jan, End: jan.AddDate(405, 0, 4)}, 4 * day},
+		{"monthly spring forward", BILLING_PERIOD_MONTHLY, 1, march, Period{Start: march, End: march.AddDate(0, 2, 0)}, 30 * day},
+		{"daily spring forward", BILLING_PERIOD_DAILY, 1, march, Period{Start: march}, 23 * time.Hour},
+		{"two weeks crossing spring forward", BILLING_PERIOD_WEEKLY, 2, march, Period{Start: march, End: march.AddDate(0, 1, 0)}, 3 * day},
+		{"two weeks with a DST transition", BILLING_PERIOD_WEEKLY, 2, march, Period{Start: march}, 14*day - time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grid, err := NewBillingPeriodGrid(tc.anchor, tc.period, tc.count, tc.anchor.Location().String())
+			require.NoError(t, err)
+			require.Equal(t, tc.want, grid.ShortestPeriodDuration(tc.coverage))
+		})
+	}
+}

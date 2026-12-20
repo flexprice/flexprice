@@ -229,7 +229,7 @@ func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.
 }
 
 // A grant uses the entire billing cycle for rating, even if its own window is shorter.
-// Resolve just the two edges so an open-ended grant needs no period enumeration.
+// Only the subscription term can shorten a cycle. A grant end selects the last cycle it enters.
 func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.Entitlement) ([]types.Period, error) {
 	grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
 	if err != nil {
@@ -251,10 +251,6 @@ func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.En
 			}
 		}
 
-		if err := validateSubscriptionGrantDuration(grant, first.End.Sub(first.Start)); err != nil {
-			return nil, err
-		}
-
 		coverage := types.Period{Start: first.Start, End: lo.FromPtr(sub.EndDate)}
 		if grant.EndDate != nil {
 			last := types.FullBillingPeriod(*grant.EndDate, grid)
@@ -266,6 +262,14 @@ func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.En
 				coverage.End = end
 			}
 		}
+
+		if grant.GrantDurationUnit != types.EntitlementGrantDurationUnitSubscriptionPeriod {
+			shortest := min(first.End.Sub(first.Start), grid.ShortestPeriodDuration(coverage))
+			if err := validateSubscriptionGrantDuration(grant, shortest); err != nil {
+				return nil, err
+			}
+		}
+
 		periods = append(periods, coverage)
 	}
 

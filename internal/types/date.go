@@ -355,6 +355,65 @@ func NewBillingPeriodGrid(anchor time.Time, period BillingPeriod, unit int, tz s
 	return &billingPeriodGrid{anchor: anchor.In(LoadTimezone(tz)), period: period, unit: unit}, nil
 }
 
+// ShortestPeriodDuration measures cycles overlapping coverage, clipping the first and
+// last to its edges. A zero end keeps the schedule open.
+func (g *billingPeriodGrid) ShortestPeriodDuration(coverage Period) time.Duration {
+	start := coverage.Start.In(g.anchor.Location())
+	next := g.periodIndexAfter(start)
+	end := g.billingDateAtIndex(next)
+	if !coverage.End.IsZero() && !coverage.End.After(end) {
+		return coverage.End.Sub(start)
+	}
+
+	shortest := end.Sub(start)
+	if !coverage.End.IsZero() {
+		// The last cycle may be clipped even when it lies beyond the calendar scan.
+		last := FullBillingPeriod(coverage.End, g)
+		if last.Start.Before(coverage.End) {
+			shortest = min(shortest, coverage.End.Sub(last.Start))
+		}
+	}
+
+	// The Gregorian calendar repeats every 400 years (4,800 months or 146,097 days).
+	// Stepping by any fixed number of those units repeats within the same number of steps.
+	const daysIn400Years = 146097
+	limit := 400 * 12
+	days := 0
+	switch g.period {
+	case BILLING_PERIOD_DAILY:
+		days, limit = g.unit, daysIn400Years
+	case BILLING_PERIOD_WEEKLY:
+		days, limit = 7*g.unit, daysIn400Years/7
+	}
+
+	for i := 0; i < limit; i++ {
+		start := g.billingDateAtIndex(next + i)
+		if !coverage.End.IsZero() && !start.Before(coverage.End) {
+			break
+		}
+
+		end := g.billingDateAtIndex(next + i + 1)
+		shortest = min(shortest, end.Sub(start))
+
+		// Fixed-offset days are equal. A calendar month spans at least 28 such days.
+		_, change := start.ZoneBounds()
+		if change.IsZero() {
+			months := MonthsPerPeriod(g.period) * g.unit
+			if days > 0 || shortest <= time.Duration(months)*28*24*time.Hour {
+				break
+			}
+		}
+
+		// Skip identical daily or weekly cycles, keeping the cycle at the next offset change.
+		if days > 0 && change.After(end) {
+			wholeDays := int(change.Sub(end) / (24 * time.Hour))
+			i += max(0, (wholeDays-1)/days)
+		}
+	}
+
+	return shortest
+}
+
 // billingDateAtIndex returns the k-th billing date; k = 0 is the anchor and k may be negative.
 func (g billingPeriodGrid) billingDateAtIndex(k int) time.Time {
 	switch g.period {
