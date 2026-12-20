@@ -1284,6 +1284,43 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitStopsAtSubmissionDeadline() {
 	s.True(ierr.IsValidation(err), "expected rejection before charge, got %v", err)
 }
 
+func (s *CheckoutPollSuite) TestLatestSavedDebitReconcilesLostResponseWithoutWebhook() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		ctx := s.GetContext()
+		session, inv := s.seedAutoChargeSession()
+		sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+		require.NoError(t, err)
+		sub.PricingMode = types.SubscriptionPricingLatest
+		require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
+
+		s.provider.charged = true
+		s.provider.chargedMethod = types.PaymentMethodTypeCard
+		s.provider.acceptAt = clock.Now().Add(48 * time.Hour)
+		s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_captured"}
+
+		response, err := s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+			SubscriptionPricingMode: sub.PricingMode,
+			CustomerID:              session.CustomerID,
+			Action:                  session.Action,
+			DraftInvoice:            inv,
+			Configuration:           session.Configuration.ToCheckoutConfiguration(),
+			Checkout: &dto.CheckoutParams{
+				PaymentProvider:       session.PaymentProvider,
+				PaymentProviderConfig: session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig(),
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, types.CheckoutStatusCompleted, response.CheckoutStatus)
+		paid, err := s.svc.PaymentRepo.Get(ctx, *response.CheckoutPaymentID)
+		require.NoError(t, err)
+		require.Equal(t, types.PaymentStatusSucceeded, paid.PaymentStatus)
+		require.Equal(t, "pay_captured", lo.FromPtr(paid.GatewayPaymentID))
+		active, err := s.svc.SubRepo.Get(ctx, sub.ID)
+		require.NoError(t, err)
+		require.Equal(t, types.SubscriptionStatusActive, active.SubscriptionStatus)
+	})
+}
+
 func (s *CheckoutPollSuite) TestLatestPaidCheckoutRejectsFutureStartBeforePayment() {
 	ctx := s.GetContext()
 	session, _ := s.seedAutoChargeSession()
@@ -1354,6 +1391,7 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitProviderAcceptance() {
 				pay, err := s.svc.PaymentRepo.Get(ctx, *stored.CheckoutPaymentID)
 				require.NoError(t, err)
 				require.Equal(t, "order_inflight", lo.FromPtr(pay.GatewayTrackingID))
+				require.True(t, dto.ToCheckoutSessionResponse(stored).IsAutoCharge())
 
 				s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_recovered"}
 				require.True(t, s.svc.refreshSessionFromGateway(ctx, stored).completed)
