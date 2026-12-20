@@ -1343,3 +1343,32 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementsRead_RefreshesOnlyLi
 	s.Require().NotNil(usage, "the response carries the grant state")
 	s.True(decimal.NewFromInt(60).Equal(*usage), "returned usage: got %s", usage)
 }
+
+func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantBilling_LatestOnlyChecksTheBilledPeriod() {
+	fx := s.newSubGrantFixture("bill-latest", dailySubscriptionEntitlementGrant(30, types.EntitlementGrantAllocationBehaviorFirstUsage))
+	start, end := fx.sub.CurrentPeriodStart, fx.sub.CurrentPeriodEnd
+	s.seedSubGrantWindow("eg-latest", fx, start, end, 30, 120, nil)
+
+	sub := *fx.sub
+	sub.PricingMode = types.SubscriptionPricingLatest
+	meters := map[string]*meter.Meter{"running": {ResetUsage: types.ResetUsageNever}}
+	billing := s.subGrantBilling()
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want int
+	}{
+		{"next cycle leaves the current grant intact", end, 1},
+		{"overlap in the billed cycle still blocks the grant", end.Add(-time.Second), 0},
+	} {
+		s.Run(tc.name, func() {
+			sub.LineItems = []*subscription.SubscriptionLineItem{{
+				ID: "future", StartDate: tc.at, MeterID: "running", PriceType: types.PRICE_TYPE_USAGE,
+				BillingPeriod: sub.BillingPeriod, BillingPeriodCount: sub.BillingPeriodCount,
+			}}
+			grants, err := billing.loadSubscriptionEntitlementGrants(s.GetContext(), &sub, false, nil, nil, meters, start, end)
+			s.Require().NoError(err)
+			s.Len(grants, tc.want)
+		})
+	}
+}
