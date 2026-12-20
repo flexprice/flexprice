@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"time"
@@ -2172,6 +2173,37 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() 
 	s.Require().True(ierr.IsValidation(err), "expected future prepayment rejection, got %v", err)
 	s.Nil(inv)
 	s.Empty(s.invoicesForSubscription(draft.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsConcurrentCancellationEdit() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	req.PricingMode = types.SubscriptionPricingLatest
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+
+	// Activation loaded the draft before the update committed, then waited for its row lock.
+	stale, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	cutoff := draft.StartDate.AddDate(0, 0, 10)
+	_, err = s.service.UpdateSubscription(ctx, draft.ID, dto.UpdateSubscriptionRequest{CancelAt: &cutoff})
+	s.Require().NoError(err)
+	start := draft.StartDate.Add(-time.Hour)
+
+	var prepared *subscription.Subscription
+	svc := s.service.(*subscriptionService)
+	err = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		prepared, err = svc.prepareLatestDraftActivation(txCtx, stale, start)
+		return err
+	})
+	s.Require().NoError(err)
+	s.Equal(&cutoff, prepared.CancelAt)
+	s.Equal(&cutoff, prepared.EndDate)
+	s.Equal(start, prepared.CurrentPeriodStart)
+	s.Equal(cutoff, prepared.CurrentPeriodEnd)
 }
 
 func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstant() {

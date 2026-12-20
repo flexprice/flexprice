@@ -9382,6 +9382,62 @@ func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod_FiresScheduledC
 	s.Equal(types.ScheduleStatusExecuted, schedules[0].Status)
 }
 
+func (s *SubscriptionServiceSuite) TestCancelScheduleAfterRenewalKeepsTheNewCycle() {
+	ctx := s.GetContext()
+	params := s.service.(*subscriptionService).ServiceParams
+	schedules := NewSubscriptionScheduleService(params, NewSubscriptionChangeService(params))
+	for _, tc := range []struct {
+		name                  string
+		daysUntilCancellation int
+	}{
+		{"later than the renewed period", 45},
+		{"clips the renewed period", 10},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			created, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			start := created.CurrentPeriodEnd
+			cancelAt := start.AddDate(0, 0, tc.daysUntilCancellation)
+			_, err = s.service.CancelSubscription(ctx, created.ID, &dto.CancelSubscriptionRequest{
+				CancellationType: types.CancellationTypeScheduledDate, CancelAt: &cancelAt, Reason: "scheduled",
+			})
+			s.Require().NoError(err)
+
+			renewed, err := params.SubRepo.Get(ctx, created.ID)
+			s.Require().NoError(err)
+			renewed.CurrentPeriodStart = start
+			naturalEnd, err := s.service.(*subscriptionService).naturalPeriodEnd(renewed)
+			s.Require().NoError(err)
+			renewed.CurrentPeriodEnd = lo.Earliest(naturalEnd, cancelAt)
+			s.Require().NoError(params.SubRepo.Update(ctx, renewed))
+			draft := &invoice.Invoice{
+				ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+				SubscriptionID: &renewed.ID, CustomerID: renewed.CustomerID,
+				InvoiceType: types.InvoiceTypeSubscription, InvoiceStatus: types.InvoiceStatusDraft,
+				BillingReason: string(types.InvoiceBillingReasonSubscriptionCycle), Currency: renewed.Currency,
+				PeriodStart: &start, PeriodEnd: &renewed.CurrentPeriodEnd,
+				BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			}
+			s.Require().NoError(params.InvoiceRepo.Create(ctx, draft))
+
+			err = schedules.CancelBySubscriptionAndType(ctx, renewed.ID, types.SubscriptionScheduleChangeTypeCancellation)
+			s.Require().NoError(err)
+			saved, err := params.SubRepo.Get(ctx, renewed.ID)
+			s.Require().NoError(err)
+			s.Nil(saved.CancelAt)
+			s.Equal(start, saved.CurrentPeriodStart)
+			s.Equal(naturalEnd, saved.CurrentPeriodEnd)
+			got, err := params.InvoiceRepo.Get(ctx, draft.ID)
+			s.Require().NoError(err)
+			s.Equal(naturalEnd, lo.FromPtr(got.PeriodEnd))
+		})
+	}
+}
+
 func (s *SubscriptionServiceSuite) TestCancelSchedule_RevertRestoresCancelledAtAndLeavesResourcesUntouched() {
 	ctx := s.GetContext()
 	subService := s.service.(*subscriptionService)
