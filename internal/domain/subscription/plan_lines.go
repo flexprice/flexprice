@@ -109,8 +109,8 @@ func (s *Subscription) signupBoundary(t *time.Time) time.Time {
 		return time.Time{}
 	}
 	signup := s.CreatedAt
-	if s.PricingActivatedAt != nil {
-		signup = *s.PricingActivatedAt
+	if s.ActivatedAt != nil {
+		signup = *s.ActivatedAt
 	}
 	if !t.After(signup) && t.Truncate(time.Second).Equal(s.StartDate) {
 		return s.StartDate

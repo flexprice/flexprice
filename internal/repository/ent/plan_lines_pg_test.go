@@ -297,13 +297,13 @@ func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {
 	draft, err := repo.Get(ctx, p.latest)
 	require.NoError(t, err)
 	activatedAt := p.start.Add(500 * time.Millisecond)
-	activated := subscription.NewSubscriptionBuilder(draft).WithPricingActivatedAt(activatedAt).Build()
+	activated := subscription.NewSubscriptionBuilder(draft).WithActivatedAt(activatedAt).Build()
 	require.NoError(t, repo.Update(ctx, activated))
 	for range 2 {
 		current, err := repo.Get(ctx, p.latest)
 		require.NoError(t, err)
-		require.NotNil(t, current.PricingActivatedAt)
-		require.True(t, current.PricingActivatedAt.Equal(activatedAt))
+		require.NotNil(t, current.ActivatedAt)
+		require.True(t, current.ActivatedAt.Equal(activatedAt))
 	}
 
 	fee := types.GenerateUUIDWithPrefix("price")

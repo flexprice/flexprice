@@ -167,7 +167,7 @@ func (Subscription) Fields() []ent.Field {
 			NotEmpty().
 			Default(string(types.ProrationBehaviorNone)).
 			GoType(types.ProrationBehavior("")),
-		field.Time("pricing_activated_at").
+		field.Time("activated_at").
 			Optional().
 			Nillable(),
 		field.String("pricing_mode").

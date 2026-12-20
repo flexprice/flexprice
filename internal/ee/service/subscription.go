@@ -933,7 +933,7 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			}
 			// Preserve the requested instant, bounded by the actual activation under the plan lock.
 			activatedAt := lo.Earliest(req.StartDate.UTC(), clock.Now())
-			sub = subscription.NewSubscriptionBuilder(sub).WithPricingActivatedAt(activatedAt).Build()
+			sub = subscription.NewSubscriptionBuilder(sub).WithActivatedAt(activatedAt).Build()
 			sub, err = s.resolveLatestLines(ctx, sub)
 			if err != nil {
 				return err

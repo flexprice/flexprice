@@ -24,7 +24,7 @@ Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations
 
 For `pricing_mode=latest`, subscription and charge reads project the plan’s published price history into the existing domain model. The repository scopes reads by tenant and environment and batches by plan. It reads historical rates for a requested period, including rates superseded during an already prepaid period. A subscription must match the rate currency and recurring period and count. A one-time fee is selected separately.
 
-The signup instant determines which prices inside the first second belong to the opening. Direct signup uses the creation timestamp. Explicit draft activation records the requested instant in `pricing_activated_at`, capped at the time of activation under the plan lock. Period edges remain whole seconds. Checkout validates the prices selected for the opening invoice again because the catalog may have changed since signup committed.
+The signup instant determines which prices inside the first second belong to the opening. Direct signup uses the creation timestamp. Explicit Latest draft activation records the requested instant in `activated_at`, capped at the time of activation under the plan lock. Period edges remain whole seconds. Checkout validates the prices selected for the opening invoice again because the catalog may have changed since signup committed.
 
 | Charge | How the rate is chosen |
 | --- | --- |

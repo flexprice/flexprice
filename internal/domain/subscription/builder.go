@@ -29,8 +29,8 @@ func (b *subscriptionBuilder) WithCreatedAt(at time.Time) *subscriptionBuilder {
 	return b
 }
 
-func (b *subscriptionBuilder) WithPricingActivatedAt(at time.Time) *subscriptionBuilder {
-	b.sub.PricingActivatedAt = &at
+func (b *subscriptionBuilder) WithActivatedAt(at time.Time) *subscriptionBuilder {
+	b.sub.ActivatedAt = &at
 	return b
 }
 
