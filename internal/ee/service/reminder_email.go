@@ -131,16 +131,9 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 			WithHint("The invoice was paid or voided before the reminder was sent").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	// A reply after approval puts the invoice in Replies for an answer; the reminder approved before it would talk
-	// past the customer. A reminder approved after the reply was a deliberate choice and still goes.
-	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, e.CreatedAt)
-	if err != nil {
+	// Checked again under lock right before the send; failing here first skips building the email.
+	if err := s.replyStopsReminder(ctx, e); err != nil {
 		return nil, err
-	}
-	if replied {
-		return nil, ierr.NewError("customer replied after approval").
-			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies").
-			Mark(ierr.ErrInvalidOperation)
 	}
 	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return nil, err
@@ -203,4 +196,41 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 		}
 	}
 	return emails, nil
+}
+
+// replyStopsReminder refuses a reminder the customer replied to after it was approved: the invoice is in Replies for
+// an answer, and the reminder would talk past the customer. A reminder approved after the reply was a deliberate
+// choice and still goes.
+func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *emaillog.EmailLog) error {
+	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		return nil
+	}
+	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, e.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if replied {
+		return ierr.NewError("customer replied after approval").
+			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return nil
+}
+
+// lockForSend locks a queued email for its send and makes the final checks. It returns nil when the email is no
+// longer queued, or when a check stopped it, which is then set in stopped for the caller to record after the
+// transaction. For a reminder the invoice's case row stays locked too, so a reply cannot be recorded mid-send.
+func (s *emailNotificationService) lockForSend(ctx context.Context, id string, stopped *error) (*emaillog.EmailLog, error) {
+	cur, err := s.EmailLogRepo.GetForUpdate(ctx, id)
+	if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+		return nil, err
+	}
+	if err := s.replyStopsReminder(ctx, cur); err != nil {
+		if !ierr.IsInvalidOperation(err) {
+			return nil, err
+		}
+		*stopped = err
+		return nil, nil
+	}
+	return cur, nil
 }

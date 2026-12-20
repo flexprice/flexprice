@@ -42,12 +42,12 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	}
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
-	var sendErr error
+	var sendErr, stopped error
 	var res emailtypes.SendResult
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
-		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+		cur, err := s.lockForSend(txCtx, e.ID, &stopped)
+		if err != nil || cur == nil {
 			return err
 		}
 		if res, sendErr = client.Send(txCtx, grantID, send.email, ""); sendErr != nil {
@@ -62,6 +62,8 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		return err
 	case err != nil:
 		return err
+	case stopped != nil:
+		return s.failIfPermanent(ctx, e, stopped)
 	case sendErr != nil:
 		return s.mailboxSendFailed(ctx, e, sendErr)
 	case sent:

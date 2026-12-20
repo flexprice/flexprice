@@ -82,6 +82,9 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	log.DeliveryStatus = types.EmailDeliveryStatusSent
 	var messageID string
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockThreadCase(txCtx, s.ServiceParams, threadID); err != nil {
+			return err
+		}
 		var err error
 		messageID, _, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
 			ThreadID: threadID, Direction: "outbound", ProviderMessageID: result.ProviderMessageID,

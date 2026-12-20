@@ -132,6 +132,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessageRow, mailbox string, updatesCase bool) (bool, error) {
 	recorded := false
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockThreadCase(txCtx, s.ServiceParams, row.ThreadID); err != nil {
+			return err
+		}
 		var err error
 		if _, recorded, err = insertEmailMessage(txCtx, s.ServiceParams, row); err != nil {
 			return err

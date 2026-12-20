@@ -715,18 +715,27 @@ func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, in
 	span := StartRepositorySpan(ctx, "invoice_reminder", "customer_replied_since", map[string]interface{}{"invoice_id": invoiceID})
 	defer FinishSpan(span)
 
-	// The writer: a reply recorded moments ago must stop a reminder about to go out.
+	// The writer, and the case row locked even when it is not paused: inside the transaction that sends the reminder,
+	// a reply being recorded waits for the send to commit, so it can never land between this check and the send.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT 1 FROM collection_cases
+		SELECT case_status = 'paused' AND pause_reason IS NOT DISTINCT FROM 'customer_replied' AND last_message_at > $5
+		FROM collection_cases
 		WHERE tenant_id = $1 AND environment_id = $2 AND status = $3 AND invoice_id = $4
-		  AND case_status = 'paused' AND pause_reason = 'customer_replied' AND last_message_at > $5
-		LIMIT 1`, append(scopeArgs(ctx), invoiceID, since)...)
+		FOR UPDATE`, append(scopeArgs(ctx), invoiceID, since)...)
 	if err != nil {
 		SetSpanError(span, err)
 		return false, dbError(err, "Failed to read the collection case")
 	}
 	defer rows.Close()
-	replied := rows.Next()
+	replied := false
+	if rows.Next() {
+		var paused sql.NullBool
+		if err := rows.Scan(&paused); err != nil {
+			SetSpanError(span, err)
+			return false, dbError(err, "Failed to read the collection case")
+		}
+		replied = paused.Valid && paused.Bool
+	}
 	if err := rows.Err(); err != nil {
 		SetSpanError(span, err)
 		return false, dbError(err, "Failed to read the collection case")

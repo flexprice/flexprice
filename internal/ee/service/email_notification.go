@@ -410,15 +410,12 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	// The row stays locked from the final status check until the status is recorded, so a cancel or skip cannot land
 	// between the provider accepting the email and the log saying so. If this process dies in between, nothing is
 	// committed: the email stays queued and the provider's idempotency key (the log id) stops a second send.
-	var sendErr error
+	var sendErr, stopped error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
-		if err != nil {
+		cur, err := s.lockForSend(txCtx, e.ID, &stopped)
+		if err != nil || cur == nil {
 			return err
-		}
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-			return nil
 		}
 		res, err := s.EmailProvider.Send(txCtx, email.OutboundEmail{
 			IdempotencyKey: e.ID,
@@ -458,6 +455,9 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	})
 	if err != nil {
 		return err
+	}
+	if sendErr == nil {
+		sendErr = stopped
 	}
 	if sendErr != nil {
 		return s.failIfPermanent(ctx, e, sendErr)

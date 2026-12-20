@@ -49,13 +49,15 @@ type emailMessageRow struct {
 	SentAt            time.Time
 }
 
-// upsertCollectionCase returns the invoice's live case, creating it on first contact.
+// upsertCollectionCase returns the invoice's live case, creating it on first contact. A reminder leaves the case's
+// last_message_at alone: that clock belongs to the customer's replies and the merchant's answers, so a reminder sent
+// after a reply that has yet to arrive cannot make the reply look stale.
 func upsertCollectionCase(ctx context.Context, p ServiceParams, invoiceID string, at time.Time) (string, error) {
 	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id, last_message_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $5, $5)
+		INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $5)
 		ON CONFLICT (tenant_id, environment_id, invoice_id) WHERE ((status)::text = 'published'::text)
-		DO UPDATE SET last_message_at = GREATEST(collection_cases.last_message_at, EXCLUDED.last_message_at), updated_at = EXCLUDED.updated_at
+		DO UPDATE SET updated_at = EXCLUDED.updated_at
 		RETURNING id`,
 		types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COLLECTION_CASE), types.GetTenantID(ctx), types.GetEnvironmentID(ctx), invoiceID, at)
 	if err != nil {
@@ -140,8 +142,29 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 	return id, true, nil
 }
 
+// lockThreadCase locks the case of a thread before the thread or its messages are written. Every writer takes the
+// case first (a reminder's send locks it before opening its thread), so their locks never cross.
+func lockThreadCase(ctx context.Context, p ServiceParams, threadID string) error {
+	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT c.id FROM collection_cases c
+		JOIN email_threads t ON t.collection_case_id = c.id AND t.tenant_id = c.tenant_id AND t.environment_id = c.environment_id
+		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
+		FOR UPDATE OF c`,
+		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the collection case").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	rows.Next() // a thread belongs to one case
+	if err := rows.Err(); err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the collection case").Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 // setCaseReplyState pauses a thread's case when the customer replied, and resumes it when the merchant answered.
-// A message older than the case's latest one is late and leaves the state alone; on a tie the later delivery wins.
+// A message older than the case's latest reply or answer is late and leaves the state alone; on a tie the later
+// delivery wins. Reminders do not count, see upsertCollectionCase.
 func setCaseReplyState(ctx context.Context, p ServiceParams, threadID string, customerReplied bool, at time.Time) error {
 	query := `
 		UPDATE collection_cases c
