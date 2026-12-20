@@ -200,17 +200,7 @@ func (s *SubscriptionServiceSuite) TestLatestSubscriptionGrantFollowsCompatibleP
 	s.Equal("price_"+plan.ID, lines[0].PriceID)
 
 	prices := NewPriceService(s.service.(*subscriptionService).ServiceParams)
-	change := dto.CreatePriceRequest{
-		Currency: "usd", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: plan.ID,
-		Type: types.PRICE_TYPE_USAGE, MeterID: lines[0].MeterID,
-		BillingPeriod: sub.BillingPeriod, BillingPeriodCount: 1,
-		BillingModel: types.BILLING_MODEL_TIERED, TierMode: types.BILLING_TIER_SLAB,
-		InvoiceCadence: types.InvoiceCadenceArrear,
-		Tiers: []dto.CreatePriceTier{
-			{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(2)},
-			{UnitAmount: decimal.NewFromInt(1)},
-		},
-	}
+	change := tieredGrantPlanPrice(plan.ID, lines[0].MeterID)
 	_, err = prices.CreatePrice(ctx, change)
 	s.Require().ErrorContains(err, "tiered")
 	change.BillingPeriodCount = 3
@@ -219,6 +209,79 @@ func (s *SubscriptionServiceSuite) TestLatestSubscriptionGrantFollowsCompatibleP
 	lines, err = s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, sub.Subscription)
 	s.Require().NoError(err)
 	s.Require().Len(lines, 1)
+}
+
+func tieredGrantPlanPrice(planID, meterID string) dto.CreatePriceRequest {
+	return dto.CreatePriceRequest{
+		Currency: "usd", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: planID,
+		Type: types.PRICE_TYPE_USAGE, MeterID: meterID,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+		BillingModel: types.BILLING_MODEL_TIERED, TierMode: types.BILLING_TIER_SLAB,
+		InvoiceCadence: types.InvoiceCadenceArrear,
+		Tiers: []dto.CreatePriceTier{
+			{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(2)},
+			{UnitAmount: decimal.NewFromInt(1)},
+		},
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestGrantPricePublicationUsesCoveredCycles() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	prices := NewPriceService(s.service.(*subscriptionService).ServiceParams)
+	march := time.Date(clock.Now().Year()+1, time.March, 1, 0, 0, 0, 0, time.UTC)
+	april := march.AddDate(0, 1, 0)
+
+	for _, tc := range []struct {
+		name                      string
+		start                     time.Time
+		end                       *time.Time
+		priceFirst, bulk, wantErr bool
+	}{
+		{"publication before grant creation", april, nil, true, false, false},
+		{"publication after grant creation", april, nil, false, false, false},
+		{"bulk publication after grant creation", april, nil, false, true, false},
+		{"price ends at grant cycle start", march.AddDate(0, -1, 0), &march, false, false, false},
+		{"price overlaps last covered cycle", april.Add(-time.Second), nil, false, false, true},
+		{"bulk price overlaps last covered cycle", april.Add(-time.Second), nil, false, true, true},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			change := tieredGrantPlanPrice(plan.ID, s.testData.meters.apiCalls.ID)
+			change.StartDate, change.EndDate = &tc.start, tc.end
+			if tc.priceFirst {
+				_, err := prices.CreatePrice(ctx, change)
+				s.Require().NoError(err)
+			}
+
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.BillingCycle = types.BillingCycleCalendar
+			req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+				GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+				GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+				StartDate:         &march,
+				EndDate:           lo.ToPtr(march.AddDate(0, 0, 14)),
+			}}
+			_, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			if tc.priceFirst {
+				return
+			}
+
+			if tc.bulk {
+				_, err = prices.CreateBulkPrice(ctx, dto.CreateBulkPriceRequest{Items: []dto.CreatePriceRequest{change}})
+			} else {
+				_, err = prices.CreatePrice(ctx, change)
+			}
+			if tc.wantErr {
+				s.Require().ErrorContains(err, "tiered")
+				return
+			}
+			s.Require().NoError(err)
+		})
+	}
 }
 
 func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksActivatedSchedule() {
