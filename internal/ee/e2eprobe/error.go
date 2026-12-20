@@ -14,7 +14,7 @@ import (
 )
 
 // CheckError wraps an error with structured attributes that will appear in the
-// failure report sent to Slack/OTEL/log. Checks should use Errorf to construct
+// failure report sent to Slack/log. Checks should use Errorf to construct
 // these so that the Runner can extract them automatically.
 type CheckError struct {
 	Err        error
