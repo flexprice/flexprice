@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -655,6 +656,69 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
 	r.deleteAllPublishedCache(ctx)
 	return nil
+}
+
+func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConnection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
+	span := StartRepositorySpan(ctx, "connection", "patch_metadata", map[string]interface{}{"connection_id": c.ID})
+	defer FinishSpan(span)
+
+	patchJSON, err := json.Marshal(patch)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
+	}
+	var secretJSON []byte
+	if secret != nil {
+		if secretJSON, err = json.Marshal(convertConnectionMetadataToMap(*secret, c.ProviderType)); err != nil {
+			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
+		}
+	}
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		UPDATE connections
+		SET metadata = coalesce(metadata, '{}'::jsonb) || $1::jsonb,
+		    encrypted_secret_data = coalesce($2::jsonb, encrypted_secret_data),
+		    updated_at = now(), updated_by = $3
+		WHERE id = $4 AND tenant_id = $5 AND environment_id = $6 AND status = 'published'
+		RETURNING metadata`,
+		string(patchJSON), nullableJSON(secretJSON), types.GetUserID(ctx), c.ID, c.TenantID, c.EnvironmentID)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			SetSpanError(span, err)
+			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+		}
+		return ierr.NewError("connection not found").
+			WithHintf("Connection with ID %s was not found", c.ID).
+			Mark(ierr.ErrNotFound)
+	}
+	var stored []byte
+	if err := rows.Scan(&stored); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+	}
+	metadata := map[string]interface{}{}
+	if err := json.Unmarshal(stored, &metadata); err != nil {
+		return ierr.WithError(err).WithHint("Failed to read connection metadata").Mark(ierr.ErrDatabase)
+	}
+	c.Metadata = metadata
+	if secret != nil {
+		c.EncryptedSecretData = *secret
+	}
+	SetSpanSuccess(span)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.deleteAllPublishedCache(ctx)
+	return nil
+}
+
+// nullableJSON passes an empty document as SQL NULL.
+func nullableJSON(b []byte) interface{} {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
 }
 
 func (r *connectionRepository) Delete(ctx context.Context, c *domainConnection.Connection) error {

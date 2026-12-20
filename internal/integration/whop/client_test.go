@@ -91,6 +91,10 @@ func (r *fakeConnectionRepo) ListPublishedInScope(ctx context.Context) ([]*conne
 	return r.List(ctx, nil)
 }
 
+func (r *fakeConnectionRepo) PatchMetadata(ctx context.Context, c *connection.Connection, _ map[string]interface{}, _ *types.ConnectionMetadata) error {
+	return r.Update(ctx, c)
+}
+
 func (r *fakeConnectionRepo) UpdateBillingEntity(ctx context.Context, c *connection.Connection) error {
 	return r.Update(ctx, c)
 }

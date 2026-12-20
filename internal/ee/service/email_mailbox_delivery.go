@@ -243,6 +243,12 @@ func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillo
 			WithHint("The mailbox this email was queued for is unknown").
 			Mark(ierr.ErrValidation)
 	}
+	// A mailbox send invites replies into the thread; without the webhook secret they would all be rejected.
+	if s.Config.Email.Nylas.WebhookSecret == "" {
+		return ierr.NewError("mailbox replies cannot be received").
+			WithHint("Set the Nylas webhook secret so replies to mailbox emails reach their conversations").
+			Mark(ierr.ErrInvalidOperation)
+	}
 	if _, _, err := nylasGrant(ctx, s.ServiceParams, connectionID); err != nil {
 		return err
 	}

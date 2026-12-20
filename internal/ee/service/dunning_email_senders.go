@@ -211,10 +211,11 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 			if err != nil {
 				return "", ierr.WithError(err).WithHint("Could not store the mailbox grant").Mark(ierr.ErrInternal)
 			}
-			conn.EncryptedSecretData.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
-			conn.Metadata["grant_hash"] = s.EncryptionService.Hash(grant.GrantID)
-			conn.Metadata["sender_status"] = "connected"
-			if err := s.ConnectionRepo.Update(ctx, conn); err != nil {
+			secret := conn.EncryptedSecretData
+			secret.Nylas = &types.NylasConnectionMetadata{GrantID: encrypted}
+			patch := map[string]interface{}{"grant_hash": s.EncryptionService.Hash(grant.GrantID), "sender_status": "connected"}
+			// Purpose and default flag are left as stored, in case Settings changed them meanwhile.
+			if err := s.ConnectionRepo.PatchMetadata(ctx, conn, patch, &secret); err != nil {
 				return "", err
 			}
 			return "connected", nil
@@ -325,19 +326,18 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 	if req.Purpose != "" && req.Purpose != defaultEmailPurpose && req.Purpose != escalationEmailPurpose {
 		return ierr.NewError("invalid email sender purpose").WithHint("purpose must be default_billing or escalation").Mark(ierr.ErrValidation)
 	}
+	// Only the edited keys are written: a whole-row update could put back a grant a concurrent reconnect replaced.
+	patch := map[string]interface{}{}
 	if req.Purpose != "" {
-		if conn.Metadata == nil {
-			conn.Metadata = map[string]interface{}{}
-		}
-		conn.Metadata["purpose"] = req.Purpose
+		patch["purpose"] = req.Purpose
 	}
 	if req.IsDefault == nil {
-		return s.ConnectionRepo.Update(ctx, conn)
+		if len(patch) == 0 {
+			return nil
+		}
+		return s.ConnectionRepo.PatchMetadata(ctx, conn, patch, nil)
 	}
-	if conn.Metadata == nil {
-		conn.Metadata = map[string]interface{}{}
-	}
-	conn.Metadata["is_default"] = *req.IsDefault
+	patch["is_default"] = *req.IsDefault
 	// Demoting the old default and promoting this one commit together, so reminders never find no default.
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if *req.IsDefault {
@@ -349,14 +349,13 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 				// Each billing entity, and the environment-wide scope, keeps its own default.
 				sameOwner := lo.FromPtr(existing.BillingEntityID) == lo.FromPtr(conn.BillingEntityID)
 				if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && sameOwner && metadataBool(existing.Metadata, "is_default") {
-					existing.Metadata["is_default"] = false
-					if err := s.ConnectionRepo.Update(txCtx, existing); err != nil {
+					if err := s.ConnectionRepo.PatchMetadata(txCtx, existing, map[string]interface{}{"is_default": false}, nil); err != nil {
 						return err
 					}
 				}
 			}
 		}
-		return s.ConnectionRepo.Update(txCtx, conn)
+		return s.ConnectionRepo.PatchMetadata(txCtx, conn, patch, nil)
 	})
 }
 

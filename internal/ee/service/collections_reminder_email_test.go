@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/errors"
 
@@ -484,4 +485,29 @@ func TestReminderEmail_PossiblySentMailboxEmailNeverMovesToTheSharedSender(t *te
 	require.NoError(t, err)
 	require.Equal(t, types.EmailProviderNylas, got.Provider)
 	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+}
+
+func TestReminderEmail_CustomerReplyAfterApprovalStopsTheReminder(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(time.Minute))
+
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all(), "the reminder would talk past the customer's reply")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+	require.Contains(t, lo.FromPtr(got.StatusReason), "replied after this reminder was approved")
+}
+
+func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(-time.Minute))
+
+	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "approving after reading the reply is a deliberate choice")
 }

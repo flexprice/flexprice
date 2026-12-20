@@ -711,6 +711,29 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).WithReplies(replies).Build(), nil
 }
 
+func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
+	span := StartRepositorySpan(ctx, "invoice_reminder", "customer_replied_since", map[string]interface{}{"invoice_id": invoiceID})
+	defer FinishSpan(span)
+
+	// The writer: a reply recorded moments ago must stop a reminder about to go out.
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT 1 FROM collection_cases
+		WHERE tenant_id = $1 AND environment_id = $2 AND status = $3 AND invoice_id = $4
+		  AND case_status = 'paused' AND pause_reason = 'customer_replied' AND last_message_at > $5
+		LIMIT 1`, append(scopeArgs(ctx), invoiceID, since)...)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, dbError(err, "Failed to read the collection case")
+	}
+	defer rows.Close()
+	replied := rows.Next()
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return false, dbError(err, "Failed to read the collection case")
+	}
+	return replied, nil
+}
+
 func (r *invoiceReminderRepository) GetInvoicesWithReminders(ctx context.Context, asOf time.Time, invoiceIDs []string) ([]collections.InvoiceWithReminder, error) {
 	if len(invoiceIDs) == 0 {
 		return nil, nil

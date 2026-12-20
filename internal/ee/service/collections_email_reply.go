@@ -20,9 +20,6 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
-	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
-		return nil, err
-	}
 	bodyText := strings.TrimSpace(req.BodyText)
 	if bodyText == "" || len([]rune(bodyText)) > 50000 {
 		return nil, ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
@@ -35,6 +32,10 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	idempotencyKey = "reply:" + threadID + ":" + hex.EncodeToString(sum[:16])
 	if replayed, err := s.replayThreadReply(ctx, idempotencyKey); replayed != nil || err != nil {
 		return replayed, err
+	}
+	// Checked after the replay, so retrying a reply that already went out still returns it.
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
 	}
 	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
 	if err != nil {

@@ -258,11 +258,8 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 		if err != nil {
 			return err
 		}
-		if conn.Metadata == nil {
-			conn.Metadata = map[string]interface{}{}
-		}
-		conn.Metadata["sender_status"] = "reauth_required"
-		if err := s.ConnectionRepo.Update(envCtx, conn); err != nil {
+		// Only the status is written, so a reconnect that replaced the grant meanwhile is not undone.
+		if err := s.ConnectionRepo.PatchMetadata(envCtx, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
 			return err
 		}
 		s.Logger.Info(envCtx, "mailbox grant disconnected", "connection_id", r.id)

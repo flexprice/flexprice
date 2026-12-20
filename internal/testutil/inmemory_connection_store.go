@@ -129,6 +129,33 @@ func (s *InMemoryConnectionStore) UpdateBillingEntity(ctx context.Context, c *co
 	return s.store.Update(ctx, c.ID, updated)
 }
 
+func (s *InMemoryConnectionStore) PatchMetadata(ctx context.Context, c *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
+	existing, err := s.store.Get(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	updated := copyConnection(existing)
+	metadata := map[string]interface{}{}
+	for k, v := range existing.Metadata {
+		metadata[k] = v
+	}
+	for k, v := range patch {
+		metadata[k] = v
+	}
+	updated.Metadata = metadata
+	if secret != nil {
+		updated.EncryptedSecretData = *secret
+	}
+	if err := s.store.Update(ctx, c.ID, updated); err != nil {
+		return err
+	}
+	c.Metadata = metadata
+	if secret != nil {
+		c.EncryptedSecretData = *secret
+	}
+	return nil
+}
+
 func (s *InMemoryConnectionStore) Delete(ctx context.Context, connection *connection.Connection) error {
 	return s.store.Delete(ctx, connection.ID)
 }

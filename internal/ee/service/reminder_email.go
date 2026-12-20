@@ -131,6 +131,17 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 			WithHint("The invoice was paid or voided before the reminder was sent").
 			Mark(ierr.ErrInvalidOperation)
 	}
+	// A reply after approval puts the invoice in Replies for an answer; the reminder approved before it would talk
+	// past the customer. A reminder approved after the reply was a deliberate choice and still goes.
+	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, e.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if replied {
+		return nil, ierr.NewError("customer replied after approval").
+			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies").
+			Mark(ierr.ErrInvalidOperation)
+	}
 	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return nil, err
 	}

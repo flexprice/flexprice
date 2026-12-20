@@ -5,6 +5,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -60,4 +62,18 @@ func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	got, err := defaultNylasSender(ctx, p)
 	require.NoError(t, err)
 	require.Nil(t, got, "without a webhook secret, reminders stay on the shared sender")
+}
+
+func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	p := ServiceParams{ConnectionRepo: testutil.NewInMemoryConnectionStore(), Config: &config.Configuration{}}
+	p.Config.Email.Nylas.APIKey = "key"
+	s := &emailNotificationService{ServiceParams: p}
+	e := &emaillog.EmailLog{Metadata: map[string]string{emailMetaNylasConnectionID: "conn_gone"}}
+
+	err := s.mailboxUsable(ctx, e)
+	require.True(t, ierr.IsInvalidOperation(err), "a queued mailbox email moves to the shared sender: %v", err)
+
+	p.Config.Email.Nylas.WebhookSecret = "secret"
+	require.True(t, ierr.IsNotFound(s.mailboxUsable(ctx, e)), "with the secret, the mailbox itself is checked next")
 }
