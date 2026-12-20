@@ -276,7 +276,7 @@ func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *t
 
 		granted = make(map[string]bool, len(configs))
 		for _, config := range configs {
-			if config.Status == types.StatusPublished && config.EntityType == types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION {
+			if config.Status == types.StatusPublished {
 				granted[config.EntityID] = true
 			}
 		}
