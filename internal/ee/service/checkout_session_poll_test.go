@@ -389,6 +389,93 @@ func (s *CheckoutPollSuite) TestLatestPaymentTimeOnPoll() {
 	}
 }
 
+type checkoutDraftLock struct {
+	subscription.Repository
+	beforeLock func()
+}
+
+func (r *checkoutDraftLock) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
+	r.beforeLock()
+	sub, err := r.Repository.GetForUpdate(ctx, id)
+	if err == nil && sub.Status == types.StatusArchived {
+		// Like the Postgres lock, exclude drafts archived by the sweeper.
+		return nil, ierr.NewError("subscription not found").Mark(ierr.ErrNotFound)
+	}
+	return sub, err
+}
+
+func (s *CheckoutPollSuite) TestPollLosesDraftToCleanup() {
+	ctx := s.GetContext()
+	for _, status := range []types.CheckoutStatus{types.CheckoutStatusExpired, types.CheckoutStatusFailed} {
+		s.Run(status.String(), func() {
+			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+			session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+			s.provider.refunds = nil
+			s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_late"}
+			s.svc.SubRepo = &checkoutDraftLock{
+				Repository: s.GetStores().SubscriptionRepo,
+				beforeLock: func() {
+					var reason error
+					if status == types.CheckoutStatusFailed {
+						reason = ierr.NewError("payment failed").Mark(ierr.ErrInvalidOperation)
+					}
+					s.Require().NoError(s.svc.CleanupCheckoutSession(ctx, session.ID, reason))
+				},
+			}
+
+			got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
+			s.Require().NoError(err)
+			s.Equal(status, got.CheckoutStatus)
+			s.Equal([]string{*session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
+		})
+	}
+}
+
+func (s *CheckoutPollSuite) TestMissingDraftWithOpenSessionIsNotLatePayment() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	session.Configuration.CreateSubscriptionParams.SubscriptionID = "missing_draft"
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+
+	err := s.svc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_001"})
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *CheckoutPollSuite) TestLatestPollRetryKeepsFirstConfirmedPaymentTime() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "pay_direct")
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_direct"}
+	s.svc.SubRepo = &failingSubRepo{Repository: s.GetStores().SubscriptionRepo}
+	s.True(s.svc.refreshSessionFromGateway(ctx, session).stale)
+
+	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(types.CheckoutStatusPending, stored.CheckoutStatus)
+	s.Require().NotNil(stored.ProviderResult)
+	s.Require().NotNil(stored.ProviderResult.PaymentEventAt)
+	first := *stored.ProviderResult.PaymentEventAt
+	s.Equal("pay_direct", stored.ProviderResult.ProviderPaymentIntentID)
+	s.Equal(session.ProviderResult.NextAction, stored.ProviderResult.NextAction)
+
+	// Expiry is inclusive. A new service must reuse the observation across the deadline.
+	stored.ExpiresAt = first
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, stored))
+	retry := NewCheckoutSessionService(s.buildParams())
+	got, err := retry.GetAndReconcile(ctx, session.ID, types.Expand{})
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusCompleted, got.CheckoutStatus)
+	s.Empty(s.provider.refunds)
+	completed, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(first, *completed.ProviderResult.PaymentEventAt)
+}
+
 // ── the headline case ────────────────────────────────────────────────────────
 
 // The reason the feature exists: the customer paid, the webhook never arrived, and
