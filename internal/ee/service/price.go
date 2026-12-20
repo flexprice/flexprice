@@ -164,22 +164,25 @@ func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Pri
 	if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, rate.EntityID)); err != nil {
 		return false, err
 	}
-	latest, err := s.hasLatestForPrice(ctx, rate)
-	if err != nil || !latest {
-		return false, err
-	}
-	if effective != nil && effective.Before(clock.Now()) {
-		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
-	}
-	f := types.NewNoLimitPriceFilter().WithPriceIDs([]string{rate.ID}).WithAllowExpiredPrices(true)
-	fresh, err := s.PriceRepo.List(ctx, f)
+	fresh, err := s.PriceRepo.Get(ctx, rate.ID)
 	if err != nil {
 		return false, err
 	}
-	if len(fresh) != 1 || fresh[0].EndDate != nil {
-		return false, ierr.NewError("price was already terminated").Mark(ierr.ErrValidation)
+	if fresh.EndDate != nil {
+		return false, ierr.NewError("price is already terminated").
+			WithHint("Cannot terminate a price that has already been terminated").
+			WithReportableDetails(map[string]any{"price_id": fresh.ID, "end_date": fresh.EndDate}).
+			Mark(ierr.ErrValidation)
 	}
-	return true, nil
+
+	latest, err := s.hasLatestForPrice(ctx, fresh)
+	if err != nil {
+		return false, err
+	}
+	if latest && effective != nil && effective.Before(clock.Now()) {
+		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
+	}
+	return latest, nil
 }
 
 func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceRequest) (*dto.PriceResponse, error) {
