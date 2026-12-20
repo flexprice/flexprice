@@ -2165,6 +2165,17 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() 
 	draft, err := s.service.CreateSubscription(ctx, req)
 	s.Require().NoError(err)
 
+	svc := s.service.(*subscriptionService)
+	opening := dto.CreateSubscriptionDraftInvoiceRequest{
+		SubscriptionID: draft.ID,
+		PeriodStart:    draft.CurrentPeriodStart,
+		PeriodEnd:      draft.CurrentPeriodEnd,
+	}
+	_, skipped, err := buildCheckoutDraftInvoice(ctx, svc.ServiceParams, opening)
+	s.Require().NoError(err)
+	s.Require().True(skipped)
+	invoicesBefore := s.invoicesForSubscription(draft.ID)
+
 	fixedPlan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
 	fixed, err := s.GetStores().PriceRepo.Get(ctx, "price_"+fixedPlan.ID)
 	s.Require().NoError(err)
@@ -2173,14 +2184,18 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() 
 		EntityID: &p.ID,
 	})
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, fixed))
-	inv, _, err := buildCheckoutDraftInvoice(ctx, s.service.(*subscriptionService).ServiceParams, dto.CreateSubscriptionDraftInvoiceRequest{
-		SubscriptionID: draft.ID,
-		PeriodStart:    draft.CurrentPeriodStart,
-		PeriodEnd:      draft.CurrentPeriodEnd,
-	})
+
+	inv, _, err := buildCheckoutDraftInvoice(ctx, svc.ServiceParams, opening)
 	s.Require().True(ierr.IsValidation(err), "expected future prepayment rejection, got %v", err)
 	s.Nil(inv)
-	s.Empty(s.invoicesForSubscription(draft.ID))
+	s.Equal(invoicesBefore, s.invoicesForSubscription(draft.ID))
+
+	// The same publication can land after the invoice was skipped but before activation.
+	err = svc.activateCheckoutDraft(ctx, draft.Subscription, clock.Now())
+	s.Require().True(ierr.IsValidation(err), "expected rejection at activation, got %v", err)
+	stored, err := svc.SubRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusDraft, stored.SubscriptionStatus)
 }
 
 func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsConcurrentCancellationEdit() {
