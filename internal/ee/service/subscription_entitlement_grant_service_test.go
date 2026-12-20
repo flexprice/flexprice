@@ -288,6 +288,56 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksActivatedSchedule()
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestLatestScheduledGrantMustFitEveryCoveredPeriod() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	march := time.Date(2028, time.March, 1, 0, 0, 0, 0, time.UTC)
+	april := march.AddDate(0, 1, 0)
+	may := march.AddDate(0, 2, 0)
+	june := march.AddDate(0, 3, 0)
+
+	for _, tc := range []struct {
+		name                      string
+		days                      int
+		grantEnd, subscriptionEnd *time.Time
+		wantErr                   bool
+	}{
+		{"ends exactly before April", 30, &april, nil, false},
+		{"April equals the window", 30, &may, nil, true},
+		{"shorter interior month between two 31-day months", 30, &june, nil, true},
+		{"ends inside a full March cycle", 30, lo.ToPtr(march.AddDate(0, 0, 10)), nil, false},
+		{"subscription ends seven days into April", 7, nil, lo.ToPtr(april.AddDate(0, 0, 7)), true},
+		{"subscription ends after grant coverage", 30, &april, lo.ToPtr(april.AddDate(0, 0, 7)), false},
+		{"open-ended eventually meets a 28-day February", 28, nil, nil, true},
+		{"open-ended shorter than every month", 27, nil, nil, false},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionStatus = types.SubscriptionStatusDraft
+			req.BillingCycle = types.BillingCycleCalendar
+			req.StartDate = lo.ToPtr(march.AddDate(0, 0, -2))
+			req.EndDate = tc.subscriptionEnd
+			req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+				GrantQuota:         lo.ToPtr(decimal.NewFromInt(50)),
+				GrantDurationUnit:  types.EntitlementGrantDurationUnitDay,
+				GrantDurationValue: &tc.days,
+				StartDate:          &march,
+				EndDate:            tc.grantEnd,
+			}}
+
+			_, err := s.service.CreateSubscription(ctx, req)
+			if tc.wantErr {
+				s.Require().ErrorContains(err, "grant window")
+				return
+			}
+			s.Require().NoError(err)
+		})
+	}
+}
+
 func (s *SubscriptionServiceSuite) TestLatestDraftGrantWindowMustFitNewPeriod() {
 	ctx := s.GetContext()
 	s.enableSubscriptionGrants()
@@ -304,6 +354,7 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantWindowMustFitNewPeriod() 
 		GrantDurationUnit:  types.EntitlementGrantDurationUnitDay,
 		GrantDurationValue: lo.ToPtr(30),
 		StartDate:          &february,
+		EndDate:            lo.ToPtr(march.AddDate(0, 1, 0)),
 	}}
 	draft, err := s.service.CreateSubscription(ctx, req)
 	s.Require().NoError(err)
