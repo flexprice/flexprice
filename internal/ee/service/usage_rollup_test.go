@@ -1179,10 +1179,16 @@ func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 	})
 	s.Require().NoError(err)
-	s.False(s.eligible(&latest), "a grant requires full billing even with a warm customer flag")
-	s.True(s.eligible(manual))
+	s.True(s.eligible(&latest), "the direct repository write has not invalidated the warm flag yet")
+
+	(&entitlementService{ServiceParams: s.svc.ServiceParams}).markEntitlementSourceChanged(ctx, grant.ID)
+	s.False(s.eligible(manual), "a Latest grant requires full billing for the customer")
+	s.False(s.eligible(&latest))
+
 	s.Require().NoError(s.svc.EntitlementRepo.Delete(ctx, grant.ID))
+	s.clearEligibility(UsageRollupSubscription, latest.ID)
 	s.True(s.eligible(&latest))
+	s.True(s.eligible(manual))
 
 	s.makeMeterUnsupported()
 	s.False(s.eligible(&latest), "a cached decision for the customer cannot authorize a changed Latest meter")
@@ -1194,6 +1200,41 @@ func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {
 	ids, _, err := s.svc.eligibilityCustomers(ctx, UsageRollupPlan, manual.PlanID, "")
 	s.Require().NoError(err)
 	s.Equal([]string{manual.CustomerID}, ids)
+}
+
+func (s *UsageRollupSuite) TestLatestCustomerCachesEligibilityUntilPlanEntitlementChanges() {
+	s.WithEnvironment("env_latest_plan")
+	ctx := s.GetContext()
+	sub := s.seed(func(sub *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
+		sub.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+		sub.PricingMode = types.SubscriptionPricingLatest
+		sub.BillingAnchor = sub.StartDate
+		p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		p.InvoiceCadence = types.InvoiceCadenceArrear
+	})
+
+	s.Require().True(s.eligible(sub))
+	s.clearEligibility(UsageRollupPlan, sub.PlanID)
+	saved, err := s.svc.CustomerRepo.GetUsageRollupEligible(ctx, sub.CustomerID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "plan price edits leave a Latest-only customer's flag intact")
+
+	s.Require().NoError(s.svc.FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "feat_unpriced", Type: types.FeatureTypeMetered, MeterID: "mtr_unpriced",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	ent, err := s.svc.EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+		ID: "ent_plan", EntityType: types.ENTITLEMENT_ENTITY_TYPE_PLAN, EntityID: sub.PlanID,
+		FeatureID: "feat_unpriced", FeatureType: types.FeatureTypeMetered, IsEnabled: true,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	})
+	s.Require().NoError(err)
+
+	(&entitlementService{ServiceParams: s.svc.ServiceParams}).markEntitlementSourceChanged(ctx, ent.ID)
+	saved, err = s.svc.CustomerRepo.GetUsageRollupEligible(ctx, sub.CustomerID)
+	s.Require().NoError(err)
+	s.Nil(saved)
+	s.False(s.eligible(sub), "a future price can charge the allowance's meter without clearing eligibility")
 }
 
 func (s *UsageRollupSuite) TestLatestWalletRollupSplitsPriceChangeInsideHour() {
