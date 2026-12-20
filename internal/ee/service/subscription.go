@@ -693,6 +693,37 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	}, nil
 }
 
+func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, sub *subscription.Subscription, requestedStart time.Time) (*subscription.Subscription, error) {
+	if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
+		return nil, err
+	}
+	locked, err := s.SubRepo.GetForUpdate(ctx, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	if locked.SubscriptionStatus != types.SubscriptionStatusDraft {
+		return nil, ierr.NewError("subscription is no longer a draft").
+			WithHint("Reload the subscription before retrying activation.").
+			Mark(ierr.ErrValidation)
+	}
+
+	// Preserve the requested instant, bounded by the actual activation under the plan lock.
+	activatedAt := lo.Earliest(requestedStart.UTC(), clock.Now())
+	sub = subscription.NewSubscriptionBuilder(sub).WithActivatedAt(activatedAt).Build()
+	sub, err = s.resolveLatestLines(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
+		return nil, err
+	}
+	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+	if err := grants.validateLatestActivation(ctx, sub); err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
 func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subscription.Subscription) (*subscription.Subscription, error) {
 	items, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 	if err != nil {
@@ -948,30 +979,8 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 
 	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
 		if sub.PricingMode == types.SubscriptionPricingLatest {
-			if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
-				return err
-			}
-			locked, err := s.SubRepo.GetForUpdate(ctx, sub.ID)
+			sub, err = s.prepareLatestDraftActivation(ctx, sub, *req.StartDate)
 			if err != nil {
-				return err
-			}
-			if locked.SubscriptionStatus != types.SubscriptionStatusDraft {
-				return ierr.NewError("subscription is no longer a draft").
-					WithHint("Reload the subscription before retrying activation.").
-					Mark(ierr.ErrValidation)
-			}
-			// Preserve the requested instant, bounded by the actual activation under the plan lock.
-			activatedAt := lo.Earliest(req.StartDate.UTC(), clock.Now())
-			sub = subscription.NewSubscriptionBuilder(sub).WithActivatedAt(activatedAt).Build()
-			sub, err = s.resolveLatestLines(ctx, sub)
-			if err != nil {
-				return err
-			}
-			if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
-				return err
-			}
-			grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-			if err := grants.validateLatestActivation(ctx, sub); err != nil {
 				return err
 			}
 		}
