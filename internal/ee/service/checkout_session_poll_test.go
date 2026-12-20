@@ -68,6 +68,7 @@ type fakeCheckoutProvider struct {
 	charged bool
 	// chargedMethod is the method that charge reports using.
 	chargedMethod types.PaymentMethodType
+	acceptAt      time.Time
 	// onCharge runs inside TryAutoChargingSavedMethod, standing in for a webhook that beats the response.
 	onCharge func(req interfaces.AuthorizationLinkRequest)
 	// chargeErr fails the charge call after onCharge, as a timeout after the gateway charged would.
@@ -130,9 +131,16 @@ func (f *fakeCheckoutProvider) CreateAuthorizationLink(context.Context, interfac
 		NextAction:        types.PaymentAction{Type: types.PaymentActionTypeCheckoutURL, URL: "https://rzp.io/auth"},
 	}, nil
 }
-func (f *fakeCheckoutProvider) TryAutoChargingSavedMethod(_ context.Context, req interfaces.AuthorizationLinkRequest) (*interfaces.CheckoutProviderResponse, bool, error) {
+func (f *fakeCheckoutProvider) TryAutoChargingSavedMethod(ctx context.Context, req interfaces.AuthorizationLinkRequest) (*interfaces.CheckoutProviderResponse, bool, error) {
 	if !f.charged {
 		return nil, false, nil
+	}
+	if !f.acceptAt.IsZero() {
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-time.After(time.Until(f.acceptAt)):
+		}
 	}
 	if f.onCharge != nil {
 		f.onCharge(req)
@@ -1276,16 +1284,57 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitStopsAtSubmissionDeadline() {
 	s.True(ierr.IsValidation(err), "expected rejection before charge, got %v", err)
 }
 
+func (s *CheckoutPollSuite) TestLatestSavedDebitProviderAcceptance() {
+	ctx := s.GetContext()
+	for _, tc := range []struct {
+		name       string
+		fromExpiry time.Duration
+		timeout    bool
+	}{
+		{"full window from delayed acceptance", -10 * time.Minute, false},
+		{"provider still working past expiry", 2 * time.Second, true},
+	} {
+		s.Run(tc.name, func() {
+			synctest.Test(s.T(), func(t *testing.T) {
+				session, inv := s.seedAutoChargeSession()
+				session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
+				session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeCard
+				sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+				require.NoError(t, err)
+				sub.PricingMode = types.SubscriptionPricingLatest
+				sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(72*time.Hour + time.Second))
+				require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
+				require.NoError(t, s.svc.createPayFirstSession(ctx, session))
+
+				s.provider.charged = true
+				s.provider.chargedMethod = types.PaymentMethodTypeCard
+				s.provider.acceptAt = session.ExpiresAt.Add(tc.fromExpiry)
+				err = s.svc.fulfillCheckoutSession(ctx, session, inv)
+				if tc.timeout {
+					require.ErrorIs(t, err, context.DeadlineExceeded)
+					require.False(t, clock.Now().After(session.ExpiresAt))
+					return
+				}
+				require.NoError(t, err)
+				stored, err := s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
+				require.NoError(t, err)
+				require.Equal(t, s.provider.acceptAt.Add(72*time.Hour), stored.ExpiresAt)
+				require.True(t, stored.ExpiresAt.Before(*sub.EndDate))
+			})
+		})
+	}
+}
+
 func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock() {
 	ctx := s.GetContext()
 	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
 	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	err := s.svc.createPayFirstSession(ctx, session)
-	s.Require().NoError(err)
+	session.Result = &domainCheckout.JSONBCheckoutResult{SubscriptionPricingMode: types.SubscriptionPricingManual}
 	repo := s.svc.SubRepo
 	s.svc.SubRepo = &failingSubRepo{Repository: repo}
 
-	err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
+	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
+	err := s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
 	s.Require().True(ierr.IsDatabase(err), "expected a failed activation lock, got %v", err)
 	paid, err := s.svc.PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
 	s.Require().NoError(err)

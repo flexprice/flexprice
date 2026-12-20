@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/types"
@@ -406,4 +408,51 @@ func (s *WalletServiceSuite) TestCompleteCheckoutSession_PastExpiryExpires() {
 	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
 	s.Require().NoError(err)
 	s.Equal(types.TransactionStatusFailed, tx.TxStatus)
+}
+
+type unavailableCheckoutInvoice struct{ invoice.Repository }
+
+func (r unavailableCheckoutInvoice) Get(context.Context, string) (*invoice.Invoice, error) {
+	return nil, ierr.NewError("checkout invoice read failed").Mark(ierr.ErrDatabase)
+}
+
+func (s *WalletServiceSuite) TestFailedTopupTransaction_SessionConflictAndInvoiceReadFailure() {
+	s.seedAutoComplete(false)
+	ctx := s.GetContext()
+	amount := decimal.NewFromInt(100)
+	txID, invID, err := s.service.(*walletService).handlePurchasedCreditInvoicedTransaction(
+		ctx, s.testData.wallet.ID, lo.ToPtr("topup-invoice-read-failed"),
+		&dto.TopUpWalletRequest{
+			CreditsToAdd:      amount,
+			TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
+			Checkout:          s.checkoutParamsRazorpay(),
+			Metadata:          types.Metadata{types.WalletMetadataKeyAutoTopup: "true"},
+		})
+	s.Require().NoError(err)
+	inv, err := s.GetStores().InvoiceRepo.Get(ctx, invID)
+	s.Require().NoError(err)
+	checkout := s.checkoutParamsRazorpay()
+	checkout.IdempotencyKey = lo.ToPtr("existing-topup-session")
+	s.seedPendingWalletTopupCheckout(s.testData.wallet.ID, checkout.IdempotencyKey)
+	params := s.buildServiceParams()
+	params.InvoiceRepo = unavailableCheckoutInvoice{Repository: params.InvoiceRepo}
+
+	_, err = NewCheckoutSessionService(params).StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID:   inv.CustomerID,
+		Action:       types.CheckoutActionWalletTopup,
+		Checkout:     checkout,
+		DraftInvoice: inv,
+		Configuration: types.CheckoutConfiguration{
+			WalletTopupParams: &types.WalletTopupParams{WalletID: s.testData.wallet.ID, WalletTransactionID: txID},
+		},
+	})
+	s.True(ierr.IsAlreadyExists(err), "expected the original session conflict, got %v", err)
+	tx, err := s.GetStores().WalletRepo.GetLastAutoTopupTransactionForWallet(ctx, s.testData.wallet.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(tx)
+	s.Equal(txID, tx.ID)
+	s.Equal(types.TransactionStatusFailed, tx.TxStatus)
+	stored, err := s.GetStores().InvoiceRepo.Get(ctx, invID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusPublished, stored.Status)
 }
