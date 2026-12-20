@@ -160,8 +160,13 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 		SELECT t.connection_id, t.provider_thread_id, t.subject, m.provider_message_id, m.direction, m.from_address, m.to_addresses
 		FROM collection_cases c
 		JOIN email_threads t ON t.collection_case_id = c.id
+		LEFT JOIN connections mb ON mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
+		-- The reply answers the latest message, skipping one that claims the mailbox as sender without having been
+		-- sent by it: its recipients were chosen by whoever forged it.
 		JOIN LATERAL (SELECT provider_message_id, direction, from_address, to_addresses FROM email_messages
-		             WHERE thread_id = t.id AND status = 'published' ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
+		             WHERE thread_id = t.id AND status = 'published'
+		               AND NOT (direction = 'inbound' AND lower(from_address) = lower(coalesce(mb.metadata->>'email_address', '')))
+		             ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
 		WHERE c.invoice_id = $1 AND t.id = $2 AND c.tenant_id = $3 AND c.environment_id = $4
 		  AND c.status = 'published' AND t.status = 'published'`,
 		invoiceID, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
