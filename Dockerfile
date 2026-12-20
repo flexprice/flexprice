@@ -64,17 +64,16 @@ RUN apk --no-cache add ca-certificates tzdata && \
     addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
-COPY --from=builder /app/server .
-COPY --from=builder /app/migrate .
-COPY --from=builder /app/migrations ./migrations
-COPY --from=builder /app/internal/config ./config
-COPY --from=builder /app/assets/fonts ./assets/fonts
-COPY --from=builder /app/assets/typst-templates ./assets/typst-templates
-COPY --from=builder /app/assets/email-templates ./assets/email-templates
+COPY --chown=app:app --from=builder /app/server .
+COPY --chown=app:app --from=builder /app/migrate .
+COPY --chown=app:app --from=builder /app/migrations ./migrations
+COPY --chown=app:app --from=builder /app/internal/config ./config
+COPY --chown=app:app --from=builder /app/assets/fonts ./assets/fonts
+COPY --chown=app:app --from=builder /app/assets/typst-templates ./assets/typst-templates
+COPY --chown=app:app --from=builder /app/assets/email-templates ./assets/email-templates
 COPY --from=typst /bin/typst /usr/local/bin/
 # `./migrate postgres up` execs this; keep it on PATH.
 COPY --from=dbmate /out/dbmate /usr/local/bin/dbmate
-RUN chown -R app:app /app
 
 ENV TZ=UTC
 USER app
