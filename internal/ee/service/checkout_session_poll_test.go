@@ -1104,7 +1104,7 @@ func (s *CheckoutPollSuite) seedAutoChargeSession() (*domainCheckout.CheckoutSes
 	return session, inv
 }
 
-func (s *CheckoutPollSuite) TestLatestSavedDebitKeepsValidatedDeadline() {
+func (s *CheckoutPollSuite) TestLatestSavedDebitGetsFullSettlementWindow() {
 	ctx := s.GetContext()
 	session, inv := s.seedAutoChargeSession()
 	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
@@ -1115,11 +1115,14 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitKeepsValidatedDeadline() {
 
 	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
 	s.Require().NoError(err)
-	deadline := session.CreatedAt.Add(72 * time.Hour)
 	sub.PricingMode = types.SubscriptionPricingLatest
-	sub.EndDate = lo.ToPtr(deadline.Add(time.Second))
+	sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(72*time.Hour + time.Second))
 	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
 
+	var submittedAt time.Time
+	s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
+		submittedAt = clock.Now()
+	}
 	limit, err := s.svc.createPayFirstSession(ctx, session)
 	s.Require().NoError(err)
 	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv, limit))
@@ -1127,7 +1130,9 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitKeepsValidatedDeadline() {
 	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
 	s.Require().NoError(err)
 	s.Equal(types.CheckoutStatusPending, stored.CheckoutStatus)
-	s.Equal(deadline, stored.ExpiresAt)
+	s.Require().False(submittedAt.IsZero())
+	s.False(stored.ExpiresAt.Before(submittedAt.Add(72 * time.Hour)))
+	s.True(stored.ExpiresAt.Before(*sub.EndDate))
 }
 
 // Chargebee charges inside the create call and can webhook before it returns. The webhook
@@ -1227,4 +1232,111 @@ func (s *CheckoutPollSuite) TestLatestCheckoutTermEndsWhileWaitingForLock() {
 		require.Equal(t, types.StatusDeleted, bill.Status)
 		require.NotEqual(t, types.InvoiceStatusFinalized, bill.InvoiceStatus)
 	})
+}
+
+func (s *CheckoutPollSuite) TestLatestSavedDebitRejectsInsufficientTermBeforeSubmission() {
+	ctx := s.GetContext()
+	session, _ := s.seedAutoChargeSession()
+	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
+	session.CreatedAt = clock.Now().Add(-time.Hour)
+	session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeENACH
+	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.EndDate = lo.ToPtr(clock.Now().Add(7*24*time.Hour - time.Minute))
+	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
+
+	_, err = s.svc.createPayFirstSession(ctx, session)
+	s.Require().True(ierr.IsValidation(err), "expected an insufficient term, got %v", err)
+	_, err = s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
+	_, err := s.svc.createPayFirstSession(ctx, session)
+	s.Require().NoError(err)
+	repo := s.svc.SubRepo
+	s.svc.SubRepo = &failingSubRepo{Repository: repo}
+
+	err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
+	s.Require().True(ierr.IsDatabase(err), "expected a failed activation lock, got %v", err)
+	paid, err := s.svc.PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusSucceeded, paid.PaymentStatus)
+
+	s.svc.SubRepo = repo
+	s.Require().NoError(s.svc.CompleteCheckoutSession(ctx, session.ID, nil))
+	sub, err := repo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+}
+
+type missingCheckoutDraft struct {
+	subscription.Repository
+	beforeLock func()
+}
+
+func (r missingCheckoutDraft) GetForUpdate(context.Context, string) (*subscription.Subscription, error) {
+	r.beforeLock()
+	return nil, ierr.NewError("draft archived").Mark(ierr.ErrNotFound)
+}
+
+func (s *CheckoutPollSuite) TestMissingCheckoutDraftRequiresTerminalSession() {
+	ctx := s.GetContext()
+	repo := s.svc.SubRepo
+	for _, status := range []types.CheckoutStatus{types.CheckoutStatusExpired, types.CheckoutStatusFailed, types.CheckoutStatusPending} {
+		s.Run(string(status), func() {
+			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+			s.svc.SubRepo = missingCheckoutDraft{Repository: repo, beforeLock: func() {
+				if status.IsTerminal() {
+					claimed, err := s.svc.CheckoutSessionRepo.MarkTerminal(ctx, session.ID, status, nil, false)
+					s.Require().NoError(err)
+					s.Require().True(claimed)
+				}
+			}}
+
+			err := s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
+			if status.IsTerminal() {
+				s.True(ierr.IsAlreadyExists(err), "expected late capture, got %v", err)
+			} else {
+				s.True(ierr.IsNotFound(err), "unexpected error for an open session: %v", err)
+			}
+		})
+	}
+}
+
+type failedCheckoutVoid struct{ invoice.Repository }
+
+func (r failedCheckoutVoid) GetForUpdate(context.Context, string) (*invoice.Invoice, error) {
+	return nil, ierr.NewError("void lock unavailable").Mark(ierr.ErrDatabase)
+}
+
+func (s *CheckoutPollSuite) TestRejectedCheckoutRetainsInvoiceWhenCreditReturnFails() {
+	ctx := s.GetContext()
+	session, inv := s.seedAutoChargeSession()
+	inv.TotalPrepaidCreditsApplied = decimal.NewFromInt(5)
+	inv.AmountRemaining = inv.AmountDue.Sub(inv.TotalPrepaidCreditsApplied)
+	s.Require().NoError(s.svc.InvoiceRepo.Update(ctx, inv))
+
+	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.EndDate = lo.ToPtr(clock.Now().Add(time.Minute))
+	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
+	s.svc.InvoiceRepo = failedCheckoutVoid{Repository: s.svc.InvoiceRepo}
+
+	_, err = s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID: session.CustomerID, Action: session.Action, DraftInvoice: inv,
+		Configuration: session.Configuration.ToCheckoutConfiguration(),
+		Checkout:      &dto.CheckoutParams{PaymentProvider: session.PaymentProvider},
+	})
+	s.True(ierr.IsDatabase(err), "expected credit return failure, got %v", err)
+	stored, err := s.svc.InvoiceRepo.Get(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusPublished, stored.Status)
+	s.Equal(types.InvoiceStatusDraft, stored.InvoiceStatus)
+	s.True(stored.TotalPrepaidCreditsApplied.Equal(decimal.NewFromInt(5)))
 }
