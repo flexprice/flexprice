@@ -23,10 +23,12 @@ func PlanLineOwner(id string) string {
 	if !ok || len(token) != 43 {
 		return ""
 	}
+
 	pair, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil || len(pair) != 32 {
 		return ""
 	}
+
 	return types.UUID_PREFIX_SUBSCRIPTION + "_" + ulid.ULID(pair[:16]).String()
 }
 
@@ -40,6 +42,7 @@ func PlanLineID(subID, priceID string) (string, error) {
 		}
 		copy(pair[16*i:], id[:])
 	}
+
 	return planLinePrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
 }
 
@@ -50,21 +53,26 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 	if err != nil {
 		return nil, err
 	}
+
 	opening := func(t time.Time) time.Time {
 		if !t.After(s.StartDate) {
 			return s.StartDate
 		}
+
 		period := types.FullBillingPeriod(t, grid)
 		if period.Start.Equal(t) {
 			return t
 		}
+
 		return period.End
 	}
+
 	lines := make([]*SubscriptionLineItem, 0, len(prices))
 	for _, p := range prices {
 		if !s.MatchesPlanPrice(p) {
 			continue
 		}
+
 		item, err := s.projectPlanPrice(p, planName, meters[p.MeterID], opening)
 		if err != nil {
 			return nil, err
@@ -73,10 +81,12 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 			lines = append(lines, item)
 		}
 	}
+
 	slices.SortFunc(lines, func(a, b *SubscriptionLineItem) int {
 		if c := a.StartDate.Compare(b.StartDate); c != 0 {
 			return c
 		}
+
 		return strings.Compare(a.ID, b.ID)
 	})
 	previous := make(map[string]int)
@@ -92,6 +102,7 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 		}
 		previous[root] = i
 	}
+
 	return lines, nil
 }
 
@@ -108,13 +119,16 @@ func (s *Subscription) signupBoundary(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
+
 	signup := s.CreatedAt
 	if s.ActivatedAt != nil {
 		signup = *s.ActivatedAt
 	}
+
 	if !t.After(signup) && t.Truncate(time.Second).Equal(s.StartDate) {
 		return s.StartDate
 	}
+
 	return *t
 }
 
@@ -127,17 +141,20 @@ func ValidateLatestPlanPrice(p *price.Price) error {
 	if p.Type != types.PRICE_TYPE_USAGE {
 		return nil
 	}
+
 	// The price API forbids a usage minimum in either mode. Reject legacy data too.
 	if p.MinQuantity != nil {
 		return ierr.NewError("min_quantity cannot be set for usage pricing").
 			WithHint("Remove the minimum quantity from this usage price.").
 			Mark(ierr.ErrValidation)
 	}
+
 	if p.BillingPeriod == types.BILLING_PERIOD_ONETIME {
 		return ierr.NewError("one-time usage charges are unsupported").
 			WithHint("Choose a recurring billing period for metered usage.").
 			Mark(ierr.ErrValidation)
 	}
+
 	switch p.InvoiceCadence {
 	case types.InvoiceCadenceArrear:
 		return nil
@@ -163,6 +180,7 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 	if start.Before(s.StartDate) {
 		start = s.StartDate
 	}
+
 	if once {
 		// Match stored setup fees so an already billed fee leaves the active charge list.
 		end = start.Add(time.Second)
@@ -172,6 +190,7 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 			end = opening(end)
 		}
 	}
+
 	if s.EndDate != nil {
 		if !start.Before(*s.EndDate) {
 			return nil, nil
@@ -180,13 +199,16 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 			end = *s.EndDate
 		}
 	}
+
 	if !end.IsZero() && !start.Before(end) {
 		return nil, nil
 	}
+
 	id, err := PlanLineID(s.ID, p.ID)
 	if err != nil {
 		return nil, err
 	}
+
 	item := &SubscriptionLineItem{
 		ID:                 id,
 		SubscriptionID:     s.ID,
@@ -211,15 +233,19 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 		EnvironmentID:      s.EnvironmentID,
 		BaseModel:          s.BaseModel,
 	}
+
 	if p.DisplayName != "" {
 		item.DisplayName = p.DisplayName
 	}
+
 	if once {
 		item.InvoiceCadence = types.InvoiceCadenceAdvance
 	}
+
 	if p.Type == types.PRICE_TYPE_FIXED {
 		item.Quantity = price.ApplyQuantityDefault(decimal.Zero, p)
 	}
+
 	return item, nil
 }
 
@@ -267,6 +293,7 @@ func SortPlanLines(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemF
 		if f.GetOrder() == "desc" {
 			return -cmp
 		}
+
 		return cmp
 	})
 }
@@ -279,5 +306,6 @@ func PagePlanLines(items []*SubscriptionLineItem, filter *types.SubscriptionLine
 	if !filter.IsUnlimited() {
 		end = start + min(max(filter.GetLimit(), 0), end-start)
 	}
+
 	return items[start:end]
 }

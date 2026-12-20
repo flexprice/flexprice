@@ -37,10 +37,12 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			planNames[owner.PlanID] = ""
 		}
 	}
+
 	if len(planNames) == 0 {
 		SetSpanSuccess(span)
 		return nil
 	}
+
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	planIDs := lo.Keys(planNames)
 	query := client.Price.Query().Where(
@@ -53,11 +55,13 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 	if from != nil && !from.IsZero() {
 		query = query.Where(price.Or(price.EndDateIsNil(), price.EndDateGT(*from)))
 	}
+
 	rows, err := query.All(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to load plan price schedule").Mark(ierr.ErrDatabase)
 	}
+
 	if len(rows) > 0 {
 		planRows, err := client.Plan.Query().
 			Where(
@@ -72,6 +76,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to load charge plans").Mark(ierr.ErrDatabase)
 		}
+
 		for _, p := range planRows {
 			planNames[p.ID] = p.Name
 		}
@@ -86,6 +91,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			meterNames[p.MeterID] = ""
 		}
 	}
+
 	if len(meterNames) > 0 {
 		meterRows, err := client.Meter.Query().
 			Where(
@@ -100,14 +106,17 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to load charge meters").Mark(ierr.ErrDatabase)
 		}
+
 		for _, m := range meterRows {
 			meterNames[m.ID] = m.Name
 		}
 	}
+
 	for i, owner := range owners {
 		if owner.PricingMode != types.SubscriptionPricingLatest {
 			continue
 		}
+
 		items, err := owner.ResolvePlanLines(pricesByPlan[owner.PlanID], planNames[owner.PlanID], meterNames)
 		if err != nil {
 			SetSpanError(span, err)
@@ -115,6 +124,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 		}
 		owners[i] = subscription.NewSubscriptionBuilder(owner).WithLineItems(items).Build()
 	}
+
 	SetSpanSuccess(span)
 	return nil
 }
@@ -134,6 +144,7 @@ func (r *subscriptionLineItemRepository) lookupPlanLine(ctx context.Context, own
 		SetSpanError(span, err)
 		return nil, nil, err
 	}
+
 	if len(owners) == 1 {
 		for _, item := range owners[0].LineItems {
 			if item.ID == id {
@@ -142,6 +153,7 @@ func (r *subscriptionLineItemRepository) lookupPlanLine(ctx context.Context, own
 			}
 		}
 	}
+
 	err = ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 	SetSpanError(span, err)
 	return nil, nil, err
@@ -158,18 +170,23 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 	if len(f.SubscriptionIDs) > 0 {
 		q.Where(sub.IDIn(f.SubscriptionIDs...))
 	}
+
 	if len(f.CustomerIDs) > 0 {
 		q.Where(sub.CustomerIDIn(f.CustomerIDs...))
 	}
+
 	if len(f.EntityIDs) > 0 {
 		q.Where(sub.PlanIDIn(f.EntityIDs...))
 	}
+
 	if len(f.Currencies) > 0 {
 		q.Where(sub.CurrencyIn(f.Currencies...))
 	}
+
 	if periods := f.PlanLineOwnerPeriods(); len(periods) > 0 {
 		q.Where(sub.BillingPeriodIn(periods...))
 	}
+
 	if f.FiltersPlanOwnersByPrice() {
 		q.Where(func(sel *sql.Selector) {
 			rates := sel.New().Select(price.FieldEntityID).From(sql.Table(price.Table))
@@ -196,6 +213,7 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 			sel.Where(sql.Exists(rates))
 		})
 	}
+
 	return q
 }
 
@@ -213,6 +231,7 @@ func (r *subscriptionLineItemRepository) findPlanSubscriptions(ctx context.Conte
 		SetSpanSuccess(span)
 		return nil, nil
 	}
+
 	c := r.client.Reader(ctx)
 	q := planLineOwners(ctx, c, f)
 	if len(f.SubscriptionLineItemIDs) > 0 {
@@ -241,24 +260,29 @@ func (r *subscriptionLineItemRepository) findPlanSubscriptions(ctx context.Conte
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to load plan-priced subscriptions").Mark(ierr.ErrDatabase)
 	}
+
 	if len(rows) == 0 {
 		SetSpanSuccess(span)
 		return nil, nil
 	}
+
 	if err := types.ValidatePlanLineScope(len(rows)); err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
+
 	owners := subscription.FromEntList(rows)
 	from, err := planReadStart(owners, f)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
+
 	if err := loadPlanLines(ctx, c, owners, from); err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
+
 	SetSpanSuccess(span)
 	return owners, nil
 }
@@ -267,6 +291,7 @@ func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLin
 	if !f.ActiveFilter || f.CurrentPeriodStart == nil {
 		return nil, nil
 	}
+
 	lower := *f.CurrentPeriodStart
 	for _, owner := range owners {
 		grid, err := types.NewBillingPeriodGrid(owner.BillingAnchor, owner.BillingPeriod, max(owner.BillingPeriodCount, 1), owner.Timezone)
@@ -277,6 +302,7 @@ func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLin
 			lower = t
 		}
 	}
+
 	return &lower, nil
 }
 
@@ -301,10 +327,12 @@ func withPlanLines(ctx context.Context, query SubscriptionLineItemQuery, items [
 	if len(items) == 0 {
 		return query.Where(visibleStoredLine(ctx)), nil
 	}
+
 	type record struct {
 		subscription.SubscriptionLineItem
 		EndDate *time.Time `json:"end_date"`
 	}
+
 	records := make([]record, len(items))
 	for i, item := range items {
 		records[i].SubscriptionLineItem = *item
@@ -314,10 +342,12 @@ func withPlanLines(ctx context.Context, query SubscriptionLineItemQuery, items [
 			records[i].EndDate = &item.EndDate
 		}
 	}
+
 	data, err := json.Marshal(records)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to prepare plan charges").Mark(ierr.ErrDatabase)
 	}
+
 	recordsJSON := string(data)
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	return query.Where(func(sel *sql.Selector) {

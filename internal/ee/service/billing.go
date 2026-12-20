@@ -1619,6 +1619,7 @@ func (s *billingService) attachPricesToLineItems(ctx context.Context, lineItems 
 		}
 		priceIDs = append(priceIDs, li.PriceID)
 	}
+
 	priceIDs = lo.Uniq(priceIDs)
 	if len(priceIDs) == 0 {
 		return nil
@@ -1684,12 +1685,14 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return nil, err
 		}
 	}
+
 	// Checkout computes after signup commits. Validate the exact schedule this opening will use.
 	if sub.PricingMode == types.SubscriptionPricingLatest && referencePoint == types.ReferencePointPeriodStart && periodStart.Equal(sub.StartDate) {
 		if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
 			return nil, err
 		}
 	}
+
 	sub.LineItems = lineItems
 
 	// Attach prices so cost calculations (CalculateFixedCharges, tiers, etc.) have the full price object.
@@ -2282,6 +2285,7 @@ func (s *billingService) FilterLineItemsToBeInvoiced(
 		StartTime: lo.ToPtr(periodStart),
 		EndTime:   lo.ToPtr(periodEnd),
 	}
+
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		// The previous closing invoice can contain this opening's advance.
 		invoiceFilter.TimeRangeFilter = nil
@@ -3799,6 +3803,7 @@ func billedPlanPrices(invoices []*invoice.Invoice, params *dto.FilterLineItemsTo
 		if inv.ID == params.ExcludeInvoiceID {
 			continue
 		}
+
 		for _, line := range inv.LineItems {
 			if line.PriceID == nil || line.PeriodStart == nil || line.PeriodEnd == nil || line.Amount.IsNegative() {
 				continue
@@ -3813,6 +3818,7 @@ func billedPlanPrices(invoices []*invoice.Invoice, params *dto.FilterLineItemsTo
 			}
 		}
 	}
+
 	return billed
 }
 
@@ -3823,6 +3829,7 @@ func (s *billingService) unbilledPlanCharges(ctx context.Context, invoices []*in
 	if len(billed) == 0 {
 		return params.LineItems, nil
 	}
+
 	advanced := map[string]bool{}
 	if slices.ContainsFunc(params.LineItems, func(li *subscription.SubscriptionLineItem) bool {
 		return li.InvoiceCadence == types.InvoiceCadenceAdvance && !billed[li.PriceID]
@@ -3836,10 +3843,12 @@ func (s *billingService) unbilledPlanCharges(ctx context.Context, invoices []*in
 				WithHint("Restore the price history before retrying the invoice.").
 				Mark(ierr.ErrValidation)
 		}
+
 		for _, rate := range prices {
 			advanced[rate.GetRootPriceID()] = true
 		}
 	}
+
 	var remaining []*subscription.SubscriptionLineItem
 	for _, li := range params.LineItems {
 		if billed[li.PriceID] {
@@ -3850,5 +3859,6 @@ func (s *billingService) unbilledPlanCharges(ctx context.Context, invoices []*in
 		}
 		remaining = append(remaining, li)
 	}
+
 	return remaining, nil
 }

@@ -343,6 +343,7 @@ func (lines *usageRollupLineItems) ineligibleReason(sub *subscription.Subscripti
 			return usageRollupIneligibleMeter
 		}
 	}
+
 	return ""
 }
 
@@ -443,6 +444,7 @@ func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, usage *S
 		if err != nil {
 			s.Logger.Error(ctx, "usage rollup: failed to check Latest eligibility", "error", err, "subscription_id", sub.ID)
 		}
+
 		return err == nil && reason == ""
 	}
 

@@ -199,6 +199,7 @@ func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscrip
 		byLineID[item.ID] = item.Price
 		needsHistory = needsHistory || item.Price.ParentPriceID != ""
 	}
+
 	if len(active) == 0 {
 		return nil, nil
 	}
@@ -208,10 +209,12 @@ func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscrip
 			return nil, err
 		}
 	}
+
 	billed, err := s.serviceParams.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, lo.Keys(byLineID), at)
 	if err != nil {
 		return nil, err
 	}
+
 	credited := make(map[string]decimal.Decimal)
 	charged := make(map[string]string)
 	for id, amounts := range billed {
@@ -245,6 +248,7 @@ func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscrip
 			prepaid:         invoice.NewBilledAmounts(billed[id].Charged(), credited[root]),
 		})
 	}
+
 	return entries, nil
 }
 
@@ -257,16 +261,19 @@ func (s *prorationService) includePrepaidVersions(ctx context.Context, sub *subs
 	if err != nil {
 		return err
 	}
+
 	for _, rate := range rates {
 		if active[rate.GetRootPriceID()] == nil || !sub.MatchesPlanPrice(rate) {
 			continue
 		}
+
 		id, err := subscription.PlanLineID(sub.ID, rate.ID)
 		if err != nil {
 			return err
 		}
 		byLineID[id] = rate
 	}
+
 	return nil
 }
 

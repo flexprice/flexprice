@@ -56,6 +56,7 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 		if item == nil || item.PriceType != types.PRICE_TYPE_USAGE {
 			continue
 		}
+
 		// Activation checks all covered periods. Billing only checks the cycle being priced.
 		if st.sub.PricingMode == types.SubscriptionPricingLatest && !st.periodEnd.IsZero() && !item.StartDate.Before(st.periodEnd) {
 			continue
@@ -80,6 +81,7 @@ func subscriptionGrantLineBlocker(sub *subscription.Subscription, item *subscrip
 	if m != nil && m.ResetUsage == types.ResetUsageNever {
 		return errSubGrantNeverReset
 	}
+
 	return GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, p, m)
 }
 
@@ -137,6 +139,7 @@ func (s *entitlementGrantService) validateChange(ctx context.Context, sub *subsc
 	if err != nil {
 		return err
 	}
+
 	return subscriptionGrantValidationError(sub, subscriptionEntitlementGrantBlocker(st))
 }
 
@@ -265,6 +268,7 @@ func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.En
 		}
 		periods = append(periods, coverage)
 	}
+
 	return periods, nil
 }
 
@@ -274,6 +278,7 @@ func overlapsGrantPeriod(periods []types.Period, start, end time.Time) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -283,6 +288,7 @@ func validateSubscriptionGrantDuration(e *entitlement.Entitlement, cycleLength t
 			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
 			Mark(ierr.ErrValidation)
 	}
+
 	return nil
 }
 
@@ -291,6 +297,7 @@ func (s *entitlementGrantService) validateLatestActivation(ctx context.Context, 
 	if err != nil || len(grants) == 0 {
 		return err
 	}
+
 	return s.validateSubscriptionGrants(ctx, sub, grants)
 }
 
@@ -346,6 +353,7 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 				return err
 			}
 		}
+
 		// Activation can move a draft's start while a grant request is in flight.
 		if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft {
 			locked, err := s.SubRepo.GetForUpdate(txCtx, sub.ID)

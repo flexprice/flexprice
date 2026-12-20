@@ -185,6 +185,7 @@ func (r *priceRepository) Get(ctx context.Context, id string) (*domainPrice.Pric
 	if useCache {
 		r.SetCache(ctx, price)
 	}
+
 	SetSpanSuccess(span)
 	return price, nil
 }
@@ -790,6 +791,7 @@ func (r *priceRepository) GetByGroupIDs(ctx context.Context, groupIDs []string) 
 			}).
 			Mark(ierr.ErrDatabase)
 	}
+
 	SetSpanSuccess(span)
 	return domainPrice.FromEntList(prices), nil
 }
@@ -804,6 +806,7 @@ func (r *priceRepository) cachedPrices(ctx context.Context, ids []string) ([]*do
 	for i, id := range ids {
 		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
 	}
+
 	found, _ := r.redisCache.GetBulk(ctx, keys)
 	result := make([]*domainPrice.Price, 0, len(found))
 	missingIDs := make([]string, 0, len(ids)-len(found))
@@ -816,6 +819,7 @@ func (r *priceRepository) cachedPrices(ctx context.Context, ids []string) ([]*do
 		}
 		missingIDs = append(missingIDs, ids[i])
 	}
+
 	return result, missingIDs
 }
 
@@ -843,6 +847,7 @@ func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domai
 	if useCache {
 		result, missingIDs = r.cachedPrices(ctx, ids)
 	}
+
 	if len(missingIDs) == 0 {
 		SetSpanSuccess(span)
 		return result, nil

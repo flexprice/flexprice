@@ -175,6 +175,7 @@ func (s *InMemorySubscriptionLineItemStore) matchesStoredLine(ctx context.Contex
 	if s.subscriptions == nil {
 		return true
 	}
+
 	owner, err := s.subscriptions.InMemoryStore.Get(ctx, item.SubscriptionID)
 	return err != nil || owner.PricingMode != types.SubscriptionPricingLatest
 }
@@ -189,15 +190,18 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 		if sub.PricingMode != types.SubscriptionPricingLatest {
 			return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 		}
+
 		lines, err := s.resolvePlanLines(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
+
 		for _, line := range lines {
 			if line.ID == id {
 				return line, nil
 			}
 		}
+
 		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 	}
 
@@ -218,9 +222,11 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 			}).
 			Mark(ierr.ErrDatabase)
 	}
+
 	if !s.matchesStoredLine(ctx, item, nil) {
 		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 	}
+
 	return item, nil
 }
 
@@ -354,6 +360,7 @@ func (s *InMemorySubscriptionLineItemStore) resolvePlanLines(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
+
 	return sub.ResolvePlanLines(prices, "", nil)
 }
 
@@ -364,6 +371,7 @@ func (s *InMemorySubscriptionLineItemStore) ListBySubscription(ctx context.Conte
 		if err != nil {
 			return nil, err
 		}
+
 		return sub.CurrentPlanLines(lines), nil
 	}
 
@@ -435,10 +443,12 @@ func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *ty
 		if filter.QueryFilter != nil {
 			copyFilter.Status = filter.Status
 		}
+
 		stored, err := s.InMemoryStore.List(ctx, &copyFilter, s.matchesStoredLine, lineItemSortFn)
 		if err != nil {
 			return nil, err
 		}
+
 		items := append(stored, derived...)
 		return subscription.PagePlanLines(items, filter), nil
 	}
@@ -447,6 +457,7 @@ func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *ty
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.SubscriptionLineItem) bool { return i.ID < j.ID }
 	}
+
 	items, err := s.InMemoryStore.List(ctx, filter, s.matchesStoredLine, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
@@ -520,6 +531,7 @@ func (s *InMemorySubscriptionLineItemStore) ListWithCount(ctx context.Context, f
 	if err != nil {
 		return nil, 0, err
 	}
+
 	count, err := s.Count(ctx, filter)
 	return items, count, err
 }
@@ -536,6 +548,7 @@ func (s *InMemorySubscriptionLineItemStore) Count(ctx context.Context, filter *t
 			WithHint("Failed to count subscription line items").
 			Mark(ierr.ErrDatabase)
 	}
+
 	return count + len(derived), nil
 }
 
@@ -572,6 +585,7 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 	if s.subscriptions == nil || f == nil || !f.IncludesPlanLines() {
 		return nil, nil
 	}
+
 	var ratesByPlan map[string][]*price.Price
 	if f.FiltersPlanOwnersByPrice() {
 		prices, err := s.prices.List(ctx, &types.PriceFilter{
@@ -586,6 +600,7 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 		}
 		ratesByPlan = lo.GroupBy(prices, func(rate *price.Price) string { return rate.EntityID })
 	}
+
 	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{
 		QueryFilter:     types.NewNoLimitPublishedQueryFilter(),
 		PricingMode:     types.SubscriptionPricingLatest,
@@ -594,11 +609,13 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+
 	periods := f.PlanLineOwnerPeriods()
 	ownerIDs := make(map[string]bool)
 	for _, id := range f.SubscriptionLineItemIDs {
 		ownerIDs[subscription.PlanLineOwner(id)] = true
 	}
+
 	owners = slices.DeleteFunc(owners, func(owner *subscription.Subscription) bool {
 		return ratesByPlan != nil && !slices.ContainsFunc(ratesByPlan[owner.PlanID], owner.MatchesPlanPrice) ||
 			len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
@@ -615,6 +632,7 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 	if err != nil || len(owners) == 0 {
 		return nil, err
 	}
+
 	planIDs := lo.Map(owners, func(sub *subscription.Subscription, _ int) string { return sub.PlanID })
 	filter := types.NewNoLimitPriceFilter().
 		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
@@ -624,6 +642,7 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 	if err != nil {
 		return nil, err
 	}
+
 	ratesByPlan := lo.GroupBy(rates, func(rate *price.Price) string { return rate.EntityID })
 	var result []*subscription.SubscriptionLineItem
 	for _, owner := range owners {
@@ -631,11 +650,13 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 		if err != nil {
 			return nil, err
 		}
+
 		for _, item := range items {
 			if lineItemFilterFn(ctx, item, f) && item.MatchesPlanFilter(f) {
 				result = append(result, item)
 			}
 		}
 	}
+
 	return result, nil
 }

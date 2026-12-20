@@ -209,6 +209,7 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 			SetSpanError(span, err)
 			return nil, err
 		}
+
 		SetSpanSuccess(span)
 		return item, nil
 	}
@@ -610,6 +611,7 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 			SetSpanError(span, err)
 			return nil, err
 		}
+
 		SetSpanSuccess(span)
 		return sub.CurrentPlanLines(owners[0].LineItems), nil
 	}
@@ -658,6 +660,7 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 			SetSpanError(span, err)
 			return nil, err
 		}
+
 		root := item.Price.GetRootPriceID()
 		history := lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool {
 			return line.Price.GetRootPriceID() == root
@@ -749,11 +752,13 @@ func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types
 		SetSpanError(span, err)
 		return nil, err
 	}
+
 	items, err := search.page(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
+
 	SetSpanSuccess(span)
 	return items, nil
 }
@@ -772,15 +777,18 @@ func (r *subscriptionLineItemRepository) ListWithCount(ctx context.Context, filt
 		SetSpanError(span, err)
 		return nil, 0, err
 	}
+
 	total, err := search.count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, 0, err
 	}
+
 	if total == 0 {
 		SetSpanSuccess(span)
 		return nil, 0, nil
 	}
+
 	items, err := search.page(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
@@ -802,11 +810,13 @@ func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *type
 		SetSpanError(span, err)
 		return 0, err
 	}
+
 	total, err := search.count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return 0, err
 	}
+
 	SetSpanSuccess(span)
 	return total, nil
 }
@@ -823,6 +833,7 @@ func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *
 	if err != nil {
 		return nil, err
 	}
+
 	var lines []*subscription.SubscriptionLineItem
 	for _, owner := range owners {
 		for _, item := range owner.LineItems {
@@ -846,11 +857,13 @@ func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *
 	if err != nil {
 		return nil, err
 	}
+
 	query = r.queryOpts.ApplySortFilter(query, subscriptionlineitem.FieldID, filter.GetOrder())
 	query, err = withPlanLines(ctx, query, lines)
 	if err != nil {
 		return nil, err
 	}
+
 	return &lineItemSearch{query: query}, nil
 }
 
@@ -858,10 +871,12 @@ func (s *lineItemSearch) count(ctx context.Context) (int, error) {
 	if s.query == nil {
 		return len(s.projected), nil
 	}
+
 	total, err := s.query.Clone().Count(ctx)
 	if err != nil {
 		return 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
 	}
+
 	return total, nil
 }
 
@@ -869,10 +884,12 @@ func (s *lineItemSearch) page(ctx context.Context, filter *types.SubscriptionLin
 	if s.query == nil {
 		return subscription.PagePlanLines(s.projected, filter), nil
 	}
+
 	rows, err := ApplyPagination(s.query, filter, SubscriptionLineItemQueryOptions{}).All(ctx)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
 	}
+
 	return subscription.GetLineItemFromEntList(rows), nil
 }
 

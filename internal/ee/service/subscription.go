@@ -282,6 +282,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 		lineItems = sub.LineItems
 	}
+
 	subscriptionResponse := &dto.SubscriptionResponse{Subscription: sub}
 	planResponse := &dto.PlanResponse{Plan: plan}
 	for _, priceResponse := range validPrices {
@@ -433,6 +434,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		storedLines = nil
 	}
+
 	if err := s.SubRepo.CreateWithLineItems(ctx, sub, storedLines); err != nil {
 		return nil, err
 	}
@@ -697,6 +699,7 @@ func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, 
 	if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
 		return nil, err
 	}
+
 	locked, err := s.SubRepo.GetForUpdate(ctx, sub.ID)
 	if err != nil {
 		return nil, err
@@ -717,10 +720,12 @@ func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, 
 	if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
 		return nil, err
 	}
+
 	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
 	if err := grants.validateLatestActivation(ctx, sub); err != nil {
 		return nil, err
 	}
+
 	return sub, nil
 }
 
@@ -734,6 +739,7 @@ func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subsc
 			WithHint("Add a matching plan price before choosing latest pricing.").
 			Mark(ierr.ErrValidation)
 	}
+
 	return subscription.NewSubscriptionBuilder(sub).WithLineItems(items).Build(), nil
 }
 
@@ -743,6 +749,7 @@ func validateLatestOpening(start time.Time, lines []*subscription.SubscriptionLi
 	if !start.After(clock.Now()) {
 		return nil
 	}
+
 	for _, line := range lines {
 		if line.InvoiceCadence == types.InvoiceCadenceAdvance && line.IsActive(start) {
 			return ierr.NewError("cannot prepay a future start with latest pricing").
@@ -750,6 +757,7 @@ func validateLatestOpening(start time.Time, lines []*subscription.SubscriptionLi
 				Mark(ierr.ErrValidation)
 		}
 	}
+
 	return nil
 }
 
@@ -2148,16 +2156,19 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			WithHint("Failed to retrieve subscription").
 			Mark(ierr.ErrDatabase)
 	}
+
 	if req.ParentSubscriptionID != nil {
 		if err := subscription.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 			return nil, err
 		}
 	}
+
 	if req.ProrationBehavior != nil && *req.ProrationBehavior != subscription.ProrationBehavior {
 		if err := subscription.PricingMode.RequireManual(types.ManualProration); err != nil {
 			return nil, err
 		}
 	}
+
 	// parent_subscription_id can only be changed on standalone subscriptions.
 	if req.ParentSubscriptionID != nil && lo.FromPtr(req.ParentSubscriptionID) != "" &&
 		subscription.SubscriptionType != types.SubscriptionTypeStandalone {
@@ -4698,6 +4709,7 @@ func (s *subscriptionService) PauseSubscription(
 		if err := lockedSub.PricingMode.RequireManual(types.ManualPause); err != nil {
 			return err
 		}
+
 		pauseAt := clock.Now()
 		if err := s.validatePause(txCtx, lockedSub, pauseAt); err != nil {
 			return err

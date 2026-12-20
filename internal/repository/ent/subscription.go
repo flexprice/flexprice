@@ -114,6 +114,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 	if sub.PricingMode == types.SubscriptionPricingLatest && !sub.CreatedAt.IsZero() {
 		create.SetCreatedAt(sub.CreatedAt)
 	}
+
 	// SetSettings(nil) would store JSON null, so leave the column NULL when there are no overrides.
 	if sub.Settings != nil {
 		create.SetSettings(sub.Settings)
@@ -569,17 +570,20 @@ func (r *subscriptionRepository) loadSubscriptionLines(ctx context.Context, subs
 			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to load subscription charges").Mark(ierr.ErrDatabase)
 		}
+
 		for _, row := range stored {
 			owner := manual[row.SubscriptionID]
 			owner.LineItems = append(owner.LineItems, domainSub.SubscriptionLineItemFromEnt(row))
 		}
 	}
+
 	if len(manual) < len(subs) {
 		if err := loadPlanLines(ctx, client, subs, nil); err != nil {
 			SetSpanError(span, err)
 			return err
 		}
 	}
+
 	SetSpanSuccess(span)
 	return nil
 }
@@ -837,14 +841,17 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 	if f.PricingMode != "" {
 		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
 	}
+
 	if f.PriceCurrency != "" {
 		query = query.Where(subscription.CurrencyEqualFold(f.PriceCurrency))
 	}
+
 	if f.PricePeriodCount == 1 {
 		query = query.Where(subscription.BillingPeriodCountLTE(1))
 	} else if f.PricePeriodCount > 1 {
 		query = query.Where(subscription.BillingPeriodCountEQ(f.PricePeriodCount))
 	}
+
 	if f.PlanID != "" {
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}
@@ -959,6 +966,7 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 		"item_count":      len(items),
 	})
 	defer FinishSpan(span)
+
 	if len(items) > 0 {
 		if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 			SetSpanError(span, err)
@@ -1332,6 +1340,7 @@ func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domai
 	if r.client.TxFromContext(ctx) != nil {
 		return nil
 	}
+
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})

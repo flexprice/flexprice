@@ -91,10 +91,12 @@ func (s *priceService) hasLatestForPrice(ctx context.Context, rate *price.Price)
 		PriceCurrency:      rate.Currency,
 		SubscriptionStatus: types.AllSubscriptionStatuses(),
 	}
+
 	if rate.BillingPeriod != types.BILLING_PERIOD_ONETIME {
 		filter.BillingPeriod = []types.BillingPeriod{rate.BillingPeriod}
 		filter.PricePeriodCount = max(1, rate.BillingPeriodCount)
 	}
+
 	subs, err := s.SubRepo.List(ctx, filter)
 	return len(subs) > 0, err
 }
@@ -107,6 +109,7 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 			plans[item.EntityID] = struct{}{}
 		}
 	}
+
 	ids := lo.Keys(plans)
 	sort.Strings(ids)
 	for _, id := range ids {
@@ -120,12 +123,14 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 		period           types.BillingPeriod
 		count            int
 	}
+
 	matches := make(map[scope]bool)
 	for i := range items {
 		item := &items[i]
 		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN {
 			continue
 		}
+
 		key := scope{item.EntityID, item.Currency, item.BillingPeriod, item.BillingPeriodCount}
 		if _, ok := matches[key]; !ok {
 			latest, err := s.hasLatestForPrice(ctx, prices[i])
@@ -140,6 +145,7 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 		if err := subscription.ValidateLatestPlanPrice(prices[i]); err != nil {
 			return err
 		}
+
 		// Replacement starts are set by UpdatePrice at the exact end of the old price.
 		if item.ParentPriceID == "" {
 			now := clock.Now()
@@ -155,6 +161,7 @@ func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.C
 			return ierr.NewError("empty plan price interval").WithHint("End a price after it starts.").Mark(ierr.ErrValidation)
 		}
 	}
+
 	return nil
 }
 
@@ -164,6 +171,7 @@ func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Pri
 	if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, rate.EntityID)); err != nil {
 		return false, err
 	}
+
 	fresh, err := s.PriceRepo.Get(ctx, rate.ID)
 	if err != nil {
 		return false, err
@@ -182,6 +190,7 @@ func (s *priceService) checkPlanTermination(ctx context.Context, rate *price.Pri
 	if latest && effective != nil && effective.Before(clock.Now()) {
 		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
 	}
+
 	return latest, nil
 }
 
@@ -1267,6 +1276,7 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 				return err
 			}
 		}
+
 		// Check if price is already terminated
 		if price.EndDate != nil {
 			return ierr.NewError("price is already terminated").
@@ -2124,6 +2134,7 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 	if err != nil {
 		return err
 	}
+
 	for _, sub := range subs {
 		if !newPriceAppliesToSubscription(sub, p) {
 			continue
@@ -2132,6 +2143,7 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 			return subscriptionGrantValidationError(sub, reason)
 		}
 	}
+
 	return nil
 }
 
@@ -2139,10 +2151,12 @@ func newPriceAppliesToSubscription(sub *subscription.Subscription, p *price.Pric
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		return sub.MatchesPlanPrice(p)
 	}
+
 	candidates := []*dto.PriceResponse{{Price: p}}
 	if p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
 		return len(filterAddonPricesForSubscription(candidates, sub)) > 0
 	}
+
 	return len(filterValidPricesForSubscription(candidates, sub, nil)) > 0
 }
 
