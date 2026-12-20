@@ -152,3 +152,26 @@ func TestLatestUsageTerms(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanAdvancePriceWaitsForActualMultiDayRenewal(t *testing.T) {
+	start := time.Date(2027, time.March, 1, 12, 0, 0, 0, time.UTC)
+	sub := Subscription{
+		ID:     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
+		PlanID: "plan", Currency: "usd", Timezone: "UTC",
+		StartDate: start, BillingPeriod: types.BILLING_PERIOD_DAILY, BillingPeriodCount: 2,
+		BillingAnchor: types.CalculateCalendarBillingAnchor(start, types.BILLING_PERIOD_DAILY, "UTC"),
+	}
+	publication := start.Add(time.Hour)
+	charge := &price.Price{
+		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: sub.PlanID,
+		Currency: sub.Currency, BillingPeriod: sub.BillingPeriod, BillingPeriodCount: 2,
+		Type: types.PRICE_TYPE_FIXED, InvoiceCadence: types.InvoiceCadenceAdvance,
+		StartDate: &publication, BaseModel: types.BaseModel{Status: types.StatusPublished},
+	}
+
+	lines, err := sub.ResolvePlanLines([]*price.Price{charge}, "Growth", nil)
+	require.NoError(t, err)
+	require.Len(t, lines, 1)
+	require.Equal(t, time.Date(2027, time.March, 3, 0, 0, 0, 0, time.UTC), lines[0].StartDate)
+}
