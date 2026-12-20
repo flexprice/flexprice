@@ -717,11 +717,17 @@ func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, in
 
 	// The writer, and the case row locked even when it is not paused: inside the transaction that sends the reminder,
 	// a reply being recorded waits for the send to commit, so it can never land between this check and the send.
+	// A reply counts by when Flexprice recorded it, not the time its sender's mail client stamped on it: a reply that
+	// was written before the approval but reached us after it was still unseen by whoever approved.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT case_status = 'paused' AND pause_reason IS NOT DISTINCT FROM 'customer_replied' AND last_message_at > $5
-		FROM collection_cases
-		WHERE tenant_id = $1 AND environment_id = $2 AND status = $3 AND invoice_id = $4
-		FOR UPDATE`, append(scopeArgs(ctx), invoiceID, since)...)
+		SELECT c.case_status = 'paused' AND c.pause_reason IS NOT DISTINCT FROM 'customer_replied' AND EXISTS (
+		         SELECT 1 FROM email_threads t
+		         JOIN email_messages m ON m.thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
+		         WHERE t.collection_case_id = c.id AND t.tenant_id = c.tenant_id AND t.environment_id = c.environment_id
+		           AND t.status = $3 AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5)
+		FROM collection_cases c
+		WHERE c.tenant_id = $1 AND c.environment_id = $2 AND c.status = $3 AND c.invoice_id = $4
+		FOR UPDATE OF c`, append(scopeArgs(ctx), invoiceID, since)...)
 	if err != nil {
 		SetSpanError(span, err)
 		return false, dbError(err, "Failed to read the collection case")

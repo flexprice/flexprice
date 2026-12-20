@@ -42,34 +42,57 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	}
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
-	var sendErr, stopped error
-	var res emailtypes.SendResult
-	sent := false
+	var attempt mailboxAttempt
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.lockForSend(txCtx, e.ID, &stopped)
-		if err != nil || cur == nil {
-			return err
-		}
-		if res, sendErr = client.Send(txCtx, grantID, send.email, ""); sendErr != nil {
-			return nil
-		}
-		sent = true
-		return s.recordMailboxSend(txCtx, cur, send, res)
+		return s.sendFromMailboxLocked(txCtx, e.ID, client, grantID, send, &attempt)
 	})
 	switch {
-	case err != nil && sent:
-		s.markSentAfterRecordingFailed(ctx, e.ID, res, err)
+	case err != nil && attempt.sent:
+		s.markSentAfterRecordingFailed(ctx, e.ID, attempt.res, err)
 		return err
 	case err != nil:
 		return err
-	case stopped != nil:
-		return s.failIfPermanent(ctx, e, stopped)
-	case sendErr != nil:
-		return s.mailboxSendFailed(ctx, e, sendErr)
-	case sent:
+	case attempt.backingOff:
+		return errMailboxBackoff
+	case attempt.stopped != nil:
+		return s.failIfPermanent(ctx, e, attempt.stopped)
+	case attempt.sendErr != nil:
+		return s.failIfPermanent(ctx, e, attempt.sendErr)
+	case attempt.sent:
 		s.Logger.Info(ctx, "email sent from connected mailbox", "email_log_id", e.ID, "connection_id", conn.ID)
 	}
 	return nil
+}
+
+// mailboxAttempt is what one locked send attempt did.
+type mailboxAttempt struct {
+	sent       bool
+	res        emailtypes.SendResult
+	sendErr    error
+	stopped    error
+	backingOff bool
+}
+
+// sendFromMailboxLocked sends under the log's row lock. The rate-limit wait and the idempotency key come from the
+// locked row, and a failure's marks are saved before the lock is released, so a concurrent dispatcher holding an
+// older copy of the log can neither retry early nor reuse a rejected key.
+func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id string, client *nylas.Client, grantID string, send *mailboxSend, a *mailboxAttempt) error {
+	cur, err := s.lockForSend(ctx, id, &a.stopped)
+	if err != nil || cur == nil {
+		return err
+	}
+	if mailboxBackingOff(cur) {
+		a.backingOff = true
+		return nil
+	}
+	send.email.IdempotencyKey = mailboxSendKey(cur)
+	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, mailboxFailureMarks(cur, a.sendErr))
+		return s.EmailLogRepo.Update(ctx, &next)
+	}
+	a.sent = true
+	return s.recordMailboxSend(ctx, cur, send, a.res)
 }
 
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
@@ -159,29 +182,18 @@ func (s *emailNotificationService) markSentAfterRecordingFailed(ctx context.Cont
 	}
 }
 
-// mailboxSendFailed records what a failed send means for the next attempt. A 429 sent nothing and gets a new key.
-// Any other failure may have reached Nylas, so the email is marked as possibly sent: it is only ever retried from
-// this mailbox under the same key, never moved to the shared sender.
-func (s *emailNotificationService) mailboxSendFailed(ctx context.Context, e *emaillog.EmailLog, sendErr error) error {
-	change := types.Metadata{emailMetaSendUncertain: "true"}
-	if nylas.IsRateLimited(sendErr) {
-		prev, _ := strconv.Atoi(e.Metadata[emailMetaSendAttempt])
-		change = types.Metadata{
-			emailMetaSendAttempt:    strconv.Itoa(prev + 1),
-			emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
-		}
+// mailboxFailureMarks records what a failed send means for the next attempt. A 429 sent nothing: the next attempt
+// gets a new key, after the wait Nylas asked for. Any other failure may have reached Nylas, so the email is marked as
+// possibly sent: it is only ever retried from this mailbox under the same key, never moved to the shared sender.
+func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) types.Metadata {
+	if !nylas.IsRateLimited(sendErr) {
+		return types.Metadata{emailMetaSendUncertain: "true"}
 	}
-	if err := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-			return nil
-		}
-		next := *cur
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, change)
-		return &next
-	}); err != nil {
-		return err
+	prev, _ := strconv.Atoi(cur.Metadata[emailMetaSendAttempt])
+	return types.Metadata{
+		emailMetaSendAttempt:    strconv.Itoa(prev + 1),
+		emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
 	}
-	return s.failIfPermanent(ctx, e, sendErr)
 }
 
 // Without a Retry-After, a rate-limited mailbox send waits 30s, doubling per attempt up to 30 minutes.
@@ -190,10 +202,11 @@ const (
 	mailboxRetryMax  = 30 * time.Minute
 )
 
-// mailboxRetryDelay is how long to wait before retrying a rate-limited send: what Nylas asked for, else backoff.
+// mailboxRetryDelay is how long to wait before retrying a rate-limited send: what Nylas asked for, in full, else
+// backoff. The 24-hour send deadline still applies to a very long wait.
 func mailboxRetryDelay(err error, attempt int) time.Duration {
 	if d := nylas.RetryAfter(err); d > 0 {
-		return min(d, mailboxRetryMax)
+		return d
 	}
 	d := mailboxRetryBase
 	for i := 1; i < attempt && d < mailboxRetryMax; i++ {

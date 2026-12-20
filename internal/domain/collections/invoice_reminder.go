@@ -155,7 +155,7 @@ type InvoiceReminderRepository interface {
 	Create(ctx context.Context, reminder *InvoiceReminder) error
 	CreateMany(ctx context.Context, reminders []*InvoiceReminder) error
 	Update(ctx context.Context, reminder *InvoiceReminder, previous *InvoiceReminder) error
-	// CustomerRepliedSince reports whether the invoice's case is paused for a customer reply that arrived after since.
+	// CustomerRepliedSince reports whether the invoice's case is paused for a customer reply recorded after since.
 	// Inside a transaction it locks the case row, so a reply cannot be recorded until the transaction ends.
 	CustomerRepliedSince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
 }

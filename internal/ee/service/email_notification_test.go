@@ -1,7 +1,10 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/local"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -223,4 +227,28 @@ func (s *AutoInvoiceEmailSuite) TestRecordsSkipReasons() {
 			s.Equal(tt.reason, lo.FromPtr(logs[0].StatusReason))
 		})
 	}
+}
+
+func TestMailboxFailureMarks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7200")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	_, rateLimited := client.Send(context.Background(), "g", email.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
+	require.True(t, nylas.IsRateLimited(rateLimited))
+
+	cur := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaSendAttempt: "2"}}
+	marks := mailboxFailureMarks(cur, rateLimited)
+	assert.Equal(t, "3", marks[emailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
+	notBefore, err := time.Parse(time.RFC3339, marks[emailMetaRetryNotBefore])
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(2*time.Hour), notBefore, time.Minute, "Nylas's full Retry-After, not capped")
+	assert.Empty(t, marks[emailMetaSendUncertain])
+
+	marks = mailboxFailureMarks(cur, errors.New("connection reset"))
+	assert.Equal(t, "true", marks[emailMetaSendUncertain], "any other failure may have sent the email")
+	assert.Empty(t, marks[emailMetaSendAttempt])
 }
