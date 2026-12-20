@@ -706,6 +706,47 @@ func lockSubscriptionForPricing(ctx context.Context, params ServiceParams, sub *
 	return params.SubRepo.GetForUpdate(ctx, sub.ID)
 }
 
+func setDraftBillingPeriod(sub *subscription.Subscription, newStartDate time.Time) error {
+	hasCustomAnchor := sub.BillingCycle == types.BillingCycleAnniversary && !sub.BillingAnchor.Equal(sub.StartDate)
+	startShift := newStartDate.Sub(sub.StartDate)
+	sub.StartDate = newStartDate
+
+	// When a custom anniversary anchor falls outside the new first period, shift it with the start.
+	if sub.BillingCycle == types.BillingCycleCalendar {
+		sub.BillingAnchor = types.CalculateCalendarBillingAnchor(sub.StartDate, sub.BillingPeriod, sub.Timezone)
+	} else if hasCustomAnchor {
+		if validateBillingAnchor(sub) != nil {
+			sub.BillingAnchor = sub.BillingAnchor.Add(startShift)
+		}
+		if validateBillingAnchor(sub) != nil {
+			sub.BillingAnchor = sub.StartDate
+		}
+	} else {
+		sub.BillingAnchor = sub.StartDate
+	}
+
+	sub.CurrentPeriodStart = newStartDate
+
+	end, err := periodEndForTerm(sub)
+	if err != nil {
+		return err
+	}
+	sub.CurrentPeriodEnd = end
+
+	return nil
+}
+
+func periodEndForTerm(sub *subscription.Subscription) (time.Time, error) {
+	return types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart:  sub.CurrentPeriodStart,
+		BillingAnchor:       sub.BillingAnchor,
+		Unit:                sub.BillingPeriodCount,
+		Period:              sub.BillingPeriod,
+		SubscriptionEndDate: sub.EndDate,
+		Timezone:            sub.Timezone,
+	})
+}
+
 func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, sub *subscription.Subscription, requestedStart time.Time) (*subscription.Subscription, error) {
 	locked, err := lockSubscriptionForPricing(ctx, s.ServiceParams, sub)
 	if err != nil {
@@ -719,7 +760,18 @@ func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, 
 
 	// Preserve the requested instant, bounded by the actual activation under the plan lock.
 	activatedAt := lo.Earliest(requestedStart.UTC(), clock.Now())
-	sub = subscription.NewSubscriptionBuilder(sub).WithActivatedAt(activatedAt).Build()
+	sub = subscription.NewSubscriptionBuilder(locked).WithActivatedAt(activatedAt).Build()
+	start := requestedStart.UTC().Truncate(time.Second)
+	if sub.EndDate != nil && !sub.EndDate.After(start) {
+		return nil, ierr.NewError("draft ends before service can start").
+			WithHint("Choose an activation date before the subscription end date.").
+			Mark(ierr.ErrValidation)
+	}
+
+	if err := setDraftBillingPeriod(sub, start); err != nil {
+		return nil, err
+	}
+
 	sub, err = s.resolveLatestLines(ctx, sub)
 	if err != nil {
 		return nil, err
@@ -934,55 +986,22 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			Mark(ierr.ErrValidation)
 	}
 
-	// Recalculate all dates with new start date, on a whole second like every billing period edge
 	newStartDate := req.StartDate.UTC().Truncate(time.Second)
-	hasCustomAnchor := sub.BillingCycle == types.BillingCycleAnniversary && !sub.BillingAnchor.Equal(sub.StartDate)
-	startShift := newStartDate.Sub(sub.StartDate)
-	sub.StartDate = newStartDate
-
-	// A custom anniversary anchor is kept if still valid, else moved with the start, else reset to the start.
-	// e.g. draft from Jan 10 with anchor Jan 20, activated Jan 25: Jan 20 is out of range, so it moves 15 days to Feb 4.
-	if sub.BillingCycle == types.BillingCycleCalendar {
-		sub.BillingAnchor = types.CalculateCalendarBillingAnchor(sub.StartDate, sub.BillingPeriod, sub.Timezone)
-	} else if hasCustomAnchor {
-		if validateBillingAnchor(sub) != nil {
-			sub.BillingAnchor = sub.BillingAnchor.Add(startShift)
-		}
-		if validateBillingAnchor(sub) != nil {
-			sub.BillingAnchor = sub.StartDate
-		}
-	} else {
-		// default to start date for anniversary billing
-		sub.BillingAnchor = sub.StartDate
-	}
-
-	// Calculate the first billing period end date
-	nextBillingDate, err := types.NextBillingDate(&types.NextBillingDateParams{
-		CurrentPeriodStart:  sub.StartDate,
-		BillingAnchor:       sub.BillingAnchor,
-		Unit:                sub.BillingPeriodCount,
-		Period:              sub.BillingPeriod,
-		SubscriptionEndDate: sub.EndDate,
-		Timezone:            sub.Timezone,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	isTrialActivation := sub.TrialStart != nil && sub.TrialEnd != nil && newStartDate.After(*sub.TrialStart) && newStartDate.Before(*sub.TrialEnd)
 	var billingReason types.InvoiceBillingReason
-	if isTrialActivation {
-		trialDuration := sub.TrialEnd.Sub(lo.FromPtr(sub.TrialStart))
-		sub.TrialStart = lo.ToPtr(newStartDate)
-		sub.TrialEnd = lo.ToPtr(newStartDate.Add(trialDuration))
-		nextBillingDate = lo.FromPtr(sub.TrialEnd)
-		billingReason = types.InvoiceBillingReasonSubscriptionTrialStart
-	}
-
-	sub.CurrentPeriodStart = sub.StartDate
-	sub.CurrentPeriodEnd = nextBillingDate
-
 	if sub.PricingMode != types.SubscriptionPricingLatest {
+		startShift := newStartDate.Sub(sub.StartDate)
+		if err := setDraftBillingPeriod(sub, newStartDate); err != nil {
+			return nil, err
+		}
+
+		if sub.TrialStart != nil && sub.TrialEnd != nil && newStartDate.After(*sub.TrialStart) && newStartDate.Before(*sub.TrialEnd) {
+			trialDuration := sub.TrialEnd.Sub(lo.FromPtr(sub.TrialStart))
+			sub.TrialStart = lo.ToPtr(newStartDate)
+			sub.TrialEnd = lo.ToPtr(newStartDate.Add(trialDuration))
+			sub.CurrentPeriodEnd = *sub.TrialEnd
+			billingReason = types.InvoiceBillingReasonSubscriptionTrialStart
+		}
+
 		if err := s.shiftPlanLineDates(ctx, sub, newStartDate, startShift); err != nil {
 			return nil, err
 		}
@@ -1054,7 +1073,7 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 		if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete || sub.SubscriptionStatus == types.SubscriptionStatusDraft {
 			if invoice == nil || invoice.PaymentStatus == types.PaymentStatusSucceeded {
 				// No invoice created or payment succeeded - activate subscription
-				if isTrialActivation {
+				if billingReason == types.InvoiceBillingReasonSubscriptionTrialStart {
 					targetStatus = types.SubscriptionStatusTrialing
 				} else {
 					targetStatus = types.SubscriptionStatusActive
@@ -2131,18 +2150,6 @@ func (s *subscriptionService) GetSubscriptionV2(ctx context.Context, id string, 
 	return response, nil
 }
 
-// naturalPeriodEnd returns the current period's end at the regular billing boundary, ignoring cancellation.
-func (s *subscriptionService) naturalPeriodEnd(sub *subscription.Subscription) (time.Time, error) {
-	return types.NextBillingDate(&types.NextBillingDateParams{
-		CurrentPeriodStart:  sub.CurrentPeriodStart,
-		BillingAnchor:       sub.BillingAnchor,
-		Unit:                sub.BillingPeriodCount,
-		Period:              sub.BillingPeriod,
-		SubscriptionEndDate: nil,
-		Timezone:            sub.Timezone,
-	})
-}
-
 // UpdateSubscription updates a subscription with the provided request
 func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscriptionID string, req dto.UpdateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	logger := s.Logger.With(
@@ -2271,17 +2278,13 @@ func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subsc
 		}
 		subscription.CancelAt = req.CancelAt
 		subscription.EndDate = req.CancelAt
-		// End the period at the earlier of the natural boundary and cancel_at (recomputed, not
-		// just shortened, so a later cancel_at isn't left at a stale earlier value).
-		naturalEnd, err := s.naturalPeriodEnd(subscription)
+
+		// A later cancellation can extend a previously shortened period.
+		end, err := periodEndForTerm(subscription)
 		if err != nil {
 			return err
 		}
-		if req.CancelAt.Before(naturalEnd) {
-			subscription.CurrentPeriodEnd = *req.CancelAt
-		} else {
-			subscription.CurrentPeriodEnd = naturalEnd
-		}
+		subscription.CurrentPeriodEnd = end
 	}
 
 	if req.ProrationBehavior != nil {
@@ -2304,11 +2307,12 @@ func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subsc
 		if !*req.CancelAtPeriodEnd && req.CancelAt == nil && subscription.CancelAt != nil {
 			subscription.CancelAt = nil
 			subscription.EndDate = nil
-			naturalEnd, err := s.naturalPeriodEnd(subscription)
+
+			end, err := periodEndForTerm(subscription)
 			if err != nil {
 				return err
 			}
-			subscription.CurrentPeriodEnd = naturalEnd
+			subscription.CurrentPeriodEnd = end
 		}
 	}
 

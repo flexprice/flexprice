@@ -50,20 +50,34 @@ func PlanLineID(subID, priceID string) (string, error) {
 // For multi-day and multi-week cycles, the calendar anchor gives the clock
 // and weekday. The first renewal sets the phase of the repeating cycle.
 func (s *Subscription) PlanBillingAnchor() (time.Time, error) {
-	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 {
+	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
 		return s.BillingAnchor, nil
 	}
 	if s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
 		return s.BillingAnchor, nil
 	}
 
-	return types.NextBillingDate(&types.NextBillingDateParams{
+	params := types.NextBillingDateParams{
 		CurrentPeriodStart: s.StartDate,
 		BillingAnchor:      s.BillingAnchor,
 		Unit:               s.BillingPeriodCount,
 		Period:             s.BillingPeriod,
 		Timezone:           s.Timezone,
-	})
+	}
+	first, err := types.NextBillingDate(&params)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	// A missing local time can shift the first renewal. Use the next regular
+	// boundary as the grid origin so the shift does not repeat every cycle.
+	loc := types.LoadTimezone(s.Timezone)
+	if first.In(loc).Format(time.TimeOnly) != s.BillingAnchor.In(loc).Format(time.TimeOnly) {
+		params.CurrentPeriodStart = first
+		return types.NextBillingDate(&params)
+	}
+
+	return first, nil
 }
 
 // ResolvePlanLines projects the eligible catalogue versions onto this subscription's

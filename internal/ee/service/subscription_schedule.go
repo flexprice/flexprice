@@ -493,8 +493,18 @@ func (s *subscriptionScheduleService) restoreCancellationState(
 	sub.CancelAtPeriodEnd = config.OriginalCancelAtPeriodEnd
 	sub.CancelAt = config.OriginalCancelAt
 	sub.EndDate = config.OriginalEndDate
-	if config.OriginalCurrentPeriodEnd != nil {
-		sub.CurrentPeriodEnd = *config.OriginalCurrentPeriodEnd
+
+	if originalEnd := config.OriginalCurrentPeriodEnd; originalEnd != nil && originalEnd.After(sub.CurrentPeriodEnd) {
+		sub.CurrentPeriodEnd = *originalEnd
+	} else if originalEnd != nil && !originalEnd.After(sub.CurrentPeriodStart) && sub.CurrentPeriodEnd.Equal(schedule.ScheduledAt) {
+		// The scheduled cutoff shortened a later renewal. The saved boundary belongs to an earlier cycle.
+		end, err := periodEndForTerm(sub)
+		if err != nil {
+			return err
+		}
+		if end.After(sub.CurrentPeriodEnd) {
+			sub.CurrentPeriodEnd = end
+		}
 	}
 
 	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}

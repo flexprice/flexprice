@@ -9410,7 +9410,10 @@ func (s *SubscriptionServiceSuite) TestCancelScheduleAfterRenewalKeepsTheNewCycl
 			renewed, err := params.SubRepo.Get(ctx, created.ID)
 			s.Require().NoError(err)
 			renewed.CurrentPeriodStart = start
-			naturalEnd, err := s.service.(*subscriptionService).naturalPeriodEnd(renewed)
+			naturalEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+				CurrentPeriodStart: start, BillingAnchor: renewed.BillingAnchor,
+				Period: renewed.BillingPeriod, Unit: renewed.BillingPeriodCount, Timezone: renewed.Timezone,
+			})
 			s.Require().NoError(err)
 			renewed.CurrentPeriodEnd = lo.Earliest(naturalEnd, cancelAt)
 			s.Require().NoError(params.SubRepo.Update(ctx, renewed))

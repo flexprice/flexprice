@@ -91,8 +91,15 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 	}
 
 	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
-		sub.SubscriptionStatus = types.SubscriptionStatusActive
-		if err := s.SubRepo.Update(activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated), sub); err != nil {
+		activateCtx := activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated)
+		var err error
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			err = s.activateLatestCheckoutDraft(activateCtx, sub)
+		} else {
+			sub.SubscriptionStatus = types.SubscriptionStatusActive
+			err = s.SubRepo.Update(activateCtx, sub)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -106,6 +113,36 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, sub.ID)
 	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
+	return nil
+}
+
+// Checkout has already priced the invoice. Only the status changes on the current term.
+func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, draft *subscription.Subscription) error {
+	var current *subscription.Subscription
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, draft)
+		if err != nil {
+			return err
+		}
+
+		current = locked
+		switch locked.SubscriptionStatus {
+		case types.SubscriptionStatusActive:
+			return nil
+		case types.SubscriptionStatusDraft:
+			locked.SubscriptionStatus = types.SubscriptionStatusActive
+			return s.SubRepo.Update(txCtx, locked)
+		default:
+			return ierr.NewError("subscription is no longer a checkout draft").
+				WithHint("Reload the subscription before retrying checkout.").
+				Mark(ierr.ErrValidation)
+		}
+	})
+	if err != nil {
+		return err
+	}
+
+	*draft = *subscription.NewSubscriptionBuilder(current).WithLineItems(draft.LineItems).Build()
 	return nil
 }
 
