@@ -46,8 +46,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	planIDs := lo.Keys(planNames)
 	query := client.Price.Query().Where(
-		price.TenantID(tenant),
-		price.EnvironmentID(env),
+		price.TenantID(tenant), price.EnvironmentID(env),
 		price.Status(string(types.StatusPublished)),
 		price.EntityType(types.PRICE_ENTITY_TYPE_PLAN),
 		price.EntityIDIn(planIDs...),
@@ -63,13 +62,11 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 	}
 
 	if len(rows) > 0 {
-		planRows, err := client.Plan.Query().
-			Where(
-				plan.TenantID(tenant),
-				plan.EnvironmentID(env),
-				plan.Status(string(types.StatusPublished)),
-				plan.IDIn(planIDs...),
-			).
+		planRows, err := client.Plan.Query().Where(
+			plan.TenantID(tenant), plan.EnvironmentID(env),
+			plan.Status(string(types.StatusPublished)),
+			plan.IDIn(planIDs...),
+		).
 			Select(plan.FieldID, plan.FieldName).
 			All(ctx)
 		if err != nil {
@@ -93,13 +90,11 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 	}
 
 	if len(meterNames) > 0 {
-		meterRows, err := client.Meter.Query().
-			Where(
-				meter.TenantID(tenant),
-				meter.EnvironmentID(env),
-				meter.Status(string(types.StatusPublished)),
-				meter.IDIn(lo.Keys(meterNames)...),
-			).
+		meterRows, err := client.Meter.Query().Where(
+			meter.TenantID(tenant), meter.EnvironmentID(env),
+			meter.Status(string(types.StatusPublished)),
+			meter.IDIn(lo.Keys(meterNames)...),
+		).
 			Select(meter.FieldID, meter.FieldName).
 			All(ctx)
 		if err != nil {

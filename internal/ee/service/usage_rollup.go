@@ -339,7 +339,7 @@ func (lines *usageRollupLineItems) ineligibleReason(sub *subscription.Subscripti
 			return usageRollupIneligibleOverride
 		}
 		if p == nil || m == nil || !usagerollup.SupportsAggregation(m.Aggregation.Type) ||
-			m.HasBucketSize() || price.IsBucketed(p, m) || keepsRunningAggregate(m) {
+			price.IsBucketed(p, m) || keepsRunningAggregate(m) {
 			return usageRollupIneligibleMeter
 		}
 	}
