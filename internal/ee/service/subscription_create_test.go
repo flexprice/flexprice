@@ -2204,6 +2204,37 @@ func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsConcurrentCance
 	s.Equal(&cutoff, prepared.EndDate)
 	s.Equal(start, prepared.CurrentPeriodStart)
 	s.Equal(cutoff, prepared.CurrentPeriodEnd)
+
+	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &cutoff})
+	s.Require().True(ierr.IsValidation(err), "expected rejection at the saved cutoff, got %v", err)
+	s.Empty(s.invoicesForSubscription(draft.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestLatestCheckoutActivationPreservesDraftTermEdits() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	req.PricingMode = types.SubscriptionPricingLatest
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+
+	cutoff := draft.StartDate.AddDate(0, 0, 10)
+	_, err = s.service.UpdateSubscription(ctx, draft.ID, dto.UpdateSubscriptionRequest{CancelAt: &cutoff})
+	s.Require().NoError(err)
+
+	// Checkout completion still holds the snapshot it used for the opening invoice.
+	err = s.service.(*subscriptionService).activateDraftSubscription(ctx, draft.Subscription)
+	s.Require().NoError(err)
+	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	for _, sub := range []*subscription.Subscription{stored, draft.Subscription} {
+		s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+		s.Equal(&cutoff, sub.CancelAt)
+		s.Equal(&cutoff, sub.EndDate)
+		s.Equal(cutoff, sub.CurrentPeriodEnd)
+	}
 }
 
 func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstant() {
