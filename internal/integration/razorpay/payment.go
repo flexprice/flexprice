@@ -64,6 +64,7 @@ const orderPaymentsTimeout = 3 * time.Second
 // PaymentLinkStatus captures the fields the FlexPrice sync path needs from a
 // Razorpay payment link fetch.
 type PaymentLinkStatus struct {
+	PaidAt *time.Time
 	// Status is the Razorpay-native payment link status:
 	// "created" | "partially_paid" | "paid" | "expired" | "cancelled".
 	Status string
@@ -1155,6 +1156,16 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, razorpayPaymentID
 	return status, errorDescription, nil
 }
 
+// An authorization's created_at can significantly precede settlement. When no payment
+// timestamp is supplied, observe success before the separate order history request.
+func checkoutPaidAt(raw any) *time.Time {
+	if seconds, ok := raw.(float64); ok && seconds > 0 {
+		return lo.ToPtr(time.Unix(int64(seconds), 0).UTC())
+	}
+
+	return lo.ToPtr(clock.Now())
+}
+
 // GetPaymentLinkStatus fetches a Razorpay payment link and returns its status
 // plus the first captured pay_xxx from its payments array, if any.
 func (s *PaymentService) GetPaymentLinkStatus(ctx context.Context, paymentLinkID string) (*PaymentLinkStatus, error) {
@@ -1190,6 +1201,7 @@ func (s *PaymentService) GetPaymentLinkStatus(ctx context.Context, paymentLinkID
 			}
 			if id, ok := pm["payment_id"].(string); ok && id != "" {
 				out.RazorpayPaymentID = id
+				out.PaidAt = checkoutPaidAt(pm["captured_at"])
 				break
 			}
 		}
@@ -1224,6 +1236,7 @@ func (s *PaymentService) FailedOrderPaymentIDs(ctx context.Context, orderID stri
 // InvoiceStatus is the outcome of fetching a Razorpay invoice (inv_xxx), used on
 // the mandate-authorization checkout path.
 type InvoiceStatus struct {
+	PaidAt *time.Time
 	// Status is the Razorpay-native invoice status:
 	// "draft" | "issued" | "partially_paid" | "paid" | "cancelled" | "expired" | "deleted".
 	Status string
@@ -1254,6 +1267,9 @@ func (s *PaymentService) GetInvoiceStatus(ctx context.Context, invoiceID string)
 			Mark(ierr.ErrSystem)
 	}
 	out := &InvoiceStatus{Status: status}
+	if status == string(integrations.RazorpayInvoiceStatusPaid) {
+		out.PaidAt = checkoutPaidAt(result["paid_at"])
+	}
 	if paymentID, ok := result["payment_id"].(string); ok {
 		out.RazorpayPaymentID = paymentID
 	}

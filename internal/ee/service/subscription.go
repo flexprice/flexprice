@@ -392,8 +392,9 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	syncTrialingStateFromCreateRequest(&req, sub)
 
 	if req.Checkout != nil && sub.SubscriptionStatus != types.SubscriptionStatusTrialing {
-		if sub.PricingMode == types.SubscriptionPricingLatest && sub.EndDate != nil {
-			if err := validateLatestCheckoutOpening(sub, req.Checkout); err != nil {
+		// Only a positive computed balance needs a payment window. Even a free opening needs a live term.
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			if err := validateLatestCheckoutEnd(sub.EndDate, clock.Now()); err != nil {
 				return nil, err
 			}
 		}

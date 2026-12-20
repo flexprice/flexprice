@@ -202,7 +202,7 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		return nil
 	}
 
-	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, payment.ID, services)
+	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, payment.ID, event.CreatedAt, services)
 	if err != nil {
 		return err
 	}
@@ -474,7 +474,7 @@ func (h *Handler) handlePaymentLinkPaid(ctx context.Context, event *RazorpayWebh
 		return nil
 	}
 
-	_, err = h.handleCheckoutSessionForPayment(ctx, mappings.Items[0].EntityID, event.Payload.Payment.Entity.ID, services)
+	_, err = h.handleCheckoutSessionForPayment(ctx, mappings.Items[0].EntityID, event.Payload.Payment.Entity.ID, event.CreatedAt, services)
 	return err
 }
 
@@ -543,6 +543,7 @@ func (h *Handler) handleCheckoutSessionForPayment(
 	ctx context.Context,
 	flexpricePaymentID string,
 	razorpayPaymentID string,
+	eventUnix int64,
 	services *ServiceDependencies,
 ) (bool, error) {
 	session, err := h.findCheckoutSessionForPayment(ctx, flexpricePaymentID, services)
@@ -559,9 +560,8 @@ func (h *Handler) handleCheckoutSessionForPayment(
 	}
 
 	if session.CheckoutStatus == types.CheckoutStatusInitiated || session.CheckoutStatus == types.CheckoutStatusPending {
-		err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
-			ProviderPaymentIntentID: razorpayPaymentID,
-		})
+		result := types.NewCheckoutPaymentResult(razorpayPaymentID, eventUnix)
+		err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, result)
 		if err == nil {
 			return true, nil
 		}

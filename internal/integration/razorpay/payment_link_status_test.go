@@ -158,7 +158,7 @@ func TestFetchPaymentState_HungOrderReadKeepsLinkOutcome(t *testing.T) {
 	client := &hungOrderLinkClient{
 		fakeOrderPaymentsClient: fakeOrderPaymentsClient{hang: true},
 		link: map[string]interface{}{"status": "paid", "order_id": "order_1", "payments": []interface{}{
-			map[string]interface{}{"payment_id": "pay_ok", "status": "captured"},
+			map[string]interface{}{"payment_id": "pay_ok", "status": "captured", "captured_at": float64(1770000033)},
 		}},
 	}
 	adapter := &CheckoutAdapter{Svc: &PaymentService{client: client, logger: logger.NewNoopLogger()}}
@@ -168,6 +168,8 @@ func TestFetchPaymentState_HungOrderReadKeepsLinkOutcome(t *testing.T) {
 	require.NoError(t, err)
 	assert.Less(t, time.Since(start), orderPaymentsTimeout+time.Second)
 	assert.Equal(t, "pay_ok", state.GatewayPaymentID)
+	require.NotNil(t, state.PaymentEventAt)
+	assert.Equal(t, int64(1770000033), state.PaymentEventAt.Unix())
 	assert.Equal(t, types.PaymentStatusSucceeded, state.Status)
 	assert.Empty(t, state.FailedGatewayPaymentIDs)
 }

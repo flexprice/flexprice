@@ -444,6 +444,18 @@ type CheckoutProviderResult struct {
 	ProviderMetadata map[string]string `json:"provider_metadata,omitempty"`
 }
 
+// NewCheckoutPaymentResult carries the success event time from an authenticated webhook.
+// Gateway object creation can precede payment by days.
+func NewCheckoutPaymentResult(paymentID string, eventUnix int64) *CheckoutProviderResult {
+	result := &CheckoutProviderResult{ProviderPaymentIntentID: paymentID}
+	if eventUnix > 0 {
+		at := time.Unix(eventUnix, 0).UTC()
+		result.PaymentEventAt = &at
+	}
+
+	return result
+}
+
 // CheckoutProviderResultBuilder assembles a CheckoutProviderResult, optionally on top
 // of one already stored.
 //
@@ -490,6 +502,9 @@ func (b *CheckoutProviderResultBuilder) Overlay(r *CheckoutProviderResult) *Chec
 	}
 	if r.ProviderPaymentIntentID != "" {
 		b.result.ProviderPaymentIntentID = r.ProviderPaymentIntentID
+	}
+	if r.PaymentEventAt != nil {
+		b.result.PaymentEventAt = r.PaymentEventAt
 	}
 	if r.ExpiresAt != nil {
 		b.result.ExpiresAt = r.ExpiresAt

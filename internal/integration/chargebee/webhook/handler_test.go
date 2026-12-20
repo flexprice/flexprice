@@ -7,10 +7,11 @@ package webhook
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/metrics/metricstest"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/shopspring/decimal"
@@ -71,6 +72,7 @@ func (mappingStore) Delete(_ context.Context, _ *entityintegrationmapping.Entity
 
 type fakeCheckoutSessionService struct {
 	interfaces.CheckoutSessionService
+	result           *types.CheckoutProviderResult
 	session          *dto.CheckoutSessionResponse
 	listErr          error
 	completeCalls    []string
@@ -90,7 +92,8 @@ func (s *fakeCheckoutSessionService) List(_ context.Context, filter *types.Check
 	return &dto.ListCheckoutSessionsResponse{Items: []*dto.CheckoutSessionResponse{s.session}}, nil
 }
 
-func (s *fakeCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, _ *types.CheckoutProviderResult) error {
+func (s *fakeCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, result *types.CheckoutProviderResult) error {
+	s.result = result
 	s.completeCalls = append(s.completeCalls, sessionID)
 	if s.expireOnComplete {
 		s.session.CheckoutStatus = types.CheckoutStatusExpired
@@ -136,6 +139,7 @@ func (c *refundClient) RefundTransaction(_ context.Context, _ string, amountMino
 	if c.refundErr != nil {
 		return nil, c.refundErr
 	}
+	c.amountRefunded += amountMinor
 	return &transactionModel.Transaction{Id: "txn_refund_001"}, nil
 }
 
@@ -263,7 +267,7 @@ func (s *ChargebeeWebhookCheckoutSuite) event(eventType ChargebeeEventType) *Cha
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_PendingSessionIsCompleted() {
 	session := s.seedSession(types.CheckoutStatusPending)
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled, "a checkout payment must not fall through to invoice reconciliation")
@@ -274,7 +278,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_PendingSessionIsCom
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_InitiatedSessionIsCompleted() {
 	session := s.seedSession(types.CheckoutStatusInitiated)
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled)
@@ -286,7 +290,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_AlreadyCompletedIsN
 	s.seedSession(types.CheckoutStatusPending)
 	s.checkoutSvc.completeErr = ierr.NewError("already completed").Mark(ierr.ErrAlreadyExists)
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled)
@@ -294,7 +298,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_AlreadyCompletedIsN
 
 // An ordinary invoice payment has no session and must reconcile as before.
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_NoSessionFallsThrough() {
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, "pay_no_session", testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, "pay_no_session", testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.False(handled, "a standalone payment must still reach ReconcileInvoicePayment")
@@ -306,7 +310,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_ExpiredDuringComple
 	s.checkoutSvc.expireOnComplete = true
 
 	for range 2 {
-		handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+		handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 		s.Require().NoError(err)
 		s.True(handled)
 		s.Equal([]int64{10000}, s.client.refundCalls)
@@ -318,7 +322,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_ExpiredDuringComple
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_ExpiredSessionIsRefunded() {
 	s.seedSession(types.CheckoutStatusExpired)
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled, "must still not fall through: reconciling would credit an archived invoice")
@@ -340,7 +344,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_ExpiredSessionVoide
 	s.seedSession(types.CheckoutStatusExpired)
 	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusVoided
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled)
@@ -355,7 +359,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_AlreadyRefundedPaym
 	s.seedSession(types.CheckoutStatusFailed)
 	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusRefunded
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled)
@@ -369,7 +373,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_FullyRefundedTransa
 	s.seedSession(types.CheckoutStatusExpired)
 	s.client.amountRefunded = 10000
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled)
@@ -382,7 +386,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_FullyRefundedTransa
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LookupErrorDoesNotFallThrough() {
 	s.checkoutSvc.listErr = ierr.NewError("db down").Mark(ierr.ErrDatabase)
 
-	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+	handled, err := s.handler.handleCheckoutSessionForPayment(s.ctx, testFlexpricePaymentID, testFlexpriceInvoiceID, testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().Error(err)
 	s.False(handled)
@@ -425,7 +429,7 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_HostedPageRoutesByI
 	session := s.seedSession(types.CheckoutStatusPending)
 
 	handled, err := s.handler.handleCheckoutSessionForPayment(
-		s.ctx, testFlexpricePaymentID, "", testChargebeeInvoiceID, testChargebeeTxnID, s.services)
+		s.ctx, testFlexpricePaymentID, "", testChargebeeInvoiceID, testChargebeeTxnID, 0, s.services)
 
 	s.Require().NoError(err)
 	s.True(handled, "an unmapped hosted-page invoice must still find its session")
@@ -444,9 +448,11 @@ func (s *ChargebeeWebhookCheckoutSuite) TestHostedPageWebhook_UnmappedInvoiceCom
 	s.Require().NoError(err)
 
 	s.Require().NoError(s.handler.HandleWebhookEvent(s.ctx, &ChargebeeWebhookEvent{
-		ID: "ev_hosted", EventType: string(EventPaymentSucceeded), Content: content,
+		ID: "ev_hosted", EventType: string(EventPaymentSucceeded), Content: content, OccurredAt: 1770000022,
 	}, "env_test", s.services))
 
+	s.Require().NotNil(s.checkoutSvc.result.PaymentEventAt)
+	s.Equal(int64(1770000022), s.checkoutSvc.result.PaymentEventAt.Unix())
 	s.Equal([]string{session.ID}, s.checkoutSvc.completeCalls)
 }
 

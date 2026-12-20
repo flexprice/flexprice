@@ -693,8 +693,8 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_ReplayIsIdem
 
 	// Applied directly, twice, so the second call is not short-circuited by the session's own
 	// terminal-status guard — this isolates the subscription-level replay guard.
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, providerResult))
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, providerResult))
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(), providerResult))
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(), providerResult))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
 	s.Require().NoError(err)
@@ -735,7 +735,7 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_LegacyResult
 	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
 
 	checkoutSvc := &checkoutSessionService{ServiceParams: subService.ServiceParams}
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session,
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(),
 		&types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_subs_legacy_001"}))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
@@ -1002,7 +1002,7 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_ProcessesPen
 		"the grant must still be unapplied while the subscription is a draft")
 
 	checkoutSvc := &checkoutSessionService{ServiceParams: subService.ServiceParams}
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session,
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(),
 		&types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_subs_grants_001"}))
 
 	after := s.firstApplicationFor(grants[0].ID)
@@ -2398,7 +2398,17 @@ func (s *SubscriptionServiceSuite) TestLatestPaidCheckoutMustFitTerm() {
 			s.Require().ErrorContains(err, "checkout")
 			subs, err := s.GetStores().SubscriptionRepo.List(ctx, &types.SubscriptionFilter{PlanID: plan.ID, QueryFilter: types.NewNoLimitQueryFilter()})
 			s.Require().NoError(err)
-			s.Empty(subs)
+			s.Require().Len(subs, 1)
+			s.Equal(types.StatusArchived, subs[0].Status)
+			bills := s.invoicesForSubscription(subs[0].ID)
+			s.Require().Len(bills, 1)
+			s.Equal(types.StatusDeleted, bills[0].Status)
+			sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
+				QueryFilter:   types.NewNoLimitQueryFilter(),
+				Configuration: &types.CheckoutConfigurationFilter{SubscriptionID: subs[0].ID},
+			})
+			s.Require().NoError(err)
+			s.Empty(sessions)
 		})
 	}
 
@@ -2491,7 +2501,9 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutCompletionRespectsTerm() {
 
 			if tc.eventAt != nil {
 				session.CreatedAt = now.Add(-time.Hour)
-				session.ExpiresAt = now.Add(-2 * time.Minute)
+				if tc.eventAt.Before(*req.EndDate) {
+					session.ExpiresAt = now.Add(-2 * time.Minute)
+				}
 				s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
 			}
 

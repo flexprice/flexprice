@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"github.com/flexprice/flexprice/internal/metrics"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -122,12 +123,9 @@ func (h *Handler) handlePaymentSucceeded(ctx context.Context, event *ChargebeeWe
 	// credits a purchased-credit top-up, and it adds to AmountPaid where the checkout
 	// path sets it absolutely — running both overpays and never credits. So route to
 	// exactly one of them.
-	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, flexpriceInvoiceID, invoice.ID, transaction.ID, services)
-	if err != nil {
-		return nil // Already logged; don't fail webhook processing
-	}
-	if handled {
-		return nil
+	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, flexpriceInvoiceID, invoice.ID, transaction.ID, event.OccurredAt, services)
+	if err != nil || handled {
+		return err
 	}
 
 	// A payment link created for an existing invoice has no checkout session, and the
@@ -223,6 +221,7 @@ func (h *Handler) handleCheckoutSessionForPayment(
 	ctx context.Context,
 	flexpricePaymentID, flexpriceInvoiceID string,
 	chargebeeInvoiceID, chargebeeTransactionID string,
+	eventUnix int64,
 	services *ServiceDependencies,
 ) (bool, error) {
 	session, err := h.findCheckoutSessionForPayment(ctx, flexpricePaymentID, services)
@@ -238,45 +237,45 @@ func (h *Handler) handleCheckoutSessionForPayment(
 	}
 
 	switch session.CheckoutStatus {
+	case types.CheckoutStatusCompleted:
+		return true, nil
 	case types.CheckoutStatusInitiated, types.CheckoutStatusPending:
-		err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
-			ProviderPaymentIntentID: chargebeeTransactionID,
-			ProviderMetadata: map[string]string{
-				"chargebee_transaction_id": chargebeeTransactionID,
-			},
-		})
-		switch {
-		case err == nil:
+		result := types.NewCheckoutPaymentResult(chargebeeTransactionID, eventUnix)
+		result.ProviderMetadata = map[string]string{"chargebee_transaction_id": chargebeeTransactionID}
+		err = services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, result)
+		if err == nil {
 			h.logger.Info(ctx, "completed checkout session from chargebee webhook",
 				"session_id", session.ID,
 				"flexprice_invoice_id", flexpriceInvoiceID,
 				"chargebee_transaction_id", chargebeeTransactionID)
 
-			// A session without a checkout invoice has nothing to map the Chargebee
-			// invoice onto.
-			if invoiceID := lo.FromPtr(session.CheckoutInvoiceID); invoiceID != "" {
-				if err := h.invoiceSvc.LinkInvoiceMapping(ctx, invoiceID, chargebeeInvoiceID); err != nil {
-					h.logger.Error(ctx, "failed to link chargebee invoice to flexprice invoice",
-						"error", err,
-						"session_id", session.ID,
-						"flexprice_invoice_id", invoiceID,
-						"chargebee_invoice_id", chargebeeInvoiceID)
-				}
+			invoiceID := lo.FromPtr(session.CheckoutInvoiceID)
+			if invoiceID == "" {
+				return true, nil
 			}
-		case ierr.IsAlreadyExists(err):
-			// At-least-once delivery: another delivery or a reconciler got there first.
-			h.logger.Info(ctx, "checkout session already completed",
-				"session_id", session.ID,
-				"chargebee_transaction_id", chargebeeTransactionID)
-		default:
-			h.logger.Error(ctx, "failed to complete checkout session",
-				"error", err,
-				"session_id", session.ID,
-				"flexprice_invoice_id", flexpriceInvoiceID,
-				"chargebee_transaction_id", chargebeeTransactionID)
+
+			if err := h.invoiceSvc.LinkInvoiceMapping(ctx, invoiceID, chargebeeInvoiceID); err != nil {
+				h.logger.Error(ctx, "failed to link chargebee invoice to flexprice invoice",
+					"error", err,
+					"session_id", session.ID,
+					"flexprice_invoice_id", invoiceID,
+					"chargebee_invoice_id", chargebeeInvoiceID)
+			}
+			return true, nil
+		}
+		if !ierr.IsAlreadyExists(err) {
+			h.logger.Error(ctx, "failed to complete checkout session", "error", err, "session_id", session.ID)
+			return false, err
 		}
 
-	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
+		// Completion can expire a checkout. Re-read from the writer before deciding whether to refund.
+		session, err = h.findCheckoutSessionForPayment(types.WithForceWriter(ctx), flexpricePaymentID, services)
+		if err != nil || session == nil {
+			return true, err
+		}
+	}
+
+	if session.CheckoutStatus == types.CheckoutStatusExpired || session.CheckoutStatus == types.CheckoutStatusFailed {
 		// The hosted page outlives the session, so the customer paid after we gave up.
 		// The invoice and payment are archived by then and nothing can be delivered
 		// for the money — give it back.
@@ -288,13 +287,6 @@ func (h *Handler) handleCheckoutSessionForPayment(
 				"flexprice_payment_id", flexpricePaymentID,
 				"chargebee_transaction_id", chargebeeTransactionID)
 		}
-
-	default:
-		h.logger.Info(ctx, "checkout session in non-actionable status, ignoring webhook",
-			"session_id", session.ID,
-			"session_status", session.CheckoutStatus,
-			"flexprice_invoice_id", flexpriceInvoiceID,
-			"chargebee_transaction_id", chargebeeTransactionID)
 	}
 
 	return true, nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -106,6 +107,12 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 		return reconcileResult{stale: true}
 	}
 
+	// Record the successful observation before reconciling any earlier declined attempts.
+	paymentAt := state.PaymentEventAt
+	if paymentAt == nil {
+		paymentAt = lo.ToPtr(clock.Now())
+	}
+
 	failedIDs := state.FailedGatewayPaymentIDs
 	if state.Status == types.PaymentStatusFailed && state.GatewayPaymentID != "" {
 		failedIDs = append(failedIDs, state.GatewayPaymentID)
@@ -141,25 +148,64 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 		return reconcileResult{}
 	}
 
-	// Carry the discovered pay_ into completion, which persists it onto the payment.
-	// Merging onto the stored result happens inside CompleteCheckoutSession.
-	var providerResult *types.CheckoutProviderResult
-	if state.GatewayPaymentID != "" {
-		providerResult = &types.CheckoutProviderResult{ProviderPaymentIntentID: state.GatewayPaymentID}
+	result := &types.CheckoutProviderResult{
+		ProviderPaymentIntentID: state.GatewayPaymentID,
+		PaymentEventAt:          paymentAt,
 	}
-
-	if err := s.CompleteCheckoutSession(ctx, session.ID, providerResult); err != nil {
-		// ErrAlreadyExists means the webhook, the sweeper, or a concurrent poll got
-		// there first. The work is done; reporting failure would be wrong.
+	if err := s.CompleteCheckoutSession(ctx, session.ID, result); err != nil {
 		if ierr.IsAlreadyExists(err) {
+			if err := s.refundExpiredSubscriptionPayment(ctx, session, state.GatewayPaymentID); err != nil {
+				s.Logger.Error(ctx, "late checkout payment requires reconciliation",
+					"session_id", session.ID, "payment_id", *session.CheckoutPaymentID, "error", err)
+			}
+
 			return reconcileResult{completed: true}
 		}
+
 		s.Logger.Error(ctx, "checkout poll completion failed",
 			"session_id", session.ID, "error", err)
 		return reconcileResult{stale: true}
 	}
 
 	return reconcileResult{completed: true}
+}
+
+// Polling and webhook retries must share the provider's late-capture refund path.
+type lateCaptureRefunder interface {
+	RefundLateCapturedPayment(ctx context.Context, paymentID, providerPaymentID string, payments interfaces.PaymentService) error
+}
+
+func (s *checkoutSessionService) refundExpiredSubscriptionPayment(ctx context.Context, session *domainCheckout.CheckoutSession, gatewayID string) error {
+	if session.Action != types.CheckoutActionCreateSubscription {
+		return nil
+	}
+
+	// Another poll may have completed the checkout. Refund only a confirmed terminal failure.
+	current, err := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
+	if err != nil {
+		return err
+	}
+	if current.CheckoutStatus != types.CheckoutStatusExpired && current.CheckoutStatus != types.CheckoutStatusFailed {
+		return nil
+	}
+	if gatewayID == "" {
+		return ierr.NewError("missing gateway payment ID for late checkout").Mark(ierr.ErrValidation)
+	}
+
+	ctx, err = s.scopeCheckout(ctx, current.CustomerID, current.PaymentProvider)
+	if err != nil {
+		return err
+	}
+	provider, err := s.resolveCheckoutProvider(ctx, current.PaymentProvider)
+	if err != nil {
+		return err
+	}
+	refunder, ok := provider.(lateCaptureRefunder)
+	if !ok {
+		return ierr.NewError("checkout provider cannot refund a late capture").Mark(ierr.ErrNotImplemented)
+	}
+
+	return refunder.RefundLateCapturedPayment(ctx, *session.CheckoutPaymentID, gatewayID, NewPaymentService(s.ServiceParams))
 }
 
 // fetchProviderPaymentState asks the session's provider what happened to its payment.

@@ -677,20 +677,10 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 			Mark(ierr.ErrValidation)
 	}
 
-	// Fetch session for completeCheckoutAction context (subscription/invoice/payment IDs).
+	observedAt := clock.Now()
 	session, err := s.CheckoutSessionRepo.Get(ctx, sessionID)
 	if err != nil {
 		return err
-	}
-
-	// Past expiry the session is expired, never completed; a payment it took is a late capture.
-	if !session.CheckoutStatus.IsTerminal() && !session.ExpiresAt.IsZero() && clock.Now().After(session.ExpiresAt) {
-		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
-			return err
-		}
-		return ierr.NewError("checkout session expired").
-			WithHintf("session %s expired at %s and cannot be completed", sessionID, session.ExpiresAt).
-			Mark(ierr.ErrAlreadyExists)
 	}
 
 	// Fast-path guard: already in a terminal state — nothing to do.
@@ -708,7 +698,7 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 
 	// Run sub-steps idempotently before claiming the session.
 	// Safe to run in parallel with a duplicate webhook — each step is conditional.
-	if err := s.completeCheckoutAction(ctx, session, mergedResult); err != nil {
+	if err := s.completeCheckoutAction(ctx, session, observedAt, mergedResult); err != nil {
 		return err
 	}
 
@@ -947,8 +937,7 @@ func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, sess
 					Mark(ierr.ErrValidation)
 			}
 
-			deadline := checkoutSettlementDeadline(session.ExpiresAt, session.PaymentProvider, session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig())
-			if err := validateLatestCheckoutEnd(sub.EndDate, deadline); err != nil {
+			if err := validateLatestCheckoutEnd(sub.EndDate, checkoutSettlementDeadline(session)); err != nil {
 				return err
 			}
 		}
