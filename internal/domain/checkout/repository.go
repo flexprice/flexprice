@@ -16,15 +16,6 @@ type Repository interface {
 	// Get retrieves a checkout session by ID.
 	Get(ctx context.Context, id string) (*CheckoutSession, error)
 
-	// GetForUpdate locks a session for a provider-result merge inside a transaction.
-	// Archived failures still own late captures and can require refunds.
-	// Returns ierr.ErrNotFound if the session does not exist in the caller's scope.
-	GetForUpdate(ctx context.Context, id string) (*CheckoutSession, error)
-
-	// UpdateProviderResult saves payment progress on a locked session without changing its lifecycle.
-	// Returns ierr.ErrNotFound if the session is missing or already completed.
-	UpdateProviderResult(ctx context.Context, id string, result *types.CheckoutProviderResult) error
-
 	// Update writes all mutable fields in a single SQL UPDATE. No transaction.
 	Update(ctx context.Context, session *CheckoutSession) error
 
@@ -61,7 +52,7 @@ type Repository interface {
 	// cancelled records that a cancel ended the session, setting cancelled_at.
 	MarkTerminal(ctx context.Context, sessionID string, status types.CheckoutStatus, failureReason *string, cancelled bool) (bool, error)
 
-	// ListExpiredCheckoutSessions is the cross-tenant expiry worker's scan for overdue active
-	// sessions and unresolved captures on closed sessions. Each follow-up uses the owner's scope.
+	// ListExpiredCheckoutSessions returns active (initiated|pending) sessions whose ExpiresAt is before
+	// effectiveDate within the tenant+environment in ctx, ordered by expires_at asc.
 	ListExpiredCheckoutSessions(ctx context.Context, effectiveDate time.Time, limit, offset int) ([]*CheckoutSession, error)
 }

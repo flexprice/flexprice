@@ -199,8 +199,8 @@ func (s *checkoutSessionService) GetAndReconcile(ctx context.Context, id string,
 	// Never fails the read — see refreshSessionFromGateway.
 	reconciled := s.refreshSessionFromGateway(ctx, session)
 	if reconciled.completed {
-		// Completion or a competing cleanup may have committed on another worker.
-		session, err = s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), id)
+		// Completion mutated the row; the copy above is behind it.
+		session, err = s.CheckoutSessionRepo.Get(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -456,22 +456,6 @@ func (s *checkoutSessionService) terminateCheckoutSession(ctx context.Context, s
 	}
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if session.Action == types.CheckoutActionCreateSubscription {
-			current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, session.ID)
-			if err != nil {
-				return err
-			}
-			if current.CheckoutStatus.IsTerminal() {
-				return ierr.NewError("checkout session already ended").Mark(ierr.ErrAlreadyExists)
-			}
-			if current.ProviderResult != nil && current.ProviderResult.SettlementStarted {
-				return ierr.NewError("checkout payment is settling").
-					WithHint("An accepted payment must finish activating its subscription.").
-					Mark(ierr.ErrInvalidOperation)
-			}
-			*session = *current
-		}
-
 		if err := s.cleanupCheckoutResources(txCtx, session, reason); err != nil {
 			return err
 		}
@@ -501,25 +485,6 @@ func (s *checkoutSessionService) terminateCheckoutSession(ctx context.Context, s
 	return true, nil
 }
 
-// Older hosted checkouts kept their resource IDs in the fulfillment result.
-func checkoutResourceIDs(session *domainCheckout.CheckoutSession) types.CreateSubscriptionResult {
-	var ids types.CreateSubscriptionResult
-	if session.Result != nil && session.Result.CreateSubscriptionResult != nil {
-		ids = *session.Result.CreateSubscriptionResult
-	}
-
-	if params := session.Configuration.CreateSubscriptionParams; params != nil && params.SubscriptionID != "" {
-		ids.SubscriptionID = params.SubscriptionID
-	}
-	if paymentID := lo.FromPtr(session.CheckoutPaymentID); paymentID != "" {
-		ids.PaymentID = paymentID
-	}
-	if invoiceID := lo.FromPtr(session.CheckoutInvoiceID); invoiceID != "" {
-		ids.InvoiceID = invoiceID
-	}
-	return ids
-}
-
 func (s *checkoutSessionService) cleanupCheckoutResources(ctx context.Context, session *domainCheckout.CheckoutSession, reason error) error {
 	cfg := session.Configuration.ToCheckoutConfiguration()
 
@@ -538,8 +503,25 @@ func (s *checkoutSessionService) cleanupCheckoutResources(ctx context.Context, s
 		}
 	}
 
-	resources := checkoutResourceIDs(session)
-	subID, invoiceID, paymentID := resources.SubscriptionID, resources.InvoiceID, resources.PaymentID
+	subID := ""
+	if cfg.CreateSubscriptionParams != nil {
+		subID = cfg.CreateSubscriptionParams.SubscriptionID
+	}
+	paymentID := lo.FromPtr(session.CheckoutPaymentID)
+	invoiceID := lo.FromPtr(session.CheckoutInvoiceID)
+	if session.Result != nil && session.Result.CreateSubscriptionResult != nil {
+		res := session.Result.CreateSubscriptionResult
+		if subID == "" {
+			subID = res.SubscriptionID
+		}
+		if paymentID == "" {
+			paymentID = res.PaymentID
+		}
+		if invoiceID == "" {
+			invoiceID = res.InvoiceID
+		}
+	}
+
 	if subID != "" {
 		subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
 		if err := subSvc.archiveDraftCheckoutSubscription(ctx, subID); err != nil {
@@ -671,8 +653,8 @@ func (s *checkoutSessionService) CleanupAllExpiredSessions(ctx context.Context, 
 			result.Total++
 			sessCtx := context.WithValue(ctx, types.CtxTenantID, sess.TenantID)
 			sessCtx = context.WithValue(sessCtx, types.CtxEnvironmentID, sess.EnvironmentID)
-			if err := s.reconcileExpiredCheckout(sessCtx, sess); err != nil {
-				s.Logger.Error(sessCtx, "failed to reconcile expired checkout session",
+			if err := s.cleanupCheckoutSession(sessCtx, sess, nil, false); err != nil {
+				s.Logger.Error(ctx, "failed to cleanup expired checkout session",
 					"session_id", sess.ID, "error", err)
 				result.Failed++
 				continue
@@ -688,26 +670,6 @@ func (s *checkoutSessionService) CleanupAllExpiredSessions(ctx context.Context, 
 	return result, nil
 }
 
-func (s *checkoutSessionService) reconcileExpiredCheckout(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	result := session.ProviderResult.ToProviderResult()
-	if session.Action != types.CheckoutActionCreateSubscription || result == nil || (!result.SettlementStarted && !result.CapturePending) {
-		return s.cleanupCheckoutSession(ctx, session, nil, false)
-	}
-
-	if !session.CheckoutStatus.IsTerminal() {
-		scoped, err := NewBillingEntityService(s.ServiceParams).ScopeToCustomer(ctx, session.CustomerID)
-		if err != nil {
-			return err
-		}
-		err = s.CompleteCheckoutSession(scoped, session.ID, result)
-		if !ierr.IsAlreadyExists(err) {
-			return err
-		}
-	}
-
-	return s.refundExpiredSubscriptionPayment(ctx, session)
-}
-
 func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, sessionID string, providerResult *types.CheckoutProviderResult) error {
 	if sessionID == "" {
 		return ierr.NewError("session ID is required").
@@ -715,10 +677,20 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 			Mark(ierr.ErrValidation)
 	}
 
-	observedAt := clock.Now()
-	session, err := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), sessionID)
+	// Fetch session for completeCheckoutAction context (subscription/invoice/payment IDs).
+	session, err := s.CheckoutSessionRepo.Get(ctx, sessionID)
 	if err != nil {
 		return err
+	}
+
+	// Past expiry the session is expired, never completed; a payment it took is a late capture.
+	if !session.CheckoutStatus.IsTerminal() && !session.ExpiresAt.IsZero() && clock.Now().After(session.ExpiresAt) {
+		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
+			return err
+		}
+		return ierr.NewError("checkout session expired").
+			WithHintf("session %s expired at %s and cannot be completed", sessionID, session.ExpiresAt).
+			Mark(ierr.ErrAlreadyExists)
 	}
 
 	// Fast-path guard: already in a terminal state — nothing to do.
@@ -736,12 +708,9 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 
 	// Run sub-steps idempotently before claiming the session.
 	// Safe to run in parallel with a duplicate webhook — each step is conditional.
-	if err := s.completeCheckoutAction(ctx, session, observedAt, mergedResult); err != nil {
+	if err := s.completeCheckoutAction(ctx, session, mergedResult); err != nil {
 		return err
 	}
-
-	mergedResult.CapturePending = false
-	mergedResult.SettlementStarted = false
 
 	// Atomic claim: only one concurrent caller gets n > 0.
 	now := clock.Now()

@@ -57,10 +57,6 @@ func TestRefundLateCapturedPayment_SkipsWhenLockHeld(t *testing.T) {
 	err := s.RefundLateCapturedPayment(testContext(), "pay_001", "pi_001", paymentSvc)
 
 	require.NoError(t, err)
-
-	// A poll worker must retain its durable capture until the lock owner finishes.
-	adapter := &CheckoutAdapter{PaymentSvc: s}
-	require.Error(t, adapter.RefundLateCapturedPayment(testContext(), "pay_001", "pi_001", paymentSvc))
 	require.Zero(t, paymentSvc.getCalls)
 	require.Empty(t, paymentSvc.updateReqs)
 }

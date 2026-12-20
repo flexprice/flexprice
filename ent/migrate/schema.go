@@ -602,14 +602,6 @@ var (
 				},
 			},
 			{
-				Name:    "idx_checkout_pending_capture",
-				Unique:  false,
-				Columns: []*schema.Column{CheckoutSessionsColumns[1], CheckoutSessionsColumns[7], CheckoutSessionsColumns[0]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "(provider_result ? 'capture_pending'::text)",
-				},
-			},
-			{
 				Name:    "idx_checkout_session_expiry",
 				Unique:  false,
 				Columns: []*schema.Column{CheckoutSessionsColumns[22]},

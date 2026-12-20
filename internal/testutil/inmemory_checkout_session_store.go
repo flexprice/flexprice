@@ -52,20 +52,6 @@ func (s *InMemoryCheckoutSessionStore) Get(ctx context.Context, id string) (*dom
 	return cloneCheckoutSession(stored), nil
 }
 
-func (s *InMemoryCheckoutSessionStore) GetForUpdate(ctx context.Context, id string) (*domainCheckout.CheckoutSession, error) {
-	session, err := s.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	archivedFailure := session.Status == types.StatusArchived &&
-		(session.CheckoutStatus == types.CheckoutStatusExpired || session.CheckoutStatus == types.CheckoutStatusFailed)
-	if (session.Status != types.StatusPublished && !archivedFailure) ||
-		session.TenantID != types.GetTenantID(ctx) || session.EnvironmentID != types.GetEnvironmentID(ctx) {
-		return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
-	}
-	return session, nil
-}
-
 // cloneCheckoutSession copies a session the way a database row read or write would. The real
 // repository returns a fresh row per read, and callers mutate what they read; sharing the
 // stored record races every concurrent reader and hides writes that were never saved.
@@ -130,22 +116,6 @@ func (s *InMemoryCheckoutSessionStore) GetSessionByPaymentID(ctx context.Context
 		return nil, nil
 	}
 	return sessions[0], nil
-}
-
-func (s *InMemoryCheckoutSessionStore) UpdateProviderResult(ctx context.Context, id string, result *types.CheckoutProviderResult) error {
-	s.claimMu.Lock()
-	defer s.claimMu.Unlock()
-
-	current, err := s.GetForUpdate(ctx, id)
-	if err != nil {
-		return err
-	}
-	if current.CheckoutStatus == types.CheckoutStatusCompleted {
-		return ierr.NewError("checkout already completed").Mark(ierr.ErrNotFound)
-	}
-
-	current.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(result)
-	return s.InMemoryStore.Update(ctx, id, cloneCheckoutSession(current))
 }
 
 func (s *InMemoryCheckoutSessionStore) Update(ctx context.Context, session *domainCheckout.CheckoutSession) error {
@@ -355,11 +325,9 @@ func (s *InMemoryCheckoutSessionStore) ListExpiredCheckoutSessions(ctx context.C
 	}
 	var expired []*domainCheckout.CheckoutSession
 	for _, item := range items {
-		overdue := !item.CheckoutStatus.IsTerminal() && !item.ExpiresAt.IsZero() && item.ExpiresAt.Before(effectiveDate)
-		refundDue := (item.CheckoutStatus == types.CheckoutStatusExpired || item.CheckoutStatus == types.CheckoutStatusFailed) &&
-			item.ProviderResult != nil && item.ProviderResult.CapturePending
-		if item.Status != types.StatusDeleted && (overdue || refundDue) {
-			expired = append(expired, cloneCheckoutSession(item))
+		if (item.CheckoutStatus == types.CheckoutStatusInitiated || item.CheckoutStatus == types.CheckoutStatusPending) &&
+			!item.ExpiresAt.IsZero() && item.ExpiresAt.Before(effectiveDate) {
+			expired = append(expired, item)
 		}
 	}
 	if offset >= len(expired) {

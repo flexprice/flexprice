@@ -168,7 +168,6 @@ func (webhookTestInvoiceService) ReconcilePaymentStatus(_ context.Context, req d
 
 type webhookTestCheckoutSessionService struct {
 	interfaces.CheckoutSessionService
-	result        *types.CheckoutProviderResult
 	session       *dto.CheckoutSessionResponse // returned by List, matched by session.ID (see note on suite below)
 	listErr       error
 	completeErr   error // returned by CompleteCheckoutSession; on ErrAlreadyExists the session is expired first
@@ -186,8 +185,7 @@ func (s *webhookTestCheckoutSessionService) List(_ context.Context, filter *type
 	return &dto.ListCheckoutSessionsResponse{Items: []*dto.CheckoutSessionResponse{s.session}}, nil
 }
 
-func (s *webhookTestCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, result *types.CheckoutProviderResult) error {
-	s.result = result
+func (s *webhookTestCheckoutSessionService) CompleteCheckoutSession(_ context.Context, sessionID string, _ *types.CheckoutProviderResult) error {
 	s.completeCalls = append(s.completeCalls, sessionID)
 	if ierr.IsAlreadyExists(s.completeErr) {
 		s.session.CheckoutStatus = types.CheckoutStatusExpired
@@ -292,13 +290,9 @@ func (s *WebhookCheckoutBranchingSuite) TestPendingSession_Completes() {
 		ID: "pay_flex_001", CheckoutStatus: types.CheckoutStatusPending,
 	}
 
-	event := s.makeEvent("plink_test001", "pay_rzp_001")
-	event.CreatedAt = 1770000033
-	err := s.handler.handlePaymentLinkPaid(s.ctx, event, s.services)
+	err := s.handler.handlePaymentLinkPaid(s.ctx, s.makeEvent("plink_test001", "pay_rzp_001"), s.services)
 
-	s.Require().NoError(err)
-	s.Require().NotNil(s.checkoutSvc.result.PaymentEventAt)
-	s.Equal(event.CreatedAt, s.checkoutSvc.result.PaymentEventAt.Unix())
+	s.NoError(err)
 	s.Require().Len(s.checkoutSvc.completeCalls, 1)
 	s.Empty(s.client.refundCalls, "pending session must not trigger a refund")
 }

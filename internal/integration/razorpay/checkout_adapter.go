@@ -54,11 +54,6 @@ const (
 	paymentPrefix     = "pay_"
 )
 
-// RefundLateCapturedPayment reconciles a late payment discovered by polling through the webhook refund path.
-func (a *CheckoutAdapter) RefundLateCapturedPayment(ctx context.Context, paymentID, providerPaymentID string, payments interfaces.PaymentService) error {
-	return a.Svc.tryRefundLateCapture(ctx, paymentID, providerPaymentID, payments)
-}
-
 // FetchPaymentState implements interfaces.CheckoutProvider. pay_ is the source of
 // truth; the other handles are scaffolding that exists only until someone pays, so a
 // known payment id is always preferred.
@@ -101,7 +96,6 @@ func (a *CheckoutAdapter) FetchPaymentState(
 		return &interfaces.PaymentState{
 			Status:                  status,
 			GatewayPaymentID:        link.RazorpayPaymentID,
-			PaymentEventAt:          link.PaidAt,
 			FailedGatewayPaymentIDs: a.Svc.FailedOrderPaymentIDs(ctx, link.OrderID),
 		}, nil
 
@@ -117,7 +111,6 @@ func (a *CheckoutAdapter) FetchPaymentState(
 		return &interfaces.PaymentState{
 			Status:                  status,
 			GatewayPaymentID:        inv.RazorpayPaymentID,
-			PaymentEventAt:          inv.PaidAt,
 			FailedGatewayPaymentIDs: a.Svc.FailedOrderPaymentIDs(ctx, inv.OrderID),
 		}, nil
 

@@ -123,67 +123,6 @@ func (r *checkoutSessionRepository) Get(ctx context.Context, id string) (*domain
 	return domainCheckout.FromEnt(e), nil
 }
 
-func (r *checkoutSessionRepository) GetForUpdate(ctx context.Context, id string) (*domainCheckout.CheckoutSession, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "checkout_session", "get_for_update", map[string]any{"id": id})
-	defer FinishSpan(span)
-
-	row, err := r.client.Writer(ctx).CheckoutSession.Query().
-		Where(
-			entCheckout.ID(id),
-			entCheckout.TenantID(types.GetTenantID(ctx)),
-			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entCheckout.Or(
-				entCheckout.StatusEQ(string(types.StatusPublished)),
-				entCheckout.And(
-					entCheckout.StatusEQ(string(types.StatusArchived)),
-					entCheckout.CheckoutStatusIn(types.CheckoutStatusExpired, types.CheckoutStatusFailed),
-				),
-			),
-			func(q *sql.Selector) { q.ForUpdate() },
-		).
-		Only(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return nil, ierr.WithError(err).WithHint("Checkout session not found").Mark(ierr.ErrNotFound)
-		}
-		return nil, ierr.WithError(err).WithHint("Failed to lock checkout session").Mark(ierr.ErrDatabase)
-	}
-
-	SetSpanSuccess(span)
-	return domainCheckout.FromEnt(row), nil
-}
-
-func (r *checkoutSessionRepository) UpdateProviderResult(ctx context.Context, id string, result *types.CheckoutProviderResult) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "checkout_session", "update_provider_result", map[string]any{"id": id})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).CheckoutSession.Update().
-		Where(
-			entCheckout.ID(id),
-			entCheckout.TenantID(types.GetTenantID(ctx)),
-			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entCheckout.StatusIn(string(types.StatusPublished), string(types.StatusArchived)),
-			entCheckout.CheckoutStatusNEQ(types.CheckoutStatusCompleted),
-		).
-		SetProviderResult(result).
-		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx)).
-		SaveReturning(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to save checkout payment progress").Mark(ierr.ErrDatabase)
-	}
-	if len(rows) == 0 {
-		err := ierr.NewError("checkout session missing or already completed").Mark(ierr.ErrNotFound)
-		SetSpanError(span, err)
-		return err
-	}
-
-	SetSpanSuccess(span)
-	return nil
-}
-
 func (r *checkoutSessionRepository) Update(ctx context.Context, s *domainCheckout.CheckoutSession) error {
 	r.log.Debug(ctx, "updating checkout session", "id", s.ID)
 
@@ -483,32 +422,23 @@ func (r *checkoutSessionRepository) MarkTerminal(ctx context.Context, sessionID 
 	return len(rows) > 0, nil
 }
 
+// ListExpiredCheckoutSessions returns active (initiated|pending) sessions whose ExpiresAt is before
+// effectiveDate within the tenant+environment in ctx, ordered by expires_at asc.
 func (r *checkoutSessionRepository) ListExpiredCheckoutSessions(ctx context.Context, effectiveDate time.Time, limit, offset int) ([]*domainCheckout.CheckoutSession, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "checkout_session", "list_expired", map[string]interface{}{
+	span := StartRepositorySpan(ctx, "checkout_session", "list_expired", map[string]interface{}{
 		"effective_date": effectiveDate,
 		"limit":          limit,
 		"offset":         offset,
 	})
 	defer FinishSpan(span)
 
-	expired := entCheckout.And(
-		entCheckout.CheckoutStatusIn(types.ActiveCheckoutStatuses()...),
-		entCheckout.ExpiresAtLT(effectiveDate),
-	)
-	refundDue := entCheckout.And(
-		entCheckout.CheckoutStatusIn(types.CheckoutStatusExpired, types.CheckoutStatusFailed),
-		func(q *sql.Selector) {
-			// Match the sparse index. A JSON extraction with IS NOT NULL scans checkout history.
-			q.Where(sql.ExprP("provider_result ? 'capture_pending'"))
-		},
-	)
-
-	query := r.client.Reader(types.WithForceWriter(ctx)).CheckoutSession.Query().
+	query := r.client.Reader(ctx).CheckoutSession.Query().
 		Where(
-			entCheckout.StatusNEQ(string(types.StatusDeleted)),
-			entCheckout.Or(expired, refundDue),
+			entCheckout.StatusNotIn(string(types.StatusDeleted)),
+			entCheckout.CheckoutStatusIn(types.ActiveCheckoutStatuses()...),
+			entCheckout.ExpiresAtLT(effectiveDate),
 		).
-		Order(ent.Asc(entCheckout.FieldExpiresAt, entCheckout.FieldID)).
+		Order(ent.Asc(entCheckout.FieldExpiresAt)).
 		Limit(limit).
 		Offset(offset)
 

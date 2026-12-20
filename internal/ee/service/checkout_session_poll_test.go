@@ -52,10 +52,8 @@ type fakeCheckoutProvider struct {
 	mu    sync.Mutex
 	calls []interfaces.PaymentStateRequest
 
-	refunds   []string
-	refundErr error
-	state     *interfaces.PaymentState
-	err       error
+	state *interfaces.PaymentState
+	err   error
 
 	// linkRequests records what callCheckoutProvider asked for, so a test can assert on
 	// the expiry we send rather than recomputing it.
@@ -99,13 +97,6 @@ func (f *fakeCheckoutProvider) FetchPaymentState(
 		return nil, f.err
 	}
 	return f.state, nil
-}
-
-func (f *fakeCheckoutProvider) RefundLateCapturedPayment(_ context.Context, paymentID, gatewayID string, _ interfaces.PaymentService) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.refunds = append(f.refunds, paymentID, gatewayID)
-	return f.refundErr
 }
 
 func (f *fakeCheckoutProvider) callCount() int {
@@ -226,7 +217,6 @@ func (s *CheckoutPollSuite) buildParams() ServiceParams {
 		AuthRepo:                     s.GetStores().AuthRepo,
 		WalletRepo:                   s.GetStores().WalletRepo,
 		PaymentRepo:                  s.GetStores().PaymentRepo,
-		RefundRepo:                   s.GetStores().RefundRepo,
 		CreditGrantRepo:              s.GetStores().CreditGrantRepo,
 		CreditGrantApplicationRepo:   s.GetStores().CreditGrantApplicationRepo,
 		CouponRepo:                   s.GetStores().CouponRepo,
@@ -348,242 +338,6 @@ func (s *CheckoutPollSuite) seedSession(
 	}
 	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, session))
 	return session
-}
-
-func (s *CheckoutPollSuite) TestLatestPaymentTimeOnPoll() {
-	ctx := s.GetContext()
-	now := time.Now().UTC().Truncate(time.Second)
-	for _, tc := range []struct {
-		name   string
-		paidAt time.Time
-		status types.CheckoutStatus
-	}{
-		{"timely capture observed later", now.Add(-3 * time.Minute), types.CheckoutStatusCompleted},
-		{"payment after the deadline", now.Add(-time.Minute), types.CheckoutStatusExpired},
-	} {
-		s.Run(tc.name, func() {
-			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-			sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
-			s.Require().NoError(err)
-			sub.PricingMode = types.SubscriptionPricingLatest
-			sub.StartDate = now.Add(-time.Hour)
-			sub.CurrentPeriodStart = sub.StartDate
-			sub.EndDate = lo.ToPtr(now.Add(-90 * time.Second))
-			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-			session.CreatedAt = sub.StartDate
-			session.ExpiresAt = now.Add(-2 * time.Minute)
-			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-
-			s.provider.state = &interfaces.PaymentState{
-				Status:           types.PaymentStatusSucceeded,
-				GatewayPaymentID: "pay_rzp_001",
-				PaymentEventAt:   &tc.paidAt,
-			}
-			got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
-			s.Require().NoError(err)
-			s.Equal(tc.status, got.CheckoutStatus)
-			if tc.status == types.CheckoutStatusExpired {
-				s.Equal([]string{*session.CheckoutPaymentID, "pay_rzp_001"}, s.provider.refunds)
-			} else {
-				s.Empty(s.provider.refunds)
-			}
-		})
-	}
-}
-
-type checkoutActivationFailure struct {
-	subscription.Repository
-}
-
-func (r *checkoutActivationFailure) Update(ctx context.Context, sub *subscription.Subscription) error {
-	if sub.SubscriptionStatus == types.SubscriptionStatusActive {
-		return ierr.NewError("activation interrupted").Mark(ierr.ErrDatabase)
-	}
-	return r.Repository.Update(ctx, sub)
-}
-
-func (s *CheckoutPollSuite) TestLatestExpiryResumesPaidDraftAfterActivationFailure() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-	paidAt := time.Now().UTC().Add(-time.Minute)
-	session.CreatedAt = paidAt.Add(-time.Hour)
-	session.ExpiresAt = paidAt.Add(time.Second)
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-
-	s.svc.SubRepo = &checkoutActivationFailure{Repository: s.GetStores().SubscriptionRepo}
-	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_in_time", PaymentEventAt: &paidAt}
-	err = s.svc.CompleteCheckoutSession(ctx, session.ID, result)
-	s.Require().True(ierr.IsDatabase(err), "completion failed before activation: %v", err)
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
-	s.Require().NoError(err)
-	s.Require().Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
-
-	// The cleanup worker may already have fetched the old, unpaid copy.
-	worker := NewCheckoutSessionService(s.buildParams()).(*checkoutSessionService)
-	_, err = worker.terminateCheckoutSession(ctx, session, nil, false)
-	s.True(ierr.IsInvalidOperation(err), "a paid checkout must reject stale cleanup")
-	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
-	s.Require().NoError(err)
-
-	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusCompleted, current.CheckoutStatus)
-	active, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusPublished, active.Status)
-	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
-	replayed, err := s.GetStores().PaymentRepo.Get(ctx, payment.ID)
-	s.Require().NoError(err)
-	s.Equal(payment.SucceededAt, replayed.SucceededAt)
-	s.Empty(s.provider.refunds)
-}
-
-func (s *CheckoutPollSuite) TestLatestExpiryRetriesFailedPollRefund() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-	session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_late"}
-	s.provider.refundErr = ierr.NewError("gateway unavailable").Mark(ierr.ErrServiceUnavailable)
-
-	got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
-	s.Require().NoError(err)
-	s.Require().Equal(types.CheckoutStatusExpired, got.CheckoutStatus)
-	s.Require().Equal([]string{*session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
-
-	s.provider.refundErr = nil
-	worker := NewCheckoutSessionService(s.buildParams())
-	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
-	s.Require().NoError(err)
-	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
-	s.Require().NoError(err)
-	s.Equal([]string{*session.CheckoutPaymentID, "pay_late", *session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
-	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusExpired, current.CheckoutStatus)
-}
-
-func (s *CheckoutPollSuite) TestLatestExpiryRecoversDelayedChargeID() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-	session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded}
-
-	got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
-	s.Require().NoError(err)
-	s.Require().Equal(types.CheckoutStatusExpired, got.CheckoutStatus)
-	s.Empty(s.provider.refunds)
-
-	s.provider.state.GatewayPaymentID = "pay_delayed"
-	worker := NewCheckoutSessionService(s.buildParams())
-	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
-	s.Require().NoError(err)
-	s.Equal([]string{*session.CheckoutPaymentID, "pay_delayed"}, s.provider.refunds)
-	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(current.ProviderResult)
-	s.False(current.ProviderResult.CapturePending)
-	s.Equal("pay_delayed", current.ProviderResult.ProviderPaymentIntentID)
-}
-
-type checkoutDraftLock struct {
-	subscription.Repository
-	beforeLock func()
-}
-
-func (r *checkoutDraftLock) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
-	r.beforeLock()
-	sub, err := r.Repository.GetForUpdate(ctx, id)
-	if err == nil && sub.Status == types.StatusArchived {
-		// Like the Postgres lock, exclude drafts archived by the sweeper.
-		return nil, ierr.NewError("subscription not found").Mark(ierr.ErrNotFound)
-	}
-	return sub, err
-}
-
-func (s *CheckoutPollSuite) TestPollLosesDraftToCleanup() {
-	ctx := s.GetContext()
-	for _, status := range []types.CheckoutStatus{types.CheckoutStatusExpired, types.CheckoutStatusFailed} {
-		s.Run(status.String(), func() {
-			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-			session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
-			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-			s.provider.refunds = nil
-			s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_late"}
-			s.svc.SubRepo = &checkoutDraftLock{
-				Repository: s.GetStores().SubscriptionRepo,
-				beforeLock: func() {
-					var reason error
-					if status == types.CheckoutStatusFailed {
-						reason = ierr.NewError("payment failed").Mark(ierr.ErrInvalidOperation)
-					}
-					s.Require().NoError(s.svc.CleanupCheckoutSession(ctx, session.ID, reason))
-				},
-			}
-
-			got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
-			s.Require().NoError(err)
-			s.Equal(status, got.CheckoutStatus)
-			s.Equal([]string{*session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
-		})
-	}
-}
-
-func (s *CheckoutPollSuite) TestMissingDraftWithOpenSessionIsNotLatePayment() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	session.Configuration.CreateSubscriptionParams.SubscriptionID = "missing_draft"
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
-
-	err := s.svc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_001"})
-	s.True(ierr.IsNotFound(err))
-}
-
-func (s *CheckoutPollSuite) TestLatestPollRetryKeepsFirstConfirmedPaymentTime() {
-	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "pay_direct")
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
-	s.Require().NoError(err)
-	sub.PricingMode = types.SubscriptionPricingLatest
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-
-	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_direct"}
-	s.svc.SubRepo = &failingSubRepo{Repository: s.GetStores().SubscriptionRepo}
-	s.True(s.svc.refreshSessionFromGateway(ctx, session).stale)
-
-	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Require().Equal(types.CheckoutStatusPending, stored.CheckoutStatus)
-	s.Require().NotNil(stored.ProviderResult)
-	s.Require().NotNil(stored.ProviderResult.PaymentEventAt)
-	first := *stored.ProviderResult.PaymentEventAt
-	s.Equal("pay_direct", stored.ProviderResult.ProviderPaymentIntentID)
-	s.Equal(session.ProviderResult.NextAction, stored.ProviderResult.NextAction)
-
-	// Expiry is inclusive. A new service must reuse the observation across the deadline.
-	stored.ExpiresAt = first
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, stored))
-	retry := NewCheckoutSessionService(s.buildParams())
-	got, err := retry.GetAndReconcile(ctx, session.ID, types.Expand{})
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusCompleted, got.CheckoutStatus)
-	s.Empty(s.provider.refunds)
-	completed, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(first, *completed.ProviderResult.PaymentEventAt)
 }
 
 // ── the headline case ────────────────────────────────────────────────────────
@@ -1200,8 +954,8 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 				s.Equal(linkExpiry, session.ExpiresAt, "an instant charge keeps the link-sized expiry")
 				return
 			}
-			s.Equal(session.CreatedAt.Add(settlement), session.ExpiresAt,
-				"waiting for the gateway must not move the deadline beyond the validated term")
+			s.False(session.ExpiresAt.Before(time.Now().UTC().Add(settlement-time.Minute)),
+				"the session must outlive the debit it is waiting on")
 		})
 	}
 }

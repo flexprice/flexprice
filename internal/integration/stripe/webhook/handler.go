@@ -202,7 +202,7 @@ func (h *Handler) handlePaymentIntentSucceeded(ctx context.Context, event *strip
 
 		// Off-session charges never raise checkout.session.completed, so this is the only
 		// webhook that completes their session, or refunds them if it already ended.
-		handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, paymentIntent.ID, event.Created, services)
+		handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, paymentIntent.ID, services)
 		if err != nil || handled {
 			return err
 		}
@@ -1027,7 +1027,7 @@ func (h *Handler) handleCheckoutSessionCompleted(ctx context.Context, event *str
 
 	// A checkout session owns settlement for its own payment, so route to exactly one of
 	// it or the standalone path below — running both books the invoice twice.
-	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, piID, event.Created, services)
+	handled, err := h.handleCheckoutSessionForPayment(ctx, flexpricePaymentID, piID, services)
 	if err != nil || handled {
 		return err
 	}
@@ -1113,7 +1113,6 @@ func (h *Handler) handleCheckoutSessionForPayment(
 	ctx context.Context,
 	flexpricePaymentID string,
 	stripePaymentIntentID string,
-	eventUnix int64,
 	services *ServiceDependencies,
 ) (bool, error) {
 	if services == nil || services.CheckoutSessionService == nil {
@@ -1133,34 +1132,37 @@ func (h *Handler) handleCheckoutSessionForPayment(
 		return false, nil
 	}
 
-	if session.CheckoutStatus == types.CheckoutStatusInitiated || session.CheckoutStatus == types.CheckoutStatusPending {
-		providerResult := types.NewCheckoutPaymentResult(stripePaymentIntentID, eventUnix)
+	switch session.CheckoutStatus {
+	case types.CheckoutStatusInitiated, types.CheckoutStatusPending:
+		providerResult := &types.CheckoutProviderResult{
+			ProviderPaymentIntentID: stripePaymentIntentID,
+		}
 		if stripePaymentIntentID != "" {
 			providerResult.ProviderMetadata = map[string]string{
 				"stripe_payment_intent_id": stripePaymentIntentID,
 			}
 		}
-		err = services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, providerResult)
-		if err == nil {
+		if err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, providerResult); err != nil {
+			if ierr.IsAlreadyExists(err) {
+				h.logger.Info(ctx, "checkout session already completed",
+					"session_id", session.ID,
+					"stripe_payment_intent_id", stripePaymentIntentID)
+			} else {
+				h.logger.Error(ctx, "failed to complete checkout session",
+					"error", err,
+					"session_id", session.ID,
+					"flexprice_payment_id", flexpricePaymentID,
+					"stripe_payment_intent_id", stripePaymentIntentID,
+				)
+				// The session is still pending, so fail the webhook and let Stripe redeliver.
+				return false, err
+			}
+		} else {
 			h.logger.Info(ctx, "completed checkout session from stripe webhook",
 				"session_id", session.ID,
 				"flexprice_payment_id", flexpricePaymentID,
 				"stripe_payment_intent_id", stripePaymentIntentID)
-			return true, nil
 		}
-		if !ierr.IsAlreadyExists(err) {
-			h.logger.Error(ctx, "failed to complete checkout session", "error", err, "session_id", session.ID)
-			return false, err
-		}
-
-		// A concurrent completion and expiry both return AlreadyExists. Only an undelivered payment is refundable.
-		session, err = services.CheckoutSessionService.GetByPaymentID(types.WithForceWriter(ctx), flexpricePaymentID)
-		if err != nil || session == nil {
-			return true, err
-		}
-	}
-
-	switch session.CheckoutStatus {
 	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
 		h.refundLateCapturedPayment(ctx, session, flexpricePaymentID, stripePaymentIntentID, services)
 	default:

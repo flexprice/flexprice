@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -70,30 +69,6 @@ func (s *checkoutSessionService) executeCheckoutAction(ctx context.Context, sess
 
 // savePendingSession keeps a session the webhook already finished instead of failing on it.
 func (s *checkoutSessionService) savePendingSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	if session.Action == types.CheckoutActionCreateSubscription {
-		return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-			current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, session.ID)
-			if err != nil {
-				return err
-			}
-			if current.CheckoutStatus.IsTerminal() {
-				*session = *current
-				return nil
-			}
-
-			// A poll can observe payment as soon as the gateway handles are recorded.
-			merged := types.NewCheckoutProviderResultFrom(session.ProviderResult.ToProviderResult()).
-				Overlay(current.ProviderResult.ToProviderResult()).
-				Build()
-			if current.ProviderResult != nil {
-				merged.SettlementStarted = current.ProviderResult.SettlementStarted
-				merged.CapturePending = current.ProviderResult.CapturePending
-			}
-			session.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(merged)
-			return s.CheckoutSessionRepo.Update(txCtx, session)
-		})
-	}
-
 	err := s.CheckoutSessionRepo.Update(ctx, session)
 	if !ierr.IsNotFound(err) {
 		return err
@@ -350,41 +325,10 @@ func capMandateLimit(
 	return callerLimit
 }
 
-func (s *checkoutSessionService) expireLateCheckout(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
-		return err
-	}
-
-	return ierr.NewError("checkout session expired").
-		WithHint("The payment missed the checkout or subscription deadline.").
-		Mark(ierr.ErrAlreadyExists)
-}
-
-func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, session *domainCheckout.CheckoutSession, observedAt time.Time, providerResult *types.CheckoutProviderResult) error {
-	// Latest subscriptions also check the service term, using the same payment instant for both deadlines.
-	if session.Action == types.CheckoutActionCreateSubscription {
-		err := s.completeSubscriptionCheckout(ctx, session, observedAt, providerResult)
-		if !ierr.IsNotFound(err) {
-			return err
-		}
-
-		// Cleanup archives the draft and claims the session in one transaction.
-		// Only a confirmed terminal failure should route a capture to reconciliation.
-		current, readErr := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
-		if readErr != nil {
-			return readErr
-		}
-		if current.CheckoutStatus == types.CheckoutStatusExpired || current.CheckoutStatus == types.CheckoutStatusFailed {
-			return ierr.NewError("checkout session ended during payment completion").Mark(ierr.ErrAlreadyExists)
-		}
-		return err
-	}
-
-	if !session.ExpiresAt.IsZero() && observedAt.After(session.ExpiresAt) {
-		return s.expireLateCheckout(ctx, session)
-	}
-
+func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, session *domainCheckout.CheckoutSession, providerResult *types.CheckoutProviderResult) error {
 	switch session.Action {
+	case types.CheckoutActionCreateSubscription:
+		return s.completeSubscriptionCheckout(ctx, session, providerResult)
 	case types.CheckoutActionModifySubscription:
 		return s.completeModifySubscriptionCheckout(ctx, session, providerResult)
 	case types.CheckoutActionWalletTopup:
@@ -532,98 +476,74 @@ func (s *checkoutSessionService) completeWalletTopupCheckout(
 	)
 }
 
-func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Context, session *domainCheckout.CheckoutSession, observedAt time.Time, providerResult *types.CheckoutProviderResult) error {
-	ids := checkoutResourceIDs(session)
-	if ids.SubscriptionID == "" || ids.InvoiceID == "" || ids.PaymentID == "" {
+func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Context, session *domainCheckout.CheckoutSession, providerResult *types.CheckoutProviderResult) error {
+	var subscriptionId string
+	var invoiceId string
+	var paymentId string
+
+	if cfg := session.Configuration.ToCheckoutConfiguration(); cfg.CreateSubscriptionParams != nil {
+		subscriptionId = cfg.CreateSubscriptionParams.SubscriptionID
+	}
+	invoiceId = lo.FromPtr(session.CheckoutInvoiceID)
+	paymentId = lo.FromPtr(session.CheckoutPaymentID)
+
+	if session.Result != nil && session.Result.CreateSubscriptionResult != nil {
+		legacy := session.Result.CreateSubscriptionResult
+		if subscriptionId == "" {
+			subscriptionId = legacy.SubscriptionID
+		}
+		if invoiceId == "" {
+			invoiceId = legacy.InvoiceID
+		}
+		if paymentId == "" {
+			paymentId = legacy.PaymentID
+		}
+	}
+
+	if subscriptionId == "" || invoiceId == "" || paymentId == "" {
 		return ierr.NewError("session has no fulfillment result").
 			WithHint("checkout session must have been fulfilled before it can be completed").
 			WithReportableDetails(map[string]any{
 				"session_id":      session.ID,
-				"subscription_id": ids.SubscriptionID,
-				"invoice_id":      ids.InvoiceID,
-				"payment_id":      ids.PaymentID,
+				"subscription_id": subscriptionId,
+				"invoice_id":      invoiceId,
+				"payment_id":      paymentId,
 			}).
 			Mark(ierr.ErrValidation)
 	}
 
-	// Cleanup takes the same checkout lock before touching the draft. Commit the
-	// acceptance decision before finalization, which can call external providers.
+	// Read the current term from the writer. A cancellation edit can race a
+	// webhook and finalizing an invoice can itself cross the end of the term.
+	receivedAt := clock.Now()
 	var sub *subscription.Subscription
-	var paymentAt time.Time
-	var late bool
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, session.ID)
-		if err != nil {
-			return err
-		}
-		if current.CheckoutStatus.IsTerminal() {
-			return ierr.NewError("checkout session already ended").Mark(ierr.ErrAlreadyExists)
-		}
-
-		sub, err = s.SubRepo.GetForUpdate(txCtx, ids.SubscriptionID)
-		if err != nil {
-			return err
-		}
-
-		stored := current.ProviderResult.ToProviderResult()
-		if stored != nil && (stored.SettlementStarted || stored.CapturePending) && stored.ProviderPaymentIntentID != "" &&
-			providerResult.ProviderPaymentIntentID != "" && stored.ProviderPaymentIntentID != providerResult.ProviderPaymentIntentID {
-			return ierr.NewError("checkout is settling another payment").Mark(ierr.ErrInvalidOperation)
-		}
-		if stored != nil && stored.SettlementStarted {
-			if stored.PaymentEventAt == nil {
-				return ierr.NewError("accepted checkout payment is missing its timestamp").Mark(ierr.ErrInvalidOperation)
-			}
-			*providerResult = *stored
-			paymentAt = *stored.PaymentEventAt
-			return nil
-		}
-
-		paymentAt, late = subscriptionCheckoutPaymentTime(current, sub, observedAt, providerResult.PaymentEventAt)
-		if late {
-			return nil
-		}
-
-		merged := types.NewCheckoutProviderResultFrom(stored).Overlay(providerResult).Build()
-		merged.PaymentEventAt = &paymentAt
-		merged.SettlementStarted = true
-		*providerResult = *merged
-		return s.CheckoutSessionRepo.UpdateProviderResult(txCtx, session.ID, merged)
+		var err error
+		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionId)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if late {
-		return s.expireLateCheckout(ctx, session)
+
+	// A checkout created before term validation may outlive its draft. Use the
+	// existing expired-session path so a late capture can be reconciled.
+	if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft &&
+		sub.EndDate != nil && !sub.EndDate.After(receivedAt) {
+		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
+			return err
+		}
+
+		return ierr.NewError("checkout subscription term expired").
+			WithHint("The subscription ended before checkout completed.").
+			Mark(ierr.ErrAlreadyExists)
 	}
 
-	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, ids.InvoiceID, ids.PaymentID, providerResult); err != nil {
+	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
 		return err
 	}
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	return subSvc.activateDraftSubscription(ctx, sub, paymentAt)
-}
-
-func subscriptionCheckoutPaymentTime(
-	session *domainCheckout.CheckoutSession,
-	sub *subscription.Subscription,
-	observedAt time.Time,
-	eventAt *time.Time,
-) (paymentAt time.Time, late bool) {
-	paymentAt = observedAt
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		// Providers report seconds. A timestamp outside this checkout cannot qualify the payment.
-		if eventAt != nil && !eventAt.Before(session.CreatedAt.Truncate(time.Second)) && !eventAt.After(observedAt) {
-			paymentAt = *eventAt
-		}
-
-		if sub.SubscriptionStatus == types.SubscriptionStatusDraft && sub.EndDate != nil && !paymentAt.Before(*sub.EndDate) {
-			return paymentAt, true
-		}
-	}
-
-	return paymentAt, !session.ExpiresAt.IsZero() && paymentAt.After(session.ExpiresAt)
+	return subSvc.activateDraftSubscription(ctx, sub, receivedAt)
 }
 
 // finalizeCheckoutInvoiceAndPayment finalizes a DRAFT checkout invoice (idempotent),
@@ -640,18 +560,6 @@ func (s *checkoutSessionService) finalizeCheckoutInvoiceAndPayment(
 	if err != nil {
 		return err
 	}
-
-	// Activation can retry after the payment and invoice both settled.
-	if providerResult != nil && providerResult.SettlementStarted && invResp.InvoiceStatus == types.InvoiceStatusFinalized && invResp.PaymentStatus == types.PaymentStatusSucceeded {
-		paid, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), paymentID)
-		if err != nil {
-			return err
-		}
-		if paid.IsPaymentPaid() {
-			return nil
-		}
-	}
-
 	if invResp.InvoiceStatus != types.InvoiceStatusFinalized {
 		if err := invSvc.FinalizeInvoice(ctx, invoiceID, dto.FinalizeInvoiceRequest{
 			InvoiceStateChangeSource: dto.NewCheckoutSessionSource(sessionID),

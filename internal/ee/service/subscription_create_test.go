@@ -694,8 +694,8 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_ReplayIsIdem
 
 	// Applied directly, twice, so the second call is not short-circuited by the session's own
 	// terminal-status guard — this isolates the subscription-level replay guard.
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(), providerResult))
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(), providerResult))
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, providerResult))
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, providerResult))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
 	s.Require().NoError(err)
@@ -736,7 +736,7 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_LegacyResult
 	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
 
 	checkoutSvc := &checkoutSessionService{ServiceParams: subService.ServiceParams}
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(),
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session,
 		&types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_subs_legacy_001"}))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
@@ -1003,7 +1003,7 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_ProcessesPen
 		"the grant must still be unapplied while the subscription is a draft")
 
 	checkoutSvc := &checkoutSessionService{ServiceParams: subService.ServiceParams}
-	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session, clock.Now(),
+	s.Require().NoError(checkoutSvc.completeSubscriptionCheckout(ctx, session,
 		&types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_subs_grants_001"}))
 
 	after := s.firstApplicationFor(grants[0].ID)
@@ -2475,18 +2475,15 @@ func (s *SubscriptionServiceSuite) TestLatestPendingCheckoutProtectsDraftEnd() {
 func (s *SubscriptionServiceSuite) TestLatestCheckoutCompletionRespectsTerm() {
 	ctx := s.GetContext()
 	service := NewCheckoutSessionService(s.service.(*subscriptionService).ServiceParams)
-	now := clock.Now().Truncate(time.Second)
 	for _, tc := range []struct {
 		name       string
 		endsIn     time.Duration
-		eventAt    *time.Time
+		expired    bool
 		wantStatus types.CheckoutStatus
 	}{
-		{"valid payment activates the draft", 2 * time.Hour, nil, types.CheckoutStatusCompleted},
-		{"no event timestamp after term", -time.Minute, nil, types.CheckoutStatusExpired},
-		{"delayed timely capture", -time.Minute, lo.ToPtr(now.Add(-3 * time.Minute)), types.CheckoutStatusCompleted},
-		{"capture at term end", -time.Minute, lo.ToPtr(now.Add(-time.Minute)), types.CheckoutStatusExpired},
-		{"after session expiry", time.Hour, lo.ToPtr(now.Add(-time.Minute)), types.CheckoutStatusExpired},
+		{"valid payment activates the draft", 2 * time.Hour, false, types.CheckoutStatusCompleted},
+		{"subscription term ended", -time.Minute, false, types.CheckoutStatusExpired},
+		{"session expired during a live term", 2 * time.Hour, true, types.CheckoutStatusExpired},
 	} {
 		s.Run(tc.name, func() {
 			plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
@@ -2495,23 +2492,17 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutCompletionRespectsTerm() {
 			req.SubscriptionStatus = types.SubscriptionStatusDraft
 			req.Checkout = nil
 			req.StartDate = lo.ToPtr(clock.Now().Add(-time.Hour))
-			req.EndDate = lo.ToPtr(now.Add(tc.endsIn))
+			req.EndDate = lo.ToPtr(clock.Now().Add(tc.endsIn))
 			draft, err := s.service.CreateSubscription(ctx, req)
 			s.Require().NoError(err)
 			session, inv := s.seedCheckoutForDraft(draft)
-
-			if tc.eventAt != nil {
-				session.CreatedAt = now.Add(-time.Hour)
-				if tc.eventAt.Before(*req.EndDate) {
-					session.ExpiresAt = now.Add(-2 * time.Minute)
-				}
+			if tc.expired {
+				session.CreatedAt = clock.Now().Add(-time.Hour)
+				session.ExpiresAt = clock.Now().Add(-time.Minute)
 				s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
 			}
 
-			completionErr := service.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
-				ProviderPaymentIntentID: "pay_" + session.ID,
-				PaymentEventAt:          tc.eventAt,
-			})
+			completionErr := service.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_" + session.ID})
 			saved, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
 			s.Require().NoError(err)
 			s.Equal(tc.wantStatus, saved.CheckoutStatus)

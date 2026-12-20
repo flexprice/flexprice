@@ -64,7 +64,6 @@ const orderPaymentsTimeout = 3 * time.Second
 // PaymentLinkStatus captures the fields the FlexPrice sync path needs from a
 // Razorpay payment link fetch.
 type PaymentLinkStatus struct {
-	PaidAt *time.Time
 	// Status is the Razorpay-native payment link status:
 	// "created" | "partially_paid" | "paid" | "expired" | "cancelled".
 	Status string
@@ -990,21 +989,6 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	razorpayPaymentID string,
 	paymentService interfaces.PaymentService,
 ) error {
-	// Webhook redelivery can acknowledge an in-flight refund. The poll worker
-	// keeps its capture until the provider confirms the refund.
-	err := s.tryRefundLateCapture(ctx, flexpricePaymentID, razorpayPaymentID, paymentService)
-	if ierr.IsAlreadyExists(err) {
-		return nil
-	}
-	return err
-}
-
-func (s *PaymentService) tryRefundLateCapture(
-	ctx context.Context,
-	flexpricePaymentID string,
-	razorpayPaymentID string,
-	paymentService interfaces.PaymentService,
-) error {
 	lockKey := cache.GenerateKey(ctx, cache.PrefixRazorpayWebhookRefundLock, flexpricePaymentID)
 	lock, err := s.locker.AcquireLock(ctx, lockKey, refundLockTTL)
 	if err != nil {
@@ -1014,7 +998,8 @@ func (s *PaymentService) tryRefundLateCapture(
 			Mark(ierr.ErrInternal)
 	}
 	if !lock.AcquiredSuccessfully() {
-		return ierr.NewError("refund in progress for this payment").Mark(ierr.ErrAlreadyExists)
+		s.logger.Info(ctx, "refund already in progress for this payment, skipping", "payment_id", flexpricePaymentID)
+		return nil
 	}
 	defer func() {
 		if releaseErr := lock.Release(ctx); releaseErr != nil {
@@ -1055,27 +1040,17 @@ func (s *PaymentService) tryRefundLateCapture(
 			Mark(ierr.ErrInternal)
 	}
 
-	return s.recordLateCaptureRefund(ctx, existingPayment, razorpayPaymentID, refundID, paymentService)
-}
-
-func (s *PaymentService) recordLateCaptureRefund(
-	ctx context.Context,
-	existingPayment *dto.PaymentResponse,
-	razorpayPaymentID string,
-	refundID string,
-	paymentService interfaces.PaymentService,
-) error {
 	// A FAILED or VOIDED payment can't move again, so only the refund is recorded.
 	if existingPayment.PaymentStatus == types.PaymentStatusFailed || existingPayment.PaymentStatus == types.PaymentStatusVoided {
 		if refundID == "" {
 			return nil
 		}
 		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"razorpay_refund_id": refundID})
-		if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, dto.UpdatePaymentRequest{Metadata: &metadata}); err != nil {
+		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{Metadata: &metadata}); err != nil {
 			return ierr.WithError(err).
 				WithMessage("refund confirmed at Razorpay but failed to record it on the FlexPrice payment").
 				WithReportableDetails(map[string]interface{}{
-					"payment_id":          existingPayment.ID,
+					"payment_id":          flexpricePaymentID,
 					"razorpay_payment_id": razorpayPaymentID,
 					"razorpay_refund_id":  refundID,
 				}).
@@ -1085,7 +1060,7 @@ func (s *PaymentService) recordLateCaptureRefund(
 	}
 
 	if existingPayment.PaymentStatus != types.PaymentStatusSucceeded && existingPayment.PaymentStatus != types.PaymentStatusOverpaid {
-		if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, dto.UpdatePaymentRequest{
+		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{
 			PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
 			SucceededAt:      lo.ToPtr(clock.Now()),
 			GatewayPaymentID: lo.ToPtr(razorpayPaymentID),
@@ -1093,7 +1068,7 @@ func (s *PaymentService) recordLateCaptureRefund(
 			return ierr.WithError(err).
 				WithMessage("refund confirmed at Razorpay but failed to record the capture on the FlexPrice payment").
 				WithReportableDetails(map[string]interface{}{
-					"payment_id":          existingPayment.ID,
+					"payment_id":          flexpricePaymentID,
 					"razorpay_payment_id": razorpayPaymentID,
 					"razorpay_refund_id":  refundID,
 				}).
@@ -1110,11 +1085,11 @@ func (s *PaymentService) recordLateCaptureRefund(
 		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"razorpay_refund_id": refundID})
 		updateReq.Metadata = &metadata
 	}
-	if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, updateReq); err != nil {
+	if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, updateReq); err != nil {
 		return ierr.WithError(err).
 			WithMessage("refund confirmed at Razorpay but failed to update FlexPrice payment status").
 			WithReportableDetails(map[string]interface{}{
-				"payment_id":         existingPayment.ID,
+				"payment_id":         flexpricePaymentID,
 				"razorpay_refund_id": refundID,
 			}).
 			Mark(ierr.ErrInternal)
@@ -1180,16 +1155,6 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, razorpayPaymentID
 	return status, errorDescription, nil
 }
 
-// An authorization's created_at can significantly precede settlement. When no payment
-// timestamp is supplied, observe success before the separate order history request.
-func checkoutPaidAt(raw any) *time.Time {
-	if seconds, ok := raw.(float64); ok && seconds > 0 {
-		return lo.ToPtr(time.Unix(int64(seconds), 0).UTC())
-	}
-
-	return lo.ToPtr(clock.Now())
-}
-
 // GetPaymentLinkStatus fetches a Razorpay payment link and returns its status
 // plus the first captured pay_xxx from its payments array, if any.
 func (s *PaymentService) GetPaymentLinkStatus(ctx context.Context, paymentLinkID string) (*PaymentLinkStatus, error) {
@@ -1225,7 +1190,6 @@ func (s *PaymentService) GetPaymentLinkStatus(ctx context.Context, paymentLinkID
 			}
 			if id, ok := pm["payment_id"].(string); ok && id != "" {
 				out.RazorpayPaymentID = id
-				out.PaidAt = checkoutPaidAt(pm["captured_at"])
 				break
 			}
 		}
@@ -1260,7 +1224,6 @@ func (s *PaymentService) FailedOrderPaymentIDs(ctx context.Context, orderID stri
 // InvoiceStatus is the outcome of fetching a Razorpay invoice (inv_xxx), used on
 // the mandate-authorization checkout path.
 type InvoiceStatus struct {
-	PaidAt *time.Time
 	// Status is the Razorpay-native invoice status:
 	// "draft" | "issued" | "partially_paid" | "paid" | "cancelled" | "expired" | "deleted".
 	Status string
@@ -1291,9 +1254,6 @@ func (s *PaymentService) GetInvoiceStatus(ctx context.Context, invoiceID string)
 			Mark(ierr.ErrSystem)
 	}
 	out := &InvoiceStatus{Status: status}
-	if status == string(integrations.RazorpayInvoiceStatusPaid) {
-		out.PaidAt = checkoutPaidAt(result["paid_at"])
-	}
 	if paymentID, ok := result["payment_id"].(string); ok {
 		out.RazorpayPaymentID = paymentID
 	}

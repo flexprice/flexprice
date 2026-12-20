@@ -278,26 +278,6 @@ func TestCheckoutProviderResultBuilder_OverlayKeepsWhatTheCallerDoesNotKnow(t *t
 	assert.Equal(t, "link", got.ProviderMetadata["created_by"])
 }
 
-func TestCheckoutProviderResultBuilder_PaymentTimeBelongsToOneAttempt(t *testing.T) {
-	first := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
-	captured := first.Add(-time.Second)
-	stored := &CheckoutProviderResult{ProviderPaymentIntentID: "pay_1", PaymentEventAt: &first}
-	for _, tc := range []struct {
-		name   string
-		result CheckoutProviderResult
-		want   *time.Time
-	}{
-		{"same payment retry", CheckoutProviderResult{ProviderPaymentIntentID: "pay_1"}, &first},
-		{"provider supplies capture time", CheckoutProviderResult{ProviderPaymentIntentID: "pay_1", PaymentEventAt: &captured}, &captured},
-		{"different payment has no time", CheckoutProviderResult{ProviderPaymentIntentID: "pay_2"}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := NewCheckoutProviderResultFrom(stored).Overlay(&tc.result).Build()
-			assert.Equal(t, tc.want, got.PaymentEventAt)
-		})
-	}
-}
-
 // The built value is persisted, so it must not alias the caller's map.
 func TestCheckoutProviderResultBuilder_DoesNotAliasTheBase(t *testing.T) {
 	stored := &CheckoutProviderResult{ProviderMetadata: map[string]string{"k": "v"}}

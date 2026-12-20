@@ -78,8 +78,6 @@ type PaymentState struct {
 	// GatewayPaymentID is the provider's payment id, empty before anyone has paid.
 	GatewayPaymentID        string
 	FailedGatewayPaymentIDs []string
-	// PaymentEventAt is the time of successful payment when the provider exposes it.
-	PaymentEventAt *time.Time
 }
 
 // CheckoutProviderRequest is the unified input for all checkout provider adapters.

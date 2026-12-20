@@ -7,7 +7,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
-	"github.com/flexprice/flexprice/internal/clock"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -107,22 +106,6 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 		return reconcileResult{stale: true}
 	}
 
-	paid := state.Status == types.PaymentStatusSucceeded || state.Status == types.PaymentStatusOverpaid
-	result := &types.CheckoutProviderResult{
-		ProviderPaymentIntentID: state.GatewayPaymentID,
-		PaymentEventAt:          state.PaymentEventAt,
-	}
-	if result.PaymentEventAt == nil {
-		result.PaymentEventAt = lo.ToPtr(clock.Now())
-	}
-
-	if paid && session.Action == types.CheckoutActionCreateSubscription {
-		if err := s.recordCheckoutPaymentObservation(ctx, session.ID, result); err != nil {
-			s.Logger.Error(ctx, "failed to record checkout payment observation", "session_id", session.ID, "error", err)
-			return reconcileResult{stale: true}
-		}
-	}
-
 	failedIDs := state.FailedGatewayPaymentIDs
 	if state.Status == types.PaymentStatusFailed && state.GatewayPaymentID != "" {
 		failedIDs = append(failedIDs, state.GatewayPaymentID)
@@ -154,130 +137,29 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 	// link is still live and the customer may retry, and writing FAILED would close
 	// that window and then block the retry from reaching SUCCEEDED. Abandonment is the
 	// sweeper's job.
-	if !paid {
+	if state.Status != types.PaymentStatusSucceeded && state.Status != types.PaymentStatusOverpaid {
 		return reconcileResult{}
 	}
 
-	if err := s.CompleteCheckoutSession(ctx, session.ID, result); err != nil {
-		if ierr.IsAlreadyExists(err) {
-			if err := s.refundExpiredSubscriptionPayment(ctx, session); err != nil {
-				s.Logger.Error(ctx, "late checkout payment requires reconciliation",
-					"session_id", session.ID, "payment_id", *session.CheckoutPaymentID, "error", err)
-			}
+	// Carry the discovered pay_ into completion, which persists it onto the payment.
+	// Merging onto the stored result happens inside CompleteCheckoutSession.
+	var providerResult *types.CheckoutProviderResult
+	if state.GatewayPaymentID != "" {
+		providerResult = &types.CheckoutProviderResult{ProviderPaymentIntentID: state.GatewayPaymentID}
+	}
 
+	if err := s.CompleteCheckoutSession(ctx, session.ID, providerResult); err != nil {
+		// ErrAlreadyExists means the webhook, the sweeper, or a concurrent poll got
+		// there first. The work is done; reporting failure would be wrong.
+		if ierr.IsAlreadyExists(err) {
 			return reconcileResult{completed: true}
 		}
-
 		s.Logger.Error(ctx, "checkout poll completion failed",
 			"session_id", session.ID, "error", err)
 		return reconcileResult{stale: true}
 	}
 
 	return reconcileResult{completed: true}
-}
-
-// Commit the first confirmed time separately so a failed completion can retry after expiry.
-func (s *checkoutSessionService) recordCheckoutPaymentObservation(ctx context.Context, id string, result *types.CheckoutProviderResult) error {
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, id)
-		if err != nil {
-			return err
-		}
-		if current.CheckoutStatus == types.CheckoutStatusCompleted {
-			return nil
-		}
-
-		stored := current.ProviderResult.ToProviderResult()
-		if stored != nil && (stored.SettlementStarted || stored.CapturePending) {
-			if stored.ProviderPaymentIntentID != "" && result.ProviderPaymentIntentID != "" && stored.ProviderPaymentIntentID != result.ProviderPaymentIntentID {
-				return ierr.NewError("checkout already has a different capture").Mark(ierr.ErrInvalidOperation)
-			}
-			result.PaymentEventAt = stored.PaymentEventAt
-			if stored.ProviderPaymentIntentID == "" && result.ProviderPaymentIntentID != "" {
-				stored.ProviderPaymentIntentID = result.ProviderPaymentIntentID
-				return s.CheckoutSessionRepo.UpdateProviderResult(txCtx, id, stored)
-			}
-			return nil
-		}
-
-		merged := types.NewCheckoutProviderResultFrom(stored).Overlay(result).Build()
-		merged.CapturePending = true
-		return s.CheckoutSessionRepo.UpdateProviderResult(txCtx, id, merged)
-	})
-}
-
-// Polling and webhook retries must share the provider's late-capture refund path.
-type lateCaptureRefunder interface {
-	RefundLateCapturedPayment(ctx context.Context, paymentID, providerPaymentID string, payments interfaces.PaymentService) error
-}
-
-func (s *checkoutSessionService) refundExpiredSubscriptionPayment(ctx context.Context, session *domainCheckout.CheckoutSession) error {
-	if session.Action != types.CheckoutActionCreateSubscription {
-		return nil
-	}
-
-	// Another poll may have completed the checkout. Refund only a confirmed terminal failure.
-	current, err := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
-	if err != nil {
-		return err
-	}
-	if current.CheckoutStatus != types.CheckoutStatusExpired && current.CheckoutStatus != types.CheckoutStatusFailed {
-		return nil
-	}
-	if current.ProviderResult == nil || !current.ProviderResult.CapturePending {
-		return nil
-	}
-	gatewayID := current.ProviderResult.ProviderPaymentIntentID
-	if current.CheckoutPaymentID == nil {
-		return ierr.NewError("missing payment for late checkout").Mark(ierr.ErrValidation)
-	}
-
-	ctx, err = s.scopeCheckout(ctx, current.CustomerID, current.PaymentProvider)
-	if err != nil {
-		return err
-	}
-	provider, err := s.resolveCheckoutProvider(ctx, current.PaymentProvider)
-	if err != nil {
-		return err
-	}
-	refunder, ok := provider.(lateCaptureRefunder)
-	if !ok {
-		return ierr.NewError("checkout provider cannot refund a late capture").Mark(ierr.ErrNotImplemented)
-	}
-
-	// A paid link can precede the gateway's assignment of its charge ID.
-	if gatewayID == "" {
-		state, err := s.fetchProviderPaymentState(ctx, current)
-		if err != nil {
-			return err
-		}
-		if state == nil || state.GatewayPaymentID == "" || (state.Status != types.PaymentStatusSucceeded && state.Status != types.PaymentStatusOverpaid) {
-			return ierr.NewError("late checkout capture has no confirmed gateway payment ID").Mark(ierr.ErrInvalidOperation)
-		}
-		gatewayID = state.GatewayPaymentID
-	}
-
-	if err := refunder.RefundLateCapturedPayment(ctx, *current.CheckoutPaymentID, gatewayID, NewPaymentService(s.ServiceParams)); err != nil {
-		return err
-	}
-
-	// A crash before this write replays the same idempotent provider refund.
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		locked, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, current.ID)
-		if err != nil {
-			return err
-		}
-		if locked.ProviderResult == nil || !locked.ProviderResult.CapturePending {
-			return nil
-		}
-		if id := locked.ProviderResult.ProviderPaymentIntentID; id != "" && id != gatewayID {
-			return nil
-		}
-
-		locked.ProviderResult.ProviderPaymentIntentID = gatewayID
-		locked.ProviderResult.CapturePending = false
-		return s.CheckoutSessionRepo.UpdateProviderResult(txCtx, locked.ID, locked.ProviderResult.ToProviderResult())
-	})
 }
 
 // fetchProviderPaymentState asks the session's provider what happened to its payment.

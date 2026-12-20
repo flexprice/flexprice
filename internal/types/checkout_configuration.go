@@ -433,33 +433,12 @@ type CheckoutProviderResult struct {
 	// Stripe returns this at link creation (pi_xxx); others populate it from the webhook payload.
 	ProviderPaymentIntentID string `json:"provider_payment_intent_id,omitempty"`
 
-	// PaymentEventAt is the provider's successful payment event or the first confirmed poll observation.
-	PaymentEventAt *time.Time `json:"payment_event_at,omitempty"`
-
-	// SettlementStarted protects an accepted subscription payment from expiry until delivery finishes.
-	SettlementStarted bool `json:"settlement_started,omitempty"`
-
-	// CapturePending tracks a successful poll until the checkout delivers service or refunds it.
-	CapturePending bool `json:"capture_pending,omitempty"`
-
 	// ExpiresAt is the provider URL expiry. When set and earlier than the session expiry,
 	// executeCheckoutAction tightens the session expiry to match.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
 	// ProviderMetadata holds provider-specific data not needed for business logic.
 	ProviderMetadata map[string]string `json:"provider_metadata,omitempty"`
-}
-
-// NewCheckoutPaymentResult carries the success event time from an authenticated webhook.
-// Gateway object creation can precede payment by days.
-func NewCheckoutPaymentResult(paymentID string, eventUnix int64) *CheckoutProviderResult {
-	result := &CheckoutProviderResult{ProviderPaymentIntentID: paymentID}
-	if eventUnix > 0 {
-		at := time.Unix(eventUnix, 0).UTC()
-		result.PaymentEventAt = &at
-	}
-
-	return result
 }
 
 // CheckoutProviderResultBuilder assembles a CheckoutProviderResult, optionally on top
@@ -506,13 +485,8 @@ func (b *CheckoutProviderResultBuilder) Overlay(r *CheckoutProviderResult) *Chec
 	if r.ProviderSessionID != "" {
 		b.result.ProviderSessionID = r.ProviderSessionID
 	}
-	if r.ProviderPaymentIntentID != "" && r.ProviderPaymentIntentID != b.result.ProviderPaymentIntentID {
-		// A different charge cannot inherit the previous attempt's payment time.
-		b.result.PaymentEventAt = nil
+	if r.ProviderPaymentIntentID != "" {
 		b.result.ProviderPaymentIntentID = r.ProviderPaymentIntentID
-	}
-	if r.PaymentEventAt != nil {
-		b.result.PaymentEventAt = r.PaymentEventAt
 	}
 	if r.ExpiresAt != nil {
 		b.result.ExpiresAt = r.ExpiresAt

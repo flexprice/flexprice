@@ -2206,21 +2206,6 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	stripePaymentIntentID string,
 	paymentService interfaces.PaymentService,
 ) error {
-	// Webhook redelivery can acknowledge an in-flight refund. The poll worker
-	// keeps its capture until the provider confirms the refund.
-	err := s.tryRefundLateCapture(ctx, flexpricePaymentID, stripePaymentIntentID, paymentService)
-	if ierr.IsAlreadyExists(err) {
-		return nil
-	}
-	return err
-}
-
-func (s *PaymentService) tryRefundLateCapture(
-	ctx context.Context,
-	flexpricePaymentID string,
-	stripePaymentIntentID string,
-	paymentService interfaces.PaymentService,
-) error {
 	lockKey := cache.GenerateKey(ctx, cache.PrefixStripeWebhookRefundLock, flexpricePaymentID)
 	lock, err := s.locker.AcquireLock(ctx, lockKey, refundLockTTL)
 	if err != nil {
@@ -2230,7 +2215,8 @@ func (s *PaymentService) tryRefundLateCapture(
 			Mark(ierr.ErrInternal)
 	}
 	if !lock.AcquiredSuccessfully() {
-		return ierr.NewError("refund in progress for this payment").Mark(ierr.ErrAlreadyExists)
+		s.logger.Info(ctx, "refund already in progress for this payment, skipping", "payment_id", flexpricePaymentID)
+		return nil
 	}
 	defer func() {
 		if releaseErr := lock.Release(ctx); releaseErr != nil {
