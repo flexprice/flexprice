@@ -843,12 +843,20 @@ func buildCheckoutDraftInvoice(
 	invSvc := NewInvoiceService(params)
 	req.ReferencePoint = types.ReferencePointPeriodStart
 	req.SourceType = types.InvoiceSourceTypeCheckout
-	invResp, err := invSvc.CreateDraftInvoiceForSubscription(ctx, req)
-	if err != nil {
-		return nil, false, err
-	}
-
-	inv, skipped, err := invSvc.ComputeInvoice(ctx, invResp.ID, nil)
+	// A catalog change can invalidate an opening between insertion and computation.
+	// Commit the draft only after the schedule used for billing has passed validation.
+	var invResp *dto.InvoiceResponse
+	var inv *invoice.Invoice
+	var skipped bool
+	err := params.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		invResp, err = invSvc.CreateDraftInvoiceForSubscription(txCtx, req)
+		if err != nil {
+			return err
+		}
+		inv, skipped, err = invSvc.ComputeInvoice(txCtx, invResp.ID, nil)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}

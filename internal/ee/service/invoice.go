@@ -497,9 +497,15 @@ func truncatedToMinute(t *time.Time) *time.Time {
 // CreateDraftInvoiceForSubscription creates a zero-dollar draft invoice without line items for a subscription period.
 // No invoice number is assigned. Use ComputeInvoice to populate line items and FinalizeInvoice to assign the number.
 func (s *invoiceService) CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error) {
-	sub, _, err := s.SubRepo.GetWithLineItems(ctx, req.SubscriptionID)
+	sub, lines, err := s.SubRepo.GetWithLineItems(ctx, req.SubscriptionID)
 	if err != nil {
 		return nil, err
+	}
+	if req.SourceType == types.InvoiceSourceTypeCheckout && sub.PricingMode == types.SubscriptionPricingLatest &&
+		req.ReferencePoint == types.ReferencePointPeriodStart && req.PeriodStart.Equal(sub.StartDate) {
+		if err := validateLatestOpening(sub.StartDate, lines); err != nil {
+			return nil, err
+		}
 	}
 	billingPeriodStr := string(sub.BillingPeriod)
 	invoicingCustomerID := sub.GetInvoicingCustomerID()
