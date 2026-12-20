@@ -52,6 +52,7 @@ func TestClassifyDelivery(t *testing.T) {
 		"rejected":               {ierr.NewError("bad address").Mark(ierr.ErrValidation), deliveryFailed},
 		"attachment unavailable": {pdfUnavailable, deliveryDeferred},
 		"mailbox backing off":    {errMailboxBackoff, deliveryDeferred},
+		"sender switched":        {errSenderSwitched, deliveryDeferred},
 		"rate limited":           {ierr.NewError("429").Mark(ierr.ErrTooManyRequests), deliveryRateLimited},
 		"provider down":          {ierr.NewError("503").Mark(ierr.ErrServiceUnavailable), deliveryProviderDown},
 		"other":                  {errors.New("db timeout"), deliveryDeferred},

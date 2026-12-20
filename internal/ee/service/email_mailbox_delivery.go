@@ -30,7 +30,13 @@ type mailboxSend struct {
 // the log id is the provider idempotency key.
 func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
 	if err := s.mailboxUsable(ctx, e); err != nil {
-		return s.failIfPermanent(ctx, e, err)
+		// The mailbox was lost after the first check: the same locked fallback applies. A switched email goes on its
+		// next dispatch, composed for the shared sender.
+		moved, err := s.fallBackIfMailboxUnusable(ctx, e)
+		if err == nil && moved.DeliveryStatus == types.EmailDeliveryStatusQueued && moved.Provider != types.EmailProviderNylas {
+			return errSenderSwitched
+		}
+		return err
 	}
 	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, e.Metadata[emailMetaNylasConnectionID])
 	if err != nil {
@@ -272,6 +278,9 @@ func mailboxRetryDelay(err error, attempt int) time.Duration {
 
 // errMailboxBackoff leaves a rate-limited mailbox email queued until Nylas's requested wait has passed.
 var errMailboxBackoff = errors.New("mailbox email is waiting out a rate limit")
+
+// errSenderSwitched leaves an email queued that moved to the shared sender after it was composed for the mailbox.
+var errSenderSwitched = errors.New("email moved to the shared sender")
 
 // mailboxBackingOff reports a mailbox email still inside its rate-limit wait.
 func mailboxBackingOff(e *emaillog.EmailLog) bool {

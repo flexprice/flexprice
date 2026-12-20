@@ -462,6 +462,24 @@ func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.
 	require.NotEmpty(t, got.Metadata[emailMetaMailboxFallback])
 }
 
+func TestReminderEmail_MailboxLostAfterComposingStillFallsBack(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+
+	// As if the mailbox passed the first check, then disconnected while the email was composed for it.
+	err := svc.deliverFromMailbox(ctx, e, &composedEmail{})
+	require.ErrorIs(t, err, errSenderSwitched)
+	require.Equal(t, deliveryDeferred, classifyDelivery(err))
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: the shared sender takes it")
+	require.Equal(t, types.EmailProviderLocal, got.Provider)
+
+	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
+	require.Contains(t, f.sent.all()[0].From, "@mail.test")
+}
+
 func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	e := queueForMailbox(ctx, t, f, "")
