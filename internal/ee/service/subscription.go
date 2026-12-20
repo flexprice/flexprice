@@ -693,6 +693,35 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	}, nil
 }
 
+func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subscription.Subscription) (*subscription.Subscription, error) {
+	items, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, ierr.NewError("no eligible plan prices").
+			WithHint("Add a matching plan price before choosing latest pricing.").
+			Mark(ierr.ErrValidation)
+	}
+	return subscription.NewSubscriptionBuilder(sub).WithLineItems(items).Build(), nil
+}
+
+// Before the service starts, a publication can replace even the first price.
+// A prepaid invoice would then refer to a rate outside the service interval.
+func validateLatestOpening(start time.Time, lines []*subscription.SubscriptionLineItem) error {
+	if !start.After(clock.Now()) {
+		return nil
+	}
+	for _, line := range lines {
+		if line.InvoiceCadence == types.InvoiceCadenceAdvance && line.IsActive(start) {
+			return ierr.NewError("cannot prepay a future start with latest pricing").
+				WithHint("Activate a draft when service starts, or use manual pricing to invoice in advance today.").
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
 // CreateSubscription creates a subscription and its opening invoice, then runs post-commit side effects.
 func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	var result *subscriptionCoreResult

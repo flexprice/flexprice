@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/price"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
@@ -119,4 +120,35 @@ func TestPlanLineHistorySkipsUnbilledAdvanceVersions(t *testing.T) {
 	require.Equal(t, second.ID, lines[0].PriceID)
 	require.Nil(t, lines[0].PredecessorLineItemID)
 	require.Equal(t, third.ID, lines[1].PriceID)
+}
+
+func TestLatestUsageTerms(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		period  types.BillingPeriod
+		cadence types.InvoiceCadence
+		minimum *decimal.Decimal
+		valid   bool
+	}{
+		{"recurring in arrears", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceArrear, nil, true},
+		{"prepaid usage", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceAdvance, nil, false},
+		{"one-time usage has no metering window", types.BILLING_PERIOD_ONETIME, types.InvoiceCadenceAdvance, nil, false},
+		{"legacy one-time arrears", types.BILLING_PERIOD_ONETIME, types.InvoiceCadenceArrear, nil, false},
+		{"usage minimum", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceArrear, new(decimal.NewFromInt(2)), false},
+		{"missing cadence", types.BILLING_PERIOD_MONTHLY, "", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateLatestPlanPrice(&price.Price{
+				Type:           types.PRICE_TYPE_USAGE,
+				BillingPeriod:  tc.period,
+				InvoiceCadence: tc.cadence,
+				MinQuantity:    tc.minimum,
+			})
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.True(t, ierr.IsValidation(err), "%v", err)
+		})
+	}
 }

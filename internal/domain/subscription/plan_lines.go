@@ -127,13 +127,23 @@ func ValidateLatestPlanPrice(p *price.Price) error {
 	if p.Type != types.PRICE_TYPE_USAGE {
 		return nil
 	}
-	if p.InvoiceCadence != types.InvoiceCadenceArrear || p.BillingPeriod == types.BILLING_PERIOD_ONETIME ||
-		p.MinQuantity != nil {
-		return ierr.NewError("unsupported usage terms for latest pricing").
-			WithHint("Choose a recurring usage rate in arrears without a minimum quantity or create a manual subscription.").
+	// The price API forbids a usage minimum in either mode. Reject legacy data too.
+	if p.MinQuantity != nil {
+		return ierr.NewError("min_quantity cannot be set for usage pricing").
+			WithHint("Remove the minimum quantity from this usage price.").
 			Mark(ierr.ErrValidation)
 	}
-	return nil
+	if p.BillingPeriod == types.BILLING_PERIOD_ONETIME {
+		return types.SubscriptionPricingLatest.RequireManual(types.ManualOneTimeUsage)
+	}
+	switch p.InvoiceCadence {
+	case types.InvoiceCadenceArrear:
+		return nil
+	case types.InvoiceCadenceAdvance:
+		return types.SubscriptionPricingLatest.RequireManual(types.ManualAdvanceUsage)
+	default:
+		return ierr.NewError("invalid usage invoice cadence").WithHint("Set an invoice cadence for this usage price.").Mark(ierr.ErrValidation)
+	}
 }
 
 func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName string, opening func(time.Time) time.Time) (*SubscriptionLineItem, error) {

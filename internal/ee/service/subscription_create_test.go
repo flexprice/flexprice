@@ -1931,6 +1931,10 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	usage.Amount = decimal.RequireFromString("0.1")
 	usage.MeterID = s.testData.meters.apiCalls.ID
 	s.Require().NoError(stored.PriceRepo.Create(ctx, usage))
+	quarterly := fixed.CopyWith(ctx, nil)
+	quarterly.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	quarterly.BillingPeriod = types.BILLING_PERIOD_QUARTER
+	s.Require().NoError(stored.PriceRepo.Create(ctx, quarterly))
 	req := s.checkoutCreateRequest(p.ID)
 	req.Checkout = nil
 	req.PricingMode = types.SubscriptionPricingLatest
@@ -1941,6 +1945,7 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	s.Equal(types.SubscriptionPricingLatest, sub.PricingMode)
 	s.Require().Len(lines, 3)
 	for _, line := range lines {
+		s.NotEqual(quarterly.ID, line.PriceID)
 		s.Equal(resp.ID, subscription.PlanLineOwner(line.ID))
 		loaded, err := stored.SubscriptionLineItemRepo.Get(ctx, line.ID)
 		s.Require().NoError(err)

@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -68,6 +69,94 @@ type priceService struct {
 
 func NewPriceService(params ServiceParams) PriceService {
 	return &priceService{ServiceParams: params}
+}
+
+// Shared locks let signups proceed together. Publication must see a concurrent
+// first enrollment before it can backdate a fee or introduce incompatible terms.
+func planPricingLock(ctx context.Context, planID string) postgres.LockRequest {
+	return postgres.LockRequest{Key: "plan_pricing:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + planID}
+}
+
+func (s *priceService) lockPlanPricing(ctx context.Context, planID string) (bool, error) {
+	if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, planID)); err != nil {
+		return false, err
+	}
+	f := types.NewDefaultQueryFilter()
+	f.Limit = lo.ToPtr(1)
+	f.Sort = lo.ToPtr("id")
+	f.Status = lo.ToPtr(types.StatusPublished)
+	// Drafts must still activate, and historical invoice references must survive cancellation.
+	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:        f,
+		PlanID:             planID,
+		PricingMode:        types.SubscriptionPricingLatest,
+		SubscriptionStatus: types.AllSubscriptionStatuses(),
+	})
+	return len(subs) > 0, err
+}
+
+// preparePlanPublication locks distinct plans in the same order for single and bulk writes.
+func (s *priceService) preparePlanPublication(ctx context.Context, items []dto.CreatePriceRequest, prices []*price.Price) error {
+	plans := map[string]bool{}
+	for _, item := range items {
+		if item.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+			plans[item.EntityID] = false
+		}
+	}
+	ids := lo.Keys(plans)
+	sort.Strings(ids)
+	for _, id := range ids {
+		latest, err := s.lockPlanPricing(ctx, id)
+		if err != nil {
+			return err
+		}
+		plans[id] = latest
+	}
+	for i := range items {
+		item := &items[i]
+		if item.EntityType != types.PRICE_ENTITY_TYPE_PLAN || !plans[item.EntityID] {
+			continue
+		}
+		if err := subscription.ValidateLatestPlanPrice(prices[i]); err != nil {
+			return err
+		}
+		// Replacement starts are set by UpdatePrice at the exact end of the old price.
+		if item.ParentPriceID == "" {
+			now := clock.Now()
+			if item.StartDate != nil && item.StartDate.Before(now) {
+				return types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
+			}
+			if item.StartDate == nil {
+				item.StartDate = &now
+				prices[i].StartDate = &now
+			}
+		}
+		if item.EndDate != nil && item.StartDate != nil && !item.EndDate.After(*item.StartDate) {
+			return ierr.NewError("empty plan price interval").WithHint("End a price after it starts.").Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
+// Re-read through the transaction after acquiring the plan lock. A cached rate
+// may still look open after a concurrent edit has committed its replacement.
+func (s *priceService) checkPlanTermination(ctx context.Context, planID, priceID string, effective *time.Time) (bool, error) {
+	latest, err := s.lockPlanPricing(ctx, planID)
+	if err != nil || !latest {
+		return false, err
+	}
+	if effective != nil && effective.Before(clock.Now()) {
+		return false, types.SubscriptionPricingLatest.RequireManual(types.ManualBackdatedPrice)
+	}
+	f := types.NewNoLimitPriceFilter().WithPriceIDs([]string{priceID}).WithAllowExpiredPrices(true)
+	fresh, err := s.PriceRepo.List(ctx, f)
+	if err != nil {
+		return false, err
+	}
+	if len(fresh) != 1 || fresh[0].EndDate != nil {
+		return false, ierr.NewError("price was already terminated").Mark(ierr.ErrValidation)
+	}
+	return true, nil
 }
 
 func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceRequest) (*dto.PriceResponse, error) {

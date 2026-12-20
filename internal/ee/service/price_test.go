@@ -3510,7 +3510,12 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	s.Require().NoError(err)
 	s.Require().NotNil(v1.StartDate)
 	s.False(v1.StartDate.Before(now))
-	_, err = s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{EffectiveFrom: &past})
+	_, err = s.priceService.UpdatePrice(ctx, v1.ID, dto.UpdatePriceRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
+		EffectiveFrom: v1.StartDate,
+	})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	err = s.priceService.DeletePrice(ctx, v1.ID, dto.DeletePriceRequest{EndDate: &past})
 	s.Require().True(ierr.IsValidation(err), "%v", err)
 	future := now.AddDate(0, 1, 0)
 	params := s.serviceParams

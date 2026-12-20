@@ -751,23 +751,28 @@ func (m SubscriptionPricingMode) Validate() error {
 type ManualPricingFeature string
 
 const (
-	ManualLineChanges ManualPricingFeature = "line item changes, overrides and seat quantities"
-	ManualLineCoupons ManualPricingFeature = "line item coupons"
-	ManualCommitments ManualPricingFeature = "commitments"
-	ManualTrials      ManualPricingFeature = "trials"
-	ManualPhases      ManualPricingFeature = "subscription phases"
-	ManualAddons      ManualPricingFeature = "add-ons"
-	ManualHierarchy   ManualPricingFeature = "inheritance and grouped invoicing"
-	ManualPlanChanges ManualPricingFeature = "plan changes"
-	ManualPause       ManualPricingFeature = "pausing a subscription"
-	ManualProration   ManualPricingFeature = "changing proration"
-	ManualThresholds  ManualPricingFeature = "automatic invoice thresholds"
+	ManualPriceSelection ManualPricingFeature = "selecting specific plan prices or mixing recurring billing periods"
+	ManualBackdatedPrice ManualPricingFeature = "backdating plan prices"
+	ManualAdvanceUsage   ManualPricingFeature = "usage billed in advance"
+	ManualOneTimeUsage   ManualPricingFeature = "one-time usage charges"
+	ManualLineChanges    ManualPricingFeature = "line item changes, overrides and seat quantities"
+	ManualLineCoupons    ManualPricingFeature = "line item coupons"
+	ManualCommitments    ManualPricingFeature = "commitments"
+	ManualTrials         ManualPricingFeature = "trials"
+	ManualPhases         ManualPricingFeature = "subscription phases"
+	ManualAddons         ManualPricingFeature = "add-ons"
+	ManualHierarchy      ManualPricingFeature = "inheritance and grouped invoicing"
+	ManualPlanChanges    ManualPricingFeature = "plan changes"
+	ManualPause          ManualPricingFeature = "pausing a subscription"
+	ManualProration      ManualPricingFeature = "changing proration"
+	ManualThresholds     ManualPricingFeature = "automatic invoice thresholds"
 )
 
 // Validate limits the pricing error hint to known operations.
 func (f ManualPricingFeature) Validate() error {
 	switch f {
-	case ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
+	case ManualPriceSelection, ManualBackdatedPrice, ManualAdvanceUsage, ManualOneTimeUsage,
+		ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
 		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds:
 		return nil
 	default:
@@ -786,8 +791,14 @@ func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) err
 	if m.Default() == SubscriptionPricingManual {
 		return nil
 	}
-	return ierr.NewError("subscription follows plan prices").
-		WithHintf("Use manual pricing for %s.", feature).
-		WithReportableDetails(map[string]any{"feature": feature}).
-		Mark(ierr.ErrValidation)
+	err := ierr.NewError("subscription follows plan prices").
+		WithReportableDetails(map[string]any{"feature": feature})
+	switch feature {
+	case ManualBackdatedPrice:
+		return err.WithHint("This plan has Latest subscriptions. Omit the effective date to publish now or schedule a future change.").Mark(ierr.ErrValidation)
+	case ManualAdvanceUsage, ManualOneTimeUsage:
+		return err.WithHint("Latest subscriptions require recurring usage prices billed in arrears.").Mark(ierr.ErrValidation)
+	default:
+		return err.WithHintf("Use manual pricing for %s.", feature).Mark(ierr.ErrValidation)
+	}
 }

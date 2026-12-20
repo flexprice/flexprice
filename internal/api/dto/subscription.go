@@ -2517,7 +2517,9 @@ func (r CreateSubscriptionRequest) ValidatePricingMode() error {
 		return nil
 	}
 	switch {
-	case r.IncludePriceIDs != nil || len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 || r.MarkupPercent != nil:
+	case r.IncludePriceIDs != nil:
+		return r.PricingMode.RequireManual(types.ManualPriceSelection)
+	case len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 || r.MarkupPercent != nil:
 		return r.PricingMode.RequireManual(types.ManualLineChanges)
 	case len(r.LineItemCoupons) > 0:
 		return r.PricingMode.RequireManual(types.ManualLineCoupons)
