@@ -2,9 +2,11 @@ package logger
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel/attribute"
@@ -97,4 +99,33 @@ func TestLoggerDisabledLevelDoesNotAllocateContextFields(t *testing.T) {
 		l.Debug(ctx, "m", "k", "v")
 	})
 	assert.LessOrEqual(t, allocs, float64(2))
+}
+
+func TestLoggerErrorCarriesErrorHintAndDetails(t *testing.T) {
+	builtErr := ierr.NewError("meter not found").
+		WithHint("Meter with ID feat_1 not found").
+		WithReportableDetails(map[string]any{"meter_id": "feat_1"}).
+		Mark(ierr.ErrNotFound)
+
+	tests := []struct {
+		name        string
+		fields      []any
+		wantHint    any
+		wantDetails any
+	}{
+		{name: "ierr value", fields: []any{"error", builtErr}, wantHint: "Meter with ID feat_1 not found", wantDetails: map[string]any{"meter_id": "feat_1"}},
+		{name: "Err helper", fields: Err(builtErr), wantHint: "Meter with ID feat_1 not found", wantDetails: map[string]any{"meter_id": "feat_1"}},
+		{name: "plain error", fields: []any{"error", errors.New("boom")}},
+		{name: "string error field", fields: []any{"error", "boom"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l, logs := newObserved(zapcore.InfoLevel)
+			l.Error(context.Background(), "failed", tc.fields...)
+
+			fields := logs.All()[0].ContextMap()
+			assert.Equal(t, tc.wantHint, fields["error_hint"])
+			assert.Equal(t, tc.wantDetails, fields["error_details"])
+		})
+	}
 }
