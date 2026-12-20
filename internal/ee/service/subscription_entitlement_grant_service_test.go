@@ -496,3 +496,32 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksOnlyCoveredPeriods(
 		})
 	}
 }
+
+func (s *SubscriptionServiceSuite) TestLatestPricePublicationKeepsAlreadyEarnedGrantInCurrentCycle() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	start := clock.Now().UTC().Truncate(time.Second).AddDate(0, 0, -5)
+
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.StartDate = &start
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+		StartDate:         &start,
+		EndDate:           lo.ToPtr(start.AddDate(0, 0, 2)),
+	}}
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+
+	prices := NewPriceService(s.service.(*subscriptionService).ServiceParams)
+	change := tieredGrantPlanPrice(plan.ID, s.testData.meters.apiCalls.ID)
+	_, err = prices.CreatePrice(ctx, change)
+	s.Require().ErrorContains(err, "tiered")
+
+	change.StartDate = &sub.CurrentPeriodEnd
+	_, err = prices.CreatePrice(ctx, change)
+	s.Require().NoError(err)
+}
