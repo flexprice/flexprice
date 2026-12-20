@@ -298,7 +298,18 @@ func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {
 	require.NoError(t, err)
 	activatedAt := p.start.Add(500 * time.Millisecond)
 	activated := subscription.NewSubscriptionBuilder(draft).WithActivatedAt(activatedAt).Build()
-	require.NoError(t, repo.Update(ctx, activated))
+	var inside *subscription.Subscription
+	err = p.client.WithTx(ctx, func(txCtx context.Context) error {
+		if err := repo.Update(txCtx, activated); err != nil {
+			return err
+		}
+		var err error
+		inside, err = repo.Get(txCtx, p.latest)
+		return err
+	})
+	require.NoError(t, err)
+	require.NotNil(t, inside.ActivatedAt)
+	require.True(t, inside.ActivatedAt.Equal(activatedAt))
 	for range 2 {
 		current, err := repo.Get(ctx, p.latest)
 		require.NoError(t, err)
