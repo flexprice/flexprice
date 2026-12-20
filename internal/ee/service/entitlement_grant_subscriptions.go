@@ -40,6 +40,7 @@ type subscriptionEntitlementGrantState struct {
 	hasActiveCommitment        bool
 	commitmentLineIDs          map[string]bool
 	periodStart                time.Time
+	periodEnd                  time.Time
 }
 
 // subscriptionEntitlementGrantBlocker returns why the subscription cannot carry a subscription entitlement grant, or nil.
@@ -55,7 +56,10 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 		if item == nil || item.PriceType != types.PRICE_TYPE_USAGE {
 			continue
 		}
-		// Lines scheduled for a later period are judged now, since the grant will cover them when they start.
+		// Activation checks all covered periods. Billing only checks the cycle being priced.
+		if st.sub.PricingMode == types.SubscriptionPricingLatest && !st.periodEnd.IsZero() && !item.StartDate.Before(st.periodEnd) {
+			continue
+		}
 		if !item.EndDate.IsZero() && !item.EndDate.After(st.periodStart) {
 			continue
 		}
