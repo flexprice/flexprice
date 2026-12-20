@@ -926,6 +926,37 @@ func (s *checkoutSessionService) scopeCheckout(ctx context.Context, customerID s
 	return ctx, requireProviderConnected(ctx, s.ServiceParams, types.SecretProvider(gateway))
 }
 
+// A draft may have changed while the invoice was computed. Check the actual
+// session deadline and publish the initiated session under the same row lock.
+func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
+	params := session.Configuration.CreateSubscriptionParams
+	if session.Action != types.CheckoutActionCreateSubscription || params == nil || params.SubscriptionID == "" {
+		return s.CheckoutSessionRepo.Create(ctx, session)
+	}
+
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		sub, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID)
+		if err != nil {
+			return err
+		}
+
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			if sub.SubscriptionStatus != types.SubscriptionStatusDraft {
+				return ierr.NewError("subscription is no longer a checkout draft").
+					WithHint("Reload the subscription before starting checkout.").
+					Mark(ierr.ErrValidation)
+			}
+
+			deadline := checkoutSettlementDeadline(session.ExpiresAt, session.PaymentProvider, session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig())
+			if err := validateLatestCheckoutEnd(sub.EndDate, deadline); err != nil {
+				return err
+			}
+		}
+
+		return s.CheckoutSessionRepo.Create(txCtx, session)
+	})
+}
+
 // StartPayFirstCheckoutSession creates a checkout session on an existing DRAFT invoice,
 // fulfills payment + provider link, and publishes checkout.session.initiated.
 // On session create failure the draft is archived. On fulfill failure the session is cleaned up.
@@ -953,7 +984,7 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session := req.ToCheckoutSession(ctx, req.CustomerID)
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
-	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+	if err := s.createPayFirstSession(ctx, session); err != nil {
 		// Compute already debited prepaid credits; archiving alone would not return them.
 		s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, draftInvoiceID)
 		if delErr := archiveDraftInvoice(ctx, s.ServiceParams, draftInvoiceID); delErr != nil {

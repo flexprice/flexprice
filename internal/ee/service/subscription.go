@@ -280,6 +280,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 				return nil, err
 			}
 		}
+
 		lineItems = sub.LineItems
 	}
 
@@ -391,6 +392,12 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	syncTrialingStateFromCreateRequest(&req, sub)
 
 	if req.Checkout != nil && sub.SubscriptionStatus != types.SubscriptionStatusTrialing {
+		if sub.PricingMode == types.SubscriptionPricingLatest && sub.EndDate != nil {
+			if err := validateLatestCheckoutOpening(sub, req.Checkout); err != nil {
+				return nil, err
+			}
+		}
+
 		sub.SubscriptionStatus = types.SubscriptionStatusDraft
 	}
 
@@ -919,7 +926,7 @@ func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.Cr
 				response.LatestInvoice = invResp
 			}
 
-			if err := s.activateDraftSubscription(ctx, response.Subscription); err != nil {
+			if err := s.activateDraftSubscription(ctx, response.Subscription, clock.Now()); err != nil {
 				if archErr := s.archiveDraftCheckoutSubscription(ctx, response.ID); archErr != nil {
 					s.Logger.Error(ctx, "failed to archive draft checkout subscription", "error", archErr, "subscription_id", response.ID)
 				}
@@ -2260,6 +2267,13 @@ func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subsc
 			Mark(ierr.ErrValidation)
 	}
 
+	latestDraft := subscription.PricingMode == types.SubscriptionPricingLatest && subscription.SubscriptionStatus == types.SubscriptionStatusDraft
+	if latestDraft && req.Status != "" && req.Status != types.SubscriptionStatusDraft {
+		return ierr.NewError("cannot change a Latest draft's status directly").
+			WithHint("Activate the draft or complete its checkout to validate the opening charges.").
+			Mark(ierr.ErrValidation)
+	}
+
 	// Update fields from request
 	if req.Status != "" {
 		subscription.SubscriptionStatus = req.Status
@@ -2276,6 +2290,7 @@ func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subsc
 				}).
 				Mark(ierr.ErrValidation)
 		}
+
 		subscription.CancelAt = req.CancelAt
 		subscription.EndDate = req.CancelAt
 
@@ -2317,7 +2332,16 @@ func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subsc
 	}
 
 	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-	if err := grants.validateTermExtension(ctx, subscription, previousEnd); err != nil {
+	if latestDraft && req.CancelAt != nil {
+		if err := s.validateDraftCheckoutCutoff(ctx, subscription); err != nil {
+			return err
+		}
+
+		// Checkout keeps the agreed start. A shorter term can invalidate a fixed grant window.
+		if err := grants.validateLatestGrantSchedule(ctx, subscription); err != nil {
+			return err
+		}
+	} else if err := grants.validateTermExtension(ctx, subscription, previousEnd); err != nil {
 		return err
 	}
 

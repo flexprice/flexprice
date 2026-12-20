@@ -1105,7 +1105,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_AppliesHeldBack
 	s.Require().NotEqual(types.ApplicationStatusApplied, before.ApplicationStatus,
 		"the grant must still be unapplied while the subscription is a draft")
 
-	s.Require().NoError(subService.activateDraftSubscription(ctx, subResp.Subscription))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, subResp.Subscription, clock.Now()))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, subResp.ID)
 	s.Require().NoError(err)
@@ -1117,7 +1117,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_AppliesHeldBack
 		"activating must apply the grants the draft held back")
 
 	// Replay guard: a second call must be a harmless no-op, not a second application.
-	s.Require().NoError(subService.activateDraftSubscription(ctx, activated))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, activated, clock.Now()))
 	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
 }
 
@@ -1269,7 +1269,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadesToDraft
 	inheritedChild := s.seedChildSubscription(parent, types.SubscriptionTypeInherited, types.SubscriptionStatusDraft)
 	groupedChild := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusDraft)
 
-	s.Require().NoError(subService.activateDraftSubscription(ctx, parent))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, parent, clock.Now()))
 
 	for _, id := range []string{parent.ID, inheritedChild.ID, groupedChild.ID} {
 		activated, err := s.GetStores().SubscriptionRepo.Get(ctx, id)
@@ -1288,8 +1288,8 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadeIsIdempo
 	parent := s.seedDraftParent("plan_activate_cascade_replay")
 	child := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusDraft)
 
-	s.Require().NoError(subService.activateDraftSubscription(ctx, parent))
-	s.Require().NoError(subService.activateDraftSubscription(ctx, parent))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, parent, clock.Now()))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, parent, clock.Now()))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
 	s.Require().NoError(err)
@@ -1372,7 +1372,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_StandaloneIsUnc
 	s.seedFixedPricePlan("plan_activate_standalone", decimal.NewFromInt(50), 0)
 
 	_, draftSub, _ := s.seedPayFirstSubscriptionCheckout("plan_activate_standalone")
-	s.Require().NoError(subService.activateDraftSubscription(ctx, draftSub))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, draftSub, clock.Now()))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
 	s.Require().NoError(err)
@@ -1670,7 +1670,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_GroupedChildGet
 	parent := s.seedDraftParent("plan_seat_no_own_invoice_parent")
 	child := s.seedDraftGroupedChild(parent, "plan_seat_no_own_invoice_seat")
 
-	s.Require().NoError(subService.activateDraftSubscription(ctx, parent))
+	s.Require().NoError(subService.activateDraftSubscription(ctx, parent, clock.Now()))
 
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
 	s.Require().NoError(err)
@@ -2232,7 +2232,7 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutActivationPreservesDraftTer
 	s.Require().NoError(err)
 
 	// Checkout completion still holds the snapshot it used for the opening invoice.
-	err = s.service.(*subscriptionService).activateDraftSubscription(ctx, draft.Subscription)
+	err = s.service.(*subscriptionService).activateDraftSubscription(ctx, draft.Subscription, clock.Now())
 	s.Require().NoError(err)
 	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
 	s.Require().NoError(err)
@@ -2383,6 +2383,7 @@ func (s *SubscriptionServiceSuite) TestLatestPaidCheckoutMustFitTerm() {
 		{"link fits but grace does not", 22 * time.Minute, nil},
 		{"custom link", time.Hour, &types.CheckoutPaymentProviderConfig{LinkExpiry: &types.Duration{Value: 2, Unit: types.DurationUnitHour}}},
 		{"saved card settlement", 2 * 24 * time.Hour, &types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically, PaymentMethod: types.PaymentMethodTypeCard}},
+		{"automatic method selection", 4 * 24 * time.Hour, &types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically}},
 		{"saved mandate settlement", 4 * 24 * time.Hour, &types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically, PaymentMethod: types.PaymentMethodTypeENACH}},
 	} {
 		s.Run(tc.name, func() {
@@ -2418,55 +2419,91 @@ func (s *SubscriptionServiceSuite) TestLatestPendingCheckoutProtectsDraftEnd() {
 		s.Run(string(status), func() {
 			plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
 			req := s.checkoutCreateRequest(plan.ID)
-			req.PricingMode, req.SubscriptionStatus, req.Checkout = types.SubscriptionPricingLatest, types.SubscriptionStatusDraft, nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionStatus = types.SubscriptionStatusDraft
+			req.Checkout = nil
 			sub, err := s.service.CreateSubscription(ctx, req)
 			s.Require().NoError(err)
 
-			session := &domainCheckout.CheckoutSession{
-				ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION),
-				EnvironmentID: types.GetEnvironmentID(ctx), CustomerID: sub.CustomerID,
-				Action: types.CheckoutActionCreateSubscription, CheckoutStatus: status,
-				PaymentProvider: types.CheckoutPaymentProviderRazorpay,
-				Configuration: domainCheckout.ToJSONBCheckoutConfiguration(types.CheckoutConfiguration{
+			checkout := dto.PayFirstCheckoutRequest{
+				Action:   types.CheckoutActionCreateSubscription,
+				Checkout: s.razorpayCheckoutParams(),
+				Configuration: types.CheckoutConfiguration{
 					CreateSubscriptionParams: &types.CreateSubscriptionParams{SubscriptionID: sub.ID},
-				}),
-				ExpiresAt: clock.Now().Add(time.Hour), BaseModel: types.GetDefaultBaseModel(ctx),
+				},
 			}
-			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, session))
+			session := checkout.ToCheckoutSession(ctx, sub.CustomerID)
+			session.CheckoutStatus = status
+			checkoutService := &checkoutSessionService{ServiceParams: s.service.(*subscriptionService).ServiceParams}
+
+			// A term edit can win the row lock before the initiated session is saved.
+			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: &session.ExpiresAt})
+			s.Require().NoError(err)
+			err = checkoutService.createPayFirstSession(ctx, session)
+			s.Require().True(ierr.IsValidation(err), "published a session that outlives the edited term: %v", err)
+
+			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAtPeriodEnd: lo.ToPtr(false)})
+			s.Require().NoError(err)
+			s.Require().NoError(checkoutService.createPayFirstSession(ctx, session))
 
 			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: &session.ExpiresAt})
 			s.True(ierr.IsValidation(err), "accepted cutoff at session expiry: %v", err)
 			saved, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
 			s.Require().NoError(err)
 			s.Nil(saved.EndDate)
+
 			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: lo.ToPtr(session.ExpiresAt.Add(time.Second))})
 			s.Require().NoError(err)
 		})
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestLatestExpiredCheckoutUsesLateCaptureHandling() {
+func (s *SubscriptionServiceSuite) TestLatestCheckoutCompletionRespectsTerm() {
 	ctx := s.GetContext()
-	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
-	req := s.checkoutCreateRequest(plan.ID)
-	req.PricingMode, req.SubscriptionStatus, req.Checkout = types.SubscriptionPricingLatest, types.SubscriptionStatusDraft, nil
-	req.StartDate = lo.ToPtr(clock.Now().Add(-time.Hour))
-	req.EndDate = lo.ToPtr(clock.Now().Add(-time.Minute))
-	draft, err := s.service.CreateSubscription(ctx, req)
-	s.Require().NoError(err)
-	session, inv := s.seedCheckoutForDraft(draft)
-
 	service := NewCheckoutSessionService(s.service.(*subscriptionService).ServiceParams)
-	err = service.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_after_term"})
-	s.True(ierr.IsAlreadyExists(err), "expected late capture, got %v", err)
-	saved, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusExpired, saved.CheckoutStatus)
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusDraft, sub.SubscriptionStatus)
-	s.Equal(types.StatusArchived, sub.Status)
-	removed, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusDeleted, removed.Status)
+	for _, tc := range []struct {
+		name       string
+		endsIn     time.Duration
+		wantStatus types.CheckoutStatus
+	}{
+		{"valid payment activates the draft", 2 * time.Hour, types.CheckoutStatusCompleted},
+		{"late capture expires the checkout", -time.Minute, types.CheckoutStatusExpired},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+			req := s.checkoutCreateRequest(plan.ID)
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionStatus = types.SubscriptionStatusDraft
+			req.Checkout = nil
+			req.StartDate = lo.ToPtr(clock.Now().Add(-time.Hour))
+			req.EndDate = lo.ToPtr(clock.Now().Add(tc.endsIn))
+			draft, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			session, inv := s.seedCheckoutForDraft(draft)
+
+			completionErr := service.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_" + session.ID})
+			saved, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+			s.Require().NoError(err)
+			s.Equal(tc.wantStatus, saved.CheckoutStatus)
+			sub, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+			s.Require().NoError(err)
+			bill, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+
+			if tc.wantStatus == types.CheckoutStatusExpired {
+				s.True(ierr.IsAlreadyExists(completionErr), "expected late capture, got %v", completionErr)
+				s.Equal(types.SubscriptionStatusDraft, sub.SubscriptionStatus)
+				s.Equal(types.StatusArchived, sub.Status)
+				s.Equal(types.StatusDeleted, bill.Status)
+				return
+			}
+
+			s.Require().NoError(completionErr)
+			s.Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+			s.Equal(types.InvoiceStatusFinalized, bill.InvoiceStatus)
+			payment, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
+		})
+	}
 }

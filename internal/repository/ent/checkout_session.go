@@ -553,6 +553,11 @@ func (o CheckoutSessionQueryOptions) applyEntityQueryOptions(_ context.Context, 
 					sqljson.ValueEQ(
 						entCheckout.FieldConfiguration,
 						f.Configuration.SubscriptionID,
+						sqljson.Path("create_subscription_params", "subscription_id"),
+					),
+					sqljson.ValueEQ(
+						entCheckout.FieldConfiguration,
+						f.Configuration.SubscriptionID,
 						sqljson.Path("modify_subscription_params", "subscription_id"),
 					),
 					sqljson.ValueEQ(

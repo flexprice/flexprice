@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -12,6 +14,74 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
+
+// A usage-only opening activates immediately, without a link or a payment session.
+func validateLatestCheckoutOpening(sub *subscription.Subscription, checkout *dto.CheckoutParams) error {
+	now := clock.Now()
+	deadline := now
+	for _, line := range sub.LineItems {
+		if line.InvoiceCadence == types.InvoiceCadenceAdvance && line.IsActive(sub.StartDate) {
+			deadline = now.Add(checkout.PaymentProvider.ResolveSessionExpiry(checkout.PaymentProviderConfig))
+			deadline = checkoutSettlementDeadline(deadline, checkout.PaymentProvider, checkout.PaymentProviderConfig)
+			break
+		}
+	}
+
+	return validateLatestCheckoutEnd(sub.EndDate, deadline)
+}
+
+// A saved debit can extend the session beyond the hosted link and its grace window.
+func checkoutSettlementDeadline(expiry time.Time, provider types.CheckoutPaymentProvider, cfg *types.CheckoutPaymentProviderConfig) time.Time {
+	if cfg == nil || cfg.CollectionMethod != types.CollectionMethodChargeAutomatically {
+		return expiry
+	}
+
+	method := cfg.PaymentMethod
+	if method == "" {
+		// The provider may select an eNACH mandate when no method was specified.
+		method = types.PaymentMethodTypeENACH
+	}
+
+	return lo.Latest(expiry, clock.Now().Add(provider.SavedMethodSettlement(method)))
+}
+
+func validateLatestCheckoutEnd(end *time.Time, deadline time.Time) error {
+	if end != nil && !end.After(deadline) {
+		return ierr.NewError("subscription ends before checkout can complete").
+			WithHint("Choose an end date after the checkout deadline, including payment settlement time.").
+			WithReportableDetails(map[string]any{"checkout_deadline": deadline, "end_date": *end}).
+			Mark(ierr.ErrValidation)
+	}
+
+	return nil
+}
+
+// Called with the draft row locked, in the same order as checkout session creation.
+func (s *subscriptionService) validateDraftCheckoutCutoff(ctx context.Context, sub *subscription.Subscription) error {
+	sessions, err := s.CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
+		QueryFilter:      types.NewNoLimitPublishedQueryFilter(),
+		CustomerIDs:      []string{sub.CustomerID},
+		Actions:          []types.CheckoutAction{types.CheckoutActionCreateSubscription},
+		CheckoutStatuses: types.ActiveCheckoutStatuses(),
+		Configuration:    &types.CheckoutConfigurationFilter{SubscriptionID: sub.ID},
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, session := range sessions {
+		deadline := session.ExpiresAt
+		if session.CheckoutStatus == types.CheckoutStatusInitiated {
+			deadline = checkoutSettlementDeadline(deadline, session.PaymentProvider, session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig())
+		}
+
+		if err := validateLatestCheckoutEnd(sub.EndDate, deadline); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 // startCreateSubscriptionCheckout opens the checkout session that gates activation. The amount is
 // already locked on the draft invoice, so completion never re-prices.
@@ -71,7 +141,7 @@ func (s *subscriptionService) childSubscriptions(ctx context.Context, parentID s
 	return s.SubRepo.List(ctx, filter)
 }
 
-func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub *subscription.Subscription) error {
+func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub *subscription.Subscription, receivedAt time.Time) error {
 	if sub == nil {
 		return ierr.NewError("subscription is required to activate a draft create").
 			Mark(ierr.ErrValidation)
@@ -84,7 +154,7 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 		}
 
 		for _, child := range children {
-			if err := s.activateDraftSubscription(ctx, child); err != nil {
+			if err := s.activateDraftSubscription(ctx, child, receivedAt); err != nil {
 				return err
 			}
 		}
@@ -94,7 +164,7 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 		activateCtx := activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated)
 		var err error
 		if sub.PricingMode == types.SubscriptionPricingLatest {
-			err = s.activateLatestCheckoutDraft(activateCtx, sub)
+			err = s.activateLatestCheckoutDraft(activateCtx, sub, receivedAt)
 		} else {
 			sub.SubscriptionStatus = types.SubscriptionStatusActive
 			err = s.SubRepo.Update(activateCtx, sub)
@@ -117,7 +187,7 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 }
 
 // Checkout has already priced the invoice. Only the status changes on the current term.
-func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, draft *subscription.Subscription) error {
+func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, draft *subscription.Subscription, receivedAt time.Time) error {
 	var current *subscription.Subscription
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, draft)
@@ -130,6 +200,10 @@ func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, d
 		case types.SubscriptionStatusActive:
 			return nil
 		case types.SubscriptionStatusDraft:
+			if err := validateLatestCheckoutEnd(locked.EndDate, receivedAt); err != nil {
+				return err
+			}
+
 			locked.SubscriptionStatus = types.SubscriptionStatusActive
 			return s.SubRepo.Update(txCtx, locked)
 		default:

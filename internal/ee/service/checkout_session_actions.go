@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
@@ -509,21 +510,38 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 			Mark(ierr.ErrValidation)
 	}
 
-	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
+	// Read the current term from the writer. A cancellation edit can race a
+	// webhook and finalizing an invoice can itself cross the end of the term.
+	receivedAt := clock.Now()
+	var sub *subscription.Subscription
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionId)
 		return err
-	}
-
-	sub, err := s.SubRepo.Get(ctx, subscriptionId)
+	})
 	if err != nil {
 		return err
 	}
 
-	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	if err := subSvc.activateDraftSubscription(ctx, sub); err != nil {
+	// A checkout created before term validation may outlive its draft. Use the
+	// existing expired-session path so a late capture can be reconciled.
+	if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft &&
+		sub.EndDate != nil && !sub.EndDate.After(receivedAt) {
+		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
+			return err
+		}
+
+		return ierr.NewError("checkout subscription term expired").
+			WithHint("The subscription ended before checkout completed.").
+			Mark(ierr.ErrAlreadyExists)
+	}
+
+	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
 		return err
 	}
 
-	return nil
+	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
+	return subSvc.activateDraftSubscription(ctx, sub, receivedAt)
 }
 
 // finalizeCheckoutInvoiceAndPayment finalizes a DRAFT checkout invoice (idempotent),
