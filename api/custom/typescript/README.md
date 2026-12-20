@@ -162,6 +162,34 @@ const flexprice = new Flexprice({
 
 Set `FLEXPRICE_API_HOST` to a full URL (see [Environment](#environment)) or rely on the default `https://us.api.flexprice.io/v1`.
 
+## Meter your LLM calls
+
+`@flexprice/sdk/agent` meters calls to the Anthropic, OpenAI and OpenRouter clients and sends one `model.usage` event per call to FlexPrice, with the call's input, cache and output token counts. Wrap the client you already use; the rest of your code stays the same. It needs Node 22 or newer.
+
+Install the optional agent SDK and the LLM client you use, for example `npm install @flexprice/agent-sdk openai`. The main `@flexprice/sdk` package remains usable on Node 18 and newer without metering.
+
+```typescript
+import OpenAI from "openai";
+import { createAgentMeter } from "@flexprice/sdk/agent";
+
+// One meter per app. It reads FLEXPRICE_API_KEY and FLEXPRICE_BASE_URL, or takes apiKey and baseUrl.
+const meter = createAgentMeter();
+const gpt = meter.wrap(new OpenAI());
+
+// Billed to this customer: your own id for them in FlexPrice.
+const reply = await gpt.withCustomer("acme-corp").chat.completions.create({
+  model: "gpt-5",
+  messages: [{ role: "user", content: "Hello" }],
+});
+```
+
+- The same works for `new Anthropic()` and `new OpenRouter()`, streamed or not.
+- `withCustomer()`, `withAgent()` and `withTags()` return a labelled copy of the client to pass down to your helpers.
+- In a serverless function, call `await meter.flush()` before returning.
+- In FlexPrice, build meters on the `model.usage` event, for example the sum of `output_tokens` filtered by `model`, and price them as usual.
+
+See [`examples/agent-metering.ts`](examples/agent-metering.ts) and the [agent SDK's README](https://github.com/flexprice/flexprice/tree/main/agents/sdk/typescript) for the event's properties.
+
 ## Features
 
 - Full API coverage (customers, plans, events, invoices, payments, entitlements, etc.)

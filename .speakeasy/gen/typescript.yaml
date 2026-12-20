@@ -37,6 +37,14 @@ typescript:
   packageName: "@flexprice/sdk"
   author: FlexPrice
 
+  # LLM usage metering, served as @flexprice/sdk/agent by src/agent.ts.
+  additionalDependencies:
+    dependencies: {}
+    devDependencies:
+      "@flexprice/agent-sdk": "^0.1.0"
+    peerDependencies:
+      "@flexprice/agent-sdk": "^0.1.0"
+
   # Packaging
   moduleFormat: esm
   useIndexModules: true
@@ -47,8 +55,12 @@ typescript:
     type: module
     engines:
       node: ">=18"
+    peerDependenciesMeta:
+      "@flexprice/agent-sdk":
+        optional: true
     exports:
       ".": "./dist/index.js"
+      "./agent": "./dist/agent.js"
 
   # Typing strategy
   enumFormat: union
