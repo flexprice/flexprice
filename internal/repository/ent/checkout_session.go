@@ -123,6 +123,31 @@ func (r *checkoutSessionRepository) Get(ctx context.Context, id string) (*domain
 	return domainCheckout.FromEnt(e), nil
 }
 
+func (r *checkoutSessionRepository) GetForUpdate(ctx context.Context, id string) (*domainCheckout.CheckoutSession, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "checkout_session", "get_for_update", map[string]any{"id": id})
+	defer FinishSpan(span)
+
+	row, err := r.client.Writer(ctx).CheckoutSession.Query().
+		Where(
+			entCheckout.ID(id),
+			entCheckout.TenantID(types.GetTenantID(ctx)),
+			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entCheckout.StatusEQ(string(types.StatusPublished)),
+			func(q *sql.Selector) { q.ForUpdate() },
+		).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).WithHint("Checkout session not found").Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).WithHint("Failed to lock checkout session").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainCheckout.FromEnt(row), nil
+}
+
 func (r *checkoutSessionRepository) Update(ctx context.Context, s *domainCheckout.CheckoutSession) error {
 	r.log.Debug(ctx, "updating checkout session", "id", s.ID)
 

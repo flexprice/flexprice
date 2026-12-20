@@ -199,8 +199,8 @@ func (s *checkoutSessionService) GetAndReconcile(ctx context.Context, id string,
 	// Never fails the read — see refreshSessionFromGateway.
 	reconciled := s.refreshSessionFromGateway(ctx, session)
 	if reconciled.completed {
-		// Completion mutated the row; the copy above is behind it.
-		session, err = s.CheckoutSessionRepo.Get(ctx, id)
+		// Completion or a competing cleanup may have committed on another worker.
+		session, err = s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), id)
 		if err != nil {
 			return nil, err
 		}
@@ -678,7 +678,7 @@ func (s *checkoutSessionService) CompleteCheckoutSession(ctx context.Context, se
 	}
 
 	observedAt := clock.Now()
-	session, err := s.CheckoutSessionRepo.Get(ctx, sessionID)
+	session, err := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), sessionID)
 	if err != nil {
 		return err
 	}

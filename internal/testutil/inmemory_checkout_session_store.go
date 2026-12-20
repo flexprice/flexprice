@@ -52,6 +52,17 @@ func (s *InMemoryCheckoutSessionStore) Get(ctx context.Context, id string) (*dom
 	return cloneCheckoutSession(stored), nil
 }
 
+func (s *InMemoryCheckoutSessionStore) GetForUpdate(ctx context.Context, id string) (*domainCheckout.CheckoutSession, error) {
+	session, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if session.Status != types.StatusPublished || session.TenantID != types.GetTenantID(ctx) || session.EnvironmentID != types.GetEnvironmentID(ctx) {
+		return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
+	}
+	return session, nil
+}
+
 // cloneCheckoutSession copies a session the way a database row read or write would. The real
 // repository returns a fresh row per read, and callers mutate what they read; sharing the
 // stored record races every concurrent reader and hides writes that were never saved.

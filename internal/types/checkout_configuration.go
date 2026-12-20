@@ -500,7 +500,9 @@ func (b *CheckoutProviderResultBuilder) Overlay(r *CheckoutProviderResult) *Chec
 	if r.ProviderSessionID != "" {
 		b.result.ProviderSessionID = r.ProviderSessionID
 	}
-	if r.ProviderPaymentIntentID != "" {
+	if r.ProviderPaymentIntentID != "" && r.ProviderPaymentIntentID != b.result.ProviderPaymentIntentID {
+		// A different charge cannot inherit the previous attempt's payment time.
+		b.result.PaymentEventAt = nil
 		b.result.ProviderPaymentIntentID = r.ProviderPaymentIntentID
 	}
 	if r.PaymentEventAt != nil {

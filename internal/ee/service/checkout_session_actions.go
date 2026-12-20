@@ -70,6 +70,26 @@ func (s *checkoutSessionService) executeCheckoutAction(ctx context.Context, sess
 
 // savePendingSession keeps a session the webhook already finished instead of failing on it.
 func (s *checkoutSessionService) savePendingSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
+	if session.Action == types.CheckoutActionCreateSubscription {
+		return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, session.ID)
+			if err != nil {
+				return err
+			}
+			if current.CheckoutStatus.IsTerminal() {
+				*session = *current
+				return nil
+			}
+
+			// A poll can observe payment as soon as the gateway handles are recorded.
+			merged := types.NewCheckoutProviderResultFrom(session.ProviderResult.ToProviderResult()).
+				Overlay(current.ProviderResult.ToProviderResult()).
+				Build()
+			session.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(merged)
+			return s.CheckoutSessionRepo.Update(txCtx, session)
+		})
+	}
+
 	err := s.CheckoutSessionRepo.Update(ctx, session)
 	if !ierr.IsNotFound(err) {
 		return err
@@ -339,7 +359,21 @@ func (s *checkoutSessionService) expireLateCheckout(ctx context.Context, session
 func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, session *domainCheckout.CheckoutSession, observedAt time.Time, providerResult *types.CheckoutProviderResult) error {
 	// Latest subscriptions also check the service term, using the same payment instant for both deadlines.
 	if session.Action == types.CheckoutActionCreateSubscription {
-		return s.completeSubscriptionCheckout(ctx, session, observedAt, providerResult)
+		err := s.completeSubscriptionCheckout(ctx, session, observedAt, providerResult)
+		if !ierr.IsNotFound(err) {
+			return err
+		}
+
+		// Cleanup archives the draft and claims the session in one transaction.
+		// Only a confirmed terminal failure should route a capture to reconciliation.
+		current, readErr := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if current.CheckoutStatus == types.CheckoutStatusExpired || current.CheckoutStatus == types.CheckoutStatusFailed {
+			return ierr.NewError("checkout session ended during payment completion").Mark(ierr.ErrAlreadyExists)
+		}
+		return err
 	}
 
 	if !session.ExpiresAt.IsZero() && observedAt.After(session.ExpiresAt) {

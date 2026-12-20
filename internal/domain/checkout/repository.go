@@ -16,6 +16,10 @@ type Repository interface {
 	// Get retrieves a checkout session by ID.
 	Get(ctx context.Context, id string) (*CheckoutSession, error)
 
+	// GetForUpdate locks a published session for a provider-result merge inside a transaction.
+	// Returns ierr.ErrNotFound if the session does not exist in the caller's scope.
+	GetForUpdate(ctx context.Context, id string) (*CheckoutSession, error)
+
 	// Update writes all mutable fields in a single SQL UPDATE. No transaction.
 	Update(ctx context.Context, session *CheckoutSession) error
 

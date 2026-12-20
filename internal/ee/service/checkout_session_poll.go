@@ -107,10 +107,20 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 		return reconcileResult{stale: true}
 	}
 
-	// Record the successful observation before reconciling any earlier declined attempts.
-	paymentAt := state.PaymentEventAt
-	if paymentAt == nil {
-		paymentAt = lo.ToPtr(clock.Now())
+	paid := state.Status == types.PaymentStatusSucceeded || state.Status == types.PaymentStatusOverpaid
+	result := &types.CheckoutProviderResult{
+		ProviderPaymentIntentID: state.GatewayPaymentID,
+		PaymentEventAt:          state.PaymentEventAt,
+	}
+	if result.PaymentEventAt == nil {
+		result.PaymentEventAt = lo.ToPtr(clock.Now())
+	}
+
+	if paid && session.Action == types.CheckoutActionCreateSubscription && state.PaymentEventAt == nil {
+		if err := s.recordCheckoutPaymentObservation(ctx, session.ID, result); err != nil {
+			s.Logger.Error(ctx, "failed to record checkout payment observation", "session_id", session.ID, "error", err)
+			return reconcileResult{stale: true}
+		}
 	}
 
 	failedIDs := state.FailedGatewayPaymentIDs
@@ -144,14 +154,10 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 	// link is still live and the customer may retry, and writing FAILED would close
 	// that window and then block the retry from reaching SUCCEEDED. Abandonment is the
 	// sweeper's job.
-	if state.Status != types.PaymentStatusSucceeded && state.Status != types.PaymentStatusOverpaid {
+	if !paid {
 		return reconcileResult{}
 	}
 
-	result := &types.CheckoutProviderResult{
-		ProviderPaymentIntentID: state.GatewayPaymentID,
-		PaymentEventAt:          paymentAt,
-	}
 	if err := s.CompleteCheckoutSession(ctx, session.ID, result); err != nil {
 		if ierr.IsAlreadyExists(err) {
 			if err := s.refundExpiredSubscriptionPayment(ctx, session, state.GatewayPaymentID); err != nil {
@@ -168,6 +174,30 @@ func (s *checkoutSessionService) refreshSessionFromGateway(
 	}
 
 	return reconcileResult{completed: true}
+}
+
+// Commit the first confirmed time separately so a failed completion can retry after expiry.
+func (s *checkoutSessionService) recordCheckoutPaymentObservation(ctx context.Context, id string, result *types.CheckoutProviderResult) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		current, err := s.CheckoutSessionRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if current.CheckoutStatus.IsTerminal() {
+			// CompleteCheckoutSession routes the capture according to the winning status.
+			return nil
+		}
+
+		stored := current.ProviderResult.ToProviderResult()
+		merged := types.NewCheckoutProviderResultFrom(stored).Overlay(result).Build()
+		if stored != nil && stored.PaymentEventAt != nil && stored.ProviderPaymentIntentID == merged.ProviderPaymentIntentID {
+			result.PaymentEventAt = stored.PaymentEventAt
+			return nil
+		}
+
+		current.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(merged)
+		return s.CheckoutSessionRepo.Update(txCtx, current)
+	})
 }
 
 // Polling and webhook retries must share the provider's late-capture refund path.
