@@ -101,13 +101,18 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
 	}
-	// From names the mailbox for the merchant's own messages, but a customer can forge it. Only a message the
-	// provider filed as sent resumes the case; a forged one is shown as outbound and changes nothing.
+	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
+	// filed as sent is the merchant's: it is outbound and resumes the case. A forged one stays inbound, so the
+	// console never shows it as sent by the merchant, and it leaves the case alone.
 	direction := "inbound"
 	updatesCase := true
 	if from != "" && strings.EqualFold(from, match.mailboxAddress) {
-		direction = "outbound"
-		updatesCase = msg.InSentFolder()
+		if msg.InSentFolder() {
+			direction = "outbound"
+		} else {
+			updatesCase = false
+			s.Logger.Info(ctx, "message claims the mailbox as sender but was not sent by it", "thread_id", match.threadID)
+		}
 	}
 	sentAt := clock.Now()
 	if msg.Date > 0 {
