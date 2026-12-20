@@ -27,6 +27,7 @@ type emailMessageRow struct {
 	Direction         string // inbound or outbound
 	ProviderMessageID string
 	FromAddress       string
+	FromName          string
 	ToAddresses       []string
 	Subject           string
 	BodyText          string
@@ -96,11 +97,13 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 	id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE)
 	res, err := db.ExecContext(ctx, `
 		INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
-		                            from_address, to_addresses, subject, body_text, body_html, quoted_text, sent_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, 'nylas', NULLIF($6, ''), $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13, now(), now())
+		                            from_address, to_addresses, subject, body_text, body_html, quoted_text, sent_at, headers,
+		                            created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, 'nylas', NULLIF($6, ''), $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13,
+		        CASE WHEN $14 = '' THEN NULL ELSE jsonb_build_object('from_name', $14::text) END, now(), now())
 		ON CONFLICT DO NOTHING`,
 		id, tenantID, envID, m.ThreadID, m.Direction, m.ProviderMessageID,
-		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, m.SentAt)
+		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, m.SentAt, m.FromName)
 	if err != nil {
 		return "", false, ierr.WithError(err).WithHint("Failed to record the email message").Mark(ierr.ErrDatabase)
 	}
@@ -108,7 +111,8 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 		return "", false, nil
 	}
 	if _, err := db.ExecContext(ctx, `
-		UPDATE email_threads SET last_message_at = GREATEST(last_message_at, $1), updated_at = now()
+		UPDATE email_threads SET last_message_at = GREATEST(last_message_at, $1), updated_at = now(),
+		       metadata = metadata - 'ferry' -- the reading was of an earlier message
 		WHERE id = $2 AND tenant_id = $3 AND environment_id = $4`,
 		m.SentAt, m.ThreadID, tenantID, envID); err != nil {
 		return "", false, ierr.WithError(err).WithHint("Failed to update the email thread").Mark(ierr.ErrDatabase)

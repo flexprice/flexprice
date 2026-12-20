@@ -81,7 +81,8 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		var err error
 		messageID, _, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
 			ThreadID: threadID, Direction: "outbound", ProviderMessageID: result.ProviderMessageID,
-			FromAddress: log.FromAddress, ToAddresses: []string{thread.recipient}, Subject: thread.subject,
+			FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"),
+			ToAddresses: []string{thread.recipient}, Subject: thread.subject,
 			BodyText: bodyText, SentAt: sentAt,
 		})
 		if err != nil {
@@ -97,7 +98,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err != nil {
 		return nil, err
 	}
-	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
+	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"), ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
 }
 
 // replayThreadReply answers a retried reply with the message its first attempt sent, or nil when the key is new.

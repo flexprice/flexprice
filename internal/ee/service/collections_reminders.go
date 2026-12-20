@@ -517,6 +517,7 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 		DaysOverdue:   days,
 		ReplyCount:    r.ReplyCount,
 		LastReplyAt:   r.LastReplyAt,
+		ReplyInsight:  r.ReplyInsight,
 		Status:        reminderStatusOf(r),
 		Tone:          mail.tone,
 		Subject:       mail.subject,

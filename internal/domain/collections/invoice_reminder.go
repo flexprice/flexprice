@@ -99,6 +99,8 @@ type InvoiceWithReminder struct {
 	// ReplyCount and LastReplyAt count the customer's replies in the invoice's email threads.
 	ReplyCount  int
 	LastReplyAt *time.Time
+	// ReplyInsight reads the latest thread's customer reply, when one was read.
+	ReplyInsight *types.ReplyInsight
 }
 
 type invoiceWithReminderBuilder struct {
@@ -136,6 +138,11 @@ func (b *invoiceWithReminderBuilder) WithReminder(reminder *InvoiceReminder) *in
 
 func (b *invoiceWithReminderBuilder) WithReplies(count int, last *time.Time) *invoiceWithReminderBuilder {
 	b.r.ReplyCount, b.r.LastReplyAt = count, last
+	return b
+}
+
+func (b *invoiceWithReminderBuilder) WithReplyInsight(insight *types.ReplyInsight) *invoiceWithReminderBuilder {
+	b.r.ReplyInsight = insight
 	return b
 }
 

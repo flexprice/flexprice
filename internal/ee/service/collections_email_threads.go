@@ -16,8 +16,8 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	}
 
 	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
-		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at,
-		       m.id, m.direction, m.from_address, m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
+		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at, t.metadata->'ferry',
+		       m.id, m.direction, m.from_address, m.headers->>'from_name', m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
 		FROM collection_cases c
 	JOIN email_threads t ON t.collection_case_id = c.id
 	LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = 'published'
@@ -36,11 +36,12 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		var threadID, provider, threadStatus string
 		var threadSubject sql.NullString
 		var lastMessageAt sql.NullTime
-		var messageID, direction, fromAddress, messageSubject, bodyText, quotedText sql.NullString
+		var messageID, direction, fromAddress, fromName, messageSubject, bodyText, quotedText sql.NullString
+		var insight []byte
 		var toAddresses []byte
 		var sentAt sql.NullTime
-		if err := rows.Scan(&threadID, &provider, &threadSubject, &threadStatus, &lastMessageAt,
-			&messageID, &direction, &fromAddress, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt); err != nil {
+		if err := rows.Scan(&threadID, &provider, &threadSubject, &threadStatus, &lastMessageAt, &insight,
+			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt); err != nil {
 			return nil, ierr.WithError(err).WithHint("Failed to read email threads").Mark(ierr.ErrDatabase)
 		}
 
@@ -52,6 +53,12 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 			}
 			if lastMessageAt.Valid {
 				thread.LastMessageAt = &lastMessageAt.Time
+			}
+			if len(insight) > 0 {
+				var read types.ReplyInsight
+				if json.Unmarshal(insight, &read) == nil {
+					thread.Insight = &read
+				}
 			}
 			threadIndexes[threadID] = len(resp.Threads)
 			resp.Threads = append(resp.Threads, thread)
@@ -68,6 +75,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		if fromAddress.Valid {
 			message.FromAddress = fromAddress.String
 		}
+		message.FromName = fromName.String
 		if len(toAddresses) > 0 {
 			if err := json.Unmarshal(toAddresses, &message.ToAddresses); err != nil {
 				return nil, ierr.WithError(err).WithHint("Failed to read email message recipients").Mark(ierr.ErrDatabase)

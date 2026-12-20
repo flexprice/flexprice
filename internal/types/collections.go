@@ -108,3 +108,14 @@ func ColumnStatuses(column CollectionsColumnKey) []ReminderStatus {
 	}
 	return nil
 }
+
+// ReplyInsight is what was read from a customer's latest reply in a dunning thread: its intent, a one-line summary,
+// the sentence it rests on and a suggested answer. Stored on the thread's metadata under "ferry"; Phase 2 (Ferry AI)
+// writes it, the console only shows it.
+type ReplyInsight struct {
+	Intent    string `json:"intent,omitempty"`     // promise_to_pay, question, says_paid, dispute, unsure
+	Label     string `json:"label,omitempty"`      // short badge, e.g. "Promise · needs date"
+	Summary   string `json:"summary,omitempty"`    // one line for the list, e.g. Will pay "early next quarter"
+	Highlight string `json:"highlight,omitempty"`  // the words in the reply the reading rests on
+	DraftBody string `json:"draft_body,omitempty"` // suggested answer, sent only after the merchant approves it
+}

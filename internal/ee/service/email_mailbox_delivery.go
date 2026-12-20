@@ -87,6 +87,7 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 				Direction:         "outbound",
 				ProviderMessageID: res.ProviderMessageID,
 				FromAddress:       bareAddress(e.FromAddress),
+				FromName:          metadataString(conn.Metadata, "display_name"),
 				ToAddresses:       e.ToAddresses,
 				Subject:           e.Subject,
 				BodyText:          composed.content.Text,

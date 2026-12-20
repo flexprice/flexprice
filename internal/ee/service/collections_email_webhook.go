@@ -93,9 +93,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		msg = full
 	}
 
-	from := ""
+	from, fromName := "", ""
 	if len(msg.From) > 0 {
-		from = strings.ToLower(msg.From[0].Email)
+		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
 	}
 	to := make([]string, 0, len(msg.To))
 	for _, a := range msg.To {
@@ -121,7 +121,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		var err error
 		_, recorded, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
 			ThreadID: match.threadID, Direction: direction, ProviderMessageID: msg.ID,
-			FromAddress: from, ToAddresses: to, Subject: msg.Subject,
+			FromAddress: from, FromName: fromName, ToAddresses: to, Subject: msg.Subject,
 			BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: sentAt,
 		})
 		if err != nil || !recorded || !updatesCase {

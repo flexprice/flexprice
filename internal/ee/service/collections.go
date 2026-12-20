@@ -256,6 +256,7 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collections.Inv
 		}
 		card.ReplyCount = r.ReplyCount
 		card.LastReplyAt = r.LastReplyAt
+		card.ReplyInsight = r.ReplyInsight
 	}
 
 	return card

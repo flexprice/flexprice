@@ -146,14 +146,16 @@ SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        0::numeric, i.amount_remaining, i.due_date, NULL::timestamptz,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
        r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by,
-       coalesce(cs.reply_count, 0), cs.last_reply_at
+       coalesce(cs.reply_count, 0), cs.last_reply_at, cs.insight
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
 LEFT JOIN LATERAL (
   SELECT cc.case_status, cc.pause_reason,
          count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST)
+            FILTER (WHERE t.metadata ? 'ferry'))[1] AS insight
   FROM collection_cases cc
   LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
@@ -213,14 +215,16 @@ SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        i.amount_due, i.amount_remaining, i.due_date, i.paid_at,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
        r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by,
-       coalesce(cs.reply_count, 0), cs.last_reply_at
+       coalesce(cs.reply_count, 0), cs.last_reply_at, cs.insight
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
 LEFT JOIN LATERAL (
   SELECT cc.case_status, cc.pause_reason,
          count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST)
+            FILTER (WHERE t.metadata ? 'ferry'))[1] AS insight
   FROM collection_cases cc
   LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
@@ -354,7 +358,7 @@ func scanInvoices(rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
 	return list, err
 }
 
-// scanInvoicesWithReminders reads rows of the eight invoice columns, the twelve reminder columns and the two reply columns.
+// scanInvoicesWithReminders reads rows of the eight invoice columns, the twelve reminder columns and the three reply columns.
 func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
 	list := []collections.InvoiceWithReminder{}
 	err := scanRows(rows, func() error {
@@ -369,10 +373,11 @@ func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collectio
 			metadata                         []byte
 			replyCount                       int
 			lastReplyAt                      sql.NullTime
+			insight                          []byte
 		)
 		if err := rows.Scan(&id, &number, &customerID, &currency, &amountDue, &amountRemaining, &dueDate, &paidAt,
 			&reminderID, &status, &reason, &approvedAt, &metadata, &tone, &subject, &body, &createdAt, &updatedAt, &createdBy, &updatedBy,
-			&replyCount, &lastReplyAt); err != nil {
+			&replyCount, &lastReplyAt, &insight); err != nil {
 			return err
 		}
 
@@ -381,6 +386,12 @@ func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collectio
 			WithAmounts(amountDue, amountRemaining).
 			WithDates(nullTime(dueDate), nullTime(paidAt)).
 			WithReplies(replyCount, nullTime(lastReplyAt))
+		if len(insight) > 0 {
+			var read types.ReplyInsight
+			if err := json.Unmarshal(insight, &read); err == nil {
+				row = row.WithReplyInsight(&read)
+			}
+		}
 
 		if reminderID.Valid {
 			reminder := collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{

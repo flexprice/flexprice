@@ -203,6 +203,7 @@ type CollectionsItem struct {
 	ReminderStatusReason string               `json:"reminder_status_reason,omitempty"`
 	ReplyCount           int                  `json:"reply_count,omitempty"`
 	LastReplyAt          *time.Time           `json:"last_reply_at,omitempty"`
+	ReplyInsight         *types.ReplyInsight  `json:"reply_insight,omitempty"`
 }
 
 // CollectionsBoardColumn is one board column with whole-column count and totals and a capped card list.
@@ -253,6 +254,7 @@ type InvoiceReminderResponse struct {
 	DaysOverdue   int                  `json:"days_overdue"`
 	ReplyCount    int                  `json:"reply_count,omitempty"`
 	LastReplyAt   *time.Time           `json:"last_reply_at,omitempty"`
+	ReplyInsight  *types.ReplyInsight  `json:"reply_insight,omitempty"`
 	Status        types.ReminderStatus `json:"status"`
 	Tone          types.ReminderTone   `json:"tone"`
 	Subject       string               `json:"subject"`
@@ -304,6 +306,7 @@ type EmailThreadResponse struct {
 	Subject       string                 `json:"subject,omitempty"`
 	Status        string                 `json:"status"`
 	LastMessageAt *time.Time             `json:"last_message_at,omitempty"`
+	Insight       *types.ReplyInsight    `json:"insight,omitempty"`
 	Messages      []EmailMessageResponse `json:"messages"`
 }
 
@@ -311,6 +314,7 @@ type EmailMessageResponse struct {
 	ID          string     `json:"id"`
 	Direction   string     `json:"direction"`
 	FromAddress string     `json:"from_address"`
+	FromName    string     `json:"from_name,omitempty"`
 	ToAddresses []string   `json:"to_addresses"`
 	Subject     string     `json:"subject,omitempty"`
 	BodyText    string     `json:"body_text,omitempty"`
