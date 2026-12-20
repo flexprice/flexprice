@@ -1206,11 +1206,17 @@ func (s *entitlementService) validateFeatureGrantAgainstSubscriptionScopedEntitl
 				return err
 			}
 		}
-		subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, e.EntityType, e.EntityID)
+		subs, configs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, e.EntityType, e.EntityID)
 		if err != nil {
 			return err
 		}
-		subIDs = lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID })
+
+		now := clock.Now()
+		for _, sub := range subs {
+			if hasUnexpiredGrant(configs[sub.ID], now) {
+				subIDs = append(subIDs, sub.ID)
+			}
+		}
 	}
 	if len(subIDs) == 0 {
 		return nil

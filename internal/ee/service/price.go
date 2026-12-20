@@ -2123,7 +2123,7 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 	}
 	owner := lo.Ternary(p.EntityType == types.PRICE_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_ADDON)
 	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-	subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, owner, p.EntityID)
+	subs, configs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, owner, p.EntityID)
 	if err != nil || len(subs) == 0 {
 		return err
 	}
@@ -2135,13 +2135,33 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 		return err
 	}
 
+	now := clock.Now()
 	for _, sub := range subs {
+		if sub.PricingMode != types.SubscriptionPricingLatest && !hasUnexpiredGrant(configs[sub.ID], now) {
+			continue
+		}
+
 		if !newPriceAppliesToSubscription(sub, p) {
 			continue
 		}
-		if reason := subscriptionGrantLineBlocker(sub, pendingLineForNewPrice(sub, p), p, m); reason != nil {
-			return subscriptionGrantValidationError(sub, reason)
+
+		reason := subscriptionGrantLineBlocker(sub, pendingLineForNewPrice(sub, p), p, m)
+		if reason == nil {
+			continue
 		}
+
+		// Only an incompatible rate needs the grant calendar. Publication never reloads line histories.
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			periods, err := latestGrantPeriods(sub, configs[sub.ID])
+			if err != nil {
+				return err
+			}
+			if !overlapsGrantPeriod(periods, lo.FromPtr(p.StartDate), lo.FromPtr(p.EndDate)) {
+				continue
+			}
+		}
+
+		return subscriptionGrantValidationError(sub, reason)
 	}
 
 	return nil

@@ -114,10 +114,13 @@ func (s *entitlementGrantService) hasSubscriptionScopedEntitlement(ctx context.C
 	if err != nil {
 		return false, err
 	}
-	now := clock.Now()
-	return lo.ContainsBy(ecs, func(e *entitlement.Entitlement) bool {
-		return e.EndDate == nil || e.EndDate.After(now)
-	}), nil
+	return hasUnexpiredGrant(ecs, clock.Now()), nil
+}
+
+func hasUnexpiredGrant(grants []*entitlement.Entitlement, at time.Time) bool {
+	return lo.ContainsBy(grants, func(e *entitlement.Entitlement) bool {
+		return e.EndDate == nil || e.EndDate.After(at)
+	})
 }
 
 // validateWithSubscriptionScopedEntitlement refuses the change when the subscription has a subscription-scoped
@@ -427,22 +430,23 @@ func sameGrantWindow(a, b *entitlement.Entitlement) bool {
 		a.GrantAllocationBehavior == b.GrantAllocationBehavior
 }
 
-// subscriptionsWithSubscriptionScopedEntitlementOn returns the live subscriptions on the plan or addon that have a published,
-// subscription-scoped entitlement which has not ended.
-func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlementOn(ctx context.Context, entityType types.EntitlementEntityType, entityID string) ([]*subscription.Subscription, error) {
+// Latest price publication needs grants that expired during the current cycle because
+// billing still applies their earned allowances. Each caller selects the relevant dates.
+func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlementOn(
+	ctx context.Context,
+	entityType types.EntitlementEntityType,
+	entityID string,
+) ([]*subscription.Subscription, map[string][]*entitlement.Entitlement, error) {
 	if s.EntitlementRepo == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ecs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter())
-	if err != nil {
-		return nil, err
+	if err != nil || len(ecs) == 0 {
+		return nil, nil, err
 	}
-	now := clock.Now()
-	ecs = lo.Filter(ecs, func(ec *entitlement.Entitlement, _ int) bool { return ec.EndDate == nil || ec.EndDate.After(now) })
-	if len(ecs) == 0 {
-		return nil, nil
-	}
-	subIDs := lo.Uniq(lo.Map(ecs, func(ec *entitlement.Entitlement, _ int) string { return ec.EntityID }))
+
+	bySubscription := lo.GroupBy(ecs, func(ec *entitlement.Entitlement) string { return ec.EntityID })
+	subIDs := lo.Keys(bySubscription)
 
 	if entityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
 		assocFilter := types.NewNoLimitAddonAssociationFilter()
@@ -451,11 +455,11 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 		assocFilter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
 		assocs, err := s.AddonAssociationRepo.List(ctx, assocFilter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		subIDs = lo.Uniq(lo.Map(assocs, func(a *addonassociation.AddonAssociation, _ int) string { return a.EntityID }))
 		if len(subIDs) == 0 {
-			return nil, nil
+			return nil, nil, nil
 		}
 	}
 
@@ -471,7 +475,13 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 	if entityType == types.ENTITLEMENT_ENTITY_TYPE_PLAN {
 		subFilter.PlanID = entityID
 	}
-	return s.SubRepo.List(ctx, subFilter)
+
+	subs, err := s.SubRepo.List(ctx, subFilter)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return subs, bySubscription, nil
 }
 
 // updateSubscriptionEntitlementGrant changes a subscription entitlement grant's quota. The live window closes and a successor
