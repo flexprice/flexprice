@@ -718,6 +718,21 @@ func TestSplitByBillingPeriod(t *testing.T) {
 		t.Fatalf("segment 2 wrong: %+v", segs[1])
 	}
 
+	start := time.Date(2027, time.March, 1, 12, 0, 0, 0, time.UTC)
+	renewal := time.Date(2027, time.March, 3, 0, 0, 0, 0, time.UTC)
+	latest := &subscription.Subscription{
+		ID: "latest", PricingMode: types.SubscriptionPricingLatest, StartDate: start,
+		BillingAnchor: types.CalculateCalendarBillingAnchor(start, types.BILLING_PERIOD_DAILY, "UTC"),
+		BillingPeriod: types.BILLING_PERIOD_DAILY, BillingPeriodCount: 2, Timezone: "UTC",
+	}
+	segs, err = splitByBillingPeriod(billedSubscription{sub: latest, owner: latest, start: start, end: renewal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(segs) != 1 || !segs[0].PeriodStart.Equal(start) || !segs[0].PeriodEnd.Equal(renewal) {
+		t.Fatalf("expected one segment through the two-day renewal, got %+v", segs)
+	}
+
 	// Billing cannot invoice a subscription without a valid schedule, so neither can usage analytics.
 	broken := *sub
 	broken.BillingPeriod = "FORTNIGHTLY"
