@@ -287,3 +287,30 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksActivatedSchedule()
 		})
 	}
 }
+
+func (s *SubscriptionServiceSuite) TestLatestDraftGrantWindowMustFitNewPeriod() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	march := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	february := march.AddDate(0, -1, 0)
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	req.StartDate = &march
+	req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{{
+		GrantQuota:         lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit:  types.EntitlementGrantDurationUnitDay,
+		GrantDurationValue: lo.ToPtr(30),
+		StartDate:          &february,
+	}}
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &february})
+	s.Require().ErrorContains(err, "grant window")
+	saved, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusDraft, saved.SubscriptionStatus)
+	s.True(saved.StartDate.Equal(march))
+}
