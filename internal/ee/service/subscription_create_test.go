@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/fxrate"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -2535,4 +2536,61 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutCompletionRespectsTerm() {
 			s.Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
 		})
 	}
+}
+
+type rejectCheckoutPayment struct{ payment.Repository }
+
+func (r rejectCheckoutPayment) Create(context.Context, *payment.Payment) error {
+	return ierr.NewError("injected checkout payment failure").Mark(ierr.ErrDatabase)
+}
+
+func (s *SubscriptionServiceSuite) TestCreateSubscriptionCheckout_PaymentFailureCleansUpDraft() {
+	ctx := s.GetContext()
+	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(85), 0)
+	svc := &checkoutSessionService{ServiceParams: s.service.(*subscriptionService).ServiceParams}
+	svc.PaymentRepo = rejectCheckoutPayment{svc.PaymentRepo}
+
+	session := &domainCheckout.CheckoutSession{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION),
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		CustomerID:      s.testData.customer.ID,
+		Action:          types.CheckoutActionCreateSubscription,
+		CheckoutStatus:  types.CheckoutStatusInitiated,
+		PaymentProvider: types.CheckoutPaymentProviderRazorpay,
+		Configuration: domainCheckout.ToJSONBCheckoutConfiguration(types.CheckoutConfiguration{
+			CreateSubscriptionParams: &types.CreateSubscriptionParams{
+				PlanID:        plan.ID,
+				Currency:      "usd",
+				BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+			},
+		}),
+		ExpiresAt: clock.Now().Add(time.Hour),
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(svc.CheckoutSessionRepo.Create(ctx, session))
+
+	err := svc.executeCheckoutAction(ctx, session)
+	s.Require().True(ierr.IsDatabase(err), "expected payment creation failure: %v", err)
+	s.Require().NotNil(session.Result)
+	s.Require().NotNil(session.Result.CreateSubscriptionResult)
+	ids := *session.Result.CreateSubscriptionResult
+	s.Require().NotEmpty(ids.SubscriptionID)
+	s.Require().NotEmpty(ids.InvoiceID)
+	s.Require().Empty(ids.PaymentID)
+
+	done, err := svc.terminateCheckoutSession(ctx, session, err, false)
+	s.Require().NoError(err)
+	s.Require().True(done)
+
+	saved, err := svc.CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusFailed, saved.CheckoutStatus)
+
+	sub, err := svc.SubRepo.Get(ctx, ids.SubscriptionID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusArchived, sub.Status)
+
+	inv, err := svc.InvoiceRepo.Get(ctx, ids.InvoiceID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusDeleted, inv.Status)
 }

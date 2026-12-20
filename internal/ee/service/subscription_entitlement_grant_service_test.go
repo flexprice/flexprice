@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/addonassociation"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -709,6 +710,47 @@ func (s *SubscriptionServiceSuite) TestLatestGrantAndFixedTermExtensionBothOrder
 			svc := NewEntitlementService(params)
 			_, err = svc.CreateSubscriptionEntitlementGrant(ctx, grant.ToCreateEntitlementRequest(sub.ID), sub.Subscription)
 			s.Require().ErrorContains(err, "tiered")
+		})
+	}
+}
+
+func (s *EntitlementGrantSuite) TestGrantEligibilityOnlyLoadsAffectedSubscriptions() {
+	s.enableEntitlementAlerts()
+	ctx := s.GetContext()
+	target := s.newSubGrantSubscription("target").sub
+	other := s.newSubGrantSubscription("other").sub
+	for _, sub := range []*subscription.Subscription{target, other} {
+		_, err := s.entService.CreateEntitlement(ctx, subscriptionEntitlementGrantRequest(sub.ID, 50, ""))
+		s.Require().NoError(err)
+	}
+
+	assoc := &addonassociation.AddonAssociation{
+		ID:            "assoc-target",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityID:      target.ID,
+		EntityType:    types.AddonAssociationEntityTypeSubscription,
+		AddonID:       "addon-target",
+		StartDate:     &target.StartDate,
+		AddonStatus:   types.AddonStatusActive,
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(ctx, assoc))
+
+	grants := &entitlementGrantService{ServiceParams: s.buildServiceParams()}
+	for _, tc := range []struct {
+		owner types.EntitlementEntityType
+		id    string
+	}{
+		{types.ENTITLEMENT_ENTITY_TYPE_PLAN, target.PlanID},
+		{types.ENTITLEMENT_ENTITY_TYPE_ADDON, assoc.AddonID},
+	} {
+		s.Run(string(tc.owner), func() {
+			subs, configs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, tc.owner, tc.id)
+			s.Require().NoError(err)
+			s.Require().Len(subs, 1)
+			s.Equal(target.ID, subs[0].ID)
+			s.Len(configs[target.ID], 1)
+			s.NotContains(configs, other.ID)
 		})
 	}
 }
