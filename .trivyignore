@@ -1,0 +1,3 @@
+# Alpine 3.24 has not published the busybox fix yet
+CVE-2026-124747 exp:2027-01-20
+CVE-2026-38754 exp:2027-01-20
