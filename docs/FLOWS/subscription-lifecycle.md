@@ -27,9 +27,13 @@ The mode is immutable. Line changes and unsupported lifecycle operations return 
 
 Latest checks for a live term at creation. A skipped or fully covered opening, including a zero-dollar fixed fee, activates immediately. Only a positive invoice balance requires a payment window. If the term is too short, checkout returns any prepaid credits before discarding the draft invoice. A failed credit return leaves the invoice published for recovery and surfaces the error.
 
-For Latest, checkout locks the draft and checks that the term covers the link, grace period and any saved debit settlement window. While a session is initiated, a debit could start as late as session expiry. Both creation and term edits therefore allow for settlement from that deadline. If Razorpay can choose the method, the check allows seven days for eNACH. Once the provider accepts a debit, both pricing modes give it the full settlement window for the selected method. Edits to a pending checkout use the resulting expiry.
+For Latest, checkout locks the draft and checks that the term covers the hosted link, the grace period and the longest applicable settlement window. Term edits use the same check. Razorpay can require seven days for eNACH if the caller leaves the method open. While the session is pending, edits use the actual session expiry.
 
-New pay-first sessions record the immutable pricing mode in the internal checkout result. Manual records payment before locking the draft for activation. Before finalizing a Latest invoice, checkout checks the term when it acquires the draft lock. An ended term expires checkout. Otherwise activation uses the same instant even if finalization takes longer. In both modes, activation locks the current subscription to preserve cancellation edits.
+The Latest saved-method attempt has a deadline at link expiry. Customer lookup, token selection and the gateway request share that deadline, leaving the grace period for in-flight notifications. A successful response gets the full settlement window from acceptance. A local timeout cannot prove the gateway declined a debit. A late success still requires reconciliation.
+
+The subscription service supplies the immutable pricing mode for new pay-first checkouts. Manual opens a session without locking the subscription and records payment before locking it for activation. Latest and older pay-first sessions without a recorded mode read the locked draft before finalization. An ended Latest term expires checkout. Otherwise activation uses the same instant even if finalization takes longer. In both modes, activation locks the current subscription to preserve cancellation edits.
+
+If a wallet top-up session cannot be created, checkout fails the pending credit purchase even when invoice cleanup fails. The invoice stays available for recovery and the caller receives the original session error.
 
 If cleanup archives the draft during completion, checkout checks the session on the writer. Only a confirmed expired or failed session turns a missing record into the late-capture outcome. The provider still owns reconciliation. A delayed success can require a separate refund attempt.
 

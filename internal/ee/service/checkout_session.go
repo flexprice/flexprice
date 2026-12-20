@@ -390,6 +390,15 @@ func (s *checkoutSessionService) CleanupCheckoutSession(ctx context.Context, ses
 	return s.cleanupCheckoutSession(ctx, session, reason, false)
 }
 
+// Keep the invoice available for recovery if returning prepaid credits fails.
+func (s *checkoutSessionService) discardCheckoutInvoice(ctx context.Context, session *domainCheckout.CheckoutSession, invoiceID string) error {
+	if err := s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, invoiceID); err != nil {
+		return err
+	}
+
+	return archiveDraftInvoice(ctx, s.ServiceParams, invoiceID)
+}
+
 func (s *checkoutSessionService) voidCheckoutInvoiceIfPartiallyPaid(ctx context.Context, session *domainCheckout.CheckoutSession, invoiceID string) error {
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
 	if err != nil {
@@ -582,12 +591,7 @@ func (s *checkoutSessionService) cleanupCheckoutResources(ctx context.Context, s
 	}
 
 	if invoiceID != "" {
-		if err := s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, invoiceID); err != nil {
-			return err
-		}
-		if err := archiveDraftInvoice(ctx, s.ServiceParams, invoiceID); err != nil {
-			return err
-		}
+		return s.discardCheckoutInvoice(ctx, session, invoiceID)
 	}
 	return nil
 }
@@ -934,6 +938,10 @@ func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, sess
 		return s.CheckoutSessionRepo.Create(ctx, session)
 	}
 
+	if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingManual {
+		return s.CheckoutSessionRepo.Create(ctx, session)
+	}
+
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		sub, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID)
 		if err != nil {
@@ -985,31 +993,31 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
 	if err := s.createPayFirstSession(ctx, session); err != nil {
-		// Compute already debited prepaid credits; archiving alone would not return them.
 		cleanupCtx := types.WithForceWriter(context.WithoutCancel(ctx))
-		if voidErr := s.voidCheckoutInvoiceIfPartiallyPaid(cleanupCtx, session, draftInvoiceID); voidErr != nil {
-			s.Logger.Error(cleanupCtx, "checkout credit return failed, retaining invoice for recovery",
-				"invoice_id", draftInvoiceID, "error", voidErr, "original_err", err)
-			return nil, voidErr
-		}
-
-		if delErr := archiveDraftInvoice(cleanupCtx, s.ServiceParams, draftInvoiceID); delErr != nil {
-			s.Logger.Error(ctx, "failed to archive draft invoice after checkout session create failure",
+		invoiceErr := s.discardCheckoutInvoice(cleanupCtx, session, draftInvoiceID)
+		if invoiceErr != nil {
+			s.Logger.Error(cleanupCtx, "failed to clean up invoice after checkout session creation failed",
 				"invoice_id", draftInvoiceID,
-				"error", delErr,
+				"error", invoiceErr,
 				"original_err", err,
 			)
 		}
 
+		// A pending purchase never changed the balance and can block later top-ups.
 		if params := req.Configuration.WalletTopupParams; params != nil && params.WalletTransactionID != "" {
 			walletSvc := NewWalletService(s.ServiceParams)
-			if failErr := walletSvc.FailPurchasedCreditTransaction(ctx, params.WalletTransactionID, err.Error()); failErr != nil {
-				s.Logger.Error(ctx, "failed to fail wallet top-up transaction after checkout session create failure",
+			if failErr := walletSvc.FailPurchasedCreditTransaction(cleanupCtx, params.WalletTransactionID, err.Error()); failErr != nil {
+				s.Logger.Error(cleanupCtx, "failed to fail wallet top-up transaction after checkout session create failure",
 					"wallet_transaction_id", params.WalletTransactionID,
 					"error", failErr,
 					"original_err", err,
 				)
 			}
+			return nil, err
+		}
+
+		if invoiceErr != nil {
+			return nil, invoiceErr
 		}
 		return nil, err
 	}

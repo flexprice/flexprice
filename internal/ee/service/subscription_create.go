@@ -86,8 +86,9 @@ func (s *subscriptionService) startCreateSubscriptionCheckout(
 
 	checkoutSvc := NewCheckoutSessionService(s.ServiceParams)
 	sessionResp, err := checkoutSvc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
-		CustomerID: sub.CustomerID,
-		Action:     types.CheckoutActionCreateSubscription,
+		SubscriptionPricingMode: sub.PricingMode.Default(),
+		CustomerID:              sub.CustomerID,
+		Action:                  types.CheckoutActionCreateSubscription,
 		Configuration: types.CheckoutConfiguration{
 			CreateSubscriptionParams: checkoutParams,
 		},

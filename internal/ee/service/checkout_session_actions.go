@@ -164,23 +164,34 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			NotifyCustomer:  req.NotifyCustomer,
 		}
 
-		// The locked Latest term check covers submissions through session expiry.
-		if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest && !clock.Now().Before(session.ExpiresAt) {
-			return nil, ierr.NewError("checkout expired before charge submission").
-				WithHint("Start a new checkout before charging the saved method.").
-				Mark(ierr.ErrValidation)
+		// Bound the whole attempt, including token selection and the provider response.
+		// Leave the session grace period for an in-flight payment notification.
+		chargeCtx := ctx
+		if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest {
+			if !clock.Now().Before(linkExpiresAt) {
+				return nil, ierr.NewError("checkout expired before charge submission").
+					WithHint("Start a new checkout before charging the saved method.").
+					Mark(ierr.ErrValidation)
+			}
+
+			var cancel context.CancelFunc
+			chargeCtx, cancel = context.WithDeadline(ctx, linkExpiresAt)
+			defer cancel()
 		}
 
-		// Prefer an existing confirmed token (off-session). If none / amount above
-		// mandate max, fall back to registration+charge auth link.
-		if chargedResp, charged, chargeErr := provider.TryAutoChargingSavedMethod(ctx, authReq); chargeErr != nil {
+		chargedResp, charged, chargeErr := provider.TryAutoChargingSavedMethod(chargeCtx, authReq)
+		if chargeErr != nil {
 			return nil, chargeErr
-		} else if charged {
+		}
+		if charged {
 			resp = chargedResp
 			// A saved debit can settle well after the hosted link expires.
 			settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(chargedResp.PaymentMethod))
 			session.ExpiresAt = lo.Latest(session.ExpiresAt, settleBy)
 			break
+		}
+		if err := chargeCtx.Err(); err != nil {
+			return nil, ierr.WithError(err).WithHint("Checkout ended while looking up a saved method.").Mark(ierr.ErrInvalidOperation)
 		}
 
 		// A link is only worth issuing to someone who can click it. Unattended, it

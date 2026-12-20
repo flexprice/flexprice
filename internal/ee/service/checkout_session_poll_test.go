@@ -1312,7 +1312,7 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitProviderAcceptance() {
 				err = s.svc.fulfillCheckoutSession(ctx, session, inv)
 				if tc.timeout {
 					require.ErrorIs(t, err, context.DeadlineExceeded)
-					require.False(t, clock.Now().After(session.ExpiresAt))
+					require.Equal(t, session.ExpiresAt.Add(-session.PaymentProvider.SessionGrace()), clock.Now())
 					return
 				}
 				require.NoError(t, err)
@@ -1327,14 +1327,21 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitProviderAcceptance() {
 
 func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock() {
 	ctx := s.GetContext()
-	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	session.Result = &domainCheckout.JSONBCheckoutResult{SubscriptionPricingMode: types.SubscriptionPricingManual}
+	_, inv := s.seedAutoChargeSession()
 	repo := s.svc.SubRepo
+	draft, err := repo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
 	s.svc.SubRepo = &failingSubRepo{Repository: repo}
 
-	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
-	err := s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
+	subSvc := &subscriptionService{ServiceParams: s.svc.ServiceParams}
+	response := &dto.SubscriptionResponse{Subscription: draft}
+	checkout := &dto.CheckoutParams{PaymentParams: dto.PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay}}
+	err = subSvc.startCreateSubscriptionCheckout(ctx, response, &dto.InvoiceResponse{Invoice: *inv}, checkout)
+	s.Require().NoError(err)
+	session := response.CheckoutSession
+	s.Require().NotNil(session)
+
+	err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
 	s.Require().True(ierr.IsDatabase(err), "expected a failed activation lock, got %v", err)
 	paid, err := s.svc.PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
 	s.Require().NoError(err)
