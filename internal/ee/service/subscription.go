@@ -7132,7 +7132,19 @@ func (s *subscriptionService) resolveSubscriptionEntitlements(ctx context.Contex
 	entitlementService := NewEntitlementService(s.ServiceParams)
 
 	// Step 1: Get plan entitlements
-	planEntitlements, err := entitlementService.GetPlanEntitlements(ctx, sub.PlanID)
+	var planEntitlements *dto.ListEntitlementsResponse
+	var err error
+	if sub.PricingMode == types.SubscriptionPricingLatest && s.DB.TxFromContext(ctx) != nil {
+		// A grant check under the plan lock must see the latest committed entitlements.
+		filter := types.NewNoLimitEntitlementFilter()
+		filter.WithEntityIDs([]string{sub.PlanID})
+		filter.WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_PLAN)
+		filter.WithStatus(types.StatusPublished)
+		filter.WithExpand(fmt.Sprintf("%s,%s,%s", types.ExpandFeatures, types.ExpandMeters, types.ExpandPlans))
+		planEntitlements, err = entitlementService.ListEntitlements(ctx, filter)
+	} else {
+		planEntitlements, err = entitlementService.GetPlanEntitlements(ctx, sub.PlanID)
+	}
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to get plan entitlements").

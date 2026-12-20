@@ -251,7 +251,8 @@ func (r *entitlementRepository) List(ctx context.Context, filter *types.Entitlem
 
 	client := r.client.Reader(ctx)
 
-	span, ctx := startRepositorySpanWithContext(ctx, "entitlement", "list", map[string]interface{}{
+	// Start a span for this repository operation
+	span := StartRepositorySpan(ctx, "entitlement", "list", map[string]interface{}{
 		"tenant_id":    types.GetTenantID(ctx),
 		"entity_type":  filter.EntityType,
 		"entity_ids":   filter.EntityIDs,
@@ -626,26 +627,20 @@ func (r *entitlementRepository) DeleteBulk(ctx context.Context, ids []string) er
 }
 
 func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType types.EntitlementEntityType, entityID string) ([]*domainEntitlement.Entitlement, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "entitlement", "list_by_entity", map[string]interface{}{
+	if entityID == "" {
+		return []*domainEntitlement.Entitlement{}, nil
+	}
+
+	span := StartRepositorySpan(ctx, "entitlement", "list_by_entity", map[string]interface{}{
 		"entity_type": entityType,
 		"entity_id":   entityID,
 		"tenant_id":   types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
 
-	if entityID == "" {
+	if cached := r.getEntityCache(ctx, entityType, entityID); cached != nil {
 		SetSpanSuccess(span)
-		return []*domainEntitlement.Entitlement{}, nil
-	}
-
-	// A transaction validating grants under a lock needs the current committed
-	// plan plus its own writes. Neither may be replaced by a cached snapshot.
-	useCache := r.client.TxFromContext(ctx) == nil
-	if useCache {
-		if cached := r.getEntityCache(ctx, entityType, entityID); cached != nil {
-			SetSpanSuccess(span)
-			return cached, nil
-		}
+		return cached, nil
 	}
 
 	filter := &types.EntitlementFilter{
@@ -661,9 +656,7 @@ func (r *entitlementRepository) ListByEntity(ctx context.Context, entityType typ
 		return nil, err
 	}
 
-	if useCache {
-		r.setEntityCache(ctx, entityType, entityID, entitlements)
-	}
+	r.setEntityCache(ctx, entityType, entityID, entitlements)
 	SetSpanSuccess(span)
 	return entitlements, nil
 }
