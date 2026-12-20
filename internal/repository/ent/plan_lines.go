@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/plan"
+	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/price"
 	sub "github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
@@ -269,11 +270,26 @@ func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLin
 	return &lower, nil
 }
 
+// Sync still maintains stored usage rows during rollout. Hide them before
+// combining stored and projected lines so they cannot be counted or billed twice.
+func visibleStoredLine(ctx context.Context) predicate.SubscriptionLineItem {
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	return func(lines *sql.Selector) {
+		owners := sql.Table(sub.Table)
+		latest := lines.New().Select(owners.C(sub.FieldID)).From(owners).
+			Where(sql.ColumnsEQ(owners.C(sub.FieldID), lines.C(subscriptionlineitem.FieldSubscriptionID)))
+		sub.TenantID(tenant)(latest)
+		sub.EnvironmentID(env)(latest)
+		sub.PricingModeEQ(types.SubscriptionPricingLatest)(latest)
+		lines.Where(sql.NotExists(latest))
+	}
+}
+
 // Use a single relation for cross-subscription searches. PostgreSQL applies the
 // same predicates, ordering and page boundary to real and projected rows.
 func withPlanLines(ctx context.Context, query SubscriptionLineItemQuery, items []*subscription.SubscriptionLineItem) (SubscriptionLineItemQuery, error) {
 	if len(items) == 0 {
-		return query, nil
+		return query.Where(visibleStoredLine(ctx)), nil
 	}
 	type record struct {
 		subscription.SubscriptionLineItem
@@ -298,6 +314,7 @@ func withPlanLines(ctx context.Context, query SubscriptionLineItemQuery, items [
 		stored := sel.New().From(sql.Table(subscriptionlineitem.Table))
 		subscriptionlineitem.TenantID(tenant)(stored)
 		subscriptionlineitem.EnvironmentID(env)(stored)
+		visibleStoredLine(ctx)(stored)
 		projected := sel.New().FromExpr(sql.ExprFunc(func(b *sql.Builder) {
 			b.WriteString("jsonb_populate_recordset(NULL::subscription_line_items, ").Arg(recordsJSON).WriteString("::jsonb)")
 		}))

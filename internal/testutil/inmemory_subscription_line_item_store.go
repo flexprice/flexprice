@@ -168,6 +168,17 @@ func (s *InMemorySubscriptionLineItemStore) Create(ctx context.Context, item *su
 	return nil
 }
 
+func (s *InMemorySubscriptionLineItemStore) matchesStoredLine(ctx context.Context, item *subscription.SubscriptionLineItem, filter any) bool {
+	if !lineItemFilterFn(ctx, item, filter) {
+		return false
+	}
+	if s.subscriptions == nil {
+		return true
+	}
+	owner, err := s.subscriptions.InMemoryStore.Get(ctx, item.SubscriptionID)
+	return err != nil || owner.PricingMode != types.SubscriptionPricingLatest
+}
+
 // Get retrieves a subscription line item by ID
 func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
 	if owner := subscription.PlanLineOwner(id); owner != "" && s.subscriptions != nil {
@@ -206,6 +217,9 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 				"line_item_id": id,
 			}).
 			Mark(ierr.ErrDatabase)
+	}
+	if !s.matchesStoredLine(ctx, item, nil) {
+		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 	}
 	return item, nil
 }
@@ -421,7 +435,7 @@ func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *ty
 		if filter.QueryFilter != nil {
 			copyFilter.Status = filter.Status
 		}
-		stored, err := s.InMemoryStore.List(ctx, &copyFilter, lineItemFilterFn, lineItemSortFn)
+		stored, err := s.InMemoryStore.List(ctx, &copyFilter, s.matchesStoredLine, lineItemSortFn)
 		if err != nil {
 			return nil, err
 		}
@@ -433,7 +447,7 @@ func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *ty
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.SubscriptionLineItem) bool { return i.ID < j.ID }
 	}
-	items, err := s.InMemoryStore.List(ctx, filter, lineItemFilterFn, sortFn)
+	items, err := s.InMemoryStore.List(ctx, filter, s.matchesStoredLine, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscription line items").
@@ -516,7 +530,7 @@ func (s *InMemorySubscriptionLineItemStore) Count(ctx context.Context, filter *t
 		return 0, err
 	}
 
-	count, err := s.InMemoryStore.Count(ctx, filter, lineItemFilterFn)
+	count, err := s.InMemoryStore.Count(ctx, filter, s.matchesStoredLine)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count subscription line items").

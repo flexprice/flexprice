@@ -26,15 +26,8 @@ func (r *planPriceSyncRepository) CurrentPlanSequence(
 	ctx context.Context,
 	planID string,
 ) (int64, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "current_plan_sequence", map[string]any{
-		"plan_id": planID,
-	})
-	defer FinishSpan(span)
-
 	if planID == "" {
-		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
-		SetSpanError(span, err)
-		return 0, err
+		return 0, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
 	}
 
 	tenantID := types.GetTenantID(ctx)
@@ -57,7 +50,6 @@ func (r *planPriceSyncRepository) CurrentPlanSequence(
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, tenantID, environmentID, planID)
 	if err != nil {
-		SetSpanError(span, err)
 		return 0, ierr.WithError(err).
 			WithHint("Failed to read current plan sequence").
 			Mark(ierr.ErrDatabase)
@@ -67,18 +59,12 @@ func (r *planPriceSyncRepository) CurrentPlanSequence(
 	var seq int64
 	if rows.Next() {
 		if scanErr := rows.Scan(&seq); scanErr != nil {
-			SetSpanError(span, scanErr)
 			return 0, ierr.WithError(scanErr).
 				WithHint("Failed to scan plan sequence").
 				Mark(ierr.ErrDatabase)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		SetSpanError(span, err)
-		return 0, ierr.WithError(err).WithHint("Failed to read plan sequence").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return seq, nil
+	return seq, rows.Err()
 }
 
 // ListPlanLineItemsToCreateV2 returns missing (sub, price) pairs narrowed by
@@ -90,17 +76,8 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateV2Params,
 ) (items []planpricesync.PlanLineItemCreationDelta, staleSubIDs []string, err error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "list_plan_line_items_to_create", map[string]interface{}{
-		"plan_id":    p.PlanID,
-		"target_seq": p.TargetSeq,
-		"limit":      p.Limit,
-	})
-	defer FinishSpan(span)
-
 	if p.PlanID == "" {
-		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
-		SetSpanError(span, err)
-		return nil, nil, err
+		return nil, nil, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
 	}
 	limit := p.Limit
 	if limit <= 0 {
@@ -109,6 +86,13 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
+
+	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "list_plan_line_items_to_create", map[string]interface{}{
+		"plan_id":    p.PlanID,
+		"target_seq": p.TargetSeq,
+		"limit":      limit,
+	})
+	defer FinishSpan(span)
 
 	// Two result sets in one round trip:
 	//   kind='pair' — actual missing pair
@@ -125,7 +109,6 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			  AND plan_id = $3
 			  AND subscription_status IN ('%s','%s', '%s', '%s')
 			  AND subscription_type IN (%s)
-			  AND pricing_mode = $6
 			  AND synced_price_sequence < $4
 			-- Order matches the (plan_id, synced_price_sequence, id) partial index key so
 			-- LIMIT $5 becomes an index range scan that stops after $5 rows instead of a
@@ -205,7 +188,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 
 	rows, qerr := r.client.Reader(ctx).QueryContext(
 		ctx, query,
-		tenantID, environmentID, p.PlanID, p.TargetSeq, limit, types.SubscriptionPricingManual,
+		tenantID, environmentID, p.PlanID, p.TargetSeq, limit,
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)
@@ -254,25 +237,22 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 	ctx context.Context,
 	p planpricesync.TerminatePlanPricesLineItemsV2Params,
 ) (int, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "terminate_line_items", map[string]interface{}{
-		"plan_id":   p.PlanID,
-		"sub_count": len(p.SubIDs),
-	})
-	defer FinishSpan(span)
-
 	if p.PlanID == "" {
-		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
-		SetSpanError(span, err)
-		return 0, err
+		return 0, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
 	}
 	if len(p.SubIDs) == 0 {
-		SetSpanSuccess(span)
 		return 0, nil
 	}
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	userID := types.GetUserID(ctx)
+
+	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "terminate_line_items", map[string]interface{}{
+		"plan_id":   p.PlanID,
+		"sub_count": len(p.SubIDs),
+	})
+	defer FinishSpan(span)
 
 	// Only prices ended after each sub's synced_price_sequence: ending a price bumps its sequence,
 	// so older ended prices were already applied when the sub was last stamped.
@@ -284,7 +264,6 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		FROM subscriptions s, prices p
 		WHERE s.tenant_id        = $1
 		  AND s.environment_id   = $2
-		  AND s.pricing_mode = $6
 		  AND s.id               = ANY($5)
 		  AND p.tenant_id        = $1
 		  AND p.environment_id   = $2
@@ -309,7 +288,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 
 	result, qerr := r.client.Writer(ctx).ExecContext(
 		ctx, query,
-		tenantID, environmentID, p.PlanID, userID, pq.Array(p.SubIDs), types.SubscriptionPricingManual,
+		tenantID, environmentID, p.PlanID, userID, pq.Array(p.SubIDs),
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)
@@ -341,11 +320,6 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 	ctx context.Context,
 	p planpricesync.TerminatePlanPricesLineItemsV2Params,
 ) (int, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "end_marked_up_plan_lines", map[string]any{
-		"plan_id": p.PlanID, "sub_count": len(p.SubIDs),
-	})
-	defer FinishSpan(span)
-
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	reader := r.client.Reader(ctx)
 
@@ -353,19 +327,14 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 		Where(
 			subscription.TenantID(tenantID),
 			subscription.EnvironmentID(environmentID),
-			subscription.Status(string(types.StatusPublished)),
-			subscription.PlanID(p.PlanID),
-			subscription.PricingModeEQ(types.SubscriptionPricingManual),
 			subscription.IDIn(p.SubIDs...),
 		).
 		Select(subscription.FieldID, subscription.FieldSyncedPriceSequence).
 		All(ctx)
 	if err != nil {
-		SetSpanError(span, err)
 		return 0, ierr.WithError(err).WithHint("Failed to load subscriptions to sync").Mark(ierr.ErrDatabase)
 	}
 	if len(subs) == 0 {
-		SetSpanSuccess(span)
 		return 0, nil
 	}
 	syncedSequence := lo.SliceToMap(subs, func(s *ent.Subscription) (string, int64) { return s.ID, s.SyncedPriceSequence })
@@ -383,7 +352,6 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 		Select(price.FieldID, price.FieldEndDate, price.FieldSequence).
 		All(ctx)
 	if err != nil {
-		SetSpanError(span, err)
 		return 0, ierr.WithError(err).WithHint("Failed to load ended plan prices").Mark(ierr.ErrDatabase)
 	}
 	ended := make(map[string]endedSourcePrice, len(prices))
@@ -391,21 +359,15 @@ func (r *planPriceSyncRepository) endMarkedUpPlanLines(
 		ended[ep.ID] = endedSourcePrice{EndDate: *ep.EndDate, Sequence: ep.Sequence}
 	}
 
-	n, err := endLinesOnMarkedUpCopies(ctx, reader, r.client.Writer(ctx), ended,
+	return endLinesOnMarkedUpCopies(ctx, reader, r.client.Writer(ctx), ended,
 		[]predicate.SubscriptionLineItem{
 			subscriptionlineitem.EntityType(types.InvoiceLineItemEntityType(types.SubscriptionLineItemEntityTypePlan)),
-			subscriptionlineitem.SubscriptionIDIn(lo.Keys(syncedSequence)...),
+			subscriptionlineitem.SubscriptionIDIn(p.SubIDs...),
 		},
 		func(li *ent.SubscriptionLineItem, source endedSourcePrice) bool {
 			return source.Sequence > syncedSequence[li.SubscriptionID]
 		},
 	)
-	if err != nil {
-		SetSpanError(span, err)
-		return 0, err
-	}
-	SetSpanSuccess(span)
-	return n, nil
 }
 
 // CountUnsyncedSubscriptions returns how many of the plan's subscriptions are
@@ -418,20 +380,18 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 	planID string,
 	targetSeq int64,
 ) (int64, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "count_unsynced_subscriptions", map[string]interface{}{
-		"plan_id":    planID,
-		"target_seq": targetSeq,
-	})
-	defer FinishSpan(span)
-
 	if planID == "" {
-		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
-		SetSpanError(span, err)
-		return 0, err
+		return 0, ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
 	}
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
+
+	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "count_unsynced_subscriptions", map[string]interface{}{
+		"plan_id":    planID,
+		"target_seq": targetSeq,
+	})
+	defer FinishSpan(span)
 
 	query := fmt.Sprintf(`
 		SELECT COUNT(*)
@@ -442,7 +402,6 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 		  AND plan_id = $3
 		  AND subscription_status IN ('%s','%s', '%s', '%s')
 		  AND subscription_type IN (%s)
-		  AND pricing_mode = $5
 		  AND synced_price_sequence < $4
 	`,
 		string(types.StatusPublished),
@@ -453,7 +412,7 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 		strings.Join(lo.Map(types.SubscriptionTypesWithLineItems, func(t types.SubscriptionType, _ int) string { return fmt.Sprintf("'%s'", string(t)) }), ","),
 	)
 
-	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, tenantID, environmentID, planID, targetSeq, types.SubscriptionPricingManual)
+	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, tenantID, environmentID, planID, targetSeq)
 	if qerr != nil {
 		SetSpanError(span, qerr)
 		return 0, ierr.WithError(qerr).
@@ -487,22 +446,21 @@ func (r *planPriceSyncRepository) ReanchorSubSyncedSequence(
 	subscriptionID string,
 	seq int64,
 ) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "reanchor_sub_sequence", map[string]interface{}{
+	tenantID := types.GetTenantID(ctx)
+	environmentID := types.GetEnvironmentID(ctx)
+	userID := types.GetUserID(ctx)
+
+	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "reanchor_sub_sequence", map[string]interface{}{
 		"subscription_id": subscriptionID,
 		"seq":             seq,
 	})
 	defer FinishSpan(span)
-
-	tenantID := types.GetTenantID(ctx)
-	environmentID := types.GetEnvironmentID(ctx)
-	userID := types.GetUserID(ctx)
 
 	if _, err := r.client.Writer(ctx).Subscription.Update().
 		Where(
 			subscription.ID(subscriptionID),
 			subscription.TenantID(tenantID),
 			subscription.EnvironmentID(environmentID),
-			subscription.PricingModeEQ(types.SubscriptionPricingManual),
 		).
 		SetSyncedPriceSequence(seq).
 		SetUpdatedAt(clock.Now()).
@@ -526,20 +484,19 @@ func (r *planPriceSyncRepository) StampSubsAsSynced(
 	ctx context.Context,
 	p planpricesync.StampSubsAsSyncedParams,
 ) (int, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "plan_price_sync_v2", "stamp_subs", map[string]interface{}{
-		"target_seq": p.TargetSeq,
-		"sub_count":  len(p.SubIDs),
-	})
-	defer FinishSpan(span)
-
 	if len(p.SubIDs) == 0 {
-		SetSpanSuccess(span)
 		return 0, nil
 	}
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	userID := types.GetUserID(ctx)
+
+	span := StartRepositorySpan(ctx, "plan_price_sync_v2", "stamp_subs", map[string]interface{}{
+		"target_seq": p.TargetSeq,
+		"sub_count":  len(p.SubIDs),
+	})
+	defer FinishSpan(span)
 
 	query := `
 		UPDATE subscriptions
@@ -548,14 +505,13 @@ func (r *planPriceSyncRepository) StampSubsAsSynced(
 		    updated_by = $4
 		WHERE tenant_id      = $1
 		  AND environment_id = $2
-		  AND pricing_mode = $6
 		  AND id = ANY($5)
 		  AND synced_price_sequence < $3
 	`
 
 	result, qerr := r.client.Writer(ctx).ExecContext(
 		ctx, query,
-		tenantID, environmentID, p.TargetSeq, userID, pq.Array(p.SubIDs), types.SubscriptionPricingManual,
+		tenantID, environmentID, p.TargetSeq, userID, pq.Array(p.SubIDs),
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)

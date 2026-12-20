@@ -229,6 +229,7 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 
 	item, err := client.SubscriptionLineItem.Query().
 		Where(
+			visibleStoredLine(ctx),
 			subscriptionlineitem.ID(id),
 			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
 			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -315,6 +316,7 @@ func (r *subscriptionLineItemRepository) GetForUpdate(ctx context.Context, id st
 	// Read on the same connection, so this sees the locked row.
 	item, err := client.SubscriptionLineItem.Query().
 		Where(
+			visibleStoredLine(ctx),
 			subscriptionlineitem.ID(id),
 			subscriptionlineitem.TenantID(tenantID),
 			subscriptionlineitem.EnvironmentID(environmentID),
@@ -711,6 +713,7 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 	items, err := client.SubscriptionLineItem.Query().
 		Where(
+			visibleStoredLine(ctx),
 			subscriptionlineitem.IDIn(ids...),
 			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
 			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),

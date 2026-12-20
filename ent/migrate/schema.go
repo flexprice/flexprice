@@ -3344,14 +3344,6 @@ var (
 				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[7], SubscriptionsColumns[10], SubscriptionsColumns[40], SubscriptionsColumns[0]},
 			},
 			{
-				Name:    "idx_subscriptions_manual_sync",
-				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[7], SubscriptionsColumns[10], SubscriptionsColumns[48], SubscriptionsColumns[0]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "(((status)::text = 'published'::text) AND ((pricing_mode)::text = 'manual'::text))",
-				},
-			},
-			{
 				Name:    "subscription_tenant_id_environment_id_plan_id_synced_price_sequence_id",
 				Unique:  false,
 				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[7], SubscriptionsColumns[10], SubscriptionsColumns[48], SubscriptionsColumns[0]},
