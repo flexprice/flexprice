@@ -9,6 +9,21 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [2.0.0] - 2026-12-20
+
+### Changed
+- **Breaking: the probe runs from the main flexprice image.** The pod uses
+  `image.repository`, `image.tag` (or `image.digest`) and `image.pullPolicy`,
+  the same values as the app, with command `./e2eprobe`, so it deploys and
+  rolls back with the app. The `ghcr.io/flexprice/e2eprobe` image is no longer
+  used by the chart.
+- **Removed `e2eprobe.image.*` and `e2eprobe.command`.** Helm ignores values it
+  does not use, so existing overrides do nothing and can be deleted. Before
+  upgrading, make sure the app image in use contains `/app/e2eprobe` (any app
+  build from 2026-12-20 on); an older app image cannot run the probe and the
+  pod will crash-loop. The pod restarts on upgrade, and its incident snapshot
+  and recent-run history on the pod's `emptyDir` are lost.
+
 ## [1.14.0] - 2026-12-20
 
 ### Added
