@@ -55,17 +55,38 @@ RUN go mod init flexprice.local/dbmate-build && \
     GOARCH=$TARGETARCH go build -ldflags="-w -s" -trimpath \
       -o /out/dbmate github.com/amacneil/dbmate/v2
 
+# e2eprobe stage
+#
+# The probe is its own Go module, so it builds in its own stage: BuildKit runs
+# it in parallel with the server build, and a server change never rebuilds it.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS probe
+WORKDIR /app
+RUN apk add --no-cache git
+COPY internal/ee/e2eprobe/go.mod internal/ee/e2eprobe/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+COPY internal/ee/e2eprobe/ .
+ARG TARGETARCH
+ARG GIT_SHA
+ENV CGO_ENABLED=0 \
+    GOOS=linux
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOARCH=$TARGETARCH go build -ldflags="-w -s -X main.version=${GIT_SHA}" -trimpath -o e2eprobe ./cmd/e2eprobe
+
 # Typst stage
 FROM ghcr.io/typst/typst:0.15.1 AS typst
 
 # Final stage
 FROM alpine:3.24
 RUN apk --no-cache add ca-certificates tzdata && \
-    addgroup -S app && adduser -S -G app app
+    addgroup -S app && adduser -S -G app app && \
+    mkdir -p /var/lib/e2eprobe && chown app:app /var/lib/e2eprobe
 
 WORKDIR /app
 COPY --chown=app:app --from=builder /app/server .
 COPY --chown=app:app --from=builder /app/migrate .
+COPY --chown=app:app --from=probe /app/e2eprobe .
 COPY --chown=app:app --from=builder /app/migrations ./migrations
 COPY --chown=app:app --from=builder /app/internal/config ./config
 COPY --chown=app:app --from=builder /app/assets/fonts ./assets/fonts
