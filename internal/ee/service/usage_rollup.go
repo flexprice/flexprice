@@ -42,9 +42,10 @@ type UsageRollupService interface {
 type UsageRollupEntity string
 
 const (
-	UsageRollupSubscription UsageRollupEntity = "subscription"
-	UsageRollupPlan         UsageRollupEntity = "plan"
-	UsageRollupAddon        UsageRollupEntity = "addon"
+	UsageRollupSubscription     UsageRollupEntity = "subscription"
+	UsageRollupPlan             UsageRollupEntity = "plan"
+	UsageRollupPlanEntitlements UsageRollupEntity = "plan_entitlements"
+	UsageRollupAddon            UsageRollupEntity = "addon"
 )
 
 type usageRollupIneligibleReason string
@@ -181,14 +182,19 @@ func (s *usageRollupService) eligibilityCustomers(
 			return nil, "", err
 		}
 		return []string{sub.CustomerID}, "", nil
-	case UsageRollupPlan:
-		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+	case UsageRollupPlan, UsageRollupPlanEntitlements:
+		filter := &types.SubscriptionFilter{
 			QueryFilter:        page,
 			PlanID:             entityID,
-			PricingMode:        types.SubscriptionPricingManual,
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 			IDAfter:            after,
-		})
+		}
+		if entity == UsageRollupPlan {
+			// Price edits only invalidate Manual customers. Plan entitlements affect both modes.
+			filter.PricingMode = types.SubscriptionPricingManual
+		}
+
+		subs, err := s.SubRepo.List(ctx, filter)
 		if err != nil {
 			return nil, "", err
 		}
@@ -226,28 +232,26 @@ func usageRollupEligibilityKey(ctx context.Context, customerID string) string {
 	return cache.GenerateKey(ctx, cache.PrefixUsageRollupEligibility, customerID)
 }
 
-// The customer flag covers Manual subscriptions. Latest plan edits do not invalidate it.
+// ineligibleReason evaluates the customer's active subscriptions and returns the first reason the
+// customer can't be on the usage rollup path, or "" when it can.
 func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID string) (usageRollupIneligibleReason, error) {
 	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
 		CustomerID:         customerID,
-		PricingMode:        types.SubscriptionPricingManual,
 		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 	})
 	if err != nil {
 		return "", err
 	}
 	for _, sub := range subs {
-		usage := &SubscriptionMeterUsage{Subscription: sub}
-		if reason, err := s.subscriptionIneligibleReason(ctx, usage); err != nil || reason != "" {
+		if reason, err := s.subscriptionIneligibleReason(ctx, sub); err != nil || reason != "" {
 			return reason, err
 		}
 	}
 	return "", nil
 }
 
-func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, usage *SubscriptionMeterUsage) (usageRollupIneligibleReason, error) {
-	sub := usage.Subscription
+func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone || lo.FromPtr(sub.ParentSubscriptionID) != "" {
 		return usageRollupIneligibleNotStandalone, nil
 	}
@@ -263,24 +267,24 @@ func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, u
 	}
 
 	entityIDs := []string{sub.PlanID, sub.ID}
-	lines := &usageRollupLineItems{lineItems: sub.LineItems, prices: usage.PriceMap, meters: usage.MeterMap}
-	if sub.PricingMode != types.SubscriptionPricingLatest {
-		if reason, err := s.commitmentReason(ctx, sub); err != nil || reason != "" {
-			return reason, err
-		}
-
-		addonIDs, err := s.activeAddonIDs(ctx, sub)
-		if err != nil {
-			return "", err
-		}
-		entityIDs = append(entityIDs, addonIDs...)
-
-		lines, err = s.loadUsageLineItems(ctx, sub)
-		if err != nil {
-			return "", err
-		}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return s.entitlementReason(ctx, sub, entityIDs, nil)
 	}
 
+	if reason, err := s.commitmentReason(ctx, sub); err != nil || reason != "" {
+		return reason, err
+	}
+
+	addonIDs, err := s.activeAddonIDs(ctx, sub)
+	if err != nil {
+		return "", err
+	}
+	entityIDs = append(entityIDs, addonIDs...)
+
+	lines, err := s.loadUsageLineItems(ctx, sub)
+	if err != nil {
+		return "", err
+	}
 	if reason := lines.ineligibleReason(sub); reason != "" {
 		return reason, nil
 	}
@@ -347,9 +351,8 @@ func (lines *usageRollupLineItems) ineligibleReason(sub *subscription.Subscripti
 	return ""
 }
 
-// entitlementReason rejects a subscription whose usage an entitlement changes: a subscription or group grant, or a
-// metered feature on a charged meter. It checks the enabled entitlements of entityIDs and the grants billing
-// applies to the current period, which outlive an entitlement disabled or deleted mid-period.
+// Grants can outlive an entitlement disabled or deleted mid-period. Check both the
+// enabled entitlements and the grants billing applies to the current period.
 func (s *usageRollupService) entitlementReason(
 	ctx context.Context,
 	sub *subscription.Subscription,
@@ -383,6 +386,12 @@ func (s *usageRollupService) entitlementReason(
 	if len(meteredFeatureIDs) == 0 {
 		return "", nil
 	}
+
+	// Latest can start charging any of these meters without a customer cache sweep.
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return usageRollupIneligibleEntitlement, nil
+	}
+
 	featureFilter := types.NewNoLimitFeatureFilter()
 	featureFilter.FeatureIDs = lo.Uniq(meteredFeatureIDs)
 	features, err := s.FeatureRepo.List(ctx, featureFilter)
@@ -438,22 +447,17 @@ func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, usage *S
 	}
 
 	sub := usage.Subscription
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		// Reuse the exact catalog snapshot being priced. Publishing a rate must not fan out to subscribers.
-		reason, err := s.subscriptionIneligibleReason(ctx, usage)
-		if err != nil {
-			s.Logger.Error(ctx, "usage rollup: failed to check Latest eligibility", "error", err, "subscription_id", sub.ID)
-		}
-
-		return err == nil && reason == ""
-	}
-
 	eligible, err := s.isEligible(ctx, sub.CustomerID)
 	if err != nil {
 		s.Logger.Error(ctx, "usage rollup: failed to read eligibility, reading Postgres and ClickHouse", "error", err, "customer_id", sub.CustomerID)
 		return false
 	}
-	return eligible
+	if !eligible || sub.PricingMode != types.SubscriptionPricingLatest {
+		return eligible
+	}
+
+	lines := usageRollupLineItems{lineItems: sub.LineItems, prices: usage.PriceMap, meters: usage.MeterMap}
+	return lines.ineligibleReason(sub) == ""
 }
 
 // readsUsageRollup reports whether wallet reads in ctx take the usage rollup path: the path forced on ctx, else
