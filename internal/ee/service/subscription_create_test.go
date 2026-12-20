@@ -2604,3 +2604,92 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionCheckout_PaymentFailure
 	s.Require().NoError(err)
 	s.Equal(types.StatusDeleted, inv.Status)
 }
+
+func (s *SubscriptionServiceSuite) TestLatestOnlyCheckoutCanOwnADraft() {
+	ctx := s.GetContext()
+	s.GetIntegrationFactory().SetCheckoutProvider(&fakeCheckoutProvider{})
+	seedCheckoutConnections(&s.BaseServiceTestSuite)
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusDraft, sub.SubscriptionStatus)
+	s.Require().NotNil(sub.CheckoutSession)
+	s.Require().NotNil(sub.LatestInvoice)
+	s.True(sub.LatestInvoice.AmountDue.Equal(decimal.NewFromInt(100)))
+	s.Require().Len(sub.LatestInvoice.LineItems, 1)
+	s.Equal(sub.ID, subscription.PlanLineOwner(lo.FromPtr(sub.LatestInvoice.LineItems[0].SubscriptionLineItemID)))
+
+	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusActive})
+	s.True(ierr.IsValidation(err), "generic update bypassed checkout: %v", err)
+	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: lo.ToPtr(sub.CurrentPeriodEnd)})
+	s.True(ierr.IsValidation(err), "changed the pending checkout term: %v", err)
+	_, err = s.service.ActivateDraftSubscription(ctx, sub.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &sub.StartDate})
+	s.Require().True(ierr.IsValidation(err), "manual activation bypassed checkout: %v", err)
+
+	checkout := NewCheckoutSessionService(s.service.(*subscriptionService).ServiceParams)
+	s.Require().NoError(checkout.CompleteCheckoutSession(ctx, sub.CheckoutSession.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_latest"}))
+	active, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
+	s.Len(s.invoicesForSubscription(sub.ID), 1)
+	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusDraft})
+	s.True(ierr.IsValidation(err), "reopened a paid subscription as draft: %v", err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestSignupScope() {
+	ctx := s.GetContext()
+	p := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+
+	future := req
+	future.StartDate = lo.ToPtr(clock.Now().AddDate(0, 0, 3))
+	_, err := s.service.CreateSubscription(ctx, future)
+	s.True(ierr.IsValidation(err), "scheduled checkout accepted: %v", err)
+	term := req
+	term.EndDate = lo.ToPtr(clock.Now().AddDate(1, 0, 0))
+	_, err = s.service.CreateSubscription(ctx, term)
+	s.True(ierr.IsValidation(err), "fixed-term checkout accepted: %v", err)
+	draft := req
+	draft.Checkout = nil
+	draft.SubscriptionStatus = types.SubscriptionStatusDraft
+	_, err = s.service.CreateSubscription(ctx, draft)
+	s.True(ierr.IsValidation(err), "explicit draft accepted: %v", err)
+
+	created, err := s.GetStores().SubscriptionRepo.List(ctx, &types.SubscriptionFilter{PlanID: p.ID, QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Empty(created)
+	free, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, free.SubscriptionStatus)
+	s.Nil(free.CheckoutSession)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsCustomMonetaryGrants() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	p := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.Checkout = nil
+	grant := dto.CreateSubscriptionEntitlementGrantRequest{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+	}
+	req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{grant}
+	_, err := s.service.CreateSubscription(ctx, req)
+	s.True(ierr.IsValidation(err), "inline grant was accepted: %v", err)
+
+	req.SubscriptionEntitlementGrants = nil
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	entitlements := NewEntitlementService(s.service.(*subscriptionService).ServiceParams)
+	_, err = entitlements.CreateSubscriptionEntitlementGrant(ctx, grant.ToCreateEntitlementRequest(sub.ID), sub.Subscription)
+	s.True(ierr.IsValidation(err), "standalone grant was accepted: %v", err)
+	grants, err := s.GetStores().EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
+	s.Require().NoError(err)
+	s.Empty(grants)
+}
