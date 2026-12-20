@@ -10,13 +10,22 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // The dunning conversation store is raw SQL until its ent code is generated: collection_cases (one per invoice),
 // email_threads (one per provider conversation) and email_messages. Every write runs in the caller's transaction.
 
 // Metadata keys on an email log sent from a connected mailbox.
-const emailMetaNylasConnectionID = "nylas_connection_id"
+const (
+	emailMetaNylasConnectionID = "nylas_connection_id"
+	// emailMetaSharedReplyTo is the reply-to the shared sender would use, for a fallback before sending.
+	emailMetaSharedReplyTo = "shared_reply_to"
+	// emailMetaMailboxFallback records why an email queued for a mailbox went from the shared domain instead.
+	emailMetaMailboxFallback = "mailbox_fallback"
+	// emailMetaSendAttempt numbers retries after Nylas rate limited a send, to give each a fresh idempotency key.
+	emailMetaSendAttempt = "nylas_send_attempt"
+)
 
 // Case pause reasons.
 const casePauseCustomerReplied = "customer_replied"
@@ -74,20 +83,22 @@ func upsertEmailThread(ctx context.Context, p ServiceParams, caseID, connectionI
 func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow) (string, bool, error) {
 	db := p.DB.Writer(ctx)
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	if m.ProviderMessageID != "" {
+	existingMessage := func() (string, error) {
+		if m.ProviderMessageID == "" {
+			return "", ierr.NewError("no provider message").Mark(ierr.ErrNotFound)
+		}
 		rows, err := db.QueryContext(ctx,
 			`SELECT id FROM email_messages WHERE tenant_id = $1 AND environment_id = $2 AND thread_id = $3 AND provider_message_id = $4 LIMIT 1`,
 			tenantID, envID, m.ThreadID, m.ProviderMessageID)
 		if err != nil {
-			return "", false, ierr.WithError(err).WithHint("Failed to read email messages").Mark(ierr.ErrDatabase)
+			return "", ierr.WithError(err).WithHint("Failed to read email messages").Mark(ierr.ErrDatabase)
 		}
-		existing, err := scanReturnedID(rows, "Failed to read email messages")
-		if err == nil {
-			return existing, false, nil
-		}
-		if !ierr.IsNotFound(err) {
-			return "", false, err
-		}
+		return scanReturnedID(rows, "Failed to read email messages")
+	}
+	if existing, err := existingMessage(); err == nil {
+		return existing, false, nil
+	} else if !ierr.IsNotFound(err) {
+		return "", false, err
 	}
 
 	to, err := json.Marshal(m.ToAddresses)
@@ -108,7 +119,12 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 		return "", false, ierr.WithError(err).WithHint("Failed to record the email message").Mark(ierr.ErrDatabase)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return "", false, nil
+		// A concurrent insert of the same provider message won; report the row it wrote.
+		existing, err := existingMessage()
+		if err != nil && !ierr.IsNotFound(err) {
+			return "", false, err
+		}
+		return existing, false, nil
 	}
 	if _, err := db.ExecContext(ctx, `
 		UPDATE email_threads SET last_message_at = GREATEST(last_message_at, $1), updated_at = now(),
@@ -176,7 +192,9 @@ func nylasClient(p ServiceParams) (*nylas.Client, error) {
 	return client, nil
 }
 
-// defaultNylasSender is the environment's default connected mailbox, or nil when there is none or Nylas is off.
+// defaultNylasSender is the default connected mailbox for the billing entity in ctx, or nil when there is none or
+// Nylas is off. Mailboxes are environment-wide unless owned by an entity; one owned by another entity is never used,
+// and the entity's own default wins over the environment's.
 func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Connection, error) {
 	if p.Config.Email.Nylas.APIKey == "" {
 		return nil, nil
@@ -185,13 +203,23 @@ func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 	if err != nil {
 		return nil, err
 	}
+	entityID := types.GetBillingEntityID(ctx)
+	var shared *connection.Connection
 	for _, conn := range connections {
-		if conn.ProviderType == types.SecretProviderNylas && metadataBool(conn.Metadata, "is_default") &&
-			conn.EncryptedSecretData.Nylas != nil && metadataString(conn.Metadata, "sender_status") == "connected" {
+		if conn.ProviderType != types.SecretProviderNylas || !metadataBool(conn.Metadata, "is_default") ||
+			conn.EncryptedSecretData.Nylas == nil || metadataString(conn.Metadata, "sender_status") != "connected" {
+			continue
+		}
+		switch owner := lo.FromPtr(conn.BillingEntityID); {
+		case owner == "":
+			if shared == nil {
+				shared = conn
+			}
+		case owner == entityID:
 			return conn, nil
 		}
 	}
-	return nil, nil
+	return shared, nil
 }
 
 // nylasGrant loads a connected mailbox and its decrypted grant id.
@@ -200,7 +228,8 @@ func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*con
 	if err != nil {
 		return nil, "", err
 	}
-	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || conn.Status != types.StatusPublished {
+	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || conn.Status != types.StatusPublished ||
+		metadataString(conn.Metadata, "sender_status") == "reauth_required" {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)

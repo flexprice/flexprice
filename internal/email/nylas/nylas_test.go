@@ -48,6 +48,7 @@ func TestSplitQuoted(t *testing.T) {
 		{"wrapped wrote line", "Will pay Friday\nOn Mon, 14 Dec 2026 at 10:00, Acme\n<billing@acme.com> wrote:\n> hi",
 			"Will pay Friday", "On Mon, 14 Dec 2026 at 10:00, Acme\n<billing@acme.com> wrote:\n> hi"},
 		{"outlook", "Done\n\nFrom: Acme Billing\nSent: Monday\nSubject: Invoice", "Done", "From: Acme Billing\nSent: Monday\nSubject: Invoice"},
+		{"outlook blank line", "Done\n\nFrom: Acme Billing\n\nSent: Monday", "Done", "From: Acme Billing\n\nSent: Monday"},
 		{"original message", "ok\n-----Original Message-----\nold", "ok", "-----Original Message-----\nold"},
 		{"no quote", "Just a note", "Just a note", ""},
 		// A message that is only a quote keeps its text as the reply rather than coming back empty.
@@ -113,4 +114,40 @@ func TestMessageInSentFolder(t *testing.T) {
 	require.True(t, (&Message{Folders: []string{"INBOX", "SENT"}}).InSentFolder())
 	require.False(t, (&Message{Folders: []string{"INBOX"}}).InSentFolder(), "a forged From still lands in the inbox")
 	require.False(t, (&Message{}).InSentFolder())
+}
+
+func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"type":"api.concurrent_idempotent_request","message":"in flight"}}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "k")
+	assert.True(t, ierr.IsServiceUnavailable(err), "in-flight duplicate should be retried, got %v", err)
+}
+
+func TestNewRejectsPlainHTTPBaseURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://api.eu.nylas.com": true,
+		"http://127.0.0.1:8091":    true,
+		"http://localhost:8091":    true,
+		"http://api.nylas.com":     false,
+		"ftp://api.nylas.com":      false,
+	} {
+		_, err := New(Config{APIKey: "key", BaseURL: raw})
+		assert.Equal(t, ok, err == nil, raw)
+	}
+}
+
+func TestSendRejectsAttachmentsOverEncodedLimit(t *testing.T) {
+	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
+	require.NoError(t, err)
+	// 2.5 MB raw is under 3 MB but over it once base64 encoded.
+	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{
+		To: []string{"a@b.c"}, Text: "x",
+		Attachments: []emailtypes.Attachment{{Filename: "a.pdf", Content: make([]byte, 5<<19)}},
+	}, "")
+	assert.True(t, ierr.IsValidation(err), "got %v", err)
 }

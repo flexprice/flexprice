@@ -84,9 +84,12 @@ func SplitQuoted(text string) (reply, quoted string) {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
+		// Clients may put a blank line between the parts of a quote header.
 		next := ""
-		if i+1 < len(lines) {
-			next = strings.TrimSpace(lines[i+1])
+		for _, l := range lines[i+1:] {
+			if next = strings.TrimSpace(l); next != "" {
+				break
+			}
 		}
 		cut := strings.HasPrefix(trimmed, ">") ||
 			wroteLine.MatchString(trimmed) ||

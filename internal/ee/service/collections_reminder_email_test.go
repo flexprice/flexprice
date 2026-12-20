@@ -425,3 +425,49 @@ func TestReminderEmail_ApproveSendsToReminderContactsWithoutCustomerEmail(t *tes
 	require.Len(t, sent, 1)
 	require.Equal(t, want, sent[0].To)
 }
+
+// queueForMailbox approves a1 and rewrites its queued email as if a connected mailbox had been the default.
+func queueForMailbox(t *testing.T, f *reminderFixture, ctx context.Context, sharedReplyTo string) *emaillog.EmailLog {
+	t.Helper()
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.queued(t, ctx)[0]
+	e.Provider = types.EmailProviderNylas
+	e.FromAddress = "Flex AR <ar@flex.test>"
+	e.ReplyTo = "ar@flex.test"
+	e.Metadata[emailMetaNylasConnectionID] = "conn_gone"
+	if sharedReplyTo != "" {
+		e.Metadata[emailMetaSharedReplyTo] = sharedReplyTo
+	}
+	require.NoError(t, f.logs.Update(ctx, e))
+	return e
+}
+
+func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(t, f, ctx, "billing@flex.test")
+
+	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
+	sent := f.sent.all()
+	require.Len(t, sent, 1, "the customer still gets the reminder")
+	require.Contains(t, sent[0].From, "@mail.test", "from the shared domain, not the lost mailbox")
+	require.Equal(t, "billing@flex.test", sent[0].ReplyTo)
+
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus)
+	require.Equal(t, types.EmailProviderLocal, got.Provider)
+	require.Empty(t, got.Metadata[emailMetaNylasConnectionID])
+	require.NotEmpty(t, got.Metadata[emailMetaMailboxFallback])
+}
+
+func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(t, f, ctx, "")
+
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all())
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
+}

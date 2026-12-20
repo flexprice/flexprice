@@ -1599,6 +1599,14 @@ var (
 				},
 			},
 			{
+				Name:    "idx_email_messages_thread_outbound",
+				Unique:  true,
+				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[11]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "provider_message_id IS NOT NULL AND ((direction)::text = 'outbound'::text)",
+				},
+			},
+			{
 				Name:    "idx_email_messages_message_id",
 				Unique:  false,
 				Columns: []*schema.Column{EmailMessagesColumns[12]},

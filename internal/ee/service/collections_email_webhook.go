@@ -140,8 +140,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
 // of one. The grant is matched by its hash, since connections store the grant id encrypted.
+// It reads the writer: a thread committed moments ago may not have reached a replica yet.
 func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*threadMatch, error) {
-	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
 		SELECT t.id, t.tenant_id, t.environment_id, c.id, coalesce(c.metadata->>'email_address', '')
 		FROM email_threads t
 		JOIN connections c ON c.id = t.connection_id AND c.tenant_id = t.tenant_id AND c.environment_id = t.environment_id
@@ -196,6 +197,9 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 		refs = append(refs, r)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+	}
 	for _, r := range refs {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, r.tenantID), r.environmentID)
 		conn, err := s.ConnectionRepo.Get(envCtx, r.id)

@@ -102,6 +102,9 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 	return &dto.StartEmailSenderOAuthResponse{AuthorizationURL: strings.TrimRight(baseURL, "/") + "/v3/connect/auth?" + query.Encode()}, nil
 }
 
+// nylasOAuthHTTPClient bounds the code exchange and grant lookup so a slow Nylas cannot hold the request.
+var nylasOAuthHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
 func signEmailOAuthState(state emailOAuthState, secret string) (string, error) {
 	data, err := json.Marshal(state)
 	if err != nil {
@@ -254,7 +257,7 @@ func (s *reminderService) exchangeEmailOAuthCode(ctx context.Context, baseURL, c
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	response, err := http.DefaultClient.Do(request)
+	response, err := nylasOAuthHTTPClient.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +283,7 @@ func (s *reminderService) getNylasGrant(ctx context.Context, baseURL, grantID st
 		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+s.Config.Email.Nylas.APIKey)
-	response, err := http.DefaultClient.Do(request)
+	response, err := nylasOAuthHTTPClient.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -317,27 +320,31 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 		}
 		conn.Metadata["purpose"] = req.Purpose
 	}
-	if req.IsDefault != nil {
-		if conn.Metadata == nil {
-			conn.Metadata = map[string]interface{}{}
-		}
+	if req.IsDefault == nil {
+		return s.ConnectionRepo.Update(ctx, conn)
+	}
+	if conn.Metadata == nil {
+		conn.Metadata = map[string]interface{}{}
+	}
+	conn.Metadata["is_default"] = *req.IsDefault
+	// Demoting the old default and promoting this one commit together, so reminders never find no default.
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if *req.IsDefault {
-			connections, err := s.ConnectionRepo.ListAllPublished(ctx)
+			connections, err := s.ConnectionRepo.ListAllPublished(txCtx)
 			if err != nil {
 				return err
 			}
 			for _, existing := range connections {
 				if existing.ProviderType == types.SecretProviderNylas && existing.ID != id && metadataBool(existing.Metadata, "is_default") {
 					existing.Metadata["is_default"] = false
-					if err := s.ConnectionRepo.Update(ctx, existing); err != nil {
+					if err := s.ConnectionRepo.Update(txCtx, existing); err != nil {
 						return err
 					}
 				}
 			}
 		}
-		conn.Metadata["is_default"] = *req.IsDefault
-	}
-	return s.ConnectionRepo.Update(ctx, conn)
+		return s.ConnectionRepo.Update(txCtx, conn)
+	})
 }
 
 func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) error {

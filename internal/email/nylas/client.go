@@ -9,9 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -26,8 +28,11 @@ import (
 
 const DefaultBaseURL = "https://api.us.nylas.com"
 
-// MaxAttachmentBytes is the most attachment data Nylas accepts in a JSON send; larger needs multipart.
-const MaxAttachmentBytes = 3 << 20
+// maxEncodedAttachmentBytes is the most base64 attachment data Nylas accepts in a JSON send; larger needs multipart.
+const maxEncodedAttachmentBytes = 3 << 20
+
+// MaxAttachmentBytes is the raw attachment size that stays under the encoded limit once base64 adds a third.
+const MaxAttachmentBytes = maxEncodedAttachmentBytes / 4 * 3
 
 type Config struct {
 	APIKey  string
@@ -47,7 +52,31 @@ func New(cfg Config) (*Client, error) {
 		cfg.BaseURL = DefaultBaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if err := validateBaseURL(cfg.BaseURL); err != nil {
+		return nil, err
+	}
 	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second}}, nil
+}
+
+// validateBaseURL keeps the API key on HTTPS; plain HTTP is allowed only for a loopback test server.
+func validateBaseURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("nylas base URL %q is not a valid URL", raw)
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" {
+		host := u.Hostname()
+		if host == "localhost" {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+	}
+	return fmt.Errorf("nylas base URL must use https")
 }
 
 func (c *Client) Name() types.EmailProvider { return types.EmailProviderNylas }
@@ -129,7 +158,7 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 		size += len(a.Content)
 		if size > MaxAttachmentBytes {
 			return emailtypes.SendResult{}, ierr.NewError("attachments too large").
-				WithHint("Attachments sent from a connected mailbox must total under 3 MB").
+				WithHint("Attachments sent from a connected mailbox must total under 2.25 MB").
 				Mark(ierr.ErrValidation)
 		}
 		contentType := mime.TypeByExtension(filepath.Ext(a.Filename))
@@ -216,6 +245,12 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+// errRateLimited marks a 429. Nylas caches the rejection against the idempotency key, so a retry needs a new key.
+var errRateLimited = errors.New("nylas rate limited the request")
+
+// IsRateLimited reports whether Nylas definitively rejected the request with a 429, so nothing was sent.
+func IsRateLimited(err error) bool { return errors.Is(err, errRateLimited) }
+
 // statusError maps a Nylas error response: 404 is not found, other 4xx except 429 cannot succeed on retry.
 func statusError(resp *http.Response) error {
 	var payload struct {
@@ -226,9 +261,15 @@ func statusError(resp *http.Response) error {
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload)
 	err := ierr.NewErrorf("nylas returned HTTP %d: %s", resp.StatusCode, payload.Error.Message)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		err = ierr.WithError(errRateLimited).WithMessagef("nylas returned HTTP 429: %s", payload.Error.Message)
+	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return err.WithHint("The mailbox or message was not found at Nylas").Mark(ierr.ErrNotFound)
+	case resp.StatusCode == http.StatusConflict && payload.Error.Type == "api.concurrent_idempotent_request":
+		// The same idempotency key is still in flight at Nylas; retrying later is safe.
+		return err.WithHint("This email is already being sent, try again shortly").Mark(ierr.ErrServiceUnavailable)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return err.WithHint("The connected mailbox needs to be reconnected").Mark(ierr.ErrInvalidOperation)
 	case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests:

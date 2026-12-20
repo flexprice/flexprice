@@ -30,7 +30,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	// Scoped to the thread so a client key cannot collide with another email's key, and hashed to fit the column.
 	sum := sha256.Sum256([]byte(idempotencyKey))
 	idempotencyKey = "reply:" + threadID + ":" + hex.EncodeToString(sum[:16])
-	if replayed, err := s.replayThreadReply(ctx, idempotencyKey, threadID, bodyText); replayed != nil || err != nil {
+	if replayed, err := s.replayThreadReply(ctx, idempotencyKey); replayed != nil || err != nil {
 		return replayed, err
 	}
 	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
@@ -103,7 +103,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 
 // replayThreadReply answers a retried reply with the message its first attempt sent, or nil when the key is new.
 // A first attempt that failed or is still in flight is refused rather than sent twice.
-func (s *reminderService) replayThreadReply(ctx context.Context, key, threadID, bodyText string) (*dto.EmailMessageResponse, error) {
+func (s *reminderService) replayThreadReply(ctx context.Context, key string) (*dto.EmailMessageResponse, error) {
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(types.WithForceWriter(ctx), key)
 	if ierr.IsNotFound(err) {
 		return nil, nil
@@ -116,9 +116,29 @@ func (s *reminderService) replayThreadReply(ctx context.Context, key, threadID, 
 			WithHint("This reply was already attempted and did not go through. Send it again as a new reply.").
 			Mark(ierr.ErrVersionConflict)
 	}
+	// Describe the message the first attempt sent, even if the retry carried a different body.
+	messageID := existing.Metadata["email_message_id"]
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT body_text, COALESCE(headers->>'from_name', '') FROM email_messages
+		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3`,
+		messageID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	var storedBody, fromName string
+	if rows.Next() {
+		if err := rows.Scan(&storedBody, &fromName); err != nil {
+			return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
+		}
+	} else if err := rows.Err(); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
+	} else {
+		return nil, ierr.NewError("sent reply not found").WithHint("The reply sent with this key could not be found").Mark(ierr.ErrNotFound)
+	}
 	return &dto.EmailMessageResponse{
-		ID: existing.Metadata["email_message_id"], Direction: "outbound", FromAddress: existing.FromAddress,
-		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: bodyText, SentAt: existing.SentAt,
+		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: fromName,
+		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: storedBody, SentAt: existing.SentAt,
 	}, nil
 }
 
