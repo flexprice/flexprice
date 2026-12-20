@@ -183,7 +183,17 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 			if len(f.MeterIDs) > 0 {
 				price.MeterIDIn(f.MeterIDs...)(rates)
 			}
-			sel.Where(sql.In(sel.C(sub.FieldPlanID), rates))
+			// Match Subscription.MatchesPlanPrice before applying the owner limit.
+			rates.Where(sql.ColumnsEQ(rates.C(price.FieldEntityID), sel.C(sub.FieldPlanID)))
+			rates.Where(sql.ColumnsEQ(sql.Lower(rates.C(price.FieldCurrency)), sql.Lower(sel.C(sub.FieldCurrency))))
+			priceCount := "GREATEST(" + rates.C(price.FieldBillingPeriodCount) + ", 1)"
+			subCount := "GREATEST(" + sel.C(sub.FieldBillingPeriodCount) + ", 1)"
+			sameSchedule := sql.And(
+				sql.ColumnsEQ(rates.C(price.FieldBillingPeriod), sel.C(sub.FieldBillingPeriod)),
+				sql.ColumnsEQ(priceCount, subCount),
+			)
+			rates.Where(sql.Or(sql.EQ(rates.C(price.FieldBillingPeriod), types.BILLING_PERIOD_ONETIME), sameSchedule))
+			sel.Where(sql.Exists(rates))
 		})
 	}
 	return q

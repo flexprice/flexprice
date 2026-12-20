@@ -39,7 +39,7 @@ Invoice lines retain the concrete price ID and a stable subscription line refere
 
 Each subscription has one source of charges. A direct Latest read resolves the schedule from prices. During rollout, sync may also write usage rows for a Latest subscription. Stored line lookups and searches exclude these rows before combining pricing modes. For a mixed search, PostgreSQL applies the same filters and ordering to projected charges and stored rows before pagination. The page and its count share one schedule resolution.
 
-Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. One-time fees can occur on any cadence. List and count reject searches matching more than 500 Latest subscriptions before loading price schedules, even with explicit subscription or line IDs. Split larger searches by subscription. Stored Manual charges and the number of lines per subscription do not count toward this limit.
+Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. Before enforcing the search limit, price and meter searches match the rate currency case-insensitively and require the same recurring period and count. Counts below one mean one. One-time fees match any cadence in the same currency. List and count reject searches matching more than 500 Latest subscriptions before loading price schedules, even with explicit subscription or line IDs. Split larger searches by subscription. Stored Manual charges and the number of lines per subscription do not count toward this limit.
 
 ## Modules touched
 

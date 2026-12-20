@@ -572,7 +572,7 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 	if s.subscriptions == nil || f == nil || !f.IncludesPlanLines() {
 		return nil, nil
 	}
-	var plans map[string]bool
+	var ratesByPlan map[string][]*price.Price
 	if f.FiltersPlanOwnersByPrice() {
 		prices, err := s.prices.List(ctx, &types.PriceFilter{
 			QueryFilter:        types.NewNoLimitPublishedQueryFilter(),
@@ -584,10 +584,7 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 		if err != nil || len(prices) == 0 {
 			return nil, err
 		}
-		plans = make(map[string]bool)
-		for _, rate := range prices {
-			plans[rate.EntityID] = true
-		}
+		ratesByPlan = lo.GroupBy(prices, func(rate *price.Price) string { return rate.EntityID })
 	}
 	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{
 		QueryFilter:     types.NewNoLimitPublishedQueryFilter(),
@@ -603,7 +600,7 @@ func (s *InMemorySubscriptionLineItemStore) planLineOwners(ctx context.Context, 
 		ownerIDs[subscription.PlanLineOwner(id)] = true
 	}
 	owners = slices.DeleteFunc(owners, func(owner *subscription.Subscription) bool {
-		return plans != nil && !plans[owner.PlanID] ||
+		return ratesByPlan != nil && !slices.ContainsFunc(ratesByPlan[owner.PlanID], owner.MatchesPlanPrice) ||
 			len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
 			len(periods) > 0 && !slices.Contains(periods, owner.BillingPeriod) ||
 			len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, owner.CustomerID) ||

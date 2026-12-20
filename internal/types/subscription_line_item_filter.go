@@ -128,10 +128,15 @@ func (f *SubscriptionLineItemFilter) IncludesPlanLines() bool {
 		(status == "" || status == string(StatusPublished))
 }
 
-// FiltersPlanOwnersByPrice narrows unscoped searches to plans that carry a matching rate.
+// FiltersPlanOwnersByPrice skips the price subquery when explicit IDs already bound the search.
 func (f *SubscriptionLineItemFilter) FiltersPlanOwnersByPrice() bool {
-	return len(f.SubscriptionIDs) == 0 && len(f.SubscriptionLineItemIDs) == 0 &&
-		(len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0)
+	if len(f.SubscriptionIDs) > 0 && len(f.SubscriptionIDs) <= PlanLineOwnerLimit {
+		return false
+	}
+	if len(f.SubscriptionLineItemIDs) > 0 && len(f.SubscriptionLineItemIDs) <= PlanLineOwnerLimit {
+		return false
+	}
+	return len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0
 }
 
 // PlanLineOwnerLimit bounds the subscriptions whose price schedules one search can load.
