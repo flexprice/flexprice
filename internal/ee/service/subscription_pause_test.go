@@ -2050,10 +2050,13 @@ func (s *SubscriptionPauseSuite) TestUpdateWhilePaused_StatusChangeRefused() {
 func (s *SubscriptionPauseSuite) TestUpdateWhilePaused_ExternalPauseFollowsUpdates() {
 	periodStart, periodEnd := s.openPeriod()
 	sub := s.billedSubscription("subs_update_external_pause", periodStart, periodEnd)
-	sub.SubscriptionStatus = types.SubscriptionStatusPaused
-	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
-
 	_, err := s.service.UpdateSubscription(s.GetContext(), sub.ID, dto.UpdateSubscriptionRequest{
+		Status: types.SubscriptionStatusPaused,
+	})
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusPaused, s.subscription(sub.ID).SubscriptionStatus)
+
+	_, err = s.service.UpdateSubscription(s.GetContext(), sub.ID, dto.UpdateSubscriptionRequest{
 		Status: types.SubscriptionStatusActive,
 	})
 	s.NoError(err)

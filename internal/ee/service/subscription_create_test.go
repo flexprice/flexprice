@@ -2118,6 +2118,8 @@ func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
 		name   string
 		modify func(*dto.CreateSubscriptionRequest)
 	}{
+		{"paused status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusPaused }},
+		{"trialing status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusTrialing }},
 		{"explicit exclusion", func(r *dto.CreateSubscriptionRequest) { r.IncludePriceIDs = &[]string{} }},
 		{"quantity", func(r *dto.CreateSubscriptionRequest) {
 			r.OverrideLineItems = []dto.OverrideLineItemRequest{{PriceID: "price_" + p.ID, Quantity: lo.ToPtr(decimal.NewFromInt(3))}}
@@ -2203,7 +2205,7 @@ func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestLatestOnlyCheckoutCanOwnADraft() {
+func (s *SubscriptionServiceSuite) TestLatestStatusChangesRespectCheckoutAndPricingMode() {
 	ctx := s.GetContext()
 	s.GetIntegrationFactory().SetCheckoutProvider(&fakeCheckoutProvider{})
 	seedCheckoutConnections(&s.BaseServiceTestSuite)
@@ -2233,8 +2235,14 @@ func (s *SubscriptionServiceSuite) TestLatestOnlyCheckoutCanOwnADraft() {
 	s.Require().NoError(err)
 	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
 	s.Len(s.invoicesForSubscription(sub.ID), 1)
-	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusDraft})
-	s.True(ierr.IsValidation(err), "reopened a paid subscription as draft: %v", err)
+
+	for _, status := range []types.SubscriptionStatus{types.SubscriptionStatusDraft, types.SubscriptionStatusPaused, types.SubscriptionStatusTrialing} {
+		_, err := s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: status})
+		s.True(ierr.IsValidation(err), "update to %s returned %v", status, err)
+	}
+	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus)
 }
 
 func (s *SubscriptionServiceSuite) TestLatestSignupScope() {

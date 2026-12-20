@@ -127,6 +127,14 @@ func (p *planPricingFixture) projection(t *testing.T, ctx context.Context) {
 	for _, owner := range subs {
 		require.Len(t, owner.LineItems, map[string]int{p.manual: 1, p.latest: 2}[owner.ID])
 	}
+
+	missingEnv := types.SetEnvironmentID(ctx, "")
+	subs, err = p.sr.List(missingEnv, sf)
+	require.NoError(t, err)
+	require.Empty(t, subs)
+	count, err := p.sr.Count(missingEnv, sf)
+	require.NoError(t, err)
+	require.Zero(t, count)
 }
 
 func (p *planPricingFixture) pagination(t *testing.T, ctx context.Context) {
