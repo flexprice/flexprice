@@ -83,6 +83,10 @@ spec:
           image: "{{ .Values.e2eprobe.image.repository }}:{{ .Values.e2eprobe.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.e2eprobe.image.pullPolicy | default "IfNotPresent" }}
           workingDir: /app
+          {{- with .Values.e2eprobe.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: webhook
               containerPort: {{ .Values.e2eprobe.service.port }}
