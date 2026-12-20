@@ -27,6 +27,7 @@ import (
 	"github.com/flexprice/flexprice/ent/billingsequence"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
+	"github.com/flexprice/flexprice/ent/collectioncase"
 	"github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/connection"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -43,6 +44,8 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/emailmessage"
+	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -168,6 +171,7 @@ func checkColumn(t, c string) error {
 			billingsequence.Table:                  billingsequence.ValidColumn,
 			billingterm.Table:                      billingterm.ValidColumn,
 			checkoutsession.Table:                  checkoutsession.ValidColumn,
+			collectioncase.Table:                   collectioncase.ValidColumn,
 			commitment.Table:                       commitment.ValidColumn,
 			connection.Table:                       connection.ValidColumn,
 			contract.Table:                         contract.ValidColumn,
@@ -184,6 +188,8 @@ func checkColumn(t, c string) error {
 			customerdeletioncategory.Table:         customerdeletioncategory.ValidColumn,
 			customerdeletionrequest.Table:          customerdeletionrequest.ValidColumn,
 			emaillog.Table:                         emaillog.ValidColumn,
+			emailmessage.Table:                     emailmessage.ValidColumn,
+			emailthread.Table:                      emailthread.ValidColumn,
 			entitlement.Table:                      entitlement.ValidColumn,
 			entitlementgrant.Table:                 entitlementgrant.ValidColumn,
 			entityintegrationmapping.Table:         entityintegrationmapping.ValidColumn,

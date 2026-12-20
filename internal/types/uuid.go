@@ -162,7 +162,12 @@ const (
 	UUID_PREFIX_INVOICE_REMINDER   = "irem"
 
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
-	UUID_PREFIX_EMAIL_LOG = "email"
+	UUID_PREFIX_EMAIL_LOG     = "email"
+	UUID_PREFIX_EMAIL_MESSAGE = "emsg"
+	// UUID_PREFIX_EMAIL_THREAD prefixes dunning email conversation ids.
+	UUID_PREFIX_EMAIL_THREAD = "ethr"
+	// UUID_PREFIX_COLLECTION_CASE prefixes the per-invoice dunning case ids.
+	UUID_PREFIX_COLLECTION_CASE = "ccase"
 
 	// Temporal workflow prefixes
 	UUID_PREFIX_WORKFLOW = "wf"

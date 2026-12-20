@@ -12,6 +12,7 @@ const (
 	CollectionsColumnNotDue       CollectionsColumnKey = "not_due"
 	CollectionsColumnOverdue      CollectionsColumnKey = "overdue"
 	CollectionsColumnChasing      CollectionsColumnKey = "chasing"
+	CollectionsColumnReplied      CollectionsColumnKey = "replied"
 	CollectionsColumnHeld         CollectionsColumnKey = "held"
 	CollectionsColumnPaidThisWeek CollectionsColumnKey = "paid_this_week"
 )
@@ -22,9 +23,27 @@ func CollectionsBoardColumns() []CollectionsColumnKey {
 		CollectionsColumnNotDue,
 		CollectionsColumnOverdue,
 		CollectionsColumnChasing,
+		CollectionsColumnReplied,
 		CollectionsColumnHeld,
 		CollectionsColumnPaidThisWeek,
 	}
+}
+
+// ReminderFilterNeedsReply is the reminder list filter for invoices whose customer replied and is awaiting an answer.
+const ReminderFilterNeedsReply = "needs_reply"
+
+// ColumnReplied says how a board column treats invoices whose customer replied: only them (true), never them
+// (false), or either (nil). A replied invoice leaves the reminder columns until someone answers.
+func ColumnReplied(column CollectionsColumnKey) *bool {
+	switch column {
+	case CollectionsColumnReplied:
+		v := true
+		return &v
+	case CollectionsColumnOverdue, CollectionsColumnChasing, CollectionsColumnHeld:
+		v := false
+		return &v
+	}
+	return nil
 }
 
 // IsBoardColumn reports whether the key identifies a collections board column.

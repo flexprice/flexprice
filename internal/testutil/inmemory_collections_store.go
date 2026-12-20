@@ -251,7 +251,7 @@ func (s *InMemoryCollectionsStore) Board(ctx context.Context, q collections.Quer
 	board := collections.NewBoardBuilder(nil)
 	for _, column := range []types.CollectionsColumnKey{
 		types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
-		types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
+		types.CollectionsColumnReplied, types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 	} {
 		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column)})
 		if err != nil {

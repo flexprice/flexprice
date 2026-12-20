@@ -603,6 +603,8 @@ func NewRouter(
 			collectionsRoutes.GET("/board", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoard)
 			collectionsRoutes.GET("/board/columns/:key", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoardColumn)
 			collectionsRoutes.GET("/reminders", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminders)
+			collectionsRoutes.GET("/reminders/:id/threads", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminderThreads)
+			collectionsRoutes.POST("/reminders/:id/threads/:thread_id/messages", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.ReplyToReminderThread)
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
@@ -998,6 +1000,13 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
+	// Nylas mailbox notifications (customer replies to dunning emails, expired grants): one URL per deployment.
+	v1Public.GET("/webhooks/email/nylas", handlers.Reminders.NylasWebhookChallenge)
+	v1Public.POST("/webhooks/email/nylas",
+		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
+		middleware.WebhookActorMiddleware,
+		handlers.Reminders.HandleNylasWebhook)
+	v1Public.GET("/settings/email-senders/oauth/callback", handlers.Reminders.CompleteEmailSenderOAuth)
 
 	// Settings routes.
 	//
@@ -1013,6 +1022,10 @@ func NewRouter(
 	// key is known.
 	settings := v1Private.Group("/settings")
 	{
+		settings.GET("/email-senders", read(types.EntitySetting, types.ActionRead), handlers.Reminders.ListEmailSenders)
+		settings.POST("/email-senders/oauth/start", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.StartEmailSenderOAuth)
+		settings.PATCH("/email-senders/:id", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.UpdateEmailSender)
+		settings.DELETE("/email-senders/:id", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.DeleteEmailSender)
 		settings.GET("/:key", read(types.EntitySetting, types.ActionRead), handlers.Settings.GetSettingByKey)
 		settings.PUT("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.UpdateSettingByKey)
 		settings.DELETE("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.DeleteSettingByKey)

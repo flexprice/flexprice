@@ -675,6 +675,10 @@ type GenericConnectionMetadata struct {
 	Data map[string]interface{} `json:"data"`
 }
 
+type NylasConnectionMetadata struct {
+	GrantID string `json:"grant_id"`
+}
+
 // Validate validates the generic connection metadata
 func (g *GenericConnectionMetadata) Validate() error {
 	if g.Data == nil {
@@ -703,12 +707,18 @@ type ConnectionMetadata struct {
 	GCPMarketplace   *GCPMarketplaceConnectionSecrets   `json:"gcp_marketplace,omitempty"`
 	AzureMarketplace *AzureMarketplaceConnectionSecrets `json:"azure_marketplace,omitempty"`
 	Generic          *GenericConnectionMetadata         `json:"generic,omitempty"`
+	Nylas            *NylasConnectionMetadata           `json:"nylas,omitempty"`
 	Settings         *ConnectionSettings                `json:"settings,omitempty"`
 }
 
 // Validate validates the connection metadata based on provider type
 func (c *ConnectionMetadata) Validate(providerType SecretProvider) error {
 	switch providerType {
+	case SecretProviderNylas:
+		if c.Nylas == nil || c.Nylas.GrantID == "" {
+			return ierr.NewError("nylas grant is required").WithHint("Nylas connection requires a grant id").Mark(ierr.ErrValidation)
+		}
+		return nil
 	case SecretProviderStripe:
 		if c.Stripe == nil {
 			return ierr.NewError("stripe metadata is required").

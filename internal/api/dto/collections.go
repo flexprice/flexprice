@@ -201,6 +201,8 @@ type CollectionsItem struct {
 	ReminderStatus       types.ReminderStatus `json:"reminder_status,omitempty"`
 	ReminderTone         types.ReminderTone   `json:"reminder_tone,omitempty"`
 	ReminderStatusReason string               `json:"reminder_status_reason,omitempty"`
+	ReplyCount           int                  `json:"reply_count,omitempty"`
+	LastReplyAt          *time.Time           `json:"last_reply_at,omitempty"`
 }
 
 // CollectionsBoardColumn is one board column with whole-column count and totals and a capped card list.
@@ -249,6 +251,8 @@ type InvoiceReminderResponse struct {
 	Amount        decimal.Decimal      `json:"amount" swaggertype:"string"`
 	DueDate       *time.Time           `json:"due_date,omitempty"`
 	DaysOverdue   int                  `json:"days_overdue"`
+	ReplyCount    int                  `json:"reply_count,omitempty"`
+	LastReplyAt   *time.Time           `json:"last_reply_at,omitempty"`
 	Status        types.ReminderStatus `json:"status"`
 	Tone          types.ReminderTone   `json:"tone"`
 	Subject       string               `json:"subject"`
@@ -287,6 +291,31 @@ type ReminderSummary struct {
 	Approved      int                        `json:"approved"`
 	Held          int                        `json:"held"`
 	Skipped       int                        `json:"skipped"`
+	Replies       int                        `json:"replies"`
+}
+
+type EmailThreadsResponse struct {
+	Threads []EmailThreadResponse `json:"threads"`
+}
+
+type EmailThreadResponse struct {
+	ID            string                 `json:"id"`
+	Provider      string                 `json:"provider"`
+	Subject       string                 `json:"subject,omitempty"`
+	Status        string                 `json:"status"`
+	LastMessageAt *time.Time             `json:"last_message_at,omitempty"`
+	Messages      []EmailMessageResponse `json:"messages"`
+}
+
+type EmailMessageResponse struct {
+	ID          string     `json:"id"`
+	Direction   string     `json:"direction"`
+	FromAddress string     `json:"from_address"`
+	ToAddresses []string   `json:"to_addresses"`
+	Subject     string     `json:"subject,omitempty"`
+	BodyText    string     `json:"body_text,omitempty"`
+	QuotedText  string     `json:"quoted_text,omitempty"`
+	SentAt      *time.Time `json:"sent_at,omitempty"`
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.
@@ -348,8 +377,8 @@ func (r *ListRemindersRequest) Validate() error {
 	if err := r.validateRange(); err != nil {
 		return err
 	}
-	if r.Status != "" && !types.ReminderStatus(r.Status).Valid() {
-		return ierr.NewError("invalid status").WithHint("status must be pending, approved, held or skipped.").Mark(ierr.ErrValidation)
+	if r.Status != "" && r.Status != types.ReminderFilterNeedsReply && !types.ReminderStatus(r.Status).Valid() {
+		return ierr.NewError("invalid status").WithHint("status must be pending, approved, held, skipped or needs_reply.").Mark(ierr.ErrValidation)
 	}
 	return nil
 }

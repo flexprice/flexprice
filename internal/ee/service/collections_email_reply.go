@@ -1,0 +1,176 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+	bodyText := strings.TrimSpace(req.BodyText)
+	if bodyText == "" || len([]rune(bodyText)) > 50000 {
+		return nil, ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
+	}
+	if idempotencyKey == "" || len(idempotencyKey) > 128 {
+		return nil, ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
+	}
+	// Scoped to the thread so a client key cannot collide with another email's key, and hashed to fit the column.
+	sum := sha256.Sum256([]byte(idempotencyKey))
+	idempotencyKey = "reply:" + threadID + ":" + hex.EncodeToString(sum[:16])
+	if replayed, err := s.replayThreadReply(ctx, idempotencyKey, threadID, bodyText); replayed != nil || err != nil {
+		return replayed, err
+	}
+	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
+	if err != nil {
+		return nil, err
+	}
+	if thread.connectionID == "" {
+		return nil, ierr.NewError("thread mailbox is unavailable").WithHint("Reconnect the mailbox used by this conversation").Mark(ierr.ErrInvalidOperation)
+	}
+	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, thread.connectionID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := nylasClient(s.ServiceParams)
+	if err != nil {
+		return nil, err
+	}
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, CustomerID: inv.CustomerID,
+		TemplateKey: types.EmailTemplateDunningReply, Trigger: types.EmailTriggerManual,
+		FromAddress: metadataString(conn.Metadata, "email_address"), ReplyTo: metadataString(conn.Metadata, "email_address"),
+		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey,
+		Metadata: types.Metadata{"thread_id": threadID}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	if err := s.EmailLogRepo.Create(ctx, log); err != nil {
+		return nil, err
+	}
+	result, sendErr := client.Send(ctx, grantID, emailtypes.OutboundEmail{
+		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
+		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
+	}, thread.replyToMessageID)
+	if sendErr != nil {
+		_ = s.EmailLogRepo.Update(ctx, emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build())
+		return nil, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
+	}
+	sentAt := clock.Now()
+	log.ProviderMessageID = &result.ProviderMessageID
+	log.SentAt = &sentAt
+	log.DeliveryStatus = types.EmailDeliveryStatusSent
+	var messageID string
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		messageID, _, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
+			ThreadID: threadID, Direction: "outbound", ProviderMessageID: result.ProviderMessageID,
+			FromAddress: log.FromAddress, ToAddresses: []string{thread.recipient}, Subject: thread.subject,
+			BodyText: bodyText, SentAt: sentAt,
+		})
+		if err != nil {
+			return err
+		}
+		// Answering the customer resumes the case.
+		if err := setCaseReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
+			return err
+		}
+		log.Metadata["email_message_id"] = messageID
+		return s.EmailLogRepo.Update(txCtx, log)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
+}
+
+// replayThreadReply answers a retried reply with the message its first attempt sent, or nil when the key is new.
+// A first attempt that failed or is still in flight is refused rather than sent twice.
+func (s *reminderService) replayThreadReply(ctx context.Context, key, threadID, bodyText string) (*dto.EmailMessageResponse, error) {
+	existing, err := s.EmailLogRepo.GetByIdempotencyKey(types.WithForceWriter(ctx), key)
+	if ierr.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.Metadata["email_message_id"] == "" {
+		return nil, ierr.NewError("reply already attempted").
+			WithHint("This reply was already attempted and did not go through. Send it again as a new reply.").
+			Mark(ierr.ErrVersionConflict)
+	}
+	return &dto.EmailMessageResponse{
+		ID: existing.Metadata["email_message_id"], Direction: "outbound", FromAddress: existing.FromAddress,
+		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: bodyText, SentAt: existing.SentAt,
+	}, nil
+}
+
+type replyThread struct {
+	connectionID     string
+	providerThreadID string
+	subject          string
+	replyToMessageID string
+	recipient        string
+}
+
+func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
+	var result replyThread
+	var subject sql.NullString
+	var connectionID sql.NullString
+	var providerMessageID, direction, fromAddress sql.NullString
+	var toRaw []byte
+	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+		SELECT t.connection_id, t.provider_thread_id, t.subject, m.provider_message_id, m.direction, m.from_address, m.to_addresses
+		FROM collection_cases c
+		JOIN email_threads t ON t.collection_case_id = c.id
+		JOIN LATERAL (SELECT provider_message_id, direction, from_address, to_addresses FROM email_messages
+		             WHERE thread_id = t.id AND status = 'published' ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
+		WHERE c.invoice_id = $1 AND t.id = $2 AND c.tenant_id = $3 AND c.environment_id = $4
+		  AND c.status = 'published' AND t.status = 'published'`,
+		invoiceID, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err == nil {
+		defer rows.Close()
+		if rows.Next() {
+			err = rows.Scan(&connectionID, &result.providerThreadID, &subject, &providerMessageID, &direction, &fromAddress, &toRaw)
+		} else if rows.Err() != nil {
+			err = rows.Err()
+		} else {
+			err = sql.ErrNoRows
+		}
+	}
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).WithHint("Could not load the email thread").Mark(ierr.ErrDatabase)
+	}
+	result.connectionID = connectionID.String
+	result.subject = subject.String
+	if result.subject != "" && !strings.HasPrefix(strings.ToLower(result.subject), "re:") {
+		result.subject = "Re: " + result.subject
+	}
+	result.replyToMessageID = providerMessageID.String
+	var recipients []string
+	if json.Unmarshal(toRaw, &recipients) == nil && direction.String == "outbound" && len(recipients) > 0 {
+		result.recipient = recipients[0]
+	} else {
+		result.recipient = fromAddress.String
+	}
+	return &result, nil
+}

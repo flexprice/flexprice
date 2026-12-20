@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/ent/billingsequence"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
+	"github.com/flexprice/flexprice/ent/collectioncase"
 	"github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/connection"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -36,6 +37,8 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/emailmessage"
+	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -733,6 +736,43 @@ func init() {
 	checkoutsessionDescPaymentProvider := checkoutsessionFields[4].Descriptor()
 	// checkoutsession.PaymentProviderValidator is a validator for the "payment_provider" field. It is called by the builders before save.
 	checkoutsession.PaymentProviderValidator = checkoutsessionDescPaymentProvider.Validators[0].(func(string) error)
+	collectioncaseMixin := schema.CollectionCase{}.Mixin()
+	collectioncaseMixinFields0 := collectioncaseMixin[0].Fields()
+	_ = collectioncaseMixinFields0
+	collectioncaseMixinFields1 := collectioncaseMixin[1].Fields()
+	_ = collectioncaseMixinFields1
+	collectioncaseFields := schema.CollectionCase{}.Fields()
+	_ = collectioncaseFields
+	// collectioncaseDescTenantID is the schema descriptor for tenant_id field.
+	collectioncaseDescTenantID := collectioncaseMixinFields0[0].Descriptor()
+	// collectioncase.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	collectioncase.TenantIDValidator = collectioncaseDescTenantID.Validators[0].(func(string) error)
+	// collectioncaseDescStatus is the schema descriptor for status field.
+	collectioncaseDescStatus := collectioncaseMixinFields0[1].Descriptor()
+	// collectioncase.DefaultStatus holds the default value on creation for the status field.
+	collectioncase.DefaultStatus = collectioncaseDescStatus.Default.(string)
+	// collectioncaseDescCreatedAt is the schema descriptor for created_at field.
+	collectioncaseDescCreatedAt := collectioncaseMixinFields0[2].Descriptor()
+	// collectioncase.DefaultCreatedAt holds the default value on creation for the created_at field.
+	collectioncase.DefaultCreatedAt = collectioncaseDescCreatedAt.Default.(func() time.Time)
+	// collectioncaseDescUpdatedAt is the schema descriptor for updated_at field.
+	collectioncaseDescUpdatedAt := collectioncaseMixinFields0[3].Descriptor()
+	// collectioncase.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	collectioncase.DefaultUpdatedAt = collectioncaseDescUpdatedAt.Default.(func() time.Time)
+	// collectioncase.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	collectioncase.UpdateDefaultUpdatedAt = collectioncaseDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// collectioncaseDescEnvironmentID is the schema descriptor for environment_id field.
+	collectioncaseDescEnvironmentID := collectioncaseMixinFields1[0].Descriptor()
+	// collectioncase.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	collectioncase.DefaultEnvironmentID = collectioncaseDescEnvironmentID.Default.(string)
+	// collectioncaseDescInvoiceID is the schema descriptor for invoice_id field.
+	collectioncaseDescInvoiceID := collectioncaseFields[1].Descriptor()
+	// collectioncase.InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
+	collectioncase.InvoiceIDValidator = collectioncaseDescInvoiceID.Validators[0].(func(string) error)
+	// collectioncaseDescCaseStatus is the schema descriptor for case_status field.
+	collectioncaseDescCaseStatus := collectioncaseFields[2].Descriptor()
+	// collectioncase.DefaultCaseStatus holds the default value on creation for the case_status field.
+	collectioncase.DefaultCaseStatus = collectioncaseDescCaseStatus.Default.(string)
 	commitmentMixin := schema.Commitment{}.Mixin()
 	commitmentMixinFields0 := commitmentMixin[0].Fields()
 	_ = commitmentMixinFields0
@@ -1537,6 +1577,96 @@ func init() {
 	emaillogDescMetadata := emaillogFields[18].Descriptor()
 	// emaillog.DefaultMetadata holds the default value on creation for the metadata field.
 	emaillog.DefaultMetadata = emaillogDescMetadata.Default.(types.Metadata)
+	emailmessageMixin := schema.EmailMessage{}.Mixin()
+	emailmessageMixinFields0 := emailmessageMixin[0].Fields()
+	_ = emailmessageMixinFields0
+	emailmessageMixinFields1 := emailmessageMixin[1].Fields()
+	_ = emailmessageMixinFields1
+	emailmessageFields := schema.EmailMessage{}.Fields()
+	_ = emailmessageFields
+	// emailmessageDescTenantID is the schema descriptor for tenant_id field.
+	emailmessageDescTenantID := emailmessageMixinFields0[0].Descriptor()
+	// emailmessage.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	emailmessage.TenantIDValidator = emailmessageDescTenantID.Validators[0].(func(string) error)
+	// emailmessageDescStatus is the schema descriptor for status field.
+	emailmessageDescStatus := emailmessageMixinFields0[1].Descriptor()
+	// emailmessage.DefaultStatus holds the default value on creation for the status field.
+	emailmessage.DefaultStatus = emailmessageDescStatus.Default.(string)
+	// emailmessageDescCreatedAt is the schema descriptor for created_at field.
+	emailmessageDescCreatedAt := emailmessageMixinFields0[2].Descriptor()
+	// emailmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
+	emailmessage.DefaultCreatedAt = emailmessageDescCreatedAt.Default.(func() time.Time)
+	// emailmessageDescUpdatedAt is the schema descriptor for updated_at field.
+	emailmessageDescUpdatedAt := emailmessageMixinFields0[3].Descriptor()
+	// emailmessage.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	emailmessage.DefaultUpdatedAt = emailmessageDescUpdatedAt.Default.(func() time.Time)
+	// emailmessage.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	emailmessage.UpdateDefaultUpdatedAt = emailmessageDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// emailmessageDescEnvironmentID is the schema descriptor for environment_id field.
+	emailmessageDescEnvironmentID := emailmessageMixinFields1[0].Descriptor()
+	// emailmessage.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	emailmessage.DefaultEnvironmentID = emailmessageDescEnvironmentID.Default.(string)
+	// emailmessageDescThreadID is the schema descriptor for thread_id field.
+	emailmessageDescThreadID := emailmessageFields[1].Descriptor()
+	// emailmessage.ThreadIDValidator is a validator for the "thread_id" field. It is called by the builders before save.
+	emailmessage.ThreadIDValidator = emailmessageDescThreadID.Validators[0].(func(string) error)
+	// emailmessageDescDirection is the schema descriptor for direction field.
+	emailmessageDescDirection := emailmessageFields[2].Descriptor()
+	// emailmessage.DirectionValidator is a validator for the "direction" field. It is called by the builders before save.
+	emailmessage.DirectionValidator = emailmessageDescDirection.Validators[0].(func(string) error)
+	// emailmessageDescProvider is the schema descriptor for provider field.
+	emailmessageDescProvider := emailmessageFields[3].Descriptor()
+	// emailmessage.ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
+	emailmessage.ProviderValidator = emailmessageDescProvider.Validators[0].(func(string) error)
+	// emailmessageDescFromAddress is the schema descriptor for from_address field.
+	emailmessageDescFromAddress := emailmessageFields[8].Descriptor()
+	// emailmessage.FromAddressValidator is a validator for the "from_address" field. It is called by the builders before save.
+	emailmessage.FromAddressValidator = emailmessageDescFromAddress.Validators[0].(func(string) error)
+	emailthreadMixin := schema.EmailThread{}.Mixin()
+	emailthreadMixinFields0 := emailthreadMixin[0].Fields()
+	_ = emailthreadMixinFields0
+	emailthreadMixinFields1 := emailthreadMixin[1].Fields()
+	_ = emailthreadMixinFields1
+	emailthreadFields := schema.EmailThread{}.Fields()
+	_ = emailthreadFields
+	// emailthreadDescTenantID is the schema descriptor for tenant_id field.
+	emailthreadDescTenantID := emailthreadMixinFields0[0].Descriptor()
+	// emailthread.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	emailthread.TenantIDValidator = emailthreadDescTenantID.Validators[0].(func(string) error)
+	// emailthreadDescStatus is the schema descriptor for status field.
+	emailthreadDescStatus := emailthreadMixinFields0[1].Descriptor()
+	// emailthread.DefaultStatus holds the default value on creation for the status field.
+	emailthread.DefaultStatus = emailthreadDescStatus.Default.(string)
+	// emailthreadDescCreatedAt is the schema descriptor for created_at field.
+	emailthreadDescCreatedAt := emailthreadMixinFields0[2].Descriptor()
+	// emailthread.DefaultCreatedAt holds the default value on creation for the created_at field.
+	emailthread.DefaultCreatedAt = emailthreadDescCreatedAt.Default.(func() time.Time)
+	// emailthreadDescUpdatedAt is the schema descriptor for updated_at field.
+	emailthreadDescUpdatedAt := emailthreadMixinFields0[3].Descriptor()
+	// emailthread.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	emailthread.DefaultUpdatedAt = emailthreadDescUpdatedAt.Default.(func() time.Time)
+	// emailthread.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	emailthread.UpdateDefaultUpdatedAt = emailthreadDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// emailthreadDescEnvironmentID is the schema descriptor for environment_id field.
+	emailthreadDescEnvironmentID := emailthreadMixinFields1[0].Descriptor()
+	// emailthread.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	emailthread.DefaultEnvironmentID = emailthreadDescEnvironmentID.Default.(string)
+	// emailthreadDescCollectionCaseID is the schema descriptor for collection_case_id field.
+	emailthreadDescCollectionCaseID := emailthreadFields[1].Descriptor()
+	// emailthread.CollectionCaseIDValidator is a validator for the "collection_case_id" field. It is called by the builders before save.
+	emailthread.CollectionCaseIDValidator = emailthreadDescCollectionCaseID.Validators[0].(func(string) error)
+	// emailthreadDescProvider is the schema descriptor for provider field.
+	emailthreadDescProvider := emailthreadFields[3].Descriptor()
+	// emailthread.ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
+	emailthread.ProviderValidator = emailthreadDescProvider.Validators[0].(func(string) error)
+	// emailthreadDescProviderThreadID is the schema descriptor for provider_thread_id field.
+	emailthreadDescProviderThreadID := emailthreadFields[4].Descriptor()
+	// emailthread.ProviderThreadIDValidator is a validator for the "provider_thread_id" field. It is called by the builders before save.
+	emailthread.ProviderThreadIDValidator = emailthreadDescProviderThreadID.Validators[0].(func(string) error)
+	// emailthreadDescThreadStatus is the schema descriptor for thread_status field.
+	emailthreadDescThreadStatus := emailthreadFields[6].Descriptor()
+	// emailthread.DefaultThreadStatus holds the default value on creation for the thread_status field.
+	emailthread.DefaultThreadStatus = emailthreadDescThreadStatus.Default.(string)
 	entitlementMixin := schema.Entitlement{}.Mixin()
 	entitlementMixinFields0 := entitlementMixin[0].Fields()
 	_ = entitlementMixinFields0

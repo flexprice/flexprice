@@ -690,6 +690,13 @@ email:
   resend:
     api_key: "" # FLEXPRICE_EMAIL_RESEND_API_KEY
     webhook_secret: "" # Signing secret of this region's Resend webhook (FLEXPRICE_EMAIL_RESEND_WEBHOOK_SECRET)
+  nylas:
+    api_key: "" # FLEXPRICE_EMAIL_NYLAS_API_KEY
+    client_id: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_ID
+    client_secret: "" # FLEXPRICE_EMAIL_NYLAS_CLIENT_SECRET
+    callback_url: "" # FLEXPRICE_EMAIL_NYLAS_CALLBACK_URL; register exact URL with Nylas
+    webhook_secret: "" # FLEXPRICE_EMAIL_NYLAS_WEBHOOK_SECRET
+    base_url: "https://api.us.nylas.com" # Nylas regional v3 API base URL
   sender_domain: "mail.flexprice.io"
   sender_local_part: "invoices"
   region_tag: "" # us | ca | in | staging; delivery events tagged with another region are dropped

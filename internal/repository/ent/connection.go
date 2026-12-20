@@ -518,6 +518,10 @@ func convertConnectionMetadataToMap(encryptedSecretData types.ConnectionMetadata
 			}
 			return result
 		}
+	case types.SecretProviderNylas:
+		if encryptedSecretData.Nylas != nil {
+			return map[string]interface{}{"grant_id": encryptedSecretData.Nylas.GrantID}
+		}
 	default:
 		// For other providers or unknown types, use generic format
 		if encryptedSecretData.Generic != nil {

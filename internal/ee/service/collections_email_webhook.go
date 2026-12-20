@@ -1,0 +1,205 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/email/nylas"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+// Nylas webhook types the dunning inbox handles; others are acknowledged and ignored.
+const (
+	nylasMessageCreated          = "message.created"
+	nylasMessageCreatedTruncated = "message.created.truncated"
+	nylasGrantExpired            = "grant.expired"
+	nylasGrantDeleted            = "grant.deleted"
+)
+
+type nylasWebhook struct {
+	Type string `json:"type"`
+	Data struct {
+		Object json.RawMessage `json:"object"`
+	} `json:"data"`
+}
+
+// threadMatch is the dunning thread a Nylas message belongs to, found across tenants by grant and provider thread.
+type threadMatch struct {
+	threadID       string
+	tenantID       string
+	environmentID  string
+	connectionID   string
+	mailboxAddress string
+}
+
+// HandleNylasWebhook verifies a Nylas notification and records a new message in its dunning thread. A customer's
+// message pauses the invoice's case for an answer; a message the merchant sent from the mailbox itself resumes it.
+// Messages outside dunning threads, and repeats, are ignored.
+func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
+	if !nylas.VerifyWebhookSignature(body, header.Get("X-Nylas-Signature"), s.Config.Email.Nylas.WebhookSecret) {
+		return ierr.NewError("invalid Nylas webhook signature").
+			WithHint("The webhook signature does not match the configured secret").
+			Mark(ierr.ErrPermissionDenied)
+	}
+	var event nylasWebhook
+	if err := json.Unmarshal(body, &event); err != nil {
+		return ierr.WithError(err).WithHint("Invalid Nylas webhook payload").Mark(ierr.ErrValidation)
+	}
+
+	switch event.Type {
+	case nylasMessageCreated, nylasMessageCreatedTruncated:
+		var msg nylas.Message
+		if err := json.Unmarshal(event.Data.Object, &msg); err != nil {
+			return ierr.WithError(err).WithHint("Invalid Nylas message payload").Mark(ierr.ErrValidation)
+		}
+		return s.recordNylasMessage(ctx, &msg, event.Type == nylasMessageCreatedTruncated)
+	case nylasGrantExpired, nylasGrantDeleted:
+		var grant struct {
+			GrantID string `json:"grant_id"`
+		}
+		if err := json.Unmarshal(event.Data.Object, &grant); err != nil {
+			return ierr.WithError(err).WithHint("Invalid Nylas grant payload").Mark(ierr.ErrValidation)
+		}
+		return s.markGrantDisconnected(ctx, grant.GrantID)
+	}
+	return nil
+}
+
+func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Message, truncated bool) error {
+	if msg.ID == "" || msg.GrantID == "" || msg.ThreadID == "" {
+		return nil
+	}
+	match, err := s.findNylasThread(ctx, msg.GrantID, msg.ThreadID)
+	if err != nil || match == nil {
+		return err
+	}
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, match.tenantID), match.environmentID)
+
+	if truncated || msg.Body == "" {
+		client, err := nylasClient(s.ServiceParams)
+		if err != nil {
+			return err
+		}
+		full, err := client.GetMessage(ctx, msg.GrantID, msg.ID)
+		if err != nil {
+			return err
+		}
+		msg = full
+	}
+
+	from := ""
+	if len(msg.From) > 0 {
+		from = strings.ToLower(msg.From[0].Email)
+	}
+	to := make([]string, 0, len(msg.To))
+	for _, a := range msg.To {
+		to = append(to, strings.ToLower(a.Email))
+	}
+	direction := "inbound"
+	if from != "" && strings.EqualFold(from, match.mailboxAddress) {
+		direction = "outbound"
+	}
+	sentAt := clock.Now()
+	if msg.Date > 0 {
+		sentAt = time.Unix(msg.Date, 0).UTC()
+	}
+	text := nylas.HTMLToText(msg.Body)
+	reply, quoted := nylas.SplitQuoted(text)
+
+	recorded := false
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		var err error
+		_, recorded, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
+			ThreadID: match.threadID, Direction: direction, ProviderMessageID: msg.ID,
+			FromAddress: from, ToAddresses: to, Subject: msg.Subject,
+			BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: sentAt,
+		})
+		if err != nil || !recorded {
+			return err
+		}
+		return setCaseReplyState(txCtx, s.ServiceParams, match.threadID, direction == "inbound", sentAt)
+	})
+	if err != nil {
+		return err
+	}
+	if recorded {
+		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.threadID, "direction", direction)
+	}
+	return nil
+}
+
+// findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
+// of one. The grant is matched by its hash, since connections store the grant id encrypted.
+func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*threadMatch, error) {
+	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+		SELECT t.id, t.tenant_id, t.environment_id, c.id, coalesce(c.metadata->>'email_address', '')
+		FROM email_threads t
+		JOIN connections c ON c.id = t.connection_id AND c.tenant_id = t.tenant_id AND c.environment_id = t.environment_id
+		WHERE t.provider = 'nylas' AND t.provider_thread_id = $1 AND t.status = 'published'
+		  AND c.provider_type = 'nylas' AND c.status = 'published' AND c.metadata->>'grant_hash' = $2
+		LIMIT 1`,
+		providerThreadID, s.EncryptionService.Hash(grantID))
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to match the email thread").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil && err != sql.ErrNoRows {
+			return nil, ierr.WithError(err).WithHint("Failed to match the email thread").Mark(ierr.ErrDatabase)
+		}
+		return nil, nil
+	}
+	var m threadMatch
+	if err := rows.Scan(&m.threadID, &m.tenantID, &m.environmentID, &m.connectionID, &m.mailboxAddress); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to match the email thread").Mark(ierr.ErrDatabase)
+	}
+	return &m, nil
+}
+
+// markGrantDisconnected flags the mailboxes of an expired or deleted grant so Settings asks to reconnect them,
+// and reminders stop using them as the default sender.
+func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID string) error {
+	if grantID == "" {
+		return nil
+	}
+	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+		SELECT id, tenant_id, environment_id FROM connections
+		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`,
+		s.EncryptionService.Hash(grantID))
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+	}
+	type ref struct{ id, tenantID, environmentID string }
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.id, &r.tenantID, &r.environmentID); err != nil {
+			rows.Close()
+			return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	for _, r := range refs {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, r.tenantID), r.environmentID)
+		conn, err := s.ConnectionRepo.Get(envCtx, r.id)
+		if err != nil {
+			return err
+		}
+		if conn.Metadata == nil {
+			conn.Metadata = map[string]interface{}{}
+		}
+		conn.Metadata["sender_status"] = "reauth_required"
+		if err := s.ConnectionRepo.Update(envCtx, conn); err != nil {
+			return err
+		}
+		s.Logger.Info(envCtx, "mailbox grant disconnected", "connection_id", r.id)
+	}
+	return nil
+}

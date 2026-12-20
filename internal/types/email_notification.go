@@ -79,10 +79,11 @@ type EmailTemplateKey string
 const (
 	EmailTemplateInvoiceFinalized       EmailTemplateKey = "invoice_finalized"
 	EmailTemplateInvoicePaymentReminder EmailTemplateKey = "invoice_payment_reminder"
+	EmailTemplateDunningReply           EmailTemplateKey = "dunning_reply"
 )
 
 func (k EmailTemplateKey) Validate() error {
-	return validateEnum("template_key", k, []EmailTemplateKey{EmailTemplateInvoiceFinalized, EmailTemplateInvoicePaymentReminder})
+	return validateEnum("template_key", k, []EmailTemplateKey{EmailTemplateInvoiceFinalized, EmailTemplateInvoicePaymentReminder, EmailTemplateDunningReply})
 }
 
 // EmailProvider names the service that delivers an email.
@@ -91,10 +92,11 @@ type EmailProvider string
 const (
 	EmailProviderResend EmailProvider = "resend"
 	EmailProviderLocal  EmailProvider = "local"
+	EmailProviderNylas  EmailProvider = "nylas"
 )
 
 func (p EmailProvider) Validate() error {
-	return validateEnum("provider", p, []EmailProvider{EmailProviderResend, EmailProviderLocal})
+	return validateEnum("provider", p, []EmailProvider{EmailProviderResend, EmailProviderLocal, EmailProviderNylas})
 }
 
 // EmailLogFilter selects email logs, newest first by default.

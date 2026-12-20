@@ -62,16 +62,18 @@ GROUP BY 1, 2
 UNION ALL
 
 SELECT
-  CASE coalesce(r.reminder_status, 'pending')
-    WHEN 'approved' THEN 'chasing'
-    WHEN 'held' THEN 'held'
-    WHEN 'skipped' THEN 'held'
+  CASE
+    WHEN cc.case_status = 'paused' AND cc.pause_reason = 'customer_replied' THEN 'replied'
+    WHEN coalesce(r.reminder_status, 'pending') = 'approved' THEN 'chasing'
+    WHEN coalesce(r.reminder_status, 'pending') IN ('held', 'skipped') THEN 'held'
     ELSE 'overdue'
   END,
   lower(i.currency), count(*), sum(i.amount_remaining)
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
+LEFT JOIN collection_cases cc
+  ON cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -135,19 +137,29 @@ WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
 ORDER BY i.paid_at DESC, i.id ASC
 LIMIT $8 OFFSET $9`
 
-// listOverdueSQL pages the open overdue invoices with their reminders; no reminder row means pending.
-// $4 as of, $5 currency, $6 search pattern, $7 customer, $8 reminder statuses, $9 limit, $10 offset, $11 date range
-// start, $12 date range end (exclusive), $13 true to list approved reminders newest approval first, ties broken by
-// invoice id; otherwise the largest balance comes first. Reminders approved after as of are left out, so a page does
-// not shift under new approvals.
+// listOverdueSQL pages open overdue invoices with their reminders (no row means pending). $4 as of, $5 currency, $6 search,
+// $7 customer, $8 statuses, $9 limit, $10 offset, $11-$12 date range [start, end), $13 orders approved by newest approval,
+// else largest balance; $14 keeps (true), drops (false) or ignores (NULL) customer-replied invoices, newest reply first.
+// Reminders approved after as of are left out, so a page does not shift under new approvals.
 const listOverdueSQL = `
 SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        0::numeric, i.amount_remaining, i.due_date, NULL::timestamptz,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
-       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by
+       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by,
+       coalesce(cs.reply_count, 0), cs.last_reply_at
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
+LEFT JOIN LATERAL (
+  SELECT cc.case_status, cc.pause_reason,
+         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at
+  FROM collection_cases cc
+  LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
+  LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
+  WHERE cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
+  GROUP BY cc.id, cc.case_status, cc.pause_reason
+) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -161,7 +173,9 @@ WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND ($7 = '' OR i.customer_id = $7)
   AND (cardinality($8::text[]) = 0 OR coalesce(r.reminder_status, 'pending') = ANY($8::text[]))
   AND (coalesce(r.reminder_status, 'pending') <> 'approved' OR r.approved_at <= $4)
-ORDER BY CASE WHEN $13::boolean THEN r.approved_at END DESC NULLS LAST,
+  AND ($14::boolean IS NULL OR coalesce(cs.case_status = 'paused' AND cs.pause_reason = 'customer_replied', false) = $14)
+ORDER BY CASE WHEN $14::boolean IS TRUE THEN cs.last_reply_at END DESC NULLS LAST,
+         CASE WHEN $13::boolean THEN r.approved_at END DESC NULLS LAST,
          CASE WHEN $13::boolean THEN 0 ELSE i.amount_remaining END DESC,
          i.id ASC
 LIMIT $9 OFFSET $10`
@@ -172,10 +186,13 @@ LIMIT $9 OFFSET $10`
 const reminderSummarySQL = `
 SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
        coalesce(r.reminder_status, 'pending'), lower(i.currency),
-       count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id)
+       count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id),
+       count(*) FILTER (WHERE cc.case_status = 'paused' AND cc.pause_reason = 'customer_replied')
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
+LEFT JOIN collection_cases cc
+  ON cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -195,10 +212,21 @@ const invoicesWithRemindersSQL = `
 SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        i.amount_due, i.amount_remaining, i.due_date, i.paid_at,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
-       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by
+       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by,
+       coalesce(cs.reply_count, 0), cs.last_reply_at
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
+LEFT JOIN LATERAL (
+  SELECT cc.case_status, cc.pause_reason,
+         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at
+  FROM collection_cases cc
+  LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
+  LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
+  WHERE cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
+  GROUP BY cc.id, cc.case_status, cc.pause_reason
+) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.id = ANY($5::text[])
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
@@ -326,7 +354,7 @@ func scanInvoices(rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
 	return list, err
 }
 
-// scanInvoicesWithReminders reads rows of the eight invoice columns followed by the twelve reminder columns.
+// scanInvoicesWithReminders reads rows of the eight invoice columns, the twelve reminder columns and the two reply columns.
 func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
 	list := []collections.InvoiceWithReminder{}
 	err := scanRows(rows, func() error {
@@ -339,16 +367,20 @@ func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collectio
 			createdBy, updatedBy             sql.NullString
 			approvedAt, createdAt, updatedAt sql.NullTime
 			metadata                         []byte
+			replyCount                       int
+			lastReplyAt                      sql.NullTime
 		)
 		if err := rows.Scan(&id, &number, &customerID, &currency, &amountDue, &amountRemaining, &dueDate, &paidAt,
-			&reminderID, &status, &reason, &approvedAt, &metadata, &tone, &subject, &body, &createdAt, &updatedAt, &createdBy, &updatedBy); err != nil {
+			&reminderID, &status, &reason, &approvedAt, &metadata, &tone, &subject, &body, &createdAt, &updatedAt, &createdBy, &updatedBy,
+			&replyCount, &lastReplyAt); err != nil {
 			return err
 		}
 
 		row := collections.NewInvoiceWithReminderBuilder(&collections.InvoiceWithReminder{InvoiceID: id}).
 			WithInvoice(number, customerID, currency).
 			WithAmounts(amountDue, amountRemaining).
-			WithDates(nullTime(dueDate), nullTime(paidAt))
+			WithDates(nullTime(dueDate), nullTime(paidAt)).
+			WithReplies(replyCount, nullTime(lastReplyAt))
 
 		if reminderID.Valid {
 			reminder := collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{
@@ -446,7 +478,7 @@ func (r *collectionsRepository) board(ctx context.Context, db queryer, q collect
 		col := collections.NewBoardColumnBuilder(nil).WithSummary(summaries[column])
 
 		if limit > 0 {
-			filter := collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column)}
+			filter := collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), Replied: types.ColumnReplied(column)}
 			rows, hasMore, err := listInvoices(ctx, db, q, filter, 0, limit)
 			if err != nil {
 				return nil, err
@@ -608,7 +640,11 @@ func listOverdue(ctx context.Context, db queryer, q collections.Query, f collect
 	byApproval := len(f.Statuses) == 1 && f.Statuses[0] == types.ReminderStatusApproved
 
 	from, to := rangeBounds(q)
-	args := append(scopeArgs(ctx), q.AsOf, q.Currency, searchPattern(q.Text), f.CustomerID, pq.Array(statuses), limit, offset, from, to, byApproval)
+	var replied any
+	if f.Replied != nil {
+		replied = *f.Replied
+	}
+	args := append(scopeArgs(ctx), q.AsOf, q.Currency, searchPattern(q.Text), f.CustomerID, pq.Array(statuses), limit, offset, from, to, byApproval, replied)
 	rows, err := db.QueryContext(ctx, listOverdueSQL, args...)
 	if err != nil {
 		return nil, err
@@ -630,21 +666,23 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 
 	statuses := map[types.ReminderStatus]int{}
 	totals := map[string]decimal.Decimal{}
-	invoices, customers := 0, 0
+	invoices, customers, replies := 0, 0, 0
 	err = scanRows(rows, func() error {
 		var (
 			grandTotal       int
 			status, currency sql.NullString
 			count, distinct  int
 			total            decimal.NullDecimal
+			repliedCount     int
 		)
-		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct); err != nil {
+		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct, &repliedCount); err != nil {
 			return err
 		}
 
-		// The grand-total row only carries the distinct customer count.
+		// The grand-total row only carries the distinct customer and replied invoice counts.
 		if grandTotal != 0 {
 			customers = distinct
+			replies = repliedCount
 			return nil
 		}
 
@@ -659,7 +697,7 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 	}
 
 	SetSpanSuccess(span)
-	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).Build(), nil
+	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).WithReplies(replies).Build(), nil
 }
 
 func (r *invoiceReminderRepository) GetInvoicesWithReminders(ctx context.Context, asOf time.Time, invoiceIDs []string) ([]collections.InvoiceWithReminder, error) {

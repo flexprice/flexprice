@@ -1,0 +1,94 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*dto.EmailThreadsResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at,
+		       m.id, m.direction, m.from_address, m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
+		FROM collection_cases c
+	JOIN email_threads t ON t.collection_case_id = c.id
+	LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = 'published'
+	WHERE c.invoice_id = $1 AND c.tenant_id = $2 AND c.environment_id = $3
+	  AND c.status = 'published' AND t.status = 'published'
+	ORDER BY t.last_message_at DESC NULLS LAST, m.sent_at ASC NULLS LAST, m.created_at ASC`,
+		invoiceID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list email threads").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	resp := &dto.EmailThreadsResponse{Threads: []dto.EmailThreadResponse{}}
+	threadIndexes := make(map[string]int)
+	for rows.Next() {
+		var threadID, provider, threadStatus string
+		var threadSubject sql.NullString
+		var lastMessageAt sql.NullTime
+		var messageID, direction, fromAddress, messageSubject, bodyText, quotedText sql.NullString
+		var toAddresses []byte
+		var sentAt sql.NullTime
+		if err := rows.Scan(&threadID, &provider, &threadSubject, &threadStatus, &lastMessageAt,
+			&messageID, &direction, &fromAddress, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt); err != nil {
+			return nil, ierr.WithError(err).WithHint("Failed to read email threads").Mark(ierr.ErrDatabase)
+		}
+
+		threadIndex, ok := threadIndexes[threadID]
+		if !ok {
+			thread := dto.EmailThreadResponse{ID: threadID, Provider: provider, Status: threadStatus, Messages: []dto.EmailMessageResponse{}}
+			if threadSubject.Valid {
+				thread.Subject = threadSubject.String
+			}
+			if lastMessageAt.Valid {
+				thread.LastMessageAt = &lastMessageAt.Time
+			}
+			threadIndexes[threadID] = len(resp.Threads)
+			resp.Threads = append(resp.Threads, thread)
+			threadIndex = len(resp.Threads) - 1
+		}
+		if !messageID.Valid {
+			continue
+		}
+
+		message := dto.EmailMessageResponse{ID: messageID.String}
+		if direction.Valid {
+			message.Direction = direction.String
+		}
+		if fromAddress.Valid {
+			message.FromAddress = fromAddress.String
+		}
+		if len(toAddresses) > 0 {
+			if err := json.Unmarshal(toAddresses, &message.ToAddresses); err != nil {
+				return nil, ierr.WithError(err).WithHint("Failed to read email message recipients").Mark(ierr.ErrDatabase)
+			}
+		}
+		if messageSubject.Valid {
+			message.Subject = messageSubject.String
+		}
+		if bodyText.Valid {
+			message.BodyText = bodyText.String
+		}
+		if quotedText.Valid {
+			message.QuotedText = quotedText.String
+		}
+		if sentAt.Valid {
+			message.SentAt = &sentAt.Time
+		}
+		resp.Threads[threadIndex].Messages = append(resp.Threads[threadIndex].Messages, message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list email threads").Mark(ierr.ErrDatabase)
+	}
+	return resp, nil
+}

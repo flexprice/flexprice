@@ -54,7 +54,13 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 	if err != nil {
 		return nil, err
 	}
+	// With a default mailbox connected, the reminder goes from it so the customer's reply comes back as a thread.
+	mailbox, err := defaultNylasSender(ctx, s.ServiceParams)
+	if err != nil {
+		return nil, err
+	}
 	return s.queue(ctx, outgoingEmail{
+		mailbox:        mailbox,
 		entityType:     types.SystemEntityTypeInvoice,
 		entityID:       r.InvoiceID,
 		customerID:     r.CustomerID,

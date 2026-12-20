@@ -56,6 +56,14 @@ func (s *connectionService) encryptMetadata(encryptedSecretData types.Connection
 	encryptedMetadata := encryptedSecretData
 
 	switch providerType {
+	case types.SecretProviderNylas:
+		if encryptedSecretData.Nylas != nil {
+			grantID, err := s.encryptionService.Encrypt(encryptedSecretData.Nylas.GrantID)
+			if err != nil {
+				return types.ConnectionMetadata{}, err
+			}
+			encryptedMetadata.Nylas = &types.NylasConnectionMetadata{GrantID: grantID}
+		}
 	case types.SecretProviderStripe:
 		if encryptedSecretData.Stripe != nil {
 			encryptedPublishableKey, err := s.encryptionService.Encrypt(encryptedSecretData.Stripe.PublishableKey)

@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -89,6 +90,8 @@ type outgoingEmail struct {
 	skipReason string
 	// metadata is stored on the email log, for example the text a composer renders.
 	metadata types.Metadata
+	// mailbox sends the email from a connected Nylas mailbox instead of the shared sending domain.
+	mailbox *connection.Connection
 }
 
 // composedEmail is an email type's rendered content for one email log.
@@ -298,6 +301,10 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	}
 	to := normalizeRecipients(out.to)
 	replyTo := lo.CoalesceOrEmpty(out.replyTo, t.BillingDetails.ReplyToEmail())
+	if out.mailbox != nil {
+		// Replies land in the connected mailbox, where the Nylas webhook threads them onto the invoice.
+		replyTo = metadataString(out.mailbox.Metadata, "email_address")
+	}
 	auto := out.trigger == types.EmailTriggerAuto
 
 	switch {
@@ -319,6 +326,13 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 
 	cc := normalizeRecipients(out.cc)
 	metadata := lo.Assign(types.Metadata{}, out.metadata)
+	from := senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name))
+	provider := s.EmailProvider.Name()
+	if out.mailbox != nil {
+		from = (&mail.Address{Name: lo.CoalesceOrEmpty(metadataString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
+		provider = types.EmailProviderNylas
+		metadata[emailMetaNylasConnectionID] = out.mailbox.ID
+	}
 
 	e := &emaillog.EmailLog{
 		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
@@ -328,12 +342,12 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 		CustomerID:     out.customerID,
 		TemplateKey:    out.templateKey,
 		Trigger:        out.trigger,
-		FromAddress:    senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name)),
+		FromAddress:    from,
 		ReplyTo:        replyTo,
 		ToAddresses:    to,
 		CCAddresses:    cc,
 		Subject:        out.subject,
-		Provider:       s.EmailProvider.Name(),
+		Provider:       provider,
 		DeliveryStatus: types.EmailDeliveryStatusQueued,
 		IdempotencyKey: out.idempotencyKey,
 		Metadata:       metadata,
@@ -368,6 +382,9 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	composed, err := s.compose(ctx, e, allowMissingAttachments)
 	if err != nil {
 		return s.failIfPermanent(ctx, e, err)
+	}
+	if e.Provider == types.EmailProviderNylas {
+		return s.deliverFromMailbox(ctx, e, composed)
 	}
 
 	// The row stays locked from the final status check until the status is recorded, so a cancel or skip cannot land

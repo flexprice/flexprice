@@ -51,6 +51,9 @@ type BillingTerm func(*sql.Selector)
 // CheckoutSession is the predicate function for checkoutsession builders.
 type CheckoutSession func(*sql.Selector)
 
+// CollectionCase is the predicate function for collectioncase builders.
+type CollectionCase func(*sql.Selector)
+
 // Commitment is the predicate function for commitment builders.
 type Commitment func(*sql.Selector)
 
@@ -98,6 +101,12 @@ type CustomerDeletionRequest func(*sql.Selector)
 
 // EmailLog is the predicate function for emaillog builders.
 type EmailLog func(*sql.Selector)
+
+// EmailMessage is the predicate function for emailmessage builders.
+type EmailMessage func(*sql.Selector)
+
+// EmailThread is the predicate function for emailthread builders.
+type EmailThread func(*sql.Selector)
 
 // Entitlement is the predicate function for entitlement builders.
 type Entitlement func(*sql.Selector)

@@ -44,6 +44,8 @@ type Tx struct {
 	BillingTerm *BillingTermClient
 	// CheckoutSession is the client for interacting with the CheckoutSession builders.
 	CheckoutSession *CheckoutSessionClient
+	// CollectionCase is the client for interacting with the CollectionCase builders.
+	CollectionCase *CollectionCaseClient
 	// Commitment is the client for interacting with the Commitment builders.
 	Commitment *CommitmentClient
 	// Connection is the client for interacting with the Connection builders.
@@ -76,6 +78,10 @@ type Tx struct {
 	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
+	// EmailMessage is the client for interacting with the EmailMessage builders.
+	EmailMessage *EmailMessageClient
+	// EmailThread is the client for interacting with the EmailThread builders.
+	EmailThread *EmailThreadClient
 	// Entitlement is the client for interacting with the Entitlement builders.
 	Entitlement *EntitlementClient
 	// EntitlementGrant is the client for interacting with the EntitlementGrant builders.
@@ -322,6 +328,7 @@ func (tx *Tx) init() {
 	tx.BillingSequence = NewBillingSequenceClient(tx.config)
 	tx.BillingTerm = NewBillingTermClient(tx.config)
 	tx.CheckoutSession = NewCheckoutSessionClient(tx.config)
+	tx.CollectionCase = NewCollectionCaseClient(tx.config)
 	tx.Commitment = NewCommitmentClient(tx.config)
 	tx.Connection = NewConnectionClient(tx.config)
 	tx.Contract = NewContractClient(tx.config)
@@ -338,6 +345,8 @@ func (tx *Tx) init() {
 	tx.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(tx.config)
 	tx.CustomerDeletionRequest = NewCustomerDeletionRequestClient(tx.config)
 	tx.EmailLog = NewEmailLogClient(tx.config)
+	tx.EmailMessage = NewEmailMessageClient(tx.config)
+	tx.EmailThread = NewEmailThreadClient(tx.config)
 	tx.Entitlement = NewEntitlementClient(tx.config)
 	tx.EntitlementGrant = NewEntitlementGrantClient(tx.config)
 	tx.EntityIntegrationMapping = NewEntityIntegrationMappingClient(tx.config)

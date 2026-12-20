@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -79,6 +80,192 @@ func (h *ReminderHandler) GetReminder(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, resp)
+}
+
+// ListReminderThreads godoc
+// @Summary List email conversations for a reminder
+// @ID listReminderEmailThreads
+// @Tags Collections
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Invoice ID"
+// @Success 200 {object} dto.EmailThreadsResponse
+// @Failure 403 {object} ierr.ErrorResponse "Collections is not enabled for this environment"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/threads [get]
+func (h *ReminderHandler) ListReminderThreads(c *gin.Context) {
+	resp, err := h.service.ListThreads(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// ReplyToReminderThread godoc
+// @Summary Reply to a reminder email thread
+// @ID replyToReminderThread
+// @Tags Collections
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Invoice ID"
+// @Param thread_id path string true "Email thread ID"
+// @Param Idempotency-Key header string false "Stable key for this reply attempt; or idempotency_key in the body"
+// @Param request body dto.SendEmailThreadReplyRequest true "Reply text"
+// @Success 200 {object} dto.EmailMessageResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Thread not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/threads/{thread_id}/messages [post]
+func (h *ReminderHandler) ReplyToReminderThread(c *gin.Context) {
+	var req dto.SendEmailThreadReplyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	key := c.GetHeader("Idempotency-Key")
+	if key == "" {
+		key = req.IdempotencyKey
+	}
+	resp, err := h.service.ReplyToThread(c.Request.Context(), c.Param("id"), c.Param("thread_id"), key, &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// ListEmailSenders godoc
+// @Summary List connected email senders
+// @ID listEmailSenders
+// @Tags Settings
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Success 200 {object} dto.ListEmailSendersResponse
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /settings/email-senders [get]
+func (h *ReminderHandler) ListEmailSenders(c *gin.Context) {
+	resp, err := h.service.ListEmailSenders(c.Request.Context())
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// StartEmailSenderOAuth godoc
+// @Summary Start a Nylas mailbox connection
+// @ID startEmailSenderOAuth
+// @Tags Settings
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param request body dto.StartEmailSenderOAuthRequest true "Provider and safe return destination"
+// @Success 200 {object} dto.StartEmailSenderOAuthResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /settings/email-senders/oauth/start [post]
+func (h *ReminderHandler) StartEmailSenderOAuth(c *gin.Context) {
+	var req dto.StartEmailSenderOAuthRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.service.StartEmailSenderOAuth(c.Request.Context(), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// CompleteEmailSenderOAuth handles the Nylas Hosted OAuth callback.
+// @Summary Complete a Nylas mailbox connection
+// @ID completeEmailSenderOAuth
+// @Tags Settings
+// @Produce plain
+// @Param code query string true "Nylas authorization code"
+// @Param state query string true "Signed connection state"
+// @Success 302 {string} string "Redirects to the fixed Settings or Integrations route"
+// @Router /settings/email-senders/oauth/callback [get]
+func (h *ReminderHandler) CompleteEmailSenderOAuth(c *gin.Context) {
+	redirectURL, err := h.service.CompleteEmailSenderOAuth(c.Request.Context(), c.Query("code"), c.Query("state"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.Redirect(http.StatusFound, redirectURL)
+}
+
+// UpdateEmailSender godoc
+// @Summary Update a connected email sender
+// @ID updateEmailSender
+// @Tags Settings
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Connection ID"
+// @Param request body dto.UpdateEmailSenderRequest true "Purpose and default sender"
+// @Success 204
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Sender not found"
+// @Router /settings/email-senders/{id} [patch]
+func (h *ReminderHandler) UpdateEmailSender(c *gin.Context) {
+	var req dto.UpdateEmailSenderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := h.service.UpdateEmailSender(c.Request.Context(), c.Param("id"), &req); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// DeleteEmailSender godoc
+// @Summary Disconnect an email sender
+// @ID deleteEmailSender
+// @Tags Settings
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Connection ID"
+// @Success 204
+// @Failure 404 {object} ierr.ErrorResponse "Sender not found"
+// @Router /settings/email-senders/{id} [delete]
+func (h *ReminderHandler) DeleteEmailSender(c *gin.Context) {
+	if err := h.service.DeleteEmailSender(c.Request.Context(), c.Param("id")); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// NylasWebhookChallenge answers the verification GET Nylas sends when the webhook is created.
+func (h *ReminderHandler) NylasWebhookChallenge(c *gin.Context) {
+	c.Data(http.StatusOK, "text/plain", []byte(c.Query("challenge")))
+}
+
+// HandleNylasWebhook records mailbox notifications from Nylas: replies to dunning emails and expired grants.
+// One URL per deployment serves every tenant; the signature is checked against the deployment's webhook secret.
+func (h *ReminderHandler) HandleNylasWebhook(c *gin.Context) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.Error(ierr.WithError(err).WithHint("Failed to read request body").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := h.service.HandleNylasWebhook(c.Request.Context(), body, c.Request.Header); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusOK)
 }
 
 // UpdateReminder godoc
