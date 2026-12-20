@@ -25,10 +25,12 @@ FlexPrice app release.
   and recent-run history on the pod's `emptyDir` are lost.
 - **Every app release now restarts the probe.** With the default `emptyDir`
   that drops the open-incident snapshot, so a release that fixes a paged
-  incident sends no recovery notice; set `e2eprobe.state.persistence.enabled`
-  to keep it. The sent-tick usage ledger is in memory and not persisted, so
-  exact-total verification restarts after each restart and needs a new full
-  hour of batches; avoid repeated releases inside that window.
+  incident sends no recovery notice. Enable `e2eprobe.state.persistence.enabled`
+  while no incident is open: switching it moves the state file to the volume
+  without migrating the current snapshot. The sent-tick usage ledger is in
+  memory and not persisted, so after each restart exact-total verification
+  needs a new full hour of batches and the hourly analytics check needs three
+  closed hours; avoid repeated releases inside those windows.
 - **The app image's trust now covers the probe pod**, which holds the probe API
   key and Slack webhook (and the bootstrap Secret token when bootstrap is on).
   Verify the app artifact (digest pinning, signature) as for the app itself.
