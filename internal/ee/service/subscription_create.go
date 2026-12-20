@@ -28,7 +28,9 @@ func checkoutSettlementDeadline(session *domainCheckout.CheckoutSession) time.Ti
 		method = types.PaymentMethodTypeENACH
 	}
 
-	return lo.Latest(session.ExpiresAt, session.CreatedAt.Add(session.PaymentProvider.SavedMethodSettlement(method)))
+	// A saved debit can start any time before the initiated session expires.
+	// Once pending, ExpiresAt already includes the actual method's settlement window.
+	return session.ExpiresAt.Add(session.PaymentProvider.SavedMethodSettlement(method))
 }
 
 func validateLatestCheckoutEnd(end *time.Time, deadline time.Time) error {

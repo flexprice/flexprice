@@ -404,6 +404,8 @@ func (p *WalletTopupParams) Validate() error {
 // ── JSONB result structs ──────────────────────────────────────────────────────
 
 type CheckoutResult struct {
+	// Captured from the locked subscription so Manual settlement needs no preliminary row lock.
+	SubscriptionPricingMode  SubscriptionPricingMode   `json:"subscription_pricing_mode,omitempty"`
 	CreateSubscriptionResult *CreateSubscriptionResult `json:"create_subscription_result,omitempty"`
 }
 

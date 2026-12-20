@@ -1123,9 +1123,8 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitGetsFullSettlementWindow() {
 	s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
 		submittedAt = clock.Now()
 	}
-	limit, err := s.svc.createPayFirstSession(ctx, session)
-	s.Require().NoError(err)
-	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv, limit))
+	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
+	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv))
 
 	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
 	s.Require().NoError(err)
@@ -1151,7 +1150,7 @@ func (s *CheckoutPollSuite) TestFulfil_WebhookDuringProviderCall() {
 		s.Require().NoError(s.svc.CompleteCheckoutSession(ctx, found[0].ID, nil))
 	}
 
-	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv, time.Time{}))
+	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv))
 
 	s.Equal(types.CheckoutStatusCompleted, session.CheckoutStatus)
 	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
@@ -1184,7 +1183,7 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 				}
 			}
 
-			err := s.svc.fulfillCheckoutSession(ctx, session, inv, time.Time{})
+			err := s.svc.fulfillCheckoutSession(ctx, session, inv)
 
 			if tt.wantErr {
 				s.Require().Error(err)
@@ -1246,17 +1245,42 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitRejectsInsufficientTermBeforeSub
 	sub.EndDate = lo.ToPtr(clock.Now().Add(7*24*time.Hour - time.Minute))
 	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
 
-	_, err = s.svc.createPayFirstSession(ctx, session)
+	err = s.svc.createPayFirstSession(ctx, session)
 	s.Require().True(ierr.IsValidation(err), "expected an insufficient term, got %v", err)
 	_, err = s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
 	s.True(ierr.IsNotFound(err))
+}
+
+func (s *CheckoutPollSuite) TestLatestSavedDebitStopsAtSubmissionDeadline() {
+	ctx := s.GetContext()
+	session, inv := s.seedAutoChargeSession()
+	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
+	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.EndDate = lo.ToPtr(session.ExpiresAt.Add(7 * 24 * time.Hour))
+	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
+	err = s.svc.createPayFirstSession(ctx, session)
+	s.Require().True(ierr.IsValidation(err), "expected rejection at the exact settlement boundary, got %v", err)
+
+	sub.EndDate = lo.ToPtr(sub.EndDate.Add(time.Second))
+	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
+	s.Require().NoError(s.svc.createPayFirstSession(ctx, session))
+	session.ExpiresAt = clock.Now()
+	s.provider.charged = true
+	s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
+		s.Fail("submitted an expired debit")
+	}
+
+	err = s.svc.fulfillCheckoutSession(ctx, session, inv)
+	s.True(ierr.IsValidation(err), "expected rejection before charge, got %v", err)
 }
 
 func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock() {
 	ctx := s.GetContext()
 	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
 	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
-	_, err := s.svc.createPayFirstSession(ctx, session)
+	err := s.svc.createPayFirstSession(ctx, session)
 	s.Require().NoError(err)
 	repo := s.svc.SubRepo
 	s.svc.SubRepo = &failingSubRepo{Repository: repo}
@@ -1276,30 +1300,53 @@ func (s *CheckoutPollSuite) TestManualCheckoutRecordsPaymentBeforeActivationLock
 
 type missingCheckoutDraft struct {
 	subscription.Repository
-	beforeLock func()
+	permitTermRead bool
+	archive        func()
 }
 
-func (r missingCheckoutDraft) GetForUpdate(context.Context, string) (*subscription.Subscription, error) {
-	r.beforeLock()
+func (r *missingCheckoutDraft) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
+	if r.permitTermRead {
+		r.permitTermRead = false
+		return r.Repository.GetForUpdate(ctx, id)
+	}
+	r.archive()
 	return nil, ierr.NewError("draft archived").Mark(ierr.ErrNotFound)
 }
 
 func (s *CheckoutPollSuite) TestMissingCheckoutDraftRequiresTerminalSession() {
 	ctx := s.GetContext()
 	repo := s.svc.SubRepo
-	for _, status := range []types.CheckoutStatus{types.CheckoutStatusExpired, types.CheckoutStatusFailed, types.CheckoutStatusPending} {
-		s.Run(string(status), func() {
+	for _, tc := range []struct {
+		name          string
+		status        types.CheckoutStatus
+		afterTermRead bool
+	}{
+		{"expired before term check", types.CheckoutStatusExpired, false},
+		{"expired before activation", types.CheckoutStatusExpired, true},
+		{"failed before activation", types.CheckoutStatusFailed, true},
+		{"unrelated missing subscription", types.CheckoutStatusPending, false},
+	} {
+		s.Run(tc.name, func() {
 			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
-			s.svc.SubRepo = missingCheckoutDraft{Repository: repo, beforeLock: func() {
-				if status.IsTerminal() {
-					claimed, err := s.svc.CheckoutSessionRepo.MarkTerminal(ctx, session.ID, status, nil, false)
-					s.Require().NoError(err)
-					s.Require().True(claimed)
-				}
-			}}
+			sub, err := repo.Get(ctx, s.subscriptionID)
+			s.Require().NoError(err)
+			sub.PricingMode = types.SubscriptionPricingLatest
+			s.Require().NoError(repo.Update(ctx, sub))
 
-			err := s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
-			if status.IsTerminal() {
+			s.svc.SubRepo = &missingCheckoutDraft{
+				Repository:     repo,
+				permitTermRead: tc.afterTermRead,
+				archive: func() {
+					if tc.status.IsTerminal() {
+						claimed, err := s.svc.CheckoutSessionRepo.MarkTerminal(ctx, session.ID, tc.status, nil, false)
+						s.Require().NoError(err)
+						s.Require().True(claimed)
+					}
+				},
+			}
+
+			err = s.svc.CompleteCheckoutSession(ctx, session.ID, nil)
+			if tc.status.IsTerminal() {
 				s.True(ierr.IsAlreadyExists(err), "expected late capture, got %v", err)
 			} else {
 				s.True(ierr.IsNotFound(err), "unexpected error for an open session: %v", err)
@@ -1329,7 +1376,9 @@ func (s *CheckoutPollSuite) TestRejectedCheckoutRetainsInvoiceWhenCreditReturnFa
 	s.svc.InvoiceRepo = failedCheckoutVoid{Repository: s.svc.InvoiceRepo}
 
 	_, err = s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
-		CustomerID: session.CustomerID, Action: session.Action, DraftInvoice: inv,
+		CustomerID:    session.CustomerID,
+		Action:        session.Action,
+		DraftInvoice:  inv,
 		Configuration: session.Configuration.ToCheckoutConfiguration(),
 		Checkout:      &dto.CheckoutParams{PaymentProvider: session.PaymentProvider},
 	})

@@ -2457,14 +2457,12 @@ func (s *SubscriptionServiceSuite) TestLatestPendingCheckoutProtectsDraftEnd() {
 			// A term edit can win the row lock before the initiated session is saved.
 			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: &session.ExpiresAt})
 			s.Require().NoError(err)
-			_, err = checkoutService.createPayFirstSession(ctx, session)
+			err = checkoutService.createPayFirstSession(ctx, session)
 			s.Require().True(ierr.IsValidation(err), "published a session that outlives the edited term: %v", err)
 
 			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAtPeriodEnd: lo.ToPtr(false)})
 			s.Require().NoError(err)
-			deadline, err := checkoutService.createPayFirstSession(ctx, session)
-			s.Require().NoError(err)
-			s.Equal(session.ExpiresAt, deadline)
+			s.Require().NoError(checkoutService.createPayFirstSession(ctx, session))
 
 			_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: &session.ExpiresAt})
 			s.True(ierr.IsValidation(err), "accepted cutoff at session expiry: %v", err)

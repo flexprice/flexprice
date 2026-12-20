@@ -928,14 +928,13 @@ func (s *checkoutSessionService) scopeCheckout(ctx context.Context, customerID s
 
 // A draft may have changed while the invoice was computed. Check the actual
 // session deadline and publish the initiated session under the same row lock.
-func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, session *domainCheckout.CheckoutSession) (time.Time, error) {
+func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
 	params := session.Configuration.CreateSubscriptionParams
 	if session.Action != types.CheckoutActionCreateSubscription || params == nil || params.SubscriptionID == "" {
-		return time.Time{}, s.CheckoutSessionRepo.Create(ctx, session)
+		return s.CheckoutSessionRepo.Create(ctx, session)
 	}
 
-	var deadline time.Time
-	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		sub, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID)
 		if err != nil {
 			return err
@@ -948,15 +947,14 @@ func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, sess
 					Mark(ierr.ErrValidation)
 			}
 
-			deadline = checkoutSettlementDeadline(session)
-			if err := validateLatestCheckoutEnd(sub.EndDate, deadline); err != nil {
+			if err := validateLatestCheckoutEnd(sub.EndDate, checkoutSettlementDeadline(session)); err != nil {
 				return err
 			}
 		}
 
+		session.Result = &domainCheckout.JSONBCheckoutResult{SubscriptionPricingMode: sub.PricingMode.Default()}
 		return s.CheckoutSessionRepo.Create(txCtx, session)
 	})
-	return deadline, err
 }
 
 // StartPayFirstCheckoutSession creates a checkout session on an existing DRAFT invoice,
@@ -986,11 +984,16 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session := req.ToCheckoutSession(ctx, req.CustomerID)
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
-	settlementLimit, err := s.createPayFirstSession(ctx, session)
-	if err != nil {
+	if err := s.createPayFirstSession(ctx, session); err != nil {
 		// Compute already debited prepaid credits; archiving alone would not return them.
-		s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, draftInvoiceID)
-		if delErr := archiveDraftInvoice(ctx, s.ServiceParams, draftInvoiceID); delErr != nil {
+		cleanupCtx := types.WithForceWriter(context.WithoutCancel(ctx))
+		if voidErr := s.voidCheckoutInvoiceIfPartiallyPaid(cleanupCtx, session, draftInvoiceID); voidErr != nil {
+			s.Logger.Error(cleanupCtx, "checkout credit return failed, retaining invoice for recovery",
+				"invoice_id", draftInvoiceID, "error", voidErr, "original_err", err)
+			return nil, voidErr
+		}
+
+		if delErr := archiveDraftInvoice(cleanupCtx, s.ServiceParams, draftInvoiceID); delErr != nil {
 			s.Logger.Error(ctx, "failed to archive draft invoice after checkout session create failure",
 				"invoice_id", draftInvoiceID,
 				"error", delErr,
@@ -1021,11 +1024,11 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 		}
 		return err
 	}
-	ctx, err = s.scopeCheckout(ctx, req.CustomerID, session.PaymentProvider)
+	ctx, err := s.scopeCheckout(ctx, req.CustomerID, session.PaymentProvider)
 	if err != nil {
 		return nil, terminate(ctx, err)
 	}
-	if err := s.fulfillCheckoutSession(ctx, session, req.DraftInvoice, settlementLimit); err != nil {
+	if err := s.fulfillCheckoutSession(ctx, session, req.DraftInvoice); err != nil {
 		return nil, terminate(ctx, err)
 	}
 
@@ -1041,7 +1044,6 @@ func (s *checkoutSessionService) fulfillCheckoutSession(
 	ctx context.Context,
 	session *domainCheckout.CheckoutSession,
 	inv *invoice.Invoice,
-	settlementLimit time.Time,
 ) error {
 	payResp, err := s.createCheckoutPayment(ctx, inv, session.PaymentProvider)
 	if err != nil {
@@ -1059,11 +1061,6 @@ func (s *checkoutSessionService) fulfillCheckoutSession(
 			return nil
 		}
 		return err
-	}
-
-	// A concurrent Latest term edit can rely on the deadline checked under the draft lock.
-	if !settlementLimit.IsZero() && session.ExpiresAt.After(settlementLimit) {
-		session.ExpiresAt = settlementLimit
 	}
 
 	s.recordGatewayHandles(ctx, payResp.ID, providerResult)

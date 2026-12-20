@@ -164,6 +164,13 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			NotifyCustomer:  req.NotifyCustomer,
 		}
 
+		// The locked Latest term check covers submissions through session expiry.
+		if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest && !clock.Now().Before(session.ExpiresAt) {
+			return nil, ierr.NewError("checkout expired before charge submission").
+				WithHint("Start a new checkout before charging the saved method.").
+				Mark(ierr.ErrValidation)
+		}
+
 		// Prefer an existing confirmed token (off-session). If none / amount above
 		// mandate max, fall back to registration+charge auth link.
 		if chargedResp, charged, chargeErr := provider.TryAutoChargingSavedMethod(ctx, authReq); chargeErr != nil {
@@ -325,7 +332,20 @@ func capMandateLimit(
 func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, session *domainCheckout.CheckoutSession, providerResult *types.CheckoutProviderResult) error {
 	switch session.Action {
 	case types.CheckoutActionCreateSubscription:
-		return s.completeSubscriptionCheckout(ctx, session, providerResult)
+		err := s.completeSubscriptionCheckout(ctx, session, providerResult)
+		if !ierr.IsNotFound(err) {
+			return err
+		}
+
+		// Cleanup can commit between the term check, invoice settlement and activation.
+		current, readErr := s.CheckoutSessionRepo.Get(types.WithForceWriter(ctx), session.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if current.CheckoutStatus == types.CheckoutStatusExpired || current.CheckoutStatus == types.CheckoutStatusFailed {
+			return ierr.WithError(err).WithHint("Checkout ended before the payment could be applied.").Mark(ierr.ErrAlreadyExists)
+		}
+		return err
 	case types.CheckoutActionModifySubscription:
 		return s.completeModifySubscriptionCheckout(ctx, session, providerResult)
 	case types.CheckoutActionWalletTopup:
@@ -509,13 +529,40 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 			Mark(ierr.ErrValidation)
 	}
 
-	// Read the current term from the writer. A cancellation edit can race a
-	// webhook and finalizing an invoice can itself cross the end of the term.
+	// Older pay-first sessions have no recorded mode. Check their current term
+	// just as we do for Latest. Direct checkout always creates a Manual subscription.
+	var sub *subscription.Subscription
+	var receivedAt time.Time
+	if session.Result == nil || session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest {
+		var err error
+		sub, receivedAt, err = s.checkoutSubscriptionTerm(ctx, session, subscriptionId)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
+		return err
+	}
+
+	if sub == nil {
+		var err error
+		sub, err = s.SubRepo.Get(ctx, subscriptionId)
+		if err != nil {
+			return err
+		}
+	}
+
+	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
+	return subSvc.activateDraftSubscription(ctx, sub, receivedAt)
+}
+
+func (s *checkoutSessionService) checkoutSubscriptionTerm(ctx context.Context, session *domainCheckout.CheckoutSession, subscriptionID string) (*subscription.Subscription, time.Time, error) {
 	var receivedAt time.Time
 	var sub *subscription.Subscription
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
-		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionId)
+		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionID)
 		if err != nil {
 			return err
 		}
@@ -524,7 +571,7 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, time.Time{}, err
 	}
 
 	// A checkout created before term validation may outlive its draft. Use the
@@ -532,20 +579,15 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 	if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft &&
 		sub.EndDate != nil && !sub.EndDate.After(receivedAt) {
 		if err := s.cleanupCheckoutSession(ctx, session, nil, false); err != nil {
-			return err
+			return nil, time.Time{}, err
 		}
 
-		return ierr.NewError("checkout subscription term expired").
+		return nil, time.Time{}, ierr.NewError("checkout subscription term expired").
 			WithHint("The subscription ended before checkout completed.").
 			Mark(ierr.ErrAlreadyExists)
 	}
 
-	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, invoiceId, paymentId, providerResult); err != nil {
-		return err
-	}
-
-	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	return subSvc.activateDraftSubscription(ctx, sub, receivedAt)
+	return sub, receivedAt, nil
 }
 
 // finalizeCheckoutInvoiceAndPayment finalizes a DRAFT checkout invoice (idempotent),
