@@ -52,9 +52,10 @@ type fakeCheckoutProvider struct {
 	mu    sync.Mutex
 	calls []interfaces.PaymentStateRequest
 
-	refunds []string
-	state   *interfaces.PaymentState
-	err     error
+	refunds   []string
+	refundErr error
+	state     *interfaces.PaymentState
+	err       error
 
 	// linkRequests records what callCheckoutProvider asked for, so a test can assert on
 	// the expiry we send rather than recomputing it.
@@ -104,7 +105,7 @@ func (f *fakeCheckoutProvider) RefundLateCapturedPayment(_ context.Context, paym
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refunds = append(f.refunds, paymentID, gatewayID)
-	return nil
+	return f.refundErr
 }
 
 func (f *fakeCheckoutProvider) callCount() int {
@@ -225,6 +226,7 @@ func (s *CheckoutPollSuite) buildParams() ServiceParams {
 		AuthRepo:                     s.GetStores().AuthRepo,
 		WalletRepo:                   s.GetStores().WalletRepo,
 		PaymentRepo:                  s.GetStores().PaymentRepo,
+		RefundRepo:                   s.GetStores().RefundRepo,
 		CreditGrantRepo:              s.GetStores().CreditGrantRepo,
 		CreditGrantApplicationRepo:   s.GetStores().CreditGrantApplicationRepo,
 		CouponRepo:                   s.GetStores().CouponRepo,
@@ -387,6 +389,83 @@ func (s *CheckoutPollSuite) TestLatestPaymentTimeOnPoll() {
 			}
 		})
 	}
+}
+
+type checkoutActivationFailure struct {
+	subscription.Repository
+}
+
+func (r *checkoutActivationFailure) Update(ctx context.Context, sub *subscription.Subscription) error {
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive {
+		return ierr.NewError("activation interrupted").Mark(ierr.ErrDatabase)
+	}
+	return r.Repository.Update(ctx, sub)
+}
+
+func (s *CheckoutPollSuite) TestLatestExpiryResumesPaidDraftAfterActivationFailure() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	paidAt := time.Now().UTC().Add(-time.Minute)
+	session.CreatedAt = paidAt.Add(-time.Hour)
+	session.ExpiresAt = paidAt.Add(time.Second)
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+
+	s.svc.SubRepo = &checkoutActivationFailure{Repository: s.GetStores().SubscriptionRepo}
+	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_in_time", PaymentEventAt: &paidAt}
+	err = s.svc.CompleteCheckoutSession(ctx, session.ID, result)
+	s.Require().True(ierr.IsDatabase(err), "completion failed before activation: %v", err)
+	payment, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
+	s.Require().NoError(err)
+	s.Require().Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
+
+	// The cleanup worker may already have fetched the old, unpaid copy.
+	worker := NewCheckoutSessionService(s.buildParams()).(*checkoutSessionService)
+	_, err = worker.terminateCheckoutSession(ctx, session, nil, false)
+	s.True(ierr.IsInvalidOperation(err), "a paid checkout must reject stale cleanup")
+	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
+	s.Require().NoError(err)
+
+	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusCompleted, current.CheckoutStatus)
+	active, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusPublished, active.Status)
+	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
+	s.Empty(s.provider.refunds)
+}
+
+func (s *CheckoutPollSuite) TestLatestExpiryRetriesFailedPollRefund() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_late"}
+	s.provider.refundErr = ierr.NewError("gateway unavailable").Mark(ierr.ErrServiceUnavailable)
+
+	got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
+	s.Require().NoError(err)
+	s.Require().Equal(types.CheckoutStatusExpired, got.CheckoutStatus)
+	s.Require().Equal([]string{*session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
+
+	s.provider.refundErr = nil
+	worker := NewCheckoutSessionService(s.buildParams())
+	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
+	s.Require().NoError(err)
+	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
+	s.Require().NoError(err)
+	s.Equal([]string{*session.CheckoutPaymentID, "pay_late", *session.CheckoutPaymentID, "pay_late"}, s.provider.refunds)
+	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusExpired, current.CheckoutStatus)
 }
 
 type checkoutDraftLock struct {
