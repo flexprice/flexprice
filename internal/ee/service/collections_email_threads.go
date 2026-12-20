@@ -47,48 +47,23 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 
 		threadIndex, ok := threadIndexes[threadID]
 		if !ok {
-			thread := dto.EmailThreadResponse{ID: threadID, Provider: provider, Status: threadStatus, Messages: []dto.EmailMessageResponse{}}
-			if threadSubject.Valid {
-				thread.Subject = threadSubject.String
-			}
-			if lastMessageAt.Valid {
-				thread.LastMessageAt = &lastMessageAt.Time
-			}
-			if len(insight) > 0 {
-				var read types.ReplyInsight
-				if json.Unmarshal(insight, &read) == nil {
-					thread.Insight = &read
-				}
-			}
 			threadIndexes[threadID] = len(resp.Threads)
-			resp.Threads = append(resp.Threads, thread)
+			resp.Threads = append(resp.Threads, threadResponse(threadID, provider, threadStatus, threadSubject, lastMessageAt, insight))
 			threadIndex = len(resp.Threads) - 1
 		}
 		if !messageID.Valid {
 			continue
 		}
 
-		message := dto.EmailMessageResponse{ID: messageID.String}
-		if direction.Valid {
-			message.Direction = direction.String
+		// A NULL column reads as its zero value: sql.NullString.String is "" when not valid.
+		message := dto.EmailMessageResponse{
+			ID: messageID.String, Direction: direction.String, FromAddress: fromAddress.String, FromName: fromName.String,
+			Subject: messageSubject.String, BodyText: bodyText.String, QuotedText: quotedText.String,
 		}
-		if fromAddress.Valid {
-			message.FromAddress = fromAddress.String
-		}
-		message.FromName = fromName.String
 		if len(toAddresses) > 0 {
 			if err := json.Unmarshal(toAddresses, &message.ToAddresses); err != nil {
 				return nil, ierr.WithError(err).WithHint("Failed to read email message recipients").Mark(ierr.ErrDatabase)
 			}
-		}
-		if messageSubject.Valid {
-			message.Subject = messageSubject.String
-		}
-		if bodyText.Valid {
-			message.BodyText = bodyText.String
-		}
-		if quotedText.Valid {
-			message.QuotedText = quotedText.String
 		}
 		if sentAt.Valid {
 			message.SentAt = &sentAt.Time
@@ -99,4 +74,19 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		return nil, ierr.WithError(err).WithHint("Failed to list email threads").Mark(ierr.ErrDatabase)
 	}
 	return resp, nil
+}
+
+// threadResponse builds a thread from its row; an unreadable reading is left out rather than failing the list.
+func threadResponse(id, provider, status string, subject sql.NullString, lastMessageAt sql.NullTime, insight []byte) dto.EmailThreadResponse {
+	thread := dto.EmailThreadResponse{ID: id, Provider: provider, Status: status, Subject: subject.String, Messages: []dto.EmailMessageResponse{}}
+	if lastMessageAt.Valid {
+		thread.LastMessageAt = &lastMessageAt.Time
+	}
+	if len(insight) > 0 {
+		var read types.ReplyInsight
+		if json.Unmarshal(insight, &read) == nil {
+			thread.Insight = &read
+		}
+	}
+	return thread
 }
