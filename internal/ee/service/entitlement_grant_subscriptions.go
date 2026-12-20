@@ -214,6 +214,38 @@ func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.
 	return postgres.LockRequest{Key: "subscription_grant:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + subscriptionID}
 }
 
+func validateSubscriptionGrantDuration(e *entitlement.Entitlement, sub *subscription.Subscription) error {
+	// Windows as long as the cycle never open. Use subscription_period for a grant per cycle.
+	if dur, err := e.GrantDuration(); err == nil && dur > 0 && dur >= sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart) {
+		return ierr.NewError("grant window is as long as the billing period").
+			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// A backdated opening can restore prices and grant windows that have already ended today.
+func (s *entitlementGrantService) validateLatestActivation(ctx context.Context, sub *subscription.Subscription) error {
+	grants, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
+	if err != nil {
+		return err
+	}
+	hasGrant := false
+	for _, grant := range grants {
+		if grant.EndDate != nil && !grant.EndDate.After(sub.CurrentPeriodStart) {
+			continue
+		}
+		if err := validateSubscriptionGrantDuration(grant, sub); err != nil {
+			return err
+		}
+		hasGrant = true
+	}
+	if !hasGrant {
+		return nil
+	}
+	return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{})
+}
+
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
 // starts now unless the request dates it; inside a caller's transaction the webhook waits for its commit.
 func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Context, req dto.CreateEntitlementRequest, sub *subscription.Subscription) (*dto.EntitlementResponse, error) {
@@ -226,12 +258,6 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 	e.ApplyGrantDefaults()
 	if err := e.Validate(); err != nil {
 		return nil, err
-	}
-	// Windows as long as the cycle never open; that grant is what subscription_period is for.
-	if dur, err := e.GrantDuration(); err == nil && dur > 0 && dur >= sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart) {
-		return nil, ierr.NewError("grant window is as long as the billing period").
-			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
-			Mark(ierr.ErrValidation)
 	}
 
 	enabled, err := s.entitlementAlertsEnabled(ctx)
@@ -252,6 +278,17 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
 				return err
 			}
+		}
+		// Activation can move a draft's start while a grant request is in flight.
+		if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+			locked, err := s.SubRepo.GetForUpdate(txCtx, sub.ID)
+			if err != nil {
+				return err
+			}
+			sub = locked
+		}
+		if err := validateSubscriptionGrantDuration(e, sub); err != nil {
+			return err
 		}
 		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {
 			return err

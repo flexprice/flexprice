@@ -970,6 +970,10 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
 				return err
 			}
+			grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+			if err := grants.validateLatestActivation(ctx, sub); err != nil {
+				return err
+			}
 		}
 		err = s.SubRepo.Update(ctx, sub)
 		if err != nil {
