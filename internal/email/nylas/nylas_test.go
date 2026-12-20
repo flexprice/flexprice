@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,6 +157,27 @@ func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "k")
 	assert.True(t, ierr.IsServiceUnavailable(err), "in-flight duplicate should be retried, got %v", err)
+}
+
+func TestRateLimitKeepsRetryAfter(t *testing.T) {
+	for header, want := range map[string]time.Duration{"120": 2 * time.Minute, "": 0, "soon": 0} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if header != "" {
+				w.Header().Set("Retry-After", header)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))
+		}))
+		c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+		require.NoError(t, err)
+		_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{To: []string{"a@b.c"}, Text: "x"}, "")
+		srv.Close()
+		require.True(t, IsRateLimited(err), "Retry-After %q", header)
+		assert.Equal(t, want, RetryAfter(err), "Retry-After %q", header)
+	}
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	assert.Equal(t, 90*time.Second, parseRetryAfter(now.Add(90*time.Second).Format(http.TimeFormat), now), "an HTTP date")
+	assert.Zero(t, parseRetryAfter(now.Add(-time.Minute).Format(http.TimeFormat), now), "a date in the past")
 }
 
 func TestNewRejectsPlainHTTPBaseURL(t *testing.T) {

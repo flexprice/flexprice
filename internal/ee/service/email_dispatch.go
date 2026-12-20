@@ -127,7 +127,7 @@ func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.
 
 	err = s.DeliverEmail(ctx, e.ID, age >= emailAttachmentWait)
 	outcome := classifyDelivery(err)
-	if outcome == deliveryDeferred {
+	if outcome == deliveryDeferred && !errors.Is(err, errMailboxBackoff) {
 		s.Logger.Error(ctx, "email delivery deferred", "error", err, "email_log_id", e.ID)
 	}
 	return outcome
@@ -153,7 +153,7 @@ func classifyDelivery(err error) deliveryOutcome {
 		return deliverySent
 	case ierr.IsValidation(err):
 		return deliveryFailed
-	case errors.Is(err, errAttachmentUnavailable):
+	case errors.Is(err, errAttachmentUnavailable), errors.Is(err, errMailboxBackoff):
 		return deliveryDeferred
 	case ierr.IsTooManyRequests(err):
 		return deliveryRateLimited

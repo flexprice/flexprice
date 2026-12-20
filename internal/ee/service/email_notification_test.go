@@ -47,6 +47,7 @@ func TestClassifyDelivery(t *testing.T) {
 		"sent":                   {nil, deliverySent},
 		"rejected":               {ierr.NewError("bad address").Mark(ierr.ErrValidation), deliveryFailed},
 		"attachment unavailable": {pdfUnavailable, deliveryDeferred},
+		"mailbox backing off":    {errMailboxBackoff, deliveryDeferred},
 		"rate limited":           {ierr.NewError("429").Mark(ierr.ErrTooManyRequests), deliveryRateLimited},
 		"provider down":          {ierr.NewError("503").Mark(ierr.ErrServiceUnavailable), deliveryProviderDown},
 		"other":                  {errors.New("db timeout"), deliveryDeferred},
@@ -55,6 +56,20 @@ func TestClassifyDelivery(t *testing.T) {
 			assert.Equal(t, tc.want, classifyDelivery(tc.err))
 		})
 	}
+}
+
+func TestMailboxRetryDelay(t *testing.T) {
+	asked := ierr.WithError(errors.New("429")).Mark(ierr.ErrServiceUnavailable)
+	assert.Equal(t, 30*time.Second, mailboxRetryDelay(asked, 1), "no Retry-After: first backoff step")
+	assert.Equal(t, 2*time.Minute, mailboxRetryDelay(asked, 3))
+	assert.Equal(t, 30*time.Minute, mailboxRetryDelay(asked, 20), "capped")
+
+	now := time.Now().UTC()
+	e := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaRetryNotBefore: now.Add(time.Minute).Format(time.RFC3339)}}
+	assert.True(t, mailboxBackingOff(e))
+	e.Metadata[emailMetaRetryNotBefore] = now.Add(-time.Minute).Format(time.RFC3339)
+	assert.False(t, mailboxBackingOff(e))
+	assert.False(t, mailboxBackingOff(&emaillog.EmailLog{Metadata: types.Metadata{}}))
 }
 
 func TestApplyDeliveryEvent(t *testing.T) {

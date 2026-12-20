@@ -164,7 +164,10 @@ func (s *emailNotificationService) mailboxSendFailed(ctx context.Context, e *ema
 	change := types.Metadata{emailMetaSendUncertain: "true"}
 	if nylas.IsRateLimited(sendErr) {
 		prev, _ := strconv.Atoi(e.Metadata[emailMetaSendAttempt])
-		change = types.Metadata{emailMetaSendAttempt: strconv.Itoa(prev + 1)}
+		change = types.Metadata{
+			emailMetaSendAttempt:    strconv.Itoa(prev + 1),
+			emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
+		}
 	}
 	if err := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
@@ -177,6 +180,33 @@ func (s *emailNotificationService) mailboxSendFailed(ctx context.Context, e *ema
 		return err
 	}
 	return s.failIfPermanent(ctx, e, sendErr)
+}
+
+// Without a Retry-After, a rate-limited mailbox send waits 30s, doubling per attempt up to 30 minutes.
+const (
+	mailboxRetryBase = 30 * time.Second
+	mailboxRetryMax  = 30 * time.Minute
+)
+
+// mailboxRetryDelay is how long to wait before retrying a rate-limited send: what Nylas asked for, else backoff.
+func mailboxRetryDelay(err error, attempt int) time.Duration {
+	if d := nylas.RetryAfter(err); d > 0 {
+		return min(d, mailboxRetryMax)
+	}
+	d := mailboxRetryBase
+	for i := 1; i < attempt && d < mailboxRetryMax; i++ {
+		d *= 2
+	}
+	return min(d, mailboxRetryMax)
+}
+
+// errMailboxBackoff leaves a rate-limited mailbox email queued until Nylas's requested wait has passed.
+var errMailboxBackoff = errors.New("mailbox email is waiting out a rate limit")
+
+// mailboxBackingOff reports a mailbox email still inside its rate-limit wait.
+func mailboxBackingOff(e *emaillog.EmailLog) bool {
+	at, err := time.Parse(time.RFC3339, e.Metadata[emailMetaRetryNotBefore])
+	return err == nil && clock.Now().Before(at)
 }
 
 // fallBackIfMailboxUnusable checks the queued mailbox before anything is sent. When it is disconnected or Nylas is

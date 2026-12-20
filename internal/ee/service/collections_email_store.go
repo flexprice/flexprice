@@ -27,6 +27,8 @@ const (
 	emailMetaSendAttempt = "nylas_send_attempt"
 	// emailMetaSendUncertain marks a mailbox email an earlier attempt may have sent, so it never moves providers.
 	emailMetaSendUncertain = "nylas_send_uncertain"
+	// emailMetaRetryNotBefore holds when a rate-limited mailbox email may be tried again (RFC 3339).
+	emailMetaRetryNotBefore = "nylas_retry_not_before"
 )
 
 // Case pause reasons.

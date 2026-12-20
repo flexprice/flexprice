@@ -391,6 +391,9 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 		return nil
 	}
 
+	if e.Provider == types.EmailProviderNylas && mailboxBackingOff(e) {
+		return errMailboxBackoff
+	}
 	if e.Provider == types.EmailProviderNylas {
 		if e, err = s.fallBackIfMailboxUnusable(ctx, e); err != nil || e.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return err
