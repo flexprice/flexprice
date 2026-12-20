@@ -758,6 +758,12 @@ e2eprobe:
     # the same upgrade that brings in the chart.
     tag: ""
     pullPolicy: IfNotPresent
+  # Container command. The default runs the probe on its own image and on the
+  # main flexprice image, which also carries /app/e2eprobe. To ride the app
+  # release, set image.repository to ghcr.io/flexprice/flexprice and image.tag
+  # to an app version built with the probe; the default stays the dedicated
+  # image so a chart upgrade never moves a region to a different image.
+  command: ["./e2eprobe"]
   # replicas is hardcoded to 1 in templates/probe/deployment.yaml: a second
   # sender breaks the oracle's exact usage totals.
   existingSecret: e2eprobe-secrets

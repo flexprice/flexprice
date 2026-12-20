@@ -9,6 +9,17 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [1.14.0] - 2026-12-20
+
+### Added
+- **`e2eprobe.command`** — container command for the probe, default
+  `["./e2eprobe"]`. The main flexprice image now carries `/app/e2eprobe`, so a
+  region can run the probe from the app image by setting `e2eprobe.image.repository`
+  to `ghcr.io/flexprice/flexprice` and a tag built with the probe; its
+  default command is the server, which this overrides. The default image and
+  tag are unchanged and the default command works on the dedicated image, so
+  existing releases render the same pod apart from the explicit command.
+
 ## [1.13.0] - 2026-12-15
 
 ### Added
