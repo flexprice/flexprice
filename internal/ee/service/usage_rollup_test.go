@@ -10,6 +10,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/addonassociation"
@@ -119,7 +120,9 @@ func (s *UsageRollupSuite) seed(change func(sub *subscription.Subscription, m *m
 	s.Require().NoError(st.MeterRepo.CreateMeter(ctx, m))
 	s.Require().NoError(st.PriceRepo.Create(ctx, p))
 	s.Require().NoError(st.SubscriptionRepo.Create(ctx, sub))
-	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, li))
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, li))
+	}
 	return sub
 }
 
@@ -1138,23 +1141,77 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 	}
 }
 
-func (s *UsageRollupSuite) TestLatestMixedCustomerUsesExactUsage() {
-	manual := s.seed(nil)
-	s.True(s.eligible(manual))
-	latest := *manual
-	latest.ID = types.GenerateUUIDWithPrefix("subs")
-	latest.PricingMode = types.SubscriptionPricingLatest
+func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {
 	ctx := s.GetContext()
+	manual := s.seed(func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, li *subscription.SubscriptionLineItem) {
+		p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		p.InvoiceCadence = types.InvoiceCadenceArrear
+		li.PriceID = p.ID
+	})
+	latest := *manual
+	latest.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	latest.PricingMode = types.SubscriptionPricingLatest
+	latest.BillingAnchor = latest.StartDate
 	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &latest))
-	s.clearEligibility(UsageRollupSubscription, latest.ID)
-	s.Equal(usageRollupIneligibleLatest, s.reason(manual))
-	s.False(s.eligible(&latest))
-	s.False(s.eligible(manual))
+
+	s.True(s.eligible(manual))
+	s.True(s.eligible(&latest))
+	s.makeMeterUnsupported()
+	s.False(s.eligible(&latest), "a cached decision for the customer cannot authorize a changed Latest meter")
+
 	other := latest
-	other.ID = types.GenerateUUIDWithPrefix("subs")
+	other.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
 	other.CustomerID = "cus_latest_only"
 	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &other))
 	ids, _, err := s.svc.eligibilityCustomers(ctx, UsageRollupPlan, manual.PlanID, "")
 	s.Require().NoError(err)
 	s.Equal([]string{manual.CustomerID}, ids)
+}
+
+func (s *UsageRollupSuite) TestLatestWalletRollupSplitsPriceChangeInsideHour() {
+	ctx := s.GetContext()
+	s.svc.Config.UsageRollup.LateWindow = 4 * time.Hour
+	hour := clock.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)
+	edge := hour.Add(30 * time.Minute)
+	var next *price.Price
+	sub := s.seed(func(sub *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
+		sub.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+		sub.PricingMode = types.SubscriptionPricingLatest
+		sub.BillingAnchor = sub.StartDate
+		p.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		p.InvoiceCadence = types.InvoiceCadenceArrear
+		p.EndDate = &edge
+
+		next = p.CopyWith(ctx, nil)
+		next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		next.ParentPriceID = p.ID
+		next.StartDate, next.EndDate = &edge, nil
+		next.Amount = decimal.NewFromInt(3)
+	})
+	s.Require().NoError(s.svc.PriceRepo.Create(ctx, next))
+	w := s.prepaidWallet("wallet_latest", sub.CustomerID)
+	usage := func(id string, at time.Time, qty int64) *events.MeterUsage {
+		return &events.MeterUsage{Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			ExternalCustomerID: "ext_rt", Timestamp: at}, MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(qty)}
+	}
+	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		usage("evt_before", edge.Add(-time.Second), 2),
+		usage("evt_at", edge, 3),
+	}))
+	hourly := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository).hourly
+	hourly[hour] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(5)}}
+
+	wallets := NewWalletService(s.svc.ServiceParams)
+	full, err := wallets.GetWalletBalanceV2(withUsageRollupPath(ctx, false), w.ID)
+	s.Require().NoError(err)
+	s.Require().Equal("987", lo.FromPtr(full.RealTimeBalance).String(), "2 at $2 and 3 at $3")
+	fast, err := wallets.GetWalletBalanceV2(ctx, w.ID)
+	s.Require().NoError(err)
+	s.Equal("987", lo.FromPtr(fast.RealTimeBalance).String(), "the split hour counts exactly once")
+
+	hourly[hour.Add(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
+	fast, err = wallets.GetWalletBalanceV2(ctx, w.ID)
+	s.Require().NoError(err)
+	s.False(fast.IsCachedFallback)
+	s.Equal("984", lo.FromPtr(fast.RealTimeBalance).String(), "the next whole hour uses Redis at the new rate")
 }
