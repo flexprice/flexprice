@@ -20,8 +20,9 @@ type CheckoutProvider interface {
 	CreateAuthorizationLink(ctx context.Context, req AuthorizationLinkRequest) (*CheckoutProviderResponse, error)
 
 	// TryAutoChargingSavedMethod attempts an off-session charge against a previously
-	// registered instrument. charged=false means no usable method (caller should
-	// fall back to CreateAuthorizationLink). A hard provider error is returned as err.
+	// registered instrument. Only (nil, false, nil) permits a fallback link.
+	// A response alongside an error identifies a debit with an unknown outcome.
+	// Use its provider handle for reconciliation before retrying the charge.
 	TryAutoChargingSavedMethod(ctx context.Context, req AuthorizationLinkRequest) (resp *CheckoutProviderResponse, charged bool, err error)
 
 	// HasAutoChargeableMethod returns true if the customer has an active instrument

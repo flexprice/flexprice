@@ -852,10 +852,12 @@ func (s *PaymentService) ChargeSavedToken(
 		Contact:            contact,
 		Email:              req.Customer.Email,
 	})
-	if err != nil {
-		return nil, false, err
+	if result != nil {
+		result.Method = token.Method
 	}
-	result.Method = token.Method
+	if err != nil {
+		return result, false, err
+	}
 
 	s.logger.Info(ctx, "charge saved token: submitted",
 		"invoice_id", req.InvoiceID,
@@ -938,9 +940,15 @@ func (s *PaymentService) submitRecurringPayment(ctx context.Context, req AutoCha
 			s.logger.Info(ctx, "razorpay order already being processed, returning AlreadySubmitted",
 				"invoice_id", req.InvoiceID,
 				"order_id", orderID)
-			return &AutoChargeResult{AlreadySubmitted: true}, nil
+			return &AutoChargeResult{AlreadySubmitted: true, RazorpayOrderID: orderID}, nil
 		}
-		return nil, err
+		if ierr.IsValidation(err) {
+			return nil, err
+		}
+
+		// A lost response can follow a successful debit. Keep the order for
+		// reconciliation without reporting that the charge succeeded.
+		return &AutoChargeResult{RazorpayOrderID: orderID}, err
 	}
 
 	razorpayPaymentID, _ := payment["razorpay_payment_id"].(string)

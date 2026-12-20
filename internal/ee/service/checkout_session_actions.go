@@ -136,7 +136,7 @@ func (s *checkoutSessionService) callCheckoutProvider(
 	}
 
 	var resp *interfaces.CheckoutProviderResponse
-
+	var latestDebit bool
 	var maxAmount *decimal.Decimal
 
 	switch cfg.CollectionMethod {
@@ -164,34 +164,13 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			NotifyCustomer:  req.NotifyCustomer,
 		}
 
-		// Bound the whole attempt, including token selection and the provider response.
-		// Leave the session grace period for an in-flight payment notification.
-		chargeCtx := ctx
-		if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest {
-			if !clock.Now().Before(linkExpiresAt) {
-				return nil, ierr.NewError("checkout expired before charge submission").
-					WithHint("Start a new checkout before charging the saved method.").
-					Mark(ierr.ErrValidation)
-			}
-
-			var cancel context.CancelFunc
-			chargeCtx, cancel = context.WithDeadline(ctx, linkExpiresAt)
-			defer cancel()
+		resp, err = s.trySavedMethod(ctx, session, provider, authReq)
+		if err != nil {
+			return nil, err
 		}
-
-		chargedResp, charged, chargeErr := provider.TryAutoChargingSavedMethod(chargeCtx, authReq)
-		if chargeErr != nil {
-			return nil, chargeErr
-		}
-		if charged {
-			resp = chargedResp
-			// A saved debit can settle well after the hosted link expires.
-			settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(chargedResp.PaymentMethod))
-			session.ExpiresAt = lo.Latest(session.ExpiresAt, settleBy)
+		if resp != nil {
+			latestDebit = session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest
 			break
-		}
-		if err := chargeCtx.Err(); err != nil {
-			return nil, ierr.WithError(err).WithHint("Checkout ended while looking up a saved method.").Mark(ierr.ErrInvalidOperation)
 		}
 
 		// A link is only worth issuing to someone who can click it. Unattended, it
@@ -251,7 +230,12 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			ProviderType:     session.PaymentProvider.String(),
 			ProviderEntityID: resp.ProviderSessionID,
 		}); err != nil {
-			return nil, err
+			// Razorpay also echoes the payment ID in the debit notes. A failed
+			// secondary mapping must not discard a possibly captured payment.
+			if !latestDebit || session.PaymentProvider != types.CheckoutPaymentProviderRazorpay {
+				return nil, err
+			}
+			s.Logger.Error(ctx, "failed to map saved debit order", "payment_id", payResp.ID, "error", err)
 		}
 	}
 
@@ -260,9 +244,65 @@ func (s *checkoutSessionService) callCheckoutProvider(
 		ProviderPaymentIntentID: resp.ProviderPaymentIntentID,
 		ExpiresAt:               resp.ExpiresAt,
 		ProviderMetadata:        resp.ProviderMetadata,
-		NextAction:              lo.ToPtr(resp.NextAction),
 	}
+	if !latestDebit || resp.NextAction.Type != "" {
+		result.NextAction = lo.ToPtr(resp.NextAction)
+	}
+
 	return result, nil
+}
+
+// A saved debit may settle after the link expires. Bound the request to
+// leave the grace window available for a notification already in flight.
+func (s *checkoutSessionService) trySavedMethod(
+	ctx context.Context,
+	session *domainCheckout.CheckoutSession,
+	provider interfaces.CheckoutProvider,
+	req interfaces.AuthorizationLinkRequest,
+) (*interfaces.CheckoutProviderResponse, error) {
+	latest := session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest
+	if latest {
+		if !clock.Now().Before(*req.ExpiresAt) {
+			return nil, ierr.NewError("checkout expired before charge submission").
+				WithHint("Start a new checkout before charging the saved method.").
+				Mark(ierr.ErrValidation)
+		}
+
+		if session.PaymentProvider == types.CheckoutPaymentProviderRazorpay {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, *req.ExpiresAt)
+			defer cancel()
+		}
+	}
+
+	resp, charged, err := provider.TryAutoChargingSavedMethod(ctx, req)
+	if err != nil {
+		if !latest || resp == nil || resp.ProviderSessionID == "" {
+			return nil, err
+		}
+
+		s.Logger.Info(ctx, "saved debit outcome unknown, keeping checkout open for reconciliation",
+			"session_id", session.ID, "payment_id", req.PaymentID, "error", err)
+		session.ExpiresAt = checkoutSettlementDeadline(session)
+		return resp, nil
+	}
+	if !charged {
+		if err := ctx.Err(); err != nil {
+			return nil, ierr.WithError(err).WithHint("Checkout ended while looking up a saved method.").Mark(ierr.ErrInvalidOperation)
+		}
+
+		return nil, nil
+	}
+
+	settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(resp.PaymentMethod))
+	if latest {
+		// An SDK may deliver a response after cancellation. The locked term
+		// covers at most the settlement deadline reserved at session creation.
+		settleBy = lo.Earliest(settleBy, checkoutSettlementDeadline(session))
+	}
+
+	session.ExpiresAt = lo.Latest(session.ExpiresAt, settleBy)
+	return resp, nil
 }
 
 // recordGatewayHandles writes the provider's identifiers onto the payment. Without it

@@ -955,6 +955,14 @@ func (s *checkoutSessionService) createPayFirstSession(ctx context.Context, sess
 					Mark(ierr.ErrValidation)
 			}
 
+			// Only payable openings reach this point. Until service starts,
+			// publication can still replace the entire opening schedule.
+			if sub.StartDate.After(clock.Now()) {
+				return ierr.NewError("cannot prepay a future start with latest pricing").
+					WithHint("Start checkout when service begins, or use manual pricing.").
+					Mark(ierr.ErrValidation)
+			}
+
 			if err := validateLatestCheckoutEnd(sub.EndDate, checkoutSettlementDeadline(session)); err != nil {
 				return err
 			}
@@ -1043,6 +1051,19 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	sessionResp := s.toPollableResponse(ctx, session, false)
 	metrics.RecordCounter(ctx, metrics.CheckoutSessions, 1, checkoutMetricLabels(session, types.CheckoutStatusInitiated)...)
 	s.publishCheckoutEvent(ctx, sessionResp, types.WebhookEventCheckoutSessionInitiated)
+
+	// An off-session order with no payment ID may already be paid. Check once
+	// even for unattended checkout, where nobody may poll the session.
+	if req.SubscriptionPricingMode == types.SubscriptionPricingLatest &&
+		session.PaymentProvider == types.CheckoutPaymentProviderRazorpay && sessionResp.IsAutoCharge() &&
+		session.ProviderResult != nil && session.ProviderResult.ProviderPaymentIntentID == "" {
+		refreshed, err := s.GetAndReconcile(types.WithForceWriter(ctx), session.ID, types.NewExpand(""))
+		if err == nil {
+			return refreshed, nil
+		}
+		s.Logger.Error(ctx, "failed to reconcile saved debit order", "session_id", session.ID, "error", err)
+	}
+
 	return sessionResp, nil
 }
 
@@ -1069,6 +1090,11 @@ func (s *checkoutSessionService) fulfillCheckoutSession(
 			return nil
 		}
 		return err
+	}
+
+	if session.Result != nil && session.Result.SubscriptionPricingMode == types.SubscriptionPricingLatest &&
+		providerResult.NextAction == nil {
+		ctx = types.WithForceWriter(context.WithoutCancel(ctx))
 	}
 
 	s.recordGatewayHandles(ctx, payResp.ID, providerResult)

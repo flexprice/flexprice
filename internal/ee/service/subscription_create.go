@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -102,6 +103,12 @@ func (s *subscriptionService) startCreateSubscriptionCheckout(
 		return err
 	}
 
+	// A reconciled debit can finish activation before checkout returns.
+	if sub.PricingMode == types.SubscriptionPricingLatest && sessionResp.CheckoutStatus == types.CheckoutStatusCompleted {
+		response.Subscription = subscription.NewSubscriptionBuilder(sub).WithSubscriptionStatus(types.SubscriptionStatusActive).Build()
+		ctx = types.WithForceWriter(ctx)
+	}
+
 	latestInvoice, invErr := NewInvoiceService(s.ServiceParams).GetInvoice(ctx, invResp.ID)
 	if invErr != nil {
 		latestInvoice = invResp
@@ -173,29 +180,46 @@ func (s *subscriptionService) activateCheckoutDraft(ctx context.Context, draft *
 		}
 
 		current = locked
-		switch locked.SubscriptionStatus {
-		case types.SubscriptionStatusActive:
+		if locked.SubscriptionStatus == types.SubscriptionStatusActive {
 			return nil
-		case types.SubscriptionStatusDraft:
-			if locked.PricingMode == types.SubscriptionPricingLatest {
-				if err := validateLatestCheckoutEnd(locked.EndDate, paymentAt); err != nil {
-					return err
-				}
-			}
-
-			locked.SubscriptionStatus = types.SubscriptionStatusActive
-			return s.SubRepo.Update(txCtx, locked)
-		default:
+		}
+		if locked.SubscriptionStatus != types.SubscriptionStatusDraft {
 			return ierr.NewError("subscription is no longer a checkout draft").
 				WithHint("Reload the subscription before retrying checkout.").
 				Mark(ierr.ErrValidation)
 		}
+
+		latest := locked.PricingMode == types.SubscriptionPricingLatest
+		if latest {
+			if err := validateLatestCheckoutEnd(locked.EndDate, paymentAt); err != nil {
+				return err
+			}
+		}
+
+		// A skipped opening has no payment session. Publication may have
+		// added an advance price since the invoice was computed.
+		if latest && locked.StartDate.After(clock.Now()) {
+			current, err = s.resolveLatestLines(txCtx, locked)
+			if err != nil {
+				return err
+			}
+
+			if err := validateLatestOpening(current.StartDate, current.LineItems); err != nil {
+				return err
+			}
+		}
+
+		current = subscription.NewSubscriptionBuilder(current).WithSubscriptionStatus(types.SubscriptionStatusActive).Build()
+		return s.SubRepo.Update(txCtx, current)
 	})
 	if err != nil {
 		return err
 	}
 
-	*draft = *subscription.NewSubscriptionBuilder(current).WithLineItems(draft.LineItems).Build()
+	if current.LineItems == nil {
+		current = subscription.NewSubscriptionBuilder(current).WithLineItems(draft.LineItems).Build()
+	}
+	*draft = *current
 	return nil
 }
 
