@@ -162,7 +162,7 @@ func (a *CheckoutAdapter) HasAutoChargeableMethod(ctx context.Context, req inter
 
 // RefundLateCapturedPayment reconciles a late payment discovered by polling through the webhook refund path.
 func (a *CheckoutAdapter) RefundLateCapturedPayment(ctx context.Context, paymentID, providerPaymentID string, payments interfaces.PaymentService) error {
-	return a.PaymentSvc.RefundLateCapturedPayment(ctx, paymentID, providerPaymentID, payments)
+	return a.PaymentSvc.tryRefundLateCapture(ctx, paymentID, providerPaymentID, payments)
 }
 
 // FetchPaymentState reads payment state given gateway tracking/payment handles. The

@@ -137,6 +137,10 @@ func (CheckoutSession) Indexes() []ent.Index {
 			StorageKey("idx_checkout_session_invoice_active").
 			Annotations(entsql.IndexWhere(
 				"((checkout_invoice_id IS NOT NULL) AND ((checkout_status)::text = ANY (ARRAY[('initiated'::character varying)::text, ('pending'::character varying)::text])))")),
+		// The expiry worker also retries confirmed captures on closed checkouts.
+		index.Fields("tenant_id", "environment_id", "id").
+			StorageKey("idx_checkout_pending_capture").
+			Annotations(entsql.IndexWhere("(provider_result ? 'capture_pending'::text)")),
 		// Expiry sweep (Temporal timer is primary; this is a backstop)
 		index.Fields("expires_at").
 			StorageKey("idx_checkout_session_expiry").

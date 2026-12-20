@@ -436,6 +436,12 @@ type CheckoutProviderResult struct {
 	// PaymentEventAt is the provider's successful payment event or the first confirmed poll observation.
 	PaymentEventAt *time.Time `json:"payment_event_at,omitempty"`
 
+	// SettlementStarted protects an accepted subscription payment from expiry until delivery finishes.
+	SettlementStarted bool `json:"settlement_started,omitempty"`
+
+	// CapturePending tracks a successful poll until the checkout delivers service or refunds it.
+	CapturePending bool `json:"capture_pending,omitempty"`
+
 	// ExpiresAt is the provider URL expiry. When set and earlier than the session expiry,
 	// executeCheckoutAction tightens the session expiry to match.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`

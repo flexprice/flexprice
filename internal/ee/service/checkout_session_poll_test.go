@@ -471,6 +471,34 @@ func (s *CheckoutPollSuite) TestLatestExpiryRetriesFailedPollRefund() {
 	s.Equal(types.CheckoutStatusExpired, current.CheckoutStatus)
 }
 
+func (s *CheckoutPollSuite) TestLatestExpiryRecoversDelayedChargeID() {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	session.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+	s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded}
+
+	got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
+	s.Require().NoError(err)
+	s.Require().Equal(types.CheckoutStatusExpired, got.CheckoutStatus)
+	s.Empty(s.provider.refunds)
+
+	s.provider.state.GatewayPaymentID = "pay_delayed"
+	worker := NewCheckoutSessionService(s.buildParams())
+	_, err = worker.CleanupAllExpiredSessions(ctx, nil)
+	s.Require().NoError(err)
+	s.Equal([]string{*session.CheckoutPaymentID, "pay_delayed"}, s.provider.refunds)
+	current, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(current.ProviderResult)
+	s.False(current.ProviderResult.CapturePending)
+	s.Equal("pay_delayed", current.ProviderResult.ProviderPaymentIntentID)
+}
+
 type checkoutDraftLock struct {
 	subscription.Repository
 	beforeLock func()

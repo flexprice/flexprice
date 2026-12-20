@@ -56,7 +56,7 @@ const (
 
 // RefundLateCapturedPayment reconciles a late payment discovered by polling through the webhook refund path.
 func (a *CheckoutAdapter) RefundLateCapturedPayment(ctx context.Context, paymentID, providerPaymentID string, payments interfaces.PaymentService) error {
-	return a.Svc.RefundLateCapturedPayment(ctx, paymentID, providerPaymentID, payments)
+	return a.Svc.tryRefundLateCapture(ctx, paymentID, providerPaymentID, payments)
 }
 
 // FetchPaymentState implements interfaces.CheckoutProvider. pay_ is the source of

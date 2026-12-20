@@ -57,7 +57,10 @@ func (s *InMemoryCheckoutSessionStore) GetForUpdate(ctx context.Context, id stri
 	if err != nil {
 		return nil, err
 	}
-	if session.Status != types.StatusPublished || session.TenantID != types.GetTenantID(ctx) || session.EnvironmentID != types.GetEnvironmentID(ctx) {
+	archivedFailure := session.Status == types.StatusArchived &&
+		(session.CheckoutStatus == types.CheckoutStatusExpired || session.CheckoutStatus == types.CheckoutStatusFailed)
+	if (session.Status != types.StatusPublished && !archivedFailure) ||
+		session.TenantID != types.GetTenantID(ctx) || session.EnvironmentID != types.GetEnvironmentID(ctx) {
 		return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
 	}
 	return session, nil
@@ -127,6 +130,22 @@ func (s *InMemoryCheckoutSessionStore) GetSessionByPaymentID(ctx context.Context
 		return nil, nil
 	}
 	return sessions[0], nil
+}
+
+func (s *InMemoryCheckoutSessionStore) UpdateProviderResult(ctx context.Context, id string, result *types.CheckoutProviderResult) error {
+	s.claimMu.Lock()
+	defer s.claimMu.Unlock()
+
+	current, err := s.GetForUpdate(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.CheckoutStatus == types.CheckoutStatusCompleted {
+		return ierr.NewError("checkout already completed").Mark(ierr.ErrNotFound)
+	}
+
+	current.ProviderResult = domainCheckout.ToJSONBCheckoutProviderResult(result)
+	return s.InMemoryStore.Update(ctx, id, cloneCheckoutSession(current))
 }
 
 func (s *InMemoryCheckoutSessionStore) Update(ctx context.Context, session *domainCheckout.CheckoutSession) error {
@@ -336,9 +355,11 @@ func (s *InMemoryCheckoutSessionStore) ListExpiredCheckoutSessions(ctx context.C
 	}
 	var expired []*domainCheckout.CheckoutSession
 	for _, item := range items {
-		if (item.CheckoutStatus == types.CheckoutStatusInitiated || item.CheckoutStatus == types.CheckoutStatusPending) &&
-			!item.ExpiresAt.IsZero() && item.ExpiresAt.Before(effectiveDate) {
-			expired = append(expired, item)
+		overdue := !item.CheckoutStatus.IsTerminal() && !item.ExpiresAt.IsZero() && item.ExpiresAt.Before(effectiveDate)
+		refundDue := (item.CheckoutStatus == types.CheckoutStatusExpired || item.CheckoutStatus == types.CheckoutStatusFailed) &&
+			item.ProviderResult != nil && item.ProviderResult.CapturePending
+		if item.Status != types.StatusDeleted && (overdue || refundDue) {
+			expired = append(expired, cloneCheckoutSession(item))
 		}
 	}
 	if offset >= len(expired) {

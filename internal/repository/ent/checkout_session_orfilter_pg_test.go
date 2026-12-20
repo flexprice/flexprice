@@ -150,4 +150,32 @@ func TestCheckoutSessionObservationLock(t *testing.T) {
 	var lockErr *pq.Error
 	require.ErrorAs(t, competingErr, &lockErr)
 	require.Equal(t, "lock_not_available", lockErr.Code.Name())
+
+	// A closed session is work only while it carries an outstanding capture.
+	claimed, err := repo.MarkTerminal(ctx, session.ID, types.CheckoutStatusExpired, nil, false)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	for _, other := range []context.Context{types.SetEnvironmentID(ctx, types.GenerateUUID()), types.SetTenantID(ctx, types.GenerateUUID())} {
+		err := repo.UpdateProviderResult(other, session.ID, &types.CheckoutProviderResult{CapturePending: true})
+		require.True(t, ierr.IsNotFound(err))
+	}
+
+	for _, capture := range []string{"pay_late", ""} {
+		err = client.WithTx(ctx, func(txCtx context.Context) error {
+			if _, err := repo.GetForUpdate(txCtx, session.ID); err != nil {
+				return err
+			}
+			return repo.UpdateProviderResult(txCtx, session.ID, &types.CheckoutProviderResult{CapturePending: capture != "", ProviderPaymentIntentID: capture})
+		})
+		require.NoError(t, err)
+
+		work, err := repo.ListExpiredCheckoutSessions(ctx, time.Now().UTC(), 1000, 0)
+		require.NoError(t, err)
+		found, ok := lo.Find(work, func(row *domainCheckout.CheckoutSession) bool { return row.ID == session.ID })
+		require.Equal(t, capture != "", ok)
+		if ok {
+			require.Equal(t, capture, found.ProviderResult.ProviderPaymentIntentID)
+			require.Equal(t, types.CheckoutStatusExpired, found.CheckoutStatus)
+		}
+	}
 }

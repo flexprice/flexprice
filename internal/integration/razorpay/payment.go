@@ -990,6 +990,21 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	razorpayPaymentID string,
 	paymentService interfaces.PaymentService,
 ) error {
+	// Webhook redelivery can acknowledge an in-flight refund. The poll worker
+	// keeps its capture until the provider confirms the refund.
+	err := s.tryRefundLateCapture(ctx, flexpricePaymentID, razorpayPaymentID, paymentService)
+	if ierr.IsAlreadyExists(err) {
+		return nil
+	}
+	return err
+}
+
+func (s *PaymentService) tryRefundLateCapture(
+	ctx context.Context,
+	flexpricePaymentID string,
+	razorpayPaymentID string,
+	paymentService interfaces.PaymentService,
+) error {
 	lockKey := cache.GenerateKey(ctx, cache.PrefixRazorpayWebhookRefundLock, flexpricePaymentID)
 	lock, err := s.locker.AcquireLock(ctx, lockKey, refundLockTTL)
 	if err != nil {
@@ -999,8 +1014,7 @@ func (s *PaymentService) RefundLateCapturedPayment(
 			Mark(ierr.ErrInternal)
 	}
 	if !lock.AcquiredSuccessfully() {
-		s.logger.Info(ctx, "refund already in progress for this payment, skipping", "payment_id", flexpricePaymentID)
-		return nil
+		return ierr.NewError("refund in progress for this payment").Mark(ierr.ErrAlreadyExists)
 	}
 	defer func() {
 		if releaseErr := lock.Release(ctx); releaseErr != nil {
@@ -1041,17 +1055,27 @@ func (s *PaymentService) RefundLateCapturedPayment(
 			Mark(ierr.ErrInternal)
 	}
 
+	return s.recordLateCaptureRefund(ctx, existingPayment, razorpayPaymentID, refundID, paymentService)
+}
+
+func (s *PaymentService) recordLateCaptureRefund(
+	ctx context.Context,
+	existingPayment *dto.PaymentResponse,
+	razorpayPaymentID string,
+	refundID string,
+	paymentService interfaces.PaymentService,
+) error {
 	// A FAILED or VOIDED payment can't move again, so only the refund is recorded.
 	if existingPayment.PaymentStatus == types.PaymentStatusFailed || existingPayment.PaymentStatus == types.PaymentStatusVoided {
 		if refundID == "" {
 			return nil
 		}
 		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"razorpay_refund_id": refundID})
-		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{Metadata: &metadata}); err != nil {
+		if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, dto.UpdatePaymentRequest{Metadata: &metadata}); err != nil {
 			return ierr.WithError(err).
 				WithMessage("refund confirmed at Razorpay but failed to record it on the FlexPrice payment").
 				WithReportableDetails(map[string]interface{}{
-					"payment_id":          flexpricePaymentID,
+					"payment_id":          existingPayment.ID,
 					"razorpay_payment_id": razorpayPaymentID,
 					"razorpay_refund_id":  refundID,
 				}).
@@ -1061,7 +1085,7 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	}
 
 	if existingPayment.PaymentStatus != types.PaymentStatusSucceeded && existingPayment.PaymentStatus != types.PaymentStatusOverpaid {
-		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{
+		if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, dto.UpdatePaymentRequest{
 			PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
 			SucceededAt:      lo.ToPtr(clock.Now()),
 			GatewayPaymentID: lo.ToPtr(razorpayPaymentID),
@@ -1069,7 +1093,7 @@ func (s *PaymentService) RefundLateCapturedPayment(
 			return ierr.WithError(err).
 				WithMessage("refund confirmed at Razorpay but failed to record the capture on the FlexPrice payment").
 				WithReportableDetails(map[string]interface{}{
-					"payment_id":          flexpricePaymentID,
+					"payment_id":          existingPayment.ID,
 					"razorpay_payment_id": razorpayPaymentID,
 					"razorpay_refund_id":  refundID,
 				}).
@@ -1086,11 +1110,11 @@ func (s *PaymentService) RefundLateCapturedPayment(
 		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"razorpay_refund_id": refundID})
 		updateReq.Metadata = &metadata
 	}
-	if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, updateReq); err != nil {
+	if _, err := paymentService.UpdatePayment(ctx, existingPayment.ID, updateReq); err != nil {
 		return ierr.WithError(err).
 			WithMessage("refund confirmed at Razorpay but failed to update FlexPrice payment status").
 			WithReportableDetails(map[string]interface{}{
-				"payment_id":         flexpricePaymentID,
+				"payment_id":         existingPayment.ID,
 				"razorpay_refund_id": refundID,
 			}).
 			Mark(ierr.ErrInternal)
