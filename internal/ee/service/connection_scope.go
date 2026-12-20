@@ -34,9 +34,10 @@ func ForEachConnection(ctx context.Context, repo connection.Repository, provider
 	return errors.Join(errs...)
 }
 
-// requireNoDuplicateConnection rejects a second published connection of the provider for the owner; storage is exempt.
+// requireNoDuplicateConnection rejects a second published connection of the provider for the owner; storage and
+// Nylas mailboxes (one connection per mailbox) are exempt.
 func requireNoDuplicateConnection(ctx context.Context, repo connection.Repository, provider types.SecretProvider, owner *string) error {
-	if connection.IsStorageProvider(provider) {
+	if connection.IsStorageProvider(provider) || provider == types.SecretProviderNylas {
 		return nil
 	}
 	existing, err := repo.List(ctx, &types.ConnectionFilter{

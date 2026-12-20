@@ -26,8 +26,8 @@ import (
 
 const DefaultBaseURL = "https://api.us.nylas.com"
 
-// maxInlineAttachmentBytes is the most attachment data Nylas accepts in a JSON send; larger needs multipart.
-const maxInlineAttachmentBytes = 3 << 20
+// MaxAttachmentBytes is the most attachment data Nylas accepts in a JSON send; larger needs multipart.
+const MaxAttachmentBytes = 3 << 20
 
 type Config struct {
 	APIKey  string
@@ -87,6 +87,19 @@ type Message struct {
 	Date     int64     `json:"date"`
 	Body     string    `json:"body"`
 	Snippet  string    `json:"snippet"`
+	// Folders are the message's folder (Microsoft) or label (Google) ids; Google's sent label is "SENT".
+	Folders []string `json:"folders"`
+}
+
+// InSentFolder reports a message the mailbox itself sent, as its provider filed it. Unlike the From header, a
+// sender outside the mailbox cannot set this.
+func (m *Message) InSentFolder() bool {
+	for _, f := range m.Folders {
+		if strings.EqualFold(f, "SENT") {
+			return true
+		}
+	}
+	return false
 }
 
 // Send sends msg from the grant's mailbox. A replyToMessageID keeps the message in that message's thread.
@@ -114,7 +127,7 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	size := 0
 	for _, a := range msg.Attachments {
 		size += len(a.Content)
-		if size > maxInlineAttachmentBytes {
+		if size > MaxAttachmentBytes {
 			return emailtypes.SendResult{}, ierr.NewError("attachments too large").
 				WithHint("Attachments sent from a connected mailbox must total under 3 MB").
 				Mark(ierr.ErrValidation)

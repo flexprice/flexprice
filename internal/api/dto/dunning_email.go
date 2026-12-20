@@ -33,3 +33,14 @@ type SendEmailThreadReplyRequest struct {
 	// IdempotencyKey is stable across retries of one reply; the Idempotency-Key header may carry it instead.
 	IdempotencyKey string `json:"idempotency_key,omitempty" binding:"omitempty,max=128"`
 }
+
+// CompleteEmailSenderOAuthRequest carries the code and state Nylas returned to the console.
+type CompleteEmailSenderOAuthRequest struct {
+	Code  string `json:"code" binding:"required,max=2048"`
+	State string `json:"state" binding:"required,max=4096"`
+}
+
+// CompleteEmailSenderOAuthResponse says whether the mailbox was newly connected or already was.
+type CompleteEmailSenderOAuthResponse struct {
+	Result string `json:"result"`
+}

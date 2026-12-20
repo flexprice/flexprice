@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -87,7 +88,12 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		composed.metadata[emailMetaPDF] = emailPDFDisabled
 		return nil
 	}
-	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed); err != nil {
+	maxBytes := maxEmailAttachmentBytes
+	if e.Provider == types.EmailProviderNylas {
+		// A connected mailbox sends attachments inline, under a much smaller cap; larger PDFs go as a link.
+		maxBytes = nylas.MaxAttachmentBytes
+	}
+	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed, maxBytes); err != nil {
 		if !allowMissing {
 			return ierr.WithError(errAttachmentUnavailable).
 				WithMessagef("invoice pdf: %v", err).
@@ -102,7 +108,7 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 
 // attachInvoicePDF attaches Flexprice's stored PDF, or links the invoice's own PDF; a billing
 // provider's expiring link and PDFs over the size cap are left out.
-func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail) error {
+func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
 	src, err := invoiceSvc.pdfSource(ctx, inv, false)
 	if err != nil {
 		return err
@@ -123,7 +129,7 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 			return err
 		}
 	}
-	if len(data) > maxEmailAttachmentBytes {
+	if len(data) > maxBytes {
 		composed.metadata[emailMetaPDF] = emailPDFTooLarge
 		return nil
 	}

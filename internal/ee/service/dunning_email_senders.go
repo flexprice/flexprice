@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	domainConnection "github.com/flexprice/flexprice/internal/domain/connection"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -27,6 +29,7 @@ const (
 type emailOAuthState struct {
 	TenantID      string `json:"t"`
 	EnvironmentID string `json:"e"`
+	UserID        string `json:"u"`
 	Provider      string `json:"p"`
 	ReturnTo      string `json:"r"`
 	IssuedAt      int64  `json:"i"`
@@ -81,7 +84,7 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 		return nil, ierr.NewError("unsupported return destination").WithHint("return_to must be settings or integrations").Mark(ierr.ErrValidation)
 	}
 	state := emailOAuthState{
-		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), UserID: types.GetUserID(ctx),
 		Provider: req.Provider, ReturnTo: req.ReturnTo, IssuedAt: clock.Now().Unix(),
 	}
 	stateToken, err := signEmailOAuthState(state, cfg.ClientSecret)
@@ -137,12 +140,40 @@ func (s *reminderService) readEmailOAuthState(token string) (emailOAuthState, er
 	return state, nil
 }
 
-func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, code, stateToken string) (string, error) {
+// EmailSenderOAuthCallback is where Nylas sends the browser back. It does not connect anything: it hands the code to
+// the console, whose signed-in user completes the connection, so an authorization link started by someone else
+// cannot attach a mailbox to their tenant.
+func (s *reminderService) EmailSenderOAuthCallback(code, stateToken, providerError string) (string, error) {
 	state, err := s.readEmailOAuthState(stateToken)
 	if err != nil {
 		return "", ierr.WithError(err).WithHint("Mailbox authorization expired or could not be verified").Mark(ierr.ErrValidation)
 	}
-	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, state.TenantID), state.EnvironmentID)
+	if code == "" || providerError != "" {
+		return s.emailSenderReturnURL(state.ReturnTo, url.Values{"email_connection": {"failed"}}), nil
+	}
+	return s.emailSenderReturnURL(state.ReturnTo, url.Values{"email_oauth_code": {code}, "email_oauth_state": {stateToken}}), nil
+}
+
+// CompleteEmailSenderOAuth connects the mailbox of an authorization the calling user started in this environment.
+func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error) {
+	state, err := s.readEmailOAuthState(req.State)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Mailbox authorization expired or could not be verified").Mark(ierr.ErrValidation)
+	}
+	if state.TenantID != types.GetTenantID(ctx) || state.EnvironmentID != types.GetEnvironmentID(ctx) || state.UserID != types.GetUserID(ctx) {
+		return nil, ierr.NewError("mailbox authorization belongs to another session").
+			WithHint("Start connecting the mailbox again from this account").
+			Mark(ierr.ErrPermissionDenied)
+	}
+	result, err := s.connectEmailSender(ctx, req.Code, state)
+	if err != nil {
+		return nil, err
+	}
+	return &dto.CompleteEmailSenderOAuthResponse{Result: result}, nil
+}
+
+// connectEmailSender exchanges the code and stores the mailbox, reporting connected or already_connected.
+func (s *reminderService) connectEmailSender(ctx context.Context, code string, state emailOAuthState) (string, error) {
 	cfg := s.Config.Email.Nylas
 	baseURL := cfg.BaseURL
 	if baseURL == "" {
@@ -163,7 +194,7 @@ func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, code, st
 	for _, conn := range connections {
 		if conn.ProviderType == types.SecretProviderNylas && strings.EqualFold(metadataString(conn.Metadata, "email_address"), grantInfo.Data.Email) {
 			if metadataString(conn.Metadata, "sender_status") == "connected" {
-				return s.emailSenderReturnURL(state.ReturnTo, "already_connected"), nil
+				return "already_connected", nil
 			}
 			// Reconnecting a mailbox whose grant expired keeps its purpose, default flag and threads.
 			encrypted, err := s.EncryptionService.Encrypt(grant.GrantID)
@@ -176,7 +207,7 @@ func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, code, st
 			if err := s.ConnectionRepo.Update(ctx, conn); err != nil {
 				return "", err
 			}
-			return s.emailSenderReturnURL(state.ReturnTo, "connected"), nil
+			return "connected", nil
 		}
 	}
 	connectedMailboxes := 0
@@ -203,7 +234,7 @@ func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, code, st
 	if err != nil {
 		return "", err
 	}
-	return s.emailSenderReturnURL(state.ReturnTo, "connected"), nil
+	return "connected", nil
 }
 
 type nylasTokenResponse struct {
@@ -261,14 +292,12 @@ func (s *reminderService) getNylasGrant(ctx context.Context, baseURL, grantID st
 	return &result, nil
 }
 
-func (s *reminderService) emailSenderReturnURL(returnTo, result string) string {
-	path := "/settings?section=notifications&tab=emails"
-	separator := "&"
+func (s *reminderService) emailSenderReturnURL(returnTo string, params url.Values) string {
+	path := "/settings?section=notifications&tab=emails&"
 	if returnTo == "integrations" {
-		path = "/integrations"
-		separator = "?"
+		path = "/integrations?"
 	}
-	return strings.TrimRight(s.Config.CustomerPortal.URL, "/") + path + separator + "email_connection=" + url.QueryEscape(result)
+	return strings.TrimRight(s.Config.CustomerPortal.URL, "/") + path + params.Encode()
 }
 
 func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req *dto.UpdateEmailSenderRequest) error {
@@ -320,7 +349,12 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
 	// Revoke the grant so Nylas stops reading the mailbox; the connection is archived even if Nylas is unreachable.
-	if _, grantID, err := nylasGrant(ctx, s.ServiceParams, id); err == nil {
+	// The same mailbox connected in another environment shares the grant, which then stays.
+	shared, err := s.grantSharedElsewhere(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if _, grantID, err := nylasGrant(ctx, s.ServiceParams, id); err == nil && !shared {
 		if client, err := nylasClient(s.ServiceParams); err == nil {
 			if err := client.RevokeGrant(ctx, grantID); err != nil {
 				s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
@@ -329,4 +363,26 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	}
 	conn.Status = types.StatusArchived
 	return s.ConnectionRepo.Delete(ctx, conn)
+}
+
+// grantSharedElsewhere reports another live connection, in any tenant or environment, holding conn's Nylas grant.
+func (s *reminderService) grantSharedElsewhere(ctx context.Context, conn *domainConnection.Connection) (bool, error) {
+	hash := metadataString(conn.Metadata, "grant_hash")
+	if hash == "" {
+		return false, nil
+	}
+	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+		SELECT 1 FROM connections
+		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1 AND id <> $2
+		LIMIT 1`,
+		hash, conn.ID)
+	if err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	shared := rows.Next()
+	if err := rows.Err(); err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+	}
+	return shared, nil
 }

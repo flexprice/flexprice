@@ -117,13 +117,15 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 }
 
 // setCaseReplyState pauses a thread's case when the customer replied, and resumes it when the merchant answered.
+// A message older than the case's latest one is late and leaves the state alone; on a tie the later delivery wins.
 func setCaseReplyState(ctx context.Context, p ServiceParams, threadID string, customerReplied bool, at time.Time) error {
 	query := `
 		UPDATE collection_cases c
 		SET case_status = 'active', pause_reason = NULL, paused_until = NULL,
 		    last_message_at = GREATEST(c.last_message_at, $1), updated_at = now()
 		FROM email_threads t
-		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4`
+		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4
+		  AND (c.last_message_at IS NULL OR c.last_message_at <= $1)`
 	args := []any{at, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
 	if customerReplied {
 		query = `
@@ -131,7 +133,8 @@ func setCaseReplyState(ctx context.Context, p ServiceParams, threadID string, cu
 		SET case_status = 'paused', pause_reason = $5,
 		    last_message_at = GREATEST(c.last_message_at, $1), updated_at = now()
 		FROM email_threads t
-		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4`
+		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4
+		  AND (c.last_message_at IS NULL OR c.last_message_at <= $1)`
 		args = append(args, casePauseCustomerReplied)
 	}
 	if _, err := p.DB.Writer(ctx).ExecContext(ctx, query, args...); err != nil {

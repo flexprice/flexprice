@@ -1006,7 +1006,7 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Reminders.HandleNylasWebhook)
-	v1Public.GET("/settings/email-senders/oauth/callback", handlers.Reminders.CompleteEmailSenderOAuth)
+	v1Public.GET("/settings/email-senders/oauth/callback", handlers.Reminders.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//
@@ -1024,6 +1024,7 @@ func NewRouter(
 	{
 		settings.GET("/email-senders", read(types.EntitySetting, types.ActionRead), handlers.Reminders.ListEmailSenders)
 		settings.POST("/email-senders/oauth/start", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.StartEmailSenderOAuth)
+		settings.POST("/email-senders/oauth/complete", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.CompleteEmailSenderOAuth)
 		settings.PATCH("/email-senders/:id", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.UpdateEmailSender)
 		settings.DELETE("/email-senders/:id", write(types.EntitySetting, types.ActionWrite), handlers.Reminders.DeleteEmailSender)
 		settings.GET("/:key", read(types.EntitySetting, types.ActionRead), handlers.Settings.GetSettingByKey)

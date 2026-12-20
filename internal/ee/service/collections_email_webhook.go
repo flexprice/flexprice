@@ -101,9 +101,13 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
 	}
+	// From names the mailbox for the merchant's own messages, but a customer can forge it. Only a message the
+	// provider filed as sent resumes the case; a forged one is shown as outbound and changes nothing.
 	direction := "inbound"
+	updatesCase := true
 	if from != "" && strings.EqualFold(from, match.mailboxAddress) {
 		direction = "outbound"
+		updatesCase = msg.InSentFolder()
 	}
 	sentAt := clock.Now()
 	if msg.Date > 0 {
@@ -120,7 +124,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 			FromAddress: from, ToAddresses: to, Subject: msg.Subject,
 			BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: sentAt,
 		})
-		if err != nil || !recorded {
+		if err != nil || !recorded || !updatesCase {
 			return err
 		}
 		return setCaseReplyState(txCtx, s.ServiceParams, match.threadID, direction == "inbound", sentAt)
@@ -143,7 +147,7 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 		JOIN connections c ON c.id = t.connection_id AND c.tenant_id = t.tenant_id AND c.environment_id = t.environment_id
 		WHERE t.provider = 'nylas' AND t.provider_thread_id = $1 AND t.status = 'published'
 		  AND c.provider_type = 'nylas' AND c.status = 'published' AND c.metadata->>'grant_hash' = $2
-		LIMIT 1`,
+		LIMIT 2`,
 		providerThreadID, s.EncryptionService.Hash(grantID))
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to match the email thread").Mark(ierr.ErrDatabase)
@@ -159,7 +163,13 @@ func (s *reminderService) findNylasThread(ctx context.Context, grantID, provider
 	if err := rows.Scan(&m.threadID, &m.tenantID, &m.environmentID, &m.connectionID, &m.mailboxAddress); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to match the email thread").Mark(ierr.ErrDatabase)
 	}
-	return &m, nil
+	// One mailbox connected in several environments shares its grant. A provider thread is only ever opened by one
+	// send, so two matches mean the message cannot be placed safely: it is dropped rather than given to either.
+	if rows.Next() {
+		s.Logger.Info(ctx, "nylas message matches threads in several environments, ignoring", "provider_thread_id", providerThreadID)
+		return nil, nil
+	}
+	return &m, rows.Err()
 }
 
 // markGrantDisconnected flags the mailboxes of an expired or deleted grant so Settings asks to reconnect them,

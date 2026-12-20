@@ -108,3 +108,9 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 		failing.Close()
 	}
 }
+
+func TestMessageInSentFolder(t *testing.T) {
+	require.True(t, (&Message{Folders: []string{"INBOX", "SENT"}}).InSentFolder())
+	require.False(t, (&Message{Folders: []string{"INBOX"}}).InSentFolder(), "a forged From still lands in the inbox")
+	require.False(t, (&Message{}).InSentFolder())
+}
