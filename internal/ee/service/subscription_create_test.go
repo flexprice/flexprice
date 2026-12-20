@@ -2223,23 +2223,37 @@ func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, usage, false))
 	other := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(20), 0)
 	start := clock.Now().Truncate(time.Second)
-	for i := 0; i <= types.PlanLineOwnerLimit; i++ {
-		planID := other.ID
-		if i == 0 {
-			planID = match.ID
+	var ids []string
+	for _, group := range []struct {
+		planID   string
+		currency string
+		period   types.BillingPeriod
+		count    int
+		size     int
+	}{
+		{match.ID, "USD", types.BILLING_PERIOD_MONTHLY, 0, 1},
+		{other.ID, "usd", types.BILLING_PERIOD_MONTHLY, 1, types.PlanLineOwnerLimit},
+		{match.ID, "eur", types.BILLING_PERIOD_MONTHLY, 1, types.PlanLineOwnerLimit},
+		{match.ID, "usd", types.BILLING_PERIOD_QUARTER, 1, types.PlanLineOwnerLimit},
+		{match.ID, "usd", types.BILLING_PERIOD_MONTHLY, 2, types.PlanLineOwnerLimit},
+	} {
+		for range group.size {
+			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+			ids = append(ids, id)
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
+				ID:                 id,
+				PlanID:             group.planID,
+				SubscriptionStatus: types.SubscriptionStatusActive,
+				PricingMode:        types.SubscriptionPricingLatest,
+				StartDate:          start,
+				BillingAnchor:      start,
+				BillingPeriod:      group.period,
+				BillingPeriodCount: group.count,
+				Currency:           group.currency,
+				Timezone:           "UTC",
+				BaseModel:          types.GetDefaultBaseModel(ctx),
+			}))
 		}
-		s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-			PlanID:             planID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			PricingMode:        types.SubscriptionPricingLatest,
-			StartDate:          start,
-			BillingAnchor:      start,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			Currency:           "usd",
-			Timezone:           "UTC",
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}))
 	}
 	for _, tc := range []struct {
 		name   string
@@ -2251,6 +2265,7 @@ func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 		{"archived", types.SubscriptionLineItemFilter{QueryFilter: &types.QueryFilter{Status: lo.ToPtr(types.StatusArchived)}}, 0},
 		{"price", types.SubscriptionLineItemFilter{PriceIDs: []string{"price_" + match.ID}}, 1},
 		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{meterID}}, 1},
+		{"price with explicit subscribers", types.SubscriptionLineItemFilter{SubscriptionIDs: ids, PriceIDs: []string{usage.ID}}, 1},
 		{"unmatched price", types.SubscriptionLineItemFilter{PriceIDs: []string{"unknown"}}, 0},
 	} {
 		s.Run(tc.name, func() {

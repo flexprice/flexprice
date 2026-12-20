@@ -89,6 +89,7 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"mixed pagination", (*planPricingFixture).pagination},
 		{"price filter and single subscription pages", (*planPricingFixture).filters},
 		{"bounded search", (*planPricingFixture).limits},
+		{"price and meter eligibility before limit", (*planPricingFixture).rateOwners},
 		{"sync maintains both modes", (*planPricingFixture).sync},
 		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
@@ -260,6 +261,50 @@ func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
 			require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
 		})
 	}
+}
+
+func (p *planPricingFixture) rateOwners(t *testing.T, ctx context.Context) {
+	rate, meter := types.GenerateUUIDWithPrefix("price"), types.GenerateUUIDWithPrefix("meter")
+	fee := types.GenerateUUIDWithPrefix("price")
+	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence,meter_id)
+ VALUES ($1,$2,$3,'published',now(),now(),10,'USD','USAGE','MONTHLY',0,'FLAT_FEE','PLAN',$4,$5,'ARREAR',$6),
+        ($7,$2,$3,'published',now(),now(),30,'USD','FIXED','ONETIME',1,'FLAT_FEE','PLAN',$4,$5,'ADVANCE',NULL)`,
+		rate, p.tenant, p.env, p.planID, p.start, meter, fee)
+	for _, group := range []struct {
+		currency string
+		period   types.BillingPeriod
+		count    int
+	}{
+		{"eur", types.BILLING_PERIOD_MONTHLY, 1},
+		{"usd", types.BILLING_PERIOD_QUARTER, 1},
+		{"usd", types.BILLING_PERIOD_MONTHLY, 2},
+	} {
+		prefix := types.GenerateUUIDWithPrefix("subs")
+		p.exec(t, ctx, `INSERT INTO subscriptions (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,plan_id,currency,billing_anchor,start_date,current_period_start,current_period_end,billing_cadence,billing_period,billing_period_count,subscription_status,subscription_type,pricing_mode)
+ SELECT $1 || lpad(n::text,3,'0'),$2,$3,'published',now(),now(),'cust_bulk',$4,$5,$6,$6,$6,$7,'RECURRING',$8,$9,'active','standalone','latest'
+ FROM generate_series(1,500) AS n`, prefix[:len(prefix)-3], p.tenant, p.env, p.planID, group.currency, p.start, p.end, group.period, group.count)
+	}
+	for _, tc := range []struct {
+		name   string
+		filter *types.SubscriptionLineItemFilter
+	}{
+		{"price", &types.SubscriptionLineItemFilter{PriceIDs: []string{rate}}},
+		{"meter", &types.SubscriptionLineItemFilter{MeterIDs: []string{meter}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, total, err := p.lr.ListWithCount(ctx, tc.filter)
+			require.NoError(t, err)
+			require.Equal(t, 1, total)
+			require.Len(t, page, 1)
+			require.Equal(t, p.latest, page[0].SubscriptionID)
+			require.Equal(t, rate, page[0].PriceID)
+		})
+	}
+	// Setup fees match all USD cadences, so the same limit still applies.
+	search := types.NewSubscriptionLineItemFilter()
+	search.PriceIDs = []string{fee}
+	_, err := p.lr.Count(ctx, search)
+	require.True(t, ierr.IsValidation(err), "expected scope error, got %v", err)
 }
 
 func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {

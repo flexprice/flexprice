@@ -1,7 +1,10 @@
 package service
 
 import (
+	"time"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/types"
@@ -216,4 +219,71 @@ func (s *SubscriptionServiceSuite) TestLatestSubscriptionGrantFollowsCompatibleP
 	lines, err = s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, sub.Subscription)
 	s.Require().NoError(err)
 	s.Require().Len(lines, 1)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksActivatedSchedule() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	start := clock.Now().UTC().Truncate(time.Second)
+	earlier := start.AddDate(0, 0, -7)
+	grant := dto.CreateSubscriptionEntitlementGrantRequest{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+		StartDate:         &earlier,
+	}
+	for _, tc := range []struct {
+		name       string
+		grantFirst bool
+	}{
+		{"activation sees the existing grant", true},
+		{"grant creation sees the completed activation", false},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			flat, err := s.GetStores().PriceRepo.Get(ctx, "price_"+plan.ID)
+			s.Require().NoError(err)
+			previous := flat.CopyWith(ctx, nil)
+			previous.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+			previous.BillingModel = types.BILLING_MODEL_TIERED
+			previous.TierMode = types.BILLING_TIER_SLAB
+			previous.StartDate = &earlier
+			previous.EndDate = &start
+			s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, previous))
+			flat = flat.CopyWith(ctx, nil)
+			flat.StartDate = &start
+			s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, flat, false))
+
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionStatus = types.SubscriptionStatusDraft
+			req.StartDate = &start
+			if tc.grantFirst {
+				req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{grant}
+			}
+			draft, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &earlier})
+			if tc.grantFirst {
+				s.Require().ErrorContains(err, "tiered")
+				saved, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+				s.Require().NoError(err)
+				s.Equal(types.SubscriptionStatusDraft, saved.SubscriptionStatus)
+				s.True(saved.StartDate.Equal(start))
+				s.Nil(saved.ActivatedAt)
+				s.Empty(s.invoicesForSubscription(draft.ID))
+				_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &start})
+				s.Require().NoError(err)
+				return
+			}
+			s.Require().NoError(err)
+			// The grant request loaded the draft before activation acquired the subscription lock.
+			svc := NewEntitlementService(s.service.(*subscriptionService).ServiceParams)
+			_, err = svc.CreateSubscriptionEntitlementGrant(ctx, grant.ToCreateEntitlementRequest(draft.ID), draft.Subscription)
+			s.Require().ErrorContains(err, "tiered")
+			configs, err := s.GetStores().EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(draft.ID))
+			s.Require().NoError(err)
+			s.Empty(configs)
+		})
+	}
 }
