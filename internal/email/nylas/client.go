@@ -241,12 +241,18 @@ func (c *Client) ListFolders(ctx context.Context, grantID string) ([]Folder, err
 	return folders, nil
 }
 
-// Send sends msg from the grant's mailbox. A replyToMessageID keeps the message in that message's thread.
-// HTML is sent when present; plain text is escaped into HTML so line breaks survive.
-func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.OutboundEmail, replyToMessageID string) (emailtypes.SendResult, error) {
-	if grantID == "" {
-		return emailtypes.SendResult{}, fmt.Errorf("nylas grant id is required")
-	}
+// Fits reports whether msg is within what Nylas accepts in one send, the whole request included.
+func Fits(msg emailtypes.OutboundEmail) bool {
+	req, err := newSendRequest(msg, "")
+	return err == nil && requestFits(req)
+}
+
+func requestFits(req sendRequest) bool {
+	encoded, err := json.Marshal(req)
+	return err == nil && len(encoded) <= maxRequestBytes
+}
+
+func newSendRequest(msg emailtypes.OutboundEmail, replyToMessageID string) (sendRequest, error) {
 	req := sendRequest{
 		To:               addresses(msg.To),
 		CC:               addresses(msg.CC),
@@ -267,7 +273,7 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	for _, a := range msg.Attachments {
 		size += len(a.Content)
 		if size > MaxAttachmentBytes {
-			return emailtypes.SendResult{}, ierr.NewError("attachments too large").
+			return sendRequest{}, ierr.NewError("attachments too large").
 				WithHintf("Attachments sent from a connected mailbox must total under %.1f MB", float64(MaxAttachmentBytes)/(1<<20)).
 				Mark(ierr.ErrValidation)
 		}
@@ -279,11 +285,21 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
 		})
 	}
+	return req, nil
+}
 
-	// Nylas limits the whole request, so a long body can push an allowed attachment over.
-	if encoded, err := json.Marshal(req); err != nil {
+// Send sends msg from the grant's mailbox. A replyToMessageID keeps the message in that message's thread.
+// HTML is sent when present; plain text is escaped into HTML so line breaks survive.
+func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.OutboundEmail, replyToMessageID string) (emailtypes.SendResult, error) {
+	if grantID == "" {
+		return emailtypes.SendResult{}, fmt.Errorf("nylas grant id is required")
+	}
+	req, err := newSendRequest(msg, replyToMessageID)
+	if err != nil {
 		return emailtypes.SendResult{}, err
-	} else if len(encoded) > maxRequestBytes {
+	}
+	// Nylas limits the whole request, so a long body can push an allowed attachment over.
+	if !requestFits(req) {
 		return emailtypes.SendResult{}, ierr.NewError("email too large").
 			WithHint("The email and its attachments are over the 3 MB a connected mailbox can send").
 			Mark(ierr.ErrValidation)

@@ -225,3 +225,13 @@ func TestSendRejectsRequestsOverTheWholeRequestLimit(t *testing.T) {
 	assert.True(t, ierr.IsValidation(err), "an allowed attachment plus a long body is over the request limit: %v", err)
 	assert.False(t, called, "rejected before calling Nylas")
 }
+
+func TestFits(t *testing.T) {
+	attachment := emailtypes.Attachment{Filename: "inv.pdf", Content: make([]byte, MaxAttachmentBytes)}
+	msg := emailtypes.OutboundEmail{To: []string{"a@b.c"}, HTML: "<p>hi</p>", Attachments: []emailtypes.Attachment{attachment}}
+	assert.True(t, Fits(msg), "the largest allowed attachment with a short body")
+	msg.HTML = strings.Repeat("x", 600<<10)
+	assert.False(t, Fits(msg), "the same attachment with a long body is over the whole-request limit")
+	msg.Attachments = nil
+	assert.True(t, Fits(msg), "the long body alone")
+}

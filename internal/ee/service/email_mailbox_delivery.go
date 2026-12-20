@@ -95,7 +95,9 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		// Another worker moved it to the shared sender while this one was preparing; that send owns it now.
 		return nil
 	}
-	if mailboxBackingOff(cur) {
+	// The current key must have a committed first-use time before it is sent. One rotated by another worker's 429
+	// after this attempt stamped the old key has none yet, so this attempt waits for the next dispatch to stamp it.
+	if mailboxBackingOff(cur) || cur.Metadata[emailMetaKeyFirstUsed] == "" {
 		a.backingOff = true
 		return nil
 	}

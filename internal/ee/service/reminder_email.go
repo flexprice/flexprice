@@ -119,7 +119,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 }
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
-func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
+func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog, linkPDF bool) (*composedEmail, error) {
 	body := e.Metadata[emailMetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
@@ -151,7 +151,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 
 	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: inv.HostedInvoiceURL}
 	composed := &composedEmail{metadata: map[string]string{}}
-	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true); err != nil {
+	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true, linkPDF); err != nil {
 		return nil, err
 	}
 

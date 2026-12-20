@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
@@ -587,13 +588,22 @@ func (s *emailNotificationService) transition(ctx context.Context, id string, ch
 	})
 }
 
-// compose renders an email log with its email type's composer.
+// compose renders an email log with its email type's composer. A mailbox email too large to send with its PDF
+// inline, once the body is counted, is composed again with the PDF linked instead.
 func (s *emailNotificationService) compose(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
+	composed, err := s.composeAs(ctx, e, allowMissingAttachments, false)
+	if err != nil || e.Provider != types.EmailProviderNylas || len(composed.attachments) == 0 || nylas.Fits(outboundFor(e, composed)) {
+		return composed, err
+	}
+	return s.composeAs(ctx, e, allowMissingAttachments, true)
+}
+
+func (s *emailNotificationService) composeAs(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments, linkPDF bool) (*composedEmail, error) {
 	switch e.TemplateKey {
 	case types.EmailTemplateInvoiceFinalized:
-		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments)
+		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments, linkPDF)
 	case types.EmailTemplateInvoicePaymentReminder:
-		return s.composeReminderEmail(ctx, e)
+		return s.composeReminderEmail(ctx, e, linkPDF)
 	default:
 		return nil, ierr.NewErrorf("no composer for email template %s", e.TemplateKey).
 			WithHint("This email type cannot be sent").

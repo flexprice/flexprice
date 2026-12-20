@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,12 +14,14 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -478,6 +482,35 @@ func TestReminderEmail_MailboxLostAfterComposingStillFallsBack(t *testing.T) {
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent)
 	require.Contains(t, f.sent.all()[0].From, "@mail.test")
+}
+
+func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+	send := &mailboxSend{conn: &connection.Connection{ID: "conn_gone"}, composed: &composedEmail{}}
+
+	// Another worker's 429 rotated the key after this attempt stamped the old one: the new key has no first-use time.
+	var a mailboxAttempt
+	require.NoError(t, svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
+	}))
+	require.True(t, a.backingOff, "left for the next dispatch, which stamps the key first")
+	require.False(t, called, "never sent under a key with no committed first-use time")
+
+	// Once the dispatch has committed the stamp, the locked send goes ahead.
+	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone"))
+	a = mailboxAttempt{}
+	_ = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
+	})
+	require.False(t, a.backingOff)
+	require.True(t, called, "a stamped key is sent")
 }
 
 func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {

@@ -33,6 +33,14 @@ func TestAttachPDFFrom_OversizedPDF(t *testing.T) {
 		require.Empty(t, composed.attachments)
 	})
 
+	t.Run("links even a small PDF when the email is too large to carry it", func(t *testing.T) {
+		view := &render.Invoice{Number: "INV-1"}
+		composed := &composedEmail{metadata: map[string]string{}}
+		require.NoError(t, attachPDFFrom(ctx, src, &invoice.Invoice{}, view, composed, 0))
+		require.Empty(t, composed.attachments)
+		require.Equal(t, "https://fake/t/inv.pdf", view.PDFURL)
+	})
+
 	t.Run("attaches a PDF under the cap", func(t *testing.T) {
 		view := &render.Invoice{Number: "INV-1"}
 		composed := &composedEmail{metadata: map[string]string{}}
