@@ -6866,7 +6866,7 @@ func toSubscriptionMeterUsageRequest(req *dto.GetUsageBySubscriptionRequest) *Ge
 // buildMeterUsageResponse converts the centralized usage result into the
 // billing response, applying commitment/overage splitting.
 func (s *subscriptionService) buildMeterUsageResponse(ctx context.Context, subMeterUsage *SubscriptionMeterUsage, req *dto.GetUsageBySubscriptionRequest) (*dto.GetUsageBySubscriptionResponse, error) {
-	response := &dto.GetUsageBySubscriptionResponse{}
+	response := &dto.GetUsageBySubscriptionResponse{FromUsageRollup: subMeterUsage.fromRollup}
 	sub := subMeterUsage.Subscription
 
 	// Resolve effective time range for response

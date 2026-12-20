@@ -585,7 +585,17 @@ func (s *UsageRollupSuite) clearEligibility(entity UsageRollupEntity, entityID s
 }
 
 func (s *UsageRollupSuite) eligible(sub *subscription.Subscription) bool {
-	return s.svc.IsUsageRollupEligible(s.GetContext(), sub, types.UsageSourceWallet)
+	ctx := s.GetContext()
+	usage := &SubscriptionMeterUsage{Subscription: sub}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		lines, err := s.svc.loadUsageLineItems(ctx, sub)
+		s.Require().NoError(err)
+		s.Require().NotEmpty(lines.lineItems)
+		usage.Subscription = subscription.NewSubscriptionBuilder(sub).WithLineItems(lines.lineItems).Build()
+		usage.PriceMap, usage.MeterMap = lines.prices, lines.meters
+	}
+
+	return s.svc.IsUsageRollupEligible(ctx, usage, types.UsageSourceWallet)
 }
 
 // periodQuantitiesWithCheckpointAt seeds a checkpoint total of 10 up to aggregatedUntil, 3 in ClickHouse and 5 in
@@ -770,7 +780,7 @@ func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 
 	s.True(s.eligible(sub))
-	s.False(s.svc.IsUsageRollupEligible(ctx, sub, types.UsageSourceInvoiceCreation), "only wallet reads")
+	s.False(s.svc.IsUsageRollupEligible(ctx, &SubscriptionMeterUsage{Subscription: sub}, types.UsageSourceInvoiceCreation), "only wallet reads")
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
@@ -797,7 +807,7 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
 	s.Require().NoError(err)
-	usage := &dto.GetUsageBySubscriptionResponse{Charges: []*dto.SubscriptionUsageByMetersResponse{{
+	usage := &dto.GetUsageBySubscriptionResponse{FromUsageRollup: true, Charges: []*dto.SubscriptionUsageByMetersResponse{{
 		Price: p, SubscriptionLineItemID: "subli_rt", Quantity: 5,
 	}}}
 	billing := NewBillingService(s.svc.ServiceParams)
@@ -937,7 +947,7 @@ func TestPlanUsageReads(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			clickhouse, hours := planUsageReads(tt.from, tt.end, cutoff, tt.ongoing)
+			clickhouse, hours := planUsageReads(tt.from, tt.end, cutoff, tt.ongoing, nil)
 			require.Equal(t, tt.wantClickhouse, clickhouse)
 			require.Equal(t, tt.wantHours, hours)
 		})
@@ -1156,6 +1166,18 @@ func (s *UsageRollupSuite) TestLatestMixedCustomerChecksCurrentMeters() {
 
 	s.True(s.eligible(manual))
 	s.True(s.eligible(&latest))
+
+	grant, err := s.svc.EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+		ID: "ent_latest", EntityType: types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION, EntityID: latest.ID,
+		GrantScope: types.EntitlementGrantScopeSubscription, IsEnabled: true,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	})
+	s.Require().NoError(err)
+	s.False(s.eligible(&latest), "a grant requires full billing even with a warm customer flag")
+	s.True(s.eligible(manual))
+	s.Require().NoError(s.svc.EntitlementRepo.Delete(ctx, grant.ID))
+	s.True(s.eligible(&latest))
+
 	s.makeMeterUnsupported()
 	s.False(s.eligible(&latest), "a cached decision for the customer cannot authorize a changed Latest meter")
 
@@ -1214,4 +1236,18 @@ func (s *UsageRollupSuite) TestLatestWalletRollupSplitsPriceChangeInsideHour() {
 	s.Require().NoError(err)
 	s.False(fast.IsCachedFallback)
 	s.Equal("984", lo.FromPtr(fast.RealTimeBalance).String(), "the next whole hour uses Redis at the new rate")
+
+	invoice, err := NewMeterUsageService(s.svc.ServiceParams).GetSubscriptionMeterUsageWithSub(ctx, sub, &GetSubscriptionMeterUsageRequest{
+		SubscriptionID: sub.ID, StartTime: sub.CurrentPeriodStart, EndTime: sub.CurrentPeriodEnd, Source: types.UsageSourceInvoiceCreation,
+	})
+	s.Require().NoError(err)
+	s.False(invoice.fromRollup)
+	s.Require().Len(invoice.LineItemUsages, 2)
+	for _, charge := range invoice.LineItemUsages {
+		if charge.Price.ID == next.ID {
+			s.Equal("3", charge.Usage.String(), "an invoice excludes the Redis-only unit")
+		} else {
+			s.Equal("2", charge.Usage.String())
+		}
+	}
 }

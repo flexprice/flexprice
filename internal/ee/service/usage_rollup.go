@@ -25,16 +25,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// UsageRollupService keeps the per-customer flag that puts a customer's wallet reads on the usage rollup path,
-// and serves that path its plan and addon prices and usage quantities.
+// UsageRollupService decides which wallet reads can use checkpointed and hourly usage.
 type UsageRollupService interface {
 	// ClearEligibility clears, in ctx's transaction, the flag of every customer whose billing a write to the entity
 	// can change, so their next wallet read evaluates it again. Failures are logged, never returned: callers are
 	// writes that must not fail on this.
 	ClearEligibility(ctx context.Context, entity UsageRollupEntity, entityID string)
-	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
-	// with the usage rollup enabled, and a customer whose flag is set.
-	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
+	// IsUsageRollupEligible checks the prices and meters resolved for this wallet read.
+	IsUsageRollupEligible(ctx context.Context, usage *SubscriptionMeterUsage, source types.UsageSource) bool
 	// PeriodQuantities returns sub's current-period usage of each line item window with usage. Call it only for a
 	// subscription on the usage rollup path.
 	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, lineItemWindows []lineItemWindow, meters map[string]*meter.Meter) (map[lineItemWindow]decimal.Decimal, error)
@@ -52,7 +50,6 @@ const (
 type usageRollupIneligibleReason string
 
 const (
-	usageRollupIneligibleLatest        usageRollupIneligibleReason = "latest_pricing"
 	usageRollupIneligibleNotStandalone usageRollupIneligibleReason = "not_standalone"
 	usageRollupIneligibleCommitment    usageRollupIneligibleReason = "commitment"
 	usageRollupIneligibleGrant         usageRollupIneligibleReason = "grant"
@@ -229,59 +226,71 @@ func usageRollupEligibilityKey(ctx context.Context, customerID string) string {
 	return cache.GenerateKey(ctx, cache.PrefixUsageRollupEligibility, customerID)
 }
 
-// ineligibleReason evaluates the customer's active subscriptions and returns the first reason the
-// customer can't be on the usage rollup path, or "" when it can.
+// The customer flag covers Manual subscriptions. Latest plan edits do not invalidate it.
 func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID string) (usageRollupIneligibleReason, error) {
 	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
 		CustomerID:         customerID,
+		PricingMode:        types.SubscriptionPricingManual,
 		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 	})
 	if err != nil {
 		return "", err
 	}
 	for _, sub := range subs {
-		if reason, err := s.subscriptionIneligibleReason(ctx, sub); err != nil || reason != "" {
+		usage := &SubscriptionMeterUsage{Subscription: sub}
+		if reason, err := s.subscriptionIneligibleReason(ctx, usage); err != nil || reason != "" {
 			return reason, err
 		}
 	}
 	return "", nil
 }
 
-// subscriptionIneligibleReason checks one subscription: its shape and commitments, then its usage line items, then
-// the entitlements on its plan, addons and itself.
-func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		return usageRollupIneligibleLatest, nil
-	}
+func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, usage *SubscriptionMeterUsage) (usageRollupIneligibleReason, error) {
+	sub := usage.Subscription
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone || lo.FromPtr(sub.ParentSubscriptionID) != "" {
 		return usageRollupIneligibleNotStandalone, nil
 	}
+
 	// A period that starts on a day before the subscription was created can start before the customer's first
 	// checkpointed day, so neither the daily rows nor the ClickHouse read after the watermark hold its earliest usage.
 	if sub.CurrentPeriodStart.UTC().Truncate(24 * time.Hour).Before(sub.CreatedAt.UTC().Truncate(24 * time.Hour)) {
 		return usageRollupIneligibleBackdated, nil
 	}
-	if reason, err := s.commitmentReason(ctx, sub); err != nil || reason != "" {
-		return reason, err
+
+	if sub.HasCommitment() {
+		return usageRollupIneligibleCommitment, nil
 	}
-	addonIDs, err := s.activeAddonIDs(ctx, sub)
-	if err != nil {
-		return "", err
+
+	entityIDs := []string{sub.PlanID, sub.ID}
+	lines := &usageRollupLineItems{lineItems: sub.LineItems, prices: usage.PriceMap, meters: usage.MeterMap}
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		if reason, err := s.commitmentReason(ctx, sub); err != nil || reason != "" {
+			return reason, err
+		}
+
+		addonIDs, err := s.activeAddonIDs(ctx, sub)
+		if err != nil {
+			return "", err
+		}
+		entityIDs = append(entityIDs, addonIDs...)
+
+		lines, err = s.loadUsageLineItems(ctx, sub)
+		if err != nil {
+			return "", err
+		}
 	}
-	lineItems, reason, err := s.lineItemReason(ctx, sub)
-	if err != nil || reason != "" {
-		return reason, err
+
+	if reason := lines.ineligibleReason(sub); reason != "" {
+		return reason, nil
 	}
-	return s.entitlementReason(ctx, sub, append([]string{sub.PlanID, sub.ID}, addonIDs...), lineItems.meters)
+
+	return s.entitlementReason(ctx, sub, entityIDs, lines.meters)
 }
 
 // commitmentReason rejects a subscription with a commitment in its current period: billing nets usage against it,
 // including a commitment terminated mid-period, up to its termination.
 func (s *usageRollupService) commitmentReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
-	if sub.HasCommitment() {
-		return usageRollupIneligibleCommitment, nil
-	}
 	commitments, err := newCommitmentService(s.ServiceParams).ListOverlapping(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
 	if err != nil {
 		return "", err
@@ -310,31 +319,31 @@ func (s *usageRollupService) activeAddonIDs(ctx context.Context, sub *subscripti
 	return lo.Uniq(lo.Map(associations.Items, func(a *dto.AddonAssociationResponse, _ int) string { return a.AddonID })), nil
 }
 
-// lineItemReason loads sub's usage line items in its current period and rejects one billing nets against a
-// commitment, prices in a price unit, overrides for this subscription, or whose meter the usage rollup can't hold.
-func (s *usageRollupService) lineItemReason(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, usageRollupIneligibleReason, error) {
-	lineItems, err := s.loadUsageLineItems(ctx, sub)
-	if err != nil {
-		return nil, "", err
-	}
-	for _, li := range lineItems.lineItems {
+func (lines *usageRollupLineItems) ineligibleReason(sub *subscription.Subscription) usageRollupIneligibleReason {
+	for _, li := range lines.lineItems {
+		if _, active := newLineItemWindow(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd); !active {
+			continue
+		}
+
 		switch {
 		case li.HasAnyCommitment():
-			return nil, usageRollupIneligibleCommitment, nil
+			return usageRollupIneligibleCommitment
 		case li.PriceUnit != nil:
-			return nil, usageRollupIneligiblePriceUnit, nil
+			return usageRollupIneligiblePriceUnit
 		case li.EntityType == types.SubscriptionLineItemEntityTypeSubscription:
-			return nil, usageRollupIneligibleOverride, nil
+			return usageRollupIneligibleOverride
 		}
-		p, m := lineItems.prices[li.PriceID], lineItems.meters[li.MeterID]
+
+		p, m := lines.prices[li.PriceID], lines.meters[li.MeterID]
 		if p != nil && p.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
-			return nil, usageRollupIneligibleOverride, nil
+			return usageRollupIneligibleOverride
 		}
-		if p == nil || m == nil || !usagerollup.SupportsAggregation(m.Aggregation.Type) || price.IsBucketed(p, m) || keepsRunningAggregate(m) {
-			return nil, usageRollupIneligibleMeter, nil
+		if p == nil || m == nil || !usagerollup.SupportsAggregation(m.Aggregation.Type) ||
+			m.HasBucketSize() || price.IsBucketed(p, m) || keepsRunningAggregate(m) {
+			return usageRollupIneligibleMeter
 		}
 	}
-	return lineItems, "", nil
+	return ""
 }
 
 // entitlementReason rejects a subscription whose usage an entitlement changes: a subscription or group grant, or a
@@ -422,13 +431,21 @@ func (s *usageRollupService) periodGrantFeatureIDs(ctx context.Context, sub *sub
 	return featureIDs, "", nil
 }
 
-func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool {
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		return false
-	}
+func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, usage *SubscriptionMeterUsage, source types.UsageSource) bool {
 	if source != types.UsageSourceWallet || !readsUsageRollup(ctx, s.Config) {
 		return false
 	}
+
+	sub := usage.Subscription
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		// Reuse the exact catalog snapshot being priced. Publishing a rate must not fan out to subscribers.
+		reason, err := s.subscriptionIneligibleReason(ctx, usage)
+		if err != nil {
+			s.Logger.Error(ctx, "usage rollup: failed to check Latest eligibility", "error", err, "subscription_id", sub.ID)
+		}
+		return err == nil && reason == ""
+	}
+
 	eligible, err := s.isEligible(ctx, sub.CustomerID)
 	if err != nil {
 		s.Logger.Error(ctx, "usage rollup: failed to read eligibility, reading Postgres and ClickHouse", "error", err, "customer_id", sub.CustomerID)
@@ -527,14 +544,26 @@ func (s *usageRollupService) PeriodQuantities(
 	if !ongoing {
 		end = sub.CurrentPeriodEnd
 	}
-	// Usage after the checkpoint and before the cutoff (the job is behind) is read from ClickHouse.
-	gapWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
+
+	var boundaries []time.Time
+	for _, liWindow := range lineItemWindows {
+		boundaries = append(boundaries, liWindow.start, liWindow.end)
+	}
+
+	// Manual lines keep their existing hour-start attribution. Latest rates take effect mid-hour.
+	var priceEdges []time.Time
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		priceEdges = boundaries
+	}
+
+	meterIDs := lo.Keys(meters)
+	gapWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing, priceEdges)
 	for _, window := range gapWindows {
-		clickHouseWindows = append(clickHouseWindows, clickHouseWindow{window: window, meterIDs: lo.Keys(meters)})
+		clickHouseWindows = append(clickHouseWindows, clickHouseWindow{window: window, meterIDs: meterIDs})
 	}
 
 	// Read.
-	fromClickHouse, err := s.readClickHouse(ctx, cust.ExternalID, clickHouseWindows, lineItemWindows, meters)
+	fromClickHouse, err := s.readClickHouse(ctx, cust.ExternalID, clickHouseWindows, boundaries, meters)
 	if err != nil {
 		return nil, err
 	}
@@ -602,14 +631,9 @@ func (s *usageRollupService) readClickHouse(
 	ctx context.Context,
 	externalCustomerID string,
 	clickHouseWindows []clickHouseWindow,
-	lineItemWindows []lineItemWindow,
+	boundaries []time.Time,
 	meters map[string]*meter.Meter,
 ) ([]usageAt, error) {
-	var boundaries []time.Time
-	for _, liWindow := range lineItemWindows {
-		boundaries = append(boundaries, liWindow.start, liWindow.end)
-	}
-
 	queries := make(map[string]*events.MeterUsageQueryParams)
 	for _, w := range clickHouseWindows {
 		meterIDsByAggregation := lo.GroupBy(w.meterIDs, func(meterID string) types.AggregationType {
@@ -690,7 +714,6 @@ func foldUsage(lineItemWindows []lineItemWindow, meters map[string]*meter.Meter,
 	return quantities
 }
 
-// splitWindow cuts w at every boundary strictly inside it, so no piece crosses a line item edge.
 // cutBy reports whether any of the times falls strictly inside the window.
 func (w usageWindow) cutBy(times []time.Time) bool {
 	return lo.ContainsBy(times, func(t time.Time) bool { return t.After(w.start) && t.Before(w.end) })
@@ -707,6 +730,7 @@ func boundariesOf(lineItemWindows []lineItemWindow, meterID string) []time.Time 
 	return boundaries
 }
 
+// splitWindow cuts w at every boundary strictly inside it, so no piece crosses a line item edge.
 func splitWindow(w usageWindow, boundaries []time.Time) []usageWindow {
 	sorted := lo.Uniq(boundaries)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
@@ -725,7 +749,7 @@ func splitWindow(w usageWindow, boundaries []time.Time) []usageWindow {
 // Redis holds hours from the cutoff on; ClickHouse reads what is before the cutoff and any partial hour
 // at either edge, whose Redis hour also holds usage outside the period. An ongoing period's current hour is
 // read from Redis, as it holds nothing after now.
-func planUsageReads(from, end, cutoff time.Time, ongoing bool) ([]usageWindow, []time.Time) {
+func planUsageReads(from, end, cutoff time.Time, ongoing bool, boundaries []time.Time) ([]usageWindow, []time.Time) {
 	if !end.After(from) {
 		return nil, nil
 	}
@@ -747,6 +771,12 @@ func planUsageReads(from, end, cutoff time.Time, ongoing bool) ([]usageWindow, [
 	}
 	var hours []time.Time
 	for hour := firstHour; hour.Before(afterLastHour); hour = hour.Add(time.Hour) {
+		// A Redis total cannot be attributed to two different prices in the same hour.
+		window := usageWindow{start: hour, end: types.EarliestOf(hour.Add(time.Hour), end)}
+		if window.cutBy(boundaries) {
+			clickhouse = append(clickhouse, window)
+			continue
+		}
 		hours = append(hours, hour)
 	}
 	return clickhouse, hours

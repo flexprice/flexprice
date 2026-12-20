@@ -2280,6 +2280,8 @@ type GetUsageBySubscriptionRequest struct {
 }
 
 type GetUsageBySubscriptionResponse struct {
+	FromUsageRollup bool `json:"-" swaggerignore:"true"`
+
 	Amount             float64                              `json:"amount"`
 	Currency           string                               `json:"currency"`
 	DisplayAmount      string                               `json:"display_amount"`
