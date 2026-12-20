@@ -19,9 +19,11 @@ FlexPrice app release.
   used by the chart.
 - **Removed `e2eprobe.image.*` and `e2eprobe.command`.** Helm ignores values it
   does not use, so existing overrides do nothing and can be deleted. Before
-  upgrading, make sure the app image in use contains `/app/e2eprobe` (any app
-  build from 2026-12-20 on); an older app image cannot run the probe and the
-  pod will crash-loop. The pod restarts on upgrade, and its incident snapshot
+  upgrading, set `image.tag` (or `image.digest`) to a build that contains
+  `/app/e2eprobe`, i.e. one built from `develop` on or after 2026-12-20; the
+  chart's default tag (`appVersion`) does not, and an older image cannot run
+  the probe, so the pod will crash-loop. Check with
+  `docker run --rm --entrypoint ls <image> /app/e2eprobe`. The pod restarts on upgrade, and its incident snapshot
   and recent-run history on the pod's `emptyDir` are lost.
 - **Every app release now restarts the probe.** With the default `emptyDir`
   that drops the open-incident snapshot, so a release that fixes a paged

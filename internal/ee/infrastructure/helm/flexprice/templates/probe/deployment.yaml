@@ -71,7 +71,7 @@ spec:
         - name: e2eprobe
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          # Same image as the app; the probe binary is at /app/e2eprobe.
+          # Probe binary ships in app image
           image: {{ include "flexprice.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           workingDir: /app

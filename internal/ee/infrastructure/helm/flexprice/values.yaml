@@ -747,7 +747,8 @@ frontend:
 
 # e2eprobe — the suite-driven synthetic probe (internal/ee/e2eprobe). Off by
 # default. It runs from the main app image (`image.*` above) with command
-# ./e2eprobe, so it deploys and rolls back with the app. Give it its own API
+# ./e2eprobe, so it deploys and rolls back with the app; image.tag must be a
+# build that contains /app/e2eprobe. Give it its own API
 # key, ideally for its own environment, so it never writes to a real customer.
 e2eprobe:
   enabled: false
