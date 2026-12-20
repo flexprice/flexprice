@@ -461,8 +461,9 @@ func (l *Logger) Error(ctx context.Context, msg string, fields ...any) {
 	l.logErrorToSpan(ctx, msg, fields...)
 }
 
-// withErrorContext appends the hint and reportable details of a raw "error" field value,
-// which carry the ids a failure is about.
+// withErrorContext appends the hint of a raw "error" field value, which names
+// the ids a failure is about. Reportable details are not logged: they may hold
+// personal data such as a signup email.
 func withErrorContext(fields []any) []any {
 	for i := 0; i+1 < len(fields); i += 2 {
 		if key, ok := fields[i].(string); !ok || key != "error" {
@@ -482,16 +483,13 @@ func withErrorContext(fields []any) []any {
 	return fields
 }
 
-// errorContext returns the error's hint and reportable details as log fields.
+// errorContext returns the error's hint as a log field.
 func errorContext(err error) []any {
-	fields := make([]any, 0, 4)
-	if hint := ierr.Hint(err); hint != "" {
-		fields = append(fields, "error_hint", hint)
+	hint := ierr.Hint(err)
+	if hint == "" {
+		return nil
 	}
-	if details := ierr.ReportableDetails(err); len(details) > 0 {
-		fields = append(fields, "error_details", details)
-	}
-	return fields
+	return []any{"error_hint", hint}
 }
 
 // logErrorToSpan records an error-level log as an OTel exception span event.

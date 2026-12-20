@@ -101,20 +101,19 @@ func TestLoggerDisabledLevelDoesNotAllocateContextFields(t *testing.T) {
 	assert.LessOrEqual(t, allocs, float64(2))
 }
 
-func TestLoggerErrorCarriesErrorHintAndDetails(t *testing.T) {
+func TestLoggerErrorCarriesErrorHintButNotDetails(t *testing.T) {
 	builtErr := ierr.NewError("meter not found").
 		WithHint("Meter with ID feat_1 not found").
 		WithReportableDetails(map[string]any{"meter_id": "feat_1"}).
 		Mark(ierr.ErrNotFound)
 
 	tests := []struct {
-		name        string
-		fields      []any
-		wantHint    any
-		wantDetails any
+		name     string
+		fields   []any
+		wantHint any
 	}{
-		{name: "ierr value", fields: []any{"error", builtErr}, wantHint: "Meter with ID feat_1 not found", wantDetails: map[string]any{"meter_id": "feat_1"}},
-		{name: "Err helper", fields: Err(builtErr), wantHint: "Meter with ID feat_1 not found", wantDetails: map[string]any{"meter_id": "feat_1"}},
+		{name: "ierr value", fields: []any{"error", builtErr}, wantHint: "Meter with ID feat_1 not found"},
+		{name: "Err helper", fields: Err(builtErr), wantHint: "Meter with ID feat_1 not found"},
 		{name: "plain error", fields: []any{"error", errors.New("boom")}},
 		{name: "string error field", fields: []any{"error", "boom"}},
 	}
@@ -125,7 +124,7 @@ func TestLoggerErrorCarriesErrorHintAndDetails(t *testing.T) {
 
 			fields := logs.All()[0].ContextMap()
 			assert.Equal(t, tc.wantHint, fields["error_hint"])
-			assert.Equal(t, tc.wantDetails, fields["error_details"])
+			assert.NotContains(t, fields, "error_details")
 		})
 	}
 }
