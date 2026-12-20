@@ -46,10 +46,35 @@ func PlanLineID(subID, priceID string) (string, error) {
 	return planLinePrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
 }
 
+// PlanBillingAnchor aligns Latest prices, grants and usage reports with renewals.
+// For multi-day and multi-week cycles, the calendar anchor gives the clock
+// and weekday. The first renewal sets the phase of the repeating cycle.
+func (s *Subscription) PlanBillingAnchor() (time.Time, error) {
+	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 {
+		return s.BillingAnchor, nil
+	}
+	if s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
+		return s.BillingAnchor, nil
+	}
+
+	return types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart: s.StartDate,
+		BillingAnchor:      s.BillingAnchor,
+		Unit:               s.BillingPeriodCount,
+		Period:             s.BillingPeriod,
+		Timezone:           s.Timezone,
+	})
+}
+
 // ResolvePlanLines projects the eligible catalogue versions onto this subscription's
 // billing calendar. A pending replacement cannot shorten a prepaid period.
 func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, meters map[string]string) ([]*SubscriptionLineItem, error) {
-	grid, err := types.NewBillingPeriodGrid(s.BillingAnchor, s.BillingPeriod, max(s.BillingPeriodCount, 1), s.Timezone)
+	anchor, err := s.PlanBillingAnchor()
+	if err != nil {
+		return nil, err
+	}
+
+	grid, err := types.NewBillingPeriodGrid(anchor, s.BillingPeriod, max(s.BillingPeriodCount, 1), s.Timezone)
 	if err != nil {
 		return nil, err
 	}

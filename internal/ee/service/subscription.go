@@ -695,12 +695,19 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	}, nil
 }
 
-func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, sub *subscription.Subscription, requestedStart time.Time) (*subscription.Subscription, error) {
-	if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
-		return nil, err
+// Take the plan lock before the row lock so publication and changes to grant coverage serialize.
+func lockSubscriptionForPricing(ctx context.Context, params ServiceParams, sub *subscription.Subscription) (*subscription.Subscription, error) {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		if err := params.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
+			return nil, err
+		}
 	}
 
-	locked, err := s.SubRepo.GetForUpdate(ctx, sub.ID)
+	return params.SubRepo.GetForUpdate(ctx, sub.ID)
+}
+
+func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, sub *subscription.Subscription, requestedStart time.Time) (*subscription.Subscription, error) {
+	locked, err := lockSubscriptionForPricing(ctx, s.ServiceParams, sub)
 	if err != nil {
 		return nil, err
 	}
@@ -722,7 +729,7 @@ func (s *subscriptionService) prepareLatestDraftActivation(ctx context.Context, 
 	}
 
 	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
-	if err := grants.validateLatestActivation(ctx, sub); err != nil {
+	if err := grants.validateLatestGrantSchedule(ctx, sub); err != nil {
 		return nil, err
 	}
 
@@ -2209,12 +2216,37 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 		}
 	}
 
+	if subscription.PricingMode == types.SubscriptionPricingLatest {
+		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, subscription)
+			if err != nil {
+				return err
+			}
+
+			return s.applySubscriptionUpdate(txCtx, locked, req)
+		})
+	} else {
+		err = s.applySubscriptionUpdate(ctx, subscription, req)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Info(ctx, "successfully updated subscription")
+	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
+
+	return s.GetSubscription(ctx, subscriptionID)
+}
+
+func (s *subscriptionService) applySubscriptionUpdate(ctx context.Context, subscription *subscription.Subscription, req dto.UpdateSubscriptionRequest) error {
+	previousEnd := subscription.EndDate
+
 	// A Flexprice pause ends only through resume or cancel, which settle its invoices.
 	if req.Status != "" && req.Status != subscription.SubscriptionStatus && subscription.ActivePauseID != nil {
-		return nil, ierr.NewError("cannot change the status of a paused subscription").
+		return ierr.NewError("cannot change the status of a paused subscription").
 			WithHint("Resume or cancel the subscription instead").
 			WithReportableDetails(map[string]interface{}{
-				"subscription_id":     subscriptionID,
+				"subscription_id":     subscription.ID,
 				"subscription_status": subscription.SubscriptionStatus,
 				"requested_status":    req.Status,
 			}).
@@ -2229,7 +2261,7 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	if req.CancelAt != nil {
 		// Reject cancel_at at/before period start: it would invert the stored period.
 		if !req.CancelAt.After(subscription.CurrentPeriodStart) {
-			return nil, ierr.NewError("cancel_at must be after current period start").
+			return ierr.NewError("cancel_at must be after current period start").
 				WithHint("cancel_at cannot be at or before the current period start; it would leave the subscription with an inverted billing period").
 				WithReportableDetails(map[string]interface{}{
 					"cancel_at":            req.CancelAt.UTC().Format(time.RFC3339),
@@ -2243,7 +2275,7 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 		// just shortened, so a later cancel_at isn't left at a stale earlier value).
 		naturalEnd, err := s.naturalPeriodEnd(subscription)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if req.CancelAt.Before(naturalEnd) {
 			subscription.CurrentPeriodEnd = *req.CancelAt
@@ -2274,26 +2306,18 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			subscription.EndDate = nil
 			naturalEnd, err := s.naturalPeriodEnd(subscription)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			subscription.CurrentPeriodEnd = naturalEnd
 		}
 	}
 
-	// Update the subscription in the database
-	err = s.SubRepo.Update(ctx, subscription)
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to update subscription").
-			Mark(ierr.ErrDatabase)
+	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+	if err := grants.validateTermExtension(ctx, subscription, previousEnd); err != nil {
+		return err
 	}
 
-	logger.Info(ctx, "successfully updated subscription")
-
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscription.ID)
-
-	// Return the updated subscription
-	return s.GetSubscription(ctx, subscriptionID)
+	return s.SubRepo.Update(ctx, subscription)
 }
 
 // CancelSubscription provides enhanced cancellation with proration support
@@ -2432,6 +2456,25 @@ func (s *subscriptionService) CancelSubscription(
 	}
 	// Step 5: Execute in transaction
 	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
+		if subscription.PricingMode == types.SubscriptionPricingLatest && req.CancellationType == types.CancellationTypeScheduledDate {
+			locked, err := lockSubscriptionForPricing(ctx, s.ServiceParams, subscription)
+			if err != nil {
+				return err
+			}
+			if !locked.UpdatedAt.Equal(subscription.UpdatedAt) {
+				return ierr.NewError("subscription changed before scheduling cancellation").
+					WithHint("Reload the subscription and retry the cancellation.").
+					Mark(ierr.ErrInvalidOperation)
+			}
+
+			// Scheduling after a fixed term's end can bring new prices into grant coverage.
+			previousEnd := locked.EndDate
+			locked.EndDate = &effectiveDate
+			grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+			if err := grants.validateTermExtension(ctx, locked, previousEnd); err != nil {
+				return err
+			}
+		}
 
 		// Step 6: Calculate proration using unified function
 		// Trialing subscriptions have not been charged yet, so proration is not applicable.
@@ -4945,7 +4988,7 @@ func (s *subscriptionService) ResumeSubscription(
 		}
 		if schedule != nil {
 			scheduleService := NewSubscriptionScheduleService(s.ServiceParams, nil).(*subscriptionScheduleService)
-			if err := scheduleService.cancelSchedule(txCtx, schedule); err != nil {
+			if err := scheduleService.cancelSchedule(txCtx, schedule, lockedSub); err != nil {
 				return err
 			}
 		}

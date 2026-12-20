@@ -156,8 +156,9 @@ func TestLatestUsageTerms(t *testing.T) {
 func TestPlanAdvancePriceWaitsForActualMultiDayRenewal(t *testing.T) {
 	start := time.Date(2027, time.March, 1, 12, 0, 0, 0, time.UTC)
 	sub := Subscription{
-		ID:     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-		PlanID: "plan", Currency: "usd", Timezone: "UTC",
+		PricingMode: types.SubscriptionPricingLatest,
+		ID:          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
+		PlanID:      "plan", Currency: "usd", Timezone: "UTC",
 		StartDate: start, BillingPeriod: types.BILLING_PERIOD_DAILY, BillingPeriodCount: 2,
 		BillingAnchor: types.CalculateCalendarBillingAnchor(start, types.BILLING_PERIOD_DAILY, "UTC"),
 	}

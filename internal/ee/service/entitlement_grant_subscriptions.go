@@ -234,7 +234,12 @@ func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.
 // A grant uses the entire billing cycle for rating, even if its own window is shorter.
 // Only the subscription term can shorten a cycle. A grant end selects the last cycle it enters.
 func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.Entitlement) ([]types.Period, error) {
-	grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
+	anchor, err := sub.PlanBillingAnchor()
+	if err != nil {
+		return nil, err
+	}
+
+	grid, err := types.NewBillingPeriodGrid(anchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +304,19 @@ func validateSubscriptionGrantDuration(e *entitlement.Entitlement, cycleLength t
 	return nil
 }
 
-func (s *entitlementGrantService) validateLatestActivation(ctx context.Context, sub *subscription.Subscription) error {
+// A price outside the old term can become billable when cancellation is reversed or postponed.
+func (s *entitlementGrantService) validateTermExtension(ctx context.Context, sub *subscription.Subscription, previousEnd *time.Time) error {
+	if sub.PricingMode != types.SubscriptionPricingLatest || previousEnd == nil {
+		return nil
+	}
+	if sub.EndDate != nil && !sub.EndDate.After(*previousEnd) {
+		return nil
+	}
+
+	return s.validateLatestGrantSchedule(ctx, sub)
+}
+
+func (s *entitlementGrantService) validateLatestGrantSchedule(ctx context.Context, sub *subscription.Subscription) error {
 	grants, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
 	if err != nil || len(grants) == 0 {
 		return err
@@ -353,21 +370,17 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		// Plan changes conflict with every grant on the plan. Different subscribers
-		// can still enroll together while direct edits serialize by subscription.
-		if sub.PlanID != "" {
-			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
-				return err
-			}
-		}
-
-		// Activation can move a draft's start while a grant request is in flight.
-		if sub.PricingMode == types.SubscriptionPricingLatest && sub.SubscriptionStatus == types.SubscriptionStatusDraft {
-			locked, err := s.SubRepo.GetForUpdate(txCtx, sub.ID)
+		// Activation and cancellation edits can change grant coverage while we wait.
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, sub)
 			if err != nil {
 				return err
 			}
 			sub = locked
+		} else if sub.PlanID != "" {
+			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
+				return err
+			}
 		}
 
 		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {

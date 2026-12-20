@@ -619,7 +619,8 @@ func (s *SubscriptionServiceSuite) TestLatestGrantMultiDayBillingBoundaries() {
 		s.Run(tc.name, func() {
 			anchor := types.CalculateCalendarBillingAnchor(start, tc.period, "UTC")
 			sub := &subscription.Subscription{
-				StartDate: start, CurrentPeriodStart: start, BillingAnchor: anchor, BillingPeriod: tc.period,
+				PricingMode: types.SubscriptionPricingLatest,
+				StartDate:   start, CurrentPeriodStart: start, BillingAnchor: anchor, BillingPeriod: tc.period,
 				BillingPeriodCount: 2, Timezone: "UTC", BillingCycle: types.BillingCycleCalendar,
 			}
 			end, err := types.NextBillingDate(&types.NextBillingDateParams{
