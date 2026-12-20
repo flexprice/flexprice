@@ -23,6 +23,15 @@ FlexPrice app release.
   build from 2026-12-20 on); an older app image cannot run the probe and the
   pod will crash-loop. The pod restarts on upgrade, and its incident snapshot
   and recent-run history on the pod's `emptyDir` are lost.
+- **Every app release now restarts the probe.** With the default `emptyDir`
+  that drops the open-incident snapshot, so a release that fixes a paged
+  incident sends no recovery notice; set `e2eprobe.state.persistence.enabled`
+  to keep it. The sent-tick usage ledger is in memory and not persisted, so
+  exact-total verification restarts after each restart and needs a new full
+  hour of batches; avoid repeated releases inside that window.
+- **The app image's trust now covers the probe pod**, which holds the probe API
+  key and Slack webhook (and the bootstrap Secret token when bootstrap is on).
+  Verify the app artifact (digest pinning, signature) as for the app itself.
 
 ## [1.14.0] - 2026-12-20
 
