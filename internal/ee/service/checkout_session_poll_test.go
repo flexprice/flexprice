@@ -1003,8 +1003,8 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 				s.Equal(linkExpiry, session.ExpiresAt, "an instant charge keeps the link-sized expiry")
 				return
 			}
-			s.False(session.ExpiresAt.Before(time.Now().UTC().Add(settlement-time.Minute)),
-				"the session must outlive the debit it is waiting on")
+			s.Equal(session.CreatedAt.Add(settlement), session.ExpiresAt,
+				"waiting for the gateway must not move the deadline beyond the validated term")
 		})
 	}
 }
