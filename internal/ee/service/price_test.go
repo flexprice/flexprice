@@ -3595,8 +3595,20 @@ func (s *PriceServiceSuite) TestLatestBackdatingMatchesBilledPrices() {
 				return
 			}
 			s.Require().NoError(err)
+			stale := rate.Price.CopyWith(ctx, nil)
 			end := past.Add(30 * time.Minute)
 			s.Require().NoError(s.priceService.DeletePrice(ctx, rate.ID, dto.DeletePriceRequest{EndDate: &end}))
+
+			// A second request read the open price before the first one committed.
+			err = s.serviceParams.DB.WithTx(ctx, func(txCtx context.Context) error {
+				_, err := s.priceService.(*priceService).checkPlanTermination(txCtx, stale, nil)
+				return err
+			})
+			s.Require().ErrorContains(err, "already terminated")
+			stored, err := s.priceRepo.Get(ctx, rate.ID)
+			s.Require().NoError(err)
+			s.Require().NotNil(stored.EndDate)
+			s.True(stored.EndDate.Equal(end))
 		})
 	}
 }
