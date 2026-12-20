@@ -5,9 +5,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -22,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -937,6 +940,7 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 			ctx := s.GetContext()
 			s.provider.charged = true
 			session := s.seedSession(types.CheckoutStatusInitiated, "", "")
+			session.CreatedAt = clock.Now().Add(-time.Hour)
 			session.PaymentProvider = provider
 			session.PaymentProviderConfig = domainCheckout.ToJSONBCheckoutPaymentProviderConfig(
 				&types.CheckoutPaymentProviderConfig{CollectionMethod: types.CollectionMethodChargeAutomatically},
@@ -946,6 +950,10 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 			payment, err := s.GetStores().PaymentRepo.Get(ctx, *session.CheckoutPaymentID)
 			s.Require().NoError(err)
 
+			var submittedAt time.Time
+			s.provider.onCharge = func(interfaces.AuthorizationLinkRequest) {
+				submittedAt = clock.Now()
+			}
 			_, err = s.svc.callCheckoutProvider(ctx, session, dto.NewPaymentResponse(payment))
 			s.Require().NoError(err)
 
@@ -954,7 +962,8 @@ func (s *CheckoutPollSuite) TestSavedMethodChargeExtendsSessionPastSettlement() 
 				s.Equal(linkExpiry, session.ExpiresAt, "an instant charge keeps the link-sized expiry")
 				return
 			}
-			s.False(session.ExpiresAt.Before(time.Now().UTC().Add(settlement-time.Minute)),
+			s.Require().False(submittedAt.IsZero())
+			s.False(session.ExpiresAt.Before(submittedAt.Add(settlement)),
 				"the session must outlive the debit it is waiting on")
 		})
 	}
@@ -1156,4 +1165,40 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 			s.Equal(tt.want, stored.CheckoutStatus)
 		})
 	}
+}
+
+type checkoutLockWait struct {
+	subscription.Repository
+	until time.Time
+}
+
+func (r checkoutLockWait) GetForUpdate(ctx context.Context, id string) (*subscription.Subscription, error) {
+	// The virtual clock advances to the term boundary while checkout waits for the row.
+	<-time.After(time.Until(r.until))
+	return r.Repository.GetForUpdate(ctx, id)
+}
+
+func (s *CheckoutPollSuite) TestLatestCheckoutTermEndsWhileWaitingForLock() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		ctx := s.GetContext()
+		session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+		sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+		require.NoError(t, err)
+		end := session.ExpiresAt.Add(time.Second)
+		sub.PricingMode = types.SubscriptionPricingLatest
+		sub.EndDate = &end
+		require.NoError(t, s.svc.SubRepo.Update(ctx, sub))
+		s.svc.SubRepo = checkoutLockWait{Repository: s.svc.SubRepo, until: end}
+
+		err = s.svc.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_001"})
+		require.True(t, ierr.IsAlreadyExists(err), "expected expired checkout, got %v", err)
+		saved, err := s.svc.CheckoutSessionRepo.Get(ctx, session.ID)
+		require.NoError(t, err)
+		require.Equal(t, types.CheckoutStatusExpired, saved.CheckoutStatus)
+
+		bill, err := s.svc.InvoiceRepo.Get(ctx, *session.CheckoutInvoiceID)
+		require.NoError(t, err)
+		require.Equal(t, types.StatusDeleted, bill.Status)
+		require.NotEqual(t, types.InvoiceStatusFinalized, bill.InvoiceStatus)
+	})
 }
