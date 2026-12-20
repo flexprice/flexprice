@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -169,12 +170,8 @@ func (s *checkoutSessionService) callCheckoutProvider(
 			return nil, chargeErr
 		} else if charged {
 			resp = chargedResp
-			// A subscription checkout must keep the same time origin used to validate the term.
-			start := clock.Now()
-			if session.Action == types.CheckoutActionCreateSubscription {
-				start = session.CreatedAt
-			}
-			settleBy := start.Add(session.PaymentProvider.SavedMethodSettlement(chargedResp.PaymentMethod))
+			// A saved debit can settle well after the hosted link expires.
+			settleBy := clock.Now().Add(session.PaymentProvider.SavedMethodSettlement(chargedResp.PaymentMethod))
 			session.ExpiresAt = lo.Latest(session.ExpiresAt, settleBy)
 			break
 		}
@@ -514,12 +511,17 @@ func (s *checkoutSessionService) completeSubscriptionCheckout(ctx context.Contex
 
 	// Read the current term from the writer. A cancellation edit can race a
 	// webhook and finalizing an invoice can itself cross the end of the term.
-	receivedAt := clock.Now()
+	var receivedAt time.Time
 	var sub *subscription.Subscription
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
 		sub, err = s.SubRepo.GetForUpdate(txCtx, subscriptionId)
-		return err
+		if err != nil {
+			return err
+		}
+
+		receivedAt = clock.Now()
+		return nil
 	})
 	if err != nil {
 		return err

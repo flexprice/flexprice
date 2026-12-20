@@ -143,14 +143,7 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 
 	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
 		activateCtx := activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated)
-		var err error
-		if sub.PricingMode == types.SubscriptionPricingLatest {
-			err = s.activateLatestCheckoutDraft(activateCtx, sub, paymentAt)
-		} else {
-			sub.SubscriptionStatus = types.SubscriptionStatusActive
-			err = s.SubRepo.Update(activateCtx, sub)
-		}
-		if err != nil {
+		if err := s.activateCheckoutDraft(activateCtx, sub, paymentAt); err != nil {
 			return err
 		}
 	}
@@ -167,8 +160,8 @@ func (s *subscriptionService) activateDraftSubscription(ctx context.Context, sub
 	return nil
 }
 
-// Checkout has already priced the invoice. Only the status changes on the current term.
-func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, draft *subscription.Subscription, paymentAt time.Time) error {
+// Settlement can race a cancellation edit. Activate the current row without rewriting its term.
+func (s *subscriptionService) activateCheckoutDraft(ctx context.Context, draft *subscription.Subscription, paymentAt time.Time) error {
 	var current *subscription.Subscription
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		locked, err := lockSubscriptionForPricing(txCtx, s.ServiceParams, draft)
@@ -181,8 +174,10 @@ func (s *subscriptionService) activateLatestCheckoutDraft(ctx context.Context, d
 		case types.SubscriptionStatusActive:
 			return nil
 		case types.SubscriptionStatusDraft:
-			if err := validateLatestCheckoutEnd(locked.EndDate, paymentAt); err != nil {
-				return err
+			if locked.PricingMode == types.SubscriptionPricingLatest {
+				if err := validateLatestCheckoutEnd(locked.EndDate, paymentAt); err != nil {
+					return err
+				}
 			}
 
 			locked.SubscriptionStatus = types.SubscriptionStatusActive

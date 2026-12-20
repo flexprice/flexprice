@@ -1104,6 +1104,32 @@ func (s *CheckoutPollSuite) seedAutoChargeSession() (*domainCheckout.CheckoutSes
 	return session, inv
 }
 
+func (s *CheckoutPollSuite) TestLatestSavedDebitKeepsValidatedDeadline() {
+	ctx := s.GetContext()
+	session, inv := s.seedAutoChargeSession()
+	session.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION)
+	session.CreatedAt = clock.Now().Add(-time.Hour)
+	session.PaymentProviderConfig.PaymentMethod = types.PaymentMethodTypeCard
+	s.provider.charged = true
+	s.provider.chargedMethod = types.PaymentMethodTypeCard
+
+	sub, err := s.svc.SubRepo.Get(ctx, s.subscriptionID)
+	s.Require().NoError(err)
+	deadline := session.CreatedAt.Add(72 * time.Hour)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.EndDate = lo.ToPtr(deadline.Add(time.Second))
+	s.Require().NoError(s.svc.SubRepo.Update(ctx, sub))
+
+	limit, err := s.svc.createPayFirstSession(ctx, session)
+	s.Require().NoError(err)
+	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv, limit))
+
+	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CheckoutStatusPending, stored.CheckoutStatus)
+	s.Equal(deadline, stored.ExpiresAt)
+}
+
 // Chargebee charges inside the create call and can webhook before it returns. The webhook
 // must find the session by its payment, and the fulfilment must not reset what it completed.
 func (s *CheckoutPollSuite) TestFulfil_WebhookDuringProviderCall() {
@@ -1120,7 +1146,7 @@ func (s *CheckoutPollSuite) TestFulfil_WebhookDuringProviderCall() {
 		s.Require().NoError(s.svc.CompleteCheckoutSession(ctx, found[0].ID, nil))
 	}
 
-	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv))
+	s.Require().NoError(s.svc.fulfillCheckoutSession(ctx, session, inv, time.Time{}))
 
 	s.Equal(types.CheckoutStatusCompleted, session.CheckoutStatus)
 	stored, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
@@ -1153,7 +1179,7 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 				}
 			}
 
-			err := s.svc.fulfillCheckoutSession(ctx, session, inv)
+			err := s.svc.fulfillCheckoutSession(ctx, session, inv, time.Time{})
 
 			if tt.wantErr {
 				s.Require().Error(err)
