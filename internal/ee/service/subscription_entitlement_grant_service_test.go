@@ -314,3 +314,71 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantWindowMustFitNewPeriod() 
 	s.Equal(types.SubscriptionStatusDraft, saved.SubscriptionStatus)
 	s.True(saved.StartDate.Equal(march))
 }
+
+func (s *SubscriptionServiceSuite) TestLatestDraftGrantChecksOnlyCoveredPeriods() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	march := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	opening := march.AddDate(0, 0, -2)
+	april := march.AddDate(0, 1, 0)
+
+	for _, tc := range []struct {
+		name               string
+		days               int
+		tierStart, tierEnd time.Time
+		wantErr            string
+	}{
+		{"seven day grant starts after the short February opening", 7, time.Time{}, time.Time{}, ""},
+		{"tiered price ends exactly when the first grant period starts", 0, opening, march, ""},
+		{"tiered price enters the first grant period", 0, opening, march.Add(time.Hour), "tiered"},
+		{"tiered price starts when grant coverage ends", 0, april, april.AddDate(0, 1, 0), ""},
+		{"scheduled price overlaps the end of the grant period", 0, april.Add(-time.Hour), april.AddDate(0, 1, 0), "tiered"},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			grant := dto.CreateSubscriptionEntitlementGrantRequest{
+				GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+				GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+				StartDate:         &march,
+				EndDate:           &april,
+			}
+			if tc.days > 0 {
+				grant.GrantDurationUnit = types.EntitlementGrantDurationUnitDay
+				grant.GrantDurationValue = &tc.days
+			}
+
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.SubscriptionStatus = types.SubscriptionStatusDraft
+			req.BillingCycle = types.BillingCycleCalendar
+			req.StartDate = &march
+			req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{grant}
+			draft, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+
+			if !tc.tierEnd.IsZero() {
+				flat, err := s.GetStores().PriceRepo.Get(ctx, "price_"+plan.ID)
+				s.Require().NoError(err)
+				tier := flat.CopyWith(ctx, nil)
+				tier.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+				tier.BillingModel = types.BILLING_MODEL_TIERED
+				tier.TierMode = types.BILLING_TIER_SLAB
+				tier.StartDate = &tc.tierStart
+				tier.EndDate = &tc.tierEnd
+				s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, tier))
+			}
+
+			_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &opening})
+			if tc.wantErr != "" {
+				s.Require().ErrorContains(err, tc.wantErr)
+				return
+			}
+			s.Require().NoError(err)
+			active, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
+			s.Require().NoError(err)
+			s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
+			s.True(active.CurrentPeriodEnd.Equal(march))
+		})
+	}
+}
