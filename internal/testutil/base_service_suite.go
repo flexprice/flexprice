@@ -258,7 +258,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	lineItemStore.prices = priceStore
 	lineItemStore.subscriptions = subStore
 	planPriceSyncStore := NewInMemoryPlanPriceSyncStore(priceStore, subStore, lineItemStore)
-	addonAssociationStore := NewInMemoryAddonAssociationStore()
+	addonAssociationStore := subStore.addonAssociations
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
 	couponStore := NewInMemoryCouponStore()
 	tenantStore := NewInMemoryTenantStore()
@@ -287,7 +287,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		UserRepo:                     NewInMemoryUserStore(),
 		TenantRepo:                   tenantStore,
 		EnvironmentRepo:              NewInMemoryEnvironmentStore(),
-		EntitlementRepo:              NewInMemoryEntitlementStore(),
+		EntitlementRepo:              subStore.entitlements,
 		EntitlementGrantRepo:         NewInMemoryEntitlementGrantStore(),
 		FeatureRepo:                  NewInMemoryFeatureStore(),
 		TaskRepo:                     NewInMemoryTaskStore(),

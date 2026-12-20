@@ -15,6 +15,9 @@ import (
 // InMemorySubscriptionStore implements subscription.Repository
 type InMemorySubscriptionStore struct {
 	*InMemoryStore[*subscription.Subscription]
+	entitlements      *InMemoryEntitlementStore
+	addonAssociations *InMemoryAddonAssociationStore
+
 	lineItems     map[string][]*subscription.SubscriptionLineItem // map[subscriptionID][]lineItems (initial batch from CreateWithLineItems)
 	lineItemStore *InMemorySubscriptionLineItemStore              // optional: when set, GetWithLineItems merges in line items created via SubscriptionLineItemRepo.Create
 	invoiceStore  *InMemoryInvoiceStore                           // optional: when set, MarkOverdueGatedSubscriptionsIncomplete checks invoices
@@ -26,6 +29,9 @@ type InMemorySubscriptionStore struct {
 
 func NewInMemorySubscriptionStore() *InMemorySubscriptionStore {
 	return &InMemorySubscriptionStore{
+		entitlements:      NewInMemoryEntitlementStore(),
+		addonAssociations: NewInMemoryAddonAssociationStore(),
+
 		InMemoryStore: NewInMemoryStore[*subscription.Subscription](),
 		lineItems:     make(map[string][]*subscription.SubscriptionLineItem),
 		pauses:        make(map[string][]*subscription.SubscriptionPause),
@@ -254,12 +260,65 @@ func (s *InMemorySubscriptionStore) GetForUpdate(ctx context.Context, id string)
 	return s.Get(ctx, id)
 }
 
+func (s *InMemorySubscriptionStore) subscriptionFilter(ctx context.Context, f *types.SubscriptionFilter) (FilterFunc[*subscription.Subscription], error) {
+	if f == nil || (!f.HasSubscriptionGrant && f.AddonID == "") {
+		return subscriptionFilterFn, nil
+	}
+
+	var granted, attached map[string]bool
+	if f.HasSubscriptionGrant {
+		filter := types.NewNoLimitEntitlementFilter().WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION)
+		filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
+		configs, err := s.entitlements.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		granted = make(map[string]bool, len(configs))
+		for _, config := range configs {
+			if config.Status == types.StatusPublished && config.EntityType == types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION {
+				granted[config.EntityID] = true
+			}
+		}
+	}
+
+	if f.AddonID != "" {
+		filter := types.NewNoLimitAddonAssociationFilter()
+		filter.AddonIDs = []string{f.AddonID}
+		filter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
+		associations, err := s.addonAssociations.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		attached = make(map[string]bool, len(associations))
+		for _, association := range associations {
+			if association.Status == types.StatusPublished {
+				attached[association.EntityID] = true
+			}
+		}
+	}
+
+	return func(ctx context.Context, sub *subscription.Subscription, filter interface{}) bool {
+		if !subscriptionFilterFn(ctx, sub, filter) || sub.Status != types.StatusPublished {
+			return false
+		}
+
+		return (granted == nil || granted[sub.ID]) && (attached == nil || attached[sub.ID])
+	}, nil
+}
+
 func (s *InMemorySubscriptionStore) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
 	sortFn := subscriptionSortFn
 	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
 		sortFn = func(i, j *subscription.Subscription) bool { return i.ID < j.ID }
 	}
-	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, sortFn)
+	matches, err := s.subscriptionFilter(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	subs, err := s.InMemoryStore.List(ctx, filter, matches, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscriptions").
@@ -332,7 +391,12 @@ func (s *InMemorySubscriptionStore) ListByIDs(ctx context.Context, ids []string)
 	}), nil
 }
 func (s *InMemorySubscriptionStore) Count(ctx context.Context, filter *types.SubscriptionFilter) (int, error) {
-	count, err := s.InMemoryStore.Count(ctx, filter, subscriptionFilterFn)
+	matches, err := s.subscriptionFilter(ctx, filter)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := s.InMemoryStore.Count(ctx, filter, matches)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count subscriptions").

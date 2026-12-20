@@ -7,12 +7,15 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/coupon"
 	"github.com/flexprice/flexprice/ent/couponassociation"
+	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
@@ -801,43 +804,7 @@ func (o SubscriptionQueryOptions) filtersConstrainSubscriptionStatus(filters []*
 	return false
 }
 
-// applyEntityQueryOptions applies subscription-specific filters to the query
-func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) (SubscriptionQuery, error) {
-	var err error
-	if f == nil {
-		return query, nil
-	}
-
-	// Apply subscription IDs filter
-	if len(f.SubscriptionIDs) > 0 {
-		query = query.Where(subscription.IDIn(f.SubscriptionIDs...))
-	}
-
-	// Apply parent subscription IDs filter
-	if len(f.ParentSubscriptionIDs) > 0 {
-		query = query.Where(subscription.ParentSubscriptionIDIn(f.ParentSubscriptionIDs...))
-	}
-
-	// Apply subscription type filter
-	if len(f.SubscriptionTypes) > 0 {
-		query = query.Where(subscription.SubscriptionTypeIn(f.SubscriptionTypes...))
-	}
-
-	// Apply customer filter
-	if f.CustomerID != "" {
-		query = query.Where(subscription.CustomerID(f.CustomerID))
-	}
-
-	// Apply customer IDs filter
-	if len(f.CustomerIDs) > 0 {
-		query = query.Where(subscription.CustomerIDIn(f.CustomerIDs...))
-	}
-
-	// Apply invoicing customer filter
-	if len(f.InvoicingCustomerIDs) > 0 {
-		query = query.Where(subscription.InvoicingCustomerIDIn(f.InvoicingCustomerIDs...))
-	}
-
+func (o *SubscriptionQueryOptions) applyPricingFilters(ctx context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) SubscriptionQuery {
 	if f.PricingMode != "" {
 		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
 	}
@@ -856,9 +823,74 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}
 
+	if f.HasSubscriptionGrant {
+		query = query.Where(func(sel *sql.Selector) {
+			grants := sel.New().Select(entitlement.FieldEntityID).From(sql.Table(entitlement.Table))
+			entitlement.TenantID(types.GetTenantID(ctx))(grants)
+			entitlement.EnvironmentID(types.GetEnvironmentID(ctx))(grants)
+			entitlement.Status(string(types.StatusPublished))(grants)
+			entitlement.EntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION)(grants)
+			entitlement.GrantScope(types.EntitlementGrantScopeSubscription)(grants)
+			sel.Where(sql.In(sel.C(subscription.FieldID), grants))
+		})
+	}
+
+	if f.AddonID != "" {
+		query = query.Where(func(sel *sql.Selector) {
+			associations := sel.New().Select(addonassociation.FieldEntityID).From(sql.Table(addonassociation.Table))
+			addonassociation.TenantID(types.GetTenantID(ctx))(associations)
+			addonassociation.EnvironmentID(types.GetEnvironmentID(ctx))(associations)
+			addonassociation.Status(string(types.StatusPublished))(associations)
+			addonassociation.EntityType(string(types.AddonAssociationEntityTypeSubscription))(associations)
+			addonassociation.AddonID(f.AddonID)(associations)
+			sel.Where(sql.In(sel.C(subscription.FieldID), associations))
+		})
+	}
+
+	return query
+}
+
+func (o *SubscriptionQueryOptions) applyIDFilters(f *types.SubscriptionFilter, query SubscriptionQuery) SubscriptionQuery {
+	if len(f.SubscriptionIDs) > 0 {
+		query = query.Where(subscription.IDIn(f.SubscriptionIDs...))
+	}
+
+	if len(f.ParentSubscriptionIDs) > 0 {
+		query = query.Where(subscription.ParentSubscriptionIDIn(f.ParentSubscriptionIDs...))
+	}
+
+	if len(f.SubscriptionTypes) > 0 {
+		query = query.Where(subscription.SubscriptionTypeIn(f.SubscriptionTypes...))
+	}
+
+	if f.CustomerID != "" {
+		query = query.Where(subscription.CustomerID(f.CustomerID))
+	}
+
+	if len(f.CustomerIDs) > 0 {
+		query = query.Where(subscription.CustomerIDIn(f.CustomerIDs...))
+	}
+
+	if len(f.InvoicingCustomerIDs) > 0 {
+		query = query.Where(subscription.InvoicingCustomerIDIn(f.InvoicingCustomerIDs...))
+	}
+
 	if f.IDAfter != "" {
 		query = query.Where(subscription.IDGT(f.IDAfter))
 	}
+
+	return query
+}
+
+// applyEntityQueryOptions applies subscription-specific filters to the query
+func (o *SubscriptionQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) (SubscriptionQuery, error) {
+	var err error
+	if f == nil {
+		return query, nil
+	}
+
+	query = o.applyIDFilters(f, query)
+	query = o.applyPricingFilters(ctx, f, query)
 
 	// Apply subscription status filter
 	if len(f.SubscriptionStatus) > 0 {

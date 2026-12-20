@@ -321,9 +321,11 @@ func (s PauseStatus) Validate() error {
 
 // SubscriptionFilter represents filters for subscription queries
 type SubscriptionFilter struct {
-	PricingMode      SubscriptionPricingMode `json:"-" form:"-"`
-	PriceCurrency    string                  `json:"-" form:"-"`
-	PricePeriodCount int                     `json:"-" form:"-"`
+	HasSubscriptionGrant bool                    `json:"-" form:"-"`
+	AddonID              string                  `json:"-" form:"-"`
+	PricingMode          SubscriptionPricingMode `json:"-" form:"-"`
+	PriceCurrency        string                  `json:"-" form:"-"`
+	PricePeriodCount     int                     `json:"-" form:"-"`
 
 	*QueryFilter
 	*TimeRangeFilter

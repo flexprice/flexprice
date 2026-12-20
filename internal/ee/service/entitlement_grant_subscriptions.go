@@ -11,7 +11,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/addonassociation"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -453,31 +452,13 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 	if s.EntitlementRepo == nil {
 		return nil, nil, nil
 	}
-	ecs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter())
-	if err != nil || len(ecs) == 0 {
-		return nil, nil, err
-	}
 
-	bySubscription := lo.GroupBy(ecs, func(ec *entitlement.Entitlement) string { return ec.EntityID })
-	subIDs := lo.Keys(bySubscription)
-
-	if entityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
-		assocFilter := types.NewNoLimitAddonAssociationFilter()
-		assocFilter.AddonIDs = []string{entityID}
-		assocFilter.EntityIDs = subIDs
-		assocFilter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
-		assocs, err := s.AddonAssociationRepo.List(ctx, assocFilter)
-		if err != nil {
-			return nil, nil, err
-		}
-		subIDs = lo.Uniq(lo.Map(assocs, func(a *addonassociation.AddonAssociation, _ int) string { return a.EntityID }))
-		if len(subIDs) == 0 {
-			return nil, nil, nil
-		}
+	if entityID == "" {
+		return nil, nil, ierr.NewError("missing grant owner ID").Mark(ierr.ErrValidation)
 	}
 
 	subFilter := types.NewNoLimitSubscriptionFilter()
-	subFilter.SubscriptionIDs = subIDs
+	subFilter.HasSubscriptionGrant = true
 	subFilter.SubscriptionStatus = []types.SubscriptionStatus{
 		types.SubscriptionStatusActive,
 		types.SubscriptionStatusTrialing,
@@ -485,16 +466,26 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 		types.SubscriptionStatusIncomplete,
 		types.SubscriptionStatusPaused,
 	}
-	if entityType == types.ENTITLEMENT_ENTITY_TYPE_PLAN {
+	switch entityType {
+	case types.ENTITLEMENT_ENTITY_TYPE_PLAN:
 		subFilter.PlanID = entityID
+	case types.ENTITLEMENT_ENTITY_TYPE_ADDON:
+		subFilter.AddonID = entityID
+	default:
+		return nil, nil, ierr.NewError("expected a plan or add-on for grant eligibility").Mark(ierr.ErrValidation)
 	}
 
 	subs, err := s.SubRepo.List(ctx, subFilter)
+	if err != nil || len(subs) == 0 {
+		return nil, nil, err
+	}
+
+	configs, err := s.subscriptionEntitlementGrantConfigsBySub(ctx, subs)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return subs, bySubscription, nil
+	return subs, configs, nil
 }
 
 // updateSubscriptionEntitlementGrant changes a subscription entitlement grant's quota. The live window closes and a successor
@@ -676,15 +667,12 @@ func (s *entitlementGrantService) measureSubscriptionEntitlementGrantWindows(ctx
 	return nil
 }
 
-// subscriptionEntitlementGrantConfigFilter matches the published subscription entitlement grants on subIDs, or on every
-// subscription when none are given.
-func subscriptionEntitlementGrantConfigFilter(subIDs ...string) *types.EntitlementFilter {
+// An empty EntityIDs filter would select all subscriptions. Callers must supply at least one ID.
+func subscriptionEntitlementGrantConfigFilter(subID string, additionalIDs ...string) *types.EntitlementFilter {
 	filter := types.NewNoLimitEntitlementFilter().
 		WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION).
+		WithEntityIDs(append([]string{subID}, additionalIDs...)).
 		WithStatus(types.StatusPublished)
-	if len(subIDs) > 0 {
-		filter = filter.WithEntityIDs(subIDs)
-	}
 	filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
 	return filter
 }
@@ -706,12 +694,22 @@ func (s *entitlementGrantService) subscriptionEntitlementGrantConfigsBySub(
 	ctx context.Context,
 	subs []*subscription.Subscription,
 ) (map[string][]*entitlement.Entitlement, error) {
-	subIDs := lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID })
-	ecs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(subIDs...))
-	if err != nil {
-		return nil, err
+	// Keep the ID list below Postgres's parameter limit, even for large plans.
+	const batchSize = 1000
+	bySubscription := make(map[string][]*entitlement.Entitlement, len(subs))
+	for batch := range slices.Chunk(subs, batchSize) {
+		ids := lo.Map(batch, func(sub *subscription.Subscription, _ int) string { return sub.ID })
+		configs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(ids[0], ids[1:]...))
+		if err != nil {
+			return nil, err
+		}
+
+		for _, config := range configs {
+			bySubscription[config.EntityID] = append(bySubscription[config.EntityID], config)
+		}
 	}
-	return lo.GroupBy(ecs, func(ec *entitlement.Entitlement) string { return ec.EntityID }), nil
+
+	return bySubscription, nil
 }
 
 // SubscriptionEntitlementGrantState is the ledger of the subscription's own grants, or nil when it has none.

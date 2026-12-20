@@ -90,6 +90,7 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"price filter and single subscription pages", (*planPricingFixture).filters},
 		{"bounded search", (*planPricingFixture).limits},
 		{"price and meter eligibility before limit", (*planPricingFixture).rateOwners},
+		{"grant eligibility by plan and add-on", (*planPricingFixture).grantOwners},
 		{"sync maintains both modes", (*planPricingFixture).sync},
 		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
@@ -439,4 +440,61 @@ func (p *planPricingFixture) hiddenLines(t *testing.T, ctx context.Context) {
 	require.True(t, ierr.IsNotFound(err), "%v", err)
 	_, err = p.lr.GetForUpdate(ctx, id)
 	require.True(t, ierr.IsNotFound(err), "%v", err)
+}
+
+func (p *planPricingFixture) grantOwners(t *testing.T, ctx context.Context) {
+	otherTenant, otherEnv := types.GenerateUUID(), types.GenerateUUID()
+	addonID := types.GenerateUUID()
+	t.Cleanup(func() {
+		for _, table := range []string{"entitlements", "addon_associations"} {
+			p.exec(t, context.WithoutCancel(ctx), "DELETE FROM "+table+" WHERE tenant_id IN ($1,$2) AND environment_id IN ($3,$4) AND entity_id IN ($5,$6)",
+				p.tenant, otherTenant, p.env, otherEnv, p.latest, p.manual)
+		}
+	})
+
+	grant := func(tenant, env, subscriptionID, scope, status string) {
+		p.exec(t, ctx, `INSERT INTO entitlements
+			(id,tenant_id,environment_id,created_at,updated_at,entity_type,entity_id,grant_scope,status,end_date)
+			VALUES ($1,$2,$3,now(),now(),'SUBSCRIPTION',$4,$5,$6,$7)`,
+			types.GenerateUUID(), tenant, env, subscriptionID, scope, status, p.start.AddDate(0, 0, 5))
+	}
+
+	// An allowance earned earlier in a covered cycle still counts.
+	grant(p.tenant, p.env, p.latest, "subscription", "published")
+	grant(otherTenant, p.env, p.manual, "subscription", "published")
+	grant(p.tenant, otherEnv, p.manual, "subscription", "published")
+	grant(p.tenant, p.env, p.manual, "subscription", "archived")
+	grant(p.tenant, p.env, p.manual, "feature", "published")
+
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.HasSubscriptionGrant = true
+	filter.PlanID = p.planID
+	subs, err := p.sr.List(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, subs, 1)
+	require.Equal(t, p.latest, subs[0].ID)
+
+	grant(p.tenant, p.env, p.manual, "subscription", "published")
+	attach := func(tenant, env, subscriptionID, status string) {
+		p.exec(t, ctx, `INSERT INTO addon_associations
+			(id,tenant_id,environment_id,created_at,updated_at,entity_type,entity_id,addon_id,status)
+			VALUES ($1,$2,$3,now(),now(),'subscription',$4,$5,$6)`,
+			types.GenerateUUID(), tenant, env, subscriptionID, addonID, status)
+	}
+	attach(p.tenant, p.env, p.manual, "published")
+	attach(otherTenant, p.env, p.latest, "published")
+	attach(p.tenant, otherEnv, p.latest, "published")
+	attach(p.tenant, p.env, p.latest, "archived")
+
+	filter.PlanID = ""
+	filter.AddonID = addonID
+	subs, err = p.sr.List(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, subs, 1)
+	require.Equal(t, p.manual, subs[0].ID)
+
+	filter.AddonID = types.GenerateUUID()
+	count, err := p.sr.Count(ctx, filter)
+	require.NoError(t, err)
+	require.Zero(t, count)
 }
