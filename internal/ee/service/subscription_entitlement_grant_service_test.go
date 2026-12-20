@@ -650,3 +650,57 @@ func (s *SubscriptionServiceSuite) TestLatestGrantMultiDayBillingBoundaries() {
 		})
 	}
 }
+
+func (s *SubscriptionServiceSuite) TestLatestGrantAndFixedTermExtensionBothOrders() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	params := s.service.(*subscriptionService).ServiceParams
+	end := clock.Now().Truncate(time.Second).AddDate(0, 0, 10)
+	later := end.AddDate(0, 0, 1)
+	grant := dto.CreateSubscriptionEntitlementGrantRequest{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+	}
+	for _, tc := range []struct {
+		name       string
+		grantFirst bool
+	}{
+		{"scheduled date extends a finite subscription", true},
+		{"grant request read the old end before extension", false},
+	} {
+		s.Run(tc.name, func() {
+			plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+			req := s.checkoutCreateRequest(plan.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			req.EndDate = &end
+			if tc.grantFirst {
+				req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{grant}
+			}
+			sub, err := s.service.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+
+			change := tieredGrantPlanPrice(plan.ID, s.testData.meters.apiCalls.ID)
+			change.StartDate = &end
+			_, err = NewPriceService(params).CreatePrice(ctx, change)
+			s.Require().NoError(err)
+
+			_, err = s.service.CancelSubscription(ctx, sub.ID, &dto.CancelSubscriptionRequest{
+				CancellationType: types.CancellationTypeScheduledDate, CancelAt: &later, Reason: "scheduled",
+			})
+			if tc.grantFirst {
+				s.Require().ErrorContains(err, "tiered")
+				saved, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+				s.Require().NoError(err)
+				s.True(lo.FromPtr(saved.EndDate).Equal(end))
+				s.Nil(saved.CancelAt)
+				return
+			}
+
+			s.Require().NoError(err)
+			svc := NewEntitlementService(params)
+			_, err = svc.CreateSubscriptionEntitlementGrant(ctx, grant.ToCreateEntitlementRequest(sub.ID), sub.Subscription)
+			s.Require().ErrorContains(err, "tiered")
+		})
+	}
+}
