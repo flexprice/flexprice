@@ -52,8 +52,9 @@ type fakeCheckoutProvider struct {
 	mu    sync.Mutex
 	calls []interfaces.PaymentStateRequest
 
-	state *interfaces.PaymentState
-	err   error
+	refunds []string
+	state   *interfaces.PaymentState
+	err     error
 
 	// linkRequests records what callCheckoutProvider asked for, so a test can assert on
 	// the expiry we send rather than recomputing it.
@@ -97,6 +98,13 @@ func (f *fakeCheckoutProvider) FetchPaymentState(
 		return nil, f.err
 	}
 	return f.state, nil
+}
+
+func (f *fakeCheckoutProvider) RefundLateCapturedPayment(_ context.Context, paymentID, gatewayID string, _ interfaces.PaymentService) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refunds = append(f.refunds, paymentID, gatewayID)
+	return nil
 }
 
 func (f *fakeCheckoutProvider) callCount() int {
@@ -338,6 +346,47 @@ func (s *CheckoutPollSuite) seedSession(
 	}
 	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, session))
 	return session
+}
+
+func (s *CheckoutPollSuite) TestLatestPaymentTimeOnPoll() {
+	ctx := s.GetContext()
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, tc := range []struct {
+		name   string
+		paidAt time.Time
+		status types.CheckoutStatus
+	}{
+		{"timely capture observed later", now.Add(-3 * time.Minute), types.CheckoutStatusCompleted},
+		{"payment after the deadline", now.Add(-time.Minute), types.CheckoutStatusExpired},
+	} {
+		s.Run(tc.name, func() {
+			session := s.seedSession(types.CheckoutStatusPending, "plink_001", "")
+			sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.subscriptionID)
+			s.Require().NoError(err)
+			sub.PricingMode = types.SubscriptionPricingLatest
+			sub.StartDate = now.Add(-time.Hour)
+			sub.CurrentPeriodStart = sub.StartDate
+			sub.EndDate = lo.ToPtr(now.Add(-90 * time.Second))
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			session.CreatedAt = sub.StartDate
+			session.ExpiresAt = now.Add(-2 * time.Minute)
+			s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+
+			s.provider.state = &interfaces.PaymentState{
+				Status:           types.PaymentStatusSucceeded,
+				GatewayPaymentID: "pay_rzp_001",
+				PaymentEventAt:   &tc.paidAt,
+			}
+			got, err := s.svc.GetAndReconcile(ctx, session.ID, types.Expand{})
+			s.Require().NoError(err)
+			s.Equal(tc.status, got.CheckoutStatus)
+			if tc.status == types.CheckoutStatusExpired {
+				s.Equal([]string{*session.CheckoutPaymentID, "pay_rzp_001"}, s.provider.refunds)
+			} else {
+				s.Empty(s.provider.refunds)
+			}
+		})
+	}
 }
 
 // ── the headline case ────────────────────────────────────────────────────────
