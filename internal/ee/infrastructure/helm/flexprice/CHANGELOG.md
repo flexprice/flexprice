@@ -29,8 +29,9 @@ FlexPrice app release.
   while no incident is open: switching it moves the state file to the volume
   without migrating the current snapshot. The sent-tick usage ledger is in
   memory and not persisted, so after each restart exact-total verification
-  needs a new full hour of batches and the hourly analytics check needs three
-  closed hours; avoid repeated releases inside those windows.
+  needs one complete clock hour of batches plus the grace period (up to about
+  two hours) and the hourly analytics check needs three complete clock hours
+  (up to about four); avoid repeated releases inside those windows.
 - **The app image's trust now covers the probe pod**, which holds the probe API
   key and Slack webhook (and the bootstrap Secret token when bootstrap is on).
   Verify the app artifact (digest pinning, signature) as for the app itself.
