@@ -628,6 +628,7 @@ func buildWorkerConfig(
 			// Invoice recalculation (v2)
 			invoiceActs.RecalculateInvoiceActivity,
 			marketplaceFlushActivities.MarketplaceSubscriptionFinalUsageFlushActivity,
+			marketplaceFlushActivities.PublishMarketplaceFlushWebhookActivity,
 		)
 
 	case types.TemporalTaskQueueInvoice:

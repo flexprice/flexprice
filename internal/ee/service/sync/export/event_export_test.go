@@ -3,6 +3,7 @@ package export
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gocarina/gocsv"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 // MeterUsageEventsExporter reads meter_usage, which has no price, subscription or feature IDs:
@@ -24,7 +26,7 @@ func newExporterWithMeterUsage(t *testing.T) (*MeterUsageEventsExporter, *testut
 	t.Helper()
 	muStore := testutil.NewInMemoryMeterUsageStore()
 	log := logger.NewNoopLogger()
-	return NewMeterUsageEventsExporter(muStore, testutil.NewInMemoryPriceStore(), nil, nil, log), muStore
+	return NewMeterUsageEventsExporter(muStore, testutil.NewInMemoryPriceStore(), nil, nil, nil, log), muStore
 }
 
 func exportRequest(tenantID, envID string, now time.Time) *dto.ExportRequest {
@@ -268,13 +270,13 @@ type countOverrideMeterUsageRepo struct {
 	fetchCalls int
 }
 
-func (r *countOverrideMeterUsageRepo) CountMeterUsageForExport(context.Context, time.Time, time.Time) (int, error) {
+func (r *countOverrideMeterUsageRepo) CountMeterUsageForExport(context.Context, time.Time, time.Time, []string) (int, error) {
 	return r.count, nil
 }
 
-func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, batchSize, offset int) ([]*events.MeterUsage, error) {
+func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize, offset int) ([]*events.MeterUsage, error) {
 	r.fetchCalls++
-	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, batchSize, offset)
+	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs, batchSize, offset)
 }
 
 // TestMeterUsageEventsExporter_PrepareData_RejectsOverVolumeLimit verifies the cheap count
@@ -290,7 +292,7 @@ func TestMeterUsageEventsExporter_PrepareData_RejectsOverVolumeLimit(t *testing.
 		MeterUsageRepository: store,
 		count:                maxExportRows + 1,
 	}
-	exporter := NewMeterUsageEventsExporter(repo, testutil.NewInMemoryPriceStore(), nil, nil, logger.NewNoopLogger())
+	exporter := NewMeterUsageEventsExporter(repo, testutil.NewInMemoryPriceStore(), nil, nil, nil, logger.NewNoopLogger())
 
 	_, _, err := exporter.PrepareData(ctx, exportRequest(tenantID, envID, now))
 	if err == nil {
@@ -306,7 +308,7 @@ func TestEventsExporter_WriteData(t *testing.T) {
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(time.Hour)
 	store := testutil.NewInMemoryEventStore()
-	exporter := NewEventsExporter(store, logger.NewNoopLogger())
+	exporter := NewEventsExporter(store, nil, logger.NewNoopLogger())
 	request := &dto.ExportRequest{TenantID: "tenant-1", EnvID: "env-1", StartTime: start, EndTime: end, EntityType: types.ScheduledTaskEntityTypeRawEvents}
 
 	var buf strings.Builder
@@ -350,4 +352,74 @@ func TestEventsExporter_WriteData(t *testing.T) {
 	if got.CustomerID != "cus_1" || got.ExternalCustomerID != "cust-1" || got.Source != "sdk" || got.Properties != `{"k":"v"}` || got.Timestamp != "2026-12-01T00:01:00.125Z" || got.IngestedAt != "2026-12-01T00:01:00.125Z" {
 		t.Errorf("row mapping: %+v", got)
 	}
+}
+
+func TestEventExporters_CustomerScope(t *testing.T) {
+	ts := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	seed := func(t *testing.T, ctx context.Context) (Exporter, Exporter) {
+		t.Helper()
+		customers, _ := twoCustomers(t)
+		muStore := testutil.NewInMemoryMeterUsageStore()
+		eventStore := testutil.NewInMemoryEventStore()
+		for i, ext := range []string{"ext-a", "ext-a", "ext-b"} {
+			id := fmt.Sprintf("evt-%d", i)
+			ev := events.Event{ID: id, TenantID: "t1", EnvironmentID: "e1", EventName: "api_call", ExternalCustomerID: ext, Timestamp: ts, IngestedAt: ts}
+			require.NoError(t, muStore.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{Event: ev, MeterID: "m1", QtyTotal: decimal.NewFromInt(1), UniqueHash: id}}))
+			require.NoError(t, eventStore.BulkInsertEvents(ctx, []*events.Event{&ev}))
+		}
+		log := logger.NewNoopLogger()
+		return NewMeterUsageEventsExporter(muStore, testutil.NewInMemoryPriceStore(), customers, nil, nil, log),
+			NewEventsExporter(eventStore, customers, log)
+	}
+
+	tests := []struct {
+		name    string
+		request func(types.ScheduledTaskEntityType) *dto.ExportRequest
+		want    []string
+	}{
+		{"one customer", func(e types.ScheduledTaskEntityType) *dto.ExportRequest { return scopedRequest(e, "a") }, []string{"ext-a", "ext-a"}},
+		{"filter matches no one", func(e types.ScheduledTaskEntityType) *dto.ExportRequest { return scopedRequest(e, "zz") }, nil},
+		{"unfiltered", unscopedRequest, []string{"ext-a", "ext-a", "ext-b"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "t1"), "e1")
+			usage, raw := seed(t, ctx)
+			for entity, exporter := range map[types.ScheduledTaskEntityType]Exporter{
+				types.ScheduledTaskEntityTypeEvents:    usage,
+				types.ScheduledTaskEntityTypeRawEvents: raw,
+			} {
+				out, count, err := exporter.PrepareData(ctx, tc.request(entity))
+				require.NoError(t, err, entity)
+				require.Equal(t, len(tc.want), count, entity)
+				_, rows := parseCSVOutput(t, out)
+				var got []string
+				for _, row := range rows {
+					got = append(got, row[3])
+				}
+				sort.Strings(got)
+				require.Equal(t, tc.want, got, entity)
+			}
+		})
+	}
+}
+
+func TestMeterUsageEventsExporter_VolumeCountsFilteredCustomers(t *testing.T) {
+	customers, ctx := twoCustomers(t)
+	repo := &customerCapturingMeterUsageRepo{MeterUsageRepository: testutil.NewInMemoryMeterUsageStore()}
+	exporter := NewMeterUsageEventsExporter(repo, testutil.NewInMemoryPriceStore(), customers, nil, nil, logger.NewNoopLogger())
+
+	_, _, err := exporter.PrepareData(ctx, scopedRequest(types.ScheduledTaskEntityTypeEvents, "b"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"ext-b"}, repo.countedCustomers)
+}
+
+type customerCapturingMeterUsageRepo struct {
+	events.MeterUsageRepository
+	countedCustomers []string
+}
+
+func (r *customerCapturingMeterUsageRepo) CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string) (int, error) {
+	r.countedCustomers = externalCustomerIDs
+	return r.MeterUsageRepository.CountMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs)
 }

@@ -179,6 +179,10 @@ func (b TimeOfDayBucket) Validate() error {
 
 // WindowCapacity reports reserved and unused capacity in the commitment's native units.
 type WindowCapacity struct {
+	// AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost.
+	AllocatedCommitmentCost decimal.Decimal `json:"allocated_commitment_cost,omitzero" swaggertype:"string"`
+	// Idle allocation follows period weights when analytics groups the remaining capacity.
+	AllocatedIdleCost decimal.Decimal `json:"-" swaggerignore:"true"`
 	CommittedQuantity decimal.Decimal `json:"committed_quantity,omitzero" swaggertype:"string"`
 	UnusedQuantity    decimal.Decimal `json:"unused_quantity,omitzero" swaggertype:"string"`
 	CommittedAmount   decimal.Decimal `json:"committed_amount,omitzero" swaggertype:"string"`
@@ -188,10 +192,12 @@ type WindowCapacity struct {
 // AddCapacity combines allocations without mixing money and usage units.
 func (wc WindowCapacity) AddCapacity(other WindowCapacity) WindowCapacity {
 	return WindowCapacity{
-		CommittedQuantity: wc.CommittedQuantity.Add(other.CommittedQuantity),
-		UnusedQuantity:    wc.UnusedQuantity.Add(other.UnusedQuantity),
-		CommittedAmount:   wc.CommittedAmount.Add(other.CommittedAmount),
-		UnusedAmount:      wc.UnusedAmount.Add(other.UnusedAmount),
+		AllocatedCommitmentCost: wc.AllocatedCommitmentCost.Add(other.AllocatedCommitmentCost),
+		AllocatedIdleCost:       wc.AllocatedIdleCost.Add(other.AllocatedIdleCost),
+		CommittedQuantity:       wc.CommittedQuantity.Add(other.CommittedQuantity),
+		UnusedQuantity:          wc.UnusedQuantity.Add(other.UnusedQuantity),
+		CommittedAmount:         wc.CommittedAmount.Add(other.CommittedAmount),
+		UnusedAmount:            wc.UnusedAmount.Add(other.UnusedAmount),
 	}
 }
 

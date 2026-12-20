@@ -758,6 +758,12 @@ e2eprobe:
     # the same upgrade that brings in the chart.
     tag: ""
     pullPolicy: IfNotPresent
+  # Container command; empty uses the image's own CMD, so the pod spec of an
+  # existing release does not change on upgrade. The main flexprice image also
+  # carries /app/e2eprobe but its CMD is the server: to run the probe from it,
+  # set image.repository to ghcr.io/flexprice/flexprice, image.tag to an app
+  # version built with the probe, and command to ["./e2eprobe"].
+  command: []
   # replicas is hardcoded to 1 in templates/probe/deployment.yaml: a second
   # sender breaks the oracle's exact usage totals.
   existingSecret: e2eprobe-secrets
