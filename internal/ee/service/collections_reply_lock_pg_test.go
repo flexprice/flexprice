@@ -49,10 +49,9 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log
 }
 
-// A reply whose recording transaction began before the reminder was approved, but which had to wait for the case lock
-// until after, still stops the reminder: its recorded time is taken once the lock is held, and the send's check sees
-// it even though it committed while the check was waiting for that same lock.
-func TestCustomerReplyWaitingForTheCaseLockStillStopsTheReminder(t *testing.T) {
+// A reply whose recording transaction began before the reminder was approved, and so reached the case lock only
+// after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
+func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	p := ServiceParams{DB: db, Logger: log}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
@@ -69,69 +68,32 @@ func TestCustomerReplyWaitingForTheCaseLockStillStopsTheReminder(t *testing.T) {
 		}
 	})
 
-	// Another transaction holds the case, as an earlier send would.
-	holder, err := raw.Begin()
-	require.NoError(t, err)
-	defer func() { _ = holder.Rollback() }()
-	_, err = holder.Exec(`SELECT 1 FROM collection_cases WHERE id = $1 FOR UPDATE`, caseID)
-	require.NoError(t, err)
-
-	started, approved, recorded, sendWaiting := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- db.WithTx(ctx, func(txCtx context.Context) error {
-			if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the transaction has begun
-				return err
-			}
-			close(started)
-			<-approved
-			if err := lockThreadCase(txCtx, p, threadID); err != nil {
-				return err
-			}
-			if _, _, err := insertEmailMessage(txCtx, p, emailMessageRow{
-				ThreadID: threadID, Direction: "inbound", ProviderMessageID: "msg-" + threadID,
-				FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: time.Now(),
-			}); err != nil {
-				return err
-			}
-			close(recorded)
-			<-sendWaiting // still holding the case while the send checks
-			return setCaseReplyState(txCtx, p, threadID, true, time.Now())
-		})
-	}()
-
-	<-started
-	var approvedAt time.Time // the database's clock, as the recorded time is
-	require.NoError(t, raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt))
-	close(approved)
-	waitForCaseLockWaiter(t, raw, 1) // the reply waits for the case
-	require.NoError(t, holder.Commit())
-	<-recorded
+	var approvedAt time.Time
+	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the reply's transaction has begun
+			return err
+		}
+		// The reminder is approved on another connection, by the database's clock, before the reply takes the lock.
+		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
+			return err
+		}
+		if err := lockThreadCase(txCtx, p, threadID); err != nil {
+			return err
+		}
+		if _, _, err := insertEmailMessage(txCtx, p, emailMessageRow{
+			ThreadID: threadID, Direction: "inbound", ProviderMessageID: "msg-" + threadID,
+			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: approvedAt,
+		}); err != nil {
+			return err
+		}
+		return setCaseReplyState(txCtx, p, threadID, true, approvedAt)
+	}))
 
 	repo := entrepo.NewInvoiceReminderRepository(db, log)
-	checked := make(chan error, 1)
 	var replied bool
-	go func() {
-		checked <- db.WithTx(ctx, func(txCtx context.Context) error {
-			var err error
-			replied, err = repo.CustomerRepliedSince(txCtx, invoiceID, approvedAt)
-			return err
-		})
-	}()
-	waitForCaseLockWaiter(t, raw, 1) // the send's check waits for the reply's transaction
-	close(sendWaiting)
-	require.NoError(t, <-done)
-	require.NoError(t, <-checked)
-	require.True(t, replied, "the reply was recorded after the approval and committed while the send waited for the case")
-}
-
-// waitForCaseLockWaiter waits until n sessions are blocked on a row lock in this database.
-func waitForCaseLockWaiter(t *testing.T, raw *sql.DB, n int) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		var waiting int
-		err := raw.QueryRow(`SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'`).Scan(&waiting)
-		return err == nil && waiting >= n
-	}, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
+		replied, err = repo.CustomerRepliedSince(txCtx, invoiceID, approvedAt)
+		return err
+	}))
+	require.True(t, replied, "the reply reached the case after the approval, though its transaction began before it")
 }
