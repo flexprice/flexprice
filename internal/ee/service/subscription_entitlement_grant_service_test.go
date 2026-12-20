@@ -423,11 +423,18 @@ func (s *SubscriptionServiceSuite) TestLatestDraftGrantWindowMustFitNewPeriod() 
 	}}
 	draft, err := s.service.CreateSubscription(ctx, req)
 	s.Require().NoError(err)
+
+	// A checkout can complete from this draft without changing its start date.
+	shortEnd := march.AddDate(0, 0, 29)
+	_, err = s.service.UpdateSubscription(ctx, draft.ID, dto.UpdateSubscriptionRequest{CancelAt: &shortEnd})
+	s.Require().ErrorContains(err, "grant window")
+
 	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &february})
 	s.Require().ErrorContains(err, "grant window")
 	saved, err := s.GetStores().SubscriptionRepo.Get(ctx, draft.ID)
 	s.Require().NoError(err)
 	s.Equal(types.SubscriptionStatusDraft, saved.SubscriptionStatus)
+	s.Nil(saved.EndDate)
 	s.True(saved.StartDate.Equal(march))
 }
 
