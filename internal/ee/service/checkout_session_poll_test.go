@@ -1298,20 +1298,17 @@ func (s *CheckoutPollSuite) TestLatestSavedDebitReconcilesLostResponseWithoutWeb
 		s.provider.acceptAt = clock.Now().Add(48 * time.Hour)
 		s.provider.state = &interfaces.PaymentState{Status: types.PaymentStatusSucceeded, GatewayPaymentID: "pay_captured"}
 
-		response, err := s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
-			SubscriptionPricingMode: sub.PricingMode,
-			CustomerID:              session.CustomerID,
-			Action:                  session.Action,
-			DraftInvoice:            inv,
-			Configuration:           session.Configuration.ToCheckoutConfiguration(),
-			Checkout: &dto.CheckoutParams{
-				PaymentProvider:       session.PaymentProvider,
-				PaymentProviderConfig: session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig(),
-			},
+		svc := &subscriptionService{ServiceParams: s.svc.ServiceParams}
+		response := &dto.SubscriptionResponse{Subscription: sub}
+		err = svc.startCreateSubscriptionCheckout(ctx, response, dto.NewInvoiceResponse(inv), &dto.CheckoutParams{
+			PaymentProvider:       session.PaymentProvider,
+			PaymentProviderConfig: session.PaymentProviderConfig.ToCheckoutPaymentProviderConfig(),
 		})
 		require.NoError(t, err)
-		require.Equal(t, types.CheckoutStatusCompleted, response.CheckoutStatus)
-		paid, err := s.svc.PaymentRepo.Get(ctx, *response.CheckoutPaymentID)
+		require.NotNil(t, response.CheckoutSession)
+		require.Equal(t, types.CheckoutStatusCompleted, response.CheckoutSession.CheckoutStatus)
+		require.Equal(t, types.SubscriptionStatusActive, response.SubscriptionStatus)
+		paid, err := s.svc.PaymentRepo.Get(ctx, *response.CheckoutSession.CheckoutPaymentID)
 		require.NoError(t, err)
 		require.Equal(t, types.PaymentStatusSucceeded, paid.PaymentStatus)
 		require.Equal(t, "pay_captured", lo.FromPtr(paid.GatewayPaymentID))
