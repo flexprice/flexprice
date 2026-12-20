@@ -2171,6 +2171,7 @@ func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() 
 	})
 	s.Require().True(ierr.IsValidation(err), "expected future prepayment rejection, got %v", err)
 	s.Nil(inv)
+	s.Empty(s.invoicesForSubscription(draft.ID))
 }
 
 func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstant() {

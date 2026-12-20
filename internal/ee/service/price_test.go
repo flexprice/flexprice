@@ -3483,6 +3483,9 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	sub := &subscription.Subscription{
 		ID:                 types.GenerateUUIDWithPrefix("subs"),
 		PricingMode:        types.SubscriptionPricingLatest,
+		Currency:           "USD",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
 		SubscriptionStatus: types.SubscriptionStatusDraft,
 		PlanID:             p.ID,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
@@ -3548,4 +3551,52 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	s.Require().NotNil(history.EndDate)
 	s.True(history.EndDate.Equal(future))
 	s.True(history.Amount.Equal(decimal.NewFromInt(100)))
+}
+
+func (s *PriceServiceSuite) TestLatestBackdatingMatchesBilledPrices() {
+	ctx := s.ctx
+	p := &plan.Plan{
+		ID: types.GenerateUUIDWithPrefix("plan"), Name: "Regional",
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+	}
+	s.Require().NoError(s.planRepo.Create(ctx, p))
+	sub := &subscription.Subscription{
+		ID: types.GenerateUUIDWithPrefix("subs"), PlanID: p.ID, Currency: "USD",
+		PricingMode: types.SubscriptionPricingLatest, SubscriptionStatus: types.SubscriptionStatusDraft,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID,
+	}
+	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
+	past := clock.Now().Add(-time.Hour)
+	for _, tc := range []struct {
+		name     string
+		currency string
+		period   types.BillingPeriod
+		count    int
+		reject   bool
+	}{
+		{"matching recurring", "usd", types.BILLING_PERIOD_MONTHLY, 1, true},
+		{"different currency", "eur", types.BILLING_PERIOD_MONTHLY, 1, false},
+		{"different period", "usd", types.BILLING_PERIOD_QUARTER, 1, false},
+		{"different count", "usd", types.BILLING_PERIOD_MONTHLY, 2, false},
+		{"same currency setup fee", "usd", types.BILLING_PERIOD_ONETIME, 1, true},
+		{"different currency setup fee", "eur", types.BILLING_PERIOD_ONETIME, 1, false},
+	} {
+		s.Run(tc.name, func() {
+			req := dto.CreatePriceRequest{
+				EntityID: p.ID, EntityType: types.PRICE_ENTITY_TYPE_PLAN, Type: types.PRICE_TYPE_FIXED,
+				BillingPeriod: tc.period, BillingPeriodCount: tc.count, Currency: tc.currency,
+				Amount: lo.ToPtr(decimal.NewFromInt(100)), BillingModel: types.BILLING_MODEL_FLAT_FEE,
+				InvoiceCadence: types.InvoiceCadenceAdvance, StartDate: &past,
+			}
+			rate, err := s.priceService.CreatePrice(ctx, req)
+			if tc.reject {
+				s.Require().True(ierr.IsValidation(err), "%v", err)
+				return
+			}
+			s.Require().NoError(err)
+			end := past.Add(30 * time.Minute)
+			s.Require().NoError(s.priceService.DeletePrice(ctx, rate.ID, dto.DeletePriceRequest{EndDate: &end}))
+		})
+	}
 }

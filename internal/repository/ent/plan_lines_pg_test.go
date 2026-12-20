@@ -90,7 +90,8 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"price filter and single subscription pages", (*planPricingFixture).filters},
 		{"bounded search", (*planPricingFixture).limits},
 		{"grant checks see plan entitlements committed after a cache fill", (*planPricingFixture).grantCheck},
-		{"manual sync only", (*planPricingFixture).sync},
+		{"sync maintains both modes", (*planPricingFixture).sync},
+		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
 		{"price end becomes visible outside the transaction only after commit", (*planPricingFixture).cache},
 	} {
@@ -289,13 +290,13 @@ func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
 	params := planpricesync.ListPlanLineItemsToCreateParams{PlanID: p.planID}
 	last, err := sync.GetLastSubscriptionIDInBatch(ctx, params)
 	require.NoError(t, err)
-	require.Equal(t, &p.manual, last)
+	require.Equal(t, max(p.manual, p.latest), *last)
 	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
  VALUES ($1,$2,$3,'published',now(),now(),1,'usd','USAGE','MONTHLY',1,'FLAT_FEE','PLAN',$4,$5,'ARREAR')`, types.GenerateUUIDWithPrefix("price"), p.tenant, p.env, p.planID, p.start)
 	missing, err := sync.ListPlanLineItemsToCreate(ctx, params)
 	require.NoError(t, err)
-	require.Len(t, missing, 1)
-	require.Equal(t, p.manual, missing[0].SubscriptionID)
+	require.Len(t, missing, 2)
+	require.ElementsMatch(t, []string{p.manual, p.latest}, []string{missing[0].SubscriptionID, missing[1].SubscriptionID})
 	ended, err := sync.ListPlanLineItemsToTerminate(ctx, planpricesync.ListPlanLineItemsToTerminateParams{PlanID: p.planID})
 	require.NoError(t, err)
 	require.Empty(t, ended)
@@ -305,13 +306,13 @@ func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
 
 	n, err := sync.CountUnsyncedSubscriptions(ctx, p.planID, 10)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, n)
+	require.EqualValues(t, 2, n)
 	_, stale, err := sync.ListPlanLineItemsToCreateV2(ctx, planpricesync.ListPlanLineItemsToCreateV2Params{PlanID: p.planID, TargetSeq: 10})
 	require.NoError(t, err)
-	require.Equal(t, []string{p.manual}, stale)
+	require.ElementsMatch(t, []string{p.manual, p.latest}, stale)
 	updated, err := sync.StampSubsAsSynced(ctx, planpricesync.StampSubsAsSyncedParams{SubIDs: []string{p.manual, p.latest}, TargetSeq: 10})
 	require.NoError(t, err)
-	require.Equal(t, 1, updated)
+	require.Equal(t, 2, updated)
 }
 
 func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {
@@ -393,4 +394,27 @@ func (p *planPricingFixture) cache(t *testing.T, ctx context.Context) {
 	require.NoError(t, err)
 	require.NotNil(t, committed.EndDate)
 	require.True(t, committed.EndDate.Equal(p.end))
+}
+
+func (p *planPricingFixture) hiddenLines(t *testing.T, ctx context.Context) {
+	id := types.GenerateUUIDWithPrefix("subsli")
+	p.exec(t, ctx, `INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,price_id,quantity,currency,billing_period,subscription_id)
+ VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,1,'usd','MONTHLY',$5)`, id, p.tenant, p.env, p.old, p.latest)
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.SubscriptionIDs = []string{p.latest, p.manual}
+	items, total, err := p.lr.ListWithCount(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
+	require.Len(t, items, 3)
+	for _, item := range items {
+		require.NotEqual(t, id, item.ID)
+	}
+	filter.SubscriptionLineItemIDs = []string{id}
+	count, err := p.lr.Count(ctx, filter)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	_, err = p.lr.Get(ctx, id)
+	require.True(t, ierr.IsNotFound(err), "%v", err)
+	_, err = p.lr.GetForUpdate(ctx, id)
+	require.True(t, ierr.IsNotFound(err), "%v", err)
 }
