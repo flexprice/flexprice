@@ -1318,6 +1318,9 @@ func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Su
 }
 
 func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domainSub.Subscription {
+	if r.client.TxFromContext(ctx) != nil {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})
