@@ -391,13 +391,15 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 		return nil
 	}
 
-	if e.Provider == types.EmailProviderNylas && mailboxBackingOff(e) {
-		return errMailboxBackoff
-	}
+	// The fallback comes first: a mailbox that disconnected during a long rate-limit wait moves to the shared sender
+	// instead of waiting it out.
 	if e.Provider == types.EmailProviderNylas {
 		if e, err = s.fallBackIfMailboxUnusable(ctx, e); err != nil || e.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return err
 		}
+	}
+	if e.Provider == types.EmailProviderNylas && mailboxBackingOff(e) {
+		return errMailboxBackoff
 	}
 	composed, err := s.compose(ctx, e, allowMissingAttachments)
 	if err != nil {

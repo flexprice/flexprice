@@ -234,10 +234,10 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 	if grantID == "" {
 		return nil
 	}
+	grantHash := s.EncryptionService.Hash(grantID)
 	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
 		SELECT id, tenant_id, environment_id FROM connections
-		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`,
-		s.EncryptionService.Hash(grantID))
+		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`, grantHash)
 	if err != nil {
 		return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
 	}
@@ -257,15 +257,41 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 	}
 	for _, r := range refs {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, r.tenantID), r.environmentID)
-		conn, err := s.ConnectionRepo.Get(envCtx, r.id)
-		if err != nil {
+		if err := s.DB.WithTx(envCtx, func(txCtx context.Context) error {
+			return s.markConnectionDisconnected(txCtx, r.id, grantHash)
+		}); err != nil {
 			return err
 		}
-		// Only the status is written, so a reconnect that replaced the grant meanwhile is not undone.
-		if err := s.ConnectionRepo.PatchMetadata(envCtx, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
-			return err
-		}
-		s.Logger.Info(envCtx, "mailbox grant disconnected", "connection_id", r.id)
 	}
+	return nil
+}
+
+// markConnectionDisconnected marks one mailbox as needing reauthorization, only while it still holds the grant the
+// notification named. The row is locked and the grant re-checked first, so a reconnect that installed a new grant
+// meanwhile is neither undone nor marked disconnected.
+func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, grantHash string) error {
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT 1 FROM connections
+		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 AND status = 'published' AND metadata->>'grant_hash' = $4
+		FOR UPDATE`, id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the mailbox").Mark(ierr.ErrDatabase)
+	}
+	held := rows.Next()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the mailbox").Mark(ierr.ErrDatabase)
+	}
+	if !held {
+		return nil
+	}
+	conn, err := s.ConnectionRepo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.ConnectionRepo.PatchMetadata(ctx, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
+		return err
+	}
+	s.Logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
 	return nil
 }

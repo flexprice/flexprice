@@ -18,6 +18,8 @@ import (
 const (
 	emailMetaReminderBody = "reminder_body"
 	emailMetaReminderID   = "reminder_id"
+	// emailMetaApprovedAt is when the reminder was approved (RFC 3339): a reply recorded after it stops the send.
+	emailMetaApprovedAt = "reminder_approved_at"
 )
 
 // ReminderEmail is an approved payment reminder, frozen for sending.
@@ -75,7 +77,11 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
-		metadata:       types.Metadata{emailMetaReminderBody: r.Body, emailMetaReminderID: r.ReminderID},
+		metadata: types.Metadata{
+			emailMetaReminderBody: r.Body,
+			emailMetaReminderID:   r.ReminderID,
+			emailMetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
+		},
 	})
 }
 
@@ -205,7 +211,13 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
 		return nil
 	}
-	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, e.CreatedAt)
+	// Measured from the approval, not the queueing just after it. Emails queued before this was stored fall back to
+	// their creation time.
+	since := e.CreatedAt
+	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emailMetaApprovedAt]); err == nil {
+		since = at
+	}
+	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, since)
 	if err != nil {
 		return err
 	}

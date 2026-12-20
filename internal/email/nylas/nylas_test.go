@@ -113,6 +113,13 @@ func TestSendBuildsReplyAndMapsErrors(t *testing.T) {
 }
 
 func TestIsSent(t *testing.T) {
+	forget := func() {
+		sentFolderMu.Lock()
+		delete(sentFolderCache, "ms-grant")
+		sentFolderMu.Unlock()
+	}
+	forget()
+	t.Cleanup(forget)
 	folderCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v3/grants/ms-grant/folders", r.URL.Path)

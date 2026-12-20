@@ -305,6 +305,14 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
 			emaillog.Status(string(types.StatusPublished)),
 			emaillog.DeliveryStatus(types.EmailDeliveryStatusQueued),
+			// A mailbox email waiting out a rate limit is left out, so a long wait cannot fill every batch and hold
+			// back ready emails behind it. It comes back once its wait ends, or once it is a day old, so the 24-hour
+			// send deadline still fails it.
+			func(s *sql.Selector) {
+				s.Where(sql.ExprP(fmt.Sprintf(
+					"NOT (COALESCE(NULLIF(%s->>'nylas_retry_not_before', ''), '-infinity')::timestamptz > now() AND %s > now() - interval '24 hours')",
+					s.C(emaillog.FieldMetadata), s.C(emaillog.FieldCreatedAt))))
+			},
 		).
 		Order(
 			func(s *sql.Selector) {

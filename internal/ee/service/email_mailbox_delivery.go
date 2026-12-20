@@ -43,7 +43,7 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
-	if err := s.noteMailboxKeyUse(ctx, e.ID); err != nil {
+	if err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID); err != nil {
 		return err
 	}
 	var attempt mailboxAttempt
@@ -85,6 +85,10 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	if err != nil || cur == nil {
 		return err
 	}
+	if !sameMailbox(cur, send.conn.ID) {
+		// Another worker moved it to the shared sender while this one was preparing; that send owns it now.
+		return nil
+	}
 	if mailboxBackingOff(cur) {
 		a.backingOff = true
 		return nil
@@ -103,6 +107,11 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	}
 	a.sent = true
 	return s.recordMailboxSend(ctx, cur, send, a.res)
+}
+
+// sameMailbox reports whether the locked log is still routed to the mailbox a send was prepared for.
+func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
+	return e.Provider == types.EmailProviderNylas && e.Metadata[emailMetaNylasConnectionID] == connectionID
 }
 
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
@@ -208,10 +217,11 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 const mailboxKeyWindow = 50 * time.Minute
 
 // noteMailboxKeyUse records when the email's current idempotency key is first sent, committed before the send.
-func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id string) error {
+func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, connectionID string) error {
 	return s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Metadata[emailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
+			cur.Metadata[emailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
 			return nil
 		}
 		next := *cur
@@ -282,8 +292,7 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		return e, cause
 	}
 	sharedReplyTo := e.Metadata[emailMetaSharedReplyTo]
-	if !s.Config.Email.IsProviderConfigured() || s.EmailProvider == nil || sharedReplyTo == "" ||
-		e.Metadata[emailMetaSendUncertain] != "" {
+	if !s.Config.Email.IsProviderConfigured() || s.EmailProvider == nil || sharedReplyTo == "" || mailboxMayHaveSent(e) {
 		return e, s.failIfPermanent(ctx, e, cause)
 	}
 	name := ""
@@ -299,8 +308,7 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 			return err
 		}
 		moved = cur
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Provider != types.EmailProviderNylas ||
-			cur.Metadata[emailMetaSendUncertain] != "" {
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Provider != types.EmailProviderNylas || mailboxMayHaveSent(cur) {
 			return nil
 		}
 		next := *cur
@@ -323,6 +331,13 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		s.Logger.Info(ctx, "mailbox unusable, sending from the shared domain", "email_log_id", e.ID, "reason", reason)
 	}
 	return moved, nil
+}
+
+// mailboxMayHaveSent reports an email an earlier mailbox attempt may have sent: one whose send failed without a clear
+// rejection, or whose key was stamped for a send that never recorded an outcome, as when the process stopped mid-send.
+// Such an email stays on the mailbox, where a retry under the same key cannot send it twice.
+func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
+	return e.Metadata[emailMetaSendUncertain] != "" || e.Metadata[emailMetaKeyFirstUsed] != ""
 }
 
 // mailboxUsable reports why the queued mailbox cannot send, before any provider call.

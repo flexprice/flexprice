@@ -487,6 +487,45 @@ func TestReminderEmail_PossiblySentMailboxEmailNeverMovesToTheSharedSender(t *te
 	require.Equal(t, types.EmailDeliveryStatusFailed, got.DeliveryStatus)
 }
 
+func TestReminderEmail_MailboxEmailWithAnUnfinishedSendNeverMovesToTheSharedSender(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	// The key was stamped for a send whose outcome was never recorded, as when the worker stopped mid-send.
+	e.Metadata[emailMetaKeyFirstUsed] = time.Now().UTC().Format(time.RFC3339)
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all(), "the interrupted send may have reached the customer from the mailbox")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailProviderNylas, got.Provider)
+}
+
+func TestReminderEmail_MailboxLostDuringARateLimitWaitFallsBackAtOnce(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	e.Metadata[emailMetaRetryNotBefore] = time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	require.NoError(t, f.logs.Update(ctx, e))
+
+	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "the shared sender does not wait out the lost mailbox's rate limit")
+	require.Contains(t, f.sent.all()[0].From, "@mail.test")
+}
+
+func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	e := f.emails(t, ctx, "a1")[0]
+	require.NotEmpty(t, e.Metadata[emailMetaApprovedAt], "the approval time travels with the email")
+	// Widen the gap between approval and queueing so the reply lands inside it.
+	e.Metadata[emailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	require.NoError(t, f.logs.Update(ctx, e))
+	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(-30*time.Second))
+
+	f.dispatch(t, ctx)
+	require.Empty(t, f.sent.all(), "the reply came after the approval, even though before the email was queued")
+}
+
 func TestReminderEmail_CustomerReplyAfterApprovalStopsTheReminder(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))

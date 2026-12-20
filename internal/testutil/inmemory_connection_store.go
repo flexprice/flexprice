@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -10,7 +11,8 @@ import (
 )
 
 type InMemoryConnectionStore struct {
-	store *InMemoryStore[*connection.Connection]
+	store   *InMemoryStore[*connection.Connection]
+	patchMu sync.Mutex
 }
 
 func NewInMemoryConnectionStore() *InMemoryConnectionStore {
@@ -130,6 +132,10 @@ func (s *InMemoryConnectionStore) UpdateBillingEntity(ctx context.Context, c *co
 }
 
 func (s *InMemoryConnectionStore) PatchMetadata(ctx context.Context, c *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
+	// One lock across the read, merge and write, so concurrent patches merge like the SQL update instead of one
+	// overwriting the other with a stale copy.
+	s.patchMu.Lock()
+	defer s.patchMu.Unlock()
 	existing, err := s.store.Get(ctx, c.ID)
 	if err != nil {
 		return err

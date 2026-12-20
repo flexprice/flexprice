@@ -119,7 +119,7 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 		                            from_address, to_addresses, subject, body_text, body_html, quoted_text, sent_at, headers,
 		                            created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, 'nylas', NULLIF($6, ''), $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13,
-		        CASE WHEN $14 = '' THEN NULL ELSE jsonb_build_object('from_name', $14::text) END, now(), now())
+		        CASE WHEN $14 = '' THEN NULL ELSE jsonb_build_object('from_name', $14::text) END, clock_timestamp(), clock_timestamp())
 		ON CONFLICT DO NOTHING`,
 		id, tenantID, envID, m.ThreadID, m.Direction, m.ProviderMessageID,
 		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, m.SentAt, m.FromName)
