@@ -65,3 +65,16 @@ func TestCompleteEmailSenderOAuth_RefusesAnAuthorizationStartedByAnotherSession(
 		require.True(t, ierr.IsPermissionDenied(err), name)
 	}
 }
+
+func TestEmailSenderOAuthCallback_RefusesStatesWhenNoSecretIsConfigured(t *testing.T) {
+	s := oauthTestService()
+	s.Config.Email.Nylas.ClientSecret = ""
+	forged, err := signEmailOAuthState(emailOAuthState{
+		TenantID: "tenant_a", EnvironmentID: "env_a", UserID: "user_a",
+		Provider: "google", ReturnTo: "settings", IssuedAt: clock.Now().Unix(),
+	}, "")
+	require.NoError(t, err)
+
+	_, err = s.EmailSenderOAuthCallback("code-1", forged, "")
+	require.True(t, ierr.IsValidation(err), "a state signed with the empty key is refused")
+}

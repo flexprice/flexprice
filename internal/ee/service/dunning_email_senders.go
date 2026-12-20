@@ -119,6 +119,10 @@ func signEmailOAuthState(state emailOAuthState, secret string) (string, error) {
 
 func (s *reminderService) readEmailOAuthState(token string) (emailOAuthState, error) {
 	var state emailOAuthState
+	// Without a secret any caller could sign a state with the empty key; refuse rather than verify against it.
+	if s.Config.Email.Nylas.ClientSecret == "" {
+		return state, fmt.Errorf("mailbox authorization is not configured")
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 {
 		return state, fmt.Errorf("invalid state")
