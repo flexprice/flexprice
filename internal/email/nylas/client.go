@@ -30,8 +30,11 @@ import (
 
 const DefaultBaseURL = "https://api.us.nylas.com"
 
-// maxEncodedAttachmentBytes is the most base64 attachment data Nylas accepts in a JSON send; larger needs multipart.
-const maxEncodedAttachmentBytes = 3 << 20
+// maxRequestBytes is the most Nylas accepts in a JSON send, the whole request included; larger needs multipart.
+const maxRequestBytes = 3 << 20
+
+// maxEncodedAttachmentBytes leaves room under the request limit for the body, headers and addresses.
+const maxEncodedAttachmentBytes = maxRequestBytes - 512<<10
 
 // MaxAttachmentBytes is the raw attachment size that stays under the encoded limit once base64 adds a third.
 const MaxAttachmentBytes = maxEncodedAttachmentBytes / 4 * 3
@@ -54,14 +57,15 @@ func New(cfg Config) (*Client, error) {
 		cfg.BaseURL = DefaultBaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	if err := validateBaseURL(cfg.BaseURL); err != nil {
+	if err := ValidateBaseURL(cfg.BaseURL); err != nil {
 		return nil, err
 	}
 	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
 // validateBaseURL keeps the API key on HTTPS; plain HTTP is allowed only for a loopback test server.
-func validateBaseURL(raw string) error {
+// ValidateBaseURL refuses a base URL that would send credentials in the clear: https, or http only to loopback.
+func ValidateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("nylas base URL %q is not a valid URL", raw)
@@ -264,7 +268,7 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 		size += len(a.Content)
 		if size > MaxAttachmentBytes {
 			return emailtypes.SendResult{}, ierr.NewError("attachments too large").
-				WithHint("Attachments sent from a connected mailbox must total under 2.25 MB").
+				WithHintf("Attachments sent from a connected mailbox must total under %.1f MB", float64(MaxAttachmentBytes)/(1<<20)).
 				Mark(ierr.ErrValidation)
 		}
 		contentType := mime.TypeByExtension(filepath.Ext(a.Filename))
@@ -274,6 +278,15 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 		req.Attachments = append(req.Attachments, sendAttachment{
 			Filename: a.Filename, ContentType: contentType, Content: base64.StdEncoding.EncodeToString(a.Content),
 		})
+	}
+
+	// Nylas limits the whole request, so a long body can push an allowed attachment over.
+	if encoded, err := json.Marshal(req); err != nil {
+		return emailtypes.SendResult{}, err
+	} else if len(encoded) > maxRequestBytes {
+		return emailtypes.SendResult{}, ierr.NewError("email too large").
+			WithHint("The email and its attachments are over the 3 MB a connected mailbox can send").
+			Mark(ierr.ErrValidation)
 	}
 
 	var result struct {

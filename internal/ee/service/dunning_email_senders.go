@@ -17,6 +17,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -94,9 +95,9 @@ func (s *reminderService) StartEmailSenderOAuth(ctx context.Context, req *dto.St
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Could not start mailbox authorization").Mark(ierr.ErrInternal)
 	}
-	baseURL := cfg.BaseURL
-	if baseURL == "" {
-		baseURL = "https://api.us.nylas.com"
+	baseURL, err := nylasBaseURL(cfg.BaseURL)
+	if err != nil {
+		return nil, err
 	}
 	query := url.Values{
 		"client_id": {cfg.ClientID}, "redirect_uri": {cfg.CallbackURL},
@@ -182,12 +183,24 @@ func (s *reminderService) CompleteEmailSenderOAuth(ctx context.Context, req *dto
 	return &dto.CompleteEmailSenderOAuthResponse{Result: result}, nil
 }
 
+// nylasBaseURL is the configured Nylas API base, held to the client's rule: the OAuth requests carry the client
+// secret, so they must not go over plain HTTP either.
+func nylasBaseURL(configured string) (string, error) {
+	if configured == "" {
+		configured = nylas.DefaultBaseURL
+	}
+	if err := nylas.ValidateBaseURL(configured); err != nil {
+		return "", ierr.WithError(err).WithHint("The Nylas base URL must use https").Mark(ierr.ErrInvalidOperation)
+	}
+	return configured, nil
+}
+
 // connectEmailSender exchanges the code and stores the mailbox, reporting connected or already_connected.
 func (s *reminderService) connectEmailSender(ctx context.Context, code string, state emailOAuthState) (string, error) {
 	cfg := s.Config.Email.Nylas
-	baseURL := cfg.BaseURL
-	if baseURL == "" {
-		baseURL = "https://api.us.nylas.com"
+	baseURL, err := nylasBaseURL(cfg.BaseURL)
+	if err != nil {
+		return "", err
 	}
 	grant, err := s.exchangeEmailOAuthCode(ctx, baseURL, code)
 	if err != nil {

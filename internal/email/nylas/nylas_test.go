@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,4 +203,18 @@ func TestSendRejectsAttachmentsOverEncodedLimit(t *testing.T) {
 		Attachments: []emailtypes.Attachment{{Filename: "a.pdf", Content: make([]byte, 5<<19)}},
 	}, "")
 	assert.True(t, ierr.IsValidation(err), "got %v", err)
+}
+
+func TestSendRejectsRequestsOverTheWholeRequestLimit(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	attachment := emailtypes.Attachment{Filename: "inv.pdf", Content: make([]byte, MaxAttachmentBytes)}
+	_, err = c.Send(context.Background(), "g", emailtypes.OutboundEmail{
+		To: []string{"a@b.c"}, HTML: strings.Repeat("x", 600<<10), Attachments: []emailtypes.Attachment{attachment},
+	}, "")
+	assert.True(t, ierr.IsValidation(err), "an allowed attachment plus a long body is over the request limit: %v", err)
+	assert.False(t, called, "rejected before calling Nylas")
 }

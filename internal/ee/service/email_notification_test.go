@@ -252,3 +252,22 @@ func TestMailboxFailureMarks(t *testing.T) {
 	assert.Equal(t, "true", marks[emailMetaSendUncertain], "any other failure may have sent the email")
 	assert.Empty(t, marks[emailMetaSendAttempt])
 }
+
+func TestMailboxKeyExpired(t *testing.T) {
+	at := func(d time.Duration) *emaillog.EmailLog {
+		return &emaillog.EmailLog{Metadata: types.Metadata{emailMetaKeyFirstUsed: time.Now().Add(-d).UTC().Format(time.RFC3339)}}
+	}
+	assert.False(t, mailboxKeyExpired(at(10*time.Minute)), "Nylas still deduplicates the key")
+	assert.True(t, mailboxKeyExpired(at(55*time.Minute)), "too close to Nylas forgetting the key")
+	assert.False(t, mailboxKeyExpired(&emaillog.EmailLog{Metadata: types.Metadata{emailMetaKeyFirstUsed: ""}}), "a new key after a 429")
+}
+
+func TestNylasBaseURL(t *testing.T) {
+	got, err := nylasBaseURL("")
+	require.NoError(t, err)
+	assert.Equal(t, nylas.DefaultBaseURL, got)
+	_, err = nylasBaseURL("http://api.nylas.com")
+	assert.True(t, ierr.IsInvalidOperation(err), "the OAuth requests carry the client secret")
+	_, err = nylasBaseURL("http://localhost:8091")
+	assert.NoError(t, err)
+}

@@ -42,13 +42,17 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	}
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
+	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
+	if err := s.noteMailboxKeyUse(ctx, e.ID); err != nil {
+		return err
+	}
 	var attempt mailboxAttempt
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return s.sendFromMailboxLocked(txCtx, e.ID, client, grantID, send, &attempt)
 	})
 	switch {
 	case err != nil && attempt.sent:
-		s.markSentAfterRecordingFailed(ctx, e.ID, attempt.res, err)
+		s.recordAfterFailedRecording(ctx, e.ID, send, attempt.res, err)
 		return err
 	case err != nil:
 		return err
@@ -83,6 +87,12 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	}
 	if mailboxBackingOff(cur) {
 		a.backingOff = true
+		return nil
+	}
+	if mailboxKeyExpired(cur) {
+		a.stopped = ierr.NewError("mailbox send may have gone out").
+			WithHint("An earlier attempt may have sent this email, and it is too late to retry it safely, so it was not sent again").
+			Mark(ierr.ErrInvalidOperation)
 		return nil
 	}
 	send.email.IdempotencyKey = mailboxSendKey(cur)
@@ -165,12 +175,23 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 	return threadID, messageID, err
 }
 
-// markSentAfterRecordingFailed handles Nylas accepting the email when recording it failed: the log is marked sent
-// on its own so a retry after the provider's one-hour idempotency window cannot email the customer again. The thread
-// is not recorded.
-func (s *emailNotificationService) markSentAfterRecordingFailed(ctx context.Context, id string, res emailtypes.SendResult, cause error) {
-	s.Logger.Error(ctx, "mailbox email sent but not recorded", "error", cause, "email_log_id", id)
-	err := s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+// recordAfterFailedRecording handles a send Nylas accepted whose recording failed. It tries the recording once more,
+// so the thread that will receive the customer's reply still exists. Failing that, it at least marks the email sent,
+// so it is never sent again.
+func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Context, id string, send *mailboxSend, res emailtypes.SendResult, cause error) {
+	s.Logger.Error(ctx, "mailbox email sent but not recorded, retrying the recording", "error", cause, "email_log_id", id)
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, id)
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return err
+		}
+		return s.recordMailboxSend(txCtx, cur, send, res)
+	})
+	if err == nil {
+		return
+	}
+	s.Logger.Error(ctx, "mailbox email sent but its thread could not be recorded", "error", err, "email_log_id", id)
+	err = s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return nil
 		}
@@ -180,6 +201,29 @@ func (s *emailNotificationService) markSentAfterRecordingFailed(ctx context.Cont
 	if err != nil {
 		s.Logger.Error(ctx, "could not mark the sent mailbox email", "error", err, "email_log_id", id)
 	}
+}
+
+// mailboxKeyWindow is how long a retry may reuse an idempotency key. Nylas remembers a key for an hour; past that a
+// retry of a send that may have gone out could send it twice, so it is not retried.
+const mailboxKeyWindow = 50 * time.Minute
+
+// noteMailboxKeyUse records when the email's current idempotency key is first sent, committed before the send.
+func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id string) error {
+	return s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		// Not while waiting out a rate limit: the key's window starts with its first real send.
+		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Metadata[emailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
+			return nil
+		}
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339)})
+		return &next
+	})
+}
+
+// mailboxKeyExpired reports an email whose current key was first sent longer ago than Nylas deduplicates.
+func mailboxKeyExpired(e *emaillog.EmailLog) bool {
+	at, err := time.Parse(time.RFC3339, e.Metadata[emailMetaKeyFirstUsed])
+	return err == nil && clock.Now().Sub(at) > mailboxKeyWindow
 }
 
 // mailboxFailureMarks records what a failed send means for the next attempt. A 429 sent nothing: the next attempt
@@ -193,6 +237,7 @@ func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) types.Metadata {
 	return types.Metadata{
 		emailMetaSendAttempt:    strconv.Itoa(prev + 1),
 		emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
+		emailMetaKeyFirstUsed:   "", // the next attempt uses a new key
 	}
 }
 
