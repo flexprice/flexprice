@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -90,6 +91,7 @@ func isFeatureEntitlementGrant(e *entitlement.Entitlement) bool {
 // subscriptionEntitlementGrantChange is a write about to land on a subscription: line items it adds or
 // replaces, prices not stored yet, and entitlements it adds.
 type subscriptionEntitlementGrantChange struct {
+	grantPeriods []types.Period
 	items        []*subscription.SubscriptionLineItem
 	prices       []*priceDomain.Price
 	entitlements []*entitlement.Entitlement
@@ -155,6 +157,11 @@ func (s *entitlementGrantService) subscriptionEntitlementGrantStateAfter(ctx con
 		byID[li.ID] = li
 	}
 	items := lo.Values(byID)
+	if len(change.grantPeriods) > 0 {
+		items = slices.DeleteFunc(items, func(li *subscription.SubscriptionLineItem) bool {
+			return !overlapsGrantPeriod(change.grantPeriods, li.StartDate, li.EndDate)
+		})
+	}
 
 	usageItems := lo.Filter(items, func(li *subscription.SubscriptionLineItem, _ int) bool {
 		return li.PriceType == types.PRICE_TYPE_USAGE
@@ -214,9 +221,60 @@ func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.
 	return postgres.LockRequest{Key: "subscription_grant:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + subscriptionID}
 }
 
-func validateSubscriptionGrantDuration(e *entitlement.Entitlement, sub *subscription.Subscription) error {
-	// Windows as long as the cycle never open. Use subscription_period for a grant per cycle.
-	if dur, err := e.GrantDuration(); err == nil && dur > 0 && dur >= sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart) {
+// A grant uses the entire billing cycle for rating, even if its own window is shorter.
+// Resolve just the two edges so an open-ended grant needs no period enumeration.
+func latestGrantPeriods(sub *subscription.Subscription, grants []*entitlement.Entitlement) ([]types.Period, error) {
+	grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
+	if err != nil {
+		return nil, err
+	}
+
+	periods := make([]types.Period, 0, len(grants))
+	for _, grant := range grants {
+		start := types.LatestOf(sub.CurrentPeriodStart, lo.FromPtr(grant.StartDate))
+		if grant.EndDate != nil && !grant.EndDate.After(start) || sub.EndDate != nil && !sub.EndDate.After(start) {
+			continue
+		}
+
+		first := types.Period{Start: sub.CurrentPeriodStart, End: sub.CurrentPeriodEnd}
+		if !start.Before(first.End) {
+			first = types.FullBillingPeriod(start, grid)
+			if sub.EndDate != nil && sub.EndDate.Before(first.End) {
+				first.End = *sub.EndDate
+			}
+		}
+
+		if err := validateSubscriptionGrantDuration(grant, first.End.Sub(first.Start)); err != nil {
+			return nil, err
+		}
+
+		coverage := types.Period{Start: first.Start, End: lo.FromPtr(sub.EndDate)}
+		if grant.EndDate != nil {
+			last := types.FullBillingPeriod(*grant.EndDate, grid)
+			end := last.End
+			if grant.EndDate.Equal(last.Start) {
+				end = last.Start
+			}
+			if coverage.End.IsZero() || end.Before(coverage.End) {
+				coverage.End = end
+			}
+		}
+		periods = append(periods, coverage)
+	}
+	return periods, nil
+}
+
+func overlapsGrantPeriod(periods []types.Period, start, end time.Time) bool {
+	for _, period := range periods {
+		if (end.IsZero() || end.After(period.Start)) && (period.End.IsZero() || start.Before(period.End)) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateSubscriptionGrantDuration(e *entitlement.Entitlement, cycleLength time.Duration) error {
+	if duration, err := e.GrantDuration(); err == nil && duration > 0 && duration >= cycleLength {
 		return ierr.NewError("grant window is as long as the billing period").
 			WithHint("Use grant_duration_unit=subscription_period for a grant per billing period.").
 			Mark(ierr.ErrValidation)
@@ -224,26 +282,31 @@ func validateSubscriptionGrantDuration(e *entitlement.Entitlement, sub *subscrip
 	return nil
 }
 
-// A backdated opening can restore prices and grant windows that have already ended today.
 func (s *entitlementGrantService) validateLatestActivation(ctx context.Context, sub *subscription.Subscription) error {
 	grants, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
-	if err != nil {
+	if err != nil || len(grants) == 0 {
 		return err
 	}
-	hasGrant := false
-	for _, grant := range grants {
-		if grant.EndDate != nil && !grant.EndDate.After(sub.CurrentPeriodStart) {
-			continue
+	return s.validateSubscriptionGrants(ctx, sub, grants)
+}
+
+func (s *entitlementGrantService) validateSubscriptionGrants(ctx context.Context, sub *subscription.Subscription, grants []*entitlement.Entitlement) error {
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		for _, grant := range grants {
+			if err := validateSubscriptionGrantDuration(grant, sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart)); err != nil {
+				return err
+			}
 		}
-		if err := validateSubscriptionGrantDuration(grant, sub); err != nil {
-			return err
-		}
-		hasGrant = true
+
+		return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{})
 	}
-	if !hasGrant {
-		return nil
+
+	periods, err := latestGrantPeriods(sub, grants)
+	if err != nil || len(periods) == 0 {
+		return err
 	}
-	return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{})
+
+	return s.validateChange(ctx, sub, subscriptionEntitlementGrantChange{grantPeriods: periods})
 }
 
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
@@ -287,18 +350,19 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 			}
 			sub = locked
 		}
-		if err := validateSubscriptionGrantDuration(e, sub); err != nil {
-			return err
-		}
+
 		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {
 			return err
 		}
 		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
 			return err
 		}
-		if err := (&entitlementGrantService{ServiceParams: s.ServiceParams}).validateChange(txCtx, sub, subscriptionEntitlementGrantChange{}); err != nil {
+
+		grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+		if err := grants.validateSubscriptionGrants(txCtx, sub, []*entitlement.Entitlement{e}); err != nil {
 			return err
 		}
+
 		created, err = s.EntitlementRepo.Create(txCtx, e)
 		return err
 	}); err != nil {
