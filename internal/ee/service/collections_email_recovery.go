@@ -298,6 +298,63 @@ func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([
 	return out, nil
 }
 
+// settleStalledConsoleReplies takes over console replies whose request stopped mid-send and is past the console
+// reply window. Each is marked as possibly sent, so it is not offered for sending again, and a mailbox answer held
+// for it applies: past the window, outbound messages count as the merchant's own answers.
+func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
+	if s.Config.Email.Nylas.APIKey == "" {
+		return // console replies are sent through Nylas, so without it there are none
+	}
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT id, tenant_id, environment_id FROM email_logs
+		WHERE delivery_status = 'queued' AND template_key = 'dunning_reply' AND status = 'published'
+		  AND created_at < now() - make_interval(secs => $1)
+		  AND metadata->>'`+emailMetaSendUncertain+`' IS DISTINCT FROM 'true'
+		ORDER BY created_at LIMIT $2`, consoleReplyWindow.Seconds(), mailboxReconcileBatch)
+	if err != nil {
+		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
+		return
+	}
+	var stalled []unrecordedSend
+	for rows.Next() {
+		var u unrecordedSend
+		if err := rows.Scan(&u.logID, &u.tenantID, &u.environmentID); err == nil {
+			stalled = append(stalled, u)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
+	}
+	rows.Close()
+	for _, u := range stalled {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
+		if err := s.takeOverStalledReply(envCtx, u.logID); err != nil {
+			s.Logger.Error(envCtx, "could not settle a stalled console reply", "error", err, "email_log_id", u.logID)
+		}
+	}
+}
+
+// takeOverStalledReply marks a console reply still queued as possibly sent and applies the answer held for it,
+// unless its request finished it meanwhile.
+func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
+	var threadID string
+	var queuedAt time.Time
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Metadata[emailMetaSendUncertain] == "true" {
+			return err
+		}
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
+		threadID, queuedAt = cur.Metadata["thread_id"], cur.CreatedAt
+		return s.EmailLogRepo.Update(txCtx, &next)
+	})
+	if err != nil || threadID == "" {
+		return err
+	}
+	return settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, queuedAt)
+}
+
 // reconcileMarkedMailboxEmails retries the reconciliation of marked emails; the email dispatcher runs it each run.
 // One still failing a week after it was sent is left for a person: the mark is cleared and the failure logged. A long
 // thread is not a failure; each run reads further from the saved cursor.

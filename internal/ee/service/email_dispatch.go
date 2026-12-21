@@ -54,6 +54,8 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 	res := &EmailDispatchResult{}
 	// Threads of sent mailbox emails whose reading from the mailbox has not finished yet; none for most runs.
 	(&reminderService{ServiceParams: s.ServiceParams}).reconcileMarkedMailboxEmails(ctx)
+	// Console replies whose request stopped mid-send; none for most runs.
+	(&reminderService{ServiceParams: s.ServiceParams}).settleStalledConsoleReplies(ctx)
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil
 	}
