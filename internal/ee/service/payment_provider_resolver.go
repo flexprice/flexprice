@@ -38,6 +38,10 @@ var gatewayCapabilities = map[types.PaymentGatewayType][]types.IntegrationCapabi
 		types.IntegrationCapabilityAddPaymentMethod,
 		types.IntegrationCapabilityDeletePaymentMethod,
 	},
+	types.PaymentGatewayTypeMoyasar: {
+		types.IntegrationCapabilityAutoCharge,
+		types.IntegrationCapabilityListPaymentMethods,
+	},
 	types.PaymentGatewayTypeNomod: {
 		types.IntegrationCapabilityPaymentLink,
 	},
