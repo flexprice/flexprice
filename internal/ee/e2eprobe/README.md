@@ -295,7 +295,8 @@ kubectl create secret generic e2eprobe-secrets -n <namespace> \
   --from-literal=webhook-token=<random string>
 helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> --reuse-values \
   --set e2eprobe.enabled=true \
-  --set e2eprobe.image.tag=<sha tag> \
+  --set e2eprobe.fromApp=true \
+  --set image.tag=<app tag with /app/e2eprobe> \
   --set e2eprobe.env.E2EPROBE_API_HOST=https://<region api>/v1
 ```
 
