@@ -3,42 +3,37 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 )
+
+const refKey = "$ref"
+
+// ValueType says where a step input's value comes from.
+type ValueType string
 
 const (
-	refKey = "$ref"
-
-	// maxGroupDepth is how deep groups of values can nest.
-	maxGroupDepth = 2
+	// ValueTypeFixed is a value used as written.
+	ValueTypeFixed ValueType = "fixed"
+	// ValueTypeRef is a reference, read when the step runs.
+	ValueTypeRef ValueType = "ref"
 )
 
-// Value is a step input: a fixed value, a reference, or a group of values.
+// Value is one step input. In JSON a reference is {"$ref": "..."}; any other non-object is a fixed value.
 type Value struct {
-	Ref    string
-	Fixed  any
-	Fields map[string]Value
+	Type ValueType
+	// Value is the fixed value, or the reference string when Type is ref.
+	Value any
 
-	// parseError says what is wrong with a malformed reference or group; Validate reports it at the value's path.
+	// parseError says what is wrong with a malformed value; Validate reports it at the value's path.
 	parseError string
 }
 
-// IsRef reports whether the value is a reference.
-func (v Value) IsRef() bool {
-	return v.Ref != ""
-}
-
-// IsGroup reports whether the value is a group of values.
-func (v Value) IsGroup() bool {
-	return v.Fields != nil
+// Ref returns the reference string of a ref value.
+func (v Value) Ref() string {
+	ref, _ := v.Value.(string)
+	return ref
 }
 
 func (v *Value) UnmarshalJSON(data []byte) error {
-	return v.decode(data, 0)
-}
-
-// decode reads a value nested depth groups deep.
-func (v *Value) decode(data []byte, depth int) error {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || data[0] != '{' {
 		dec := json.NewDecoder(bytes.NewReader(data))
@@ -47,7 +42,7 @@ func (v *Value) decode(data []byte, depth int) error {
 		if err := dec.Decode(&fixed); err != nil {
 			return err
 		}
-		*v = Value{Fixed: fixed}
+		*v = Value{Type: ValueTypeFixed, Value: fixed}
 		return nil
 	}
 
@@ -58,20 +53,7 @@ func (v *Value) decode(data []byte, depth int) error {
 
 	rawRef, isRef := obj[refKey]
 	if !isRef {
-		if depth >= maxGroupDepth {
-			*v = Value{parseError: fmt.Sprintf("nests objects more than %d deep.", maxGroupDepth)}
-			return nil
-		}
-
-		fields := make(map[string]Value, len(obj))
-		for name, raw := range obj {
-			var field Value
-			if err := field.decode(raw, depth+1); err != nil {
-				return err
-			}
-			fields[name] = field
-		}
-		*v = Value{Fields: fields}
+		*v = Value{parseError: "must be a single value or a $ref reference, not an object."}
 		return nil
 	}
 
@@ -86,18 +68,14 @@ func (v *Value) decode(data []byte, depth int) error {
 		return nil
 	}
 
-	*v = Value{Ref: ref}
+	*v = Value{Type: ValueTypeRef, Value: ref}
 	return nil
 }
 
 func (v Value) MarshalJSON() ([]byte, error) {
-	if v.IsRef() {
-		return json.Marshal(map[string]any{refKey: v.Ref})
+	if v.Type == ValueTypeRef {
+		return json.Marshal(map[string]any{refKey: v.Ref()})
 	}
 
-	if v.IsGroup() {
-		return json.Marshal(v.Fields)
-	}
-
-	return json.Marshal(v.Fixed)
+	return json.Marshal(v.Value)
 }
