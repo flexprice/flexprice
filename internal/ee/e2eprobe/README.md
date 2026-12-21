@@ -296,9 +296,13 @@ kubectl create secret generic e2eprobe-secrets -n <namespace> \
 helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> --reuse-values \
   --set e2eprobe.enabled=true \
   --set e2eprobe.fromApp=true \
-  --set image.tag=<app tag with /app/e2eprobe> \
   --set e2eprobe.env.E2EPROBE_API_HOST=https://<region api>/v1
 ```
+
+The probe runs the release's app image (`image.tag`, or `image.digest`, which
+wins), so that image must already contain `/app/e2eprobe`. The command above
+leaves the app image unchanged. If the release pins an older `image.digest`,
+upgrade the app first; setting a new tag or digest rolls every app workload.
 
 ## Self-hosted tenants
 
@@ -308,10 +312,10 @@ on the tenant at `/webhook` with the `X-E2EProbe-Token` header. Slack
 stays off unless configured; the dashboard at `/` is the view.
 
 ```bash
-docker run --rm -p 8765:8765 \
+docker run --rm -p 8765:8765 --workdir /app --entrypoint ./e2eprobe \
   -e E2EPROBE_API_HOST=https://<their api>/v1 -e E2EPROBE_API_KEY=sk_... \
   -e E2EPROBE_STATE_FILE=/var/lib/e2eprobe/state.json -v e2eprobe-state:/var/lib/e2eprobe \
-  ghcr.io/flexprice/e2eprobe:<tag>
+  ghcr.io/flexprice/flexprice:<tag>
 ```
 
 When something fails, ask for the support bundle: `GET /bundle` on the running
