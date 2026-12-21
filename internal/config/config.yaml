@@ -471,7 +471,6 @@ exports:
   console_base_url: "" # Set via FLEXPRICE_EXPORTS_CONSOLE_BASE_URL
   from_address: "" # Falls back to email.from_address
   max_emails_per_hour: 200
-  customer_filter_enabled: false # Set via FLEXPRICE_EXPORTS_CUSTOMER_FILTER_ENABLED
   multi_destination_enabled: false # Set via FLEXPRICE_EXPORTS_MULTI_DESTINATION_ENABLED
 
 flexprice_s3_exports:

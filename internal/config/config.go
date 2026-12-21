@@ -223,8 +223,6 @@ type ExportsConfig struct {
 	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
 	// Overrides email.from_address for exports.
 	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
-	// Enable after workers understand customer filters.
-	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
 	// Allows several export destinations.
 	MultiDestinationEnabled bool `mapstructure:"multi_destination_enabled"`
 }
