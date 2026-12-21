@@ -168,6 +168,12 @@ func (s *runService) replay(ctx context.Context, f *workflow.WorkflowDefinition,
 	}
 
 	if run.RunStatus != types.WorkflowRunStatusQueued || run.TemporalRunID != nil {
+		if !run.RunStatus.IsFinal() && s.workflowClosed(ctx, run) {
+			run, err = s.markFailedWorkflowClosed(ctx, run)
+			if err != nil {
+				return nil, false, err
+			}
+		}
 		return dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version), true, nil
 	}
 
@@ -175,7 +181,11 @@ func (s *runService) replay(ctx context.Context, f *workflow.WorkflowDefinition,
 		return nil, false, err
 	}
 
-	return s.start(ctx, f, run, version.Version, def)
+	resp, _, err := s.start(ctx, f, run, version.Version, def)
+	if err != nil {
+		return nil, false, err
+	}
+	return resp, true, nil
 }
 
 func (s *runService) loadVersion(ctx context.Context, versionID string) (*workflow.WorkflowDefinitionVersion, *engine.Definition, error) {
