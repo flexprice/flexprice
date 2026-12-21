@@ -1197,8 +1197,8 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 	return columns
 }
 
-// GetMeterUsageForExport retrieves meter usage data for export in batches.
-func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*events.MeterUsage, error) {
+// GetMeterUsageForExport returns one keyset page of meter usage for export.
+func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
@@ -1206,7 +1206,6 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		"tenant_id":      tenantID,
 		"environment_id": environmentID,
 		"batch_size":     batchSize,
-		"offset":         offset,
 		"start_time":     startTime,
 		"end_time":       endTime,
 		"customer_count": len(externalCustomerIDs),
@@ -1214,7 +1213,9 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 	defer FinishSpan(span)
 
 	customerClause, args := exportCustomerClause(externalCustomerIDs, tenantID, environmentID, startTime, endTime)
-	args = append(args, batchSize, offset)
+	afterClause, afterArgs := exportAfterClause(after)
+	args = append(args, afterArgs...)
+	args = append(args, batchSize)
 
 	query := `
 		SELECT
@@ -1234,10 +1235,10 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		WHERE tenant_id = ?
 		  AND environment_id = ?
 		  AND timestamp >= ?
-		  AND timestamp < ?` + customerClause + `
-		ORDER BY timestamp DESC
-		LIMIT ? OFFSET ?
-		SETTINGS max_memory_usage = 96636764160
+		  AND timestamp < ?` + customerClause + afterClause + `
+		ORDER BY timestamp DESC, id DESC
+		LIMIT ?
+		SETTINGS max_memory_usage = 96636764160, do_not_merge_across_partitions_select_final = 1
 	`
 
 	rows, err := r.store.GetConn().Query(ctx, query, args...)
@@ -1247,7 +1248,6 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 			WithHint("Failed to query meter_usage for export in batch").
 			WithReportableDetails(map[string]interface{}{
 				"batch_size": batchSize,
-				"offset":     offset,
 			}).
 			Mark(ierr.ErrDatabase)
 	}
@@ -1297,15 +1297,16 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.logger.Debug(ctx, "meter_usage export batch query completed",
-		"tenant_id", tenantID,
-		"environment_id", environmentID,
-		"batch_size", batchSize,
-		"offset", offset,
-		"records_in_batch", len(results))
-
 	SetSpanSuccess(span)
 	return results, nil
+}
+
+// exportAfterClause resumes an export page after the given row.
+func exportAfterClause(after *events.EventIterator) (string, []interface{}) {
+	if after == nil {
+		return "", nil
+	}
+	return "\n\t\t  AND (timestamp, id) < (?, ?)", []interface{}{after.Timestamp, after.ID}
 }
 
 // CountMeterUsageForExport returns an approximate row count for the export window.

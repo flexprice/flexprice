@@ -298,9 +298,10 @@ type MeterUsageRepository interface {
 	// GetDetailedAnalytics provides comprehensive analytics with filtering, grouping, and time-series data
 	GetDetailedAnalytics(ctx context.Context, params *MeterUsageDetailedAnalyticsParams) ([]*MeterUsageDetailedResult, error)
 
-	// GetMeterUsageForExport retrieves meter usage data for export in batches.
+	// GetMeterUsageForExport returns one page of [startTime, endTime), newest
+	// first by (timestamp, id), starting after `after` when set.
 	// Non-empty externalCustomerIDs limits rows to those customers.
-	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*MeterUsage, error)
+	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *EventIterator) ([]*MeterUsage, error)
 
 	// CountMeterUsageForExport returns an approximate row count for the export
 	// window. Implementations should avoid FINAL so the check stays cheap.

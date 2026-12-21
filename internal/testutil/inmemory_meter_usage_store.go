@@ -1160,23 +1160,34 @@ func propertiesString(p map[string]string) string {
 	return strings.Join(parts, "|")
 }
 
-// GetMeterUsageForExport returns records within the time range, paginated by batchSize/offset.
-// Mirrors the ClickHouse impl's batching semantics for tests.
-func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*events.MeterUsage, error) {
+// GetMeterUsageForExport mirrors the ClickHouse keyset page: newest first by
+// (timestamp, id), rows strictly after `after`.
+func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
 	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)
 
-	sort.SliceStable(filtered, func(i, j int) bool {
-		return filtered[i].Timestamp.After(filtered[j].Timestamp)
+	sort.Slice(filtered, func(i, j int) bool {
+		return keyAfter(filtered[i].Timestamp, filtered[i].ID, filtered[j].Timestamp, filtered[j].ID)
 	})
 
-	if offset >= len(filtered) {
-		return nil, nil
+	page := make([]*events.MeterUsage, 0, batchSize)
+	for _, rec := range filtered {
+		if after != nil && !keyAfter(after.Timestamp, after.ID, rec.Timestamp, rec.ID) {
+			continue
+		}
+		page = append(page, rec)
+		if len(page) == batchSize {
+			break
+		}
 	}
-	end := offset + batchSize
-	if end > len(filtered) {
-		end = len(filtered)
+	return page, nil
+}
+
+// keyAfter reports whether (ts, id) sorts after (otherTS, otherID).
+func keyAfter(ts time.Time, id string, otherTS time.Time, otherID string) bool {
+	if !ts.Equal(otherTS) {
+		return ts.After(otherTS)
 	}
-	return filtered[offset:end], nil
+	return id > otherID
 }
 
 // CountMeterUsageForExport returns how many meter_usage rows fall in [startTime, endTime).

@@ -207,28 +207,31 @@ func TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly(t *testing
 	}
 }
 
-// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages verifies that PrepareData
-// paginates via GetMeterUsageForExport (batchSize=500 in impl) — seeding
-// > batchSize rows produces the full row count in the output CSV.
+// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages seeds more than
+// one page of rows sharing a timestamp plus a row on the previous UTC day, so
+// the export must split days and page by (timestamp, id) without loss or repeats.
 func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	tenantID := "tenant-5"
 	envID := "env-5"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
-	now := time.Now().UTC()
+	now := time.Date(2026, 12, 10, 0, 30, 0, 0, time.UTC)
 
 	exporter, store := newExporterWithMeterUsage(t)
-	// impl batchSize is 500; seed 501 to force a second page.
-	const total = 501
+	const total = eventExportPageSize + 2
 	records := make([]*events.MeterUsage, 0, total)
 	for i := 0; i < total; i++ {
 		id := fmt.Sprintf("usage-batch-%d", i)
+		ts := now
+		if i == 0 {
+			ts = now.Add(-50 * time.Minute)
+		}
 		records = append(records, &events.MeterUsage{
 			Event: events.Event{
 				ID:                 id,
 				TenantID:           tenantID,
 				EnvironmentID:      envID,
 				EventName:          "batched_event",
-				Timestamp:          now,
+				Timestamp:          ts,
 				IngestedAt:         now,
 				ExternalCustomerID: "cust-batch",
 				Properties:         map[string]interface{}{},
@@ -257,10 +260,37 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	if len(parsed) != total {
 		t.Errorf("expected %d CSV rows, got %d", total, len(parsed))
 	}
+	seen := make(map[string]bool, len(parsed))
 	for _, r := range parsed {
 		if r.ID == "id" {
 			t.Fatalf("header row repeated inside the CSV")
 		}
+		if seen[r.ID] {
+			t.Fatalf("row %s exported twice", r.ID)
+		}
+		seen[r.ID] = true
+	}
+	if parsed[len(parsed)-1].ID != "usage-batch-0" {
+		t.Errorf("expected previous day's row last, got %s", parsed[len(parsed)-1].ID)
+	}
+}
+
+func TestExportDays(t *testing.T) {
+	day := func(d, h int) time.Time { return time.Date(2026, 12, d, h, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		name       string
+		start, end time.Time
+		want       [][2]time.Time
+	}{
+		{"inside one day", day(10, 2), day(10, 5), [][2]time.Time{{day(10, 2), day(10, 5)}}},
+		{"whole day", day(10, 0), day(11, 0), [][2]time.Time{{day(10, 0), day(11, 0)}}},
+		{"crosses midnight newest first", day(9, 22), day(10, 3), [][2]time.Time{{day(10, 0), day(10, 3)}, {day(9, 22), day(10, 0)}}},
+		{"empty window", day(10, 0), day(10, 0), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, exportDays(tt.start, tt.end))
+		})
 	}
 }
 
@@ -274,9 +304,9 @@ func (r *countOverrideMeterUsageRepo) CountMeterUsageForExport(context.Context, 
 	return r.count, nil
 }
 
-func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize, offset int) ([]*events.MeterUsage, error) {
+func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
 	r.fetchCalls++
-	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs, batchSize, offset)
+	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs, batchSize, after)
 }
 
 // TestMeterUsageEventsExporter_PrepareData_RejectsOverVolumeLimit verifies the cheap count
