@@ -3,23 +3,15 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const refKey = "$ref"
 
-// ValueType says where a step input's value comes from.
-type ValueType string
-
-const (
-	// ValueTypeFixed is a value used as written.
-	ValueTypeFixed ValueType = "fixed"
-	// ValueTypeRef is a reference, read when the step runs.
-	ValueTypeRef ValueType = "ref"
-)
-
 // Value is one step input. In JSON a reference is {"$ref": "..."}; any other non-object is a fixed value.
 type Value struct {
-	Type ValueType
+	Type types.WorkflowValueType
 	// Value is the fixed value, or the reference string when Type is ref.
 	Value any
 
@@ -42,7 +34,7 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 		if err := dec.Decode(&fixed); err != nil {
 			return err
 		}
-		*v = Value{Type: ValueTypeFixed, Value: fixed}
+		*v = Value{Type: types.WorkflowValueTypeFixed, Value: fixed}
 		return nil
 	}
 
@@ -68,12 +60,12 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	*v = Value{Type: ValueTypeRef, Value: ref}
+	*v = Value{Type: types.WorkflowValueTypeRef, Value: ref}
 	return nil
 }
 
 func (v Value) MarshalJSON() ([]byte, error) {
-	if v.Type == ValueTypeRef {
+	if v.Type == types.WorkflowValueTypeRef {
 		return json.Marshal(map[string]any{refKey: v.Ref()})
 	}
 
