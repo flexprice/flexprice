@@ -605,6 +605,41 @@ func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
 	require.False(t, replied(), "the answer the first reply held applies once the last one fails")
 }
 
+// A console reply that was sent while a later one still held the answer stays in the chain: when the later one fails,
+// the answer recorded between the two applies.
+func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	insert := func() (string, time.Time) {
+		id := types.GenerateUUIDWithPrefix("elog")
+		var at time.Time
+		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+			clock_timestamp(), clock_timestamp()) RETURNING created_at`, id, f.tenantID, recoveryEnv, threadID).Scan(&at))
+		return id, at
+	}
+	first, _ := insert()
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	second, secondAt := insert()
+	require.True(t, replied(), "held while the replies are sending")
+
+	_, err := f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent' WHERE id = $1`, first)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, second)
+	require.NoError(t, err)
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", secondAt))
+	require.False(t, replied(), "the answer recorded after the sent reply was queued applies")
+}
+
 // consoleAnswered records a console reply to the thread as ReplyToThread leaves it when the mailbox echo was recorded
 // first: the message row carries the echo's provider date, the log and the thread the console's send time.
 func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProviderID string) time.Time {

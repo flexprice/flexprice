@@ -415,7 +415,7 @@ func uncertainConsoleAnswer(ctx context.Context, p ServiceParams, threadID strin
 
 // settleAnswerHeldForConsoleReply applies a mailbox answer held by console replies: the thread's newest message but
 // recorded console replies, which set the state themselves, when outbound and recorded (or filed in Sent) after the
-// first of those replies was queued, each within the window of the one before. Another holder still sending decides.
+// first console reply of the chain, each queued within the window of the one before, was queued. A holder decides.
 func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
@@ -431,7 +431,7 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 				SELECT l.created_at FROM email_logs l JOIN holders h
 				  ON l.created_at >= h.at - make_interval(secs => $5) AND l.created_at < h.at
 				WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.template_key = 'dunning_reply' AND l.status = 'published'
-				  AND l.delivery_status IN ('queued', 'failed') AND l.metadata->>'thread_id' = $3)
+				  AND l.delivery_status IN ('queued', 'sent', 'failed') AND l.metadata->>'thread_id' = $3)
 			SELECT m.direction, m.sent_at, GREATEST(m.created_at, m.updated_at) >= (SELECT MIN(at) FROM holders)
 			FROM email_messages m
 			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.thread_id = $3 AND m.status = 'published' AND m.sent_at IS NOT NULL
