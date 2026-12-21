@@ -57,7 +57,7 @@ const (
 
 // SpanEnrichmentMiddleware runs after otelgin (which creates the span) and
 // before the handler chain. It:
-//  1. Pre-request: stamps app.request_id on the span for cross-signal searching.
+//  1. Pre-request: stamps request_id on the span for cross-signal searching.
 //  2. Post-request: stashes trace_id/span_id and the full span-carrying context
 //     into gin's key-value store while the span is still present, before
 //     otelgin's deferred context-restore fires. LoggingMiddleware (post-phase
@@ -81,7 +81,7 @@ func SpanEnrichmentMiddleware() gin.HandlerFunc {
 		// Pre-request: attach request_id to the span for cross-signal searching.
 		if span.SpanContext().IsValid() {
 			if rid := types.GetRequestID(ctx); rid != "" {
-				span.SetAttributes(attribute.String("app.request_id", rid))
+				span.SetAttributes(attribute.String("request_id", rid))
 			}
 		}
 
@@ -114,7 +114,7 @@ func SpanEnrichmentMiddleware() gin.HandlerFunc {
 		//   - iterates c.Errors and calls span.RecordError for each
 		// We intentionally do NOT duplicate those here to avoid double span events.
 		// SpanEnrichmentMiddleware's sole additional responsibility is:
-		//   1. app.request_id attribute (set in the pre-phase above)
+		//   1. request_id attribute (set in the pre-phase above)
 		//   2. Stashing the span context for LoggingMiddleware (done above)
 	}
 }
@@ -130,22 +130,22 @@ func TenantContextMiddleware(c *gin.Context) {
 	userID := types.GetUserID(ctx)
 
 	// Attach tenant / user attributes to the OTel span.
-	// Note: app.request_id is intentionally omitted here — SpanEnrichmentMiddleware
+	// Note: request_id is intentionally omitted here — SpanEnrichmentMiddleware
 	// (which runs on all routes, including unauthenticated ones) already sets it in
 	// its pre-phase, before this middleware runs.
 	if span := trace.SpanFromContext(ctx); span != nil && span.SpanContext().IsValid() {
 		attrs := make([]attribute.KeyValue, 0, 4)
 		if tenantID != "" {
-			attrs = append(attrs, attribute.String("app.tenant_id", tenantID))
+			attrs = append(attrs, attribute.String("tenant_id", tenantID))
 		}
 		if environmentID != "" {
-			attrs = append(attrs, attribute.String("app.environment_id", environmentID))
+			attrs = append(attrs, attribute.String("environment_id", environmentID))
 		}
 		if userID != "" {
-			attrs = append(attrs, attribute.String("app.user_id", userID))
+			attrs = append(attrs, attribute.String("user_id", userID))
 		}
 		if isProduction, known := types.IsProductionEnvironment(ctx); known {
-			attrs = append(attrs, attribute.Bool("app.prod_env", isProduction))
+			attrs = append(attrs, attribute.Bool("prod_env", isProduction))
 		}
 		if len(attrs) > 0 {
 			span.SetAttributes(attrs...)

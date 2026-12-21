@@ -766,8 +766,7 @@ type LoggingConfig struct {
 	Level   types.LogLevel `mapstructure:"level" validate:"required"`
 	DBLevel types.LogLevel `mapstructure:"db_level" validate:"required"`
 
-	// Service identity fields added to every log line
-	ServiceName string `mapstructure:"service_name" validate:"omitempty"`
+	// Deployment identity, exported as OTel resource attributes
 	Environment string `mapstructure:"environment" validate:"omitempty"`
 	Region      string `mapstructure:"region" validate:"omitempty"`
 
@@ -818,7 +817,7 @@ type APIKeyDetails struct {
 // as defaults; per-signal fields override when non-empty.
 type OtelConfig struct {
 	Enabled     bool              `mapstructure:"enabled" default:"false"`
-	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // falls back to logging.service_name, then deployment.mode
+	ServiceName string            `mapstructure:"service_name" validate:"omitempty"` // default flexprice-<deployment.mode>
 	Protocol    string            `mapstructure:"protocol" default:"grpc"`           // grpc (default) or http
 	Insecure    bool              `mapstructure:"insecure" default:"false"`          // true for local collector without TLS
 	Headers     map[string]string `mapstructure:"headers" validate:"omitempty"`      // applied to every signal unless that signal supplies its own non-empty map
@@ -927,16 +926,14 @@ func mergeAuthHeader(headers map[string]string, authHeader, authValue string) ma
 	return out
 }
 
-// ResolveServiceName returns the service name for the OTel resource.
-// Precedence: otel.service_name → logging.service_name → deployment.mode.
+// ResolveServiceName returns the OTel service.name: otel.service_name if set,
+// else flexprice-<deployment.mode> (e.g. flexprice-temporal-worker), so every
+// deployment reports the same names.
 func (c OtelConfig) ResolveServiceName(cfg *Configuration) string {
 	if c.ServiceName != "" {
 		return c.ServiceName
 	}
-	if cfg.Logging.ServiceName != "" {
-		return cfg.Logging.ServiceName
-	}
-	return string(cfg.Deployment.Mode)
+	return "flexprice-" + strings.ReplaceAll(string(cfg.Deployment.Mode), "_", "-")
 }
 
 // ResolveProtocol picks a per-signal protocol, falling back to otel.protocol,
@@ -1601,7 +1598,6 @@ func NewConfig() (*Configuration, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
 	// Bind bare env vars (no FLEXPRICE_ prefix) for service identity fields
-	_ = v.BindEnv("logging.service_name", "SERVICE_NAME")
 	_ = v.BindEnv("logging.environment", "ENVIRONMENT")
 	_ = v.BindEnv("logging.region", "REGION")
 

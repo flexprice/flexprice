@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/spanerr"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/getsentry/sentry-go"
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel"
@@ -861,11 +862,19 @@ func (f *SpanFinisher) Finish() {
 // Span starters — same signatures as the old sentry.Service.
 // ---------------------------------------------------------------------------
 
+// setTenantID tags the span with the request's tenant, under the same key logs use.
+func setTenantID(ctx context.Context, sp trace.Span) {
+	if tenantID := types.GetTenantID(ctx); tenantID != "" {
+		sp.SetAttributes(attribute.String("tenant_id", tenantID))
+	}
+}
+
 func (s *Service) startSpan(ctx context.Context, name, op string, params map[string]interface{}) (*Span, context.Context) {
 	if s == nil || !s.tracingEnabled {
 		return nil, ctx
 	}
 	newCtx, sp := s.tracer.Start(ctx, name)
+	setTenantID(ctx, sp)
 	if op != "" {
 		sp.SetAttributes(attribute.String("span.op", op))
 	}
@@ -905,6 +914,7 @@ func (s *Service) startStorageSpanGated(ctx context.Context, name, op, dbSystem 
 	if spanOn {
 		var sp trace.Span
 		newCtx, sp = s.tracer.Start(ctx, name, trace.WithSpanKind(trace.SpanKindClient))
+		setTenantID(ctx, sp)
 		sp.SetAttributes(
 			attribute.String("span.op", op),
 			attribute.String("db.system", dbSystem),

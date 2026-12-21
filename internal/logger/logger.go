@@ -161,11 +161,7 @@ func NewLogger(cfg *config.Configuration) (*Logger, error) {
 	// preset logger so OTLP respects logging.level.
 	finalLogger := zapLogger
 	if otelLogProvider != nil {
-		scopeName := cfg.Logging.ServiceName
-		if scopeName == "" {
-			scopeName = string(cfg.Deployment.Mode)
-		}
-		otelCore := otelzap.NewCore(scopeName, otelzap.WithLoggerProvider(otelLogProvider))
+		otelCore := otelzap.NewCore(cfg.Otel.ResolveServiceName(cfg), otelzap.WithLoggerProvider(otelLogProvider))
 		otelTeeCore, incrErr := zapcore.NewIncreaseLevelCore(otelCore, config.Level)
 		if incrErr != nil {
 			return nil, incrErr
@@ -173,16 +169,9 @@ func NewLogger(cfg *config.Configuration) (*Logger, error) {
 		finalLogger = zap.New(zapcore.NewTee(zapLogger.Core(), otelTeeCore), zap.WithCaller(true))
 	}
 
+	// service.name, deployment.environment and cloud.region are OTel resource
+	// attributes (logResourceAttrs); repeating them per line duplicates the keys.
 	sugar := finalLogger.Sugar()
-	if cfg.Logging.ServiceName != "" {
-		sugar = sugar.With("service.name", cfg.Logging.ServiceName)
-	}
-	if cfg.Logging.Environment != "" {
-		sugar = sugar.With("deployment.environment", cfg.Logging.Environment)
-	}
-	if cfg.Logging.Region != "" {
-		sugar = sugar.With("cloud.region", cfg.Logging.Region)
-	}
 
 	return &Logger{
 		SugaredLogger:     sugar,
