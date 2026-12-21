@@ -105,6 +105,20 @@ jobs:
           grep -q 'name: flexprice-e2eprobe$' /tmp/e2eprobe-render.yaml
           grep -A1 'command:' /tmp/e2eprobe-render.yaml | grep -q './e2eprobe'
 
+      - name: helm template (probe from the app image)
+        run: |
+          set -euo pipefail
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --show-only templates/probe/deployment.yaml \
+            --set secrets.existingSecret=test \
+            --set e2eprobe.enabled=true \
+            --set e2eprobe.fromApp=true \
+            --set image.repository=registry.example/flexprice \
+            --set image.tag=1.2.3 \
+            > /tmp/e2eprobe-fromapp.yaml
+          grep -q 'image: "registry.example/flexprice:1.2.3"' /tmp/e2eprobe-fromapp.yaml
+          grep -A1 'command:' /tmp/e2eprobe-fromapp.yaml | grep -q -- '- ./e2eprobe'
+
       - name: helm template + kubeconform (probe with a persistent state volume)
         run: |
           set -euo pipefail
