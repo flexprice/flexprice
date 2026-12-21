@@ -95,9 +95,15 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		if err != nil {
 			return err
 		}
-		// Answering the customer takes the invoice out of Replies.
-		if err := setThreadReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
+		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered.
+		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, thread.replyToMessageID, metadataString(conn.Metadata, "email_address"))
+		if err != nil {
 			return err
+		}
+		if !newer {
+			if err := setThreadReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
+				return err
+			}
 		}
 		log.Metadata["email_message_id"] = messageID
 		return s.EmailLogRepo.Update(txCtx, log)
@@ -205,4 +211,33 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 		result.recipient = fromAddress.String
 	}
 	return &result, nil
+}
+
+// inboundSince reports whether the customer's message was recorded in the thread after the answered one. Messages
+// claiming the mailbox as sender are not the customer's. Run under the invoice's lock, which recording also takes.
+func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProviderID, mailbox string) (bool, error) {
+	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM email_messages n
+			WHERE n.tenant_id = $1 AND n.environment_id = $2 AND n.thread_id = $3 AND n.status = 'published'
+			  AND n.direction = 'inbound' AND lower(n.from_address) <> lower($5)
+			  AND n.created_at > COALESCE((
+				SELECT a.created_at FROM email_messages a
+				WHERE a.tenant_id = $1 AND a.environment_id = $2 AND a.thread_id = $3 AND a.provider_message_id = $4
+				LIMIT 1), '-infinity'))`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, answeredProviderID, mailbox)
+	if err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	var newer bool
+	if rows.Next() {
+		if err := rows.Scan(&newer); err != nil {
+			return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
+	}
+	return newer, nil
 }

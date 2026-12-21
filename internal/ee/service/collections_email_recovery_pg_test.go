@@ -404,3 +404,56 @@ func TestReplyDatedInTheFutureDoesNotPinTheThread(t *testing.T) {
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
 	require.False(t, replied(), "the merchant's answer clears the reply despite the earlier future date")
 }
+
+// A mailbox email waiting out a rate limit is held back from the queue only while its mailbox can still send it; once
+// the mailbox needs reconnecting it is listed at once, so delivery can move it to the shared sender.
+func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
+		emailMetaRetryNotBefore: time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339),
+	})
+	listed := func() bool {
+		queued, err := f.svc.EmailLogRepo.ListQueued(ctx, 10)
+		require.NoError(t, err)
+		for _, e := range queued {
+			if e.ID == logID {
+				return true
+			}
+		}
+		return false
+	}
+	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")
+
+	_, err := f.raw.Exec(`UPDATE connections SET metadata = metadata || '{"sender_status":"reauth_required"}' WHERE id = $1`, f.connID)
+	require.NoError(t, err)
+	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
+}
+
+// An answer to the customer's message does not cover one they wrote after it: the merchant's reply, recorded later,
+// must leave the invoice in Replies for the newer message.
+func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	first := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), first, false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+
+	newer, err := inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	require.NoError(t, err)
+	require.False(t, newer, "nothing after the message being answered")
+
+	forged := f.reply("pthread-lost")
+	forged.From = []nylas.Address{{Email: "ar@flex.test"}}
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), forged, false, false))
+	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	require.NoError(t, err)
+	require.False(t, newer, "a message claiming the mailbox is not the customer's")
+
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	require.NoError(t, err)
+	require.True(t, newer, "the customer wrote again before the answer was recorded")
+}

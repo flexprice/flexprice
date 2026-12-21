@@ -76,7 +76,7 @@ LEFT JOIN LATERAL (
   SELECT t.customer_replied AS replied FROM email_threads t
   WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
     AND t.last_exchange_at IS NOT NULL
-  ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+  ORDER BY t.last_exchange_at DESC, t.id DESC
   LIMIT 1
 ) rp ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
@@ -161,7 +161,7 @@ LEFT JOIN LATERAL (
          -- The newest thread's reading, or none while Ferry has yet to read its latest message.
          (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight,
          -- Replied when the newest exchange across the threads is the customer's, still unanswered.
-         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.updated_at DESC)
+         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.id DESC)
             FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS replied
   FROM email_threads t
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
@@ -204,7 +204,7 @@ LEFT JOIN LATERAL (
   SELECT t.customer_replied AS replied FROM email_threads t
   WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
     AND t.last_exchange_at IS NOT NULL
-  ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+  ORDER BY t.last_exchange_at DESC, t.id DESC
   LIMIT 1
 ) rp ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
@@ -237,7 +237,7 @@ LEFT JOIN LATERAL (
          -- The newest thread's reading, or none while Ferry has yet to read its latest message.
          (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight,
          -- Replied when the newest exchange across the threads is the customer's, still unanswered.
-         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.updated_at DESC)
+         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.id DESC)
             FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS replied
   FROM email_threads t
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
@@ -743,7 +743,7 @@ func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, in
 		         SELECT t.customer_replied FROM email_threads t
 		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.invoice_id = $4
 		           AND t.last_exchange_at IS NOT NULL
-		         ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+		         ORDER BY t.last_exchange_at DESC, t.id DESC
 		         LIMIT 1), false)
 		   AND EXISTS (
 		         SELECT 1 FROM email_threads t

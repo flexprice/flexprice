@@ -306,12 +306,15 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 			emaillog.Status(string(types.StatusPublished)),
 			emaillog.DeliveryStatus(types.EmailDeliveryStatusQueued),
 			// A mailbox email waiting out a rate limit is left out, so a long wait cannot fill every batch and hold
-			// back ready emails behind it. It comes back once its wait ends, or once it is a day old, so the 24-hour
-			// send deadline still fails it.
+			// back ready emails behind it. It comes back once its wait ends, once it is a day old (so the 24-hour send
+			// deadline still fails it), or once its mailbox is no longer usable, so it can fall back to the shared sender.
 			func(s *sql.Selector) {
 				s.Where(sql.ExprP(fmt.Sprintf(
-					"NOT (COALESCE(NULLIF(%s->>'nylas_retry_not_before', ''), '-infinity')::timestamptz > now() AND %s > now() - interval '24 hours')",
-					s.C(emaillog.FieldMetadata), s.C(emaillog.FieldCreatedAt))))
+					`NOT (COALESCE(NULLIF(%[1]s->>'nylas_retry_not_before', ''), '-infinity')::timestamptz > now() AND %[2]s > now() - interval '24 hours'
+					  AND EXISTS (SELECT 1 FROM connections c WHERE c.id = %[1]s->>'nylas_connection_id' AND c.tenant_id = %[3]s
+					    AND c.environment_id = %[4]s AND c.provider_type = 'nylas' AND c.status = 'published'
+					    AND COALESCE(c.metadata->>'sender_status', '') <> 'reauth_required'))`,
+					s.C(emaillog.FieldMetadata), s.C(emaillog.FieldCreatedAt), s.C(emaillog.FieldTenantID), s.C(emaillog.FieldEnvironmentID))))
 			},
 		).
 		Order(
