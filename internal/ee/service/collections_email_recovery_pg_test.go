@@ -897,6 +897,60 @@ func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
 	}
 }
 
+// A console reply that failed is recorded failed together with the answer it held: when that cannot be applied, the
+// log stays queued, and the dispatcher's stalled reply sweep settles it once past the window.
+func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	key := "reply:" + threadID + ":k"
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
+		Metadata:      types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: answered.ID},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	answer.Folders = []string{"SENT"}
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the reply is sending")
+
+	_, err := f.raw.Exec(fmt.Sprintf(`CREATE FUNCTION refuse_thread_update() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.id = '%s' THEN RAISE EXCEPTION 'thread update refused'; END IF; RETURN NEW; END $$;
+		CREATE TRIGGER refuse_thread_update BEFORE UPDATE ON email_threads FOR EACH ROW EXECUTE FUNCTION refuse_thread_update()`, threadID))
+	require.NoError(t, err)
+	dropped := false
+	drop := func() {
+		if !dropped {
+			_, err := f.raw.Exec(`DROP TRIGGER refuse_thread_update ON email_threads; DROP FUNCTION refuse_thread_update()`)
+			require.NoError(t, err)
+			dropped = true
+		}
+	}
+	t.Cleanup(drop)
+	f.svc.abandonThreadReply(sctx, log, threadID, false, ierr.NewError("rejected").Mark(ierr.ErrValidation))
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "the failure rolled back with the settlement")
+	require.True(t, replied())
+
+	drop()
+	_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, log.ID)
+	require.NoError(t, err)
+	f.svc.settleStalledConsoleReplies(ctx)
+	require.False(t, replied(), "the sweep applied the held answer")
+}
+
 // Removing a mailbox revokes its grant, and connecting a mailbox stores its grant, under one lock per grant, so a
 // reconnect is either seen as a holder before the revoke or reads the grant at Nylas after it.
 func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {

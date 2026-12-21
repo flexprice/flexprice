@@ -17,7 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
@@ -303,38 +302,35 @@ func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThre
 
 // abandonThreadReply records a console reply that did not go through. One Nylas may have accepted stays queued and
 // marked uncertain, so it is not offered for sending again; a definite failure is marked failed. Either way a mailbox
-// answer recorded while it was queued, which waited on it, applies.
+// answer recorded while it was queued, which waited on it, applies in the same transaction, so if that fails the log
+// stays queued and the dispatcher's stalled reply sweep settles it.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
 	ctx = context.WithoutCancel(ctx) // the send often failed because the request was cancelled; these writes must land
-	if reached && replySendUncertain(sendErr) {
-		uncertain := *log
-		uncertain.Metadata = lo.Assign(types.Metadata{}, log.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
-		if err := s.EmailLogRepo.Update(ctx, &uncertain); err != nil {
-			s.Logger.Error(ctx, "failed to mark a console reply as possibly sent", "thread_id", threadID, "error", err)
-			return
+	uncertain := reached && replySendUncertain(sendErr)
+	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
+	if uncertain {
+		next = emaillog.NewEmailLogBuilder(log).Build()
+		next.Metadata[emailMetaSendUncertain] = "true"
+	}
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
+			return err
 		}
-		// Its echo, if it arrived while the send was running, was held for it; with the send over it applies now,
-		// unless the customer wrote after the message it answered.
-		if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-			if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
-				return err
-			}
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
+			return err
+		}
+		// Its echo, if it arrived while an uncertain send was running, was held for it and applies now, unless the
+		// customer wrote after the message it answered.
+		if uncertain {
 			newer, err := inboundSince(txCtx, s.ServiceParams, threadID, log.Metadata[emailMetaAnsweredMessage], log.FromAddress)
 			if err != nil || newer {
 				return err
 			}
-			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
-		}); err != nil {
-			s.Logger.Error(ctx, "failed to settle the reply state after an uncertain reply", "thread_id", threadID, "error", err)
 		}
-		return
-	}
-	failed := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
-	if err := s.EmailLogRepo.Update(ctx, failed); err != nil {
-		return
-	}
-	if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt); err != nil {
-		s.Logger.Error(ctx, "failed to settle the reply state after a failed reply", "thread_id", threadID, "error", err)
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
+	})
+	if err != nil {
+		s.Logger.Error(ctx, "failed to record a console reply that did not go through", "thread_id", threadID, "email_log_id", log.ID, "uncertain", uncertain, "error", err)
 	}
 }
 
