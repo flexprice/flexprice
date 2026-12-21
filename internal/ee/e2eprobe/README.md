@@ -276,10 +276,11 @@ The chart (`internal/ee/infrastructure/helm/flexprice`, `e2eprobe.*` values,
 inbox token from `e2eprobe.existingSecret`, exposes the listener as a
 ClusterIP service with liveness and readiness probes on `/healthz`, keeps the
 incident snapshot in the pod's `tmp` volume and renders `e2eprobe.suite` into
-a ConfigMap whose checksum rolls the pod when the suite changes. The pod runs
-the main flexprice image (`image.*`) with command `./e2eprobe`, so it follows
-the app's release cycle. The dedicated image `ghcr.io/flexprice/e2eprobe`
-(`Dockerfile.e2eprobe`) is no longer used by the chart.
+a ConfigMap whose checksum rolls the pod when the suite changes. Image:
+`ghcr.io/flexprice/e2eprobe`, built by
+`.github/workflows/publish-e2eprobe-image.yml` from `Dockerfile.e2eprobe`, or
+set `e2eprobe.fromApp=true` to run `./e2eprobe` from the main app image so the
+probe rolls with the app.
 
 The chart sets no API host: pass it through `e2eprobe.env`, and create the
 secret before enabling the component. To cover payments, give the region's
@@ -294,6 +295,7 @@ kubectl create secret generic e2eprobe-secrets -n <namespace> \
   --from-literal=webhook-token=<random string>
 helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> --reuse-values \
   --set e2eprobe.enabled=true \
+  --set e2eprobe.image.tag=<sha tag> \
   --set e2eprobe.env.E2EPROBE_API_HOST=https://<region api>/v1
 ```
 

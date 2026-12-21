@@ -745,13 +745,28 @@ frontend:
   topologySpreadConstraints: []
 
 
-# e2eprobe — the suite-driven synthetic probe (internal/ee/e2eprobe). Off by
-# default. It runs from the main app image (`image.*` above) with command
-# ./e2eprobe, so it deploys and rolls back with the app; image.tag must be a
-# build that contains /app/e2eprobe. Give it its own API
-# key, ideally for its own environment, so it never writes to a real customer.
+# e2eprobe — the suite-driven synthetic probe (internal/ee/e2eprobe, image
+# ghcr.io/flexprice/e2eprobe). Off by default. Give it its own API key, ideally
+# for its own environment, so it never writes to a real customer.
 e2eprobe:
   enabled: false
+  # Run the probe from the main app image (`image.*`) with command ./e2eprobe,
+  # so it rolls with the app. image.tag must be a build that contains
+  # /app/e2eprobe. When false, `e2eprobe.image.*` below is used. Every app
+  # release then restarts the probe: enable state.persistence to keep an open
+  # incident across restarts; the usage ledger is in memory either way.
+  fromApp: false
+  image:
+    repository: ghcr.io/flexprice/e2eprobe
+    # Pin an explicit tag or digest per region; empty falls back to appVersion.
+    # Chart 1.11.0 needs an image built from its commit or later (the pod
+    # probes /healthz, which older images did not serve), so move the tag in
+    # the same upgrade that brings in the chart.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Container command; empty uses the image's own CMD (or ./e2eprobe when
+  # fromApp), so the pod spec of an existing release does not change on upgrade.
+  command: []
   # replicas is hardcoded to 1 in templates/probe/deployment.yaml: a second
   # sender breaks the oracle's exact usage totals.
   existingSecret: e2eprobe-secrets
@@ -785,9 +800,8 @@ e2eprobe:
   # mounted at /etc/e2eprobe/suite.yaml; a change rolls the pod.
   suite: {}
   # Where the incident snapshot and run history live. The default emptyDir
-  # survives container restarts but not a rescheduled pod, and the probe now
-  # rolls with every app release, so enable the PersistentVolumeClaim where
-  # incident continuity matters. The usage ledger is in memory either way.
+  # survives container restarts but not a rescheduled pod; a small
+  # PersistentVolumeClaim keeps the history a support bundle is built from.
   state:
     persistence:
       enabled: false

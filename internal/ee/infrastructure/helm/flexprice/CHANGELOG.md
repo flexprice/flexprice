@@ -9,34 +9,25 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
-## [2.0.0] - 2026-12-20
+## [1.15.0] - 2026-12-21
 
-### Changed
-- **Breaking: the probe runs from the main flexprice image.** The pod uses
-  `image.repository`, `image.tag` (or `image.digest`) and `image.pullPolicy`,
-  the same values as the app, with command `./e2eprobe`, so it deploys and
-  rolls back with the app. The `ghcr.io/flexprice/e2eprobe` image is no longer
-  used by the chart.
-- **Removed `e2eprobe.image.*` and `e2eprobe.command`.** Helm ignores values it
-  does not use, so existing overrides do nothing and can be deleted. Before
-  upgrading, set `image.tag` (or `image.digest`) to a build that contains
-  `/app/e2eprobe`, i.e. one built from `develop` on or after 2026-12-20; the
-  chart's default tag (`appVersion`) does not, and an older image cannot run
-  the probe, so the pod will crash-loop. Check with
-  `docker run --rm --entrypoint ls <image> /app/e2eprobe`. The pod restarts on upgrade, and its incident snapshot
-  and recent-run history on the pod's `emptyDir` are lost.
-- **Every app release now restarts the probe.** With the default `emptyDir`
-  that drops the open-incident snapshot, so a release that fixes a paged
-  incident sends no recovery notice. Enable `e2eprobe.state.persistence.enabled`
-  while no incident is open: switching it moves the state file to the volume
-  without migrating the current snapshot. The sent-tick usage ledger is in
-  memory and not persisted, so after each restart exact-total verification
-  needs one complete clock hour of batches plus the grace period (up to about
-  two hours) and the hourly analytics check needs three complete clock hours
-  (up to about four); avoid repeated releases inside those windows.
-- **The app image's trust now covers the probe pod**, which holds the probe API
-  key and Slack webhook (and the bootstrap Secret token when bootstrap is on).
-  Verify the app artifact (digest pinning, signature) as for the app itself.
+### Added
+- **`e2eprobe.fromApp`** (default `false`) — run the probe from the main app
+  image (`image.*`) with command `./e2eprobe`, so it deploys and rolls back with
+  the app. With the default, an existing release renders the same pod and keeps
+  using `e2eprobe.image.*`; nothing changes until a region opts in. Set
+  `image.tag` (or `image.digest`) to a build that contains `/app/e2eprobe`, i.e.
+  one built from `develop` on or after 2026-12-20; check with
+  `docker run --rm --entrypoint ls <image> /app/e2eprobe`.
+- Consequences of `fromApp: true`: every app release restarts the probe. Enable
+  `e2eprobe.state.persistence.enabled` while no incident is open, since
+  switching it moves the state file to the volume without migrating the current
+  snapshot. The usage ledger is in memory, so after each restart exact-total
+  verification needs one complete clock hour of batches plus the grace period
+  (up to about two hours) and the hourly analytics check needs three complete
+  clock hours (up to about four). The app image's trust also covers the probe
+  pod (API key, Slack webhook, bootstrap token). Pin the probe separately with
+  `fromApp: false` if it must stay up through a bad app release.
 
 ## [1.14.0] - 2026-12-20
 

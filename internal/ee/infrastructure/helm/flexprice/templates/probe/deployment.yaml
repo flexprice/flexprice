@@ -71,12 +71,31 @@ spec:
         - name: e2eprobe
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          # Probe binary ships in app image
+          {{- /*
+            Tag falls back to the chart's appVersion rather than a mutable
+            floating tag, and pullPolicy defaults to IfNotPresent. A default of
+            `develop` + `Always` means every enabling operator continuously
+            re-pulls a mutable reference into production, so a compromised push
+            to that tag reaches the cluster with access to the mounted probe
+            secrets and the pod's ServiceAccount token. Pin a tag or digest per
+            region instead.
+          */}}
+          {{- if .Values.e2eprobe.fromApp }}
           image: {{ include "flexprice.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- else }}
+          image: "{{ .Values.e2eprobe.image.repository }}:{{ .Values.e2eprobe.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.e2eprobe.image.pullPolicy | default "IfNotPresent" }}
+          {{- end }}
           workingDir: /app
+          {{- $command := .Values.e2eprobe.command }}
+          {{- if and .Values.e2eprobe.fromApp (not $command) }}
+          {{- $command = list "./e2eprobe" }}
+          {{- end }}
+          {{- with $command }}
           command:
-            - ./e2eprobe
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: webhook
               containerPort: {{ .Values.e2eprobe.service.port }}
