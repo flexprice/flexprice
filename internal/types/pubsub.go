@@ -27,6 +27,11 @@ type ARREventsPubSub struct {
 	pubsub.PubSub
 }
 
+// DunningEventsPubSub consumes webhook.topic under the dunning-events consumer group.
+type DunningEventsPubSub struct {
+	pubsub.PubSub
+}
+
 // UsageBenchmarkPubSub carries sampled reads compared on both usage paths by the benchmark consumer.
 type UsageBenchmarkPubSub struct {
 	pubsub.PubSub

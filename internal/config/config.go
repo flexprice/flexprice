@@ -87,6 +87,7 @@ type Configuration struct {
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
 	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
+	DunningEvents          DunningEventsConfig          `mapstructure:"dunning_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -1497,6 +1498,13 @@ type ARREventsConfig struct {
 	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
 }
 
+// DunningEventsConfig is the consumer group that starts Dunning runs and tells them about payments and voids.
+type DunningEventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"dunning-events-consumer"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
+}
+
 type ResendEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
@@ -1644,6 +1652,9 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.enabled", true)
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
+	v.SetDefault("dunning_events.enabled", true)
+	v.SetDefault("dunning_events.consumer_group", "dunning-events-consumer")
+	v.SetDefault("dunning_events.rate_limit", 10)
 	v.SetDefault("workflows.enabled", false)
 	// ARR defaults, for deploys whose config.yaml predates these keys.
 	v.SetDefault("arr_events.enabled", true)

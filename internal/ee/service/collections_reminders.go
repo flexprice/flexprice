@@ -167,6 +167,7 @@ func (s *reminderService) UpdateReminder(ctx context.Context, invoiceID string, 
 		if err := s.save(ctx, row, c, next); err != nil {
 			return nil, err
 		}
+		s.tellDunningRun(ctx, row.InvoiceID, row.Reminder, next)
 		row.Reminder = next
 	}
 	if rc.emails, err = s.reminderEmails(ctx, []collections.InvoiceWithReminder{row}, true); err != nil {
@@ -192,8 +193,10 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 	}
 
 	var updated []collections.InvoiceWithReminder
+	var decided []reminderDecision
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		updated = make([]collections.InvoiceWithReminder, 0, len(invoices))
+		decided = decided[:0]
 		var inserts []*collections.InvoiceReminder
 
 		for _, row := range invoices {
@@ -211,6 +214,7 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 				} else if err := s.save(txCtx, row, c, next); err != nil {
 					return bulkReminderError(row, err)
 				}
+				decided = append(decided, reminderDecision{invoiceID: row.InvoiceID, prev: row.Reminder, next: next})
 				row.Reminder = next
 			}
 
@@ -221,6 +225,9 @@ func (s *reminderService) BulkUpdateReminders(ctx context.Context, req *dto.Bulk
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, d := range decided {
+		s.tellDunningRun(ctx, d.invoiceID, d.prev, d.next)
 	}
 
 	if rc.emails, err = s.reminderEmails(ctx, updated, true); err != nil {

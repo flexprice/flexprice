@@ -13,10 +13,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/domain/workflow"
 )
 
 func dunningStep(stepID string, tone types.ReminderTone) models.DunningStepInput {

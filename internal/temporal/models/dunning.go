@@ -54,6 +54,9 @@ const (
 	DunningQueryState            = "State"
 )
 
+// DunningInvalidUpdateErrorType is the Temporal error type of an Update the run rejected.
+const DunningInvalidUpdateErrorType = "invalid_dunning_update"
+
 // Activities of DunningWorkflow.
 const (
 	ActivityDunningLoadInvoice       = "DunningLoadInvoiceActivity"

@@ -9,8 +9,11 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/playbook"
+	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -36,6 +39,16 @@ type DunningService interface {
 	MarkPromiseMissed(ctx context.Context, in models.DunningPromiseInput) error
 	PauseServices(ctx context.Context, in models.DunningStepInput) error
 	ProjectRun(ctx context.Context, in models.DunningProjectionInput) error
+
+	// StartRun starts an overdue invoice's run with the first Playbook it matches.
+	StartRun(ctx context.Context, invoiceID string) error
+	SignalPaymentReceived(ctx context.Context, invoiceID string) error
+	SignalInvoiceVoided(ctx context.Context, invoiceID string) error
+	DecideStep(ctx context.Context, invoiceID string, u models.StepDecisionUpdate) (*models.DunningStateView, error)
+	RecordPromise(ctx context.Context, invoiceID string, in playbook.PromiseInput) (*models.RecordPromiseResult, error)
+	GetRunState(ctx context.Context, invoiceID string) (*models.DunningStateView, error)
+	// RegisterHandler consumes invoice.overdue, invoice.update.payment and invoice.update.voided for the runs.
+	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 }
 
 type dunningService struct {

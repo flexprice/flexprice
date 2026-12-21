@@ -218,9 +218,6 @@ func (r *run) onRelease(s models.CaseReleasedSignal) {
 	r.st.Resume(playbook.PauseBounce)
 }
 
-// InvalidUpdateErrorType is the Temporal error type of a rejected Update.
-const InvalidUpdateErrorType = "invalid_dunning_update"
-
 func invalid(msg string) error {
-	return temporal.NewNonRetryableApplicationError(msg, InvalidUpdateErrorType, nil)
+	return temporal.NewNonRetryableApplicationError(msg, models.DunningInvalidUpdateErrorType, nil)
 }

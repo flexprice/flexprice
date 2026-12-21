@@ -20,6 +20,8 @@ type TemporalService interface {
 	StartUniqueWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflowType types.TemporalWorkflowType, input interface{}) (models.WorkflowRun, error)
 	SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg interface{}) error
 	QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...interface{}) (interface{}, error)
+	// UpdateWorkflow sends an Update to a running workflow, waits for it to complete and decodes its result into out.
+	UpdateWorkflow(ctx context.Context, workflowID, updateName string, arg interface{}, out interface{}) error
 	CancelWorkflow(ctx context.Context, workflowID, runID string) error
 	TerminateWorkflow(ctx context.Context, workflowID, runID, reason string, details ...interface{}) error
 

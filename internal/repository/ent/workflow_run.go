@@ -61,6 +61,7 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflow.
 		SetInput(run.Input).
 		SetRunStatus(run.RunStatus).
 		SetTemporalWorkflowID(run.TemporalWorkflowID).
+		SetNillableStartedAt(run.StartedAt).
 		SetCreatedAt(run.CreatedAt).
 		SetUpdatedAt(run.UpdatedAt).
 		SetCreatedBy(run.CreatedBy).

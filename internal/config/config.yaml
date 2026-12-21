@@ -766,6 +766,11 @@ arr_events:
   consumer_group: "arr-events-consumer"
   rate_limit: 50
 
+dunning_events:
+  enabled: true
+  consumer_group: "dunning-events-consumer"
+  rate_limit: 10
+
 onboarding_events:
   enabled: true
   topic: "onboarding_events"
