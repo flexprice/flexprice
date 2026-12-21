@@ -63,7 +63,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		FromAddress: metadataString(conn.Metadata, "email_address"), ReplyTo: metadataString(conn.Metadata, "email_address"),
 		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
 		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey,
-		Metadata: types.Metadata{"thread_id": threadID}, BaseModel: types.GetDefaultBaseModel(ctx),
+		Metadata: types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: thread.replyToMessageID}, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	if err := s.EmailLogRepo.Create(ctx, log); err != nil {
 		return nil, err

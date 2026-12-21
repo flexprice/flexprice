@@ -535,3 +535,49 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, queuedAt))
 	require.True(t, replied(), "a customer message after the answer keeps the invoice in Replies")
 }
+
+// A customer message written while a console reply went out, and recorded after it, puts the invoice back in Replies;
+// one written before the message the reply answered does not.
+func TestCustomerMessageRecordedAfterAConsoleReplyReopensTheThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	// The console's recording of its reply, as ReplyToThread leaves it.
+	sentAt := time.Now()
+	outID := types.GenerateUUIDWithPrefix("emsg")
+	_, err := f.raw.Exec(`INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
+		from_address, to_addresses, sent_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, 'outbound', 'nylas', 'msg-console', 'ar@flex.test', '["ap@acme.test"]', $5, now(), now())`,
+		outID, f.tenantID, recoveryEnv, threadID, sentAt)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		SELECT $1, $2, $3, 'invoice', invoice_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent',
+		jsonb_build_object('thread_id', $4::text, 'email_message_id', $5::text, 'answered_message_id', $6::text), now(), now()
+		FROM email_threads WHERE id = $4`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, outID, answered.ID)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_threads SET customer_replied = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
+	require.NoError(t, err)
+
+	older := f.reply("pthread-lost")
+	older.Date = time.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, older, false, false))
+	require.False(t, replied(), "a message from before the answered one was covered by the reply")
+
+	during := f.reply("pthread-lost")
+	during.Date = sentAt.Add(-time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, during, false, false))
+	require.True(t, replied(), "the customer wrote after the answered message, while the reply went out")
+}

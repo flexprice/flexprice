@@ -159,9 +159,38 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 				return err
 			}
 		}
-		return setThreadReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt)
+		if err := setThreadReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt); err != nil {
+			return err
+		}
+		if row.Direction == "inbound" {
+			return reopenAfterConsoleAnswer(txCtx, s.ServiceParams, row.ThreadID, row.SentAt)
+		}
+		return nil
 	})
 	return recorded, err
+}
+
+// emailMetaAnsweredMessage is the provider id of the customer message a console reply answered.
+const emailMetaAnsweredMessage = "answered_message_id"
+
+// reopenAfterConsoleAnswer puts the thread back in Replies when its latest exchange is a console reply that answered
+// an earlier customer message than this one: the customer wrote while the reply was going out, and it arrived late.
+func reopenAfterConsoleAnswer(ctx context.Context, p ServiceParams, threadID string, sentAt time.Time) error {
+	if _, err := p.DB.Writer(ctx).ExecContext(ctx, `
+		UPDATE email_threads t SET customer_replied = true, updated_at = now()
+		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3 AND NOT t.customer_replied
+		  AND EXISTS (
+			SELECT 1 FROM email_logs l
+			JOIN email_messages o ON o.id = l.metadata->>'email_message_id' AND o.thread_id = t.id
+			JOIN email_messages a ON a.thread_id = t.id AND a.direction = 'inbound'
+			  AND a.provider_message_id = l.metadata->>'`+emailMetaAnsweredMessage+`'
+			WHERE l.tenant_id = t.tenant_id AND l.environment_id = t.environment_id AND l.entity_type = 'invoice'
+			  AND l.entity_id = t.invoice_id AND l.template_key = 'dunning_reply'
+			  AND l.metadata->>'thread_id' = t.id AND o.sent_at = t.last_exchange_at AND a.sent_at < $4)`,
+		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), sentAt); err != nil {
+		return ierr.WithError(err).WithHint("Failed to update the email thread").Mark(ierr.ErrDatabase)
+	}
+	return nil
 }
 
 // nylasMessageRow is a provider message as a dunning thread stores it, inbound until shown otherwise.
