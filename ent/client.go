@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
+	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
@@ -119,6 +120,8 @@ type Client struct {
 	AlertSettings *AlertSettingsClient
 	// Alias is the client for interacting with the Alias builders.
 	Alias *AliasClient
+	// AnalyticsRollupConfig is the client for interacting with the AnalyticsRollupConfig builders.
+	AnalyticsRollupConfig *AnalyticsRollupConfigClient
 	// AnalyticsView is the client for interacting with the AnalyticsView builders.
 	AnalyticsView *AnalyticsViewClient
 	// ArrFact is the client for interacting with the ArrFact builders.
@@ -290,6 +293,7 @@ func (c *Client) init() {
 	c.AlertLogs = NewAlertLogsClient(c.config)
 	c.AlertSettings = NewAlertSettingsClient(c.config)
 	c.Alias = NewAliasClient(c.config)
+	c.AnalyticsRollupConfig = NewAnalyticsRollupConfigClient(c.config)
 	c.AnalyticsView = NewAnalyticsViewClient(c.config)
 	c.ArrFact = NewArrFactClient(c.config)
 	c.Auth = NewAuthClient(c.config)
@@ -465,6 +469,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AlertLogs:                        NewAlertLogsClient(cfg),
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		Alias:                            NewAliasClient(cfg),
+		AnalyticsRollupConfig:            NewAnalyticsRollupConfigClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		ArrFact:                          NewArrFactClient(cfg),
 		Auth:                             NewAuthClient(cfg),
@@ -567,6 +572,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AlertLogs:                        NewAlertLogsClient(cfg),
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		Alias:                            NewAliasClient(cfg),
+		AnalyticsRollupConfig:            NewAnalyticsRollupConfigClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		ArrFact:                          NewArrFactClient(cfg),
 		Auth:                             NewAuthClient(cfg),
@@ -674,9 +680,9 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.Alias, c.AnalyticsView, c.ArrFact, c.Auth, c.BankTransaction,
-		c.BillingEntity, c.BillingInstalment, c.BillingSequence, c.BillingTerm,
-		c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
+		c.Alias, c.AnalyticsRollupConfig, c.AnalyticsView, c.ArrFact, c.Auth,
+		c.BankTransaction, c.BillingEntity, c.BillingInstalment, c.BillingSequence,
+		c.BillingTerm, c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
@@ -703,9 +709,9 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.Alias, c.AnalyticsView, c.ArrFact, c.Auth, c.BankTransaction,
-		c.BillingEntity, c.BillingInstalment, c.BillingSequence, c.BillingTerm,
-		c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
+		c.Alias, c.AnalyticsRollupConfig, c.AnalyticsView, c.ArrFact, c.Auth,
+		c.BankTransaction, c.BillingEntity, c.BillingInstalment, c.BillingSequence,
+		c.BillingTerm, c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
@@ -742,6 +748,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AlertSettings.mutate(ctx, m)
 	case *AliasMutation:
 		return c.Alias.mutate(ctx, m)
+	case *AnalyticsRollupConfigMutation:
+		return c.AnalyticsRollupConfig.mutate(ctx, m)
 	case *AnalyticsViewMutation:
 		return c.AnalyticsView.mutate(ctx, m)
 	case *ArrFactMutation:
@@ -1728,6 +1736,139 @@ func (c *AliasClient) mutate(ctx context.Context, m *AliasMutation) (Value, erro
 		return (&AliasDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Alias mutation op: %q", m.Op())
+	}
+}
+
+// AnalyticsRollupConfigClient is a client for the AnalyticsRollupConfig schema.
+type AnalyticsRollupConfigClient struct {
+	config
+}
+
+// NewAnalyticsRollupConfigClient returns a client for the AnalyticsRollupConfig from the given config.
+func NewAnalyticsRollupConfigClient(c config) *AnalyticsRollupConfigClient {
+	return &AnalyticsRollupConfigClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `analyticsrollupconfig.Hooks(f(g(h())))`.
+func (c *AnalyticsRollupConfigClient) Use(hooks ...Hook) {
+	c.hooks.AnalyticsRollupConfig = append(c.hooks.AnalyticsRollupConfig, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `analyticsrollupconfig.Intercept(f(g(h())))`.
+func (c *AnalyticsRollupConfigClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AnalyticsRollupConfig = append(c.inters.AnalyticsRollupConfig, interceptors...)
+}
+
+// Create returns a builder for creating a AnalyticsRollupConfig entity.
+func (c *AnalyticsRollupConfigClient) Create() *AnalyticsRollupConfigCreate {
+	mutation := newAnalyticsRollupConfigMutation(c.config, OpCreate)
+	return &AnalyticsRollupConfigCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AnalyticsRollupConfig entities.
+func (c *AnalyticsRollupConfigClient) CreateBulk(builders ...*AnalyticsRollupConfigCreate) *AnalyticsRollupConfigCreateBulk {
+	return &AnalyticsRollupConfigCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AnalyticsRollupConfigClient) MapCreateBulk(slice any, setFunc func(*AnalyticsRollupConfigCreate, int)) *AnalyticsRollupConfigCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AnalyticsRollupConfigCreateBulk{err: fmt.Errorf("calling to AnalyticsRollupConfigClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AnalyticsRollupConfigCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AnalyticsRollupConfigCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AnalyticsRollupConfig.
+func (c *AnalyticsRollupConfigClient) Update() *AnalyticsRollupConfigUpdate {
+	mutation := newAnalyticsRollupConfigMutation(c.config, OpUpdate)
+	return &AnalyticsRollupConfigUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AnalyticsRollupConfigClient) UpdateOne(_m *AnalyticsRollupConfig) *AnalyticsRollupConfigUpdateOne {
+	mutation := newAnalyticsRollupConfigMutation(c.config, OpUpdateOne, withAnalyticsRollupConfig(_m))
+	return &AnalyticsRollupConfigUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AnalyticsRollupConfigClient) UpdateOneID(id string) *AnalyticsRollupConfigUpdateOne {
+	mutation := newAnalyticsRollupConfigMutation(c.config, OpUpdateOne, withAnalyticsRollupConfigID(id))
+	return &AnalyticsRollupConfigUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AnalyticsRollupConfig.
+func (c *AnalyticsRollupConfigClient) Delete() *AnalyticsRollupConfigDelete {
+	mutation := newAnalyticsRollupConfigMutation(c.config, OpDelete)
+	return &AnalyticsRollupConfigDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AnalyticsRollupConfigClient) DeleteOne(_m *AnalyticsRollupConfig) *AnalyticsRollupConfigDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AnalyticsRollupConfigClient) DeleteOneID(id string) *AnalyticsRollupConfigDeleteOne {
+	builder := c.Delete().Where(analyticsrollupconfig.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AnalyticsRollupConfigDeleteOne{builder}
+}
+
+// Query returns a query builder for AnalyticsRollupConfig.
+func (c *AnalyticsRollupConfigClient) Query() *AnalyticsRollupConfigQuery {
+	return &AnalyticsRollupConfigQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAnalyticsRollupConfig},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AnalyticsRollupConfig entity by its id.
+func (c *AnalyticsRollupConfigClient) Get(ctx context.Context, id string) (*AnalyticsRollupConfig, error) {
+	return c.Query().Where(analyticsrollupconfig.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AnalyticsRollupConfigClient) GetX(ctx context.Context, id string) *AnalyticsRollupConfig {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AnalyticsRollupConfigClient) Hooks() []Hook {
+	return c.hooks.AnalyticsRollupConfig
+}
+
+// Interceptors returns the client interceptors.
+func (c *AnalyticsRollupConfigClient) Interceptors() []Interceptor {
+	return c.inters.AnalyticsRollupConfig
+}
+
+func (c *AnalyticsRollupConfigClient) mutate(ctx context.Context, m *AnalyticsRollupConfigMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AnalyticsRollupConfigCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AnalyticsRollupConfigUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AnalyticsRollupConfigUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AnalyticsRollupConfigDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AnalyticsRollupConfig mutation op: %q", m.Op())
 	}
 }
 
@@ -12600,40 +12741,40 @@ func (c *WorkflowExecutionClient) mutate(ctx context.Context, m *WorkflowExecuti
 type (
 	hooks struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings, Alias,
-		AnalyticsView, ArrFact, Auth, BankTransaction, BillingEntity,
-		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession, Commitment,
-		Connection, Contract, ContractAssociation, Costsheet, Coupon,
-		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
-		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
-		CustomerDeletionRequest, EmailLog, Entitlement, EntitlementGrant,
-		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
-		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
-		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
-		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
-		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		AnalyticsRollupConfig, AnalyticsView, ArrFact, Auth, BankTransaction,
+		BillingEntity, BillingInstalment, BillingSequence, BillingTerm,
+		CheckoutSession, Commitment, Connection, Contract, ContractAssociation,
+		Costsheet, Coupon, CouponApplication, CouponAssociation, CreditGrant,
+		CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
+		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
 		WorkflowDefinitionVersion, WorkflowExecution []ent.Hook
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings, Alias,
-		AnalyticsView, ArrFact, Auth, BankTransaction, BillingEntity,
-		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession, Commitment,
-		Connection, Contract, ContractAssociation, Costsheet, Coupon,
-		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
-		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
-		CustomerDeletionRequest, EmailLog, Entitlement, EntitlementGrant,
-		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
-		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
-		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
-		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
-		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		AnalyticsRollupConfig, AnalyticsView, ArrFact, Auth, BankTransaction,
+		BillingEntity, BillingInstalment, BillingSequence, BillingTerm,
+		CheckoutSession, Commitment, Connection, Contract, ContractAssociation,
+		Costsheet, Coupon, CouponApplication, CouponAssociation, CreditGrant,
+		CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
+		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
 		WorkflowDefinitionVersion, WorkflowExecution []ent.Interceptor

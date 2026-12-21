@@ -1,0 +1,74 @@
+package testutil
+
+import (
+	"context"
+	"maps"
+	"sync"
+
+	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+type InMemoryRollupConfigStore struct {
+	mu      sync.Mutex
+	configs map[[2]string]*usageanalytics.RollupConfig
+}
+
+func rollupScope(ctx context.Context) [2]string {
+	return [2]string{types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
+}
+
+func cloneRollup(c *usageanalytics.RollupConfig) *usageanalytics.RollupConfig {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	out.PropertySlots = maps.Clone(c.PropertySlots)
+	out.SlotActivatedAt = maps.Clone(c.SlotActivatedAt)
+	return &out
+}
+
+func (s *InMemoryRollupConfigStore) Lookup(ctx context.Context) (*usageanalytics.RollupConfig, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneRollup(s.configs[rollupScope(ctx)]), nil
+}
+
+func (s *InMemoryRollupConfigStore) Create(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.configs == nil {
+		s.configs = make(map[[2]string]*usageanalytics.RollupConfig)
+	}
+	key := rollupScope(ctx)
+	if s.configs[key] != nil {
+		return nil, ierr.ErrAlreadyExists
+	}
+	s.configs[key] = cloneRollup(c)
+	return cloneRollup(c), nil
+}
+
+func (s *InMemoryRollupConfigStore) Update(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := rollupScope(ctx)
+	old := s.configs[key]
+	if old == nil || old.ID != c.ID || old.Version != c.Version {
+		return nil, ierr.ErrVersionConflict
+	}
+	next := cloneRollup(c)
+	next.Version++
+	s.configs[key] = next
+	return cloneRollup(next), nil
+}
+
+type InMemoryExpandedUsageStore struct {
+	Batches [][]usageanalytics.ExpandedUsage
+	Err     error
+}
+
+func (s *InMemoryExpandedUsageStore) BulkInsert(_ context.Context, rows []usageanalytics.ExpandedUsage) error {
+	s.Batches = append(s.Batches, rows)
+	return s.Err
+}

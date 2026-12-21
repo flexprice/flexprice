@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
+	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
@@ -161,6 +162,7 @@ func checkColumn(t, c string) error {
 			alertlogs.Table:                        alertlogs.ValidColumn,
 			alertsettings.Table:                    alertsettings.ValidColumn,
 			alias.Table:                            alias.ValidColumn,
+			analyticsrollupconfig.Table:            analyticsrollupconfig.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
 			arrfact.Table:                          arrfact.ValidColumn,
 			auth.Table:                             auth.ValidColumn,

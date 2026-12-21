@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
+	"github.com/flexprice/flexprice/ent/analyticsrollupconfig"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
@@ -353,6 +354,43 @@ func init() {
 	aliasDescSourceID := aliasFields[5].Descriptor()
 	// alias.SourceIDValidator is a validator for the "source_id" field. It is called by the builders before save.
 	alias.SourceIDValidator = aliasDescSourceID.Validators[0].(func(string) error)
+	analyticsrollupconfigMixin := schema.AnalyticsRollupConfig{}.Mixin()
+	analyticsrollupconfigMixinFields0 := analyticsrollupconfigMixin[0].Fields()
+	_ = analyticsrollupconfigMixinFields0
+	analyticsrollupconfigMixinFields1 := analyticsrollupconfigMixin[1].Fields()
+	_ = analyticsrollupconfigMixinFields1
+	analyticsrollupconfigFields := schema.AnalyticsRollupConfig{}.Fields()
+	_ = analyticsrollupconfigFields
+	// analyticsrollupconfigDescTenantID is the schema descriptor for tenant_id field.
+	analyticsrollupconfigDescTenantID := analyticsrollupconfigMixinFields0[0].Descriptor()
+	// analyticsrollupconfig.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	analyticsrollupconfig.TenantIDValidator = analyticsrollupconfigDescTenantID.Validators[0].(func(string) error)
+	// analyticsrollupconfigDescStatus is the schema descriptor for status field.
+	analyticsrollupconfigDescStatus := analyticsrollupconfigMixinFields0[1].Descriptor()
+	// analyticsrollupconfig.DefaultStatus holds the default value on creation for the status field.
+	analyticsrollupconfig.DefaultStatus = analyticsrollupconfigDescStatus.Default.(string)
+	// analyticsrollupconfigDescCreatedAt is the schema descriptor for created_at field.
+	analyticsrollupconfigDescCreatedAt := analyticsrollupconfigMixinFields0[2].Descriptor()
+	// analyticsrollupconfig.DefaultCreatedAt holds the default value on creation for the created_at field.
+	analyticsrollupconfig.DefaultCreatedAt = analyticsrollupconfigDescCreatedAt.Default.(func() time.Time)
+	// analyticsrollupconfigDescUpdatedAt is the schema descriptor for updated_at field.
+	analyticsrollupconfigDescUpdatedAt := analyticsrollupconfigMixinFields0[3].Descriptor()
+	// analyticsrollupconfig.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	analyticsrollupconfig.DefaultUpdatedAt = analyticsrollupconfigDescUpdatedAt.Default.(func() time.Time)
+	// analyticsrollupconfig.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	analyticsrollupconfig.UpdateDefaultUpdatedAt = analyticsrollupconfigDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// analyticsrollupconfigDescEnvironmentID is the schema descriptor for environment_id field.
+	analyticsrollupconfigDescEnvironmentID := analyticsrollupconfigMixinFields1[0].Descriptor()
+	// analyticsrollupconfig.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	analyticsrollupconfig.DefaultEnvironmentID = analyticsrollupconfigDescEnvironmentID.Default.(string)
+	// analyticsrollupconfigDescEnabled is the schema descriptor for enabled field.
+	analyticsrollupconfigDescEnabled := analyticsrollupconfigFields[1].Descriptor()
+	// analyticsrollupconfig.DefaultEnabled holds the default value on creation for the enabled field.
+	analyticsrollupconfig.DefaultEnabled = analyticsrollupconfigDescEnabled.Default.(bool)
+	// analyticsrollupconfigDescVersion is the schema descriptor for version field.
+	analyticsrollupconfigDescVersion := analyticsrollupconfigFields[4].Descriptor()
+	// analyticsrollupconfig.DefaultVersion holds the default value on creation for the version field.
+	analyticsrollupconfig.DefaultVersion = analyticsrollupconfigDescVersion.Default.(int64)
 	analyticsviewMixin := schema.AnalyticsView{}.Mixin()
 	analyticsviewMixinFields0 := analyticsviewMixin[0].Fields()
 	_ = analyticsviewMixinFields0

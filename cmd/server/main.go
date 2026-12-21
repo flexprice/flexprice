@@ -170,6 +170,8 @@ func main() {
 			repository.NewEventRepository,
 			repository.NewProcessedEventRepository,
 			repository.NewMeterUsageRepository,
+			repository.NewRollupConfigRepository,
+			repository.NewExpandedUsageRepository,
 			repository.NewUsageAnalyticsRepository,
 			repository.NewActivityRepository,
 			repository.NewMeterRepository,
@@ -403,6 +405,7 @@ func main() {
 			service.NewWorkflowExecutionService,
 			service.NewWorkflowService,
 			service.NewAnalyticsService,
+			service.NewAnalyticsRollupConfigService,
 			service.NewUsageAnalyticsService,
 		),
 	)
@@ -525,6 +528,7 @@ func provideHandlers(
 	geminiPricingService service.GeminiPricingService,
 	webhookService *webhook.WebhookService,
 	analyticsService service.AnalyticsService,
+	rollupConfigService service.AnalyticsRollupConfigService,
 	usageAnalyticsService service.UsageAnalyticsService,
 	revenueService interfaces.RevenueService,
 	selfBillingService selfbilling.Service,
@@ -603,6 +607,7 @@ func provideHandlers(
 		MeterUsage:               v1.NewMeterUsageHandler(meterUsageService, logger),
 		SAML:                     saml.NewHandler(cfg, serviceParams, logger),
 		CheckoutSession:          v1.NewCheckoutSessionHandler(checkoutSessionService, logger),
+		RollupConfig:             v1.NewAnalyticsRollupConfigHandler(rollupConfigService),
 		Analytics:                v1.NewAnalyticsHandler(analyticsService, revenueService, usageAnalyticsService, logger),
 	}
 }

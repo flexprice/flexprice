@@ -24,6 +24,9 @@ type AlertSettings func(*sql.Selector)
 // Alias is the predicate function for alias builders.
 type Alias func(*sql.Selector)
 
+// AnalyticsRollupConfig is the predicate function for analyticsrollupconfig builders.
+type AnalyticsRollupConfig func(*sql.Selector)
+
 // AnalyticsView is the predicate function for analyticsview builders.
 type AnalyticsView func(*sql.Selector)
 

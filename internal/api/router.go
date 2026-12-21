@@ -73,6 +73,7 @@ type Handlers struct {
 	RevenueRecognition       *v1.RevenueRecognitionHandler
 	Integration              *v1.IntegrationHandler
 	Paddle                   *v1.PaddleHandler
+	RollupConfig             *v1.AnalyticsRollupConfigHandler
 	Settings                 *v1.SettingsHandler
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
@@ -289,6 +290,10 @@ func NewRouter(
 		// Analytics query + view endpoints
 		analytics := v1Private.Group("/analytics")
 		{
+			analytics.GET("/rollup-config", read(types.EntityAnalytics, types.ActionRead), handlers.RollupConfig.Get)
+			analytics.POST("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Create)
+			analytics.PUT("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Update)
+			analytics.DELETE("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Delete)
 			analytics.POST("/query", read(types.EntityAnalytics, types.ActionRead), handlers.Analytics.Query)
 			analytics.POST("/revenue", read(types.EntityAnalytics, types.ActionRead), handlers.Analytics.GetRevenueAnalytics)
 			analytics.POST("/views", write(types.EntityAnalytics, types.ActionWrite), handlers.Analytics.CreateView)
