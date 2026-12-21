@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
@@ -13,11 +13,11 @@ import (
 )
 
 type WorkflowRunHandler struct {
-	service service.WorkflowRunService
+	service workflows.RunService
 	log     *logger.Logger
 }
 
-func NewWorkflowRunHandler(service service.WorkflowRunService, log *logger.Logger) *WorkflowRunHandler {
+func NewWorkflowRunHandler(service workflows.RunService, log *logger.Logger) *WorkflowRunHandler {
 	return &WorkflowRunHandler{service: service, log: log}
 }
 

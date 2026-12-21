@@ -2,6 +2,7 @@ package payload
 
 import (
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/tracing"
 )
@@ -30,7 +31,7 @@ type Services struct {
 	EntitlementGrantSvc             service.EntitlementGrantService
 	EntityIntegrationMappingService service.EntityIntegrationMappingService
 	CommitmentService               service.CommitmentService
-	WorkflowRunService              service.WorkflowRunService
+	WorkflowRunService              workflows.RunService
 }
 
 // NewServices creates a new Services container
@@ -53,7 +54,7 @@ func NewServices(
 	entitlementGrantSvc service.EntitlementGrantService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
 	commitmentService service.CommitmentService,
-	workflowRunService service.WorkflowRunService,
+	workflowRunService workflows.RunService,
 ) *Services {
 	return &Services{
 		InvoiceService:                  invoiceService,

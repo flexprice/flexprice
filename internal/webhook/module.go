@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	kafkaProducerPkg "github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -69,7 +70,7 @@ func providePayloadBuilderFactory(
 	entitlementGrantService service.EntitlementGrantService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
 	commitmentService service.CommitmentService,
-	workflowRunService service.WorkflowRunService,
+	workflowRunService workflows.RunService,
 ) payload.PayloadBuilderFactory {
 	services := payload.NewServices(
 		invoiceService,

@@ -5,18 +5,18 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/flexprice/flexprice/internal/ee/service"
-	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowRunActivities records workflow starts and results.
 type WorkflowRunActivities struct {
-	runService service.WorkflowRunService
+	runService workflows.RunService
 }
 
-func NewWorkflowRunActivities(runService service.WorkflowRunService) *WorkflowRunActivities {
+func NewWorkflowRunActivities(runService workflows.RunService) *WorkflowRunActivities {
 	return &WorkflowRunActivities{runService: runService}
 }
 
