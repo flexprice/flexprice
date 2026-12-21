@@ -111,6 +111,9 @@ type reminderFixture struct {
 	svc       ReminderService
 	logs      *testutil.InMemoryEmailLogStore
 	settings  *testutil.InMemorySettingsStore
+	conns     *testutil.InMemoryConnectionStore
+	tokens    *testutil.InMemoryHostedInvoiceTokenStore
+	hostedURL string
 	emailOn   bool
 	sent      *sentEmails
 	lists     int
@@ -124,6 +127,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 		invoices: invoices, customers: customers, tenants: testutil.NewInMemoryTenantStore(),
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
 		logs: testutil.NewInMemoryEmailLogStore(), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
+		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
@@ -152,8 +156,11 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
-		ConnectionRepo: testutil.NewInMemoryConnectionStore(), StorageResolver: noStorage{},
-		Config: &config.Configuration{Email: config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"}},
+		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens,
+		Config: &config.Configuration{
+			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
+			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
+		},
 	}
 }
 

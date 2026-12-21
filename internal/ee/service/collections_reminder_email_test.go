@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
@@ -350,6 +351,41 @@ func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
 	require.Equal(t, types.EmailDeliveryStatusSent, e.DeliveryStatus)
 	require.Equal(t, emailPDFInvoiceLink, e.Metadata[emailMetaPDF], "a PDF that can be linked is still linked")
 	require.Contains(t, f.sent.all()[0].Text, "https://files.test/a1.pdf")
+}
+
+func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		stripe        bool
+		button, other string
+	}{
+		{name: "no gateway makes payment links", button: "View invoice: https://pay.test/hit_1.", other: "Pay invoice"},
+		{name: "stripe is connected", stripe: true, button: "Pay invoice: https://pay.test/hit_1.", other: "View invoice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, ctx := emailFixture(t, emailsOn)
+			f.hostedURL = "https://pay.test"
+			require.NoError(t, f.tokens.Create(ctx, &hostedinvoicetoken.HostedInvoiceToken{
+				ID: "hit_1", InvoiceID: "a1", EnvironmentID: types.GetEnvironmentID(ctx),
+				ExpiresAt: clock.Now().Add(30 * day), BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			if tc.stripe {
+				require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+					ID: "conn_stripe", ProviderType: types.SecretProviderStripe,
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			f.withEmail(t, ctx, emailsOn)
+
+			_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			require.NoError(t, err)
+			f.dispatch(t, ctx)
+			require.Len(t, f.sent.all(), 1)
+			text := f.sent.all()[0].Text
+			require.Contains(t, text, tc.button)
+			require.NotContains(t, text, tc.other)
+		})
+	}
 }
 
 func TestReminderEmail_WithoutThePDFSettingNothingIsRecordedAboutIt(t *testing.T) {

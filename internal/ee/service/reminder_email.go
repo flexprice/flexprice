@@ -155,11 +155,20 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		return nil, err
 	}
 
+	// The gateway only names the button, so a failed lookup sends the email with View invoice.
+	payable := false
+	if view.ViewURL != "" {
+		if _, payable, err = paymentLinkGateway(ctx, s.ServiceParams, inv); err != nil {
+			s.Logger.Info(ctx, "payment gateway lookup failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
+			payable = false
+		}
+	}
 	composed.content, err = render.PaymentReminder(e.Subject, render.Reminder{
 		Merchant:     merchant.Name,
 		ContactEmail: merchant.BillingDetails.ReplyToEmail(),
 		Body:         body,
 		ViewURL:      view.ViewURL,
+		Payable:      payable,
 		PDFAttached:  view.PDFAttached,
 		PDFURL:       view.PDFURL,
 	})
