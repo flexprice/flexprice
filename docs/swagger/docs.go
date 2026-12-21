@@ -20748,7 +20748,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.",
+                "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind and category.",
                 "produces": [
                     "application/json"
                 ],
@@ -20940,12 +20940,6 @@ const docTemplate = `{
                         "name": "name",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Action version (default 1)",
-                        "name": "version",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -40124,9 +40118,6 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },
@@ -40153,9 +40144,6 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },

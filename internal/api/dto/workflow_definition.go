@@ -77,7 +77,6 @@ type WorkflowActionResponse struct {
 	Name        string                       `json:"name"`
 	Kind        types.WorkflowActionKind     `json:"kind" swaggertype:"string"`
 	Category    types.WorkflowActionCategory `json:"category" swaggertype:"string"`
-	Version     int                          `json:"version"`
 	Title       string                       `json:"title"`
 	Description string                       `json:"description"`
 }
@@ -87,7 +86,6 @@ func ToWorkflowActionResponse(a *actions.Action) WorkflowActionResponse {
 		Name:        a.Name,
 		Kind:        a.Kind,
 		Category:    a.Category,
-		Version:     a.Version,
 		Title:       a.Title,
 		Description: a.Description,
 	}

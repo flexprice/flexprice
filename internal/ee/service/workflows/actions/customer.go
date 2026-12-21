@@ -8,7 +8,6 @@ func customerActions() []*Action {
 	return []*Action{
 		{
 			Name:         "find_or_create_customer",
-			Version:      1,
 			Kind:         types.WorkflowActionKindAction,
 			Category:     types.WorkflowActionCategoryCustomer,
 			Title:        "Find or create customer",
