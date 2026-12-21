@@ -18,14 +18,15 @@ FlexPrice app release.
   using `e2eprobe.image.*`; nothing changes until a region opts in. Set
   `image.tag` (or `image.digest`) to a build that contains `/app/e2eprobe`, i.e.
   one built from `develop` on or after 2026-12-20; check with
-  `docker run --rm --entrypoint ls <image> /app/e2eprobe`.
+  `docker run --rm --entrypoint ls <image> /app/e2eprobe`. The chart fails to render when
+  `fromApp` is set without `image.tag` or `image.digest`.
 - Consequences of `fromApp: true`: every app release restarts the probe. Enable
   `e2eprobe.state.persistence.enabled` while no incident is open, since
   switching it moves the state file to the volume without migrating the current
   snapshot. The usage ledger is in memory, so after each restart exact-total
   verification needs one complete clock hour of batches plus the grace period
   (up to about two hours) and the hourly analytics check needs three complete
-  clock hours (up to about four). The app image's trust also covers the probe
+  clock hours (up to about four); these assume the default check schedule, so with a longer `every:` confirm the check has completed before the next release. The app image's trust also covers the probe
   pod (API key, Slack webhook, bootstrap token). Pin the probe separately with
   `fromApp: false` if it must stay up through a bad app release.
 

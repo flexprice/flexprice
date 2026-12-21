@@ -81,6 +81,9 @@ spec:
             region instead.
           */}}
           {{- if .Values.e2eprobe.fromApp }}
+          {{- if not (or .Values.image.tag .Values.image.digest) }}
+          {{- fail "e2eprobe.fromApp needs image.tag or image.digest set to a build that contains /app/e2eprobe" }}
+          {{- end }}
           image: {{ include "flexprice.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- else }}
