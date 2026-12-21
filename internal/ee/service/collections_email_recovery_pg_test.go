@@ -1061,7 +1061,7 @@ func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
 }
 
 // consoleReplyLog creates a console reply's log, queued, answering the given customer message.
-func (f *recoveryFixture) consoleReplyLog(t *testing.T, ctx context.Context, threadID, answeredID string) *emaillog.EmailLog {
+func (f *recoveryFixture) consoleReplyLog(ctx context.Context, t *testing.T, threadID, answeredID string) *emaillog.EmailLog {
 	t.Helper()
 	key := "reply:" + threadID + ":" + types.GenerateUUID()
 	log := &emaillog.EmailLog{
@@ -1086,7 +1086,7 @@ func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
 	answered := f.reply("pthread-lost")
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
 	threadID, replied := f.threadState(t)
-	log := f.consoleReplyLog(t, sctx, threadID, answered.ID)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
 
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false)) // the customer writes again
 	answer := f.reply("pthread-lost")
@@ -1114,8 +1114,8 @@ func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {
 	answered.Date = time.Now().Add(-10 * time.Second).Unix()
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
 	threadID, replied := f.threadState(t)
-	failed := f.consoleReplyLog(t, sctx, threadID, answered.ID)
-	sent := f.consoleReplyLog(t, sctx, threadID, answered.ID)
+	failed := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	sent := f.consoleReplyLog(sctx, t, threadID, answered.ID)
 
 	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
 	require.NoError(t, err)
