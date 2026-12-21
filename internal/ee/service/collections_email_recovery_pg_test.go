@@ -974,36 +974,45 @@ func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {
 // A console reply whose request stopped mid-send is taken over once past the window: it is marked possibly sent, so
 // it is not offered again, and the merchant's mailbox answer held for it moves the invoice out of Replies.
 func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
-	f := newRecoveryFixture(t)
-	ctx := context.Background()
-	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
-	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
-	threadID, replied := f.threadState(t)
+	for _, customerWroteAgain := range []bool{false, true} {
+		t.Run(fmt.Sprintf("customer wrote again %v", customerWroteAgain), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+			answered := f.reply("pthread-lost")
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+			threadID, replied := f.threadState(t)
 
-	logID := types.GenerateUUIDWithPrefix("elog")
-	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
-		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
-		logID, f.tenantID, recoveryEnv, threadID)
-	require.NoError(t, err)
-	answer := f.reply("pthread-lost")
-	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
-	answer.Date = time.Now().Add(time.Second).Unix()
-	answer.Folders = []string{"SENT"}
-	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
-	require.True(t, replied(), "held while the console reply is sending")
+			logID := types.GenerateUUIDWithPrefix("elog")
+			_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+				from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+				VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+				'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued',
+				jsonb_build_object('thread_id', $4::text, 'answered_message_id', $5::text), now(), now())`,
+				logID, f.tenantID, recoveryEnv, threadID, answered.ID)
+			require.NoError(t, err)
+			if customerWroteAgain {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+			}
+			answer := f.reply("pthread-lost")
+			answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+			answer.Date = time.Now().Add(time.Second).Unix()
+			answer.Folders = []string{"SENT"}
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+			require.True(t, replied(), "held while the console reply is sending")
 
-	f.svc.settleStalledConsoleReplies(ctx)
-	require.True(t, replied(), "within the window the request may still finish it")
+			f.svc.settleStalledConsoleReplies(ctx)
+			require.True(t, replied(), "within the window the request may still finish it")
 
-	_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, logID)
-	require.NoError(t, err)
-	f.svc.settleStalledConsoleReplies(ctx)
-	require.False(t, replied(), "the held answer applies")
-	var status, uncertain string
-	require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, COALESCE(metadata->>'nylas_send_uncertain', '') FROM email_logs WHERE id = $1`, logID).
-		Scan(&status, &uncertain))
-	require.Equal(t, "queued", status, "not failed: it may be out")
-	require.Equal(t, "true", uncertain, "so a retry says to check the conversation")
+			_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, logID)
+			require.NoError(t, err)
+			f.svc.settleStalledConsoleReplies(ctx)
+			require.Equal(t, customerWroteAgain, replied(), "the held answer applies unless the customer wrote after the answered message")
+			var status, uncertain string
+			require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, COALESCE(metadata->>'nylas_send_uncertain', '') FROM email_logs WHERE id = $1`, logID).
+				Scan(&status, &uncertain))
+			require.Equal(t, "queued", status, "not failed: it may be out")
+			require.Equal(t, "true", uncertain, "so a retry says to check the conversation")
+		})
+	}
 }

@@ -335,24 +335,35 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 }
 
 // takeOverStalledReply marks a console reply still queued as possibly sent and applies the answer held for it,
-// unless its request finished it meanwhile.
+// unless its request finished it meanwhile or the customer wrote after the message it answered. Both commit together
+// under the invoice's lock, taken before the log's row as recording a reply does, so a failure leaves it to retry.
 func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
-	var threadID string
-	var queuedAt time.Time
-	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	log, err := s.EmailLogRepo.Get(ctx, logID)
+	if err != nil {
+		return err
+	}
+	threadID := log.Metadata["thread_id"]
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if threadID != "" {
+			if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
+				return err
+			}
+		}
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued || cur.Metadata[emailMetaSendUncertain] == "true" {
 			return err
 		}
 		next := *cur
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
-		threadID, queuedAt = cur.Metadata["thread_id"], cur.CreatedAt
-		return s.EmailLogRepo.Update(txCtx, &next)
+		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
+			return err
+		}
+		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, cur.Metadata[emailMetaAnsweredMessage], cur.FromAddress)
+		if err != nil || newer {
+			return err
+		}
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, cur.CreatedAt)
 	})
-	if err != nil || threadID == "" {
-		return err
-	}
-	return settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, queuedAt)
 }
 
 // reconcileMarkedMailboxEmails retries the reconciliation of marked emails; the email dispatcher runs it each run.
