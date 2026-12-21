@@ -140,22 +140,55 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	require.Equal(t, 1, n)
 }
 
-// A message in an unknown thread while a send from the same mailbox is still being recorded is redelivered by
-// Nylas, not dropped; once that send is old, or with none in flight, such messages are ignored.
-func TestMessageInAnUnknownThreadWaitsOnlyForASendBeingRecorded(t *testing.T) {
+// A message in an unknown thread while a send from the same mailbox may be out and is not recorded is redelivered by
+// Nylas, however long ago the key was first used; once Nylas rate-limits the send (the stamp is cleared) or the send
+// is recorded, such messages are ignored again.
+func TestMessageInAnUnknownThreadWaitsOnlyForASendThatMayBeOut(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := context.Background()
 
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false), "unrelated mail is ignored")
 
-	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emailMetaKeyFirstUsed: time.Now().UTC().Format(time.RFC3339)})
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
+		emailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
+		// An earlier 429 left its wait behind; this retry stamped a new key, so it may be out.
+		emailMetaRetryNotBefore: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
+	})
 	err := f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false)
 	require.True(t, ierr.IsServiceUnavailable(err), "asks Nylas to deliver it again: %v", err)
 
-	_, err = f.raw.Exec(`UPDATE email_logs SET metadata = jsonb_set(metadata, '{nylas_key_first_used_at}', to_jsonb($2::text)) WHERE id = $1`,
-		logID, time.Now().Add(-2*mailboxSendInFlight).UTC().Format(time.RFC3339))
+	// Rate-limited: Nylas did not take it, and the stamp is cleared for the next key.
+	_, err = f.raw.Exec(`UPDATE email_logs SET metadata = jsonb_set(metadata, '{nylas_key_first_used_at}', '""') WHERE id = $1`, logID)
 	require.NoError(t, err)
-	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false), "a send stuck that long is not waited on")
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false))
+
+	// Recorded: the email is sent and no longer holds anything back.
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent', metadata = jsonb_set(metadata, '{nylas_key_first_used_at}', '"2026-01-01T00:00:00Z"') WHERE id = $1`, logID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false))
+}
+
+// The send commits between the first thread lookup and the snapshot: the snapshot sees its thread, so the reply is
+// matched to it rather than acknowledged unrecorded.
+func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	match, err := f.svc.findNylasThread(ctx, recoveryGrant, "pthread-late")
+	require.NoError(t, err)
+	require.Nil(t, match, "not recorded yet when the webhook first looks")
+
+	// The send's recording commits now.
+	caseID := types.GenerateUUIDWithPrefix("ccase")
+	_, err = f.raw.Exec(`INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id) VALUES ($1, $2, $3, 'inv_late')`, caseID, f.tenantID, recoveryEnv)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, connection_id, provider, provider_thread_id)
+		VALUES ($1, $2, $3, $4, $5, 'nylas', 'pthread-late')`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, caseID, f.connID)
+	require.NoError(t, err)
+
+	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
+	require.NoError(t, err)
+	require.NotNil(t, match, "the snapshot sees the thread the send just recorded")
+	require.Equal(t, f.connID, match.connectionID)
 }
 
 // A mailbox email Nylas accepted whose thread cannot be recorded, even on the retry, is marked sent with its provider

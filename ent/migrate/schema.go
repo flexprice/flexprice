@@ -1551,6 +1551,14 @@ var (
 					Where: "((delivery_status)::text = 'queued'::text)",
 				},
 			},
+			{
+				Name:    "idx_email_log_nylas_unrecorded_thread",
+				Unique:  false,
+				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)",
+				},
+			},
 		},
 	}
 	// EmailMessagesColumns holds the columns for the "email_messages" table.

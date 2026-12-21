@@ -155,5 +155,10 @@ func (EmailLog) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "created_at").
 			StorageKey("idx_email_log_queued").
 			Annotations(entsql.IndexWhere("((delivery_status)::text = 'queued'::text)")),
+		// A reply finds the sent mailbox email whose thread could not be recorded. The mark is rare and cleared on
+		// recovery, so the index stays tiny however much other mail reaches the mailbox.
+		index.Fields("tenant_id", "environment_id").
+			StorageKey("idx_email_log_nylas_unrecorded_thread").
+			Annotations(entsql.IndexWhere("((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)")),
 	}
 }
