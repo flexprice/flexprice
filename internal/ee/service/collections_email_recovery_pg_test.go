@@ -974,8 +974,9 @@ func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {
 // A console reply whose request stopped mid-send is taken over once past the window: it is marked possibly sent, so
 // it is not offered again, and the merchant's mailbox answer held for it moves the invoice out of Replies.
 func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
-	for _, customerWroteAgain := range []bool{false, true} {
-		t.Run(fmt.Sprintf("customer wrote again %v", customerWroteAgain), func(t *testing.T) {
+	for _, tc := range []struct{ customerWroteAgain, anotherReplySending bool }{{false, false}, {true, false}, {false, true}} {
+		customerWroteAgain := tc.customerWroteAgain
+		t.Run(fmt.Sprintf("customer wrote again %v, another reply sending %v", customerWroteAgain, tc.anotherReplySending), func(t *testing.T) {
 			f := newRecoveryFixture(t)
 			ctx := context.Background()
 			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
@@ -1006,8 +1007,17 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 
 			_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, logID)
 			require.NoError(t, err)
+			if tc.anotherReplySending {
+				_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+					from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+					VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+					'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+					types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID)
+				require.NoError(t, err)
+			}
 			f.svc.settleStalledConsoleReplies(ctx)
-			require.Equal(t, customerWroteAgain, replied(), "the held answer applies unless the customer wrote after the answered message")
+			require.Equal(t, customerWroteAgain || tc.anotherReplySending, replied(),
+				"the held answer applies unless the customer wrote after the answered message or another reply still holds it")
 			var status, uncertain string
 			require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, COALESCE(metadata->>'nylas_send_uncertain', '') FROM email_logs WHERE id = $1`, logID).
 				Scan(&status, &uncertain))

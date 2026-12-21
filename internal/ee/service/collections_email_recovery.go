@@ -335,7 +335,8 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 }
 
 // takeOverStalledReply marks a console reply still queued as possibly sent and applies the answer held for it,
-// unless its request finished it meanwhile or the customer wrote after the message it answered. Both commit together
+// unless its request finished it meanwhile, another reply still holds that answer, or the customer wrote after the
+// message it answered. Both commit together
 // under the invoice's lock, taken before the log's row as recording a reply does, so a failure leaves it to retry.
 func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string) error {
 	log, err := s.EmailLogRepo.Get(ctx, logID)
@@ -356,6 +357,10 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 		next := *cur
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
 		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
+			return err
+		}
+		// Another console reply to the thread that still holds the answer settles it when it ends.
+		if held, err := consoleAnswerHeld(txCtx, s.ServiceParams, threadID, cur.FromAddress); err != nil || held {
 			return err
 		}
 		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, cur.Metadata[emailMetaAnsweredMessage], cur.FromAddress)
