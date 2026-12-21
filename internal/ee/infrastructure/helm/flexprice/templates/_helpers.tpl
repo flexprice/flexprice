@@ -412,6 +412,7 @@ Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
 {{- $ch := dict -}}
 {{- if .ch }}{{- $ch = ($ctx.Values.migration.clickhouse | default dict) }}{{- end -}}
 {{- if or $pg.user $ch.user -}}
+{{- if not $ctx.Values.secrets.existingSecret }}{{- fail "migration.postgres/clickhouse credentials need secrets.existingSecret: the chart-managed Secret only has fixed keys" }}{{- end -}}
 {{- $repl := dict -}}
 {{- if $pg.user -}}
 {{- $_ := set $repl "FLEXPRICE_POSTGRES_USER" (dict "name" "FLEXPRICE_POSTGRES_USER" "value" $pg.user) -}}
