@@ -3,7 +3,6 @@ package actions
 import (
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,7 +36,6 @@ type Input interface {
 // Action is one catalog entry.
 type Action struct {
 	Name         string
-	Version      int
 	Kind         types.WorkflowActionKind
 	Category     types.WorkflowActionCategory
 	Title        string
@@ -89,28 +87,23 @@ func NewCatalog() *Catalog {
 
 	c := &Catalog{actions: make(map[string]*Action, len(entries))}
 	for _, a := range entries {
-		c.actions[a.Name+"@"+strconv.Itoa(a.Version)] = a
+		c.actions[a.Name] = a
 	}
 	return c
 }
 
-// Lookup resolves name or name@N; a bare name is version 1.
-func (c *Catalog) Lookup(ref string) (*Action, error) {
-	name, version := ref, "1"
-	if i := strings.LastIndex(ref, "@"); i >= 0 {
-		name, version = ref[:i], ref[i+1:]
-	}
-
-	if a, ok := c.actions[name+"@"+version]; ok {
+// Lookup returns the action with the given name.
+func (c *Catalog) Lookup(name string) (*Action, error) {
+	if a, ok := c.actions[name]; ok {
 		return a, nil
 	}
 
-	return nil, ierr.NewErrorf("unknown workflow action %q", ref).
-		WithHintf("Workflow action %s was not found.", ref).
+	return nil, ierr.NewErrorf("unknown workflow action %q", name).
+		WithHintf("Workflow action %s was not found.", name).
 		Mark(ierr.ErrNotFound)
 }
 
-// List returns every action ordered by category, name and version.
+// List returns every action ordered by category and name.
 func (c *Catalog) List() []*Action {
 	out := make([]*Action, 0, len(c.actions))
 	for _, a := range c.actions {
@@ -121,10 +114,7 @@ func (c *Catalog) List() []*Action {
 		if d := slices.Index(types.WorkflowActionCategoryValues, a.Category) - slices.Index(types.WorkflowActionCategoryValues, b.Category); d != 0 {
 			return d
 		}
-		if d := strings.Compare(a.Name, b.Name); d != 0 {
-			return d
-		}
-		return a.Version - b.Version
+		return strings.Compare(a.Name, b.Name)
 	})
 	return out
 }

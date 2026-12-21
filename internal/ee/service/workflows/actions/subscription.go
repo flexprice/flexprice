@@ -15,7 +15,6 @@ func subscriptionActions() []*Action {
 	return []*Action{
 		{
 			Name:         "change_plan",
-			Version:      1,
 			Kind:         types.WorkflowActionKindAction,
 			Category:     types.WorkflowActionCategorySubscription,
 			Title:        "Change plan",

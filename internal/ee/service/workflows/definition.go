@@ -25,7 +25,7 @@ type DefinitionService interface {
 	GetWorkflowDefinitionVersion(ctx context.Context, id string, version int) (*dto.WorkflowDefinitionVersionResponse, error)
 	ArchiveWorkflowDefinition(ctx context.Context, id string) error
 	ListActions(ctx context.Context, filter *types.WorkflowActionFilter) (*dto.ListWorkflowActionsResponse, error)
-	GetAction(ctx context.Context, name string, version int) (*dto.WorkflowActionSchemaResponse, error)
+	GetAction(ctx context.Context, name string) (*dto.WorkflowActionSchemaResponse, error)
 }
 
 type definitionService struct {
@@ -275,17 +275,12 @@ func (s *definitionService) ListActions(ctx context.Context, filter *types.Workf
 	}, nil
 }
 
-func (s *definitionService) GetAction(ctx context.Context, name string, version int) (*dto.WorkflowActionSchemaResponse, error) {
+func (s *definitionService) GetAction(ctx context.Context, name string) (*dto.WorkflowActionSchemaResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
 
-	ref := name
-	if version > 0 {
-		ref = fmt.Sprintf("%s@%d", name, version)
-	}
-
-	a, err := s.catalog.Lookup(ref)
+	a, err := s.catalog.Lookup(name)
 	if err != nil {
 		return nil, err
 	}

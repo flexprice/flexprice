@@ -13292,8 +13292,6 @@ definitions:
         type: string
       title:
         type: string
-      version:
-        type: integer
     type: object
   WorkflowActionSchemaResponse:
     properties:
@@ -13311,8 +13309,6 @@ definitions:
         type: object
       title:
         type: string
-      version:
-        type: integer
     type: object
   WorkflowDefinitionResponse:
     properties:
@@ -35200,7 +35196,7 @@ paths:
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: the actions a workflow
-        can use, with their kind, category and version.'
+        can use, with their kind and category.'
       operationId: listWorkflowActions
       parameters:
       - collectionFormat: csv
@@ -35288,10 +35284,6 @@ paths:
         name: name
         required: true
         type: string
-      - description: Action version (default 1)
-        in: query
-        name: version
-        type: integer
       produces:
       - application/json
       responses:

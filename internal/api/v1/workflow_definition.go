@@ -249,7 +249,7 @@ func (h *WorkflowDefinitionHandler) DeleteWorkflowDefinition(c *gin.Context) {
 
 // @Summary List workflow actions
 // @ID listWorkflowActions
-// @Description Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.
+// @Description Use when building the workflow editor palette: the actions a workflow can use, with their kind and category.
 // @Tags Workflow Actions
 // @Produce json
 // @Security ApiKeyAuth
@@ -316,7 +316,6 @@ func (h *WorkflowDefinitionHandler) QueryWorkflowActions(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param name path string true "Action name"
-// @Param version query int false "Action version (default 1)"
 // @Success 200 {object} dto.WorkflowActionSchemaResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
@@ -324,19 +323,7 @@ func (h *WorkflowDefinitionHandler) QueryWorkflowActions(c *gin.Context) {
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/actions/{name} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowAction(c *gin.Context) {
-	version := 0
-	if raw := c.Query("version"); raw != "" {
-		v, err := strconv.Atoi(raw)
-		if err != nil || v < 1 {
-			c.Error(ierr.NewErrorf("invalid action version %q", raw).
-				WithHint("The version must be a positive whole number.").
-				Mark(ierr.ErrValidation))
-			return
-		}
-		version = v
-	}
-
-	resp, err := h.service.GetAction(c.Request.Context(), c.Param("name"), version)
+	resp, err := h.service.GetAction(c.Request.Context(), c.Param("name"))
 	if err != nil {
 		c.Error(err)
 		return
