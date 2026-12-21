@@ -539,21 +539,23 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 
 	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, logID)
 	require.NoError(t, err)
+	// A second reply, queued after the answer was held, still sends: it takes the answer over.
 	otherID := types.GenerateUUIDWithPrefix("elog")
-	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+	var otherQueuedAt time.Time
+	require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
 		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
-		otherID, f.tenantID, recoveryEnv, threadID)
-	require.NoError(t, err)
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+		clock_timestamp(), clock_timestamp()) RETURNING created_at`,
+		otherID, f.tenantID, recoveryEnv, threadID).Scan(&otherQueuedAt))
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
 	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
 	require.True(t, replied(), "another console reply still sending holds the answer")
 
 	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, otherID)
 	require.NoError(t, err)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
-	require.False(t, replied(), "the console reply failed, so the mailbox answer stands")
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", otherQueuedAt))
+	require.False(t, replied(), "both console replies failed, so the answer held by the first stands")
 
 	again := f.reply("pthread-lost")
 	again.Date = time.Now().Add(2 * time.Second).Unix()
