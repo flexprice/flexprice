@@ -26,6 +26,8 @@ type Tx struct {
 	AlertSettings *AlertSettingsClient
 	// Alias is the client for interacting with the Alias builders.
 	Alias *AliasClient
+	// AnalyticsRollupConfig is the client for interacting with the AnalyticsRollupConfig builders.
+	AnalyticsRollupConfig *AnalyticsRollupConfigClient
 	// AnalyticsView is the client for interacting with the AnalyticsView builders.
 	AnalyticsView *AnalyticsViewClient
 	// ArrFact is the client for interacting with the ArrFact builders.
@@ -317,6 +319,7 @@ func (tx *Tx) init() {
 	tx.AlertLogs = NewAlertLogsClient(tx.config)
 	tx.AlertSettings = NewAlertSettingsClient(tx.config)
 	tx.Alias = NewAliasClient(tx.config)
+	tx.AnalyticsRollupConfig = NewAnalyticsRollupConfigClient(tx.config)
 	tx.AnalyticsView = NewAnalyticsViewClient(tx.config)
 	tx.ArrFact = NewArrFactClient(tx.config)
 	tx.Auth = NewAuthClient(tx.config)

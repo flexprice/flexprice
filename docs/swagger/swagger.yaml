@@ -3320,6 +3320,17 @@ definitions:
     - entity_id
     - entity_type
     type: object
+  CreateAnalyticsRollupConfig:
+    properties:
+      enabled:
+        type: boolean
+      property_slots:
+        additionalProperties:
+          type: string
+        type: object
+    required:
+    - property_slots
+    type: object
   CreateBillingEntityRequest:
     properties:
       billing_details:
@@ -11854,6 +11865,21 @@ definitions:
     required:
     - config
     type: object
+  UpdateAnalyticsRollupConfig:
+    properties:
+      enabled:
+        type: boolean
+      property_slots:
+        additionalProperties:
+          type: string
+        type: object
+      version:
+        minimum: 1
+        type: integer
+    required:
+    - property_slots
+    - version
+    type: object
   UpdateBillingEntityRequest:
     properties:
       billing_details:
@@ -19918,6 +19944,37 @@ definitions:
     type: string
     x-enum-varnames:
     - WorkflowTriggerTypeManual
+  usageanalytics.RollupConfig:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      enabled:
+        type: boolean
+      environment_id:
+        type: string
+      id:
+        type: string
+      property_slots:
+        additionalProperties:
+          type: string
+        type: object
+      slot_activated_at:
+        additionalProperties:
+          type: string
+        type: object
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+    type: object
   webhookDto.AlertWebhookPayload:
     properties:
       alert_status:
@@ -21814,6 +21871,151 @@ paths:
       tags:
       - Analytics
       x-scope: read
+  /analytics/rollup-config:
+    delete:
+      description: Slots f1 through f8 keep their property names across updates and
+        archival. Updating requires the current version and complete mapping.
+      operationId: deleteAnalyticsRollupConfig
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete the environment's usage rollup configuration
+      tags:
+      - Analytics
+    get:
+      description: Slots f1 through f8 keep their property names across updates and
+        archival. Updating requires the current version and complete mapping.
+      operationId: getAnalyticsRollupConfig
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/usageanalytics.RollupConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get the environment's usage rollup configuration
+      tags:
+      - Analytics
+    post:
+      consumes:
+      - application/json
+      description: Slots f1 through f8 keep their property names across updates and
+        archival. Updating requires the current version and complete mapping.
+      operationId: createAnalyticsRollupConfig
+      parameters:
+      - description: Configuration
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CreateAnalyticsRollupConfig'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/usageanalytics.RollupConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create the environment's usage rollup configuration
+      tags:
+      - Analytics
+    put:
+      consumes:
+      - application/json
+      description: Slots f1 through f8 keep their property names across updates and
+        archival. Updating requires the current version and complete mapping.
+      operationId: updateAnalyticsRollupConfig
+      parameters:
+      - description: Configuration
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateAnalyticsRollupConfig'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/usageanalytics.RollupConfig'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update the environment's usage rollup configuration
+      tags:
+      - Analytics
   /analytics/views:
     get:
       consumes:

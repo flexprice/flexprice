@@ -228,6 +228,34 @@ var (
 			},
 		},
 	}
+	// AnalyticsRollupConfigsColumns holds the columns for the "analytics_rollup_configs" table.
+	AnalyticsRollupConfigsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "enabled", Type: field.TypeBool, Default: false},
+		{Name: "property_slots", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "slot_activated_at", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "version", Type: field.TypeInt64, Default: 1},
+	}
+	// AnalyticsRollupConfigsTable holds the schema information for the "analytics_rollup_configs" table.
+	AnalyticsRollupConfigsTable = &schema.Table{
+		Name:       "analytics_rollup_configs",
+		Columns:    AnalyticsRollupConfigsColumns,
+		PrimaryKey: []*schema.Column{AnalyticsRollupConfigsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_analytics_rollup_configs_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AnalyticsRollupConfigsColumns[1], AnalyticsRollupConfigsColumns[7]},
+			},
+		},
+	}
 	// AnalyticsViewsColumns holds the columns for the "analytics_views" table.
 	AnalyticsViewsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4236,6 +4264,7 @@ var (
 		AlertLogsTable,
 		AlertSettingsTable,
 		AliasesTable,
+		AnalyticsRollupConfigsTable,
 		AnalyticsViewsTable,
 		ArrFactsTable,
 		AuthsTable,

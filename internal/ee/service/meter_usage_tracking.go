@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/expression"
@@ -63,6 +64,8 @@ type meterUsageTrackingService struct {
 	pubSub              pubsub.PubSub
 	lazyPubSub          pubsub.PubSub
 	bulkPubSub          pubsub.PubSub
+	rollupConfigs       usageanalytics.RollupConfigRepository
+	expandedUsage       usageanalytics.ExpandedUsageRepository
 	meterUsageRepo      events.MeterUsageRepository
 	expressionEvaluator expression.Evaluator
 	analyticsPublisher  analytics.MeterUsageSinkPublisher
@@ -73,11 +76,15 @@ type meterUsageTrackingService struct {
 func NewMeterUsageTrackingService(
 	params ServiceParams,
 	meterUsageRepo events.MeterUsageRepository,
+	rollupConfigs usageanalytics.RollupConfigRepository,
+	expandedUsage usageanalytics.ExpandedUsageRepository,
 	analyticsPublisher analytics.MeterUsageSinkPublisher,
 	deletionWindow EventDeletionWindowService,
 ) MeterUsageTrackingService {
 	svc := &meterUsageTrackingService{
 		ServiceParams:       params,
+		rollupConfigs:       rollupConfigs,
+		expandedUsage:       expandedUsage,
 		meterUsageRepo:      meterUsageRepo,
 		expressionEvaluator: expression.NewCELEvaluator(),
 		analyticsPublisher:  analyticsPublisher,
@@ -413,6 +420,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	if s.Config.BulkMeterUsageTracking.PostInsertSideEffectsEnabled {
 		s.runBulkMeterUsagePostInsertSideEffects(ctx, eventsToInsert)
 	}
+	s.recordExpandedUsage(ctx, records)
 	return nil
 }
 
@@ -448,6 +456,7 @@ func (s *meterUsageTrackingService) processMessage(ctx context.Context, msg *mes
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 	}
 
+	event.TenantID, event.EnvironmentID = tenantID, environmentID
 	event.EventName = strings.TrimSpace(event.EventName)
 
 	if tenantID == "" || environmentID == "" {
@@ -590,6 +599,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// 2. Running the customer onboarding workflow
 	// 3. Checking for spend breaches and logging alerts
 	s.runMeterUsagePostInsertSideEffects(ctx, event, records)
+	s.recordExpandedUsage(ctx, records)
 
 	return nil
 }
