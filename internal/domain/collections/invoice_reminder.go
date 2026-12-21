@@ -4,8 +4,9 @@ package collections
 import (
 	"context"
 	"encoding/json"
-	"github.com/samber/lo"
 	"time"
+
+	"github.com/samber/lo"
 
 	"github.com/shopspring/decimal"
 
