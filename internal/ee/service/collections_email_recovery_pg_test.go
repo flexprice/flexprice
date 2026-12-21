@@ -1060,6 +1060,78 @@ func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
 	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
 }
 
+// consoleReplyLog creates a console reply's log, queued, answering the given customer message.
+func (f *recoveryFixture) consoleReplyLog(t *testing.T, ctx context.Context, threadID, answeredID string) *emaillog.EmailLog {
+	t.Helper()
+	key := "reply:" + threadID + ":" + types.GenerateUUID()
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
+		Metadata:      types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: answeredID},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
+	return log
+}
+
+// A console reply to an older message leaves a newer customer message unanswered, but a mailbox answer to that
+// newer message, held while the console reply was sending, applies when it is recorded.
+func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	log := f.consoleReplyLog(t, sctx, threadID, answered.ID)
+
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false)) // the customer writes again
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the console reply is sending")
+
+	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
+	require.NoError(t, err)
+	_, err = f.svc.recordSentReply(sctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: answered.ID},
+		conn, threadID, "On it.", "msg-console")
+	require.NoError(t, err)
+	require.False(t, replied(), "the mailbox answered the newer message")
+}
+
+// A failed console reply's settlement leaves alone a console reply already recorded: a late customer message that
+// reopened the thread after it stays in Replies.
+func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-10 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	failed := f.consoleReplyLog(t, sctx, threadID, answered.ID)
+	sent := f.consoleReplyLog(t, sctx, threadID, answered.ID)
+
+	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
+	require.NoError(t, err)
+	_, err = f.svc.recordSentReply(sctx, sent, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: answered.ID},
+		conn, threadID, "On it.", "msg-console")
+	require.NoError(t, err)
+	require.False(t, replied(), "the console reply answered the customer")
+	late := f.reply("pthread-lost") // written after the answered message, before the console reply, recorded late
+	late.Date = time.Now().Add(-5 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, late, false, false))
+	require.True(t, replied(), "reopened")
+
+	f.svc.abandonThreadReply(sctx, failed, threadID, false, ierr.NewError("rejected").Mark(ierr.ErrValidation))
+	require.True(t, replied(), "the failed reply's settlement does not reapply the recorded console reply")
+}
+
 // Choosing the default mailbox holds the environment's default lock, which connecting a mailbox also takes, so two
 // concurrent changes cannot each find no default and both become it.
 func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {

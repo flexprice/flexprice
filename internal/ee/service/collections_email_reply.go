@@ -112,8 +112,10 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err != nil {
 			return err
 		}
-		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered.
-		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, thread.replyToMessageID, metadataString(conn.Metadata, "email_address"))
+		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered;
+		// then a mailbox answer to that newer message, held while this reply was sending, applies instead.
+		mailbox := metadataString(conn.Metadata, "email_address")
+		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, thread.replyToMessageID, mailbox)
 		if err != nil {
 			return err
 		}
@@ -123,7 +125,10 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			}
 		}
 		log.Metadata["email_message_id"] = messageID
-		return s.EmailLogRepo.Update(txCtx, log)
+		if err := s.EmailLogRepo.Update(txCtx, log); err != nil || !newer {
+			return err
+		}
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, mailbox, log.CreatedAt)
 	})
 	if err != nil {
 		// The log stays queued, so a retry with the same key also says to check the conversation. The cause is
