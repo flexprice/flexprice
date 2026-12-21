@@ -170,6 +170,40 @@ func (_u *EmailThreadUpdate) ClearLastMessageAt() *EmailThreadUpdate {
 	return _u
 }
 
+// SetCustomerReplied sets the "customer_replied" field.
+func (_u *EmailThreadUpdate) SetCustomerReplied(v bool) *EmailThreadUpdate {
+	_u.mutation.SetCustomerReplied(v)
+	return _u
+}
+
+// SetNillableCustomerReplied sets the "customer_replied" field if the given value is not nil.
+func (_u *EmailThreadUpdate) SetNillableCustomerReplied(v *bool) *EmailThreadUpdate {
+	if v != nil {
+		_u.SetCustomerReplied(*v)
+	}
+	return _u
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (_u *EmailThreadUpdate) SetLastExchangeAt(v time.Time) *EmailThreadUpdate {
+	_u.mutation.SetLastExchangeAt(v)
+	return _u
+}
+
+// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
+func (_u *EmailThreadUpdate) SetNillableLastExchangeAt(v *time.Time) *EmailThreadUpdate {
+	if v != nil {
+		_u.SetLastExchangeAt(*v)
+	}
+	return _u
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (_u *EmailThreadUpdate) ClearLastExchangeAt() *EmailThreadUpdate {
+	_u.mutation.ClearLastExchangeAt()
+	return _u
+}
+
 // SetMetadata sets the "metadata" field.
 func (_u *EmailThreadUpdate) SetMetadata(v map[string]interface{}) *EmailThreadUpdate {
 	_u.mutation.SetMetadata(v)
@@ -294,6 +328,15 @@ func (_u *EmailThreadUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.CustomerReplied(); ok {
+		_spec.SetField(emailthread.FieldCustomerReplied, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LastExchangeAt(); ok {
+		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastExchangeAtCleared() {
+		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Metadata(); ok {
 		_spec.SetField(emailthread.FieldMetadata, field.TypeJSON, value)
@@ -463,6 +506,40 @@ func (_u *EmailThreadUpdateOne) ClearLastMessageAt() *EmailThreadUpdateOne {
 	return _u
 }
 
+// SetCustomerReplied sets the "customer_replied" field.
+func (_u *EmailThreadUpdateOne) SetCustomerReplied(v bool) *EmailThreadUpdateOne {
+	_u.mutation.SetCustomerReplied(v)
+	return _u
+}
+
+// SetNillableCustomerReplied sets the "customer_replied" field if the given value is not nil.
+func (_u *EmailThreadUpdateOne) SetNillableCustomerReplied(v *bool) *EmailThreadUpdateOne {
+	if v != nil {
+		_u.SetCustomerReplied(*v)
+	}
+	return _u
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (_u *EmailThreadUpdateOne) SetLastExchangeAt(v time.Time) *EmailThreadUpdateOne {
+	_u.mutation.SetLastExchangeAt(v)
+	return _u
+}
+
+// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
+func (_u *EmailThreadUpdateOne) SetNillableLastExchangeAt(v *time.Time) *EmailThreadUpdateOne {
+	if v != nil {
+		_u.SetLastExchangeAt(*v)
+	}
+	return _u
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (_u *EmailThreadUpdateOne) ClearLastExchangeAt() *EmailThreadUpdateOne {
+	_u.mutation.ClearLastExchangeAt()
+	return _u
+}
+
 // SetMetadata sets the "metadata" field.
 func (_u *EmailThreadUpdateOne) SetMetadata(v map[string]interface{}) *EmailThreadUpdateOne {
 	_u.mutation.SetMetadata(v)
@@ -617,6 +694,15 @@ func (_u *EmailThreadUpdateOne) sqlSave(ctx context.Context) (_node *EmailThread
 	}
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.CustomerReplied(); ok {
+		_spec.SetField(emailthread.FieldCustomerReplied, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LastExchangeAt(); ok {
+		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastExchangeAtCleared() {
+		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Metadata(); ok {
 		_spec.SetField(emailthread.FieldMetadata, field.TypeJSON, value)

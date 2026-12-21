@@ -49,21 +49,19 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log
 }
 
-// A reply whose recording transaction began before the reminder was approved, and so reached the case lock only
+// A reply whose recording transaction began before the reminder was approved, and so reached the invoice's lock only
 // after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
 func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	raw, db, log := realPostgres(t)
 	p := ServiceParams{DB: db, Logger: log}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
-	caseID, threadID, invoiceID := types.GenerateUUIDWithPrefix("ccase"), types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
-	_, err := raw.Exec(`INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id) VALUES ($1, $2, 'env_lockwait', $3)`, caseID, tenantID, invoiceID)
-	require.NoError(t, err)
-	_, err = raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, provider, provider_thread_id)
-		VALUES ($1, $2, 'env_lockwait', $3, 'nylas', $1)`, threadID, tenantID, caseID)
+	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
+	_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, provider, provider_thread_id, created_at, updated_at)
+		VALUES ($1, $2, 'env_lockwait', $3, 'nylas', $1, now(), now())`, threadID, tenantID, invoiceID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_messages", "email_threads", "collection_cases"} {
+		for _, table := range []string{"email_messages", "email_threads"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
 		}
 	})
@@ -77,7 +75,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
 			return err
 		}
-		if err := lockThreadCase(txCtx, p, threadID); err != nil {
+		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
 		if _, _, err := insertEmailMessage(txCtx, p, emailMessageRow{
@@ -86,7 +84,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		return setCaseReplyState(txCtx, p, threadID, true, approvedAt)
+		return setThreadReplyState(txCtx, p, threadID, true, approvedAt)
 	}))
 
 	repo := entrepo.NewInvoiceReminderRepository(db, log)
@@ -95,5 +93,5 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		replied, err = repo.CustomerRepliedSince(txCtx, invoiceID, approvedAt)
 		return err
 	}))
-	require.True(t, replied, "the reply reached the case after the approval, though its transaction began before it")
+	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
 }

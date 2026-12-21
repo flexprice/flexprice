@@ -6,15 +6,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
-// The dunning conversation store is raw SQL until its ent code is generated: collection_cases (one per invoice),
-// email_threads (one per provider conversation) and email_messages. Every write runs in the caller's transaction.
+// The dunning conversation store is raw SQL: email_threads (one per provider conversation about an invoice) and
+// email_messages. Every write runs in the caller's transaction, after lockInvoiceConversation.
 
 // Metadata keys on an email log sent from a connected mailbox.
 const (
@@ -36,9 +38,6 @@ const (
 	emailMetaUnrecordedThread = "nylas_unrecorded_thread"
 )
 
-// Case pause reasons.
-const casePauseCustomerReplied = "customer_replied"
-
 // emailMessageRow is one message to record in a thread.
 type emailMessageRow struct {
 	ThreadID          string
@@ -54,27 +53,20 @@ type emailMessageRow struct {
 	SentAt            time.Time
 }
 
-// upsertCollectionCase returns the invoice's live case, creating it on first contact. A reminder leaves the case's
-// last_message_at alone: that clock belongs to the customer's replies and the merchant's answers, so a reminder sent
-// after a reply that has yet to arrive cannot make the reply look stale.
-func upsertCollectionCase(ctx context.Context, p ServiceParams, invoiceID string, at time.Time) (string, error) {
-	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $5)
-		ON CONFLICT (tenant_id, environment_id, invoice_id) WHERE ((status)::text = 'published'::text)
-		DO UPDATE SET updated_at = EXCLUDED.updated_at
-		RETURNING id`,
-		types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COLLECTION_CASE), types.GetTenantID(ctx), types.GetEnvironmentID(ctx), invoiceID, at)
-	if err != nil {
-		return "", ierr.WithError(err).WithHint("Failed to record the collection case").Mark(ierr.ErrDatabase)
+// lockInvoiceConversation takes the invoice's conversation lock for the rest of the transaction. Every writer to
+// its threads takes it first (see collections.ConversationLockKey), so a reply cannot be recorded mid-send.
+func lockInvoiceConversation(ctx context.Context, p ServiceParams, invoiceID string) error {
+	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: collections.ConversationLockKey(ctx, invoiceID)}); err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the invoice's email conversation").Mark(ierr.ErrDatabase)
 	}
-	return scanReturnedID(rows, "Failed to record the collection case")
+	return nil
 }
 
-// upsertEmailThread returns the case's thread for a provider conversation in a mailbox, creating it when new.
-func upsertEmailThread(ctx context.Context, p ServiceParams, caseID, connectionID, providerThreadID, subject string, at time.Time) (string, error) {
+// upsertEmailThread returns the invoice's thread for a provider conversation in a mailbox, creating it when new. A
+// reminder leaves the reply state alone, so one sent after a reply that has yet to arrive cannot make it look stale.
+func upsertEmailThread(ctx context.Context, p ServiceParams, invoiceID, connectionID, providerThreadID, subject string, at time.Time) (string, error) {
 	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, connection_id, provider, provider_thread_id,
+		INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, connection_id, provider, provider_thread_id,
 		                           subject, last_message_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, 'nylas', $6, $7, $8, $8, $8)
 		ON CONFLICT (tenant_id, environment_id, connection_id, provider_thread_id)
@@ -82,7 +74,7 @@ func upsertEmailThread(ctx context.Context, p ServiceParams, caseID, connectionI
 		DO UPDATE SET last_message_at = GREATEST(email_threads.last_message_at, EXCLUDED.last_message_at), updated_at = EXCLUDED.updated_at
 		RETURNING id`,
 		types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), types.GetTenantID(ctx), types.GetEnvironmentID(ctx),
-		caseID, connectionID, providerThreadID, subject, at)
+		invoiceID, connectionID, providerThreadID, subject, at)
 	if err != nil {
 		return "", ierr.WithError(err).WithHint("Failed to record the email thread").Mark(ierr.ErrDatabase)
 	}
@@ -147,50 +139,32 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 	return id, true, nil
 }
 
-// lockThreadCase locks the case of a thread before the thread or its messages are written. Every writer takes the
-// case first (a reminder's send locks it before opening its thread), so their locks never cross.
-func lockThreadCase(ctx context.Context, p ServiceParams, threadID string) error {
-	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT c.id FROM collection_cases c
-		JOIN email_threads t ON t.collection_case_id = c.id AND t.tenant_id = c.tenant_id AND t.environment_id = c.environment_id
-		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
-		FOR UPDATE OF c`,
+// lockThreadInvoice takes the conversation lock of the invoice a thread belongs to, before the thread or its messages
+// are written.
+func lockThreadInvoice(ctx context.Context, p ServiceParams, threadID string) error {
+	rows, err := p.DB.Writer(ctx).QueryContext(ctx,
+		`SELECT invoice_id FROM email_threads WHERE id = $1 AND tenant_id = $2 AND environment_id = $3`,
 		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err != nil {
-		return ierr.WithError(err).WithHint("Failed to lock the collection case").Mark(ierr.ErrDatabase)
+		return ierr.WithError(err).WithHint("Failed to read the email thread").Mark(ierr.ErrDatabase)
 	}
-	defer rows.Close()
-	rows.Next() // a thread belongs to one case
-	if err := rows.Err(); err != nil {
-		return ierr.WithError(err).WithHint("Failed to lock the collection case").Mark(ierr.ErrDatabase)
+	invoiceID, err := scanReturnedID(rows, "Failed to read the email thread")
+	if err != nil {
+		return err
 	}
-	return nil
+	return lockInvoiceConversation(ctx, p, invoiceID)
 }
 
-// setCaseReplyState pauses a thread's case when the customer replied, and resumes it when the merchant answered.
-// A message older than the case's latest reply or answer is late and leaves the state alone; on a tie the later
-// delivery wins. Reminders do not count, see upsertCollectionCase.
-func setCaseReplyState(ctx context.Context, p ServiceParams, threadID string, customerReplied bool, at time.Time) error {
-	query := `
-		UPDATE collection_cases c
-		SET case_status = 'active', pause_reason = NULL, paused_until = NULL,
-		    last_message_at = GREATEST(c.last_message_at, $1), updated_at = now()
-		FROM email_threads t
-		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4
-		  AND (c.last_message_at IS NULL OR c.last_message_at <= $1)`
-	args := []any{at, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
-	if customerReplied {
-		query = `
-		UPDATE collection_cases c
-		SET case_status = 'paused', pause_reason = $5,
-		    last_message_at = GREATEST(c.last_message_at, $1), updated_at = now()
-		FROM email_threads t
-		WHERE t.id = $2 AND t.collection_case_id = c.id AND c.tenant_id = $3 AND c.environment_id = $4
-		  AND (c.last_message_at IS NULL OR c.last_message_at <= $1)`
-		args = append(args, casePauseCustomerReplied)
-	}
-	if _, err := p.DB.Writer(ctx).ExecContext(ctx, query, args...); err != nil {
-		return ierr.WithError(err).WithHint("Failed to update the collection case").Mark(ierr.ErrDatabase)
+// setThreadReplyState marks a thread replied when the customer wrote, and answered when the merchant did. A message
+// older than the thread's latest exchange is late and leaves the state alone; on a tie the later delivery wins. The
+// invoice's state is its newest exchange across threads. Reminders do not count, see upsertEmailThread.
+func setThreadReplyState(ctx context.Context, p ServiceParams, threadID string, customerReplied bool, at time.Time) error {
+	if _, err := p.DB.Writer(ctx).ExecContext(ctx, `
+		UPDATE email_threads SET customer_replied = $1, last_exchange_at = $2, updated_at = now()
+		WHERE id = $3 AND tenant_id = $4 AND environment_id = $5
+		  AND (last_exchange_at IS NULL OR last_exchange_at <= $2)`,
+		customerReplied, at, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)); err != nil {
+		return ierr.WithError(err).WithHint("Failed to update the email thread").Mark(ierr.ErrDatabase)
 	}
 	return nil
 }

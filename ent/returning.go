@@ -24,7 +24,6 @@ import (
 	"github.com/flexprice/flexprice/ent/billingsequence"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
-	"github.com/flexprice/flexprice/ent/collectioncase"
 	"github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/connection"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -1099,68 +1098,6 @@ func scanReturningCheckoutSession(rows *sql.Rows) ([]*CheckoutSession, error) {
 	var out []*CheckoutSession
 	for rows.Next() {
 		node := &CheckoutSession{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*CollectionCase.
-func (_u *CollectionCaseUpdate) SaveReturning(ctx context.Context) ([]*CollectionCase, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *CollectionCaseUpdate) sqlSaveReturning(ctx context.Context) ([]*CollectionCase, error) {
-	var out []*CollectionCase
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", collectioncase.Table, collectioncase.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningCollectionCase(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*CollectionCase.
-func (_d *CollectionCaseDelete) ExecReturning(ctx context.Context) ([]*CollectionCase, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *CollectionCaseDelete) sqlExecReturning(ctx context.Context) ([]*CollectionCase, error) {
-	var out []*CollectionCase
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", collectioncase.Table, collectioncase.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningCollectionCase(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningCollectionCase(rows *sql.Rows) ([]*CollectionCase, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*CollectionCase
-	for rows.Next() {
-		node := &CollectionCase{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

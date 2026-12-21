@@ -63,7 +63,7 @@ UNION ALL
 
 SELECT
   CASE
-    WHEN cc.case_status = 'paused' AND cc.pause_reason = 'customer_replied' THEN 'replied'
+    WHEN rp.replied THEN 'replied'
     WHEN coalesce(r.reminder_status, 'pending') = 'approved' THEN 'chasing'
     WHEN coalesce(r.reminder_status, 'pending') IN ('held', 'skipped') THEN 'held'
     ELSE 'overdue'
@@ -72,8 +72,13 @@ SELECT
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN collection_cases cc
-  ON cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
+LEFT JOIN LATERAL (
+  SELECT t.customer_replied AS replied FROM email_threads t
+  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
+    AND t.last_exchange_at IS NOT NULL
+  ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+  LIMIT 1
+) rp ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -151,16 +156,16 @@ FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
 LEFT JOIN LATERAL (
-  SELECT cc.case_status, cc.pause_reason,
-         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
          max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
          -- The newest thread's reading, or none while Ferry has yet to read its latest message.
-         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight
-  FROM collection_cases cc
-  LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight,
+         -- Replied when the newest exchange across the threads is the customer's, still unanswered.
+         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.updated_at DESC)
+            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS replied
+  FROM email_threads t
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
-  WHERE cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
-  GROUP BY cc.id, cc.case_status, cc.pause_reason
+  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
 ) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
@@ -175,7 +180,7 @@ WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND ($7 = '' OR i.customer_id = $7)
   AND (cardinality($8::text[]) = 0 OR coalesce(r.reminder_status, 'pending') = ANY($8::text[]))
   AND (coalesce(r.reminder_status, 'pending') <> 'approved' OR r.approved_at <= $4)
-  AND ($14::boolean IS NULL OR coalesce(cs.case_status = 'paused' AND cs.pause_reason = 'customer_replied', false) = $14)
+  AND ($14::boolean IS NULL OR coalesce(cs.replied, false) = $14)
 ORDER BY CASE WHEN $14::boolean IS TRUE THEN cs.last_reply_at END DESC NULLS LAST,
          CASE WHEN $13::boolean THEN r.approved_at END DESC NULLS LAST,
          CASE WHEN $13::boolean THEN 0 ELSE i.amount_remaining END DESC,
@@ -189,12 +194,17 @@ const reminderSummarySQL = `
 SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
        coalesce(r.reminder_status, 'pending'), lower(i.currency),
        count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id),
-       count(*) FILTER (WHERE cc.case_status = 'paused' AND cc.pause_reason = 'customer_replied')
+       count(*) FILTER (WHERE rp.replied)
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN collection_cases cc
-  ON cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
+LEFT JOIN LATERAL (
+  SELECT t.customer_replied AS replied FROM email_threads t
+  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
+    AND t.last_exchange_at IS NOT NULL
+  ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+  LIMIT 1
+) rp ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -220,16 +230,16 @@ FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
 LEFT JOIN LATERAL (
-  SELECT cc.case_status, cc.pause_reason,
-         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
          max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
          -- The newest thread's reading, or none while Ferry has yet to read its latest message.
-         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight
-  FROM collection_cases cc
-  LEFT JOIN email_threads t ON t.collection_case_id = cc.id AND t.status = $3
+         (array_agg(t.metadata->'ferry' ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC))[1] AS insight,
+         -- Replied when the newest exchange across the threads is the customer's, still unanswered.
+         (array_agg(t.customer_replied ORDER BY t.last_exchange_at DESC, t.updated_at DESC)
+            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS replied
+  FROM email_threads t
   LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
-  WHERE cc.tenant_id = i.tenant_id AND cc.environment_id = i.environment_id AND cc.invoice_id = i.id AND cc.status = $3
-  GROUP BY cc.id, cc.case_status, cc.pause_reason
+  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.invoice_id = i.id AND t.status = $3
 ) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.id = ANY($5::text[])
@@ -715,44 +725,46 @@ func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, in
 	span := StartRepositorySpan(ctx, "invoice_reminder", "customer_replied_since", map[string]interface{}{"invoice_id": invoiceID})
 	defer FinishSpan(span)
 
-	// The case row is locked on the writer first, even when not paused, so a reply being recorded waits for the send.
-	// The reply is read in a second statement, whose fresh snapshot sees one that committed while the lock was awaited.
-	// A reply counts by when Flexprice recorded it, not its sender's timestamp: one written before the approval but
-	// received after it was still unseen by whoever approved.
-	db := r.client.Writer(ctx)
-	if _, err := db.ExecContext(ctx, `
-		SELECT 1 FROM collection_cases c
-		WHERE c.tenant_id = $1 AND c.environment_id = $2 AND c.status = $3 AND c.invoice_id = $4
-		FOR UPDATE OF c`, append(scopeArgs(ctx), invoiceID)...); err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to lock the collection case")
+	// Inside a send's transaction the invoice's conversation lock is taken first, so a reply being recorded waits for
+	// the send. The reply is read in a second statement, whose fresh snapshot sees one that committed while the lock
+	// was awaited. A reply counts by when Flexprice recorded it, not its sender's timestamp: one written before the
+	// approval but received after it was still unseen by whoever approved.
+	if r.client.TxFromContext(ctx) != nil {
+		if err := r.client.LockWithWait(ctx, postgres.LockRequest{Key: collections.ConversationLockKey(ctx, invoiceID)}); err != nil {
+			SetSpanError(span, err)
+			return false, dbError(err, "Failed to lock the invoice's email conversation")
+		}
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT c.case_status = 'paused' AND c.pause_reason IS NOT DISTINCT FROM 'customer_replied' AND EXISTS (
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT coalesce((
+		         SELECT t.customer_replied FROM email_threads t
+		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.invoice_id = $4
+		           AND t.last_exchange_at IS NOT NULL
+		         ORDER BY t.last_exchange_at DESC, t.updated_at DESC
+		         LIMIT 1), false)
+		   AND EXISTS (
 		         SELECT 1 FROM email_threads t
 		         JOIN email_messages m ON m.thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
-		         WHERE t.collection_case_id = c.id AND t.tenant_id = c.tenant_id AND t.environment_id = c.environment_id
-		           AND t.status = $3 AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5)
-		FROM collection_cases c
-		WHERE c.tenant_id = $1 AND c.environment_id = $2 AND c.status = $3 AND c.invoice_id = $4`,
+		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.invoice_id = $4
+		           AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5)`,
 		append(scopeArgs(ctx), invoiceID, since)...)
 	if err != nil {
 		SetSpanError(span, err)
-		return false, dbError(err, "Failed to read the collection case")
+		return false, dbError(err, "Failed to read the invoice's replies")
 	}
 	defer rows.Close()
 	replied := false
 	if rows.Next() {
-		var paused sql.NullBool
-		if err := rows.Scan(&paused); err != nil {
+		var got sql.NullBool
+		if err := rows.Scan(&got); err != nil {
 			SetSpanError(span, err)
-			return false, dbError(err, "Failed to read the collection case")
+			return false, dbError(err, "Failed to read the invoice's replies")
 		}
-		replied = paused.Valid && paused.Bool
+		replied = got.Valid && got.Bool
 	}
 	if err := rows.Err(); err != nil {
 		SetSpanError(span, err)
-		return false, dbError(err, "Failed to read the collection case")
+		return false, dbError(err, "Failed to read the invoice's replies")
 	}
 	return replied, nil
 }

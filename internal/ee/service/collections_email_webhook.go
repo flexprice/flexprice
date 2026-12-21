@@ -42,7 +42,7 @@ type threadMatch struct {
 }
 
 // HandleNylasWebhook verifies a Nylas notification and records a new message in its dunning thread. A customer's
-// message pauses the invoice's case for an answer; a message the merchant sent from the mailbox itself resumes it.
+// message puts the invoice in Replies for an answer; a message the merchant sent from the mailbox itself answers it.
 // Messages outside dunning threads, and repeats, are ignored.
 func (s *reminderService) HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error {
 	if !nylas.VerifyWebhookSignature(body, header.Get("X-Nylas-Signature"), s.Config.Email.Nylas.WebhookSecret) {
@@ -105,8 +105,8 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 	row := nylasMessageRow(match.threadID, msg)
 	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
-	// filed as sent is the merchant's: it is outbound and resumes the case. Until then it is stored inbound and leaves
-	// the case alone, so the console never shows a forged message as the merchant's.
+	// filed as sent is the merchant's: it is outbound and answers the customer. Until then it is stored inbound and leaves
+	// the reply state alone, so the console never shows a forged message as the merchant's.
 	fromMailbox := row.FromAddress != "" && strings.EqualFold(row.FromAddress, match.mailboxAddress)
 	if fromMailbox {
 		sent, err := client.IsSent(ctx, msg)
@@ -130,12 +130,12 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	return nil
 }
 
-// storeNylasMessage records the message in its thread and, when it may move the case, sets the case's reply state.
+// storeNylasMessage records the message in its thread and, when it may move the reply state, sets it.
 // It reports whether the message was new to the thread or newly known as sent.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessageRow, mailbox string, updatesCase bool) (bool, error) {
+func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessageRow, mailbox string, updatesReplyState bool) (bool, error) {
 	recorded := false
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := lockThreadCase(txCtx, s.ServiceParams, row.ThreadID); err != nil {
+		if err := lockThreadInvoice(txCtx, s.ServiceParams, row.ThreadID); err != nil {
 			return err
 		}
 		var err error
@@ -148,10 +148,10 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 				return err
 			}
 		}
-		if !recorded || !updatesCase {
+		if !recorded || !updatesReplyState {
 			return nil
 		}
-		return setCaseReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt)
+		return setThreadReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt)
 	})
 	return recorded, err
 }
@@ -179,7 +179,7 @@ func nylasMessageRow(threadID string, msg *nylas.Message) emailMessageRow {
 }
 
 // markMessageSent turns a stored inbound message from the mailbox into an outbound one, once its provider filed it
-// as sent. It reports whether a row changed, so the case moves only on the first such update.
+// as sent. It reports whether a row changed, so the reply state moves only on the first such update.
 func markMessageSent(ctx context.Context, p ServiceParams, row emailMessageRow, mailbox string) (bool, error) {
 	res, err := p.DB.Writer(ctx).ExecContext(ctx, `
 		UPDATE email_messages SET direction = 'outbound', updated_at = now()

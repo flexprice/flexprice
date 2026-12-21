@@ -32,8 +32,8 @@ type EmailThread struct {
 	UpdatedBy string `json:"updated_by,omitempty"`
 	// EnvironmentID holds the value of the "environment_id" field.
 	EnvironmentID string `json:"environment_id,omitempty"`
-	// CollectionCaseID holds the value of the "collection_case_id" field.
-	CollectionCaseID string `json:"collection_case_id,omitempty"`
+	// InvoiceID holds the value of the "invoice_id" field.
+	InvoiceID string `json:"invoice_id,omitempty"`
 	// ConnectionID holds the value of the "connection_id" field.
 	ConnectionID *string `json:"connection_id,omitempty"`
 	// Provider holds the value of the "provider" field.
@@ -46,6 +46,10 @@ type EmailThread struct {
 	ThreadStatus string `json:"thread_status,omitempty"`
 	// LastMessageAt holds the value of the "last_message_at" field.
 	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
+	// CustomerReplied holds the value of the "customer_replied" field.
+	CustomerReplied bool `json:"customer_replied,omitempty"`
+	// LastExchangeAt holds the value of the "last_exchange_at" field.
+	LastExchangeAt *time.Time `json:"last_exchange_at,omitempty"`
 	// Metadata holds the value of the "metadata" field.
 	Metadata     map[string]interface{} `json:"metadata,omitempty"`
 	selectValues sql.SelectValues
@@ -58,9 +62,11 @@ func (*EmailThread) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case emailthread.FieldMetadata:
 			values[i] = new([]byte)
-		case emailthread.FieldID, emailthread.FieldTenantID, emailthread.FieldStatus, emailthread.FieldCreatedBy, emailthread.FieldUpdatedBy, emailthread.FieldEnvironmentID, emailthread.FieldCollectionCaseID, emailthread.FieldConnectionID, emailthread.FieldProvider, emailthread.FieldProviderThreadID, emailthread.FieldSubject, emailthread.FieldThreadStatus:
+		case emailthread.FieldCustomerReplied:
+			values[i] = new(sql.NullBool)
+		case emailthread.FieldID, emailthread.FieldTenantID, emailthread.FieldStatus, emailthread.FieldCreatedBy, emailthread.FieldUpdatedBy, emailthread.FieldEnvironmentID, emailthread.FieldInvoiceID, emailthread.FieldConnectionID, emailthread.FieldProvider, emailthread.FieldProviderThreadID, emailthread.FieldSubject, emailthread.FieldThreadStatus:
 			values[i] = new(sql.NullString)
-		case emailthread.FieldCreatedAt, emailthread.FieldUpdatedAt, emailthread.FieldLastMessageAt:
+		case emailthread.FieldCreatedAt, emailthread.FieldUpdatedAt, emailthread.FieldLastMessageAt, emailthread.FieldLastExchangeAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -125,11 +131,11 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.EnvironmentID = value.String
 			}
-		case emailthread.FieldCollectionCaseID:
+		case emailthread.FieldInvoiceID:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field collection_case_id", values[i])
+				return fmt.Errorf("unexpected type %T for field invoice_id", values[i])
 			} else if value.Valid {
-				_m.CollectionCaseID = value.String
+				_m.InvoiceID = value.String
 			}
 		case emailthread.FieldConnectionID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -169,6 +175,19 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.LastMessageAt = new(time.Time)
 				*_m.LastMessageAt = value.Time
+			}
+		case emailthread.FieldCustomerReplied:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field customer_replied", values[i])
+			} else if value.Valid {
+				_m.CustomerReplied = value.Bool
+			}
+		case emailthread.FieldLastExchangeAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field last_exchange_at", values[i])
+			} else if value.Valid {
+				_m.LastExchangeAt = new(time.Time)
+				*_m.LastExchangeAt = value.Time
 			}
 		case emailthread.FieldMetadata:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -235,8 +254,8 @@ func (_m *EmailThread) String() string {
 	builder.WriteString("environment_id=")
 	builder.WriteString(_m.EnvironmentID)
 	builder.WriteString(", ")
-	builder.WriteString("collection_case_id=")
-	builder.WriteString(_m.CollectionCaseID)
+	builder.WriteString("invoice_id=")
+	builder.WriteString(_m.InvoiceID)
 	builder.WriteString(", ")
 	if v := _m.ConnectionID; v != nil {
 		builder.WriteString("connection_id=")
@@ -259,6 +278,14 @@ func (_m *EmailThread) String() string {
 	builder.WriteString(", ")
 	if v := _m.LastMessageAt; v != nil {
 		builder.WriteString("last_message_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("customer_replied=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CustomerReplied))
+	builder.WriteString(", ")
+	if v := _m.LastExchangeAt; v != nil {
+		builder.WriteString("last_exchange_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

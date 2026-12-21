@@ -27,7 +27,6 @@ import (
 	"github.com/flexprice/flexprice/ent/billingsequence"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
-	"github.com/flexprice/flexprice/ent/collectioncase"
 	"github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/connection"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -171,7 +170,6 @@ func checkColumn(t, c string) error {
 			billingsequence.Table:                  billingsequence.ValidColumn,
 			billingterm.Table:                      billingterm.ValidColumn,
 			checkoutsession.Table:                  checkoutsession.ValidColumn,
-			collectioncase.Table:                   collectioncase.ValidColumn,
 			commitment.Table:                       commitment.ValidColumn,
 			connection.Table:                       connection.ValidColumn,
 			contract.Table:                         contract.ValidColumn,

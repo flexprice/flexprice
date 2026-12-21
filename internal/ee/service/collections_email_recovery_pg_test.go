@@ -88,7 +88,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', $4, now(), now())`, f.connID, f.tenantID, recoveryEnv, string(meta))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_messages", "email_threads", "collection_cases", "email_logs", "connections"} {
+		for _, table := range []string{"email_messages", "email_threads", "email_logs", "connections"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
@@ -149,9 +149,9 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	require.True(t, threadID.Valid)
 
 	var replied bool
-	require.NoError(t, f.raw.QueryRow(`SELECT case_status = 'paused' FROM collection_cases WHERE tenant_id = $1 AND invoice_id = 'inv_recover'`,
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1 AND invoice_id = 'inv_recover'`,
 		f.tenantID).Scan(&replied))
-	require.True(t, replied, "the reply pauses the case")
+	require.True(t, replied, "the reply puts the invoice in Replies")
 
 	// A second message in the thread matches it without another recovery.
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
@@ -198,11 +198,8 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 	require.Nil(t, match, "not recorded yet when the webhook first looks")
 
 	// The send's recording commits now.
-	caseID := types.GenerateUUIDWithPrefix("ccase")
-	_, err = f.raw.Exec(`INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id) VALUES ($1, $2, $3, 'inv_late')`, caseID, f.tenantID, recoveryEnv)
-	require.NoError(t, err)
-	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, connection_id, provider, provider_thread_id)
-		VALUES ($1, $2, $3, $4, $5, 'nylas', 'pthread-late')`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, caseID, f.connID)
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, connection_id, provider, provider_thread_id)
+		VALUES ($1, $2, $3, 'inv_late', $4, 'nylas', 'pthread-late')`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
 	require.NoError(t, err)
 
 	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
@@ -276,6 +273,6 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
 	require.Equal(t, 1, inbound, "the reply in the mailbox is recorded")
 	var paused bool
-	require.NoError(t, f.raw.QueryRow(`SELECT case_status = 'paused' FROM collection_cases WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
 	require.True(t, paused)
 }

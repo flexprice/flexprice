@@ -30,7 +30,6 @@ import (
 	"github.com/flexprice/flexprice/ent/billingsequence"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
-	"github.com/flexprice/flexprice/ent/collectioncase"
 	"github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/connection"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -138,8 +137,6 @@ type Client struct {
 	BillingTerm *BillingTermClient
 	// CheckoutSession is the client for interacting with the CheckoutSession builders.
 	CheckoutSession *CheckoutSessionClient
-	// CollectionCase is the client for interacting with the CollectionCase builders.
-	CollectionCase *CollectionCaseClient
 	// Commitment is the client for interacting with the Commitment builders.
 	Commitment *CommitmentClient
 	// Connection is the client for interacting with the Connection builders.
@@ -302,7 +299,6 @@ func (c *Client) init() {
 	c.BillingSequence = NewBillingSequenceClient(c.config)
 	c.BillingTerm = NewBillingTermClient(c.config)
 	c.CheckoutSession = NewCheckoutSessionClient(c.config)
-	c.CollectionCase = NewCollectionCaseClient(c.config)
 	c.Commitment = NewCommitmentClient(c.config)
 	c.Connection = NewConnectionClient(c.config)
 	c.Contract = NewContractClient(c.config)
@@ -478,7 +474,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		BillingSequence:                  NewBillingSequenceClient(cfg),
 		BillingTerm:                      NewBillingTermClient(cfg),
 		CheckoutSession:                  NewCheckoutSessionClient(cfg),
-		CollectionCase:                   NewCollectionCaseClient(cfg),
 		Commitment:                       NewCommitmentClient(cfg),
 		Connection:                       NewConnectionClient(cfg),
 		Contract:                         NewContractClient(cfg),
@@ -581,7 +576,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		BillingSequence:                  NewBillingSequenceClient(cfg),
 		BillingTerm:                      NewBillingTermClient(cfg),
 		CheckoutSession:                  NewCheckoutSessionClient(cfg),
-		CollectionCase:                   NewCollectionCaseClient(cfg),
 		Commitment:                       NewCommitmentClient(cfg),
 		Connection:                       NewConnectionClient(cfg),
 		Contract:                         NewContractClient(cfg),
@@ -682,7 +676,7 @@ func (c *Client) Use(hooks ...Hook) {
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
 		c.Alias, c.AnalyticsView, c.ArrFact, c.Auth, c.BankTransaction,
 		c.BillingEntity, c.BillingInstalment, c.BillingSequence, c.BillingTerm,
-		c.CheckoutSession, c.CollectionCase, c.Commitment, c.Connection, c.Contract,
+		c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
@@ -711,7 +705,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
 		c.Alias, c.AnalyticsView, c.ArrFact, c.Auth, c.BankTransaction,
 		c.BillingEntity, c.BillingInstalment, c.BillingSequence, c.BillingTerm,
-		c.CheckoutSession, c.CollectionCase, c.Commitment, c.Connection, c.Contract,
+		c.CheckoutSession, c.Commitment, c.Connection, c.Contract,
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
@@ -766,8 +760,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.BillingTerm.mutate(ctx, m)
 	case *CheckoutSessionMutation:
 		return c.CheckoutSession.mutate(ctx, m)
-	case *CollectionCaseMutation:
-		return c.CollectionCase.mutate(ctx, m)
 	case *CommitmentMutation:
 		return c.Commitment.mutate(ctx, m)
 	case *ConnectionMutation:
@@ -2933,139 +2925,6 @@ func (c *CheckoutSessionClient) mutate(ctx context.Context, m *CheckoutSessionMu
 		return (&CheckoutSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown CheckoutSession mutation op: %q", m.Op())
-	}
-}
-
-// CollectionCaseClient is a client for the CollectionCase schema.
-type CollectionCaseClient struct {
-	config
-}
-
-// NewCollectionCaseClient returns a client for the CollectionCase from the given config.
-func NewCollectionCaseClient(c config) *CollectionCaseClient {
-	return &CollectionCaseClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `collectioncase.Hooks(f(g(h())))`.
-func (c *CollectionCaseClient) Use(hooks ...Hook) {
-	c.hooks.CollectionCase = append(c.hooks.CollectionCase, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `collectioncase.Intercept(f(g(h())))`.
-func (c *CollectionCaseClient) Intercept(interceptors ...Interceptor) {
-	c.inters.CollectionCase = append(c.inters.CollectionCase, interceptors...)
-}
-
-// Create returns a builder for creating a CollectionCase entity.
-func (c *CollectionCaseClient) Create() *CollectionCaseCreate {
-	mutation := newCollectionCaseMutation(c.config, OpCreate)
-	return &CollectionCaseCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of CollectionCase entities.
-func (c *CollectionCaseClient) CreateBulk(builders ...*CollectionCaseCreate) *CollectionCaseCreateBulk {
-	return &CollectionCaseCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *CollectionCaseClient) MapCreateBulk(slice any, setFunc func(*CollectionCaseCreate, int)) *CollectionCaseCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &CollectionCaseCreateBulk{err: fmt.Errorf("calling to CollectionCaseClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*CollectionCaseCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &CollectionCaseCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for CollectionCase.
-func (c *CollectionCaseClient) Update() *CollectionCaseUpdate {
-	mutation := newCollectionCaseMutation(c.config, OpUpdate)
-	return &CollectionCaseUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *CollectionCaseClient) UpdateOne(_m *CollectionCase) *CollectionCaseUpdateOne {
-	mutation := newCollectionCaseMutation(c.config, OpUpdateOne, withCollectionCase(_m))
-	return &CollectionCaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *CollectionCaseClient) UpdateOneID(id string) *CollectionCaseUpdateOne {
-	mutation := newCollectionCaseMutation(c.config, OpUpdateOne, withCollectionCaseID(id))
-	return &CollectionCaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for CollectionCase.
-func (c *CollectionCaseClient) Delete() *CollectionCaseDelete {
-	mutation := newCollectionCaseMutation(c.config, OpDelete)
-	return &CollectionCaseDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *CollectionCaseClient) DeleteOne(_m *CollectionCase) *CollectionCaseDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *CollectionCaseClient) DeleteOneID(id string) *CollectionCaseDeleteOne {
-	builder := c.Delete().Where(collectioncase.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &CollectionCaseDeleteOne{builder}
-}
-
-// Query returns a query builder for CollectionCase.
-func (c *CollectionCaseClient) Query() *CollectionCaseQuery {
-	return &CollectionCaseQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeCollectionCase},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a CollectionCase entity by its id.
-func (c *CollectionCaseClient) Get(ctx context.Context, id string) (*CollectionCase, error) {
-	return c.Query().Where(collectioncase.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *CollectionCaseClient) GetX(ctx context.Context, id string) *CollectionCase {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *CollectionCaseClient) Hooks() []Hook {
-	return c.hooks.CollectionCase
-}
-
-// Interceptors returns the client interceptors.
-func (c *CollectionCaseClient) Interceptors() []Interceptor {
-	return c.inters.CollectionCase
-}
-
-func (c *CollectionCaseClient) mutate(ctx context.Context, m *CollectionCaseMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&CollectionCaseCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&CollectionCaseUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&CollectionCaseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&CollectionCaseDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown CollectionCase mutation op: %q", m.Op())
 	}
 }
 
@@ -12742,41 +12601,41 @@ type (
 	hooks struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings, Alias,
 		AnalyticsView, ArrFact, Auth, BankTransaction, BillingEntity,
-		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession,
-		CollectionCase, Commitment, Connection, Contract, ContractAssociation,
-		Costsheet, Coupon, CouponApplication, CouponAssociation, CreditGrant,
-		CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, EmailMessage,
-		EmailThread, Entitlement, EntitlementGrant, EntityIntegrationMapping,
-		Environment, EventDeletionRequest, FXRate, Feature, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceReminder,
-		InvoiceSequence, JournalEntry, JournalLine, Meter, MeterUsageCheckpoint,
-		MeterUsageCheckpointWatermark, MeterUsageDailyRollup, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession, Commitment,
+		Connection, Contract, ContractAssociation, Costsheet, Coupon,
+		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
+		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
+		CustomerDeletionRequest, EmailLog, EmailMessage, EmailThread, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Hook
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings, Alias,
 		AnalyticsView, ArrFact, Auth, BankTransaction, BillingEntity,
-		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession,
-		CollectionCase, Commitment, Connection, Contract, ContractAssociation,
-		Costsheet, Coupon, CouponApplication, CouponAssociation, CreditGrant,
-		CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, EmailMessage,
-		EmailThread, Entitlement, EntitlementGrant, EntityIntegrationMapping,
-		Environment, EventDeletionRequest, FXRate, Feature, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceReminder,
-		InvoiceSequence, JournalEntry, JournalLine, Meter, MeterUsageCheckpoint,
-		MeterUsageCheckpointWatermark, MeterUsageDailyRollup, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		BillingInstalment, BillingSequence, BillingTerm, CheckoutSession, Commitment,
+		Connection, Contract, ContractAssociation, Costsheet, Coupon,
+		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
+		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
+		CustomerDeletionRequest, EmailLog, EmailMessage, EmailThread, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Interceptor
 	}
 )

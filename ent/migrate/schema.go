@@ -611,38 +611,6 @@ var (
 			},
 		},
 	}
-	// CollectionCasesColumns holds the columns for the "collection_cases" table.
-	CollectionCasesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
-		{Name: "created_at", Type: field.TypeTime},
-		{Name: "updated_at", Type: field.TypeTime},
-		{Name: "created_by", Type: field.TypeString, Nullable: true},
-		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "invoice_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "case_status", Type: field.TypeString, Default: "active", SchemaType: map[string]string{"postgres": "varchar(30)"}},
-		{Name: "pause_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "paused_until", Type: field.TypeTime, Nullable: true},
-		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
-	}
-	// CollectionCasesTable holds the schema information for the "collection_cases" table.
-	CollectionCasesTable = &schema.Table{
-		Name:       "collection_cases",
-		Columns:    CollectionCasesColumns,
-		PrimaryKey: []*schema.Column{CollectionCasesColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "idx_collection_cases_invoice",
-				Unique:  true,
-				Columns: []*schema.Column{CollectionCasesColumns[1], CollectionCasesColumns[7], CollectionCasesColumns[8]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "((status)::text = 'published'::text)",
-				},
-			},
-		},
-	}
 	// CommitmentsColumns holds the columns for the "commitments" table.
 	CommitmentsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -1631,13 +1599,15 @@ var (
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "collection_case_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "invoice_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "connection_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "provider", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "provider_thread_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "subject", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "thread_status", Type: field.TypeString, Default: "open", SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
+		{Name: "customer_replied", Type: field.TypeBool, Default: false},
+		{Name: "last_exchange_at", Type: field.TypeTime, Nullable: true},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// EmailThreadsTable holds the schema information for the "email_threads" table.
@@ -1647,7 +1617,7 @@ var (
 		PrimaryKey: []*schema.Column{EmailThreadsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "idx_email_threads_case_activity",
+				Name:    "idx_email_threads_invoice_activity",
 				Unique:  false,
 				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[8], EmailThreadsColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
@@ -4326,7 +4296,6 @@ var (
 		BillingSequencesTable,
 		BillingTermsTable,
 		CheckoutSessionsTable,
-		CollectionCasesTable,
 		CommitmentsTable,
 		ConnectionsTable,
 		ContractsTable,

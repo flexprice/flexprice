@@ -18,11 +18,10 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
 		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at, t.metadata->'ferry',
 		       m.id, m.direction, m.from_address, m.headers->>'from_name', m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
-		FROM collection_cases c
-	JOIN email_threads t ON t.collection_case_id = c.id
+		FROM email_threads t
 	LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = 'published'
-	WHERE c.invoice_id = $1 AND c.tenant_id = $2 AND c.environment_id = $3
-	  AND c.status = 'published' AND t.status = 'published'
+	WHERE t.invoice_id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
+	  AND t.status = 'published'
 	ORDER BY t.last_message_at DESC NULLS LAST, m.sent_at ASC NULLS LAST, m.created_at ASC`,
 		invoiceID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err != nil {

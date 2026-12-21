@@ -113,9 +113,9 @@ func (_c *EmailThreadCreate) SetNillableEnvironmentID(v *string) *EmailThreadCre
 	return _c
 }
 
-// SetCollectionCaseID sets the "collection_case_id" field.
-func (_c *EmailThreadCreate) SetCollectionCaseID(v string) *EmailThreadCreate {
-	_c.mutation.SetCollectionCaseID(v)
+// SetInvoiceID sets the "invoice_id" field.
+func (_c *EmailThreadCreate) SetInvoiceID(v string) *EmailThreadCreate {
+	_c.mutation.SetInvoiceID(v)
 	return _c
 }
 
@@ -187,6 +187,34 @@ func (_c *EmailThreadCreate) SetNillableLastMessageAt(v *time.Time) *EmailThread
 	return _c
 }
 
+// SetCustomerReplied sets the "customer_replied" field.
+func (_c *EmailThreadCreate) SetCustomerReplied(v bool) *EmailThreadCreate {
+	_c.mutation.SetCustomerReplied(v)
+	return _c
+}
+
+// SetNillableCustomerReplied sets the "customer_replied" field if the given value is not nil.
+func (_c *EmailThreadCreate) SetNillableCustomerReplied(v *bool) *EmailThreadCreate {
+	if v != nil {
+		_c.SetCustomerReplied(*v)
+	}
+	return _c
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (_c *EmailThreadCreate) SetLastExchangeAt(v time.Time) *EmailThreadCreate {
+	_c.mutation.SetLastExchangeAt(v)
+	return _c
+}
+
+// SetNillableLastExchangeAt sets the "last_exchange_at" field if the given value is not nil.
+func (_c *EmailThreadCreate) SetNillableLastExchangeAt(v *time.Time) *EmailThreadCreate {
+	if v != nil {
+		_c.SetLastExchangeAt(*v)
+	}
+	return _c
+}
+
 // SetMetadata sets the "metadata" field.
 func (_c *EmailThreadCreate) SetMetadata(v map[string]interface{}) *EmailThreadCreate {
 	_c.mutation.SetMetadata(v)
@@ -254,6 +282,10 @@ func (_c *EmailThreadCreate) defaults() {
 		v := emailthread.DefaultThreadStatus
 		_c.mutation.SetThreadStatus(v)
 	}
+	if _, ok := _c.mutation.CustomerReplied(); !ok {
+		v := emailthread.DefaultCustomerReplied
+		_c.mutation.SetCustomerReplied(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -275,12 +307,12 @@ func (_c *EmailThreadCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "EmailThread.updated_at"`)}
 	}
-	if _, ok := _c.mutation.CollectionCaseID(); !ok {
-		return &ValidationError{Name: "collection_case_id", err: errors.New(`ent: missing required field "EmailThread.collection_case_id"`)}
+	if _, ok := _c.mutation.InvoiceID(); !ok {
+		return &ValidationError{Name: "invoice_id", err: errors.New(`ent: missing required field "EmailThread.invoice_id"`)}
 	}
-	if v, ok := _c.mutation.CollectionCaseID(); ok {
-		if err := emailthread.CollectionCaseIDValidator(v); err != nil {
-			return &ValidationError{Name: "collection_case_id", err: fmt.Errorf(`ent: validator failed for field "EmailThread.collection_case_id": %w`, err)}
+	if v, ok := _c.mutation.InvoiceID(); ok {
+		if err := emailthread.InvoiceIDValidator(v); err != nil {
+			return &ValidationError{Name: "invoice_id", err: fmt.Errorf(`ent: validator failed for field "EmailThread.invoice_id": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.Provider(); !ok {
@@ -301,6 +333,9 @@ func (_c *EmailThreadCreate) check() error {
 	}
 	if _, ok := _c.mutation.ThreadStatus(); !ok {
 		return &ValidationError{Name: "thread_status", err: errors.New(`ent: missing required field "EmailThread.thread_status"`)}
+	}
+	if _, ok := _c.mutation.CustomerReplied(); !ok {
+		return &ValidationError{Name: "customer_replied", err: errors.New(`ent: missing required field "EmailThread.customer_replied"`)}
 	}
 	return nil
 }
@@ -366,9 +401,9 @@ func (_c *EmailThreadCreate) createSpec() (*EmailThread, *sqlgraph.CreateSpec) {
 		_spec.SetField(emailthread.FieldEnvironmentID, field.TypeString, value)
 		_node.EnvironmentID = value
 	}
-	if value, ok := _c.mutation.CollectionCaseID(); ok {
-		_spec.SetField(emailthread.FieldCollectionCaseID, field.TypeString, value)
-		_node.CollectionCaseID = value
+	if value, ok := _c.mutation.InvoiceID(); ok {
+		_spec.SetField(emailthread.FieldInvoiceID, field.TypeString, value)
+		_node.InvoiceID = value
 	}
 	if value, ok := _c.mutation.ConnectionID(); ok {
 		_spec.SetField(emailthread.FieldConnectionID, field.TypeString, value)
@@ -393,6 +428,14 @@ func (_c *EmailThreadCreate) createSpec() (*EmailThread, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LastMessageAt(); ok {
 		_spec.SetField(emailthread.FieldLastMessageAt, field.TypeTime, value)
 		_node.LastMessageAt = &value
+	}
+	if value, ok := _c.mutation.CustomerReplied(); ok {
+		_spec.SetField(emailthread.FieldCustomerReplied, field.TypeBool, value)
+		_node.CustomerReplied = value
+	}
+	if value, ok := _c.mutation.LastExchangeAt(); ok {
+		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
+		_node.LastExchangeAt = &value
 	}
 	if value, ok := _c.mutation.Metadata(); ok {
 		_spec.SetField(emailthread.FieldMetadata, field.TypeJSON, value)
@@ -582,6 +625,36 @@ func (u *EmailThreadUpsert) ClearLastMessageAt() *EmailThreadUpsert {
 	return u
 }
 
+// SetCustomerReplied sets the "customer_replied" field.
+func (u *EmailThreadUpsert) SetCustomerReplied(v bool) *EmailThreadUpsert {
+	u.Set(emailthread.FieldCustomerReplied, v)
+	return u
+}
+
+// UpdateCustomerReplied sets the "customer_replied" field to the value that was provided on create.
+func (u *EmailThreadUpsert) UpdateCustomerReplied() *EmailThreadUpsert {
+	u.SetExcluded(emailthread.FieldCustomerReplied)
+	return u
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (u *EmailThreadUpsert) SetLastExchangeAt(v time.Time) *EmailThreadUpsert {
+	u.Set(emailthread.FieldLastExchangeAt, v)
+	return u
+}
+
+// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
+func (u *EmailThreadUpsert) UpdateLastExchangeAt() *EmailThreadUpsert {
+	u.SetExcluded(emailthread.FieldLastExchangeAt)
+	return u
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (u *EmailThreadUpsert) ClearLastExchangeAt() *EmailThreadUpsert {
+	u.SetNull(emailthread.FieldLastExchangeAt)
+	return u
+}
+
 // SetMetadata sets the "metadata" field.
 func (u *EmailThreadUpsert) SetMetadata(v map[string]interface{}) *EmailThreadUpsert {
 	u.Set(emailthread.FieldMetadata, v)
@@ -629,8 +702,8 @@ func (u *EmailThreadUpsertOne) UpdateNewValues() *EmailThreadUpsertOne {
 		if _, exists := u.create.mutation.EnvironmentID(); exists {
 			s.SetIgnore(emailthread.FieldEnvironmentID)
 		}
-		if _, exists := u.create.mutation.CollectionCaseID(); exists {
-			s.SetIgnore(emailthread.FieldCollectionCaseID)
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(emailthread.FieldInvoiceID)
 		}
 	}))
 	return u
@@ -814,6 +887,41 @@ func (u *EmailThreadUpsertOne) UpdateLastMessageAt() *EmailThreadUpsertOne {
 func (u *EmailThreadUpsertOne) ClearLastMessageAt() *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.ClearLastMessageAt()
+	})
+}
+
+// SetCustomerReplied sets the "customer_replied" field.
+func (u *EmailThreadUpsertOne) SetCustomerReplied(v bool) *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetCustomerReplied(v)
+	})
+}
+
+// UpdateCustomerReplied sets the "customer_replied" field to the value that was provided on create.
+func (u *EmailThreadUpsertOne) UpdateCustomerReplied() *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateCustomerReplied()
+	})
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (u *EmailThreadUpsertOne) SetLastExchangeAt(v time.Time) *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetLastExchangeAt(v)
+	})
+}
+
+// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
+func (u *EmailThreadUpsertOne) UpdateLastExchangeAt() *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateLastExchangeAt()
+	})
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (u *EmailThreadUpsertOne) ClearLastExchangeAt() *EmailThreadUpsertOne {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.ClearLastExchangeAt()
 	})
 }
 
@@ -1033,8 +1141,8 @@ func (u *EmailThreadUpsertBulk) UpdateNewValues() *EmailThreadUpsertBulk {
 			if _, exists := b.mutation.EnvironmentID(); exists {
 				s.SetIgnore(emailthread.FieldEnvironmentID)
 			}
-			if _, exists := b.mutation.CollectionCaseID(); exists {
-				s.SetIgnore(emailthread.FieldCollectionCaseID)
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(emailthread.FieldInvoiceID)
 			}
 		}
 	}))
@@ -1219,6 +1327,41 @@ func (u *EmailThreadUpsertBulk) UpdateLastMessageAt() *EmailThreadUpsertBulk {
 func (u *EmailThreadUpsertBulk) ClearLastMessageAt() *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.ClearLastMessageAt()
+	})
+}
+
+// SetCustomerReplied sets the "customer_replied" field.
+func (u *EmailThreadUpsertBulk) SetCustomerReplied(v bool) *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetCustomerReplied(v)
+	})
+}
+
+// UpdateCustomerReplied sets the "customer_replied" field to the value that was provided on create.
+func (u *EmailThreadUpsertBulk) UpdateCustomerReplied() *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateCustomerReplied()
+	})
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (u *EmailThreadUpsertBulk) SetLastExchangeAt(v time.Time) *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.SetLastExchangeAt(v)
+	})
+}
+
+// UpdateLastExchangeAt sets the "last_exchange_at" field to the value that was provided on create.
+func (u *EmailThreadUpsertBulk) UpdateLastExchangeAt() *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.UpdateLastExchangeAt()
+	})
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (u *EmailThreadUpsertBulk) ClearLastExchangeAt() *EmailThreadUpsertBulk {
+	return u.Update(func(s *EmailThreadUpsert) {
+		s.ClearLastExchangeAt()
 	})
 }
 

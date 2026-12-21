@@ -111,7 +111,7 @@ const mailboxReconcileBatch = 20
 // mailboxReconcileGiveUp is how long a marked email is retried before it is left for a person.
 const mailboxReconcileGiveUp = 7 * 24 * time.Hour
 
-// reconcileMailboxThread brings a marked sent email's thread up to date from the mailbox: its case, thread and sent
+// reconcileMailboxThread brings a marked sent email's thread up to date from the mailbox: its thread and sent
 // message, then every message already in the provider thread. The mark is set with the sent status and cleared only
 // once all of that is recorded, so a failure or stop at any step is retried by the next caller; every step is
 // idempotent and nothing is sent. Provider reads happen outside the transactions.
@@ -157,7 +157,7 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	return nil
 }
 
-// recordSentThread records, under the log's lock, the case, thread and sent message of a marked mailbox email.
+// recordSentThread records, under the log's lock, the thread and sent message of a marked mailbox email.
 func (s *reminderService) recordSentThread(ctx context.Context, logID string, sent *nylas.Message) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
@@ -169,11 +169,10 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID string, se
 			return nil // Another caller finished it first.
 		}
 		sentAt := lo.FromPtr(cur.SentAt)
-		caseID, err := upsertCollectionCase(txCtx, s.ServiceParams, cur.EntityID, sentAt)
-		if err != nil {
+		if err := lockInvoiceConversation(txCtx, s.ServiceParams, cur.EntityID); err != nil {
 			return err
 		}
-		threadID, err := upsertEmailThread(txCtx, s.ServiceParams, caseID, cur.Metadata[emailMetaNylasConnectionID], providerThreadID, cur.Subject, sentAt)
+		threadID, err := upsertEmailThread(txCtx, s.ServiceParams, cur.EntityID, cur.Metadata[emailMetaNylasConnectionID], providerThreadID, cur.Subject, sentAt)
 		if err != nil {
 			return err
 		}

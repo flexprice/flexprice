@@ -82,7 +82,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	log.DeliveryStatus = types.EmailDeliveryStatusSent
 	var messageID string
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := lockThreadCase(txCtx, s.ServiceParams, threadID); err != nil {
+		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
 		var err error
@@ -95,8 +95,8 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		if err != nil {
 			return err
 		}
-		// Answering the customer resumes the case.
-		if err := setCaseReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
+		// Answering the customer takes the invoice out of Replies.
+		if err := setThreadReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
 			return err
 		}
 		log.Metadata["email_message_id"] = messageID
@@ -165,8 +165,7 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 	var toRaw []byte
 	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
 		SELECT t.connection_id, t.provider_thread_id, t.subject, m.provider_message_id, m.direction, m.from_address, m.to_addresses
-		FROM collection_cases c
-		JOIN email_threads t ON t.collection_case_id = c.id
+		FROM email_threads t
 		LEFT JOIN connections mb ON mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
 		-- The reply answers the latest message, skipping one that claims the mailbox as sender without having been
 		-- sent by it: its recipients were chosen by whoever forged it.
@@ -174,8 +173,8 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 		             WHERE thread_id = t.id AND status = 'published'
 		               AND NOT (direction = 'inbound' AND lower(from_address) = lower(coalesce(mb.metadata->>'email_address', '')))
 		             ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
-		WHERE c.invoice_id = $1 AND t.id = $2 AND c.tenant_id = $3 AND c.environment_id = $4
-		  AND c.status = 'published' AND t.status = 'published'`,
+		WHERE t.invoice_id = $1 AND t.id = $2 AND t.tenant_id = $3 AND t.environment_id = $4
+		  AND t.status = 'published'`,
 		invoiceID, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err == nil {
 		defer rows.Close()

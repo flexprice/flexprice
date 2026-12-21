@@ -51,9 +51,6 @@ type BillingTerm func(*sql.Selector)
 // CheckoutSession is the predicate function for checkoutsession builders.
 type CheckoutSession func(*sql.Selector)
 
-// CollectionCase is the predicate function for collectioncase builders.
-type CollectionCase func(*sql.Selector)
-
 // Commitment is the predicate function for commitment builders.
 type Commitment func(*sql.Selector)
 

@@ -99,9 +99,9 @@ func EnvironmentID(v string) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldEnvironmentID, v))
 }
 
-// CollectionCaseID applies equality check predicate on the "collection_case_id" field. It's identical to CollectionCaseIDEQ.
-func CollectionCaseID(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldCollectionCaseID, v))
+// InvoiceID applies equality check predicate on the "invoice_id" field. It's identical to InvoiceIDEQ.
+func InvoiceID(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldInvoiceID, v))
 }
 
 // ConnectionID applies equality check predicate on the "connection_id" field. It's identical to ConnectionIDEQ.
@@ -132,6 +132,16 @@ func ThreadStatus(v string) predicate.EmailThread {
 // LastMessageAt applies equality check predicate on the "last_message_at" field. It's identical to LastMessageAtEQ.
 func LastMessageAt(v time.Time) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldLastMessageAt, v))
+}
+
+// CustomerReplied applies equality check predicate on the "customer_replied" field. It's identical to CustomerRepliedEQ.
+func CustomerReplied(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldCustomerReplied, v))
+}
+
+// LastExchangeAt applies equality check predicate on the "last_exchange_at" field. It's identical to LastExchangeAtEQ.
+func LastExchangeAt(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldLastExchangeAt, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -569,69 +579,69 @@ func EnvironmentIDContainsFold(v string) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldContainsFold(FieldEnvironmentID, v))
 }
 
-// CollectionCaseIDEQ applies the EQ predicate on the "collection_case_id" field.
-func CollectionCaseIDEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldCollectionCaseID, v))
+// InvoiceIDEQ applies the EQ predicate on the "invoice_id" field.
+func InvoiceIDEQ(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDNEQ applies the NEQ predicate on the "collection_case_id" field.
-func CollectionCaseIDNEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNEQ(FieldCollectionCaseID, v))
+// InvoiceIDNEQ applies the NEQ predicate on the "invoice_id" field.
+func InvoiceIDNEQ(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDIn applies the In predicate on the "collection_case_id" field.
-func CollectionCaseIDIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldIn(FieldCollectionCaseID, vs...))
+// InvoiceIDIn applies the In predicate on the "invoice_id" field.
+func InvoiceIDIn(vs ...string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIn(FieldInvoiceID, vs...))
 }
 
-// CollectionCaseIDNotIn applies the NotIn predicate on the "collection_case_id" field.
-func CollectionCaseIDNotIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNotIn(FieldCollectionCaseID, vs...))
+// InvoiceIDNotIn applies the NotIn predicate on the "invoice_id" field.
+func InvoiceIDNotIn(vs ...string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotIn(FieldInvoiceID, vs...))
 }
 
-// CollectionCaseIDGT applies the GT predicate on the "collection_case_id" field.
-func CollectionCaseIDGT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGT(FieldCollectionCaseID, v))
+// InvoiceIDGT applies the GT predicate on the "invoice_id" field.
+func InvoiceIDGT(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGT(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDGTE applies the GTE predicate on the "collection_case_id" field.
-func CollectionCaseIDGTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGTE(FieldCollectionCaseID, v))
+// InvoiceIDGTE applies the GTE predicate on the "invoice_id" field.
+func InvoiceIDGTE(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGTE(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDLT applies the LT predicate on the "collection_case_id" field.
-func CollectionCaseIDLT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLT(FieldCollectionCaseID, v))
+// InvoiceIDLT applies the LT predicate on the "invoice_id" field.
+func InvoiceIDLT(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLT(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDLTE applies the LTE predicate on the "collection_case_id" field.
-func CollectionCaseIDLTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLTE(FieldCollectionCaseID, v))
+// InvoiceIDLTE applies the LTE predicate on the "invoice_id" field.
+func InvoiceIDLTE(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLTE(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDContains applies the Contains predicate on the "collection_case_id" field.
-func CollectionCaseIDContains(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContains(FieldCollectionCaseID, v))
+// InvoiceIDContains applies the Contains predicate on the "invoice_id" field.
+func InvoiceIDContains(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldContains(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDHasPrefix applies the HasPrefix predicate on the "collection_case_id" field.
-func CollectionCaseIDHasPrefix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasPrefix(FieldCollectionCaseID, v))
+// InvoiceIDHasPrefix applies the HasPrefix predicate on the "invoice_id" field.
+func InvoiceIDHasPrefix(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldHasPrefix(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDHasSuffix applies the HasSuffix predicate on the "collection_case_id" field.
-func CollectionCaseIDHasSuffix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasSuffix(FieldCollectionCaseID, v))
+// InvoiceIDHasSuffix applies the HasSuffix predicate on the "invoice_id" field.
+func InvoiceIDHasSuffix(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldHasSuffix(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDEqualFold applies the EqualFold predicate on the "collection_case_id" field.
-func CollectionCaseIDEqualFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEqualFold(FieldCollectionCaseID, v))
+// InvoiceIDEqualFold applies the EqualFold predicate on the "invoice_id" field.
+func InvoiceIDEqualFold(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEqualFold(FieldInvoiceID, v))
 }
 
-// CollectionCaseIDContainsFold applies the ContainsFold predicate on the "collection_case_id" field.
-func CollectionCaseIDContainsFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContainsFold(FieldCollectionCaseID, v))
+// InvoiceIDContainsFold applies the ContainsFold predicate on the "invoice_id" field.
+func InvoiceIDContainsFold(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldContainsFold(FieldInvoiceID, v))
 }
 
 // ConnectionIDEQ applies the EQ predicate on the "connection_id" field.
@@ -1027,6 +1037,66 @@ func LastMessageAtIsNil() predicate.EmailThread {
 // LastMessageAtNotNil applies the NotNil predicate on the "last_message_at" field.
 func LastMessageAtNotNil() predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldNotNull(FieldLastMessageAt))
+}
+
+// CustomerRepliedEQ applies the EQ predicate on the "customer_replied" field.
+func CustomerRepliedEQ(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldCustomerReplied, v))
+}
+
+// CustomerRepliedNEQ applies the NEQ predicate on the "customer_replied" field.
+func CustomerRepliedNEQ(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldCustomerReplied, v))
+}
+
+// LastExchangeAtEQ applies the EQ predicate on the "last_exchange_at" field.
+func LastExchangeAtEQ(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtNEQ applies the NEQ predicate on the "last_exchange_at" field.
+func LastExchangeAtNEQ(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtIn applies the In predicate on the "last_exchange_at" field.
+func LastExchangeAtIn(vs ...time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIn(FieldLastExchangeAt, vs...))
+}
+
+// LastExchangeAtNotIn applies the NotIn predicate on the "last_exchange_at" field.
+func LastExchangeAtNotIn(vs ...time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotIn(FieldLastExchangeAt, vs...))
+}
+
+// LastExchangeAtGT applies the GT predicate on the "last_exchange_at" field.
+func LastExchangeAtGT(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGT(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtGTE applies the GTE predicate on the "last_exchange_at" field.
+func LastExchangeAtGTE(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGTE(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtLT applies the LT predicate on the "last_exchange_at" field.
+func LastExchangeAtLT(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLT(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtLTE applies the LTE predicate on the "last_exchange_at" field.
+func LastExchangeAtLTE(v time.Time) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLTE(FieldLastExchangeAt, v))
+}
+
+// LastExchangeAtIsNil applies the IsNil predicate on the "last_exchange_at" field.
+func LastExchangeAtIsNil() predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIsNull(FieldLastExchangeAt))
+}
+
+// LastExchangeAtNotNil applies the NotNil predicate on the "last_exchange_at" field.
+func LastExchangeAtNotNil() predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotNull(FieldLastExchangeAt))
 }
 
 // MetadataIsNil applies the IsNil predicate on the "metadata" field.

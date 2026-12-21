@@ -27,8 +27,8 @@ const (
 	FieldUpdatedBy = "updated_by"
 	// FieldEnvironmentID holds the string denoting the environment_id field in the database.
 	FieldEnvironmentID = "environment_id"
-	// FieldCollectionCaseID holds the string denoting the collection_case_id field in the database.
-	FieldCollectionCaseID = "collection_case_id"
+	// FieldInvoiceID holds the string denoting the invoice_id field in the database.
+	FieldInvoiceID = "invoice_id"
 	// FieldConnectionID holds the string denoting the connection_id field in the database.
 	FieldConnectionID = "connection_id"
 	// FieldProvider holds the string denoting the provider field in the database.
@@ -41,6 +41,10 @@ const (
 	FieldThreadStatus = "thread_status"
 	// FieldLastMessageAt holds the string denoting the last_message_at field in the database.
 	FieldLastMessageAt = "last_message_at"
+	// FieldCustomerReplied holds the string denoting the customer_replied field in the database.
+	FieldCustomerReplied = "customer_replied"
+	// FieldLastExchangeAt holds the string denoting the last_exchange_at field in the database.
+	FieldLastExchangeAt = "last_exchange_at"
 	// FieldMetadata holds the string denoting the metadata field in the database.
 	FieldMetadata = "metadata"
 	// Table holds the table name of the emailthread in the database.
@@ -57,13 +61,15 @@ var Columns = []string{
 	FieldCreatedBy,
 	FieldUpdatedBy,
 	FieldEnvironmentID,
-	FieldCollectionCaseID,
+	FieldInvoiceID,
 	FieldConnectionID,
 	FieldProvider,
 	FieldProviderThreadID,
 	FieldSubject,
 	FieldThreadStatus,
 	FieldLastMessageAt,
+	FieldCustomerReplied,
+	FieldLastExchangeAt,
 	FieldMetadata,
 }
 
@@ -90,14 +96,16 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
-	// CollectionCaseIDValidator is a validator for the "collection_case_id" field. It is called by the builders before save.
-	CollectionCaseIDValidator func(string) error
+	// InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
+	InvoiceIDValidator func(string) error
 	// ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
 	ProviderValidator func(string) error
 	// ProviderThreadIDValidator is a validator for the "provider_thread_id" field. It is called by the builders before save.
 	ProviderThreadIDValidator func(string) error
 	// DefaultThreadStatus holds the default value on creation for the "thread_status" field.
 	DefaultThreadStatus string
+	// DefaultCustomerReplied holds the default value on creation for the "customer_replied" field.
+	DefaultCustomerReplied bool
 )
 
 // OrderOption defines the ordering options for the EmailThread queries.
@@ -143,9 +151,9 @@ func ByEnvironmentID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEnvironmentID, opts...).ToFunc()
 }
 
-// ByCollectionCaseID orders the results by the collection_case_id field.
-func ByCollectionCaseID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCollectionCaseID, opts...).ToFunc()
+// ByInvoiceID orders the results by the invoice_id field.
+func ByInvoiceID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldInvoiceID, opts...).ToFunc()
 }
 
 // ByConnectionID orders the results by the connection_id field.
@@ -176,4 +184,14 @@ func ByThreadStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByLastMessageAt orders the results by the last_message_at field.
 func ByLastMessageAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastMessageAt, opts...).ToFunc()
+}
+
+// ByCustomerReplied orders the results by the customer_replied field.
+func ByCustomerReplied(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCustomerReplied, opts...).ToFunc()
+}
+
+// ByLastExchangeAt orders the results by the last_exchange_at field.
+func ByLastExchangeAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastExchangeAt, opts...).ToFunc()
 }

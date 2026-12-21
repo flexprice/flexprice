@@ -44,8 +44,6 @@ type Tx struct {
 	BillingTerm *BillingTermClient
 	// CheckoutSession is the client for interacting with the CheckoutSession builders.
 	CheckoutSession *CheckoutSessionClient
-	// CollectionCase is the client for interacting with the CollectionCase builders.
-	CollectionCase *CollectionCaseClient
 	// Commitment is the client for interacting with the Commitment builders.
 	Commitment *CommitmentClient
 	// Connection is the client for interacting with the Connection builders.
@@ -328,7 +326,6 @@ func (tx *Tx) init() {
 	tx.BillingSequence = NewBillingSequenceClient(tx.config)
 	tx.BillingTerm = NewBillingTermClient(tx.config)
 	tx.CheckoutSession = NewCheckoutSessionClient(tx.config)
-	tx.CollectionCase = NewCollectionCaseClient(tx.config)
 	tx.Commitment = NewCommitmentClient(tx.config)
 	tx.Connection = NewConnectionClient(tx.config)
 	tx.Contract = NewContractClient(tx.config)

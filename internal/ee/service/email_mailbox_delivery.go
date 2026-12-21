@@ -27,7 +27,7 @@ type mailboxSend struct {
 }
 
 // deliverFromMailbox sends a queued email from the connected mailbox named on its log and records it as the first
-// message of a thread on the invoice's collection case, so the customer's reply can be matched to the invoice.
+// message of a thread on the invoice, so the customer's reply can be matched to the invoice.
 // Like the shared-domain path, the log row stays locked from the final status check until the send is recorded, and
 // the log id is the provider idempotency key.
 func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
@@ -173,11 +173,10 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 }
 
 func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, string, error) {
-	caseID, err := upsertCollectionCase(ctx, s.ServiceParams, e.EntityID, sentAt)
-	if err != nil {
+	if err := lockInvoiceConversation(ctx, s.ServiceParams, e.EntityID); err != nil {
 		return "", "", err
 	}
-	threadID, err := upsertEmailThread(ctx, s.ServiceParams, caseID, send.conn.ID, res.ProviderThreadID, e.Subject, sentAt)
+	threadID, err := upsertEmailThread(ctx, s.ServiceParams, e.EntityID, send.conn.ID, res.ProviderThreadID, e.Subject, sentAt)
 	if err != nil {
 		return "", "", err
 	}
