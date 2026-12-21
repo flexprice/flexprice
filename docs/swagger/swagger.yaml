@@ -35536,82 +35536,6 @@ paths:
       - Workflow Actions
       x-scope: read
   /workflows/definitions:
-    get:
-      description: Use when listing the environment's workflows, each with its current
-        version number. Definitions are not included; get a workflow by id for its
-        definition.
-      operationId: listWorkflowDefinitions
-      parameters:
-      - in: query
-        name: end_time
-        type: string
-      - in: query
-        name: expand
-        type: string
-      - in: query
-        maximum: 1000
-        minimum: 1
-        name: limit
-        type: integer
-      - collectionFormat: csv
-        in: query
-        items:
-          type: string
-        name: lookup_keys
-        type: array
-      - in: query
-        minimum: 0
-        name: offset
-        type: integer
-      - enum:
-        - asc
-        - desc
-        in: query
-        name: order
-        type: string
-      - in: query
-        name: sort
-        type: string
-      - in: query
-        name: start_time
-        type: string
-      - enum:
-        - published
-        - deleted
-        - archived
-        - suppressed
-        in: query
-        name: status
-        type: string
-        x-enum-varnames:
-        - StatusPublished
-        - StatusDeleted
-        - StatusArchived
-        - StatusSuppressed
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ListWorkflowDefinitionsResponse'
-        "400":
-          description: Invalid request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "403":
-          description: Workflows are disabled in this region
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "500":
-          description: Server error
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: List workflow definitions
-      tags:
-      - Workflow
     post:
       consumes:
       - application/json
@@ -35860,8 +35784,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when searching the environment's workflows with filters in
-        the request body. Returns the same page as listing workflows.
+      description: Use when listing or searching the environment's workflows, each
+        with its current version number. Definitions are not included; get a workflow
+        by id for its definition.
       operationId: queryWorkflowDefinitions
       parameters:
       - description: Filter

@@ -478,7 +478,6 @@ func NewRouter(
 			searchBodyLimit := middleware.BodyLimitMiddleware(64 << 10)
 
 			definitions.POST("", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.CreateWorkflowDefinition)
-			definitions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowDefinitions)
 			definitions.POST("/search", searchBodyLimit, read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowDefinitions)
 			definitions.GET("/lookup/:lookup_key", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
 			definitions.GET("/:id", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinition)
