@@ -1569,7 +1569,7 @@ var (
 			{
 				Name:    "idx_email_messages_provider_message",
 				Unique:  true,
-				Columns: []*schema.Column{EmailMessagesColumns[10], EmailMessagesColumns[11]},
+				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[10], EmailMessagesColumns[11]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "provider_message_id IS NOT NULL AND ((direction)::text = 'inbound'::text)",
 				},

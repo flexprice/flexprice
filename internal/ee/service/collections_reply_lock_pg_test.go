@@ -96,3 +96,35 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
 }
+
+// A customer message is stored once per thread: a copy in another tenant's thread is its own row, not swallowed by
+// the first, while a second delivery to the same thread is still dropped.
+func TestCustomerMessageIsUniquePerThreadNotAcrossTenants(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	p := ServiceParams{DB: db, Logger: log}
+	providerMessageID := types.GenerateUUIDWithPrefix("msg")
+	record := func(tenantID string) (bool, bool) {
+		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
+		threadID := types.GenerateUUIDWithPrefix("thr")
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, provider, provider_thread_id, created_at, updated_at)
+			VALUES ($1, $2, 'env_unique', 'inv_1', 'nylas', 'pthread-shared', now(), now())`, threadID, tenantID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			for _, table := range []string{"email_messages", "email_threads"} {
+				_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			}
+		})
+		row := emailMessageRow{ThreadID: threadID, Direction: "inbound", ProviderMessageID: providerMessageID,
+			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: time.Now()}
+		_, first, err := insertEmailMessage(ctx, p, row)
+		require.NoError(t, err)
+		_, again, err := insertEmailMessage(ctx, p, row)
+		require.NoError(t, err)
+		return first, again
+	}
+	first, again := record(types.GenerateUUIDWithPrefix("tenant"))
+	require.True(t, first)
+	require.False(t, again, "a second delivery to the same thread is dropped")
+	first, _ = record(types.GenerateUUIDWithPrefix("tenant"))
+	require.True(t, first, "another tenant's thread stores its own copy")
+}

@@ -40,7 +40,8 @@ func (EmailMessage) Fields() []ent.Field {
 func (EmailMessage) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("tenant_id", "environment_id", "thread_id", "sent_at").StorageKey("idx_email_messages_thread_sent_at"),
-		index.Fields("provider", "provider_message_id").Unique().StorageKey("idx_email_messages_provider_message").Annotations(entsql.IndexWhere("provider_message_id IS NOT NULL AND ((direction)::text = 'inbound'::text)")),
+		// A customer message is stored once per thread; scoped to the thread so one thread's copy never hides another's.
+		index.Fields("thread_id", "provider", "provider_message_id").Unique().StorageKey("idx_email_messages_provider_message").Annotations(entsql.IndexWhere("provider_message_id IS NOT NULL AND ((direction)::text = 'inbound'::text)")),
 		// An API reply and its outbound webhook echo can race; one row per sent message in a thread.
 		index.Fields("thread_id", "provider_message_id").Unique().StorageKey("idx_email_messages_thread_outbound").Annotations(entsql.IndexWhere("provider_message_id IS NOT NULL AND ((direction)::text = 'outbound'::text)")),
 		index.Fields("message_id").StorageKey("idx_email_messages_message_id"),
