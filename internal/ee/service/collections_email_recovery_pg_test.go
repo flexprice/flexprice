@@ -749,3 +749,27 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 		})
 	}
 }
+
+// A console reply's log is its request's to finish: the dispatcher never lists it, so a reply that may have gone out
+// is not failed by it and offered for sending again.
+func TestQueuedConsoleReplyIsNotListedForDispatch(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	reminderID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	replyID := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', '{"thread_id":"thr_1","nylas_send_uncertain":"true"}', now(), now())`,
+		replyID, f.tenantID, recoveryEnv)
+	require.NoError(t, err)
+
+	queued, err := f.svc.EmailLogRepo.ListQueued(ctx, 10)
+	require.NoError(t, err)
+	var ids []string
+	for _, e := range queued {
+		ids = append(ids, e.ID)
+	}
+	require.Contains(t, ids, reminderID)
+	require.NotContains(t, ids, replyID)
+}

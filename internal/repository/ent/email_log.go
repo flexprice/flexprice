@@ -305,6 +305,9 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
 			emaillog.Status(string(types.StatusPublished)),
 			emaillog.DeliveryStatus(types.EmailDeliveryStatusQueued),
+			// A console reply is sent and recorded by its request, which owns its log; one left queued may have gone
+			// out, and the dispatcher has no composer for it.
+			emaillog.TemplateKeyNEQ(types.EmailTemplateDunningReply),
 			// A mailbox email waiting out a rate limit is left out, so a long wait cannot fill every batch and hold
 			// back ready emails behind it. It comes back once its wait ends, once it is a day old (so the 24-hour send
 			// deadline still fails it), or once its mailbox is no longer usable, so it can fall back to the shared sender.
