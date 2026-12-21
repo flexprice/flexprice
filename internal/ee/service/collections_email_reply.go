@@ -27,7 +27,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err != nil {
 		return nil, err
 	}
-	if replayed, err := s.replayThreadReply(ctx, idempotencyKey); replayed != nil || err != nil {
+	if replayed, err := s.replayThreadReply(ctx, invoiceID, idempotencyKey); replayed != nil || err != nil {
 		return replayed, err
 	}
 	// Checked after the replay, so retrying a reply that already went out still returns it.
@@ -126,13 +126,17 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 
 // replayThreadReply answers a retried reply with the message its first attempt sent, or nil when the key is new.
 // A first attempt that failed or is still in flight is refused rather than sent twice.
-func (s *reminderService) replayThreadReply(ctx context.Context, key string) (*dto.EmailMessageResponse, error) {
+func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key string) (*dto.EmailMessageResponse, error) {
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(types.WithForceWriter(ctx), key)
 	if ierr.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	// The key is scoped to the thread; a retry naming another invoice is not shown this thread's reply.
+	if existing.EntityID != invoiceID {
+		return nil, ierr.NewError("email thread not found").WithHint("The conversation was not found for this invoice").Mark(ierr.ErrNotFound)
 	}
 	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.Metadata["email_message_id"] == "" {
 		hint := "This reply was already attempted and did not go through. Send it again as a new reply."
@@ -279,8 +283,18 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 			s.Logger.Error(ctx, "failed to mark a console reply as possibly sent", "thread_id", threadID, "error", err)
 			return
 		}
-		// Its echo, if it arrived while the send was running, was held for it; with the send over it applies now.
-		if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
+		// Its echo, if it arrived while the send was running, was held for it; with the send over it applies now,
+		// unless the customer wrote after the message it answered.
+		if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
+				return err
+			}
+			newer, err := inboundSince(txCtx, s.ServiceParams, threadID, log.Metadata[emailMetaAnsweredMessage], log.FromAddress)
+			if err != nil || newer {
+				return err
+			}
+			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.CreatedAt)
+		}); err != nil {
 			s.Logger.Error(ctx, "failed to settle the reply state after an uncertain reply", "thread_id", threadID, "error", err)
 		}
 		return

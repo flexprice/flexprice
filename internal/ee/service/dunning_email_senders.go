@@ -230,7 +230,8 @@ func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID
 	if err != nil {
 		return "", err
 	}
-	connections, err := s.ConnectionRepo.ListAllPublished(ctx)
+	// Read from the database, not the cached published list, so a mailbox marked for reauthorization is seen.
+	connections, err := s.ConnectionRepo.List(ctx, types.NewNoLimitConnectionFilter())
 	if err != nil {
 		return "", err
 	}

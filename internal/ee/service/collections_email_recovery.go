@@ -129,7 +129,8 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	if providerThreadID == "" {
 		return nil
 	}
-	_, grantID, err := nylasGrant(ctx, s.ServiceParams, e.Metadata[emailMetaNylasConnectionID])
+	connID := e.Metadata[emailMetaNylasConnectionID]
+	_, grantID, err := nylasGrant(ctx, s.ServiceParams, connID)
 	if err != nil {
 		return err
 	}
@@ -158,8 +159,18 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 			}
 		}
 		recorded += len(page.Messages)
+		// Intake skips messages of a grant the mailbox no longer holds, so a page read across a removal or
+		// reconnect is not counted: the cursor and the mark stay, and the next run reads it with the current grant.
+		if err := s.mailboxStillHolds(ctx, connID, grantID); err != nil {
+			return err
+		}
 		if page.NextCursor == "" {
-			if err := s.clearReconcileMark(ctx, logID, providerThreadID); err != nil {
+			if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+				if err := s.mailboxStillHolds(txCtx, connID, grantID); err != nil {
+					return err
+				}
+				return s.clearReconcileMark(txCtx, logID, providerThreadID)
+			}); err != nil {
 				return err
 			}
 			s.Logger.Info(ctx, "reconciled the thread of a sent mailbox email from the mailbox", "email_log_id", logID, "messages", recorded)
@@ -224,6 +235,21 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID string, se
 			Build()
 		return s.EmailLogRepo.Update(txCtx, next)
 	})
+}
+
+// mailboxStillHolds refuses once the mailbox no longer holds the grant its thread is being read with; in a
+// transaction it share-locks the mailbox, so it cannot change before the transaction commits.
+func (s *reminderService) mailboxStillHolds(ctx context.Context, connID, grantID string) error {
+	live, err := s.ConnectionRepo.HoldsGrantForShare(ctx, connID, s.EncryptionService.Hash(grantID))
+	if err != nil {
+		return err
+	}
+	if !live {
+		return ierr.NewError("mailbox changed while its thread was read").
+			WithHint("The thread is read again with the mailbox's current connection").
+			Mark(ierr.ErrVersionConflict)
+	}
+	return nil
 }
 
 // clearReconcileMark removes the mark once its thread is fully recorded, unless it was set again for another thread.

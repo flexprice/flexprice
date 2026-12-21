@@ -154,8 +154,8 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 		if row.Direction == "outbound" {
 			// The echo of a reply sent from the console cannot say which message it answered; the console's own
 			// recording decides that under this lock (inboundSince), so the echo leaves the state alone meanwhile.
-			inFlight, err := consoleReplyInFlight(txCtx, s.ServiceParams, row.ThreadID)
-			if err != nil || inFlight {
+			held, err := consoleAnswerHeld(txCtx, s.ServiceParams, row.ThreadID, mailbox)
+			if err != nil || held {
 				return err
 			}
 		}
@@ -368,6 +368,49 @@ func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string)
 		return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)
 	}
 	return inFlight, nil
+}
+
+// consoleAnswerHeld reports whether an outbound echo leaves the reply state alone: a console reply is still
+// sending, or one that ended uncertain answered a message the customer has written after since.
+func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox string) (bool, error) {
+	inFlight, err := consoleReplyInFlight(ctx, p, threadID)
+	if err != nil || inFlight {
+		return inFlight, err
+	}
+	answered, uncertain, err := uncertainConsoleAnswer(ctx, p, threadID)
+	if err != nil || !uncertain {
+		return false, err
+	}
+	return inboundSince(ctx, p, threadID, answered, mailbox)
+}
+
+// uncertainConsoleAnswer returns the message answered by the thread's latest console reply whose send ended
+// uncertain within the console reply window, and whether there is one.
+func uncertainConsoleAnswer(ctx context.Context, p ServiceParams, threadID string) (string, bool, error) {
+	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT COALESCE(l.metadata->>'`+emailMetaAnsweredMessage+`', '') FROM email_logs l JOIN email_threads t
+		  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+		WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+		  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
+		  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
+		  AND l.metadata->>'`+emailMetaSendUncertain+`' = 'true'
+		ORDER BY l.created_at DESC LIMIT 1`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, consoleReplyWindow.Seconds())
+	if err != nil {
+		return "", false, ierr.WithError(err).WithHint("Failed to check for an uncertain reply").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	answered, found := "", false
+	if rows.Next() {
+		if err := rows.Scan(&answered); err != nil {
+			return "", false, ierr.WithError(err).WithHint("Failed to check for an uncertain reply").Mark(ierr.ErrDatabase)
+		}
+		found = true
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, ierr.WithError(err).WithHint("Failed to check for an uncertain reply").Mark(ierr.ErrDatabase)
+	}
+	return answered, found, nil
 }
 
 // settleAnswerHeldForConsoleReply applies a mailbox answer held back by a console reply that then failed: when the

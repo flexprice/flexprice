@@ -807,7 +807,7 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
 	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
 	sum := sha256.Sum256([]byte("key-1"))
-	replayed, err := svc.replayThreadReply(ctx, "reply:thr_1:"+hex.EncodeToString(sum[:16]))
+	replayed, err := svc.replayThreadReply(ctx, "inv_1", "reply:thr_1:"+hex.EncodeToString(sum[:16]))
 	require.NoError(t, err, "no log is left, so the same key can be sent again")
 	require.Nil(t, replayed)
 
@@ -846,7 +846,9 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	}
 	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
 
-	_, err = svc.replayThreadReply(ctx, key)
+	_, err = svc.replayThreadReply(ctx, "inv_other", key)
+	require.True(t, ierr.IsNotFound(err), "not shown under another invoice: %v", err)
+	_, err = svc.replayThreadReply(ctx, "inv_1", key)
 	require.ErrorContains(t, err, "reply already attempted")
 	require.Contains(t, errors.FlattenHints(err), "may already have been sent")
 
