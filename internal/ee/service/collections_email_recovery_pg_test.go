@@ -41,6 +41,8 @@ type recoveryFixture struct {
 	// pages, when set, is the thread served a page at a time; tokens records each page token asked for.
 	pages  [][]nylas.Message
 	tokens []string
+	// revokes counts the grant revocations Nylas received.
+	revokes int
 }
 
 const (
@@ -80,6 +82,14 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 				next = "p" + strconv.Itoa(page+1)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.pages[page], "next_cursor": next})
+		case "/v3/connect/token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"grant_id": recoveryGrant})
+		case "/v3/grants/" + recoveryGrant:
+			if r.Method == http.MethodDelete {
+				f.revokes++
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"email": "ar@flex.test", "name": "AR"}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -743,6 +753,7 @@ func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
 			if tc.archived {
 				require.NoError(t, err)
 				require.True(t, ierr.IsNotFound(getErr), "archived")
+				require.Equal(t, 1, f.revokes, "no other mailbox holds the grant")
 				return
 			}
 			require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
@@ -857,4 +868,27 @@ func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
 			require.Equal(t, "true", got.Metadata[emailMetaSendUncertain])
 		})
 	}
+}
+
+// Removing a mailbox revokes its grant, and connecting a mailbox stores its grant, under one lock per grant, so a
+// reconnect is either seen as a holder before the revoke or reads the grant at Nylas after it.
+func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	wait := nylasGrantLockWait
+	nylasGrantLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { nylasGrantLockWait = wait })
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ConnectionRepo.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}, nil))
+	holder, err := f.raw.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, nylasGrantLockKey(f.svc.EncryptionService.Hash(recoveryGrant)))
+	require.NoError(t, err)
+
+	_, err = f.svc.connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
+	require.True(t, ierr.IsServiceUnavailable(err), "waits for the grant's lock: %v", err)
+	require.NoError(t, f.svc.DeleteEmailSender(ctx, f.connID), "the mailbox is removed")
+	require.Zero(t, f.revokes, "the revoke waits for the grant's lock")
 }

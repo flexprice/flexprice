@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -204,6 +205,27 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 	if err != nil {
 		return "", err
 	}
+	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
+	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
+	var result string
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		lockKey := nylasGrantLockKey(s.EncryptionService.Hash(grant.GrantID))
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: lockKey, Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
+		}
+		result, err = s.storeEmailSender(txCtx, baseURL, grant.GrantID, state)
+		return err
+	})
+	if ierr.IsAlreadyExists(err) {
+		// A concurrent authorization of the same mailbox connected it first.
+		return "already_connected", nil
+	}
+	return result, err
+}
+
+// storeEmailSender stores the mailbox for a newly authorized grant, reconnecting the one already stored for it.
+func (s *reminderService) storeEmailSender(ctx context.Context, baseURL, grantID string, state emailOAuthState) (string, error) {
+	grant := &nylasTokenResponse{GrantID: grantID}
 	grantInfo, err := s.getNylasGrant(ctx, baseURL, grant.GrantID)
 	if err != nil {
 		return "", err
@@ -253,10 +275,6 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grant.GrantID}},
 		Metadata:            metadata,
 	})
-	if ierr.IsAlreadyExists(err) {
-		// A concurrent authorization of the same mailbox connected it first.
-		return "already_connected", nil
-	}
 	if err != nil {
 		return "", err
 	}
@@ -406,26 +424,38 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	}); err != nil {
 		return err
 	}
-	// Revoke the grant so Nylas stops reading the mailbox, unless the same mailbox is still connected in another
-	// environment. Checking after this archive committed means two concurrent disconnects cannot both see the other
-	// as the remaining holder: the later check finds none and revokes. Revocation is best effort.
+	// Revoke unless another environment still holds the grant; checked after the archive committed, so two removals
+	// cannot each see the other as the holder. Connecting takes the same grant lock, so a reconnect is either seen
+	// here as a holder or reads the grant after the revoke. Best effort.
 	if grantErr != nil {
 		return nil
 	}
-	shared, err := s.grantSharedElsewhere(ctx, conn.ID, s.EncryptionService.Hash(grantID))
-	if err != nil {
-		s.Logger.Error(ctx, "could not check other holders of the Nylas grant", "error", err, "connection_id", id)
-		return nil
-	}
-	if shared {
-		return nil
-	}
-	if client, err := nylasClient(s.ServiceParams); err == nil {
-		if err := client.RevokeGrant(ctx, grantID); err != nil {
-			s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
+	hash := s.EncryptionService.Hash(grantID)
+	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: nylasGrantLockKey(hash), Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+			return err
 		}
+		shared, err := s.grantSharedElsewhere(txCtx, conn.ID, hash)
+		if err != nil || shared {
+			return err
+		}
+		client, err := nylasClient(s.ServiceParams)
+		if err != nil {
+			return err
+		}
+		return client.RevokeGrant(txCtx, grantID)
+	}); err != nil {
+		s.Logger.Error(ctx, "failed to revoke Nylas grant", "error", err, "connection_id", id)
 	}
 	return nil
+}
+
+// nylasGrantLockWait bounds the wait for a grant's lock, held only while a mailbox is stored or its grant revoked.
+var nylasGrantLockWait = 10 * time.Second
+
+// nylasGrantLockKey is the advisory lock taken while a Nylas grant is stored on a mailbox or revoked.
+func nylasGrantLockKey(grantHash string) string {
+	return "nylas_grant:" + grantHash
 }
 
 // grantSharedElsewhere reports another live connection, in any tenant or environment, holding the grant whose hash
