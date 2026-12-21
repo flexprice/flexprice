@@ -1128,8 +1128,11 @@ migration:
   asHook: true
   timeout: 300  # Timeout in seconds for migration
 
-  # Credentials for the migration steps only. When user is empty the steps use
-  # the application credentials. passwordSecretKey is a key in the chart secret.
+  # Credentials for the dbmate, Ent and ClickHouse migration steps only. When
+  # user is empty they use the application credentials. passwordSecretKey is a
+  # key in secrets.existingSecret. setup-postgres-schema and seed-postgres keep
+  # postgres.user and the postgres-password key: they need an admin role for
+  # CREATE DATABASE and extensions.
   postgres:
     user: ""
     passwordSecretKey: ""
