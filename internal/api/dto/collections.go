@@ -270,9 +270,21 @@ type InvoiceReminderResponse struct {
 	ToneReason string `json:"tone_reason"`
 	// Email is where the email of an approved reminder stands; absent until one was queued.
 	Email *ReminderEmailStatus `json:"email,omitempty"`
+	// EmailExtras is what the email adds around its text; only GET /collections/reminders/{id} returns it.
+	EmailExtras *ReminderEmailExtras `json:"email_extras,omitempty"`
 	// CreatedAt and UpdatedAt are omitted until a person acts on the reminder.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// ReminderEmailExtras is what a reminder email carries besides its text.
+type ReminderEmailExtras struct {
+	// InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.
+	InvoiceURL string `json:"invoice_url,omitempty"`
+	// Payable labels that button Pay invoice instead of View invoice.
+	Payable bool `json:"payable"`
+	// AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.
+	AttachPDF bool `json:"attach_pdf"`
 }
 
 // ReminderEmailStatus is the latest email of an approved reminder; To is who it actually went to.

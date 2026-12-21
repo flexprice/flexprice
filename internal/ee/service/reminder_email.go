@@ -141,7 +141,8 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 	if err := s.replyStopsReminder(ctx, e); err != nil {
 		return nil, err
 	}
-	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
+	viewURL, payable, err := invoiceButton(ctx, s.ServiceParams, inv)
+	if err != nil {
 		return nil, err
 	}
 	merchant, err := invoiceMerchant(ctx, s.ServiceParams, &inv.Invoice)
@@ -149,20 +150,12 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		return nil, err
 	}
 
-	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: inv.HostedInvoiceURL}
+	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: viewURL}
 	composed := &composedEmail{metadata: map[string]string{}}
 	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true, linkPDF); err != nil {
 		return nil, err
 	}
 
-	// The gateway only names the button, so a failed lookup sends the email with View invoice.
-	payable := false
-	if view.ViewURL != "" {
-		if _, payable, err = paymentLinkGateway(ctx, s.ServiceParams, inv); err != nil {
-			s.Logger.Info(ctx, "payment gateway lookup failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
-			payable = false
-		}
-	}
 	composed.content, err = render.PaymentReminder(e.Subject, render.Reminder{
 		Merchant:     merchant.Name,
 		ContactEmail: merchant.BillingDetails.ReplyToEmail(),
@@ -254,4 +247,21 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, s
 		return nil, nil
 	}
 	return cur, nil
+}
+
+// invoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there. The gateway
+// only names the button, so a failed lookup keeps the link as View invoice.
+func invoiceButton(ctx context.Context, params ServiceParams, inv *dto.InvoiceResponse) (string, bool, error) {
+	if err := NewInvoiceService(params).WithHostedInvoiceURLs(ctx, inv); err != nil {
+		return "", false, err
+	}
+	if inv.HostedInvoiceURL == "" {
+		return "", false, nil
+	}
+	_, payable, err := paymentLinkGateway(ctx, params, inv)
+	if err != nil {
+		params.Logger.Info(ctx, "payment gateway lookup failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
+		return inv.HostedInvoiceURL, false, nil
+	}
+	return inv.HostedInvoiceURL, payable, nil
 }

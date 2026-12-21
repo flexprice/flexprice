@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -342,7 +343,11 @@ func TestReminderEmail_WithoutObjectStorageThePDFIsRenderedIntoTheEmail(t *testi
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
 	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true, replyTo: "billing@flex.test"})
 
-	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, &dto.ReminderEmailExtras{AttachPDF: true}, got.EmailExtras, "no hosted invoice page here, only the PDF")
+
+	_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	f.dispatch(t, ctx)
 	require.Len(t, f.sent.all(), 1)
@@ -397,7 +402,13 @@ func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay
 			}
 			f.withEmail(t, ctx, emailsOn)
 
-			_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+			got, err := f.svc.Get(ctx, "a1")
+			require.NoError(t, err)
+			require.NotNil(t, got.EmailExtras)
+			require.True(t, strings.HasPrefix(got.EmailExtras.InvoiceURL, "https://pay.test/hit_1."), got.EmailExtras.InvoiceURL)
+			require.Equal(t, tc.stripe, got.EmailExtras.Payable, "the reminder shows the button its email will carry")
+
+			_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 			require.NoError(t, err)
 			f.dispatch(t, ctx)
 			require.Len(t, f.sent.all(), 1)
