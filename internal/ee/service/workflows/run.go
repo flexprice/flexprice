@@ -73,6 +73,9 @@ func (s *runService) CreateRun(ctx context.Context, req dto.CreateWorkflowRunReq
 	if err != nil {
 		return nil, false, err
 	}
+	if err := requireAutomation(f, lo.CoalesceOrEmpty(req.WorkflowDefinitionLookupKey, req.WorkflowDefinitionID)); err != nil {
+		return nil, false, err
+	}
 
 	existing, err := s.WorkflowRunRepo.GetByIdempotencyKey(ctx, f.ID, req.IdempotencyKey)
 	if err == nil {

@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ID filters vertices based on their ID field.
@@ -112,6 +113,27 @@ func Name(v string) predicate.WorkflowDefinition {
 // CurrentVersionID applies equality check predicate on the "current_version_id" field. It's identical to CurrentVersionIDEQ.
 func CurrentVersionID(v string) predicate.WorkflowDefinition {
 	return predicate.WorkflowDefinition(sql.FieldEQ(FieldCurrentVersionID, v))
+}
+
+// WorkflowUseCase applies equality check predicate on the "workflow_use_case" field. It's identical to WorkflowUseCaseEQ.
+func WorkflowUseCase(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldWorkflowUseCase, vc))
+}
+
+// Position applies equality check predicate on the "position" field. It's identical to PositionEQ.
+func Position(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldPosition, v))
+}
+
+// IsDefault applies equality check predicate on the "is_default" field. It's identical to IsDefaultEQ.
+func IsDefault(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldIsDefault, v))
+}
+
+// Enabled applies equality check predicate on the "enabled" field. It's identical to EnabledEQ.
+func Enabled(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldEnabled, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -742,6 +764,150 @@ func CurrentVersionIDEqualFold(v string) predicate.WorkflowDefinition {
 // CurrentVersionIDContainsFold applies the ContainsFold predicate on the "current_version_id" field.
 func CurrentVersionIDContainsFold(v string) predicate.WorkflowDefinition {
 	return predicate.WorkflowDefinition(sql.FieldContainsFold(FieldCurrentVersionID, v))
+}
+
+// WorkflowUseCaseEQ applies the EQ predicate on the "workflow_use_case" field.
+func WorkflowUseCaseEQ(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseNEQ applies the NEQ predicate on the "workflow_use_case" field.
+func WorkflowUseCaseNEQ(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldNEQ(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseIn applies the In predicate on the "workflow_use_case" field.
+func WorkflowUseCaseIn(vs ...types.WorkflowUseCase) predicate.WorkflowDefinition {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.WorkflowDefinition(sql.FieldIn(FieldWorkflowUseCase, v...))
+}
+
+// WorkflowUseCaseNotIn applies the NotIn predicate on the "workflow_use_case" field.
+func WorkflowUseCaseNotIn(vs ...types.WorkflowUseCase) predicate.WorkflowDefinition {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.WorkflowDefinition(sql.FieldNotIn(FieldWorkflowUseCase, v...))
+}
+
+// WorkflowUseCaseGT applies the GT predicate on the "workflow_use_case" field.
+func WorkflowUseCaseGT(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldGT(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseGTE applies the GTE predicate on the "workflow_use_case" field.
+func WorkflowUseCaseGTE(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldGTE(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseLT applies the LT predicate on the "workflow_use_case" field.
+func WorkflowUseCaseLT(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldLT(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseLTE applies the LTE predicate on the "workflow_use_case" field.
+func WorkflowUseCaseLTE(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldLTE(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseContains applies the Contains predicate on the "workflow_use_case" field.
+func WorkflowUseCaseContains(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldContains(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseHasPrefix applies the HasPrefix predicate on the "workflow_use_case" field.
+func WorkflowUseCaseHasPrefix(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldHasPrefix(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseHasSuffix applies the HasSuffix predicate on the "workflow_use_case" field.
+func WorkflowUseCaseHasSuffix(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldHasSuffix(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseEqualFold applies the EqualFold predicate on the "workflow_use_case" field.
+func WorkflowUseCaseEqualFold(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldEqualFold(FieldWorkflowUseCase, vc))
+}
+
+// WorkflowUseCaseContainsFold applies the ContainsFold predicate on the "workflow_use_case" field.
+func WorkflowUseCaseContainsFold(v types.WorkflowUseCase) predicate.WorkflowDefinition {
+	vc := string(v)
+	return predicate.WorkflowDefinition(sql.FieldContainsFold(FieldWorkflowUseCase, vc))
+}
+
+// PositionEQ applies the EQ predicate on the "position" field.
+func PositionEQ(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldPosition, v))
+}
+
+// PositionNEQ applies the NEQ predicate on the "position" field.
+func PositionNEQ(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldNEQ(FieldPosition, v))
+}
+
+// PositionIn applies the In predicate on the "position" field.
+func PositionIn(vs ...int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldIn(FieldPosition, vs...))
+}
+
+// PositionNotIn applies the NotIn predicate on the "position" field.
+func PositionNotIn(vs ...int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldNotIn(FieldPosition, vs...))
+}
+
+// PositionGT applies the GT predicate on the "position" field.
+func PositionGT(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldGT(FieldPosition, v))
+}
+
+// PositionGTE applies the GTE predicate on the "position" field.
+func PositionGTE(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldGTE(FieldPosition, v))
+}
+
+// PositionLT applies the LT predicate on the "position" field.
+func PositionLT(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldLT(FieldPosition, v))
+}
+
+// PositionLTE applies the LTE predicate on the "position" field.
+func PositionLTE(v int) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldLTE(FieldPosition, v))
+}
+
+// IsDefaultEQ applies the EQ predicate on the "is_default" field.
+func IsDefaultEQ(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldIsDefault, v))
+}
+
+// IsDefaultNEQ applies the NEQ predicate on the "is_default" field.
+func IsDefaultNEQ(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldNEQ(FieldIsDefault, v))
+}
+
+// EnabledEQ applies the EQ predicate on the "enabled" field.
+func EnabledEQ(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldEQ(FieldEnabled, v))
+}
+
+// EnabledNEQ applies the NEQ predicate on the "enabled" field.
+func EnabledNEQ(v bool) predicate.WorkflowDefinition {
+	return predicate.WorkflowDefinition(sql.FieldNEQ(FieldEnabled, v))
 }
 
 // And groups predicates with the AND operator between them.

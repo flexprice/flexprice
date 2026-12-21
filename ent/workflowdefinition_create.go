@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowDefinitionCreate is the builder for creating a WorkflowDefinition entity.
@@ -131,6 +132,62 @@ func (_c *WorkflowDefinitionCreate) SetCurrentVersionID(v string) *WorkflowDefin
 	return _c
 }
 
+// SetWorkflowUseCase sets the "workflow_use_case" field.
+func (_c *WorkflowDefinitionCreate) SetWorkflowUseCase(v types.WorkflowUseCase) *WorkflowDefinitionCreate {
+	_c.mutation.SetWorkflowUseCase(v)
+	return _c
+}
+
+// SetNillableWorkflowUseCase sets the "workflow_use_case" field if the given value is not nil.
+func (_c *WorkflowDefinitionCreate) SetNillableWorkflowUseCase(v *types.WorkflowUseCase) *WorkflowDefinitionCreate {
+	if v != nil {
+		_c.SetWorkflowUseCase(*v)
+	}
+	return _c
+}
+
+// SetPosition sets the "position" field.
+func (_c *WorkflowDefinitionCreate) SetPosition(v int) *WorkflowDefinitionCreate {
+	_c.mutation.SetPosition(v)
+	return _c
+}
+
+// SetNillablePosition sets the "position" field if the given value is not nil.
+func (_c *WorkflowDefinitionCreate) SetNillablePosition(v *int) *WorkflowDefinitionCreate {
+	if v != nil {
+		_c.SetPosition(*v)
+	}
+	return _c
+}
+
+// SetIsDefault sets the "is_default" field.
+func (_c *WorkflowDefinitionCreate) SetIsDefault(v bool) *WorkflowDefinitionCreate {
+	_c.mutation.SetIsDefault(v)
+	return _c
+}
+
+// SetNillableIsDefault sets the "is_default" field if the given value is not nil.
+func (_c *WorkflowDefinitionCreate) SetNillableIsDefault(v *bool) *WorkflowDefinitionCreate {
+	if v != nil {
+		_c.SetIsDefault(*v)
+	}
+	return _c
+}
+
+// SetEnabled sets the "enabled" field.
+func (_c *WorkflowDefinitionCreate) SetEnabled(v bool) *WorkflowDefinitionCreate {
+	_c.mutation.SetEnabled(v)
+	return _c
+}
+
+// SetNillableEnabled sets the "enabled" field if the given value is not nil.
+func (_c *WorkflowDefinitionCreate) SetNillableEnabled(v *bool) *WorkflowDefinitionCreate {
+	if v != nil {
+		_c.SetEnabled(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *WorkflowDefinitionCreate) SetID(v string) *WorkflowDefinitionCreate {
 	_c.mutation.SetID(v)
@@ -188,6 +245,22 @@ func (_c *WorkflowDefinitionCreate) defaults() {
 		v := workflowdefinition.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
+	if _, ok := _c.mutation.WorkflowUseCase(); !ok {
+		v := workflowdefinition.DefaultWorkflowUseCase
+		_c.mutation.SetWorkflowUseCase(v)
+	}
+	if _, ok := _c.mutation.Position(); !ok {
+		v := workflowdefinition.DefaultPosition
+		_c.mutation.SetPosition(v)
+	}
+	if _, ok := _c.mutation.IsDefault(); !ok {
+		v := workflowdefinition.DefaultIsDefault
+		_c.mutation.SetIsDefault(v)
+	}
+	if _, ok := _c.mutation.Enabled(); !ok {
+		v := workflowdefinition.DefaultEnabled
+		_c.mutation.SetEnabled(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -232,6 +305,23 @@ func (_c *WorkflowDefinitionCreate) check() error {
 		if err := workflowdefinition.CurrentVersionIDValidator(v); err != nil {
 			return &ValidationError{Name: "current_version_id", err: fmt.Errorf(`ent: validator failed for field "WorkflowDefinition.current_version_id": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.WorkflowUseCase(); !ok {
+		return &ValidationError{Name: "workflow_use_case", err: errors.New(`ent: missing required field "WorkflowDefinition.workflow_use_case"`)}
+	}
+	if v, ok := _c.mutation.WorkflowUseCase(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "workflow_use_case", err: fmt.Errorf(`ent: validator failed for field "WorkflowDefinition.workflow_use_case": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Position(); !ok {
+		return &ValidationError{Name: "position", err: errors.New(`ent: missing required field "WorkflowDefinition.position"`)}
+	}
+	if _, ok := _c.mutation.IsDefault(); !ok {
+		return &ValidationError{Name: "is_default", err: errors.New(`ent: missing required field "WorkflowDefinition.is_default"`)}
+	}
+	if _, ok := _c.mutation.Enabled(); !ok {
+		return &ValidationError{Name: "enabled", err: errors.New(`ent: missing required field "WorkflowDefinition.enabled"`)}
 	}
 	return nil
 }
@@ -308,6 +398,22 @@ func (_c *WorkflowDefinitionCreate) createSpec() (*WorkflowDefinition, *sqlgraph
 	if value, ok := _c.mutation.CurrentVersionID(); ok {
 		_spec.SetField(workflowdefinition.FieldCurrentVersionID, field.TypeString, value)
 		_node.CurrentVersionID = value
+	}
+	if value, ok := _c.mutation.WorkflowUseCase(); ok {
+		_spec.SetField(workflowdefinition.FieldWorkflowUseCase, field.TypeString, value)
+		_node.WorkflowUseCase = value
+	}
+	if value, ok := _c.mutation.Position(); ok {
+		_spec.SetField(workflowdefinition.FieldPosition, field.TypeInt, value)
+		_node.Position = value
+	}
+	if value, ok := _c.mutation.IsDefault(); ok {
+		_spec.SetField(workflowdefinition.FieldIsDefault, field.TypeBool, value)
+		_node.IsDefault = value
+	}
+	if value, ok := _c.mutation.Enabled(); ok {
+		_spec.SetField(workflowdefinition.FieldEnabled, field.TypeBool, value)
+		_node.Enabled = value
 	}
 	return _node, _spec
 }
@@ -427,6 +533,36 @@ func (u *WorkflowDefinitionUpsert) UpdateCurrentVersionID() *WorkflowDefinitionU
 	return u
 }
 
+// SetPosition sets the "position" field.
+func (u *WorkflowDefinitionUpsert) SetPosition(v int) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldPosition, v)
+	return u
+}
+
+// UpdatePosition sets the "position" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdatePosition() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldPosition)
+	return u
+}
+
+// AddPosition adds v to the "position" field.
+func (u *WorkflowDefinitionUpsert) AddPosition(v int) *WorkflowDefinitionUpsert {
+	u.Add(workflowdefinition.FieldPosition, v)
+	return u
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *WorkflowDefinitionUpsert) SetEnabled(v bool) *WorkflowDefinitionUpsert {
+	u.Set(workflowdefinition.FieldEnabled, v)
+	return u
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsert) UpdateEnabled() *WorkflowDefinitionUpsert {
+	u.SetExcluded(workflowdefinition.FieldEnabled)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
 // Using this option is equivalent to using:
 //
@@ -458,6 +594,12 @@ func (u *WorkflowDefinitionUpsertOne) UpdateNewValues() *WorkflowDefinitionUpser
 		}
 		if _, exists := u.create.mutation.LookupKey(); exists {
 			s.SetIgnore(workflowdefinition.FieldLookupKey)
+		}
+		if _, exists := u.create.mutation.WorkflowUseCase(); exists {
+			s.SetIgnore(workflowdefinition.FieldWorkflowUseCase)
+		}
+		if _, exists := u.create.mutation.IsDefault(); exists {
+			s.SetIgnore(workflowdefinition.FieldIsDefault)
 		}
 	}))
 	return u
@@ -564,6 +706,41 @@ func (u *WorkflowDefinitionUpsertOne) SetCurrentVersionID(v string) *WorkflowDef
 func (u *WorkflowDefinitionUpsertOne) UpdateCurrentVersionID() *WorkflowDefinitionUpsertOne {
 	return u.Update(func(s *WorkflowDefinitionUpsert) {
 		s.UpdateCurrentVersionID()
+	})
+}
+
+// SetPosition sets the "position" field.
+func (u *WorkflowDefinitionUpsertOne) SetPosition(v int) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetPosition(v)
+	})
+}
+
+// AddPosition adds v to the "position" field.
+func (u *WorkflowDefinitionUpsertOne) AddPosition(v int) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.AddPosition(v)
+	})
+}
+
+// UpdatePosition sets the "position" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdatePosition() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdatePosition()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *WorkflowDefinitionUpsertOne) SetEnabled(v bool) *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertOne) UpdateEnabled() *WorkflowDefinitionUpsertOne {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateEnabled()
 	})
 }
 
@@ -765,6 +942,12 @@ func (u *WorkflowDefinitionUpsertBulk) UpdateNewValues() *WorkflowDefinitionUpse
 			if _, exists := b.mutation.LookupKey(); exists {
 				s.SetIgnore(workflowdefinition.FieldLookupKey)
 			}
+			if _, exists := b.mutation.WorkflowUseCase(); exists {
+				s.SetIgnore(workflowdefinition.FieldWorkflowUseCase)
+			}
+			if _, exists := b.mutation.IsDefault(); exists {
+				s.SetIgnore(workflowdefinition.FieldIsDefault)
+			}
 		}
 	}))
 	return u
@@ -871,6 +1054,41 @@ func (u *WorkflowDefinitionUpsertBulk) SetCurrentVersionID(v string) *WorkflowDe
 func (u *WorkflowDefinitionUpsertBulk) UpdateCurrentVersionID() *WorkflowDefinitionUpsertBulk {
 	return u.Update(func(s *WorkflowDefinitionUpsert) {
 		s.UpdateCurrentVersionID()
+	})
+}
+
+// SetPosition sets the "position" field.
+func (u *WorkflowDefinitionUpsertBulk) SetPosition(v int) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetPosition(v)
+	})
+}
+
+// AddPosition adds v to the "position" field.
+func (u *WorkflowDefinitionUpsertBulk) AddPosition(v int) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.AddPosition(v)
+	})
+}
+
+// UpdatePosition sets the "position" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdatePosition() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdatePosition()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *WorkflowDefinitionUpsertBulk) SetEnabled(v bool) *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *WorkflowDefinitionUpsertBulk) UpdateEnabled() *WorkflowDefinitionUpsertBulk {
+	return u.Update(func(s *WorkflowDefinitionUpsert) {
+		s.UpdateEnabled()
 	})
 }
 

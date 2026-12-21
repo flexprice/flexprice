@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowDefinition is the model entity for the WorkflowDefinition schema.
@@ -37,7 +38,15 @@ type WorkflowDefinition struct {
 	Name string `json:"name,omitempty"`
 	// CurrentVersionID holds the value of the "current_version_id" field.
 	CurrentVersionID string `json:"current_version_id,omitempty"`
-	selectValues     sql.SelectValues
+	// WorkflowUseCase holds the value of the "workflow_use_case" field.
+	WorkflowUseCase types.WorkflowUseCase `json:"workflow_use_case,omitempty"`
+	// Position holds the value of the "position" field.
+	Position int `json:"position,omitempty"`
+	// IsDefault holds the value of the "is_default" field.
+	IsDefault bool `json:"is_default,omitempty"`
+	// Enabled holds the value of the "enabled" field.
+	Enabled      bool `json:"enabled,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -45,7 +54,11 @@ func (*WorkflowDefinition) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case workflowdefinition.FieldID, workflowdefinition.FieldTenantID, workflowdefinition.FieldStatus, workflowdefinition.FieldCreatedBy, workflowdefinition.FieldUpdatedBy, workflowdefinition.FieldEnvironmentID, workflowdefinition.FieldLookupKey, workflowdefinition.FieldName, workflowdefinition.FieldCurrentVersionID:
+		case workflowdefinition.FieldIsDefault, workflowdefinition.FieldEnabled:
+			values[i] = new(sql.NullBool)
+		case workflowdefinition.FieldPosition:
+			values[i] = new(sql.NullInt64)
+		case workflowdefinition.FieldID, workflowdefinition.FieldTenantID, workflowdefinition.FieldStatus, workflowdefinition.FieldCreatedBy, workflowdefinition.FieldUpdatedBy, workflowdefinition.FieldEnvironmentID, workflowdefinition.FieldLookupKey, workflowdefinition.FieldName, workflowdefinition.FieldCurrentVersionID, workflowdefinition.FieldWorkflowUseCase:
 			values[i] = new(sql.NullString)
 		case workflowdefinition.FieldCreatedAt, workflowdefinition.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -130,6 +143,30 @@ func (_m *WorkflowDefinition) assignValues(columns []string, values []any) error
 			} else if value.Valid {
 				_m.CurrentVersionID = value.String
 			}
+		case workflowdefinition.FieldWorkflowUseCase:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field workflow_use_case", values[i])
+			} else if value.Valid {
+				_m.WorkflowUseCase = types.WorkflowUseCase(value.String)
+			}
+		case workflowdefinition.FieldPosition:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field position", values[i])
+			} else if value.Valid {
+				_m.Position = int(value.Int64)
+			}
+		case workflowdefinition.FieldIsDefault:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_default", values[i])
+			} else if value.Valid {
+				_m.IsDefault = value.Bool
+			}
+		case workflowdefinition.FieldEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field enabled", values[i])
+			} else if value.Valid {
+				_m.Enabled = value.Bool
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -195,6 +232,18 @@ func (_m *WorkflowDefinition) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("current_version_id=")
 	builder.WriteString(_m.CurrentVersionID)
+	builder.WriteString(", ")
+	builder.WriteString("workflow_use_case=")
+	builder.WriteString(fmt.Sprintf("%v", _m.WorkflowUseCase))
+	builder.WriteString(", ")
+	builder.WriteString("position=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Position))
+	builder.WriteString(", ")
+	builder.WriteString("is_default=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsDefault))
+	builder.WriteString(", ")
+	builder.WriteString("enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Enabled))
 	builder.WriteByte(')')
 	return builder.String()
 }

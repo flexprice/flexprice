@@ -87,7 +87,7 @@ func (s *definitionService) GetWorkflowDefinition(ctx context.Context, id string
 		return nil, err
 	}
 
-	f, err := s.WorkflowDefinitionRepo.Get(ctx, id)
+	f, err := getAutomationDefinition(ctx, s.ServiceParams, id)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,9 @@ func (s *definitionService) GetWorkflowDefinitionByLookupKey(ctx context.Context
 
 	f, err := s.WorkflowDefinitionRepo.GetByLookupKey(ctx, lookupKey)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireAutomation(f, lookupKey); err != nil {
 		return nil, err
 	}
 
@@ -120,6 +123,7 @@ func (s *definitionService) ListWorkflowDefinitions(ctx context.Context, filter 
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
+	filter.WorkflowUseCase = types.WorkflowUseCaseAutomation
 
 	definitions, err := s.WorkflowDefinitionRepo.List(ctx, filter)
 	if err != nil {
@@ -161,7 +165,7 @@ func (s *definitionService) UpdateWorkflowDefinition(ctx context.Context, id str
 		return nil, err
 	}
 
-	f, err := s.WorkflowDefinitionRepo.Get(ctx, id)
+	f, err := getAutomationDefinition(ctx, s.ServiceParams, id)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +217,7 @@ func (s *definitionService) GetWorkflowDefinitionVersion(ctx context.Context, id
 		return nil, err
 	}
 
-	if _, err := s.WorkflowDefinitionRepo.Get(ctx, id); err != nil {
+	if _, err := getAutomationDefinition(ctx, s.ServiceParams, id); err != nil {
 		return nil, err
 	}
 
@@ -235,7 +239,32 @@ func (s *definitionService) ArchiveWorkflowDefinition(ctx context.Context, id st
 		return err
 	}
 
+	if _, err := getAutomationDefinition(ctx, s.ServiceParams, id); err != nil {
+		return err
+	}
+
 	return s.WorkflowDefinitionRepo.Archive(ctx, id)
+}
+
+// getAutomationDefinition reads a general workflow; Playbooks share the table but are served only by /v1/playbooks.
+func getAutomationDefinition(ctx context.Context, params service.ServiceParams, id string) (*workflow.WorkflowDefinition, error) {
+	f, err := params.WorkflowDefinitionRepo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireAutomation(f, id); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func requireAutomation(f *workflow.WorkflowDefinition, ref string) error {
+	if f.WorkflowUseCase == types.WorkflowUseCaseAutomation {
+		return nil
+	}
+	return ierr.NewErrorf("workflow definition %s is not a general workflow", f.ID).
+		WithHintf("Workflow definition %s was not found.", ref).
+		Mark(ierr.ErrNotFound)
 }
 
 func (s *definitionService) ListActions(ctx context.Context, filter *types.WorkflowActionFilter) (*dto.ListWorkflowActionsResponse, error) {

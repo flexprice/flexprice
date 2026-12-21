@@ -15,5 +15,7 @@ type Repository interface {
 	List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*WorkflowDefinition, error)
 	Count(ctx context.Context, filter *types.WorkflowDefinitionFilter) (int, error)
 	SetCurrentVersion(ctx context.Context, id, name, versionID string) (*WorkflowDefinition, error)
+	// Update writes the definition's name, current version, enabled flag and position.
+	Update(ctx context.Context, f *WorkflowDefinition) (*WorkflowDefinition, error)
 	Archive(ctx context.Context, id string) error
 }

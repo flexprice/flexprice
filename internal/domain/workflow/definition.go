@@ -7,11 +7,15 @@ import (
 
 // WorkflowDefinition is a saved automation that runs its current version.
 type WorkflowDefinition struct {
-	ID               string `json:"id"`
-	LookupKey        string `json:"lookup_key"`
-	Name             string `json:"name"`
-	CurrentVersionID string `json:"current_version_id"`
-	EnvironmentID    string `json:"environment_id"`
+	ID               string                `json:"id"`
+	LookupKey        string                `json:"lookup_key"`
+	Name             string                `json:"name"`
+	CurrentVersionID string                `json:"current_version_id"`
+	WorkflowUseCase  types.WorkflowUseCase `json:"-"`
+	Position         int                   `json:"-"`
+	IsDefault        bool                  `json:"-"`
+	Enabled          bool                  `json:"-"`
+	EnvironmentID    string                `json:"environment_id"`
 	types.BaseModel
 }
 
@@ -25,6 +29,10 @@ func FromEnt(e *ent.WorkflowDefinition) *WorkflowDefinition {
 		LookupKey:        e.LookupKey,
 		Name:             e.Name,
 		CurrentVersionID: e.CurrentVersionID,
+		WorkflowUseCase:  e.WorkflowUseCase,
+		Position:         e.Position,
+		IsDefault:        e.IsDefault,
+		Enabled:          e.Enabled,
 		EnvironmentID:    e.EnvironmentID,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,

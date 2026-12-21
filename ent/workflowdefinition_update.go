@@ -96,6 +96,41 @@ func (_u *WorkflowDefinitionUpdate) SetNillableCurrentVersionID(v *string) *Work
 	return _u
 }
 
+// SetPosition sets the "position" field.
+func (_u *WorkflowDefinitionUpdate) SetPosition(v int) *WorkflowDefinitionUpdate {
+	_u.mutation.ResetPosition()
+	_u.mutation.SetPosition(v)
+	return _u
+}
+
+// SetNillablePosition sets the "position" field if the given value is not nil.
+func (_u *WorkflowDefinitionUpdate) SetNillablePosition(v *int) *WorkflowDefinitionUpdate {
+	if v != nil {
+		_u.SetPosition(*v)
+	}
+	return _u
+}
+
+// AddPosition adds value to the "position" field.
+func (_u *WorkflowDefinitionUpdate) AddPosition(v int) *WorkflowDefinitionUpdate {
+	_u.mutation.AddPosition(v)
+	return _u
+}
+
+// SetEnabled sets the "enabled" field.
+func (_u *WorkflowDefinitionUpdate) SetEnabled(v bool) *WorkflowDefinitionUpdate {
+	_u.mutation.SetEnabled(v)
+	return _u
+}
+
+// SetNillableEnabled sets the "enabled" field if the given value is not nil.
+func (_u *WorkflowDefinitionUpdate) SetNillableEnabled(v *bool) *WorkflowDefinitionUpdate {
+	if v != nil {
+		_u.SetEnabled(*v)
+	}
+	return _u
+}
+
 // Mutation returns the WorkflowDefinitionMutation object of the builder.
 func (_u *WorkflowDefinitionUpdate) Mutation() *WorkflowDefinitionMutation {
 	return _u.mutation
@@ -188,6 +223,15 @@ func (_u *WorkflowDefinitionUpdate) sqlSave(ctx context.Context) (_node int, err
 	if value, ok := _u.mutation.CurrentVersionID(); ok {
 		_spec.SetField(workflowdefinition.FieldCurrentVersionID, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Position(); ok {
+		_spec.SetField(workflowdefinition.FieldPosition, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedPosition(); ok {
+		_spec.AddField(workflowdefinition.FieldPosition, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Enabled(); ok {
+		_spec.SetField(workflowdefinition.FieldEnabled, field.TypeBool, value)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{workflowdefinition.Label}
@@ -272,6 +316,41 @@ func (_u *WorkflowDefinitionUpdateOne) SetCurrentVersionID(v string) *WorkflowDe
 func (_u *WorkflowDefinitionUpdateOne) SetNillableCurrentVersionID(v *string) *WorkflowDefinitionUpdateOne {
 	if v != nil {
 		_u.SetCurrentVersionID(*v)
+	}
+	return _u
+}
+
+// SetPosition sets the "position" field.
+func (_u *WorkflowDefinitionUpdateOne) SetPosition(v int) *WorkflowDefinitionUpdateOne {
+	_u.mutation.ResetPosition()
+	_u.mutation.SetPosition(v)
+	return _u
+}
+
+// SetNillablePosition sets the "position" field if the given value is not nil.
+func (_u *WorkflowDefinitionUpdateOne) SetNillablePosition(v *int) *WorkflowDefinitionUpdateOne {
+	if v != nil {
+		_u.SetPosition(*v)
+	}
+	return _u
+}
+
+// AddPosition adds value to the "position" field.
+func (_u *WorkflowDefinitionUpdateOne) AddPosition(v int) *WorkflowDefinitionUpdateOne {
+	_u.mutation.AddPosition(v)
+	return _u
+}
+
+// SetEnabled sets the "enabled" field.
+func (_u *WorkflowDefinitionUpdateOne) SetEnabled(v bool) *WorkflowDefinitionUpdateOne {
+	_u.mutation.SetEnabled(v)
+	return _u
+}
+
+// SetNillableEnabled sets the "enabled" field if the given value is not nil.
+func (_u *WorkflowDefinitionUpdateOne) SetNillableEnabled(v *bool) *WorkflowDefinitionUpdateOne {
+	if v != nil {
+		_u.SetEnabled(*v)
 	}
 	return _u
 }
@@ -397,6 +476,15 @@ func (_u *WorkflowDefinitionUpdateOne) sqlSave(ctx context.Context) (_node *Work
 	}
 	if value, ok := _u.mutation.CurrentVersionID(); ok {
 		_spec.SetField(workflowdefinition.FieldCurrentVersionID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Position(); ok {
+		_spec.SetField(workflowdefinition.FieldPosition, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedPosition(); ok {
+		_spec.AddField(workflowdefinition.FieldPosition, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Enabled(); ok {
+		_spec.SetField(workflowdefinition.FieldEnabled, field.TypeBool, value)
 	}
 	_node = &WorkflowDefinition{config: _u.config}
 	_spec.Assign = _node.assignValues

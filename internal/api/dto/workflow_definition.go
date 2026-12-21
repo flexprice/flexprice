@@ -24,11 +24,13 @@ func (r *CreateWorkflowDefinitionRequest) Validate() error {
 
 func (r *CreateWorkflowDefinitionRequest) ToWorkflowDefinition(ctx context.Context) *workflow.WorkflowDefinition {
 	return &workflow.WorkflowDefinition{
-		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_DEFINITION),
-		LookupKey:     r.LookupKey,
-		Name:          r.Name,
-		EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel:     types.GetDefaultBaseModel(ctx),
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_DEFINITION),
+		LookupKey:       r.LookupKey,
+		Name:            r.Name,
+		WorkflowUseCase: types.WorkflowUseCaseAutomation,
+		Enabled:         true,
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
 	}
 }
 

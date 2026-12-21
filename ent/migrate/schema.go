@@ -4101,6 +4101,10 @@ var (
 		{Name: "lookup_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "current_version_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "workflow_use_case", Type: field.TypeString, Default: "automation", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "position", Type: field.TypeInt, Default: 0},
+		{Name: "is_default", Type: field.TypeBool, Default: false},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
 	}
 	// WorkflowDefinitionsTable holds the schema information for the "workflow_definitions" table.
 	WorkflowDefinitionsTable = &schema.Table{
@@ -4120,6 +4124,19 @@ var (
 				Name:    "idx_workflow_definitions_tenant_env_status_created",
 				Unique:  false,
 				Columns: []*schema.Column{WorkflowDefinitionsColumns[1], WorkflowDefinitionsColumns[7], WorkflowDefinitionsColumns[2], WorkflowDefinitionsColumns[3]},
+			},
+			{
+				Name:    "idx_wf_def_usecase_order",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowDefinitionsColumns[1], WorkflowDefinitionsColumns[7], WorkflowDefinitionsColumns[11], WorkflowDefinitionsColumns[12]},
+			},
+			{
+				Name:    "idx_wf_def_default_once",
+				Unique:  true,
+				Columns: []*schema.Column{WorkflowDefinitionsColumns[1], WorkflowDefinitionsColumns[7], WorkflowDefinitionsColumns[11]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "is_default",
+				},
 			},
 		},
 	}

@@ -4083,6 +4083,22 @@ func init() {
 	workflowdefinitionDescCurrentVersionID := workflowdefinitionFields[3].Descriptor()
 	// workflowdefinition.CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
 	workflowdefinition.CurrentVersionIDValidator = workflowdefinitionDescCurrentVersionID.Validators[0].(func(string) error)
+	// workflowdefinitionDescWorkflowUseCase is the schema descriptor for workflow_use_case field.
+	workflowdefinitionDescWorkflowUseCase := workflowdefinitionFields[4].Descriptor()
+	// workflowdefinition.DefaultWorkflowUseCase holds the default value on creation for the workflow_use_case field.
+	workflowdefinition.DefaultWorkflowUseCase = types.WorkflowUseCase(workflowdefinitionDescWorkflowUseCase.Default.(string))
+	// workflowdefinitionDescPosition is the schema descriptor for position field.
+	workflowdefinitionDescPosition := workflowdefinitionFields[5].Descriptor()
+	// workflowdefinition.DefaultPosition holds the default value on creation for the position field.
+	workflowdefinition.DefaultPosition = workflowdefinitionDescPosition.Default.(int)
+	// workflowdefinitionDescIsDefault is the schema descriptor for is_default field.
+	workflowdefinitionDescIsDefault := workflowdefinitionFields[6].Descriptor()
+	// workflowdefinition.DefaultIsDefault holds the default value on creation for the is_default field.
+	workflowdefinition.DefaultIsDefault = workflowdefinitionDescIsDefault.Default.(bool)
+	// workflowdefinitionDescEnabled is the schema descriptor for enabled field.
+	workflowdefinitionDescEnabled := workflowdefinitionFields[7].Descriptor()
+	// workflowdefinition.DefaultEnabled holds the default value on creation for the enabled field.
+	workflowdefinition.DefaultEnabled = workflowdefinitionDescEnabled.Default.(bool)
 	workflowdefinitionversionMixin := schema.WorkflowDefinitionVersion{}.Mixin()
 	workflowdefinitionversionMixinFields0 := workflowdefinitionversionMixin[0].Fields()
 	_ = workflowdefinitionversionMixinFields0

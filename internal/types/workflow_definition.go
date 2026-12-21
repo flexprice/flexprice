@@ -5,12 +5,35 @@ import (
 	"github.com/samber/lo"
 )
 
+// WorkflowUseCase separates kinds of workflow definitions that share the workflow tables.
+type WorkflowUseCase string
+
+const (
+	// WorkflowUseCaseAutomation is a general workflow run from /v1/workflows.
+	WorkflowUseCaseAutomation WorkflowUseCase = "automation"
+	// WorkflowUseCaseDunningPlaybook is a Dunning Playbook run from /v1/playbooks, one run per overdue invoice.
+	WorkflowUseCaseDunningPlaybook WorkflowUseCase = "dunning_playbook"
+)
+
+var WorkflowUseCaseValues = []WorkflowUseCase{WorkflowUseCaseAutomation, WorkflowUseCaseDunningPlaybook}
+
+func (u WorkflowUseCase) Validate() error {
+	if !lo.Contains(WorkflowUseCaseValues, u) {
+		return ierr.NewErrorf("invalid workflow use case %q", u).
+			WithHint("The workflow use case must be automation or dunning_playbook.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 // WorkflowTriggerType is how a workflow's runs start.
 type WorkflowTriggerType string
 
 const (
 	// WorkflowTriggerTypeManual starts runs from POST /v1/workflows/runs.
 	WorkflowTriggerTypeManual WorkflowTriggerType = "manual"
+	// WorkflowTriggerTypeInvoiceOverdue starts a Dunning Playbook run when an invoice goes overdue.
+	WorkflowTriggerTypeInvoiceOverdue WorkflowTriggerType = "invoice_overdue"
 )
 
 // WorkflowTriggerTypeValues lists the trigger types a definition may use.
@@ -132,6 +155,9 @@ type WorkflowDefinitionFilter struct {
 	*TimeRangeFilter
 
 	LookupKeys []string `form:"lookup_keys" json:"lookup_keys"`
+
+	// WorkflowUseCase is set by the service that owns the use case, never by the request.
+	WorkflowUseCase WorkflowUseCase `form:"-" json:"-"`
 }
 
 func NewWorkflowDefinitionFilter() *WorkflowDefinitionFilter {

@@ -120305,6 +120305,11 @@ type WorkflowDefinitionMutation struct {
 	lookup_key         *string
 	name               *string
 	current_version_id *string
+	workflow_use_case  *types.WorkflowUseCase
+	position           *int
+	addposition        *int
+	is_default         *bool
+	enabled            *bool
 	clearedFields      map[string]struct{}
 	done               bool
 	oldValue           func(context.Context) (*WorkflowDefinition, error)
@@ -120814,6 +120819,170 @@ func (m *WorkflowDefinitionMutation) ResetCurrentVersionID() {
 	m.current_version_id = nil
 }
 
+// SetWorkflowUseCase sets the "workflow_use_case" field.
+func (m *WorkflowDefinitionMutation) SetWorkflowUseCase(tuc types.WorkflowUseCase) {
+	m.workflow_use_case = &tuc
+}
+
+// WorkflowUseCase returns the value of the "workflow_use_case" field in the mutation.
+func (m *WorkflowDefinitionMutation) WorkflowUseCase() (r types.WorkflowUseCase, exists bool) {
+	v := m.workflow_use_case
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowUseCase returns the old "workflow_use_case" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldWorkflowUseCase(ctx context.Context) (v types.WorkflowUseCase, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowUseCase is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowUseCase requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowUseCase: %w", err)
+	}
+	return oldValue.WorkflowUseCase, nil
+}
+
+// ResetWorkflowUseCase resets all changes to the "workflow_use_case" field.
+func (m *WorkflowDefinitionMutation) ResetWorkflowUseCase() {
+	m.workflow_use_case = nil
+}
+
+// SetPosition sets the "position" field.
+func (m *WorkflowDefinitionMutation) SetPosition(i int) {
+	m.position = &i
+	m.addposition = nil
+}
+
+// Position returns the value of the "position" field in the mutation.
+func (m *WorkflowDefinitionMutation) Position() (r int, exists bool) {
+	v := m.position
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPosition returns the old "position" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldPosition(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPosition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPosition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPosition: %w", err)
+	}
+	return oldValue.Position, nil
+}
+
+// AddPosition adds i to the "position" field.
+func (m *WorkflowDefinitionMutation) AddPosition(i int) {
+	if m.addposition != nil {
+		*m.addposition += i
+	} else {
+		m.addposition = &i
+	}
+}
+
+// AddedPosition returns the value that was added to the "position" field in this mutation.
+func (m *WorkflowDefinitionMutation) AddedPosition() (r int, exists bool) {
+	v := m.addposition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPosition resets all changes to the "position" field.
+func (m *WorkflowDefinitionMutation) ResetPosition() {
+	m.position = nil
+	m.addposition = nil
+}
+
+// SetIsDefault sets the "is_default" field.
+func (m *WorkflowDefinitionMutation) SetIsDefault(b bool) {
+	m.is_default = &b
+}
+
+// IsDefault returns the value of the "is_default" field in the mutation.
+func (m *WorkflowDefinitionMutation) IsDefault() (r bool, exists bool) {
+	v := m.is_default
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsDefault returns the old "is_default" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldIsDefault(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsDefault is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsDefault requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsDefault: %w", err)
+	}
+	return oldValue.IsDefault, nil
+}
+
+// ResetIsDefault resets all changes to the "is_default" field.
+func (m *WorkflowDefinitionMutation) ResetIsDefault() {
+	m.is_default = nil
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *WorkflowDefinitionMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *WorkflowDefinitionMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *WorkflowDefinitionMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
 // Where appends a list predicates to the WorkflowDefinitionMutation builder.
 func (m *WorkflowDefinitionMutation) Where(ps ...predicate.WorkflowDefinition) {
 	m.predicates = append(m.predicates, ps...)
@@ -120848,7 +121017,7 @@ func (m *WorkflowDefinitionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowDefinitionMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 14)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowdefinition.FieldTenantID)
 	}
@@ -120879,6 +121048,18 @@ func (m *WorkflowDefinitionMutation) Fields() []string {
 	if m.current_version_id != nil {
 		fields = append(fields, workflowdefinition.FieldCurrentVersionID)
 	}
+	if m.workflow_use_case != nil {
+		fields = append(fields, workflowdefinition.FieldWorkflowUseCase)
+	}
+	if m.position != nil {
+		fields = append(fields, workflowdefinition.FieldPosition)
+	}
+	if m.is_default != nil {
+		fields = append(fields, workflowdefinition.FieldIsDefault)
+	}
+	if m.enabled != nil {
+		fields = append(fields, workflowdefinition.FieldEnabled)
+	}
 	return fields
 }
 
@@ -120907,6 +121088,14 @@ func (m *WorkflowDefinitionMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case workflowdefinition.FieldCurrentVersionID:
 		return m.CurrentVersionID()
+	case workflowdefinition.FieldWorkflowUseCase:
+		return m.WorkflowUseCase()
+	case workflowdefinition.FieldPosition:
+		return m.Position()
+	case workflowdefinition.FieldIsDefault:
+		return m.IsDefault()
+	case workflowdefinition.FieldEnabled:
+		return m.Enabled()
 	}
 	return nil, false
 }
@@ -120936,6 +121125,14 @@ func (m *WorkflowDefinitionMutation) OldField(ctx context.Context, name string) 
 		return m.OldName(ctx)
 	case workflowdefinition.FieldCurrentVersionID:
 		return m.OldCurrentVersionID(ctx)
+	case workflowdefinition.FieldWorkflowUseCase:
+		return m.OldWorkflowUseCase(ctx)
+	case workflowdefinition.FieldPosition:
+		return m.OldPosition(ctx)
+	case workflowdefinition.FieldIsDefault:
+		return m.OldIsDefault(ctx)
+	case workflowdefinition.FieldEnabled:
+		return m.OldEnabled(ctx)
 	}
 	return nil, fmt.Errorf("unknown WorkflowDefinition field %s", name)
 }
@@ -121015,6 +121212,34 @@ func (m *WorkflowDefinitionMutation) SetField(name string, value ent.Value) erro
 		}
 		m.SetCurrentVersionID(v)
 		return nil
+	case workflowdefinition.FieldWorkflowUseCase:
+		v, ok := value.(types.WorkflowUseCase)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowUseCase(v)
+		return nil
+	case workflowdefinition.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPosition(v)
+		return nil
+	case workflowdefinition.FieldIsDefault:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsDefault(v)
+		return nil
+	case workflowdefinition.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
 	}
 	return fmt.Errorf("unknown WorkflowDefinition field %s", name)
 }
@@ -121022,13 +121247,21 @@ func (m *WorkflowDefinitionMutation) SetField(name string, value ent.Value) erro
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *WorkflowDefinitionMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addposition != nil {
+		fields = append(fields, workflowdefinition.FieldPosition)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *WorkflowDefinitionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case workflowdefinition.FieldPosition:
+		return m.AddedPosition()
+	}
 	return nil, false
 }
 
@@ -121037,6 +121270,13 @@ func (m *WorkflowDefinitionMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *WorkflowDefinitionMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case workflowdefinition.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPosition(v)
+		return nil
 	}
 	return fmt.Errorf("unknown WorkflowDefinition numeric field %s", name)
 }
@@ -121114,6 +121354,18 @@ func (m *WorkflowDefinitionMutation) ResetField(name string) error {
 		return nil
 	case workflowdefinition.FieldCurrentVersionID:
 		m.ResetCurrentVersionID()
+		return nil
+	case workflowdefinition.FieldWorkflowUseCase:
+		m.ResetWorkflowUseCase()
+		return nil
+	case workflowdefinition.FieldPosition:
+		m.ResetPosition()
+		return nil
+	case workflowdefinition.FieldIsDefault:
+		m.ResetIsDefault()
+		return nil
+	case workflowdefinition.FieldEnabled:
+		m.ResetEnabled()
 		return nil
 	}
 	return fmt.Errorf("unknown WorkflowDefinition field %s", name)

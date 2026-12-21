@@ -39,6 +39,9 @@ func (r *workflowDefinitionRepository) Create(ctx context.Context, f *domainWork
 	if f.EnvironmentID == "" {
 		f.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
+	if f.WorkflowUseCase == "" {
+		f.WorkflowUseCase = types.WorkflowUseCaseAutomation
+	}
 
 	_, err := client.WorkflowDefinition.Create().
 		SetID(f.ID).
@@ -48,6 +51,10 @@ func (r *workflowDefinitionRepository) Create(ctx context.Context, f *domainWork
 		SetLookupKey(f.LookupKey).
 		SetName(f.Name).
 		SetCurrentVersionID(f.CurrentVersionID).
+		SetWorkflowUseCase(f.WorkflowUseCase).
+		SetPosition(f.Position).
+		SetIsDefault(f.IsDefault).
+		SetEnabled(f.Enabled).
 		SetCreatedAt(f.CreatedAt).
 		SetUpdatedAt(f.UpdatedAt).
 		SetCreatedBy(f.CreatedBy).
@@ -56,6 +63,14 @@ func (r *workflowDefinitionRepository) Create(ctx context.Context, f *domainWork
 	if err != nil {
 		SetSpanError(span, err)
 		var pqErr *pq.Error
+		if ent.IsConstraintError(err) && errors.As(err, &pqErr) && pqErr.Constraint == schema.WorkflowDefinitionDefaultPerUseCaseConstraint {
+			return ierr.WithError(err).
+				WithHint("A default workflow already exists for this use case.").
+				WithReportableDetails(map[string]any{
+					"workflow_use_case": f.WorkflowUseCase,
+				}).
+				Mark(ierr.ErrAlreadyExists)
+		}
 		if ent.IsConstraintError(err) && errors.As(err, &pqErr) && pqErr.Constraint == schema.WorkflowDefinitionTenantIDEnvironmentIDLookupKeyConstraint {
 			return ierr.WithError(err).
 				WithHintf("A workflow with lookup key %s already exists.", f.LookupKey).
@@ -254,6 +269,44 @@ func (r *workflowDefinitionRepository) SetCurrentVersion(ctx context.Context, id
 	return domainWorkflow.FromEnt(f), nil
 }
 
+// Update writes the definition's name, current version, enabled flag and position.
+func (r *workflowDefinitionRepository) Update(ctx context.Context, f *domainWorkflow.WorkflowDefinition) (*domainWorkflow.WorkflowDefinition, error) {
+	client := r.client.Writer(ctx)
+
+	span := StartRepositorySpan(ctx, "workflow_definition", "update", map[string]interface{}{
+		"workflow_definition_id": f.ID,
+	})
+	defer FinishSpan(span)
+
+	updated, err := client.WorkflowDefinition.UpdateOneID(f.ID).
+		Where(
+			workflowdefinition.TenantID(types.GetTenantID(ctx)),
+			workflowdefinition.EnvironmentID(types.GetEnvironmentID(ctx)),
+			workflowdefinition.Status(string(types.StatusPublished)),
+		).
+		SetName(f.Name).
+		SetCurrentVersionID(f.CurrentVersionID).
+		SetEnabled(f.Enabled).
+		SetPosition(f.Position).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHintf("Workflow definition %s was not found.", f.ID).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to update workflow").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainWorkflow.FromEnt(updated), nil
+}
+
 func (r *workflowDefinitionRepository) Archive(ctx context.Context, id string) error {
 	client := r.client.Writer(ctx)
 
@@ -345,6 +398,10 @@ func (o WorkflowDefinitionQueryOptions) applyEntityQueryOptions(_ context.Contex
 
 	if len(f.LookupKeys) > 0 {
 		query = query.Where(workflowdefinition.LookupKeyIn(f.LookupKeys...))
+	}
+
+	if f.WorkflowUseCase != "" {
+		query = query.Where(workflowdefinition.WorkflowUseCaseEQ(f.WorkflowUseCase))
 	}
 
 	if f.TimeRangeFilter != nil {
