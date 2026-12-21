@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
@@ -76,12 +77,12 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := s.EmailLogRepo.Create(ctx, log); err != nil {
 		return nil, err
 	}
-	result, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
+	result, reached, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
 		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
 		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
 	}, thread.replyToMessageID)
 	if sendErr != nil {
-		s.failThreadReply(ctx, log, threadID, sendErr)
+		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
 		return nil, sendErr
 	}
 	sentAt := clock.Now()
@@ -133,9 +134,11 @@ func (s *reminderService) replayThreadReply(ctx context.Context, key string) (*d
 		return nil, err
 	}
 	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.Metadata["email_message_id"] == "" {
-		return nil, ierr.NewError("reply already attempted").
-			WithHint("This reply was already attempted and did not go through. Send it again as a new reply.").
-			Mark(ierr.ErrVersionConflict)
+		hint := "This reply was already attempted and did not go through. Send it again as a new reply."
+		if existing.DeliveryStatus == types.EmailDeliveryStatusQueued {
+			hint = "This reply may already have been sent. Check the conversation before sending it again."
+		}
+		return nil, ierr.NewError("reply already attempted").WithHint(hint).Mark(ierr.ErrVersionConflict)
 	}
 	// Describe the message the first attempt sent, even if the retry carried a different body.
 	messageID := existing.Metadata["email_message_id"]
@@ -250,9 +253,18 @@ func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProvid
 	return newer, nil
 }
 
-// failThreadReply marks a console reply failed. A mailbox answer recorded while it was queued waited on it; with
-// the reply gone, that answer applies.
-func (s *reminderService) failThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, sendErr error) {
+// abandonThreadReply records a console reply that did not go through. One Nylas may have accepted stays queued and
+// marked uncertain, so it is not offered for sending again; a definite failure is marked failed, and a mailbox answer
+// recorded while it was queued, which waited on it, applies.
+func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
+	if reached && replySendUncertain(sendErr) {
+		uncertain := *log
+		uncertain.Metadata = lo.Assign(types.Metadata{}, log.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
+		if err := s.EmailLogRepo.Update(ctx, &uncertain); err != nil {
+			s.Logger.Error(ctx, "failed to mark a console reply as possibly sent", "thread_id", threadID, "error", err)
+		}
+		return
+	}
 	failed := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
 	if err := s.EmailLogRepo.Update(ctx, failed); err != nil {
 		return
@@ -262,14 +274,20 @@ func (s *reminderService) failThreadReply(ctx context.Context, log *emaillog.Ema
 	}
 }
 
+// replySendUncertain reports a send error after which Nylas may still have sent the reply: anything but a rejection
+// (4xx) or a rate limit, which send nothing.
+func replySendUncertain(err error) bool {
+	return !(nylas.IsRateLimited(err) || ierr.IsNotFound(err) || ierr.IsInvalidOperation(err) || ierr.IsValidation(err))
+}
+
 // sendThreadReply sends while share-locking the mailbox, as the reminder worker does: removing the mailbox waits for
 // a reply already going out, and a reply after the removal is refused rather than sent from a mailbox that is gone.
-func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (emailtypes.SendResult, error) {
-	var result emailtypes.SendResult
+// reached reports whether Nylas was called, so a failure before that is known to have sent nothing.
+func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
 	// Each send holds a writer connection for the provider call, so only a few run at once in a process.
 	release, err := acquireReplySendSlot(ctx)
 	if err != nil {
-		return result, err
+		return result, false, err
 	}
 	defer release()
 	var sendErr error
@@ -285,6 +303,7 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 				Mark(ierr.ErrInvalidOperation)
 			return nil
 		}
+		reached = true
 		result, sendErr = client.Send(ctx, grantID, email, replyTo)
 		sent = sendErr == nil
 		return nil
@@ -292,13 +311,15 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 	switch {
 	case sent:
 		// Out already: a failed commit of this read-only lock does not undo it.
-		return result, nil
-	case sendErr != nil && ierr.IsInvalidOperation(sendErr):
-		return result, sendErr
+		return result, true, nil
+	case sendErr != nil && !replySendUncertain(sendErr):
+		return result, reached, sendErr
 	case sendErr != nil:
-		return result, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
+		return result, reached, ierr.WithError(sendErr).
+			WithHint("The reply may have been sent. Check the conversation before sending it again.").
+			Mark(ierr.ErrServiceUnavailable)
 	default:
-		return result, err
+		return result, reached, err
 	}
 }
 

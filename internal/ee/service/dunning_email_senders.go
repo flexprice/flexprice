@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	domainConnection "github.com/flexprice/flexprice/internal/domain/connection"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -380,10 +378,25 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	if conn.ProviderType != types.SecretProviderNylas {
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
-	// The grant is read before archiving, while the connection can still decrypt it.
+	// The grant is read before archiving, while the connection can still decrypt it. The archive runs under a lock
+	// that confirms this grant is still the stored one, so a reconnect cannot swap in a grant that is then never
+	// revoked; a reconnect waiting on the lock finds the mailbox archived and does not patch it.
 	_, grantID, grantErr := nylasGrant(ctx, s.ServiceParams, id)
 	conn.Status = types.StatusArchived
-	if err := s.ConnectionRepo.Delete(ctx, conn); err != nil {
+	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if grantErr == nil {
+			current, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, id, s.EncryptionService.Hash(grantID))
+			if err != nil {
+				return err
+			}
+			if !current {
+				return ierr.NewError("email sender changed").
+					WithHint("The mailbox was reconnected while it was being removed; try removing it again").
+					Mark(ierr.ErrVersionConflict)
+			}
+		}
+		return s.ConnectionRepo.Delete(txCtx, conn)
+	}); err != nil {
 		return err
 	}
 	// Revoke the grant so Nylas stops reading the mailbox, unless the same mailbox is still connected in another
@@ -392,7 +405,7 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	if grantErr != nil {
 		return nil
 	}
-	shared, err := s.grantSharedElsewhere(ctx, conn)
+	shared, err := s.grantSharedElsewhere(ctx, conn.ID, s.EncryptionService.Hash(grantID))
 	if err != nil {
 		s.Logger.Error(ctx, "could not check other holders of the Nylas grant", "error", err, "connection_id", id)
 		return nil
@@ -408,9 +421,9 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 	return nil
 }
 
-// grantSharedElsewhere reports another live connection, in any tenant or environment, holding conn's Nylas grant.
-func (s *reminderService) grantSharedElsewhere(ctx context.Context, conn *domainConnection.Connection) (bool, error) {
-	hash := metadataString(conn.Metadata, "grant_hash")
+// grantSharedElsewhere reports another live connection, in any tenant or environment, holding the grant whose hash
+// is hash.
+func (s *reminderService) grantSharedElsewhere(ctx context.Context, connectionID, hash string) (bool, error) {
 	if hash == "" {
 		return false, nil
 	}
@@ -418,7 +431,7 @@ func (s *reminderService) grantSharedElsewhere(ctx context.Context, conn *domain
 		SELECT 1 FROM connections
 		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1 AND id <> $2
 		LIMIT 1`,
-		hash, conn.ID)
+		hash, connectionID)
 	if err != nil {
 		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
 	}

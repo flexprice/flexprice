@@ -717,3 +717,35 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, holds(hash), "archived")
 }
+
+// Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the
+// one it retired; a reconnect that swapped the grant in meanwhile leaves the mailbox in place for another try.
+func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		storedHash string
+		archived   bool
+	}{
+		{"the grant read is the stored one", recoveryGrant, true},
+		{"a reconnect swapped the grant in meanwhile", "newer-grant", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+			conns := f.svc.ConnectionRepo
+			conn, err := conns.Get(ctx, f.connID)
+			require.NoError(t, err)
+			require.NoError(t, conns.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
+
+			err = f.svc.DeleteEmailSender(ctx, f.connID)
+			_, getErr := conns.Get(ctx, f.connID)
+			if tc.archived {
+				require.NoError(t, err)
+				require.True(t, ierr.IsNotFound(getErr), "archived")
+				return
+			}
+			require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
+			require.NoError(t, getErr, "still connected")
+		})
+	}
+}

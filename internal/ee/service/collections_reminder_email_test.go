@@ -775,14 +775,16 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	conn := liveMailbox(ctx, t, f, notifications, "conn_ar", "grant")
 	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
 
-	_, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	_, reached, err := svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
 	require.NoError(t, err)
+	require.True(t, reached)
 	require.Equal(t, 1, calls)
 
 	conn.Status = types.StatusArchived
 	require.NoError(t, f.conns.Delete(ctx, conn))
-	_, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	_, reached, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
 	require.True(t, ierr.IsInvalidOperation(err), "refused: %v", err)
+	require.False(t, reached, "known to have sent nothing")
 	require.Equal(t, 1, calls, "nothing reaches Nylas from a removed mailbox")
 }
 
@@ -803,8 +805,9 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
 	}
 
-	_, err = svc.sendThreadReply(ctx, client, "conn_ar", "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	_, reached, err := svc.sendThreadReply(ctx, client, "conn_ar", "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
 	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
+	require.False(t, reached)
 	require.Zero(t, calls)
 
 	for range cap(replySendSlots) {
@@ -814,4 +817,42 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	release, err := acquireReplySendSlot(ctx)
 	require.NoError(t, err, "a freed slot is taken")
 	release()
+}
+
+// A reply Nylas may have accepted is not offered for sending again: its log stays queued and marked uncertain, and a
+// retry with the same key says to check the conversation. A rejection or rate limit sent nothing.
+func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	p := f.params(f.reminders)
+	svc := &reminderService{ServiceParams: p}
+	conn := liveMailbox(ctx, t, f, NewEmailNotificationService(p).(*emailNotificationService), "conn_ar", "grant")
+
+	_, reached, sendErr := svc.sendThreadReply(ctx, client, conn.ID, "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	require.True(t, reached)
+	require.True(t, replySendUncertain(sendErr), "a 5xx may have been sent: %v", sendErr)
+
+	key := "reply:thr_1:abc"
+	log := &emaillog.EmailLog{
+		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
+		IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "thr_1"}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.logs.Create(ctx, log))
+	svc.abandonThreadReply(ctx, log, "thr_1", reached, sendErr)
+	got, err := f.logs.Get(ctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: it may be out")
+	require.Equal(t, "true", got.Metadata[emailMetaSendUncertain])
+
+	_, err = svc.replayThreadReply(ctx, key)
+	require.ErrorContains(t, err, "reply already attempted")
+	require.Contains(t, errors.FlattenHints(err), "may already have been sent")
+
+	require.False(t, replySendUncertain(ierr.NewError("rejected").Mark(ierr.ErrValidation)), "a 4xx sent nothing")
 }
