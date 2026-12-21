@@ -203,6 +203,8 @@ const (
 	WebhookEventInvoiceUpdate          WebhookEventName = "invoice.update"
 	WebhookEventInvoicePaymentOverdue  WebhookEventName = "invoice.payment.overdue"
 	WebhookEventInvoicePaymentFailed   WebhookEventName = "invoice.payment.failed"
+	// WebhookEventInvoiceOverdue is published once per invoice by the overdue detector, when it first goes past due unpaid.
+	WebhookEventInvoiceOverdue WebhookEventName = "invoice.overdue"
 )
 
 // invoice sync event names

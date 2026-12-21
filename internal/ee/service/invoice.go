@@ -53,6 +53,8 @@ type InvoiceService interface {
 	// CheckInvoicePayable returns an invalid-operation error when the customer cannot pay the invoice now.
 	CheckInvoicePayable(ctx context.Context, inv *dto.InvoiceResponse) error
 	CreateOneOffInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error)
+	// MarkOverdueInvoices sets overdue_at on every invoice that newly went past due unpaid and publishes invoice.overdue once for each.
+	MarkOverdueInvoices(ctx context.Context) error
 	CreateEmptyDraftInvoice(ctx context.Context, req dto.CreateDraftInvoiceRequest) (*dto.InvoiceResponse, error)
 	CreateComputedDraftInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, bool, error)
 	FinalizeInvoice(ctx context.Context, id string, req dto.FinalizeInvoiceRequest) error

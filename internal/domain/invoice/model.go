@@ -101,6 +101,9 @@ type Invoice struct {
 	// last_computed_at is the timestamp when this invoice was last computed by ComputeInvoice
 	LastComputedAt *time.Time `json:"last_computed_at,omitempty"`
 
+	// overdue_at is when the overdue detector first saw this invoice past due and unpaid; set once.
+	OverdueAt *time.Time `json:"overdue_at,omitempty"`
+
 	// period_start is the start date of the billing period covered by this invoice
 	PeriodStart *time.Time `json:"period_start,omitempty"`
 
@@ -220,6 +223,7 @@ func FromEnt(e *ent.Invoice) *Invoice {
 		FinalizedAt:                e.FinalizedAt,
 		IssueDate:                  e.IssueDate,
 		LastComputedAt:             e.LastComputedAt,
+		OverdueAt:                  e.OverdueAt,
 		BillingPeriod:              lo.ToPtr(string(lo.FromPtr(e.BillingPeriod))),
 		PeriodStart:                e.PeriodStart,
 		PeriodEnd:                  e.PeriodEnd,

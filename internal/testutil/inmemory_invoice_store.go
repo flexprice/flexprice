@@ -146,6 +146,7 @@ func copyInvoice(inv *invoice.Invoice) *invoice.Invoice {
 		EnvironmentID:              inv.EnvironmentID,
 		RecalculatedInvoiceID:      inv.RecalculatedInvoiceID,
 		LastComputedAt:             inv.LastComputedAt,
+		OverdueAt:                  inv.OverdueAt,
 		SourceType:                 inv.SourceType,
 		IsManuallyEdited:           inv.IsManuallyEdited,
 		BaseModel:                  inv.BaseModel,
@@ -387,6 +388,56 @@ func (s *InMemoryInvoiceStore) ListFinalizationCandidates(ctx context.Context, a
 		return nil, err
 	}
 	return items[:min(limit, len(items))], nil
+}
+
+func newlyOverdue(inv *invoice.Invoice, dueAfter, now time.Time) bool {
+	return inv.Status == types.StatusPublished &&
+		inv.InvoiceStatus == types.InvoiceStatusFinalized &&
+		inv.OverdueAt == nil &&
+		inv.DueDate != nil && !inv.DueDate.Before(dueAfter) && inv.DueDate.Before(now) &&
+		inv.PaymentStatus != types.PaymentStatusSucceeded && inv.PaymentStatus != types.PaymentStatusOverpaid &&
+		inv.AmountRemaining.IsPositive()
+}
+
+func (s *InMemoryInvoiceStore) ListEnvironmentsWithNewlyOverdueInvoices(ctx context.Context, dueAfter, now time.Time) ([]types.TenantEnvironment, error) {
+	match := func(_ context.Context, inv *invoice.Invoice, _ interface{}) bool {
+		return newlyOverdue(inv, dueAfter, now)
+	}
+	items, err := s.InMemoryStore.List(ctx, nil, match, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var envs []types.TenantEnvironment
+	for _, inv := range items {
+		env := types.TenantEnvironment{TenantID: inv.TenantID, EnvironmentID: inv.EnvironmentID}
+		if !lo.Contains(envs, env) {
+			envs = append(envs, env)
+		}
+	}
+	return envs, nil
+}
+
+func (s *InMemoryInvoiceStore) MarkOverdue(ctx context.Context, dueAfter, now time.Time, limit int) ([]*invoice.Invoice, error) {
+	match := func(ctx context.Context, inv *invoice.Invoice, _ interface{}) bool {
+		return inv.TenantID == types.GetTenantID(ctx) && inv.EnvironmentID == types.GetEnvironmentID(ctx) && newlyOverdue(inv, dueAfter, now)
+	}
+	byDueDate := func(a, b *invoice.Invoice) bool { return a.DueDate.Before(*b.DueDate) }
+	items, err := s.InMemoryStore.List(ctx, nil, match, byDueDate)
+	if err != nil {
+		return nil, err
+	}
+
+	marked := make([]*invoice.Invoice, 0, min(limit, len(items)))
+	for _, inv := range items[:min(limit, len(items))] {
+		updated := copyInvoice(inv)
+		updated.OverdueAt = lo.ToPtr(now)
+		if err := s.InMemoryStore.Update(ctx, updated.ID, updated); err != nil {
+			return nil, err
+		}
+		marked = append(marked, copyInvoice(updated))
+	}
+	return marked, nil
 }
 
 func (s *InMemoryInvoiceStore) Count(ctx context.Context, filter *types.InvoiceFilter) (int, error) {

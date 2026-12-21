@@ -187,6 +187,10 @@ func (Invoice) Fields() []ent.Field {
 		field.Time("last_computed_at").
 			Optional().
 			Nillable(),
+		// overdue_at is set once, by the overdue detector, when the invoice first goes past due unpaid.
+		field.Time("overdue_at").
+			Optional().
+			Nillable(),
 		field.String("billing_period").
 			Optional().
 			Nillable().
@@ -330,6 +334,10 @@ func (Invoice) Indexes() []ent.Index {
 					IncludeColumns: []string{"id", "customer_id", "currency", "amount_due", "invoice_number"},
 				},
 			),
+		// Overdue detector: finalized invoices not yet marked overdue, read across tenants by due date.
+		index.Fields("due_date").
+			StorageKey("idx_invoices_overdue_pending").
+			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND (overdue_at IS NULL))")),
 		index.Fields("subscription_id", "period_start", "period_end").
 			StorageKey("idx_subscription_period_unique").
 			Annotations(entsql.IndexWhere("(((invoice_status)::text <> 'VOIDED'::text) AND (subscription_id IS NOT NULL))")),

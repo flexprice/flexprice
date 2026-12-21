@@ -19,6 +19,12 @@ type Repository interface {
 	Update(ctx context.Context, inv *Invoice) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.InvoiceFilter) ([]*Invoice, error)
+	// ListEnvironmentsWithNewlyOverdueInvoices returns, across all tenants, every environment holding a finalized,
+	// unpaid invoice that fell due in [dueAfter, now) and is not yet marked overdue (overdue detector only).
+	ListEnvironmentsWithNewlyOverdueInvoices(ctx context.Context, dueAfter, now time.Time) ([]types.TenantEnvironment, error)
+	// MarkOverdue sets overdue_at to now on up to limit of the environment's newly overdue invoices and returns
+	// them. An invoice is returned by exactly one call, so its invoice.overdue event is published once.
+	MarkOverdue(ctx context.Context, dueAfter, now time.Time, limit int) ([]*Invoice, error)
 	// ListFinalizationCandidates pages computed drafts across all tenants by id (scheduled jobs only).
 	ListFinalizationCandidates(ctx context.Context, afterID string, limit int) ([]*Invoice, error)
 	Count(ctx context.Context, filter *types.InvoiceFilter) (int, error)

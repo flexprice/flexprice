@@ -19,6 +19,7 @@ Manual / API-driven issuance, automated billing schedules, PSP webhooks promptin
 - Drafts get it when created and when their period moves; finalization re-derives it and caps it at `finalized_at`, so it is never in the future. A future `issue_date` is rejected on create.
 - **Due date** counts from the issue date. **`finalized_at`** stays the audit time of finalization.
 - The `invoice_finalized` journal entry and Stripe's `effective_at` use the issue date.
+- **`overdue_at`** is set once by the overdue detector (`InvoiceOverdueDetectorWorkflow`, a Temporal schedule every 15 minutes) when a finalized invoice with a balance first passes its due date. The same transaction writes the `invoice.overdue` system event, which goes out after commit; Dunning runs start from it. Invoices that fell due more than 7 days before the detector saw them are not marked, so a first run never replays old invoices. The read-side `invoice.payment.overdue`, published whenever the customer summary is read, is not a lifecycle event.
 
 Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** directly references global Temporal service at certain operations.
 

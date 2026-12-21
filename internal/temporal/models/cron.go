@@ -29,6 +29,9 @@ type SubscriptionAutoCancellationWorkflowResult struct{}
 // SubscriptionOverdueInvoicesWorkflowInput is the input for SubscriptionOverdueInvoicesWorkflow.
 type SubscriptionOverdueInvoicesWorkflowInput struct{}
 
+// InvoiceOverdueDetectorWorkflowInput is the input for InvoiceOverdueDetectorWorkflow.
+type InvoiceOverdueDetectorWorkflowInput struct{}
+
 // ===================== Wallet Credit Expiry =====================
 
 // WalletCreditExpiryWorkflowInput is the input for WalletCreditExpiryWorkflow.

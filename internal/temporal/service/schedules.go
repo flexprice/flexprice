@@ -48,6 +48,13 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
 		{
+			ID:        types.ScheduleIDInvoiceOverdueDetector,
+			Interval:  15 * time.Minute,
+			Workflow:  cronWorkflows.InvoiceOverdueDetectorWorkflow,
+			Input:     models.InvoiceOverdueDetectorWorkflowInput{},
+			TaskQueue: types.TemporalTaskQueueCron,
+		},
+		{
 			ID:        types.ScheduleIDWalletCreditExpiry,
 			Interval:  15 * time.Minute,
 			Workflow:  cronWorkflows.WalletCreditExpiryWorkflow,

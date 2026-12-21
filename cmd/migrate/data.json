@@ -125,6 +125,10 @@
             "description": "Fired when a new invoice is created in draft state"
         },
         {
+            "name": "invoice.overdue",
+            "description": "Fired once when an invoice first goes past its due date unpaid"
+        },
+        {
             "name": "invoice.payment.failed",
             "description": "Fired when a payment of an invoice does not succeed"
         },

@@ -88,6 +88,8 @@ type Invoice struct {
 	IssueDate *time.Time `json:"issue_date,omitempty"`
 	// LastComputedAt holds the value of the "last_computed_at" field.
 	LastComputedAt *time.Time `json:"last_computed_at,omitempty"`
+	// OverdueAt holds the value of the "overdue_at" field.
+	OverdueAt *time.Time `json:"overdue_at,omitempty"`
 	// BillingPeriod holds the value of the "billing_period" field.
 	BillingPeriod *types.BillingPeriod `json:"billing_period,omitempty"`
 	// PeriodStart holds the value of the "period_start" field.
@@ -170,7 +172,7 @@ func (*Invoice) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case invoice.FieldID, invoice.FieldTenantID, invoice.FieldStatus, invoice.FieldCreatedBy, invoice.FieldUpdatedBy, invoice.FieldEnvironmentID, invoice.FieldCustomerID, invoice.FieldSubscriptionID, invoice.FieldSubscriptionCustomerID, invoice.FieldInvoiceType, invoice.FieldInvoiceStatus, invoice.FieldPaymentStatus, invoice.FieldCurrency, invoice.FieldBillingEntityID, invoice.FieldDescription, invoice.FieldBillingPeriod, invoice.FieldInvoicePdfURL, invoice.FieldBillingReason, invoice.FieldInvoiceNumber, invoice.FieldIdempotencyKey, invoice.FieldRecalculatedInvoiceID, invoice.FieldSourceType, invoice.FieldTaxExemptionReasonCode:
 			values[i] = new(sql.NullString)
-		case invoice.FieldCreatedAt, invoice.FieldUpdatedAt, invoice.FieldDueDate, invoice.FieldPaidAt, invoice.FieldVoidedAt, invoice.FieldFinalizedAt, invoice.FieldIssueDate, invoice.FieldLastComputedAt, invoice.FieldPeriodStart, invoice.FieldPeriodEnd:
+		case invoice.FieldCreatedAt, invoice.FieldUpdatedAt, invoice.FieldDueDate, invoice.FieldPaidAt, invoice.FieldVoidedAt, invoice.FieldFinalizedAt, invoice.FieldIssueDate, invoice.FieldLastComputedAt, invoice.FieldOverdueAt, invoice.FieldPeriodStart, invoice.FieldPeriodEnd:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -413,6 +415,13 @@ func (_m *Invoice) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.LastComputedAt = new(time.Time)
 				*_m.LastComputedAt = value.Time
+			}
+		case invoice.FieldOverdueAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field overdue_at", values[i])
+			} else if value.Valid {
+				_m.OverdueAt = new(time.Time)
+				*_m.OverdueAt = value.Time
 			}
 		case invoice.FieldBillingPeriod:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -683,6 +692,11 @@ func (_m *Invoice) String() string {
 	builder.WriteString(", ")
 	if v := _m.LastComputedAt; v != nil {
 		builder.WriteString("last_computed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.OverdueAt; v != nil {
+		builder.WriteString("overdue_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

@@ -64,6 +64,7 @@ const (
 	TemporalCreditGrantProcessingWorkflow                  TemporalWorkflowType = "CreditGrantProcessingWorkflow"
 	TemporalSubscriptionAutoCancellationWorkflow           TemporalWorkflowType = "SubscriptionAutoCancellationWorkflow"
 	TemporalSubscriptionOverdueInvoicesWorkflow            TemporalWorkflowType = "SubscriptionOverdueInvoicesWorkflow"
+	TemporalInvoiceOverdueDetectorWorkflow                 TemporalWorkflowType = "InvoiceOverdueDetectorWorkflow"
 	TemporalBillingInstalmentsDueWorkflow                  TemporalWorkflowType = "BillingInstalmentsDueWorkflow"
 	TemporalEmailDispatchWorkflow                          TemporalWorkflowType = "EmailDispatchWorkflow"
 	TemporalWalletCreditExpiryWorkflow                     TemporalWorkflowType = "WalletCreditExpiryWorkflow"
@@ -140,6 +141,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalCreditGrantProcessingWorkflow,
 	TemporalSubscriptionAutoCancellationWorkflow,
 	TemporalSubscriptionOverdueInvoicesWorkflow,
+	TemporalInvoiceOverdueDetectorWorkflow,
 	TemporalBillingInstalmentsDueWorkflow,
 	TemporalEmailDispatchWorkflow,
 	TemporalWalletCreditExpiryWorkflow,

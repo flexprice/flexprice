@@ -447,6 +447,20 @@ func (_c *InvoiceCreate) SetNillableLastComputedAt(v *time.Time) *InvoiceCreate 
 	return _c
 }
 
+// SetOverdueAt sets the "overdue_at" field.
+func (_c *InvoiceCreate) SetOverdueAt(v time.Time) *InvoiceCreate {
+	_c.mutation.SetOverdueAt(v)
+	return _c
+}
+
+// SetNillableOverdueAt sets the "overdue_at" field if the given value is not nil.
+func (_c *InvoiceCreate) SetNillableOverdueAt(v *time.Time) *InvoiceCreate {
+	if v != nil {
+		_c.SetOverdueAt(*v)
+	}
+	return _c
+}
+
 // SetBillingPeriod sets the "billing_period" field.
 func (_c *InvoiceCreate) SetBillingPeriod(v types.BillingPeriod) *InvoiceCreate {
 	_c.mutation.SetBillingPeriod(v)
@@ -1050,6 +1064,10 @@ func (_c *InvoiceCreate) createSpec() (*Invoice, *sqlgraph.CreateSpec) {
 		_spec.SetField(invoice.FieldLastComputedAt, field.TypeTime, value)
 		_node.LastComputedAt = &value
 	}
+	if value, ok := _c.mutation.OverdueAt(); ok {
+		_spec.SetField(invoice.FieldOverdueAt, field.TypeTime, value)
+		_node.OverdueAt = &value
+	}
 	if value, ok := _c.mutation.BillingPeriod(); ok {
 		_spec.SetField(invoice.FieldBillingPeriod, field.TypeString, value)
 		_node.BillingPeriod = &value
@@ -1629,6 +1647,24 @@ func (u *InvoiceUpsert) UpdateLastComputedAt() *InvoiceUpsert {
 // ClearLastComputedAt clears the value of the "last_computed_at" field.
 func (u *InvoiceUpsert) ClearLastComputedAt() *InvoiceUpsert {
 	u.SetNull(invoice.FieldLastComputedAt)
+	return u
+}
+
+// SetOverdueAt sets the "overdue_at" field.
+func (u *InvoiceUpsert) SetOverdueAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldOverdueAt, v)
+	return u
+}
+
+// UpdateOverdueAt sets the "overdue_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateOverdueAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldOverdueAt)
+	return u
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (u *InvoiceUpsert) ClearOverdueAt() *InvoiceUpsert {
+	u.SetNull(invoice.FieldOverdueAt)
 	return u
 }
 
@@ -2434,6 +2470,27 @@ func (u *InvoiceUpsertOne) UpdateLastComputedAt() *InvoiceUpsertOne {
 func (u *InvoiceUpsertOne) ClearLastComputedAt() *InvoiceUpsertOne {
 	return u.Update(func(s *InvoiceUpsert) {
 		s.ClearLastComputedAt()
+	})
+}
+
+// SetOverdueAt sets the "overdue_at" field.
+func (u *InvoiceUpsertOne) SetOverdueAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetOverdueAt(v)
+	})
+}
+
+// UpdateOverdueAt sets the "overdue_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateOverdueAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateOverdueAt()
+	})
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (u *InvoiceUpsertOne) ClearOverdueAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearOverdueAt()
 	})
 }
 
@@ -3442,6 +3499,27 @@ func (u *InvoiceUpsertBulk) UpdateLastComputedAt() *InvoiceUpsertBulk {
 func (u *InvoiceUpsertBulk) ClearLastComputedAt() *InvoiceUpsertBulk {
 	return u.Update(func(s *InvoiceUpsert) {
 		s.ClearLastComputedAt()
+	})
+}
+
+// SetOverdueAt sets the "overdue_at" field.
+func (u *InvoiceUpsertBulk) SetOverdueAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetOverdueAt(v)
+	})
+}
+
+// UpdateOverdueAt sets the "overdue_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateOverdueAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateOverdueAt()
+	})
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (u *InvoiceUpsertBulk) ClearOverdueAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearOverdueAt()
 	})
 }
 

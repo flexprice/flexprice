@@ -94,6 +94,16 @@ func WebhookEventInvoiceUpdate() {}
 // @Router /webhook-events/invoice.payment.overdue [post]
 func WebhookEventInvoicePaymentOverdue() {}
 
+// WebhookEventInvoiceOverdue godoc
+// @Summary invoice.overdue
+// @Description Fired once per invoice, within about 15 minutes of it going past its due date while finalized and unpaid. Unlike `invoice.payment.overdue`, it is not repeated when the invoice is read. Doc-only for parsing.
+// @Tags Invoice
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.InvoiceWebhookPayload "Webhook payload"
+// @Router /webhook-events/invoice.overdue [post]
+func WebhookEventInvoiceOverdue() {}
+
 // WebhookEventInvoicePaymentFailed godoc
 // @Summary invoice.payment.failed
 // @Description Fired when a payment of an invoice does not succeed. `reason` is `payment_method_unavailable`, `provider_error` or `declined`; `is_auto_charge_attempt` is true when Flexprice charged the saved payment method. Doc-only for parsing.

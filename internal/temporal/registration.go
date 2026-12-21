@@ -86,6 +86,7 @@ type cronActivityBundle struct {
 	usageCheckpoint              *cronActivities.UsageCheckpointActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
+	invoiceOverdue               *cronActivities.InvoiceOverdueActivities
 	staleExportSweep             *cronActivities.StaleExportSweepActivities
 	arrReplay                    *cronActivities.ARRReplayActivities
 }
@@ -407,6 +408,7 @@ func RegisterWorkflowsAndActivities(
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
+		invoiceOverdue:               cronActivities.NewInvoiceOverdueActivities(service.NewInvoiceService(params), params.Logger),
 		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
 		arrReplay:                    cronActivities.NewARRReplayActivities(arrService, params.Logger),
 	}
@@ -742,6 +744,7 @@ func buildWorkerConfig(
 			cronWorkflows.CreditGrantProcessingWorkflow,
 			cronWorkflows.SubscriptionAutoCancellationWorkflow,
 			cronWorkflows.SubscriptionOverdueInvoicesWorkflow,
+			cronWorkflows.InvoiceOverdueDetectorWorkflow,
 			cronWorkflows.WalletCreditExpiryWorkflow,
 			cronWorkflows.SubscriptionBillingPeriodsWorkflow,
 			cronWorkflows.SubscriptionRenewalDueAlertsWorkflow,
@@ -770,6 +773,7 @@ func buildWorkerConfig(
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
 			cron.subscription.ProcessAutoCancellationActivity,
 			cron.subscription.ProcessOverdueSubscriptionInvoicesActivity,
+			cron.invoiceOverdue.MarkOverdueInvoicesActivity,
 			cron.walletCreditExpiry.ExpireCreditsActivity,
 			cron.subscription.UpdateBillingPeriodsActivity,
 			cron.subscription.ProcessRenewalDueAlertsActivity,

@@ -4694,3 +4694,70 @@ func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
 		})
 	}
 }
+
+func (s *InvoiceServiceSuite) TestMarkOverdueInvoices() {
+	ctx := s.GetContext()
+	now := time.Now().UTC()
+
+	tests := []struct {
+		name          string
+		status        types.InvoiceStatus
+		paymentStatus types.PaymentStatus
+		remaining     decimal.Decimal
+		dueDate       time.Time
+		overdueAt     *time.Time
+		wantMarked    bool
+	}{
+		{"finalized and unpaid past due", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(-time.Hour), nil, true},
+		{"not yet due", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(time.Hour), nil, false},
+		{"paid", types.InvoiceStatusFinalized, types.PaymentStatusSucceeded, decimal.Zero, now.Add(-time.Hour), nil, false},
+		{"draft", types.InvoiceStatusDraft, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(-time.Hour), nil, false},
+		{"voided", types.InvoiceStatusVoided, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(-time.Hour), nil, false},
+		{"already marked", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(-2 * time.Hour), lo.ToPtr(now.Add(-time.Hour)), false},
+		{"past the lookback", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.NewFromInt(10), now.Add(-overdueDetectionLookback - time.Hour), nil, false},
+	}
+
+	ids := make(map[string]string, len(tests))
+	for _, tt := range tests {
+		inv := &invoice.Invoice{
+			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+			CustomerID:      s.testData.customer.ID,
+			InvoiceType:     types.InvoiceTypeOneOff,
+			InvoiceStatus:   tt.status,
+			PaymentStatus:   tt.paymentStatus,
+			Currency:        "usd",
+			AmountDue:       decimal.NewFromInt(10),
+			AmountRemaining: tt.remaining,
+			DueDate:         lo.ToPtr(tt.dueDate),
+			OverdueAt:       tt.overdueAt,
+			BaseModel:       types.GetDefaultBaseModel(ctx),
+		}
+		inv.EnvironmentID = types.GetEnvironmentID(ctx)
+		s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+		ids[tt.name] = inv.ID
+	}
+
+	// The second run finds nothing new, so each invoice gets one event.
+	s.Require().NoError(s.service.MarkOverdueInvoices(ctx))
+	s.Require().NoError(s.service.MarkOverdueInvoices(ctx))
+
+	published := map[string]int{}
+	for _, e := range s.GetPublishedWebhooks() {
+		if e.EventName == types.WebhookEventInvoiceOverdue {
+			published[e.EntityID]++
+			s.Equal(invoiceOverdueEventID(e.EntityID), e.ID)
+		}
+	}
+
+	for _, tt := range tests {
+		got, err := s.invoiceRepo.Get(ctx, ids[tt.name])
+		s.Require().NoError(err)
+		if tt.wantMarked {
+			s.NotNil(got.OverdueAt, tt.name)
+			s.Equal(1, published[got.ID], tt.name)
+			continue
+		}
+		s.Equal(tt.overdueAt, got.OverdueAt, tt.name)
+		s.Zero(published[got.ID], tt.name)
+	}
+}

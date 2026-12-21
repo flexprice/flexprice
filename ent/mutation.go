@@ -57386,6 +57386,7 @@ type InvoiceMutation struct {
 	finalized_at                  *time.Time
 	issue_date                    *time.Time
 	last_computed_at              *time.Time
+	overdue_at                    *time.Time
 	billing_period                *types.BillingPeriod
 	period_start                  *time.Time
 	period_end                    *time.Time
@@ -59029,6 +59030,55 @@ func (m *InvoiceMutation) ResetLastComputedAt() {
 	delete(m.clearedFields, invoice.FieldLastComputedAt)
 }
 
+// SetOverdueAt sets the "overdue_at" field.
+func (m *InvoiceMutation) SetOverdueAt(t time.Time) {
+	m.overdue_at = &t
+}
+
+// OverdueAt returns the value of the "overdue_at" field in the mutation.
+func (m *InvoiceMutation) OverdueAt() (r time.Time, exists bool) {
+	v := m.overdue_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOverdueAt returns the old "overdue_at" field's value of the Invoice entity.
+// If the Invoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InvoiceMutation) OldOverdueAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOverdueAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOverdueAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOverdueAt: %w", err)
+	}
+	return oldValue.OverdueAt, nil
+}
+
+// ClearOverdueAt clears the value of the "overdue_at" field.
+func (m *InvoiceMutation) ClearOverdueAt() {
+	m.overdue_at = nil
+	m.clearedFields[invoice.FieldOverdueAt] = struct{}{}
+}
+
+// OverdueAtCleared returns if the "overdue_at" field was cleared in this mutation.
+func (m *InvoiceMutation) OverdueAtCleared() bool {
+	_, ok := m.clearedFields[invoice.FieldOverdueAt]
+	return ok
+}
+
+// ResetOverdueAt resets all changes to the "overdue_at" field.
+func (m *InvoiceMutation) ResetOverdueAt() {
+	m.overdue_at = nil
+	delete(m.clearedFields, invoice.FieldOverdueAt)
+}
+
 // SetBillingPeriod sets the "billing_period" field.
 func (m *InvoiceMutation) SetBillingPeriod(tp types.BillingPeriod) {
 	m.billing_period = &tp
@@ -59921,7 +59971,7 @@ func (m *InvoiceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *InvoiceMutation) Fields() []string {
-	fields := make([]string, 0, 49)
+	fields := make([]string, 0, 50)
 	if m.tenant_id != nil {
 		fields = append(fields, invoice.FieldTenantID)
 	}
@@ -60023,6 +60073,9 @@ func (m *InvoiceMutation) Fields() []string {
 	}
 	if m.last_computed_at != nil {
 		fields = append(fields, invoice.FieldLastComputedAt)
+	}
+	if m.overdue_at != nil {
+		fields = append(fields, invoice.FieldOverdueAt)
 	}
 	if m.billing_period != nil {
 		fields = append(fields, invoice.FieldBillingPeriod)
@@ -60145,6 +60198,8 @@ func (m *InvoiceMutation) Field(name string) (ent.Value, bool) {
 		return m.IssueDate()
 	case invoice.FieldLastComputedAt:
 		return m.LastComputedAt()
+	case invoice.FieldOverdueAt:
+		return m.OverdueAt()
 	case invoice.FieldBillingPeriod:
 		return m.BillingPeriod()
 	case invoice.FieldPeriodStart:
@@ -60252,6 +60307,8 @@ func (m *InvoiceMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldIssueDate(ctx)
 	case invoice.FieldLastComputedAt:
 		return m.OldLastComputedAt(ctx)
+	case invoice.FieldOverdueAt:
+		return m.OldOverdueAt(ctx)
 	case invoice.FieldBillingPeriod:
 		return m.OldBillingPeriod(ctx)
 	case invoice.FieldPeriodStart:
@@ -60529,6 +60586,13 @@ func (m *InvoiceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastComputedAt(v)
 		return nil
+	case invoice.FieldOverdueAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOverdueAt(v)
+		return nil
 	case invoice.FieldBillingPeriod:
 		v, ok := value.(types.BillingPeriod)
 		if !ok {
@@ -60757,6 +60821,9 @@ func (m *InvoiceMutation) ClearedFields() []string {
 	if m.FieldCleared(invoice.FieldLastComputedAt) {
 		fields = append(fields, invoice.FieldLastComputedAt)
 	}
+	if m.FieldCleared(invoice.FieldOverdueAt) {
+		fields = append(fields, invoice.FieldOverdueAt)
+	}
 	if m.FieldCleared(invoice.FieldBillingPeriod) {
 		fields = append(fields, invoice.FieldBillingPeriod)
 	}
@@ -60875,6 +60942,9 @@ func (m *InvoiceMutation) ClearField(name string) error {
 		return nil
 	case invoice.FieldLastComputedAt:
 		m.ClearLastComputedAt()
+		return nil
+	case invoice.FieldOverdueAt:
+		m.ClearOverdueAt()
 		return nil
 	case invoice.FieldBillingPeriod:
 		m.ClearBillingPeriod()
@@ -61024,6 +61094,9 @@ func (m *InvoiceMutation) ResetField(name string) error {
 		return nil
 	case invoice.FieldLastComputedAt:
 		m.ResetLastComputedAt()
+		return nil
+	case invoice.FieldOverdueAt:
+		m.ResetOverdueAt()
 		return nil
 	case invoice.FieldBillingPeriod:
 		m.ResetBillingPeriod()

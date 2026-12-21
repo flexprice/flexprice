@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/lib/pq"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/couponapplication"
@@ -845,6 +846,91 @@ func (r *invoiceRepository) List(ctx context.Context, filter *types.InvoiceFilte
 		result[i] = domainInvoice.FromEnt(inv)
 	}
 
+	return result, nil
+}
+
+// newlyOverdue matches finalized, unpaid invoices that fell due in [dueAfter, now) and are not yet marked overdue;
+// it reads idx_invoices_overdue_pending.
+func newlyOverdue(dueAfter, now time.Time) predicate.Invoice {
+	return invoice.And(
+		invoice.Status(string(types.StatusPublished)),
+		invoice.InvoiceStatus(types.InvoiceStatusFinalized),
+		invoice.OverdueAtIsNil(),
+		invoice.DueDateGTE(dueAfter),
+		invoice.DueDateLT(now),
+		invoice.PaymentStatusNotIn(types.PaymentStatusSucceeded, types.PaymentStatusOverpaid),
+		invoice.AmountRemainingGT(decimal.Zero),
+	)
+}
+
+func (r *invoiceRepository) ListEnvironmentsWithNewlyOverdueInvoices(ctx context.Context, dueAfter, now time.Time) ([]types.TenantEnvironment, error) {
+	span := StartRepositorySpan(ctx, "invoice", "list_environments_with_newly_overdue", nil)
+	defer FinishSpan(span)
+
+	var envs []types.TenantEnvironment
+	err := r.client.Reader(ctx).Invoice.Query().
+		Where(newlyOverdue(dueAfter, now)).
+		GroupBy(invoice.FieldTenantID, invoice.FieldEnvironmentID).
+		Scan(ctx, &envs)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list environments with overdue invoices").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return envs, nil
+}
+
+func (r *invoiceRepository) MarkOverdue(ctx context.Context, dueAfter, now time.Time, limit int) ([]*domainInvoice.Invoice, error) {
+	span := StartRepositorySpan(ctx, "invoice", "mark_overdue", map[string]interface{}{
+		"limit": limit,
+	})
+	defer FinishSpan(span)
+
+	client := r.client.Writer(ctx)
+	scope := invoice.And(
+		invoice.TenantID(types.GetTenantID(ctx)),
+		invoice.EnvironmentID(types.GetEnvironmentID(ctx)),
+		newlyOverdue(dueAfter, now),
+	)
+
+	ids, err := client.Invoice.Query().
+		Where(scope).
+		Order(ent.Asc(invoice.FieldDueDate), ent.Asc(invoice.FieldID)).
+		Limit(limit).
+		IDs(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to find overdue invoices").
+			Mark(ierr.ErrDatabase)
+	}
+	if len(ids) == 0 {
+		SetSpanSuccess(span)
+		return nil, nil
+	}
+
+	// The predicate is re-checked by the update, so a concurrent run gets each invoice back at most once.
+	rows, err := client.Invoice.Update().
+		Where(invoice.IDIn(ids...), scope).
+		SetOverdueAt(now).
+		SetUpdatedAt(now).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to mark invoices overdue").
+			Mark(ierr.ErrDatabase)
+	}
+
+	result := make([]*domainInvoice.Invoice, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, domainInvoice.FromEnt(row))
+	}
+
+	SetSpanSuccess(span)
 	return result, nil
 }
 
