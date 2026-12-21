@@ -128,7 +128,7 @@ func NewRouter(
 	}
 
 	// Add recovery middleware (panic recovery)
-	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
+	router.Use(gin.RecoveryWithWriter(middleware.RedactQueryWriter(logger.GetGinLogger())))
 
 	// Add our custom middleware in order
 	router.Use(

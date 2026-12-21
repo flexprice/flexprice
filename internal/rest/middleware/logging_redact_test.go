@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,4 +15,16 @@ func TestRedactQueryHidesOAuthCallbackValues(t *testing.T) {
 	require.Contains(t, got, "provider=nylas")
 	require.Equal(t, "limit=10&offset=0", redactQuery("limit=10&offset=0"))
 	require.Equal(t, "", redactQuery(""))
+}
+
+// A request line dumped when a handler panics keeps the path and other parameters, but not the callback's secrets.
+func TestRedactQueryWriterHidesOAuthCallbackValues(t *testing.T) {
+	var out strings.Builder
+	line := "GET /v1/settings/email-senders/oauth/callback?code=secret-code&provider=nylas&state=secret-state HTTP/1.1\r\n"
+	n, err := RedactQueryWriter(&out).Write([]byte(line))
+	require.NoError(t, err)
+	require.Equal(t, len(line), n)
+	require.NotContains(t, out.String(), "secret-code")
+	require.NotContains(t, out.String(), "secret-state")
+	require.Contains(t, out.String(), "/oauth/callback?code=REDACTED&provider=nylas&state=REDACTED HTTP/1.1")
 }

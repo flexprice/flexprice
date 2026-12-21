@@ -2,8 +2,11 @@ package middleware
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/logger"
@@ -110,4 +113,22 @@ func redactQuery(raw string) string {
 		return raw
 	}
 	return values.Encode()
+}
+
+// sensitiveQueryValue matches a sensitive query parameter's value in a logged request line.
+var sensitiveQueryValue = regexp.MustCompile(`([?&](?:` + strings.Join(sensitiveQueryParams, "|") + `)=)[^&\s]*`)
+
+// RedactQueryWriter hides sensitive query values in what is written through it, such as the request line gin's
+// recovery dumps when a handler panics.
+func RedactQueryWriter(w io.Writer) io.Writer {
+	return redactingWriter{w}
+}
+
+type redactingWriter struct{ w io.Writer }
+
+func (r redactingWriter) Write(p []byte) (int, error) {
+	if _, err := r.w.Write(sensitiveQueryValue.ReplaceAll(p, []byte("${1}REDACTED"))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
