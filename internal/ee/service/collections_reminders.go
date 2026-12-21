@@ -565,6 +565,12 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 			view.OriginalTone = original.OriginalTone
 			view.OriginalSubject = original.OriginalSubject
 			view.OriginalBody = original.OriginalBody
+			// A tone change alone rewrites the text from that tone's template; only typing differs from it.
+			written, err := s.render(r, c, rc, mail.tone)
+			if err != nil {
+				return dto.InvoiceReminderResponse{}, err
+			}
+			view.TextEdited = written.subject != mail.subject || written.body != mail.body
 		}
 	}
 

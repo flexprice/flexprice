@@ -360,8 +360,9 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
 	original, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
-	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
+	hand, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
 	require.NoError(t, err)
+	require.True(t, hand.TextEdited, "typed text is a hand edit")
 
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("final")})
 	require.NoError(t, err)
@@ -369,6 +370,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.True(t, strings.HasPrefix(toned.Subject, "Final notice: "), "the tone's template replaces the hand edit")
 	require.Contains(t, toned.Body, "This is a final notice")
 	require.True(t, toned.Edited)
+	require.False(t, toned.TextEdited, "a tone change alone is the template's text, nothing typed to lose")
 	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
 
@@ -377,6 +379,7 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.Equal(t, types.ReminderToneFirm, both.Tone)
 	require.Equal(t, "Mine again", both.Subject, "a subject in the same request is applied on top of the new tone")
 	require.Contains(t, both.Body, "Our records show")
+	require.True(t, both.TextEdited)
 }
 
 func TestReminder_Transitions(t *testing.T) {

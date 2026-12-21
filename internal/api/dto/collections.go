@@ -262,7 +262,9 @@ type InvoiceReminderResponse struct {
 	StatusReason  string               `json:"status_reason,omitempty"`
 	ApprovedAt    *time.Time           `json:"approved_at,omitempty"`
 	// Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.
-	Edited          bool               `json:"edited"`
+	Edited bool `json:"edited"`
+	// TextEdited is true when a person typed in the subject or body: the text differs from its tone's template.
+	TextEdited      bool               `json:"text_edited"`
 	OriginalTone    types.ReminderTone `json:"original_tone,omitempty"`
 	OriginalSubject string             `json:"original_subject,omitempty"`
 	OriginalBody    string             `json:"original_body,omitempty"`
