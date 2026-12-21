@@ -323,7 +323,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 			if err != nil || newer {
 				return err
 			}
-			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.CreatedAt)
+			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
 		}); err != nil {
 			s.Logger.Error(ctx, "failed to settle the reply state after an uncertain reply", "thread_id", threadID, "error", err)
 		}
@@ -333,7 +333,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 	if err := s.EmailLogRepo.Update(ctx, failed); err != nil {
 		return
 	}
-	if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
+	if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt); err != nil {
 		s.Logger.Error(ctx, "failed to settle the reply state after a failed reply", "thread_id", threadID, "error", err)
 	}
 }

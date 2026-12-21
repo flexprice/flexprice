@@ -539,14 +539,26 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 
 	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, logID)
 	require.NoError(t, err)
+	otherID := types.GenerateUUIDWithPrefix("elog")
+	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+		otherID, f.tenantID, recoveryEnv, threadID)
+	require.NoError(t, err)
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, queuedAt))
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.True(t, replied(), "another console reply still sending holds the answer")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, otherID)
+	require.NoError(t, err)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
 	require.False(t, replied(), "the console reply failed, so the mailbox answer stands")
 
 	again := f.reply("pthread-lost")
 	again.Date = time.Now().Add(2 * time.Second).Unix()
 	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, queuedAt))
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
 	require.True(t, replied(), "a customer message after the answer keeps the invoice in Replies")
 }
 
@@ -662,7 +674,7 @@ func TestAnswerFiledInSentWhileAConsoleReplyWasQueuedAppliesWhenItFails(t *testi
 	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, logID)
 	require.NoError(t, err)
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, queuedAt))
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
 	require.False(t, replied(), "filed in Sent after the reply was queued, so it was held and now applies")
 }
 

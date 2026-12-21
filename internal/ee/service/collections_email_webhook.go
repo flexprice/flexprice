@@ -415,9 +415,13 @@ func uncertainConsoleAnswer(ctx context.Context, p ServiceParams, threadID strin
 
 // settleAnswerHeldForConsoleReply applies a mailbox answer held back by a console reply that then failed: when the
 // thread's newest message is outbound and was recorded, or filed in Sent (updated_at), after that reply was queued.
-func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID string, queuedAt time.Time) error {
+// While another console reply to the thread still holds the answer, it is left to that reply.
+func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
+			return err
+		}
+		if held, err := consoleAnswerHeld(txCtx, p, threadID, mailbox); err != nil || held {
 			return err
 		}
 		rows, err := p.DB.Writer(txCtx).QueryContext(txCtx, `

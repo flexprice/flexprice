@@ -359,15 +359,11 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
 			return err
 		}
-		// Another console reply to the thread that still holds the answer settles it when it ends.
-		if held, err := consoleAnswerHeld(txCtx, s.ServiceParams, threadID, cur.FromAddress); err != nil || held {
-			return err
-		}
 		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, cur.Metadata[emailMetaAnsweredMessage], cur.FromAddress)
 		if err != nil || newer {
 			return err
 		}
-		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, cur.CreatedAt)
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, cur.FromAddress, cur.CreatedAt)
 	})
 }
 
