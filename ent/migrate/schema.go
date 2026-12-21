@@ -4122,6 +4122,7 @@ var (
 		{Name: "workflow_definition_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "version", Type: field.TypeInt},
 		{Name: "schema_version", Type: field.TypeInt},
+		{Name: "trigger_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "definition", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// WorkflowDefinitionVersionsTable holds the schema information for the "workflow_definition_versions" table.

@@ -477,16 +477,18 @@ func NewRouter(
 
 			definitions.POST("", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.CreateWorkflowDefinition)
 			definitions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowDefinitions)
+			definitions.POST("/search", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowDefinitions)
 			definitions.GET("/lookup/:lookup_key", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
 			definitions.GET("/:id", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinition)
 			definitions.PUT("/:id", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.UpdateWorkflowDefinition)
 			definitions.DELETE("/:id", write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.DeleteWorkflowDefinition)
-			definitions.GET("/:id/versions/:version", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
+			definitions.GET("/:id/version/:version", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
 		}
 
 		workflowActions := v1Private.Group("/workflows/actions")
 		{
 			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
+			workflowActions.POST("/search", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowActions)
 			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
 		}
 

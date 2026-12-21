@@ -8,10 +8,10 @@ import (
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/clock"
+	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
 	"github.com/lib/pq"
 )
 
@@ -20,14 +20,14 @@ type workflowDefinitionRepository struct {
 	queryOpts WorkflowDefinitionQueryOptions
 }
 
-func NewWorkflowDefinitionRepository(client postgres.IClient) workflows.Repository {
+func NewWorkflowDefinitionRepository(client postgres.IClient) domainWorkflowDefinition.Repository {
 	return &workflowDefinitionRepository{
 		client:    client,
 		queryOpts: WorkflowDefinitionQueryOptions{},
 	}
 }
 
-func (r *workflowDefinitionRepository) Create(ctx context.Context, f *workflows.WorkflowDefinition) error {
+func (r *workflowDefinitionRepository) Create(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition) error {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "create", map[string]interface{}{
@@ -73,7 +73,7 @@ func (r *workflowDefinitionRepository) Create(ctx context.Context, f *workflows.
 	return nil
 }
 
-func (r *workflowDefinitionRepository) Get(ctx context.Context, id string) (*workflows.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) Get(ctx context.Context, id string) (*domainWorkflowDefinition.WorkflowDefinition, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "get", map[string]interface{}{
@@ -104,10 +104,10 @@ func (r *workflowDefinitionRepository) Get(ctx context.Context, id string) (*wor
 	}
 
 	SetSpanSuccess(span)
-	return workflowDefinitionFromEnt(f), nil
+	return domainWorkflowDefinition.FromEnt(f), nil
 }
 
-func (r *workflowDefinitionRepository) GetByLookupKey(ctx context.Context, lookupKey string) (*workflows.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) GetByLookupKey(ctx context.Context, lookupKey string) (*domainWorkflowDefinition.WorkflowDefinition, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "get_by_lookup_key", map[string]interface{}{
@@ -139,10 +139,10 @@ func (r *workflowDefinitionRepository) GetByLookupKey(ctx context.Context, looku
 	}
 
 	SetSpanSuccess(span)
-	return workflowDefinitionFromEnt(f), nil
+	return domainWorkflowDefinition.FromEnt(f), nil
 }
 
-func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflows.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*domainWorkflowDefinition.WorkflowDefinition, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "list", map[string]interface{}{
@@ -162,7 +162,7 @@ func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.W
 	}
 
 	SetSpanSuccess(span)
-	return workflowDefinitionFromEntList(definitions), nil
+	return domainWorkflowDefinition.FromEntList(definitions), nil
 }
 
 func (r *workflowDefinitionRepository) Count(ctx context.Context, filter *types.WorkflowDefinitionFilter) (int, error) {
@@ -188,7 +188,7 @@ func (r *workflowDefinitionRepository) Count(ctx context.Context, filter *types.
 	return count, nil
 }
 
-func (r *workflowDefinitionRepository) SetCurrentVersion(ctx context.Context, id, name, versionID string) (*workflows.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) SetCurrentVersion(ctx context.Context, id, name, versionID string) (*domainWorkflowDefinition.WorkflowDefinition, error) {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "set_current_version", map[string]interface{}{
@@ -221,7 +221,7 @@ func (r *workflowDefinitionRepository) SetCurrentVersion(ctx context.Context, id
 	}
 
 	SetSpanSuccess(span)
-	return workflowDefinitionFromEnt(f), nil
+	return domainWorkflowDefinition.FromEnt(f), nil
 }
 
 func (r *workflowDefinitionRepository) Archive(ctx context.Context, id string) error {
@@ -327,36 +327,4 @@ func (o WorkflowDefinitionQueryOptions) applyEntityQueryOptions(_ context.Contex
 	}
 
 	return query
-}
-
-// workflowDefinitionFromEnt converts an ent Workflow to a domain Workflow.
-func workflowDefinitionFromEnt(e *ent.WorkflowDefinition) *workflows.WorkflowDefinition {
-	if e == nil {
-		return nil
-	}
-
-	return &workflows.WorkflowDefinition{
-		ID:               e.ID,
-		LookupKey:        e.LookupKey,
-		Name:             e.Name,
-		CurrentVersionID: e.CurrentVersionID,
-		EnvironmentID:    e.EnvironmentID,
-		BaseModel: types.BaseModel{
-			TenantID:  e.TenantID,
-			Status:    types.Status(e.Status),
-			CreatedAt: e.CreatedAt,
-			UpdatedAt: e.UpdatedAt,
-			CreatedBy: e.CreatedBy,
-			UpdatedBy: e.UpdatedBy,
-		},
-	}
-}
-
-// workflowDefinitionFromEntList converts ent Workflows to domain Workflows.
-func workflowDefinitionFromEntList(list []*ent.WorkflowDefinition) []*workflows.WorkflowDefinition {
-	out := make([]*workflows.WorkflowDefinition, 0, len(list))
-	for _, e := range list {
-		out = append(out, workflowDefinitionFromEnt(e))
-	}
-	return out
 }

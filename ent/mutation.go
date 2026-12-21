@@ -121110,6 +121110,7 @@ type WorkflowDefinitionVersionMutation struct {
 	addversion             *int
 	schema_version         *int
 	addschema_version      *int
+	trigger_type           *types.WorkflowTriggerType
 	definition             *jsontext.Value
 	appenddefinition       jsontext.Value
 	clearedFields          map[string]struct{}
@@ -121661,6 +121662,42 @@ func (m *WorkflowDefinitionVersionMutation) ResetSchemaVersion() {
 	m.addschema_version = nil
 }
 
+// SetTriggerType sets the "trigger_type" field.
+func (m *WorkflowDefinitionVersionMutation) SetTriggerType(ttt types.WorkflowTriggerType) {
+	m.trigger_type = &ttt
+}
+
+// TriggerType returns the value of the "trigger_type" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) TriggerType() (r types.WorkflowTriggerType, exists bool) {
+	v := m.trigger_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTriggerType returns the old "trigger_type" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldTriggerType(ctx context.Context) (v types.WorkflowTriggerType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTriggerType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTriggerType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTriggerType: %w", err)
+	}
+	return oldValue.TriggerType, nil
+}
+
+// ResetTriggerType resets all changes to the "trigger_type" field.
+func (m *WorkflowDefinitionVersionMutation) ResetTriggerType() {
+	m.trigger_type = nil
+}
+
 // SetDefinition sets the "definition" field.
 func (m *WorkflowDefinitionVersionMutation) SetDefinition(j jsontext.Value) {
 	m.definition = &j
@@ -121746,7 +121783,7 @@ func (m *WorkflowDefinitionVersionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowDefinitionVersionMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowdefinitionversion.FieldTenantID)
 	}
@@ -121776,6 +121813,9 @@ func (m *WorkflowDefinitionVersionMutation) Fields() []string {
 	}
 	if m.schema_version != nil {
 		fields = append(fields, workflowdefinitionversion.FieldSchemaVersion)
+	}
+	if m.trigger_type != nil {
+		fields = append(fields, workflowdefinitionversion.FieldTriggerType)
 	}
 	if m.definition != nil {
 		fields = append(fields, workflowdefinitionversion.FieldDefinition)
@@ -121808,6 +121848,8 @@ func (m *WorkflowDefinitionVersionMutation) Field(name string) (ent.Value, bool)
 		return m.Version()
 	case workflowdefinitionversion.FieldSchemaVersion:
 		return m.SchemaVersion()
+	case workflowdefinitionversion.FieldTriggerType:
+		return m.TriggerType()
 	case workflowdefinitionversion.FieldDefinition:
 		return m.Definition()
 	}
@@ -121839,6 +121881,8 @@ func (m *WorkflowDefinitionVersionMutation) OldField(ctx context.Context, name s
 		return m.OldVersion(ctx)
 	case workflowdefinitionversion.FieldSchemaVersion:
 		return m.OldSchemaVersion(ctx)
+	case workflowdefinitionversion.FieldTriggerType:
+		return m.OldTriggerType(ctx)
 	case workflowdefinitionversion.FieldDefinition:
 		return m.OldDefinition(ctx)
 	}
@@ -121919,6 +121963,13 @@ func (m *WorkflowDefinitionVersionMutation) SetField(name string, value ent.Valu
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSchemaVersion(v)
+		return nil
+	case workflowdefinitionversion.FieldTriggerType:
+		v, ok := value.(types.WorkflowTriggerType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTriggerType(v)
 		return nil
 	case workflowdefinitionversion.FieldDefinition:
 		v, ok := value.(jsontext.Value)
@@ -122053,6 +122104,9 @@ func (m *WorkflowDefinitionVersionMutation) ResetField(name string) error {
 		return nil
 	case workflowdefinitionversion.FieldSchemaVersion:
 		m.ResetSchemaVersion()
+		return nil
+	case workflowdefinitionversion.FieldTriggerType:
+		m.ResetTriggerType()
 		return nil
 	case workflowdefinitionversion.FieldDefinition:
 		m.ResetDefinition()

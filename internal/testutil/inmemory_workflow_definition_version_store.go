@@ -5,23 +5,23 @@ import (
 	"encoding/json"
 	"sort"
 
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
 )
 
-// InMemoryWorkflowDefinitionVersionStore implements workflows.VersionRepository.
+// InMemoryWorkflowDefinitionVersionStore implements workflowdefinition.VersionRepository.
 type InMemoryWorkflowDefinitionVersionStore struct {
-	*InMemoryStore[*workflows.Version]
+	*InMemoryStore[*workflowdefinition.Version]
 }
 
 func NewInMemoryWorkflowDefinitionVersionStore() *InMemoryWorkflowDefinitionVersionStore {
 	return &InMemoryWorkflowDefinitionVersionStore{
-		InMemoryStore: NewInMemoryStore[*workflows.Version](),
+		InMemoryStore: NewInMemoryStore[*workflowdefinition.Version](),
 	}
 }
 
-func copyWorkflowVersion(v *workflows.Version) *workflows.Version {
+func copyWorkflowVersion(v *workflowdefinition.Version) *workflowdefinition.Version {
 	if v == nil {
 		return nil
 	}
@@ -32,11 +32,11 @@ func copyWorkflowVersion(v *workflows.Version) *workflows.Version {
 	return &copied
 }
 
-func workflowVersionScopeMatches(ctx context.Context, v *workflows.Version) bool {
+func workflowVersionScopeMatches(ctx context.Context, v *workflowdefinition.Version) bool {
 	return v.TenantID == types.GetTenantID(ctx) && v.EnvironmentID == types.GetEnvironmentID(ctx)
 }
 
-func (s *InMemoryWorkflowDefinitionVersionStore) Create(ctx context.Context, v *workflows.Version) error {
+func (s *InMemoryWorkflowDefinitionVersionStore) Create(ctx context.Context, v *workflowdefinition.Version) error {
 	if v == nil {
 		return ierr.NewError("workflow definition version cannot be nil").
 			WithHint("Workflow definition version cannot be nil").
@@ -71,7 +71,7 @@ func (s *InMemoryWorkflowDefinitionVersionStore) Create(ctx context.Context, v *
 	return nil
 }
 
-func (s *InMemoryWorkflowDefinitionVersionStore) Get(ctx context.Context, id string) (*workflows.Version, error) {
+func (s *InMemoryWorkflowDefinitionVersionStore) Get(ctx context.Context, id string) (*workflowdefinition.Version, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -85,7 +85,7 @@ func (s *InMemoryWorkflowDefinitionVersionStore) Get(ctx context.Context, id str
 	return copyWorkflowVersion(v), nil
 }
 
-func (s *InMemoryWorkflowDefinitionVersionStore) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*workflows.Version, error) {
+func (s *InMemoryWorkflowDefinitionVersionStore) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*workflowdefinition.Version, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -116,7 +116,7 @@ func (s *InMemoryWorkflowDefinitionVersionStore) GetLatestNumber(ctx context.Con
 	return latest, nil
 }
 
-func (s *InMemoryWorkflowDefinitionVersionStore) ListByIDs(ctx context.Context, ids []string) ([]*workflows.Version, error) {
+func (s *InMemoryWorkflowDefinitionVersionStore) ListByIDs(ctx context.Context, ids []string) ([]*workflowdefinition.Version, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -128,7 +128,7 @@ func (s *InMemoryWorkflowDefinitionVersionStore) ListByIDs(ctx context.Context, 
 		wanted[id] = true
 	}
 
-	out := make([]*workflows.Version, 0, len(ids))
+	out := make([]*workflowdefinition.Version, 0, len(ids))
 	for _, v := range s.items {
 		if wanted[v.ID] && workflowVersionScopeMatches(ctx, v) {
 			out = append(out, copyWorkflowVersion(v))

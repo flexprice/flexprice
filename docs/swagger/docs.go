@@ -20748,7 +20748,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when building the workflow editor palette: every action a workflow can use, with its kind, category and version.",
+                "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.",
                 "produces": [
                     "application/json"
                 ],
@@ -20757,6 +20757,79 @@ const docTemplate = `{
                 ],
                 "summary": "List workflow actions",
                 "operationId": "listWorkflowActions",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "customer",
+                                "subscription"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "categories",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "expand",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "names",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "published",
+                            "deleted",
+                            "archived",
+                            "suppressed"
+                        ],
+                        "type": "string",
+                        "x-enum-varnames": [
+                            "StatusPublished",
+                            "StatusDeleted",
+                            "StatusArchived",
+                            "StatusSuppressed"
+                        ],
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -20764,8 +20837,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/ListWorkflowActionsResponse"
                         }
                     },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -20777,6 +20856,65 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/workflows/actions/search": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when searching the action palette with filters in the request body, for example by category.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workflow Actions"
+                ],
+                "summary": "Query workflow actions",
+                "operationId": "queryWorkflowActions",
+                "parameters": [
+                    {
+                        "description": "Filter",
+                        "name": "filter",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.WorkflowActionFilter"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListWorkflowActionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Workflows are disabled in this region",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/workflows/actions/{name}": {
@@ -20824,7 +20962,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -20944,7 +21082,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21000,7 +21138,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21053,7 +21191,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21071,6 +21209,65 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/workflows/definitions/search": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when searching the environment's workflows with filters in the request body. Returns the same page as listing workflows.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workflow"
+                ],
+                "summary": "Query workflow definitions",
+                "operationId": "queryWorkflowDefinitions",
+                "parameters": [
+                    {
+                        "description": "Filter",
+                        "name": "filter",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.WorkflowDefinitionFilter"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListWorkflowDefinitionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Workflows are disabled in this region",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/workflows/definitions/{id}": {
@@ -21106,7 +21303,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21175,7 +21372,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21232,7 +21429,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21252,7 +21449,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflows/definitions/{id}/versions/{version}": {
+        "/workflows/definitions/{id}/version/{version}": {
             "get": {
                 "security": [
                     {
@@ -21298,7 +21495,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Workflows are not enabled for this environment",
+                        "description": "Workflows are disabled in this region",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -21758,6 +21955,20 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/WalletTransactionResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListWorkflowActionsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkflowActionResponse"
                     }
                 },
                 "pagination": {
@@ -32427,17 +32638,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ListWorkflowActionsResponse": {
-            "type": "object",
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/WorkflowActionResponse"
-                    }
-                }
-            }
-        },
         "ManualBalanceDebitRequest": {
             "type": "object",
             "required": [
@@ -40030,6 +40230,9 @@ const docTemplate = `{
                 "tenant_id": {
                     "type": "string"
                 },
+                "trigger_type": {
+                    "$ref": "#/definitions/types.WorkflowTriggerType"
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -42488,8 +42691,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -42501,8 +42704,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -48703,6 +48906,110 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "types.WorkflowActionCategory": {
+            "type": "string",
+            "enum": [
+                "customer",
+                "subscription"
+            ],
+            "x-enum-varnames": [
+                "WorkflowActionCategoryCustomer",
+                "WorkflowActionCategorySubscription"
+            ]
+        },
+        "types.WorkflowActionFilter": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WorkflowActionCategory"
+                    }
+                },
+                "expand": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "maximum": 1000,
+                    "minimum": 1
+                },
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "order": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ]
+                },
+                "sort": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                }
+            }
+        },
+        "types.WorkflowDefinitionFilter": {
+            "type": "object",
+            "properties": {
+                "end_time": {
+                    "type": "string"
+                },
+                "expand": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "maximum": 1000,
+                    "minimum": 1
+                },
+                "lookup_keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "order": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ]
+                },
+                "sort": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                }
+            }
+        },
+        "types.WorkflowTriggerType": {
+            "type": "string",
+            "enum": [
+                "manual"
+            ],
+            "x-enum-varnames": [
+                "WorkflowTriggerTypeManual"
+            ]
         },
         "webhookDto.AlertWebhookPayload": {
             "type": "object",

@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ID filters vertices based on their ID field.
@@ -112,6 +113,12 @@ func Version(v int) predicate.WorkflowDefinitionVersion {
 // SchemaVersion applies equality check predicate on the "schema_version" field. It's identical to SchemaVersionEQ.
 func SchemaVersion(v int) predicate.WorkflowDefinitionVersion {
 	return predicate.WorkflowDefinitionVersion(sql.FieldEQ(FieldSchemaVersion, v))
+}
+
+// TriggerType applies equality check predicate on the "trigger_type" field. It's identical to TriggerTypeEQ.
+func TriggerType(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldEQ(FieldTriggerType, vc))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -692,6 +699,90 @@ func SchemaVersionLT(v int) predicate.WorkflowDefinitionVersion {
 // SchemaVersionLTE applies the LTE predicate on the "schema_version" field.
 func SchemaVersionLTE(v int) predicate.WorkflowDefinitionVersion {
 	return predicate.WorkflowDefinitionVersion(sql.FieldLTE(FieldSchemaVersion, v))
+}
+
+// TriggerTypeEQ applies the EQ predicate on the "trigger_type" field.
+func TriggerTypeEQ(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldEQ(FieldTriggerType, vc))
+}
+
+// TriggerTypeNEQ applies the NEQ predicate on the "trigger_type" field.
+func TriggerTypeNEQ(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldNEQ(FieldTriggerType, vc))
+}
+
+// TriggerTypeIn applies the In predicate on the "trigger_type" field.
+func TriggerTypeIn(vs ...types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.WorkflowDefinitionVersion(sql.FieldIn(FieldTriggerType, v...))
+}
+
+// TriggerTypeNotIn applies the NotIn predicate on the "trigger_type" field.
+func TriggerTypeNotIn(vs ...types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.WorkflowDefinitionVersion(sql.FieldNotIn(FieldTriggerType, v...))
+}
+
+// TriggerTypeGT applies the GT predicate on the "trigger_type" field.
+func TriggerTypeGT(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldGT(FieldTriggerType, vc))
+}
+
+// TriggerTypeGTE applies the GTE predicate on the "trigger_type" field.
+func TriggerTypeGTE(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldGTE(FieldTriggerType, vc))
+}
+
+// TriggerTypeLT applies the LT predicate on the "trigger_type" field.
+func TriggerTypeLT(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldLT(FieldTriggerType, vc))
+}
+
+// TriggerTypeLTE applies the LTE predicate on the "trigger_type" field.
+func TriggerTypeLTE(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldLTE(FieldTriggerType, vc))
+}
+
+// TriggerTypeContains applies the Contains predicate on the "trigger_type" field.
+func TriggerTypeContains(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldContains(FieldTriggerType, vc))
+}
+
+// TriggerTypeHasPrefix applies the HasPrefix predicate on the "trigger_type" field.
+func TriggerTypeHasPrefix(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldHasPrefix(FieldTriggerType, vc))
+}
+
+// TriggerTypeHasSuffix applies the HasSuffix predicate on the "trigger_type" field.
+func TriggerTypeHasSuffix(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldHasSuffix(FieldTriggerType, vc))
+}
+
+// TriggerTypeEqualFold applies the EqualFold predicate on the "trigger_type" field.
+func TriggerTypeEqualFold(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldEqualFold(FieldTriggerType, vc))
+}
+
+// TriggerTypeContainsFold applies the ContainsFold predicate on the "trigger_type" field.
+func TriggerTypeContainsFold(v types.WorkflowTriggerType) predicate.WorkflowDefinitionVersion {
+	vc := string(v)
+	return predicate.WorkflowDefinitionVersion(sql.FieldContainsFold(FieldTriggerType, vc))
 }
 
 // And groups predicates with the AND operator between them.
