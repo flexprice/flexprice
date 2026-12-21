@@ -334,6 +334,26 @@ func TestReminderEmail_PDFThatCannotBeProducedNeverHoldsTheEmail(t *testing.T) {
 	require.Empty(t, f.queued(t, ctx), "nothing is left queued")
 }
 
+func TestReminderEmail_WithoutObjectStorageThePDFIsRenderedIntoTheEmail(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.pdf = []byte("%PDF-a1")
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true, replyTo: "billing@flex.test"})
+
+	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
+	require.NoError(t, err)
+	f.dispatch(t, ctx)
+	require.Len(t, f.sent.all(), 1)
+	sent := f.sent.all()[0]
+	require.Len(t, sent.Attachments, 1)
+	require.Equal(t, "INV-a1.pdf", sent.Attachments[0].Filename)
+	require.Equal(t, f.pdf, sent.Attachments[0].Content)
+	require.Contains(t, sent.Text, "The invoice PDF is attached.")
+	require.Equal(t, emailPDFAttached, f.emails(t, ctx, "a1")[0].Metadata[emailMetaPDF])
+}
+
 func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)

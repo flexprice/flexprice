@@ -22,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	pdfdomain "github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -72,6 +73,16 @@ func (noStorage) ForPlatform(context.Context, storage.Purpose) (storagetypes.Sto
 	return nil, ierr.NewError("no object storage").Mark(ierr.ErrServiceUnavailable)
 }
 
+// renderedPDF renders every invoice to the same bytes, or fails when there are none.
+type renderedPDF struct{ data *[]byte }
+
+func (r renderedPDF) RenderInvoicePdf(context.Context, *pdfdomain.InvoiceData, *types.TemplateName) ([]byte, error) {
+	if len(*r.data) == 0 {
+		return nil, ierr.NewError("no pdf renderer").Mark(ierr.ErrSystem)
+	}
+	return *r.data, nil
+}
+
 // sentEmails is an email provider that keeps what it was asked to send.
 type sentEmails struct {
 	mu   sync.Mutex
@@ -114,9 +125,11 @@ type reminderFixture struct {
 	conns     *testutil.InMemoryConnectionStore
 	tokens    *testutil.InMemoryHostedInvoiceTokenStore
 	hostedURL string
-	emailOn   bool
-	sent      *sentEmails
-	lists     int
+	// pdf is what the invoice PDF renders to; nil makes rendering fail.
+	pdf     []byte
+	emailOn bool
+	sent    *sentEmails
+	lists   int
 }
 
 func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
@@ -157,6 +170,7 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
 		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens,
+		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
 		Config: &config.Configuration{
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
 			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},

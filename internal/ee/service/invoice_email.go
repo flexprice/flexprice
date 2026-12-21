@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -115,7 +116,15 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invoice.Invoice, view *render.Invoice, composed *composedEmail, maxBytes int) error {
 	src, err := invoiceSvc.pdfSource(ctx, inv, false)
 	if err != nil {
-		return err
+		if _, storeErr := invoiceSvc.StorageResolver.ForPlatform(ctx, storage.PurposeInvoice); storeErr == nil {
+			return err
+		}
+		// Without platform storage there is no copy to keep, so the PDF is rendered for this email alone.
+		data, renderErr := invoiceSvc.renderStoredInvoicePDF(ctx, inv.ID)
+		if renderErr != nil {
+			return renderErr
+		}
+		src = &invoicePDFSource{data: data}
 	}
 	return attachPDFFrom(ctx, src, inv, view, composed, maxBytes)
 }
@@ -140,7 +149,7 @@ func attachPDFFrom(ctx context.Context, src *invoicePDFSource, inv *invoice.Invo
 	}
 	if len(data) > maxBytes {
 		composed.metadata[emailMetaPDF] = emailPDFTooLarge
-		if view.ViewURL == "" {
+		if view.ViewURL == "" && src.store != nil {
 			// Without a hosted invoice page the email would carry no document at all, so link the stored PDF.
 			if view.PDFURL, err = src.store.PresignGet(ctx, src.key, src.presignExpiry); err != nil {
 				return err
