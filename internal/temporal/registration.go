@@ -341,7 +341,7 @@ func RegisterWorkflowsAndActivities(
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
 	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
-	subscriptionActions := service.NewSubscriptionWorkflowActions(params, subscriptionService, workflowRunService)
+	subscriptionActions := workflowsvc.NewSubscriptionActions(params, subscriptionService, workflowRunService)
 	subscriptionWorkflowActs := workflowRunActivities.NewSubscriptionWorkflowActivities(subscriptionActions)
 	workflowRunActivityFuncs := []interface{}{
 		lifecycle.MarkWorkflowRunStartedActivity,
