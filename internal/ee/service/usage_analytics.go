@@ -39,10 +39,11 @@ type UsageAnalyticsService interface {
 
 type usageAnalyticsService struct {
 	ServiceParams
+	configs usageanalytics.RollupConfigRepository
 }
 
-func NewUsageAnalyticsService(params ServiceParams) UsageAnalyticsService {
-	return &usageAnalyticsService{ServiceParams: params}
+func NewUsageAnalyticsService(params ServiceParams, configs usageanalytics.RollupConfigRepository) UsageAnalyticsService {
+	return &usageAnalyticsService{ServiceParams: params, configs: configs}
 }
 
 // billedSubscription is a requested customer's subscription with the subscription whose lines price it
@@ -81,6 +82,10 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 		return nil, err
 	}
 	q.CustomerID = cust.ID
+	rollup, err := s.planRollup(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 
 	meters, err := s.requestedMeters(ctx, q)
 	if err != nil {
@@ -114,6 +119,12 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 		}
 	}
 
+	if rollup != nil {
+		if err := s.validateRollupMeters(ctx, meters, in); err != nil {
+			return nil, err
+		}
+	}
+
 	// A meter excluded in any billing period is left out everywhere, so its usage is never half counted.
 	in.windows = lo.Filter(in.windows, func(w usageanalytics.LineWindow, _ int) bool {
 		_, excluded := in.excluded[w.MeterID]
@@ -131,11 +142,17 @@ func (s *usageAnalyticsService) GetBreakdown(ctx context.Context, req *dto.Usage
 			Mark(ierr.ErrValidation)
 	}
 
+	if rollup != nil {
+		if err := s.resolveRollupZones(ctx, rollup, cust, in.windows); err != nil {
+			return nil, err
+		}
+	}
 	result, err := s.UsageAnalyticsRepo.GetBreakdown(ctx, &usageanalytics.QueryParams{
 		TenantID:      types.GetTenantID(ctx),
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		Query:         q,
 		Lines:         in.windows,
+		Rollup:        rollup,
 	})
 	if err != nil {
 		return nil, err
