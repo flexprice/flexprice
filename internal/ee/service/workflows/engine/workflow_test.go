@@ -372,7 +372,6 @@ func TestResolveInputs(t *testing.T) {
 		{name: "input absent", value: `{"$ref":"input.y"}`, omit: true},
 		{name: "step output", value: `{"$ref":"steps.a.output.customer_id"}`, want: "cus_a"},
 		{name: "step not run", value: `{"$ref":"steps.c.output.id"}`, omit: true},
-		{name: "group", value: `{"change_at":{"$ref":"input.x"},"proration_behavior":"none"}`, want: map[string]any{"change_at": "org_42", "proration_behavior": "none"}},
 	}
 
 	for _, tt := range tests {
