@@ -1,14 +1,10 @@
-package activities
+package workflowrun
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 
 	"github.com/flexprice/flexprice/internal/ee/service/workflows"
-	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
-	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowRunActivities records workflow starts and results.
@@ -20,15 +16,8 @@ func NewWorkflowRunActivities(runService workflows.RunService) *WorkflowRunActiv
 	return &WorkflowRunActivities{runService: runService}
 }
 
-func scopedCtx(ctx context.Context, tenantID, environmentID, userID string) context.Context {
-	ctx = types.SetTenantID(ctx, tenantID)
-	ctx = types.SetEnvironmentID(ctx, environmentID)
-	ctx = types.SetUserID(ctx, userID)
-	return types.WithForceWriter(ctx)
-}
-
 func (a *WorkflowRunActivities) MarkWorkflowRunStartedActivity(ctx context.Context, in runner.MarkWorkflowRunStartedInput) (*runner.MarkWorkflowRunStartedOutput, error) {
-	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
+	ctx = runner.ScopeContext(ctx, in.TenantID, in.EnvironmentID, in.UserID)
 	final, err := a.runService.MarkStarted(ctx, in.WorkflowRunID, in.TemporalRunID)
 	if err != nil {
 		return nil, err
@@ -37,18 +26,6 @@ func (a *WorkflowRunActivities) MarkWorkflowRunStartedActivity(ctx context.Conte
 }
 
 func (a *WorkflowRunActivities) FinishWorkflowRunActivity(ctx context.Context, in runner.FinishWorkflowRunInput) error {
-	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
+	ctx = runner.ScopeContext(ctx, in.TenantID, in.EnvironmentID, in.UserID)
 	return a.runService.FinishRun(ctx, in.WorkflowRunID, in.Output, in.Error)
-}
-
-// decodeInputs decodes a step's resolved inputs into its action's input struct.
-func decodeInputs(in runner.WorkflowActionInput, out any) error {
-	raw, err := json.Marshal(in.Inputs)
-	if err == nil {
-		err = json.Unmarshal(raw, out)
-	}
-	if err != nil {
-		return &actions.StepError{Message: "The inputs of step " + in.StepID + " don't match the action: " + strings.TrimPrefix(err.Error(), "json: ") + "."}
-	}
-	return nil
 }
