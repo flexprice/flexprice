@@ -846,6 +846,12 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	}
 	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
 
+	// A concurrent request with the same key, refused at the log's unique key, is answered as a retry.
+	dup := *log
+	dup.ID = "elog_reply_dup"
+	_, err = svc.reserveThreadReply(ctx, "inv_1", &dup)
+	require.ErrorContains(t, err, "reply already attempted")
+
 	_, err = svc.replayThreadReply(ctx, "inv_other", key)
 	require.True(t, ierr.IsNotFound(err), "not shown under another invoice: %v", err)
 	_, err = svc.replayThreadReply(ctx, "inv_1", key)

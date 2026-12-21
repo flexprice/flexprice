@@ -75,8 +75,8 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey,
 		Metadata: types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: thread.replyToMessageID}, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
-	if err := s.EmailLogRepo.Create(ctx, log); err != nil {
-		return nil, err
+	if replayed, err := s.reserveThreadReply(ctx, invoiceID, log); replayed != nil || err != nil {
+		return replayed, err
 	}
 	result, reached, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
 		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
@@ -86,6 +86,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
 		return nil, sendErr
 	}
+	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
 	sentAt := clock.Now()
 	log.ProviderMessageID = &result.ProviderMessageID
 	log.SentAt = &sentAt
@@ -122,6 +123,16 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return nil, err
 	}
 	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"), ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
+}
+
+// reserveThreadReply creates the reply's log before it is sent. When a concurrent request with the same key created
+// it first, the reply is answered as that request's retry would be, so it is never sent twice.
+func (s *reminderService) reserveThreadReply(ctx context.Context, invoiceID string, log *emaillog.EmailLog) (*dto.EmailMessageResponse, error) {
+	err := s.EmailLogRepo.Create(ctx, log)
+	if ierr.IsAlreadyExists(err) {
+		return s.replayThreadReply(ctx, invoiceID, *log.IdempotencyKey)
+	}
+	return nil, err
 }
 
 // replayThreadReply answers a retried reply with the message its first attempt sent, or nil when the key is new.

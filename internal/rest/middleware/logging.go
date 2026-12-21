@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
 // LoggingMiddleware returns a gin middleware that logs HTTP requests using our
@@ -115,8 +116,23 @@ func redactQuery(raw string) string {
 	return values.Encode()
 }
 
-// sensitiveQueryValue matches a sensitive query parameter's value in a logged request line.
-var sensitiveQueryValue = regexp.MustCompile(`([?&](?:` + strings.Join(sensitiveQueryParams, "|") + `)=)[^&\s]*`)
+// loggedQuery matches a query string in a logged request line.
+var loggedQuery = regexp.MustCompile(`\?[^\s]*`)
+
+// redactLoggedQueries hides sensitive values in every query string of a logged line. Names are compared decoded,
+// as the handler reads them, so an encoded name such as %63ode is caught too.
+func redactLoggedQueries(line []byte) []byte {
+	return loggedQuery.ReplaceAllFunc(line, func(query []byte) []byte {
+		pairs := strings.Split(string(query[1:]), "&")
+		for i, pair := range pairs {
+			name, _, hasValue := strings.Cut(pair, "=")
+			if decoded, err := url.QueryUnescape(name); err == nil && hasValue && lo.Contains(sensitiveQueryParams, decoded) {
+				pairs[i] = name + "=REDACTED"
+			}
+		}
+		return []byte("?" + strings.Join(pairs, "&"))
+	})
+}
 
 // RedactQueryWriter hides sensitive query values in what is written through it, such as the request line gin's
 // recovery dumps when a handler panics.
@@ -127,7 +143,7 @@ func RedactQueryWriter(w io.Writer) io.Writer {
 type redactingWriter struct{ w io.Writer }
 
 func (r redactingWriter) Write(p []byte) (int, error) {
-	if _, err := r.w.Write(sensitiveQueryValue.ReplaceAll(p, []byte("${1}REDACTED"))); err != nil {
+	if _, err := r.w.Write(redactLoggedQueries(p)); err != nil {
 		return 0, err
 	}
 	return len(p), nil

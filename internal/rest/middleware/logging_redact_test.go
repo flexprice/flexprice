@@ -28,3 +28,13 @@ func TestRedactQueryWriterHidesOAuthCallbackValues(t *testing.T) {
 	require.NotContains(t, out.String(), "secret-state")
 	require.Contains(t, out.String(), "/oauth/callback?code=REDACTED&provider=nylas&state=REDACTED HTTP/1.1")
 }
+
+// A name encoded in the request, read decoded by the handler, is redacted too.
+func TestRedactQueryWriterDecodesParameterNames(t *testing.T) {
+	var out strings.Builder
+	_, err := RedactQueryWriter(&out).Write([]byte("GET /callback?%63ode=secret-code&st%61te=secret-state&provider=nylas HTTP/1.1"))
+	require.NoError(t, err)
+	require.NotContains(t, out.String(), "secret-code")
+	require.NotContains(t, out.String(), "secret-state")
+	require.Contains(t, out.String(), "provider=nylas")
+}
