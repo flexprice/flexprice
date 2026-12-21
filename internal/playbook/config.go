@@ -178,7 +178,8 @@ func DefaultConfig() Config {
 // CatchAllName is the name of the locked catch-all every environment gets.
 const CatchAllName = "Standard reminders"
 
-// CatchAllConfig is the locked catch-all: no conditions, three reminders, each approved by a person.
+// CatchAllConfig is the locked catch-all: no conditions, three reminders, each approved by a person,
+// handed to the account owner after 45 days overdue.
 func CatchAllConfig() Config {
 	cfg := DefaultConfig()
 	cfg.Steps = []Step{
@@ -186,6 +187,7 @@ func CatchAllConfig() Config {
 		catchAllStep("s2", "Firm reminder", 7, types.ReminderToneFirm),
 		catchAllStep("s3", "Final notice", 10, types.ReminderToneFinal),
 	}
+	cfg.Stop.AfterDaysOverdue = 45
 	return cfg
 }
 

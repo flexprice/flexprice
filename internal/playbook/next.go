@@ -168,23 +168,16 @@ func RecordPromise(cfg Config, st *State, in PromiseInput, now time.Time) Promis
 	return PromiseDecisionAccepted
 }
 
-// EndHold marks the active promise missed once its hold is over. The step it held, if any, takes the
-// "promise missed" wording; NextAction then puts it at max(its own due date, now).
+// EndHold marks the active promise missed once its hold is over. The next step takes the "promise
+// missed" wording; NextAction puts it at max(its own due date, now).
 func EndHold(cfg Config, st *State, now time.Time) bool {
 	p := st.ActivePromise()
 	if p == nil || p.HoldEnd == nil || now.Before(*p.HoldEnd) {
 		return false
 	}
 	p.Status = PromiseMissed
-	if st.NextStep < len(cfg.Steps) {
-		w := newWindow(cfg, st)
-		base := st.OverdueAt
-		if st.LastSendAt != nil {
-			base = *st.LastSendAt
-		}
-		own := base.In(w.loc).AddDate(0, 0, cfg.Steps[st.NextStep].WaitDays)
-		st.MissedWording = !own.After(*p.HoldEnd)
-	}
+	// The next step mentions the missed promise whether it was held or is still ahead of its own date.
+	st.MissedWording = st.NextStep < len(cfg.Steps)
 	return true
 }
 

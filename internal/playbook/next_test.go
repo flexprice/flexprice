@@ -183,7 +183,7 @@ func TestHoldNeverAddsAnEmail(t *testing.T) {
 	assert.Equal(t, ActionStep, next.Kind)
 	assert.Equal(t, "s2", next.StepID)
 	assert.Equal(t, utc(time.December, 11, 9), *next.At, "the firm reminder was not yet due, so it keeps its own date")
-	assert.False(t, next.PromiseMissed)
+	assert.True(t, next.PromiseMissed, "it still mentions the missed promise")
 }
 
 func TestPaymentKeepsThePromise(t *testing.T) {
