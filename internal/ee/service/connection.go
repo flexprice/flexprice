@@ -980,6 +980,17 @@ func (s *connectionService) applyManagedStorageConfig(ctx context.Context, conn 
 	return nil
 }
 
+// refuseMailboxConnection keeps mailbox connections to the super-admin email sender routes, which own their
+// address, default and grant revocation.
+func refuseMailboxConnection(conn *connection.Connection) error {
+	if conn.ProviderType != types.SecretProviderNylas {
+		return nil
+	}
+	return ierr.NewError("mailbox connections are managed under email senders").
+		WithHint("Change or disconnect a mailbox from Settings > Email senders").
+		Mark(ierr.ErrValidation)
+}
+
 func (s *connectionService) UpdateConnection(ctx context.Context, id string, req dto.UpdateConnectionRequest) (*dto.ConnectionResponse, error) {
 	s.Logger.Debug(ctx, "updating connection", "connection_id", id)
 
@@ -987,6 +998,9 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 	conn, err := s.ConnectionRepo.Get(ctx, id)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to get connection for update", "error", err, "connection_id", id)
+		return nil, err
+	}
+	if err := refuseMailboxConnection(conn); err != nil {
 		return nil, err
 	}
 
@@ -1225,6 +1239,9 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 	conn, err := s.ConnectionRepo.Get(ctx, id)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to get connection for deletion", "error", err, "connection_id", id)
+		return err
+	}
+	if err := refuseMailboxConnection(conn); err != nil {
 		return err
 	}
 
