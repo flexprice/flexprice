@@ -83,27 +83,26 @@ func (c NotificationConfig) Validate() error {
 
 **File:** `internal/domain/settings/defaults.go`
 
-Add your default configuration to `GetDefaults()`:
+`GetDefaults()` builds its result from three tables. Add the default value to `typedDefaults()` (or to `rawDefaults()` when the value is a plain map), and its description to `descriptionsByKey`:
 
 ```go
-func GetDefaults() map[SettingKey]DefaultSettingValue {
-    return map[SettingKey]DefaultSettingValue{
+func typedDefaults() map[types.SettingKey]any {
+    return map[types.SettingKey]any{
         // ... existing settings ...
-        
-        SettingKeyNotificationConfig: {
-            Key: SettingKeyNotificationConfig,
-            DefaultValue: map[string]interface{}{
-                "email_enabled": true,
-                "slack_enabled": false,
-                "webhook_url":   "",
-                "retry_count":   3,
-            },
-            Description: "Notification preferences and retry configuration",
-            Required:    true,
+        types.SettingKeyNotificationConfig: NotificationConfig{  // ← NEW
+            EmailEnabled: true,
+            RetryCount:   3,
         },
     }
 }
+
+var descriptionsByKey = map[types.SettingKey]string{
+    // ... existing settings ...
+    types.SettingKeyNotificationConfig: "Notification preferences and retry configuration",  // ← NEW
+}
 ```
+
+`TestGetDefaults_EveryKeyHasValueAndValidator` fails if a key has a description but no value or validator.
 
 ---
 
@@ -111,34 +110,16 @@ func GetDefaults() map[SettingKey]DefaultSettingValue {
 
 **File:** `internal/domain/settings/validate.go`
 
-Add your setting to the validation switch in `ValidateValue()`:
+Register a validator in `validatorsByKey`. `decodeAndValidate[T]` decodes the value into `T` and calls its `Validate()`:
 
 ```go
-func ValidateValue(key string, value map[string]interface{}) error {
-    if value == nil {
-        return errors.New("value cannot be nil")
-    }
-
-    settingKey := SettingKey(key)
-
-    switch settingKey {
-    case SettingKeyInvoiceConfig:
-        // ... existing cases ...
-    
-    case SettingKeyNotificationConfig:  // ← NEW
-        config, err := convertToStruct[NotificationConfig](value)
-        if err != nil {
-            return err
-        }
-        return config.Validate()
-
-    default:
-        return ierr.NewErrorf("unknown setting key: %s", key).
-            WithHintf("Unknown setting key: %s", key).
-            Mark(ierr.ErrValidation)
-    }
+var validatorsByKey = map[types.SettingKey]func(value map[string]interface{}) error{
+    // ... existing settings ...
+    types.SettingKeyNotificationConfig: decodeAndValidate[NotificationConfig],  // ← NEW
 }
 ```
+
+A setting that needs a check before decoding gets its own function in `validate.go`, like `validateInvoiceConfig`.
 
 ---
 
@@ -231,35 +212,26 @@ func (c PaymentConfig) Validate() error {
 // internal/domain/settings/defaults.go
 
 // 3. Add to defaults
-func GetDefaults() map[SettingKey]DefaultSettingValue {
-    return map[SettingKey]DefaultSettingValue{
-        SettingKeyPaymentConfig: {
-            Key: SettingKeyPaymentConfig,
-            DefaultValue: map[string]interface{}{
-                "provider":              "stripe",
-                "auto_capture_enabled":  true,
-                "timeout_seconds":       60,
-                "allowed_currencies":    []string{"USD", "EUR"},
-            },
-            Description: "Payment gateway configuration",
-            Required:    true,
+func typedDefaults() map[types.SettingKey]any {
+    return map[types.SettingKey]any{
+        types.SettingKeyPaymentConfig: PaymentConfig{
+            Provider:           "stripe",
+            AutoCaptureEnabled: true,
+            TimeoutSeconds:     60,
+            AllowedCurrencies:  []string{"USD", "EUR"},
         },
     }
+}
+
+var descriptionsByKey = map[types.SettingKey]string{
+    types.SettingKeyPaymentConfig: "Payment gateway configuration",
 }
 
 // internal/domain/settings/validate.go
 
 // 4. Add to validation
-func ValidateValue(key string, value map[string]interface{}) error {
-    settingKey := SettingKey(key)
-    switch settingKey {
-    case SettingKeyPaymentConfig:
-        config, err := convertToStruct[PaymentConfig](value)
-        if err != nil {
-            return err
-        }
-        return config.Validate()
-    }
+var validatorsByKey = map[types.SettingKey]func(value map[string]interface{}) error{
+    types.SettingKeyPaymentConfig: decodeAndValidate[PaymentConfig],
 }
 
 // 5. Add to service layer (internal/ee/service/settings.go)
@@ -371,8 +343,8 @@ Before submitting your PR, ensure:
 
 - [ ] Setting key constant added
 - [ ] Typed struct created with `Validate()` method
-- [ ] Default values added to `GetDefaults()`
-- [ ] Validation case added to `ValidateValue()`
+- [ ] Default value added to `typedDefaults()` or `rawDefaults()`, description to `descriptionsByKey`
+- [ ] Validator added to `validatorsByKey`
 - [ ] Service layer `GetSettingByKey` updated
 - [ ] Service layer `UpdateSettingByKey` updated
 - [ ] Service layer `DeleteSettingByKey` updated
@@ -411,8 +383,8 @@ Before submitting your PR, ensure:
 
 **Solution:** Check these 6 locations:
 1. Constant defined in `internal/types/settings.go`
-2. Added to `GetDefaults()` 
-3. Added to `ValidateValue()` switch
+2. Default and description added (`typedDefaults()`/`rawDefaults()`, `descriptionsByKey`)
+3. Validator added to `validatorsByKey`
 4. Added to `GetSettingByKey()` switch
 5. Added to `UpdateSettingByKey()` switch
 6. Added to `DeleteSettingByKey()` switch
@@ -445,7 +417,7 @@ Before submitting your PR, ensure:
 **Cause:** Defaults not set properly.
 
 **Solution:**
-1. Check defaults are in `GetDefaults()`
+1. Check the value is in `typedDefaults()` or `rawDefaults()` and the key is in `descriptionsByKey`
 2. Service automatically returns defaults on NotFound
 
 ---
@@ -487,8 +459,8 @@ You only need to:
 **The 5 Steps:**
 1. Define setting key constant
 2. Create typed struct with `Validate()` method
-3. Add default values to `GetDefaults()`
-4. Add validation case to `ValidateValue()`
+3. Add the default to `typedDefaults()` or `rawDefaults()` and its description to `descriptionsByKey`
+4. Add a validator to `validatorsByKey`
 5. Add 3 switch cases in service layer
 
 **Run Tests:**
