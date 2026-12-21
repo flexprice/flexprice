@@ -251,7 +251,7 @@ func (s *definitionService) ListActions(ctx context.Context, filter *types.Workf
 		return nil, err
 	}
 
-	var matched []dto.WorkflowActionResponse
+	matched := make([]dto.WorkflowActionResponse, 0)
 	for _, a := range s.catalog.List() {
 		if len(filter.Names) > 0 && !slices.Contains(filter.Names, a.Name) {
 			continue
