@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"context"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
@@ -133,7 +134,7 @@ func (a *ReportActivities) reportRecord(
 	if len(reportableConns) == 0 {
 		return // the subscription holds no agreement on any connected marketplace right now
 	}
-	reportedMarketplaces := a.reporter.reportRecordToMarketplaces(ctx, rec, reportableConns)
+	reportedMarketplaces, failures := a.reporter.reportRecordToMarketplaces(ctx, rec, reportableConns)
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
@@ -145,11 +146,24 @@ func (a *ReportActivities) reportRecord(
 			"agreement_id", entry.AgreementID, "reporting_id", entry.ReportingID)
 	}
 
-	if err := a.usageRecordRepo.MarkSynced(ctx, rec.ID, rec.Syncs, rec.Synced); err != nil {
+	syncSaveErr := a.usageRecordRepo.MarkSynced(ctx, rec.ID, rec.Syncs, rec.Synced)
+	if syncSaveErr != nil {
 		a.logger.Error(ctx, "marketplace usage report: failed to record usage sync state",
 			"tenant_id", tenantID, "environment_id", environmentID,
-			"subscription_id", rec.SubscriptionID, "usage_record_id", rec.ID, "error", err, "stage", "mark_synced")
+			"subscription_id", rec.SubscriptionID, "usage_record_id", rec.ID, "error", syncSaveErr, "stage", "mark_synced")
 		rec.Synced = false
+	}
+
+	for _, marketplaceConn := range reportableConns {
+		marketplace := string(marketplaceConn.conn.ProviderType)
+		switch failure, failed := failures[marketplace]; {
+		case syncSaveErr == nil && slices.Contains(reportedMarketplaces, marketplace):
+			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportSucceeded, rec, marketplaceConn, nil)
+		case failed:
+			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportFailed, rec, marketplaceConn, failure)
+		default:
+			// Already synced in an earlier run or skipped (e.g. Azure $0): no webhook.
+		}
 	}
 
 	// A record that reached every marketplace it has an agreement on but was skipped by all of them is not a

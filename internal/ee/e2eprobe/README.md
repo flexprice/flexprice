@@ -56,14 +56,12 @@ The probe listens on `E2EPROBE_LISTENER_PORT` (default 8765):
   suite and no persona has trait payment (auto-charge, checkout-link,
   payment-methods)`. That line is the gap list.
 - **How it is doing:** the dashboard at `/` (port-forward the service), or
-  `/status` and `/history` for the same data as JSON. Incidents reach Slack,
-  the structured log and OTEL spans; per-run traces are exported when OTEL is
-  enabled. The incident tracker's state, including the recent-run history, is
-  a JSON file (`E2EPROBE_STATE_FILE`) that survives container restarts, so no
+  `/status` and `/history` for the same data as JSON. Incidents reach Slack
+  and the structured log. The incident tracker's state, including the
+  recent-run history, is a JSON file (`E2EPROBE_STATE_FILE`) that survives container restarts, so no
   database is needed for a single-replica probe. Failed and skipped runs keep
   the ids they touched, including the server's `X-Request-ID`, so a failure can
-  be matched with the server's own log line. Longer retention belongs to the
-  OTEL backend.
+  be matched with the server's own log line.
 
 ```bash
 kubectl port-forward -n <namespace> svc/flexprice-e2eprobe 8765:8765
@@ -101,7 +99,7 @@ the **suite file**.
 | `E2EPROBE_SLACK_WEBHOOK_URL`, `E2EPROBE_SLACK_BOT_TOKEN`, `E2EPROBE_SLACK_CHANNEL` | Slack delivery; bot token wins and needs a channel | empty: Slack off |
 | `E2EPROBE_REGION` | label on every alert, `/status` and the bundle | empty: the API host |
 | `E2EPROBE_TENANT_ID`, `E2EPROBE_ENVIRONMENT_ID` | tenant and environment on every alert until the API names them | empty: read off the first customer response, which wins over a configured value |
-| `E2EPROBE_ENABLED`, `E2EPROBE_DRY_RUN`, `E2EPROBE_LOG_LEVEL`, `E2EPROBE_LISTENER_PORT`, `E2EPROBE_OTEL_ENABLED` | process knobs | `true`, `false`, `info`, `8765`, `false` |
+| `E2EPROBE_ENABLED`, `E2EPROBE_DRY_RUN`, `E2EPROBE_LOG_LEVEL`, `E2EPROBE_LISTENER_PORT` | process knobs | `true`, `false`, `info`, `8765` |
 
 Removed: `E2EPROBE_CHECK_*`, `E2EPROBE_PAYMENTS_*`, `E2EPROBE_BILLING_MATRIX_*`,
 `E2EPROBE_EVENT_INGEST_*`, `E2EPROBE_HEARTBEAT_INTERVAL`, `E2EPROBE_JANITOR_MAX_AGE`.
@@ -280,7 +278,9 @@ ClusterIP service with liveness and readiness probes on `/healthz`, keeps the
 incident snapshot in the pod's `tmp` volume and renders `e2eprobe.suite` into
 a ConfigMap whose checksum rolls the pod when the suite changes. Image:
 `ghcr.io/flexprice/e2eprobe`, built by
-`.github/workflows/publish-e2eprobe-image.yml` from `Dockerfile.e2eprobe`.
+`.github/workflows/publish-e2eprobe-image.yml` from `Dockerfile.e2eprobe`, or
+set `e2eprobe.fromApp=true` to run `./e2eprobe` from the main app image so the
+probe rolls with the app.
 
 The chart sets no API host: pass it through `e2eprobe.env`, and create the
 secret before enabling the component. To cover payments, give the region's
@@ -303,8 +303,8 @@ helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> 
 
 The probe needs nothing but the API. Run the image with `E2EPROBE_API_HOST`
 and `E2EPROBE_API_KEY`; for the two webhook scenarios, point a webhook endpoint
-on the tenant at `/webhook` with the `X-E2EProbe-Token` header. Slack and OTEL
-stay off unless configured; the dashboard at `/` is the view.
+on the tenant at `/webhook` with the `X-E2EProbe-Token` header. Slack
+stays off unless configured; the dashboard at `/` is the view.
 
 ```bash
 docker run --rm -p 8765:8765 \

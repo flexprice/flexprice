@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -261,7 +262,53 @@ func TestAssumeRole_RedactsSecretsOnError(t *testing.T) {
 
 	_, err := c.AssumeRole(context.Background(), roleARN, externalID, 15*time.Minute)
 	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err), "403 STS AccessDenied must be classified as ErrValidation: %v", err)
 	assert.NotContains(t, err.Error(), roleARN)
 	assert.NotContains(t, err.Error(), externalID)
 	assert.Contains(t, err.Error(), "AccessDenied")
+}
+
+func TestAssumeRole_TransportAndServerErrorsAreNotValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		setupAddr func(t *testing.T) string
+	}{
+		{
+			name: "STS 503 outage is ErrHTTPClient, not ErrValidation",
+			setupAddr: func(t *testing.T) string {
+				srv := newFakeSTSServer(t, func(w http.ResponseWriter, _ capturedSTSRequest) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				})
+				return srv.URL
+			},
+		},
+		{
+			name: "unreachable STS transport error is ErrHTTPClient, not ErrValidation",
+			setupAddr: func(t *testing.T) string {
+				srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+				addr := srv.URL
+				srv.Close()
+				return addr
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupFakeECSTaskRoleEnv(t, "ASIATASKROLE", "task-secret", "task-token")
+			c := &client{
+				cfg: config.AWSMarketplaceConfig{
+					Region:           "us-east-1",
+					CredentialSource: config.CredentialSourceAmbient,
+				},
+				stsEndpoint: tt.setupAddr(t),
+				logger:      logger.NewNoopLogger(),
+			}
+
+			_, err := c.AssumeRole(context.Background(), "arn:aws:iam::123456789012:role/tenant", "ext-123", 15*time.Minute)
+			require.Error(t, err)
+			assert.True(t, ierr.IsHTTPClient(err), "expected ErrHTTPClient, got: %v", err)
+			assert.False(t, ierr.IsValidation(err), "transport/5xx failure must not be marked ErrValidation: %v", err)
+		})
+	}
 }

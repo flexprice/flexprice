@@ -1,6 +1,11 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
+)
 
 // ===================== MarketplaceUsageSnapshot (Cron A, every 6h) =====================
 
@@ -97,4 +102,31 @@ type MarketplaceSubscriptionFinalUsageFlushWorkflowResult struct {
 	RecordsSucceeded int `json:"records_succeeded"`
 	RecordsFailed    int `json:"records_failed"`
 	RecordsSkipped   int `json:"records_skipped"`
+
+	// What the outcome webhook reports: the subscription's agreement on each marketplace and every
+	// billable record still unreported when the run ended. Each attempt lists only rows still
+	// unsynced, so after the last attempt FailedUsageRecords is what the flush could not report.
+	Agreements         []MarketplaceFlushAgreement          `json:"agreements,omitempty"`
+	FailedUsageRecords []*webhookDto.MarketplaceUsageRecord `json:"failed_usage_records,omitempty"`
+}
+
+// MarketplaceFlushAgreement identifies the subscription's agreement on one marketplace connection.
+// ConnectionID is empty when the mapping exists but its connection could not be loaded.
+type MarketplaceFlushAgreement struct {
+	Marketplace  types.SecretProvider `json:"marketplace,omitempty"`
+	ConnectionID string               `json:"connection_id,omitempty"`
+	AgreementID  string               `json:"agreement_id,omitempty"`
+}
+
+// MarketplaceFlushWebhookInput is the flush's final outcome, after every retry. Result is the last
+// attempt's. FailureReason and ProviderErrorCode describe a failed attempt.
+type MarketplaceFlushWebhookInput struct {
+	TenantID          string                                               `json:"tenant_id"`
+	EnvironmentID     string                                               `json:"environment_id"`
+	SubscriptionID    string                                               `json:"subscription_id"`
+	CancelAt          time.Time                                            `json:"cancel_at"`
+	WorkflowRunID     string                                               `json:"workflow_run_id,omitempty"`
+	Result            MarketplaceSubscriptionFinalUsageFlushWorkflowResult `json:"result"`
+	FailureReason     types.MarketplaceFailureReason                       `json:"failure_reason,omitempty"`
+	ProviderErrorCode string                                               `json:"provider_error_code,omitempty"`
 }

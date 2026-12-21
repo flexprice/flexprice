@@ -68,7 +68,9 @@ func AllowsCustomerFilter(entity types.ScheduledTaskEntityType) bool {
 		types.ScheduledTaskEntityTypeCreditTopups,
 		types.ScheduledTaskEntityTypeCreditUsage,
 		types.ScheduledTaskEntityTypeUsageAnalytics,
-		types.ScheduledTaskEntityTypeReport:
+		types.ScheduledTaskEntityTypeReport,
+		types.ScheduledTaskEntityTypeEvents,
+		types.ScheduledTaskEntityTypeRawEvents:
 		return true
 	}
 	return false
