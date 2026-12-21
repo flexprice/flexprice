@@ -31,8 +31,8 @@ const (
 	emailMetaKeyFirstUsed = "nylas_key_first_used_at"
 	// emailMetaRetryNotBefore holds when a rate-limited mailbox email may be tried again (RFC 3339).
 	emailMetaRetryNotBefore = "nylas_retry_not_before"
-	// emailMetaUnrecordedThread is the provider thread of a sent mailbox email whose thread could not be recorded; the
-	// first message in that thread records it.
+	// emailMetaUnrecordedThread is the provider thread of a sent mailbox email not yet fully recorded: its thread
+	// failed to record, or a resumed send may have replies in the mailbox. Cleared by reconcileMailboxThread.
 	emailMetaUnrecordedThread = "nylas_unrecorded_thread"
 )
 

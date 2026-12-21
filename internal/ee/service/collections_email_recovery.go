@@ -3,6 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -37,7 +41,7 @@ func (s *reminderService) matchUnrecordedSend(ctx context.Context, grantID, prov
 	case state.unrecorded != nil:
 		u := state.unrecorded
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
-		if err := s.recoverMailboxThread(envCtx, grantID, u.logID); err != nil {
+		if err := s.reconcileMailboxThread(envCtx, u.logID); err != nil {
 			return nil, err
 		}
 		return s.findNylasThread(ctx, grantID, providerThreadID)
@@ -101,11 +105,26 @@ func (s *reminderService) unmatchedThreadState(ctx context.Context, grantHash, p
 	return &state, nil
 }
 
-// recoverMailboxThread records the case, thread and first message of a sent mailbox email whose recording failed,
-// from the copy of the message in the mailbox. The provider read happens before the transaction; under the log's
-// lock the thread is recorded once, and the mark is cleared so later messages match the thread directly.
-func (s *reminderService) recoverMailboxThread(ctx context.Context, grantID, logID string) error {
+// mailboxReconcileBatch is how many marked emails one dispatch run reconciles.
+const mailboxReconcileBatch = 20
+
+// mailboxReconcileGiveUp is how long a marked email is retried before it is left for a person.
+const mailboxReconcileGiveUp = 7 * 24 * time.Hour
+
+// reconcileMailboxThread brings a marked sent email's thread up to date from the mailbox: its case, thread and sent
+// message, then every message already in the provider thread. The mark is set with the sent status and cleared only
+// once all of that is recorded, so a failure or stop at any step is retried by the next caller; every step is
+// idempotent and nothing is sent. Provider reads happen outside the transactions.
+func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID string) error {
 	e, err := s.EmailLogRepo.Get(ctx, logID)
+	if err != nil {
+		return err
+	}
+	providerThreadID := e.Metadata[emailMetaUnrecordedThread]
+	if providerThreadID == "" {
+		return nil
+	}
+	_, grantID, err := nylasGrant(ctx, s.ServiceParams, e.Metadata[emailMetaNylasConnectionID])
 	if err != nil {
 		return err
 	}
@@ -117,14 +136,37 @@ func (s *reminderService) recoverMailboxThread(ctx context.Context, grantID, log
 	if err != nil {
 		return err
 	}
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	if err := s.recordSentThread(ctx, logID, sent); err != nil {
+		return err
+	}
+	messages, err := client.ListThreadMessages(ctx, grantID, providerThreadID)
+	if err != nil {
+		return err
+	}
+	for i := range messages {
+		msg := messages[i]
+		msg.GrantID, msg.ThreadID = grantID, providerThreadID
+		if err := s.recordNylasMessage(ctx, &msg, false, false); err != nil {
+			return err
+		}
+	}
+	if err := s.clearReconcileMark(ctx, logID, providerThreadID); err != nil {
+		return err
+	}
+	s.Logger.Info(ctx, "reconciled the thread of a sent mailbox email from the mailbox", "email_log_id", logID, "messages", len(messages))
+	return nil
+}
+
+// recordSentThread records, under the log's lock, the case, thread and sent message of a marked mailbox email.
+func (s *reminderService) recordSentThread(ctx context.Context, logID string, sent *nylas.Message) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil {
 			return err
 		}
 		providerThreadID := cur.Metadata[emailMetaUnrecordedThread]
 		if providerThreadID == "" {
-			return nil // Another delivery of the message recovered it first.
+			return nil // Another caller finished it first.
 		}
 		sentAt := lo.FromPtr(cur.SentAt)
 		caseID, err := upsertCollectionCase(txCtx, s.ServiceParams, cur.EntityID, sentAt)
@@ -141,15 +183,79 @@ func (s *reminderService) recoverMailboxThread(ctx context.Context, grantID, log
 		if err != nil {
 			return err
 		}
+		if cur.Metadata["email_thread_id"] == threadID {
+			return nil
+		}
 		next := emaillog.NewEmailLogBuilder(cur).
 			WithMetadata("email_thread_id", threadID).
 			WithMetadata("email_message_id", messageID).
 			Build()
-		delete(next.Metadata, emailMetaUnrecordedThread)
 		return s.EmailLogRepo.Update(txCtx, next)
 	})
-	if err == nil {
-		s.Logger.Info(ctx, "recorded the thread of a sent mailbox email from a later message", "email_log_id", logID)
+}
+
+// clearReconcileMark removes the mark once its thread is fully recorded, unless it was set again for another thread.
+func (s *reminderService) clearReconcileMark(ctx context.Context, logID, providerThreadID string) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil || cur.Metadata[emailMetaUnrecordedThread] != providerThreadID {
+			return err
+		}
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata)
+		delete(next.Metadata, emailMetaUnrecordedThread)
+		return s.EmailLogRepo.Update(txCtx, &next)
+	})
+}
+
+// markedMailboxEmails lists sent mailbox emails whose threads still need reconciling, across tenants, from the small
+// partial index on the mark.
+func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]unrecordedSend, error) {
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT id, tenant_id, environment_id FROM email_logs
+		WHERE (metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL AND provider = 'nylas' AND status = 'published'
+		ORDER BY updated_at
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
 	}
-	return err
+	defer rows.Close()
+	var out []unrecordedSend
+	for rows.Next() {
+		var u unrecordedSend
+		if err := rows.Scan(&u.logID, &u.tenantID, &u.environmentID); err != nil {
+			return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
+	}
+	return out, nil
+}
+
+// reconcileMarkedMailboxEmails retries the reconciliation of marked emails; the email dispatcher runs it each run.
+// One sent over a week ago is left for a person: the mark is cleared and the failure logged.
+func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
+	if s.Config.Email.Nylas.APIKey == "" {
+		return
+	}
+	marked, err := s.markedMailboxEmails(ctx, mailboxReconcileBatch)
+	if err != nil {
+		s.Logger.Error(ctx, "could not list mailbox emails to reconcile", "error", err)
+		return
+	}
+	for _, u := range marked {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
+		err := s.reconcileMailboxThread(envCtx, u.logID)
+		if err == nil {
+			continue
+		}
+		s.Logger.Error(envCtx, "could not reconcile a mailbox email's thread", "error", err, "email_log_id", u.logID)
+		if e, getErr := s.EmailLogRepo.Get(envCtx, u.logID); getErr == nil && e.SentAt != nil && clock.Now().Sub(*e.SentAt) > mailboxReconcileGiveUp {
+			if clearErr := s.clearReconcileMark(envCtx, u.logID, e.Metadata[emailMetaUnrecordedThread]); clearErr != nil {
+				s.Logger.Error(envCtx, "could not stop reconciling a mailbox email", "error", clearErr, "email_log_id", u.logID)
+			}
+		}
+	}
 }

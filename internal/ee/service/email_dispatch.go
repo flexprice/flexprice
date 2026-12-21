@@ -52,6 +52,8 @@ const (
 // turn. An email that cannot be sent now stays queued for the next run.
 func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDispatchResult, error) {
 	res := &EmailDispatchResult{}
+	// Threads of sent mailbox emails whose reading from the mailbox has not finished yet; none for most runs.
+	(&reminderService{ServiceParams: s.ServiceParams}).reconcileMarkedMailboxEmails(ctx)
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil
 	}

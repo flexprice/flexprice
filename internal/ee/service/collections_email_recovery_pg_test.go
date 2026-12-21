@@ -17,6 +17,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +29,9 @@ type recoveryFixture struct {
 	svc      *reminderService
 	tenantID string
 	connID   string
+	// thread is what the fake Nylas lists for a provider thread; listFails makes the list call fail.
+	thread    []nylas.Message
+	listFails bool
 }
 
 const (
@@ -38,16 +42,24 @@ const (
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
 	raw, db, log := realPostgres(t)
+	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v3/grants/"+recoveryGrant+"/messages/msg-out" {
+		switch r.URL.Path {
+		case "/v3/grants/" + recoveryGrant + "/messages/msg-out":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nylas.Message{
+				ID: "msg-out", GrantID: recoveryGrant, ThreadID: "pthread-lost", Subject: "Invoice INV-1 is past due",
+				From: []nylas.Address{{Email: "ar@flex.test"}}, To: []nylas.Address{{Email: "ap@acme.test"}},
+				Body: "Please let us know when to expect payment.", Date: time.Now().Add(-time.Hour).Unix(),
+			}})
+		case "/v3/grants/" + recoveryGrant + "/messages":
+			if f.listFails {
+				http.Error(w, `{"error":{"type":"internal","message":"down"}}`, http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.thread})
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": nylas.Message{
-			ID: "msg-out", GrantID: recoveryGrant, ThreadID: "pthread-lost", Subject: "Invoice INV-1 is past due",
-			From: []nylas.Address{{Email: "ar@flex.test"}}, To: []nylas.Address{{Email: "ap@acme.test"}},
-			Body: "Please let us know when to expect payment.", Date: time.Now().Add(-time.Hour).Unix(),
-		}})
 	}))
 	t.Cleanup(srv.Close)
 
@@ -56,12 +68,20 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.BaseURL = "key", srv.URL
 	enc, err := security.NewEncryptionService(cfg, log)
 	require.NoError(t, err)
-	f := &recoveryFixture{
-		raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
-		svc: &reminderService{ServiceParams: ServiceParams{
-			DB: db, Logger: log, Config: cfg, EncryptionService: enc, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
-		}},
-	}
+	encGrant, err := enc.Encrypt(recoveryGrant)
+	require.NoError(t, err)
+	// The mailbox as the services load it (by id) and as the SQL joins see it (by grant hash).
+	conns := testutil.NewInMemoryConnectionStore()
+	tenantCtx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	require.NoError(t, conns.Create(tenantCtx, &connection.Connection{
+		ID: f.connID, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: recoveryEnv,
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
+		Metadata:            map[string]interface{}{"sender_status": "connected"},
+		BaseModel:           types.GetDefaultBaseModel(tenantCtx),
+	}))
+	f.svc = &reminderService{ServiceParams: ServiceParams{
+		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
+	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
 	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
@@ -219,38 +239,43 @@ func TestSentEmailWhoseThreadCannotBeRecordedIsRecoveredByTheReply(t *testing.T)
 	require.Equal(t, 2, n, "the sent email and the reply are both in the recovered thread")
 }
 
-// A send recorded only on a later attempt reads its thread from the mailbox, so a reply Nylas stopped redelivering
-// while the send was unrecorded is still recorded and pauses the case.
-func TestResumedMailboxSendRecordsRepliesAlreadyInItsThread(t *testing.T) {
+// A send recorded only on a later attempt is marked with its sent status, and its thread is read from the mailbox
+// until that succeeds: a failed read is retried by the dispatcher, and a reply Nylas stopped redelivering while the
+// send was unrecorded is still recorded and pauses the case.
+func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	f := newRecoveryFixture(t)
-	ctx := context.Background()
-	caseID, threadID := types.GenerateUUIDWithPrefix("ccase"), types.GenerateUUIDWithPrefix("ethr")
-	_, err := f.raw.Exec(`INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id) VALUES ($1, $2, $3, 'inv_resumed')`, caseID, f.tenantID, recoveryEnv)
-	require.NoError(t, err)
-	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, connection_id, provider, provider_thread_id)
-		VALUES ($1, $2, $3, $4, $5, 'nylas', 'pthread-resumed')`, threadID, f.tenantID, recoveryEnv, caseID, f.connID)
-	require.NoError(t, err)
-
-	reply := f.reply("pthread-resumed")
-	var listed string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		listed = r.URL.Path + "?" + r.URL.RawQuery
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": []nylas.Message{{
-			ID: reply.ID, ThreadID: "pthread-resumed", From: reply.From, To: reply.To, Subject: reply.Subject, Body: reply.Body, Date: reply.Date,
-		}}})
-	}))
-	defer srv.Close()
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
-
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
 	notify := NewEmailNotificationService(f.svc.ServiceParams).(*emailNotificationService)
-	notify.recordEarlierReplies(ctx, client, recoveryGrant, "pthread-resumed")
 
-	require.Equal(t, "/v3/grants/"+recoveryGrant+"/messages?limit=50&thread_id=pthread-resumed", listed)
-	var n int
-	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE thread_id = $1 AND direction = 'inbound'`, threadID).Scan(&n))
-	require.Equal(t, 1, n, "the reply in the mailbox is recorded")
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{}, resumed: true}
+	res := emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-lost"}
+	require.NoError(t, notify.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := notify.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, res)
+	}))
+	mark := func() string {
+		var m sql.NullString
+		require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).Scan(&m))
+		return m.String
+	}
+	require.Equal(t, "pthread-lost", mark(), "marked with the sent status")
+
+	f.thread = []nylas.Message{*f.reply("pthread-lost")}
+	f.listFails = true
+	f.svc.reconcileMarkedMailboxEmails(ctx)
+	require.Equal(t, "pthread-lost", mark(), "a failed read keeps the mark for the next run")
+
+	f.listFails = false
+	f.svc.reconcileMarkedMailboxEmails(ctx)
+	require.Empty(t, mark(), "cleared once the thread is read")
+	var inbound int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
+	require.Equal(t, 1, inbound, "the reply in the mailbox is recorded")
 	var paused bool
-	require.NoError(t, f.raw.QueryRow(`SELECT case_status = 'paused' FROM collection_cases WHERE id = $1`, caseID).Scan(&paused))
+	require.NoError(t, f.raw.QueryRow(`SELECT case_status = 'paused' FROM collection_cases WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
 	require.True(t, paused)
 }
