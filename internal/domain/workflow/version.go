@@ -1,4 +1,4 @@
-package workflowdefinition
+package workflow
 
 import (
 	"encoding/json"
@@ -7,8 +7,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Version is one immutable definition of a workflow.
-type Version struct {
+// WorkflowDefinitionVersion is one immutable definition of a workflow.
+type WorkflowDefinitionVersion struct {
 	ID                   string                    `json:"id"`
 	WorkflowDefinitionID string                    `json:"workflow_definition_id"`
 	Version              int                       `json:"version"`
@@ -19,12 +19,12 @@ type Version struct {
 	types.BaseModel
 }
 
-func VersionFromEnt(e *ent.WorkflowDefinitionVersion) *Version {
+func WorkflowDefinitionVersionFromEnt(e *ent.WorkflowDefinitionVersion) *WorkflowDefinitionVersion {
 	if e == nil {
 		return nil
 	}
 
-	return &Version{
+	return &WorkflowDefinitionVersion{
 		ID:                   e.ID,
 		WorkflowDefinitionID: e.WorkflowDefinitionID,
 		Version:              e.Version,
@@ -43,10 +43,10 @@ func VersionFromEnt(e *ent.WorkflowDefinitionVersion) *Version {
 	}
 }
 
-func VersionFromEntList(list []*ent.WorkflowDefinitionVersion) []*Version {
-	out := make([]*Version, 0, len(list))
+func WorkflowDefinitionVersionFromEntList(list []*ent.WorkflowDefinitionVersion) []*WorkflowDefinitionVersion {
+	out := make([]*WorkflowDefinitionVersion, 0, len(list))
 	for _, e := range list {
-		out = append(out, VersionFromEnt(e))
+		out = append(out, WorkflowDefinitionVersionFromEnt(e))
 	}
 	return out
 }

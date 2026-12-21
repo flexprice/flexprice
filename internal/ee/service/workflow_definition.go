@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/workflows"
@@ -176,8 +176,8 @@ func (s *workflowDefinitionService) UpdateWorkflowDefinition(ctx context.Context
 		return nil, err
 	}
 
-	var version *workflowdefinition.Version
-	var updated *workflowdefinition.WorkflowDefinition
+	var version *workflow.WorkflowDefinitionVersion
+	var updated *workflow.WorkflowDefinition
 	save := func() error {
 		return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 			latest, err := s.WorkflowVersionRepo.GetLatestNumber(txCtx, f.ID)
@@ -226,7 +226,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinitionVersion(ctx context.Con
 		return nil, err
 	}
 
-	return &dto.WorkflowDefinitionVersionResponse{Version: v, Definition: def}, nil
+	return &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: v, Definition: def}, nil
 }
 
 func (s *workflowDefinitionService) ArchiveWorkflowDefinition(ctx context.Context, id string) error {
@@ -381,7 +381,7 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 	return fieldErrors, nil
 }
 
-func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *workflowdefinition.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
+func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *workflow.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, f.CurrentVersionID)
 	if err != nil {
 		return nil, err

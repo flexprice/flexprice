@@ -5,19 +5,19 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/workflowrun"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// InMemoryWorkflowRunStore implements workflowrun.Repository.
+// InMemoryWorkflowRunStore implements workflow.RunRepository.
 type InMemoryWorkflowRunStore struct {
-	*InMemoryStore[*workflowrun.Run]
+	*InMemoryStore[*workflow.WorkflowRun]
 }
 
 func NewInMemoryWorkflowRunStore() *InMemoryWorkflowRunStore {
 	return &InMemoryWorkflowRunStore{
-		InMemoryStore: NewInMemoryStore[*workflowrun.Run](),
+		InMemoryStore: NewInMemoryStore[*workflow.WorkflowRun](),
 	}
 }
 
@@ -46,7 +46,7 @@ func copyWorkflowRunOutput(output types.WorkflowRunOutput) types.WorkflowRunOutp
 	return out
 }
 
-func copyWorkflowRun(run *workflowrun.Run) *workflowrun.Run {
+func copyWorkflowRun(run *workflow.WorkflowRun) *workflow.WorkflowRun {
 	if run == nil {
 		return nil
 	}
@@ -61,11 +61,11 @@ func copyWorkflowRun(run *workflowrun.Run) *workflowrun.Run {
 	return &copied
 }
 
-func workflowRunScopeMatches(ctx context.Context, run *workflowrun.Run) bool {
+func workflowRunScopeMatches(ctx context.Context, run *workflow.WorkflowRun) bool {
 	return run.TenantID == types.GetTenantID(ctx) && run.EnvironmentID == types.GetEnvironmentID(ctx)
 }
 
-func (s *InMemoryWorkflowRunStore) Create(ctx context.Context, run *workflowrun.Run) error {
+func (s *InMemoryWorkflowRunStore) Create(ctx context.Context, run *workflow.WorkflowRun) error {
 	if run == nil {
 		return ierr.NewError("workflow run cannot be nil").
 			WithHint("Workflow run cannot be nil").
@@ -97,7 +97,7 @@ func (s *InMemoryWorkflowRunStore) Create(ctx context.Context, run *workflowrun.
 	return nil
 }
 
-func (s *InMemoryWorkflowRunStore) Get(ctx context.Context, id string) (*workflowrun.Run, error) {
+func (s *InMemoryWorkflowRunStore) Get(ctx context.Context, id string) (*workflow.WorkflowRun, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -111,7 +111,7 @@ func (s *InMemoryWorkflowRunStore) Get(ctx context.Context, id string) (*workflo
 	return copyWorkflowRun(run), nil
 }
 
-func (s *InMemoryWorkflowRunStore) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflowrun.Run, error) {
+func (s *InMemoryWorkflowRunStore) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflow.WorkflowRun, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -125,7 +125,7 @@ func (s *InMemoryWorkflowRunStore) GetByIdempotencyKey(ctx context.Context, work
 		Mark(ierr.ErrNotFound)
 }
 
-func workflowRunFilterFn(ctx context.Context, run *workflowrun.Run, filter interface{}) bool {
+func workflowRunFilterFn(ctx context.Context, run *workflow.WorkflowRun, filter interface{}) bool {
 	if !workflowRunScopeMatches(ctx, run) || run.Status != types.StatusPublished {
 		return false
 	}
@@ -160,20 +160,20 @@ func workflowRunFilterFn(ctx context.Context, run *workflowrun.Run, filter inter
 	return true
 }
 
-func workflowRunSortFn(i, j *workflowrun.Run) bool {
+func workflowRunSortFn(i, j *workflow.WorkflowRun) bool {
 	if i.CreatedAt.Equal(j.CreatedAt) {
 		return i.ID < j.ID
 	}
 	return i.CreatedAt.After(j.CreatedAt)
 }
 
-func (s *InMemoryWorkflowRunStore) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*workflowrun.Run, error) {
+func (s *InMemoryWorkflowRunStore) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*workflow.WorkflowRun, error) {
 	runs, err := s.InMemoryStore.List(ctx, filter, workflowRunFilterFn, workflowRunSortFn)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]*workflowrun.Run, len(runs))
+	out := make([]*workflow.WorkflowRun, len(runs))
 	for i, run := range runs {
 		out[i] = copyWorkflowRun(run)
 	}

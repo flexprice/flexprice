@@ -60,8 +60,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
-	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
-	"github.com/flexprice/flexprice/internal/domain/workflowrun"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/pdf"
@@ -142,9 +141,9 @@ type Stores struct {
 	BillingInstalmentRepo        billingterm.InstalmentRepository
 	BillingEntityRepo            billingentity.Repository
 
-	WorkflowDefinitionRepo workflowdefinition.Repository
-	WorkflowVersionRepo    workflowdefinition.VersionRepository
-	WorkflowRunRepo        workflowrun.Repository
+	WorkflowDefinitionRepo workflow.Repository
+	WorkflowVersionRepo    workflow.VersionRepository
+	WorkflowRunRepo        workflow.RunRepository
 }
 
 // BaseServiceTestSuite provides common functionality for all service test suites
