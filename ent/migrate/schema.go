@@ -589,6 +589,14 @@ var (
 				},
 			},
 			{
+				Name:    "idx_checkout_session_idempotency_key",
+				Unique:  false,
+				Columns: []*schema.Column{CheckoutSessionsColumns[1], CheckoutSessionsColumns[7], CheckoutSessionsColumns[18]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(idempotency_key IS NOT NULL)",
+				},
+			},
+			{
 				Name:    "idx_checkout_session_customer",
 				Unique:  false,
 				Columns: []*schema.Column{CheckoutSessionsColumns[1], CheckoutSessionsColumns[7], CheckoutSessionsColumns[8]},

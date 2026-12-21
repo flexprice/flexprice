@@ -352,3 +352,18 @@ func (s *InMemoryCheckoutSessionStore) GetByIdempotencyKey(ctx context.Context, 
 	}
 	return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
 }
+
+func (s *InMemoryCheckoutSessionStore) HasCompletedSessionForIdempotencyKey(ctx context.Context, key string) (bool, error) {
+	items, err := s.InMemoryStore.List(ctx, nil, checkoutSessionFilterFn, nil)
+	if err != nil {
+		return false, err
+	}
+	for _, item := range items {
+		if item.IdempotencyKey != nil && *item.IdempotencyKey == key &&
+			item.Status == types.StatusPublished &&
+			item.CheckoutStatus == types.CheckoutStatusCompleted {
+			return true, nil
+		}
+	}
+	return false, nil
+}

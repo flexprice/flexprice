@@ -69,6 +69,54 @@ func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subsc
 		Mark(ierr.ErrAlreadyExists)
 }
 
+// ensureCheckoutIdempotencyKeyNotSpent rejects a key any completed session holds, so a paid
+// checkout cannot bill again. Failed and expired attempts archived their drafts as they ended and
+// do not block a new one. Keys span customers: the error names no session.
+func ensureCheckoutIdempotencyKeyNotSpent(ctx context.Context, sp ServiceParams, key *string) error {
+	if key == nil || *key == "" {
+		return nil
+	}
+
+	spent, err := sp.CheckoutSessionRepo.HasCompletedSessionForIdempotencyKey(ctx, *key)
+	if err != nil {
+		return err
+	}
+	if !spent {
+		return nil
+	}
+
+	return ierr.NewError("checkout session idempotency key already used").
+		WithHint("This idempotency key belongs to a completed checkout session; use a new key to start another checkout").
+		Mark(ierr.ErrAlreadyExists)
+}
+
+// insertCheckoutSession stores a new session unless its idempotency key is already spent, and checks
+// again once the row exists: the active-key unique index stops any other holder from completing after
+// that, so the second read sees every competing completion. A session that fails it ends failed.
+func (s *checkoutSessionService) insertCheckoutSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
+	if err := ensureCheckoutIdempotencyKeyNotSpent(ctx, s.ServiceParams, session.IdempotencyKey); err != nil {
+		return err
+	}
+	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+		return err
+	}
+
+	err := ensureCheckoutIdempotencyKeyNotSpent(ctx, s.ServiceParams, session.IdempotencyKey)
+	if err == nil {
+		return nil
+	}
+
+	reason := "idempotency key already used by a completed checkout session"
+	if _, markErr := s.CheckoutSessionRepo.MarkTerminal(context.WithoutCancel(ctx), session.ID, types.CheckoutStatusFailed, &reason, false); markErr != nil {
+		s.Logger.Error(ctx, "failed to fail checkout session over a spent idempotency key",
+			"session_id", session.ID,
+			"error", markErr,
+			"original_err", err,
+		)
+	}
+	return err
+}
+
 // openCheckoutSessionIDs returns the ids of the customer's checkout sessions that are still open.
 func openCheckoutSessionIDs(ctx context.Context, sp ServiceParams, customerID string) ([]string, error) {
 	sessions, err := sp.CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
@@ -120,16 +168,14 @@ func (s *checkoutSessionService) Create(ctx context.Context, req dto.CreateCheck
 
 	session := req.ToCheckoutSession(ctx, customer.ID)
 
-	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
-		// TODO: on ErrAlreadyExists (idempotency key conflict), consider fetching and returning
-		// the existing session transparently (HTTP 200) instead of propagating 409
+	if err := s.insertCheckoutSession(ctx, session); err != nil {
 		return nil, err
 	}
 
 	if err := s.executeCheckoutAction(ctx, session); err != nil {
-		// Best-effort cleanup: archive entities + mark session failed.
-		// Log cleanup errors but return the original fulfillment error.
-		if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
+		// Archive the drafts and fail the session even if the request is cancelled. A cleanup
+		// failure leaves the session open, and the expiry sweep retries the cleanup.
+		if _, cleanupErr := s.terminateCheckoutSession(context.WithoutCancel(ctx), session, err, false); cleanupErr != nil {
 			s.Logger.Error(ctx, "checkout cleanup failed after fulfillment error",
 				"session_id", session.ID,
 				"error", cleanupErr,
@@ -945,7 +991,8 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	session := req.ToCheckoutSession(ctx, req.CustomerID)
 	session.CheckoutInvoiceID = lo.ToPtr(draftInvoiceID)
 
-	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+	if err := s.insertCheckoutSession(ctx, session); err != nil {
+		ctx := context.WithoutCancel(ctx)
 		// Compute already debited prepaid credits; archiving alone would not return them.
 		s.voidCheckoutInvoiceIfPartiallyPaid(ctx, session, draftInvoiceID)
 		if delErr := archiveDraftInvoice(ctx, s.ServiceParams, draftInvoiceID); delErr != nil {
@@ -970,7 +1017,7 @@ func (s *checkoutSessionService) StartPayFirstCheckoutSession(
 	}
 
 	terminate := func(ctx context.Context, err error) error {
-		if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
+		if _, cleanupErr := s.terminateCheckoutSession(context.WithoutCancel(ctx), session, err, false); cleanupErr != nil {
 			s.Logger.Error(ctx, "checkout cleanup failed after pay-first fulfillment error",
 				"session_id", session.ID,
 				"error", cleanupErr,
