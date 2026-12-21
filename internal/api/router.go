@@ -627,7 +627,7 @@ func NewRouter(
 			collectionsRoutes.GET("/board/columns/:key", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoardColumn)
 			collectionsRoutes.GET("/reminders", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminders)
 			collectionsRoutes.GET("/reminders/:id/threads", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminderThreads)
-			collectionsRoutes.POST("/reminders/:id/threads/:thread_id/messages", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.ReplyToReminderThread)
+			collectionsRoutes.POST("/reminders/:id/threads/:thread_id/messages", middleware.BodyLimitMiddleware(middleware.MaxEmailReplyBodyBytes), write(types.EntityCollections, types.ActionWrite), handlers.Reminders.ReplyToReminderThread)
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)

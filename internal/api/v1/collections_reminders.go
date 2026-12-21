@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -122,7 +123,7 @@ func (h *ReminderHandler) ListReminderThreads(c *gin.Context) {
 // @Router /collections/reminders/{id}/threads/{thread_id}/messages [post]
 func (h *ReminderHandler) ReplyToReminderThread(c *gin.Context) {
 	var req dto.SendEmailThreadReplyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
 		return
 	}
