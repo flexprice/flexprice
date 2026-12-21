@@ -207,9 +207,9 @@ func TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly(t *testing
 	}
 }
 
-// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages seeds more than
-// one page of rows sharing a timestamp plus a row on the previous UTC day, so
-// the export must split days and page by (timestamp, id) without loss or repeats.
+// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages seeds one event
+// fanned out to more than a page of meters (same id and timestamp) plus a row
+// on the previous UTC day, so paging must split days and key on meter_id too.
 func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	tenantID := "tenant-5"
 	envID := "env-5"
@@ -220,9 +220,10 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	const total = eventExportPageSize + 2
 	records := make([]*events.MeterUsage, 0, total)
 	for i := 0; i < total; i++ {
-		id := fmt.Sprintf("usage-batch-%d", i)
+		id := "usage-shared"
 		ts := now
 		if i == 0 {
+			id = "usage-prev-day"
 			ts = now.Add(-50 * time.Minute)
 		}
 		records = append(records, &events.MeterUsage{
@@ -236,9 +237,9 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 				ExternalCustomerID: "cust-batch",
 				Properties:         map[string]interface{}{},
 			},
-			MeterID:    "meter-batch",
+			MeterID:    fmt.Sprintf("meter-%05d", i),
 			QtyTotal:   decimal.NewFromInt(1),
-			UniqueHash: id,
+			UniqueHash: fmt.Sprintf("hash-%d", i),
 		})
 	}
 	if err := store.BulkInsertMeterUsage(ctx, records); err != nil {
@@ -265,12 +266,13 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 		if r.ID == "id" {
 			t.Fatalf("header row repeated inside the CSV")
 		}
-		if seen[r.ID] {
-			t.Fatalf("row %s exported twice", r.ID)
+		key := r.ID + "/" + r.MeterID
+		if seen[key] {
+			t.Fatalf("row %s exported twice", key)
 		}
-		seen[r.ID] = true
+		seen[key] = true
 	}
-	if parsed[len(parsed)-1].ID != "usage-batch-0" {
+	if parsed[len(parsed)-1].ID != "usage-prev-day" {
 		t.Errorf("expected previous day's row last, got %s", parsed[len(parsed)-1].ID)
 	}
 }
@@ -304,7 +306,7 @@ func (r *countOverrideMeterUsageRepo) CountMeterUsageForExport(context.Context, 
 	return r.count, nil
 }
 
-func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
+func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.MeterUsageExportCursor) ([]*events.MeterUsage, error) {
 	r.fetchCalls++
 	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs, batchSize, after)
 }
@@ -347,10 +349,10 @@ func TestEventsExporter_WriteData(t *testing.T) {
 		t.Fatalf("empty export: count=%d err=%v csv=%q", count, err, buf.String())
 	}
 
-	// 1201 events share one timestamp so paging must tie-break on id; one sits on each window edge.
-	seeded := make([]*events.Event, 0, 1203)
-	for i := 0; i < 1201; i++ {
-		seeded = append(seeded, &events.Event{ID: fmt.Sprintf("evt-%04d", i), TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Source: "sdk", ExternalCustomerID: "cust-1", CustomerID: "cus_1", Timestamp: start.Add(time.Minute + 125*time.Millisecond), IngestedAt: start.Add(time.Minute + 125*time.Millisecond), Properties: map[string]interface{}{"k": "v"}})
+	// More than a page of events share one timestamp so paging must tie-break on id; one sits on each window edge.
+	seeded := make([]*events.Event, 0, eventExportPageSize+3)
+	for i := 0; i < eventExportPageSize+1; i++ {
+		seeded = append(seeded, &events.Event{ID: fmt.Sprintf("evt-%05d", i), TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Source: "sdk", ExternalCustomerID: "cust-1", CustomerID: "cus_1", Timestamp: start.Add(time.Minute + 125*time.Millisecond), IngestedAt: start.Add(time.Minute + 125*time.Millisecond), Properties: map[string]interface{}{"k": "v"}})
 	}
 	seeded = append(seeded,
 		&events.Event{ID: "evt-start", TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Timestamp: start},
@@ -372,13 +374,13 @@ func TestEventsExporter_WriteData(t *testing.T) {
 	for _, r := range records {
 		ids[r.ID] = r
 	}
-	if count != 1202 || len(records) != 1202 || len(ids) != 1202 {
-		t.Fatalf("want 1202 unique rows, got count=%d rows=%d unique=%d", count, len(records), len(ids))
+	if want := eventExportPageSize + 2; count != want || len(records) != want || len(ids) != want {
+		t.Fatalf("want %d unique rows, got count=%d rows=%d unique=%d", want, count, len(records), len(ids))
 	}
 	if ids["evt-start"] == nil || ids["evt-end"] != nil {
 		t.Errorf("window must include start and exclude end")
 	}
-	got := ids["evt-0007"]
+	got := ids["evt-00007"]
 	if got.CustomerID != "cus_1" || got.ExternalCustomerID != "cust-1" || got.Source != "sdk" || got.Properties != `{"k":"v"}` || got.Timestamp != "2026-12-01T00:01:00.125Z" || got.IngestedAt != "2026-12-01T00:01:00.125Z" {
 		t.Errorf("row mapping: %+v", got)
 	}

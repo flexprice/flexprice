@@ -1198,7 +1198,7 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 }
 
 // GetMeterUsageForExport returns one keyset page of meter usage for export.
-func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
+func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.MeterUsageExportCursor) ([]*events.MeterUsage, error) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
@@ -1236,7 +1236,7 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		  AND environment_id = ?
 		  AND timestamp >= ?
 		  AND timestamp < ?` + customerClause + afterClause + `
-		ORDER BY timestamp DESC, id DESC
+		ORDER BY timestamp DESC, id DESC, meter_id DESC
 		LIMIT ?
 		SETTINGS max_memory_usage = 96636764160, do_not_merge_across_partitions_select_final = 1
 	`
@@ -1302,11 +1302,11 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 }
 
 // exportAfterClause resumes an export page after the given row.
-func exportAfterClause(after *events.EventIterator) (string, []interface{}) {
+func exportAfterClause(after *events.MeterUsageExportCursor) (string, []interface{}) {
 	if after == nil {
 		return "", nil
 	}
-	return "\n\t\t  AND (timestamp, id) < (?, ?)", []interface{}{after.Timestamp, after.ID}
+	return "\n\t\t  AND (timestamp, id, meter_id) < (?, ?, ?)", []interface{}{after.Timestamp, after.ID, after.MeterID}
 }
 
 // CountMeterUsageForExport returns an approximate row count for the export window.

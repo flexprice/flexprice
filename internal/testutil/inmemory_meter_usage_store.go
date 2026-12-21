@@ -1161,17 +1161,17 @@ func propertiesString(p map[string]string) string {
 }
 
 // GetMeterUsageForExport mirrors the ClickHouse keyset page: newest first by
-// (timestamp, id), rows strictly after `after`.
-func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.EventIterator) ([]*events.MeterUsage, error) {
+// (timestamp, id, meter_id), rows strictly after `after`.
+func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.MeterUsageExportCursor) ([]*events.MeterUsage, error) {
 	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)
 
 	sort.Slice(filtered, func(i, j int) bool {
-		return keyAfter(filtered[i].Timestamp, filtered[i].ID, filtered[j].Timestamp, filtered[j].ID)
+		return exportKeyAfter(exportCursorOf(filtered[i]), exportCursorOf(filtered[j]))
 	})
 
 	page := make([]*events.MeterUsage, 0, batchSize)
 	for _, rec := range filtered {
-		if after != nil && !keyAfter(after.Timestamp, after.ID, rec.Timestamp, rec.ID) {
+		if after != nil && !exportKeyAfter(*after, exportCursorOf(rec)) {
 			continue
 		}
 		page = append(page, rec)
@@ -1182,12 +1182,19 @@ func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, st
 	return page, nil
 }
 
-// keyAfter reports whether (ts, id) sorts after (otherTS, otherID).
-func keyAfter(ts time.Time, id string, otherTS time.Time, otherID string) bool {
-	if !ts.Equal(otherTS) {
-		return ts.After(otherTS)
+func exportCursorOf(rec *events.MeterUsage) events.MeterUsageExportCursor {
+	return events.MeterUsageExportCursor{Timestamp: rec.Timestamp, ID: rec.ID, MeterID: rec.MeterID}
+}
+
+// exportKeyAfter reports whether a sorts after b by (timestamp, id, meter_id).
+func exportKeyAfter(a, b events.MeterUsageExportCursor) bool {
+	if !a.Timestamp.Equal(b.Timestamp) {
+		return a.Timestamp.After(b.Timestamp)
 	}
-	return id > otherID
+	if a.ID != b.ID {
+		return a.ID > b.ID
+	}
+	return a.MeterID > b.MeterID
 }
 
 // CountMeterUsageForExport returns how many meter_usage rows fall in [startTime, endTime).
