@@ -277,7 +277,7 @@ func (s *revenueRecognitionService) RunRecognition(ctx context.Context, req Reco
 	}
 
 	resume := req.Resume
-	if resume != nil && !lo.ContainsBy(envs, func(c *types.TenantEnvConfig) bool { return c.EnvironmentID == resume.EnvironmentID }) {
+	if resume != nil && !lo.ContainsBy(envs, func(c *settings.TenantEnvConfig) bool { return c.EnvironmentID == resume.EnvironmentID }) {
 		resume = nil
 	}
 

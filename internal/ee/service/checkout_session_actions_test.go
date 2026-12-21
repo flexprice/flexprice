@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -10,8 +11,8 @@ import (
 )
 
 func TestCapMandateLimit(t *testing.T) {
-	limits := types.PaymentMandateLimits{
-		MandateLimits: map[types.PaymentMethodType]types.MandateLimit{
+	limits := settings.PaymentMandateLimits{
+		MandateLimits: map[types.PaymentMethodType]settings.MandateLimit{
 			types.PaymentMethodTypeUPI:  {MaxAmount: decimal.NewFromInt(100000), Currency: "INR"},
 			types.PaymentMethodTypeCard: {MaxAmount: decimal.NewFromInt(50000), Currency: "INR"},
 		},

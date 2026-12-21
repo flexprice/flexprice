@@ -33,6 +33,10 @@ const (
 	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )
 
+func (t SystemEntityType) ValidateEmailAutoSend() error {
+	return validateEnum("auto_send.entities", t, []SystemEntityType{SystemEntityTypeInvoice})
+}
+
 type EntityCreationStatus string
 
 const (

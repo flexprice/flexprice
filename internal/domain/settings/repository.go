@@ -27,11 +27,11 @@ type Repository interface {
 	ListByEnvironment(ctx context.Context) ([]*Setting, error)
 
 	// Config operations
-	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
+	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*TenantEnvConfig, error)
 }
 
-func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {
-	var cfg types.RevenueRecognitionConfig
+func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (RevenueRecognitionConfig, error) {
+	var cfg RevenueRecognitionConfig
 	if repo == nil {
 		return cfg, nil
 	}
@@ -45,18 +45,18 @@ func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.Re
 	if setting == nil {
 		return cfg, nil
 	}
-	return utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
+	return utils.ToStruct[RevenueRecognitionConfig](setting.Value)
 }
 
 // RevenueRecognitionEnvironments is every environment with revenue recognition on, ordered by tenant and environment;
 // a tenant or environment ID keeps only its own.
-func RevenueRecognitionEnvironments(ctx context.Context, repo Repository, tenantID, environmentID string) ([]*types.TenantEnvConfig, error) {
+func RevenueRecognitionEnvironments(ctx context.Context, repo Repository, tenantID, environmentID string) ([]*TenantEnvConfig, error) {
 	configs, err := repo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
 	if err != nil {
 		return nil, err
 	}
 
-	var envs []*types.TenantEnvConfig
+	var envs []*TenantEnvConfig
 	for _, c := range configs {
 		if c.TenantID == "" || c.EnvironmentID == "" {
 			continue
@@ -64,7 +64,7 @@ func RevenueRecognitionEnvironments(ctx context.Context, repo Repository, tenant
 		if (tenantID != "" && c.TenantID != tenantID) || (environmentID != "" && c.EnvironmentID != environmentID) {
 			continue
 		}
-		cfg, err := utils.ToStruct[types.RevenueRecognitionConfig](c.Config)
+		cfg, err := utils.ToStruct[RevenueRecognitionConfig](c.Config)
 		if err == nil && cfg.Enabled {
 			envs = append(envs, c)
 		}

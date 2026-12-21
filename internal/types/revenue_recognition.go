@@ -14,6 +14,14 @@ const (
 	AmortizationPeriodEvenProrated AmortizationMethod = "period_even_prorated"
 )
 
+func (m AmortizationMethod) Validate() error {
+	return validateEnum("amortization_method", m, []AmortizationMethod{
+		AmortizationDaily,
+		AmortizationPeriodEven,
+		AmortizationPeriodEvenProrated,
+	})
+}
+
 type ContractStatus string
 
 const (

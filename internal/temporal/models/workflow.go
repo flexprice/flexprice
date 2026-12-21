@@ -11,7 +11,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/meter"
-	_ "github.com/flexprice/flexprice/internal/domain/settings" // registers portal setting defaults
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -543,7 +543,7 @@ func (c *CreateSubscriptionActionConfig) ToDTO(params interface{}) (interface{},
 }
 
 // CreateFeatureAndPriceActionConfig represents configuration for creating a feature, meter, and price action
-// Meter and price defaults come from GetDefaultSettings() - not stored in action config
+// Meter and price defaults come from GetDefaults() - not stored in action config
 type CreateFeatureAndPriceActionConfig struct {
 	Action             WorkflowAction    `json:"action"` // Type discriminator - automatically set to "create_feature_and_price"
 	PlanID             string            `json:"plan_id" binding:"required"`
@@ -787,7 +787,7 @@ func (c *CreateFeatureAndPriceActionConfig) ToDTO(params interface{}) (interface
 	}
 
 	// Get defaults from settings
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := settings.GetDefaults()
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to get default settings").
