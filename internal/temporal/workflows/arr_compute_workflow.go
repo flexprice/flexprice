@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	ActivityStartARRBackfills       = "StartARRBackfills"
 	ActivityListARRSubscriptions    = "ListARRSubscriptions"
 	ActivityComputeARRBatch         = "ComputeARRBatch"
 	ActivityResolveARRReplayTargets = "ResolveARRReplayTargets"
@@ -22,6 +23,19 @@ const (
 	arrPagesPerRun          = 50
 	arrMaxFailedIDs         = 1000
 )
+
+func ARRBackfillWorkflow(ctx workflow.Context) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 10 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			InitialInterval:    10 * time.Second,
+			BackoffCoefficient: 2.0,
+			MaximumInterval:    2 * time.Minute,
+			MaximumAttempts:    3,
+		},
+	})
+	return workflow.ExecuteActivity(ctx, ActivityStartARRBackfills).Get(ctx, nil)
+}
 
 // ARRCompute recomputes ARR facts for all subscriptions matching input.Scope.
 // Keyset-paginates 1,000 IDs per page, runs 100-ID batches at concurrency 5, and

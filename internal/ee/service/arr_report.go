@@ -26,13 +26,13 @@ const (
 )
 
 // GetARRWaterfall resolves report readiness, validates defaults and date guards,
-// queries ClickHouse via ReportsRepo, and hydrates customer/product names for paged items.
+// queries arr_facts, and hydrates customer/product names for paged items.
 func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error) {
 	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	if err != nil {
 		return nil, err
 	}
-	if !enabled || s.ReportsRepo == nil || !s.ReportsRepo.Enabled() {
+	if !enabled {
 		return &dto.ArrWaterfallResponse{
 			Status:     types.ARRWaterfallStatusDisabled,
 			Currencies: []string{},
@@ -62,9 +62,8 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 		}, nil
 	}
 	asOf := maxTime(backfillEnd, replayEnd).UTC()
-	query.AsOf = asOf
 
-	result, err := s.ReportsRepo.QueryARRWaterfall(ctx, query)
+	result, err := s.ARRFactRepo.QueryWaterfall(ctx, query)
 	if err != nil {
 		return nil, err
 	}

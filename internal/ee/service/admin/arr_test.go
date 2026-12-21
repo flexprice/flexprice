@@ -15,6 +15,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
+	arractivities "github.com/flexprice/flexprice/internal/temporal/activities/arr"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
@@ -144,29 +145,66 @@ func TestAdminARRStartBackfill_SingleEnvAndValidation(t *testing.T) {
 }
 
 func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
+	t.Run("starts the all-environments workflow", func(t *testing.T) {
+		svc, fakeARR, _, _ := newARRAdminTestService(t)
+		runs := &fakeBackfillRuns{}
+		svc.runs = runs
+
+		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
+		require.NoError(t, err)
+		require.Equal(t, &admindto.StartARRBackfillResponse{WorkflowID: "arr-backfill-all"}, resp)
+		require.Equal(t, "arr-backfill-all", runs.startedID)
+		require.Equal(t, types.TemporalARRBackfillWorkflow, runs.startedWorkflow)
+		require.Empty(t, fakeARR.calls)
+	})
+
+	t.Run("running workflow is a no-op", func(t *testing.T) {
+		svc, _, _, _ := newARRAdminTestService(t)
+		svc.runs = &fakeBackfillRuns{startErr: serviceerror.NewWorkflowExecutionAlreadyStarted("running", "", "")}
+
+		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
+		require.NoError(t, err)
+		require.Equal(t, &admindto.StartARRBackfillResponse{WorkflowID: "arr-backfill-all"}, resp)
+	})
+
+	t.Run("start failure is returned", func(t *testing.T) {
+		svc, _, _, _ := newARRAdminTestService(t)
+		svc.runs = &fakeBackfillRuns{startErr: fmt.Errorf("temporal down")}
+
+		_, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
+		require.Error(t, err)
+		require.True(t, ierr.IsInternal(err))
+	})
+}
+
+func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 	t.Run("global off picks only per-env enabled", func(t *testing.T) {
-		svc, fakeARR, _, d := newARRAdminTestService(t)
+		_, fakeARR, _, d := newARRAdminTestService(t)
 		seedARRSetting(t, d, settingsTenantID, "env_1", true)
 		seedARRSetting(t, d, settingsTenantID, "env_2", false)
 
-		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
-		require.NoError(t, err)
-		require.Equal(t, 1, resp.Started)
-		require.Equal(t, 0, resp.Skipped)
+		require.NoError(t, arractivities.NewARRActivities(nil, nil, fakeARR, logger.NewNoopLogger()).StartARRBackfills(context.Background()))
 		require.Equal(t, []string{"env_1"}, fakeARR.calls)
+		require.Equal(t, []bool{false}, fakeARR.forces)
 	})
 
 	t.Run("global on discovers all environments and respects explicit disable", func(t *testing.T) {
-		svc, fakeARR, _, d := newARRAdminTestService(t)
+		_, fakeARR, _, d := newARRAdminTestService(t)
 		d.params.Config.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: true}}
 		seedARRSetting(t, d, settingsTenantID, "env_2", false)
-		fakeARR.skipEnv["env_1"] = true
 
-		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
-		require.NoError(t, err)
-		require.Equal(t, 0, resp.Started)
-		require.Equal(t, 1, resp.Skipped)
+		require.NoError(t, arractivities.NewARRActivities(nil, nil, fakeARR, logger.NewNoopLogger()).StartARRBackfills(context.Background()))
 		require.Equal(t, []string{"env_1"}, fakeARR.calls)
+	})
+
+	t.Run("one environment failing does not stop the others", func(t *testing.T) {
+		_, fakeARR, _, d := newARRAdminTestService(t)
+		seedARRSetting(t, d, settingsTenantID, "env_1", true)
+		seedARRSetting(t, d, settingsTenantID, "env_2", true)
+		fakeARR.errEnv["env_1"] = fmt.Errorf("boom")
+
+		require.ErrorContains(t, arractivities.NewARRActivities(nil, nil, fakeARR, logger.NewNoopLogger()).StartARRBackfills(context.Background()), "boom")
+		require.ElementsMatch(t, []string{"env_1", "env_2"}, fakeARR.calls)
 	})
 }
 

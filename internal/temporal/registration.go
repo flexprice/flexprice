@@ -642,8 +642,9 @@ func buildWorkerConfig(
 		)
 
 	case types.TemporalTaskQueueARR:
-		workflowsList = append(workflowsList, workflows.ARRCompute)
+		workflowsList = append(workflowsList, workflows.ARRCompute, workflows.ARRBackfillWorkflow)
 		activitiesList = append(activitiesList,
+			arrActs.StartARRBackfills,
 			arrActs.ListARRSubscriptions,
 			arrActs.ComputeARRBatch,
 			arrActs.ResolveARRReplayTargets,

@@ -127,6 +127,7 @@ const (
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
 	TemporalARRComputeWorkflow                             TemporalWorkflowType = "ARRCompute"
+	TemporalARRBackfillWorkflow                            TemporalWorkflowType = "ARRBackfillWorkflow"
 	TemporalARRReplayCronWorkflow                          TemporalWorkflowType = "ARRReplayCron"
 )
 
@@ -237,6 +238,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalTaskProcessingWorkflow,
 		TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
 		TemporalARRComputeWorkflow,
+		TemporalARRBackfillWorkflow,
 	}...)
 	if lo.Contains(allowedWorkflows, w) {
 		return nil
@@ -267,7 +269,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueSubscription
 	case TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
 		return TemporalTaskQueueSubscription
-	case TemporalARRComputeWorkflow:
+	case TemporalARRComputeWorkflow, TemporalARRBackfillWorkflow:
 		return TemporalTaskQueueARR
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
@@ -374,6 +376,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 	case TemporalTaskQueueARR:
 		return []TemporalWorkflowType{
 			TemporalARRComputeWorkflow,
+			TemporalARRBackfillWorkflow,
 		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))

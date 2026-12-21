@@ -45,10 +45,11 @@ type ARRBackfillEnvironmentResult struct {
 
 // StartARRBackfillResponse summarizes an admin ARR backfill trigger.
 type StartARRBackfillResponse struct {
-	Started int                            `json:"started"`
-	Skipped int                            `json:"skipped"`
-	Failed  int                            `json:"failed"`
-	Items   []ARRBackfillEnvironmentResult `json:"items"`
+	WorkflowID string                         `json:"workflow_id,omitempty"`
+	Started    int                            `json:"started"`
+	Skipped    int                            `json:"skipped"`
+	Failed     int                            `json:"failed"`
+	Items      []ARRBackfillEnvironmentResult `json:"items"`
 }
 
 // WorkflowStatusResponse reports generic Temporal workflow execution state for admin inspection.

@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/logger"
+	arractivities "github.com/flexprice/flexprice/internal/temporal/activities/arr"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/mock"
@@ -434,4 +437,30 @@ func TestARRCompute_ReplayContinueAsNew(t *testing.T) {
 		require.Equal(t, targets, nextIn.ReplayBulkTargets)
 		require.Equal(t, 55, nextIn.ProcessedCount)
 	})
+}
+
+type backfillAllARRStub struct {
+	service.ARRService
+	started []string
+}
+
+func (s *backfillAllARRStub) ListEnabledEnvironments(context.Context) ([]types.TenantEnvironment, error) {
+	return []types.TenantEnvironment{{TenantID: "t1", EnvironmentID: "e1"}, {TenantID: "t2", EnvironmentID: "e2"}}, nil
+}
+
+func (s *backfillAllARRStub) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
+	s.started = append(s.started, fmt.Sprintf("%s/%s/%t", types.GetTenantID(ctx), types.GetEnvironmentID(ctx), force))
+	return "", true, nil
+}
+
+func TestARRBackfillWorkflow_StartsEveryEnabledEnvironment(t *testing.T) {
+	env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+	stub := &backfillAllARRStub{}
+	env.RegisterActivity(arractivities.NewARRActivities(nil, nil, stub, logger.NewNoopLogger()).StartARRBackfills)
+
+	env.ExecuteWorkflow(ARRBackfillWorkflow)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	require.Equal(t, []string{"t1/e1/false", "t2/e2/false"}, stub.started)
 }

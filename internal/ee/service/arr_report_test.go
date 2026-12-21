@@ -23,7 +23,6 @@ import (
 type ARRReportSuite struct {
 	testutil.BaseServiceTestSuite
 	execRepo        *stubWorkflowExecutionRepo
-	reportsRepo     *testutil.InMemoryReportsRepo
 	arrService      ARRService
 	settingsService SettingsService
 	fixedNow        time.Time
@@ -36,7 +35,6 @@ func TestARRReportSuite(t *testing.T) {
 func (s *ARRReportSuite) SetupTest() {
 	s.BaseServiceTestSuite.SetupTest()
 	s.execRepo = &stubWorkflowExecutionRepo{}
-	s.reportsRepo = &testutil.InMemoryReportsRepo{On: true}
 	s.fixedNow = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 
 	params := s.baseParams()
@@ -56,10 +54,14 @@ func (s *ARRReportSuite) baseParams() ServiceParams {
 		DB:                    s.GetDB(),
 		SettingsRepo:          s.GetStores().SettingsRepo,
 		WorkflowExecutionRepo: s.execRepo,
-		ReportsRepo:           s.reportsRepo,
+		ARRFactRepo:           s.GetStores().ARRFactRepo,
 		CustomerRepo:          s.GetStores().CustomerRepo,
 		ProductRepo:           s.GetStores().ProductRepo,
 	}
+}
+
+func (s *ARRReportSuite) arrFacts() *testutil.InMemoryARRFactStore {
+	return s.GetStores().ARRFactRepo.(*testutil.InMemoryARRFactStore)
 }
 
 func (s *ARRReportSuite) testCtx() context.Context {
@@ -117,8 +119,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 	cases := []struct {
 		name       string
 		enableFlag bool
-		nilReports bool
-		reportsOn  bool
 		seed       func(ctx context.Context)
 		wantStatus types.ARRWaterfallStatus
 		wantAsOf   *time.Time
@@ -126,31 +126,16 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "flag off returns disabled",
 			enableFlag: false,
-			reportsOn:  true,
-			wantStatus: types.ARRWaterfallStatusDisabled,
-		},
-		{
-			name:       "nil reports repo returns disabled",
-			enableFlag: true,
-			nilReports: true,
-			wantStatus: types.ARRWaterfallStatusDisabled,
-		},
-		{
-			name:       "reports repo disabled returns disabled",
-			enableFlag: true,
-			reportsOn:  false,
 			wantStatus: types.ARRWaterfallStatusDisabled,
 		},
 		{
 			name:       "no backfill returns preparing",
 			enableFlag: true,
-			reportsOn:  true,
 			wantStatus: types.ARRWaterfallStatusPreparing,
 		},
 		{
 			name:       "only running backfill returns preparing",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusRunning, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
 			},
@@ -159,7 +144,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "only replay without backfill returns preparing",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeReplay, 1, backfillStart, backfillEnd, replayEnd.Format(time.RFC3339Nano))
 			},
@@ -168,7 +152,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "completed backfill returns ready with EndTime",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
 			},
@@ -178,7 +161,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "calc_version bump falls back to the previous version while its backfill runs",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.setCalcVersion(ctx, 2)
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
@@ -190,7 +172,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "calc_version bump uses the new version once its backfill completes",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.setCalcVersion(ctx, 2)
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
@@ -202,7 +183,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 		{
 			name:       "newer completed replay advances as_of",
 			enableFlag: true,
-			reportsOn:  true,
 			seed: func(ctx context.Context) {
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeReplay, 1, backfillEnd, backfillEnd.Add(time.Minute), replayEnd.Format(time.RFC3339Nano))
@@ -219,12 +199,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 			if tc.enableFlag {
 				s.enableARR(ctx)
 			}
-			s.reportsRepo.On = tc.reportsOn
-			params := s.baseParams()
-			if tc.nilReports {
-				params.ReportsRepo = nil
-			}
-			svc := NewARRService(params)
+			svc := NewARRService(s.baseParams())
 			if tc.seed != nil {
 				tc.seed(ctx)
 			}
@@ -237,8 +212,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 			} else {
 				s.Require().NotNil(resp.AsOf)
 				s.True(tc.wantAsOf.Equal(*resp.AsOf), "got %v want %v", resp.AsOf, tc.wantAsOf)
-				s.Require().NotNil(s.reportsRepo.LastARRQuery)
-				s.True(tc.wantAsOf.Equal(s.reportsRepo.LastARRQuery.AsOf), "query as_of %v want %v", s.reportsRepo.LastARRQuery.AsOf, tc.wantAsOf)
+				s.Require().NotNil(s.arrFacts().LastWaterfallQuery)
 			}
 			s.NotNil(resp.Totals)
 			s.NotNil(resp.Items)
@@ -314,7 +288,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_NameHydrationAndMapping() {
 		WithStatus(types.StatusPublished).
 		Build()))
 
-	s.reportsRepo.ARRResult = &analytics.ARRWaterfallResult{
+	s.arrFacts().WaterfallResult = &analytics.ARRWaterfallResult{
 		Currency:   "usd",
 		Currencies: []string{"usd", "eur"},
 		Totals: []analytics.ARRWaterfallPeriodTotal{

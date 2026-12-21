@@ -200,7 +200,6 @@ func reportCacheKey(ctx context.Context, source string, q *reportQuery) string {
 	h := sha256.New()
 	writeLengthPrefixed(h, source)
 	writeLengthPrefixed(h, q.SQL)
-	writeLengthPrefixed(h, q.CacheTag)
 	for _, k := range slices.Sorted(maps.Keys(q.Params)) {
 		writeLengthPrefixed(h, k)
 		writeLengthPrefixed(h, q.Params[k])

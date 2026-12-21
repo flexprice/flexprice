@@ -8,6 +8,7 @@ import (
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/api/serviceerror"
@@ -16,7 +17,7 @@ import (
 const (
 	arrBackfillStatusStarted = "started"
 	arrBackfillStatusSkipped = "skipped"
-	arrBackfillStatusError   = "error"
+	arrBackfillAllWorkflowID = "arr-backfill-all"
 )
 
 // ARRService exposes operator ARR backfill triggers and generic Temporal workflow inspection.
@@ -29,6 +30,7 @@ type arrService struct {
 	service.ServiceParams
 	arr     service.ARRService
 	querier *queries.WorkflowQuerier
+	runs    backfillRuns
 }
 
 // NewARRService constructs the admin ARR service.
@@ -36,11 +38,13 @@ func NewARRService(
 	params service.ServiceParams,
 	arr service.ARRService,
 	querier *queries.WorkflowQuerier,
+	client temporalclient.TemporalClient,
 ) ARRService {
 	return &arrService{
 		ServiceParams: params,
 		arr:           arr,
 		querier:       querier,
+		runs:          &temporalBackfillRuns{temporalReplayRuns{client: client}},
 	}
 }
 
@@ -65,31 +69,11 @@ func (s *arrService) StartBackfill(ctx context.Context, req admindto.StartARRBac
 		return resp, nil
 	}
 
-	targets, err := s.arr.ListEnabledEnvironments(ctx)
-	if err != nil {
-		return nil, err
+	_, err := s.runs.start(ctx, arrBackfillAllWorkflowID, types.TemporalARRBackfillWorkflow, nil)
+	if _, ok := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); err != nil && !ok {
+		return nil, ierr.WithError(err).WithHint("Could not start the ARR backfill for all environments").Mark(ierr.ErrInternal)
 	}
-
-	resp := &admindto.StartARRBackfillResponse{Items: make([]admindto.ARRBackfillEnvironmentResult, 0, len(targets))}
-	for _, target := range targets {
-		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, target.TenantID), target.EnvironmentID)
-		wfID, started, berr := s.arr.StartBackfill(envCtx, false)
-		if berr != nil {
-			resp.Failed++
-			resp.Items = append(resp.Items, admindto.ARRBackfillEnvironmentResult{
-				TenantID:      target.TenantID,
-				EnvironmentID: target.EnvironmentID,
-				WorkflowID:    wfID,
-				Status:        arrBackfillStatusError,
-				Error:         "failed to start backfill",
-			})
-			s.Logger.Error(envCtx, "admin ARR backfill failed for environment", "error", berr)
-			continue
-		}
-		recordARRBackfillResult(resp, target.TenantID, target.EnvironmentID, wfID, started)
-	}
-
-	return resp, nil
+	return &admindto.StartARRBackfillResponse{WorkflowID: arrBackfillAllWorkflowID}, nil
 }
 
 func recordARRBackfillResult(resp *admindto.StartARRBackfillResponse, tenantID, envID, wfID string, started bool) {

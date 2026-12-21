@@ -7,7 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// ARRWaterfallQuery specifies the parameters for querying the ARR waterfall from ClickHouse.
+// ARRWaterfallQuery specifies the parameters for querying the ARR waterfall.
 type ARRWaterfallQuery struct {
 	StartDate    time.Time
 	EndDate      time.Time
@@ -23,7 +23,6 @@ type ARRWaterfallQuery struct {
 	Movement     types.ARRWaterfallMovement
 	Limit        int
 	Offset       int
-	AsOf         time.Time
 }
 
 // ARRWaterfallResult holds the resolved currency, available currencies, per-period totals, and optional paged items.

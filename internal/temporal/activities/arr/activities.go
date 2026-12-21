@@ -3,6 +3,7 @@ package arr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
@@ -37,6 +38,22 @@ func NewARRActivities(
 		arrService:      arrService,
 		logger:          logger,
 	}
+}
+
+func (a *ARRActivities) StartARRBackfills(ctx context.Context) error {
+	targets, err := a.arrService.ListEnabledEnvironments(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, target := range targets {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, target.TenantID), target.EnvironmentID)
+		if _, _, err := a.arrService.StartBackfill(envCtx, false); err != nil {
+			a.logger.Error(envCtx, "failed to start ARR backfill for environment", "error", err)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ListARRSubscriptions returns one keyset-paginated page of subscription IDs for the given scope.

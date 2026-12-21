@@ -139,11 +139,3 @@ func TestReportCacheKeySeparatesSources(t *testing.T) {
 	assert.Equal(t, reportCacheKey(ctx, "a:9000", q), reportCacheKey(ctx, "a:9000", q))
 	assert.NotEqual(t, reportCacheKey(ctx, "a:9000", q), reportCacheKey(ctx, "b:9000", q))
 }
-
-func TestReportCacheKey_CacheTagSplitsKey(t *testing.T) {
-	ctx := context.Background()
-	params := map[string]string{"tenant_id": "t1", "environment_id": "e1"}
-	before := &reportQuery{SQL: "q", Params: params, CacheTag: "2026-12-10T09:00:00Z"}
-	after := &reportQuery{SQL: "q", Params: params, CacheTag: "2026-12-17T12:30:00Z"}
-	assert.NotEqual(t, reportCacheKey(ctx, "", before), reportCacheKey(ctx, "", after))
-}
