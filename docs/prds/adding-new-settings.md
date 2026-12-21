@@ -10,7 +10,7 @@ Adding a new setting requires **5 simple steps**:
 2. Create the typed struct with validation
 3. Add default values
 4. Add validation case
-5. Add service layer switch cases (3 places)
+5. Add service layer switch cases (2 places)
 
 The centralized conversion utilities (`ToStruct` and `ToMap`) handle everything else automatically - no complex patterns needed!
 
@@ -129,7 +129,7 @@ A setting that needs a check before decoding gets its own function in `validate.
 
 **File:** `internal/ee/service/settings.go`
 
-Add your setting to **three** switch statements:
+Add your setting to **two** switch statements:
 
 #### 5a. GetSettingByKeyUnchecked
 
@@ -169,21 +169,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 }
 ```
 
-#### 5c. DeleteSettingByKey
-
-```go
-func (s *settingsService) DeleteSettingByKey(ctx context.Context, key types.SettingKey) error {
-    switch key {
-    case types.SettingKeyInvoiceConfig:
-        return DeleteSetting[types.InvoiceConfig](s, ctx, key)
-    // ... other cases ...
-    case types.SettingKeyNotificationConfig:  // ← NEW
-        return DeleteSetting[settings.NotificationConfig](s, ctx, key)
-    default:
-        return ierr.NewErrorf("unknown setting key: %s", key).Mark(ierr.ErrValidation)
-    }
-}
-```
+`DeleteSettingByKey` has no per-key switch. Edit it only when deleting the new key needs a guard first, as `email_notification_config` does.
 
 ---
 
@@ -246,10 +232,6 @@ case types.SettingKeyPaymentConfig:
 // In UpdateSettingByKey:
 case types.SettingKeyPaymentConfig:
     return updateSettingByKey[settings.PaymentConfig](s, ctx, key, req)
-
-// In DeleteSettingByKey:
-case types.SettingKeyPaymentConfig:
-    return DeleteSetting[settings.PaymentConfig](s, ctx, key)
 ```
 
 ---
@@ -258,9 +240,11 @@ case types.SettingKeyPaymentConfig:
 
 ### In Code
 
+Inside `internal/ee/service`, with `s *settingsService` in scope:
+
 ```go
 // Get the setting (returns typed struct)
-paymentConfig, err := service.GetSetting[settings.PaymentConfig](ctx, types.SettingKeyPaymentConfig)
+paymentConfig, err := GetSetting[settings.PaymentConfig](s, ctx, types.SettingKeyPaymentConfig)
 if err != nil {
     return err
 }
@@ -274,7 +258,7 @@ if paymentConfig.AutoCaptureEnabled {
 // Update it
 paymentConfig.TimeoutSeconds = 120
 paymentConfig.Validate()  // Type-safe validation
-err = service.UpdateSetting(ctx, types.SettingKeyPaymentConfig, paymentConfig)
+err = UpdateSetting(s, ctx, types.SettingKeyPaymentConfig, paymentConfig)
 ```
 
 ### Via API
@@ -351,7 +335,6 @@ Before submitting your PR, ensure:
 - [ ] Validator added to `validatorsByKey`
 - [ ] Service layer `GetSettingByKeyUnchecked` updated
 - [ ] Service layer `UpdateSettingByKey` updated
-- [ ] Service layer `DeleteSettingByKey` updated
 - [ ] Tests written and passing
 - [ ] No linter errors
 
@@ -372,7 +355,7 @@ Before submitting your PR, ensure:
 
 - Skip validation implementation
 - Use generic field names like `value` or `data`
-- Forget to add to all 3 service switch statements
+- Forget to add to both service switch statements
 - Use nested complex structures (keep it flat when possible)
 - Omit default values
 - Import `internal/domain/settings` from `internal/types` (causes import cycle)
@@ -385,13 +368,12 @@ Before submitting your PR, ensure:
 
 **Cause:** Setting key not added to all required places.
 
-**Solution:** Check these 6 locations:
+**Solution:** Check these 5 locations:
 1. Constant defined in `internal/types/settings.go` and listed in `allowedKeys` in `SettingKey.Validate`
 2. Default and description added (`typedDefaults()`/`rawDefaults()`, `descriptionsByKey`)
 3. Validator added to `validatorsByKey`
 4. Added to `GetSettingByKeyUnchecked()` switch
 5. Added to `UpdateSettingByKey()` switch
-6. Added to `DeleteSettingByKey()` switch
 
 ### Validation Fails
 
@@ -442,7 +424,7 @@ These utilities automatically handle:
 You only need to:
 1. Define your struct
 2. Add validation
-3. Wire it up in 5 places
+3. Wire it up in the defaults, validator and service tables
 
 **Simple!** 🎯
 
@@ -450,11 +432,14 @@ You only need to:
 
 ## Files You'll Modify
 
-| File                                         | What to Add                                   |
-| -------------------------------------------- | --------------------------------------------- |
-| `internal/types/settings.go`                 | Steps 1-4 (key, struct, defaults, validation) |
-| `internal/ee/service/settings.go`               | Step 5 (3 switch cases)                       |
-| `internal/domain/settings/conversion_test.go` | Tests (optional but recommended)              |
+| File                                          | What to Add                         |
+| --------------------------------------------- | ----------------------------------- |
+| `internal/types/settings.go`                  | Step 1 (key and `allowedKeys` entry) |
+| `internal/domain/settings/config.go`          | Step 2 (struct)                     |
+| `internal/domain/settings/defaults.go`        | Step 3 (default and description)    |
+| `internal/domain/settings/validate.go`        | Step 4 (validator)                  |
+| `internal/ee/service/settings.go`             | Step 5 (2 switch cases)             |
+| `internal/domain/settings/conversion_test.go` | Tests (optional but recommended)    |
 
 ---
 
@@ -465,7 +450,7 @@ You only need to:
 2. Create typed struct with `Validate()` method
 3. Add the default to `typedDefaults()` or `rawDefaults()` and its description to `descriptionsByKey`
 4. Add a validator to `validatorsByKey`
-5. Add 3 switch cases in service layer
+5. Add 2 switch cases in service layer
 
 **Run Tests:**
 ```bash
