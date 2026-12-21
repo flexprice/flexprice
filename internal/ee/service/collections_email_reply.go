@@ -23,16 +23,10 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
-	bodyText := strings.TrimSpace(req.BodyText)
-	if bodyText == "" || len([]rune(bodyText)) > 50000 {
-		return nil, ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
+	bodyText, idempotencyKey, err := validateThreadReply(threadID, idempotencyKey, req)
+	if err != nil {
+		return nil, err
 	}
-	if idempotencyKey == "" || len(idempotencyKey) > 128 {
-		return nil, ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
-	}
-	// Scoped to the thread so a client key cannot collide with another email's key, and hashed to fit the column.
-	sum := sha256.Sum256([]byte(idempotencyKey))
-	idempotencyKey = "reply:" + threadID + ":" + hex.EncodeToString(sum[:16])
 	if replayed, err := s.replayThreadReply(ctx, idempotencyKey); replayed != nil || err != nil {
 		return replayed, err
 	}
@@ -258,6 +252,20 @@ func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProvid
 		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
 	}
 	return newer, nil
+}
+
+// validateThreadReply returns the trimmed reply text and the stored idempotency key: scoped to the thread so a
+// client key cannot collide with another email's key, and hashed to fit the column.
+func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (string, string, error) {
+	bodyText := strings.TrimSpace(req.BodyText)
+	if bodyText == "" || len([]rune(bodyText)) > 50000 {
+		return "", "", ierr.NewError("invalid reply body").WithHint("body_text must contain 1 to 50000 characters").Mark(ierr.ErrValidation)
+	}
+	if idempotencyKey == "" || len(idempotencyKey) > 128 {
+		return "", "", ierr.NewError("idempotency key required").WithHint("Send an idempotency_key (or Idempotency-Key header) of up to 128 characters").Mark(ierr.ErrValidation)
+	}
+	sum := sha256.Sum256([]byte(idempotencyKey))
+	return bodyText, "reply:" + threadID + ":" + hex.EncodeToString(sum[:16]), nil
 }
 
 // abandonThreadReply records a console reply that did not go through. One Nylas may have accepted stays queued and
