@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
@@ -43,7 +43,7 @@ func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) erro
 
 	run := &workflowRunWalk{
 		in:     in,
-		state:  workflows.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
+		state:  engine.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
 		output: types.WorkflowRunOutput{},
 	}
 
@@ -73,11 +73,11 @@ func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) erro
 
 type workflowRunWalk struct {
 	in     WorkflowRunWorkflowInput
-	state  workflows.RunState
+	state  engine.RunState
 	output types.WorkflowRunOutput
 }
 
-func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflows.Step) *types.WorkflowRunError {
+func (r *workflowRunWalk) walk(ctx workflow.Context, steps []engine.Step) *types.WorkflowRunError {
 	for _, step := range steps {
 		if failure := r.runAction(ctx, step); failure != nil {
 			return failure
@@ -86,7 +86,7 @@ func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflows.Step) *ty
 	return nil
 }
 
-func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflows.Step) *types.WorkflowRunError {
+func (r *workflowRunWalk) runAction(ctx workflow.Context, step engine.Step) *types.WorkflowRunError {
 	opts, ok := r.in.Actions[step.ID]
 	if !ok {
 		return r.fail(step.ID, errors.New("no activity options for step"))
@@ -107,7 +107,7 @@ func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflows.Step) *
 		UserID:        r.in.UserID,
 		WorkflowRunID: r.in.WorkflowRunID,
 		StepID:        step.ID,
-		Inputs:        workflows.ResolveInputs(step.Inputs, r.state),
+		Inputs:        engine.ResolveInputs(step.Inputs, r.state),
 	}
 
 	var result map[string]any

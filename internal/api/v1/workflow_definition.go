@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
@@ -14,11 +14,11 @@ import (
 )
 
 type WorkflowDefinitionHandler struct {
-	service service.WorkflowDefinitionService
+	service workflows.DefinitionService
 	log     *logger.Logger
 }
 
-func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log *logger.Logger) *WorkflowDefinitionHandler {
+func NewWorkflowDefinitionHandler(service workflows.DefinitionService, log *logger.Logger) *WorkflowDefinitionHandler {
 	return &WorkflowDefinitionHandler{service: service, log: log}
 }
 

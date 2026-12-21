@@ -38,6 +38,7 @@ import (
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	integrationevents "github.com/flexprice/flexprice/internal/integration/events"
@@ -393,8 +394,8 @@ func main() {
 			service.NewAlertLogsService,
 			service.NewAlertService,
 			service.NewGroupService,
-			service.NewWorkflowDefinitionService,
-			service.NewWorkflowRunService,
+			workflows.NewDefinitionService,
+			workflows.NewRunService,
 			service.NewScheduledTaskService,
 			service.NewWalletPaymentService,
 			service.NewWalletBalanceAlertService,
@@ -506,8 +507,8 @@ func provideHandlers(
 	alertLogsService service.AlertLogsService,
 	alertService service.AlertService,
 	groupService service.GroupService,
-	workflowDefinitionService service.WorkflowDefinitionService,
-	workflowRunService service.WorkflowRunService,
+	workflowDefinitionService workflows.DefinitionService,
+	workflowRunService workflows.RunService,
 	integrationFactory *integration.Factory,
 	db postgres.IClient,
 	scheduledTaskService service.ScheduledTaskService,

@@ -1,4 +1,4 @@
-package service
+package workflows
 
 import (
 	"context"
@@ -8,14 +8,15 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/workflow"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
-// WorkflowDefinitionService saves workflows and serves the action catalog.
-type WorkflowDefinitionService interface {
+// DefinitionService saves workflows and serves the action catalog.
+type DefinitionService interface {
 	CreateWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowDefinitionRequest) (*dto.WorkflowDefinitionResponse, error)
 	GetWorkflowDefinition(ctx context.Context, id string) (*dto.WorkflowDefinitionResponse, error)
 	GetWorkflowDefinitionByLookupKey(ctx context.Context, lookupKey string) (*dto.WorkflowDefinitionResponse, error)
@@ -27,20 +28,20 @@ type WorkflowDefinitionService interface {
 	GetAction(ctx context.Context, name string, version int) (*dto.WorkflowActionSchemaResponse, error)
 }
 
-type workflowDefinitionService struct {
-	ServiceParams
+type definitionService struct {
+	service.ServiceParams
 	catalog *actions.Catalog
 }
 
-func NewWorkflowDefinitionService(params ServiceParams) WorkflowDefinitionService {
-	return &workflowDefinitionService{
+func NewDefinitionService(params service.ServiceParams) DefinitionService {
+	return &definitionService{
 		ServiceParams: params,
 		catalog:       actions.NewCatalog(),
 	}
 }
 
 // requireWorkflowsEnabled refuses workflows requests unless the region has workflows on.
-func requireWorkflowsEnabled(params ServiceParams) error {
+func requireWorkflowsEnabled(params service.ServiceParams) error {
 	if !params.Config.Workflows.Enabled {
 		return ierr.NewError("workflows are disabled in this region").
 			WithHint("Workflows are disabled in this region.").
@@ -50,7 +51,7 @@ func requireWorkflowsEnabled(params ServiceParams) error {
 	return nil
 }
 
-func (s *workflowDefinitionService) CreateWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowDefinitionRequest) (*dto.WorkflowDefinitionResponse, error) {
+func (s *definitionService) CreateWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowDefinitionRequest) (*dto.WorkflowDefinitionResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -81,7 +82,7 @@ func (s *workflowDefinitionService) CreateWorkflowDefinition(ctx context.Context
 	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: f, CurrentVersion: 1, Definition: def}, nil
 }
 
-func (s *workflowDefinitionService) GetWorkflowDefinition(ctx context.Context, id string) (*dto.WorkflowDefinitionResponse, error) {
+func (s *definitionService) GetWorkflowDefinition(ctx context.Context, id string) (*dto.WorkflowDefinitionResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinition(ctx context.Context, i
 	return s.withCurrentDefinition(ctx, f)
 }
 
-func (s *workflowDefinitionService) GetWorkflowDefinitionByLookupKey(ctx context.Context, lookupKey string) (*dto.WorkflowDefinitionResponse, error) {
+func (s *definitionService) GetWorkflowDefinitionByLookupKey(ctx context.Context, lookupKey string) (*dto.WorkflowDefinitionResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -107,7 +108,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinitionByLookupKey(ctx context
 	return s.withCurrentDefinition(ctx, f)
 }
 
-func (s *workflowDefinitionService) ListWorkflowDefinitions(ctx context.Context, filter *types.WorkflowDefinitionFilter) (*dto.ListWorkflowDefinitionsResponse, error) {
+func (s *definitionService) ListWorkflowDefinitions(ctx context.Context, filter *types.WorkflowDefinitionFilter) (*dto.ListWorkflowDefinitionsResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -151,7 +152,7 @@ func (s *workflowDefinitionService) ListWorkflowDefinitions(ctx context.Context,
 	}, nil
 }
 
-func (s *workflowDefinitionService) UpdateWorkflowDefinition(ctx context.Context, id string, req dto.UpdateWorkflowDefinitionRequest) (*dto.WorkflowDefinitionResponse, error) {
+func (s *definitionService) UpdateWorkflowDefinition(ctx context.Context, id string, req dto.UpdateWorkflowDefinitionRequest) (*dto.WorkflowDefinitionResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -207,7 +208,7 @@ func (s *workflowDefinitionService) UpdateWorkflowDefinition(ctx context.Context
 	return &dto.WorkflowDefinitionResponse{WorkflowDefinition: updated, CurrentVersion: version.Version, Definition: def}, nil
 }
 
-func (s *workflowDefinitionService) GetWorkflowDefinitionVersion(ctx context.Context, id string, version int) (*dto.WorkflowDefinitionVersionResponse, error) {
+func (s *definitionService) GetWorkflowDefinitionVersion(ctx context.Context, id string, version int) (*dto.WorkflowDefinitionVersionResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -221,7 +222,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinitionVersion(ctx context.Con
 		return nil, err
 	}
 
-	def, err := workflows.ParseDefinition(v.Definition)
+	def, err := engine.ParseDefinition(v.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +230,7 @@ func (s *workflowDefinitionService) GetWorkflowDefinitionVersion(ctx context.Con
 	return &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: v, Definition: def}, nil
 }
 
-func (s *workflowDefinitionService) ArchiveWorkflowDefinition(ctx context.Context, id string) error {
+func (s *definitionService) ArchiveWorkflowDefinition(ctx context.Context, id string) error {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return err
 	}
@@ -237,7 +238,7 @@ func (s *workflowDefinitionService) ArchiveWorkflowDefinition(ctx context.Contex
 	return s.WorkflowDefinitionRepo.Archive(ctx, id)
 }
 
-func (s *workflowDefinitionService) ListActions(ctx context.Context, filter *types.WorkflowActionFilter) (*dto.ListWorkflowActionsResponse, error) {
+func (s *definitionService) ListActions(ctx context.Context, filter *types.WorkflowActionFilter) (*dto.ListWorkflowActionsResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -274,7 +275,7 @@ func (s *workflowDefinitionService) ListActions(ctx context.Context, filter *typ
 	}, nil
 }
 
-func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, version int) (*dto.WorkflowActionSchemaResponse, error) {
+func (s *definitionService) GetAction(ctx context.Context, name string, version int) (*dto.WorkflowActionSchemaResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -311,12 +312,12 @@ func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, 
 }
 
 // prepareDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
-func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*workflows.Definition, json.RawMessage, error) {
-	if len(raw) > workflows.MaxDefinitionBytes {
-		return nil, nil, ierr.FieldErrors{ierr.NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", workflows.MaxDefinitionBytes>>10))}.Err()
+func (s *definitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*engine.Definition, json.RawMessage, error) {
+	if len(raw) > engine.MaxDefinitionBytes {
+		return nil, nil, ierr.FieldErrors{ierr.NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", engine.MaxDefinitionBytes>>10))}.Err()
 	}
 
-	def, err := workflows.ParseDefinition(raw)
+	def, err := engine.ParseDefinition(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -350,8 +351,8 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 }
 
 // checkPlans reports every fixed plan id in the definition that isn't a published plan.
-func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflows.Definition) (ierr.FieldErrors, error) {
-	refs := workflows.FixedEntityRefs(def, s.catalog)
+func (s *definitionService) checkPlans(ctx context.Context, def *engine.Definition) (ierr.FieldErrors, error) {
+	refs := engine.FixedEntityRefs(def, s.catalog)
 	var planIDs []string
 	for _, ref := range refs {
 		if ref.Entity == string(types.EntityPlan) {
@@ -381,13 +382,13 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 	return fieldErrors, nil
 }
 
-func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *workflow.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
+func (s *definitionService) withCurrentDefinition(ctx context.Context, f *workflow.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, f.CurrentVersionID)
 	if err != nil {
 		return nil, err
 	}
 
-	def, err := workflows.ParseDefinition(version.Definition)
+	def, err := engine.ParseDefinition(version.Definition)
 	if err != nil {
 		return nil, err
 	}

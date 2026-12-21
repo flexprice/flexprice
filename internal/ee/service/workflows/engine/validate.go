@@ -1,4 +1,4 @@
-package workflows
+package engine
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // MaxSteps is the most steps a workflow can have.

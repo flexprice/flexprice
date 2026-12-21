@@ -9,6 +9,9 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
+	workflowsvc "github.com/flexprice/flexprice/internal/ee/service/workflows"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
@@ -51,8 +54,6 @@ import (
 	subscriptionWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/webhook"
-	workflowRunActivities "github.com/flexprice/flexprice/internal/workflows/activities"
-	"github.com/flexprice/flexprice/internal/workflows/runner"
 )
 
 // WorkerConfig defines the configuration for a specific task queue worker
@@ -336,9 +337,9 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
-	workflowRunService := service.NewWorkflowRunService(params)
+	workflowRunService := workflowsvc.NewRunService(params)
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
-	customerActions := service.NewCustomerWorkflowActions(service.NewCustomerService(params), workflowRunService)
+	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
 	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
 	subscriptionActions := service.NewSubscriptionWorkflowActions(params, subscriptionService, workflowRunService)
 	subscriptionWorkflowActs := workflowRunActivities.NewSubscriptionWorkflowActivities(subscriptionActions)
