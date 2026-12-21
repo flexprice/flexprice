@@ -39,7 +39,7 @@ metadata:
     already matches, the ClickHouse and seed steps are IF NOT EXISTS /
     ON CONFLICT DO NOTHING), so an extra run on an unchanged schema is cheap.
   */}}
-  name: {{ include "flexprice.fullname" . }}-migration-{{ printf "%s|%s:%s%s" (include "flexprice.env" .) .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) (printf "%s%s%s%s" (.Values.migration.postgres.user | default "") (.Values.migration.postgres.passwordSecretKey | default "") (.Values.migration.clickhouse.user | default "") (.Values.migration.clickhouse.passwordSecretKey | default "")) | sha256sum | trunc 8 }}
+  name: {{ include "flexprice.fullname" . }}-migration-{{ printf "%s|%s:%s%s" (include "flexprice.env" .) .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) (printf "%s%s%s%s" ((.Values.migration.postgres | default dict).user | default "") ((.Values.migration.postgres | default dict).passwordSecretKey | default "") ((.Values.migration.clickhouse | default dict).user | default "") ((.Values.migration.clickhouse | default dict).passwordSecretKey | default "")) | sha256sum | trunc 8 }}
   labels:
     {{- include "flexprice.labels" . | nindent 4 }}
     app.kubernetes.io/component: migration
@@ -339,7 +339,7 @@ spec:
               {{- end }}
               echo "✅ ClickHouse migrations complete"
           env:
-            {{- include "flexprice.migrationEnv" . | nindent 12 }}
+            {{- include "flexprice.migrationEnv" (dict "ctx" . "ch" true) | nindent 12 }}
           resources:
             limits:
               cpu: "500m"
@@ -378,7 +378,7 @@ spec:
               /app/migrate postgres up
               echo "✅ PostgreSQL migrations complete"
           env:
-            {{- include "flexprice.migrationEnv" . | nindent 12 }}
+            {{- include "flexprice.migrationEnv" (dict "ctx" . "pg" true) | nindent 12 }}
           {{- if or (not .Values.env) .Values.kafkaConfig.tlsCASecret.name }}
           volumeMounts:
             {{- if not .Values.env }}
@@ -417,7 +417,7 @@ spec:
               ${MIGRATE_BINARY} postgres --timeout {{ .Values.migration.timeout | default 300 }} || exit 1
               echo "✅ Ent migrations complete"
           env:
-            {{- include "flexprice.migrationEnv" . | nindent 12 }}
+            {{- include "flexprice.migrationEnv" (dict "ctx" . "pg" true) | nindent 12 }}
           {{- if or (not .Values.env) .Values.kafkaConfig.tlsCASecret.name }}
           volumeMounts:
             {{- if not .Values.env }}

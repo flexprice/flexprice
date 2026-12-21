@@ -399,31 +399,39 @@ in "flexprice.env".
 
 {{/*
 Env for migration containers. Identical to flexprice.env unless
-migration.postgres.user or migration.clickhouse.user is set; then those
-credentials replace the app's, taken from the same secret.
+migration.postgres.user / migration.clickhouse.user is set AND the container
+needs that database (dict keys "pg" / "ch"). Overrides replace the app's
+credential entries in place, so $(VAR) references keep their ordering, and take
+the password from the same chart secret.
+Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
 */}}
 {{- define "flexprice.migrationEnv" -}}
-{{- $pg := .Values.migration.postgres | default dict -}}
-{{- $ch := .Values.migration.clickhouse | default dict -}}
+{{- $ctx := .ctx -}}
+{{- $pg := dict -}}
+{{- if .pg }}{{- $pg = ($ctx.Values.migration.postgres | default dict) }}{{- end -}}
+{{- $ch := dict -}}
+{{- if .ch }}{{- $ch = ($ctx.Values.migration.clickhouse | default dict) }}{{- end -}}
 {{- if or $pg.user $ch.user -}}
-{{- $skip := list -}}
-{{- if $pg.user }}{{- $skip = concat $skip (list "FLEXPRICE_POSTGRES_USER" "FLEXPRICE_POSTGRES_PASSWORD") }}{{- end -}}
-{{- if $ch.user }}{{- $skip = concat $skip (list "FLEXPRICE_CLICKHOUSE_USERNAME" "FLEXPRICE_CLICKHOUSE_PASSWORD") }}{{- end -}}
-{{- $out := list -}}
-{{- range (include "flexprice.env" . | fromYamlArray) -}}
-{{- if not (has .name $skip) }}{{- $out = append $out . }}{{- end -}}
-{{- end -}}
+{{- $repl := dict -}}
 {{- if $pg.user -}}
-{{- $out = append $out (dict "name" "FLEXPRICE_POSTGRES_USER" "value" $pg.user) -}}
-{{- $out = append $out (dict "name" "FLEXPRICE_POSTGRES_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" .) "key" $pg.passwordSecretKey))) -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_USER" (dict "name" "FLEXPRICE_POSTGRES_USER" "value" $pg.user) -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_PASSWORD" (dict "name" "FLEXPRICE_POSTGRES_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.postgres.passwordSecretKey is required when migration.postgres.user is set" $pg.passwordSecretKey)))) -}}
 {{- end -}}
 {{- if $ch.user -}}
-{{- $out = append $out (dict "name" "FLEXPRICE_CLICKHOUSE_USERNAME" "value" $ch.user) -}}
-{{- $out = append $out (dict "name" "FLEXPRICE_CLICKHOUSE_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" .) "key" $ch.passwordSecretKey))) -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_USERNAME" (dict "name" "FLEXPRICE_CLICKHOUSE_USERNAME" "value" $ch.user) -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_PASSWORD" (dict "name" "FLEXPRICE_CLICKHOUSE_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.clickhouse.passwordSecretKey is required when migration.clickhouse.user is set" $ch.passwordSecretKey)))) -}}
+{{- end -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- range (include "flexprice.env" $ctx | fromYamlArray) -}}
+{{- if hasKey $repl .name }}{{- $out = append $out (get $repl .name) }}{{- $_ := set $seen .name true }}{{- else }}{{- $out = append $out . }}{{- end -}}
+{{- end -}}
+{{- range $name, $e := $repl -}}
+{{- if not (hasKey $seen $name) }}{{- $out = append $out $e }}{{- end -}}
 {{- end -}}
 {{- toYaml $out -}}
 {{- else -}}
-{{- include "flexprice.env" . -}}
+{{- include "flexprice.env" $ctx -}}
 {{- end -}}
 {{- end -}}
 
