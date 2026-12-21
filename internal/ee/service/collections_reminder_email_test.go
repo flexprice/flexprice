@@ -860,3 +860,41 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 
 	require.False(t, replySendUncertain(ierr.NewError("rejected").Mark(ierr.ErrValidation)), "a 4xx sent nothing")
 }
+
+// Invoice emails, reminder emails and console replies share one idempotency key space, and invoice email keys are
+// chosen by clients. Each path replays or cancels only its own kind of email under a key.
+func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	p := f.params(f.reminders)
+	notifications := NewEmailNotificationService(p).(*emailNotificationService)
+	replies := &reminderService{ServiceParams: p}
+	held := func(id string, template types.EmailTemplateKey, key string, status types.EmailDeliveryStatus) {
+		require.NoError(t, f.logs.Create(ctx, &emaillog.EmailLog{
+			ID: id, EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
+			TemplateKey: template, Provider: types.EmailProviderResend, DeliveryStatus: status,
+			IdempotencyKey: &key, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	held("elog_invoice", types.EmailTemplateInvoiceFinalized, "reply:thr_1:taken", types.EmailDeliveryStatusSent)
+	invoiceEmail, err := f.logs.Get(ctx, "elog_invoice")
+	require.NoError(t, err)
+	invoiceEmail.Metadata["email_message_id"] = "emsg_other" // as complete as a sent reply's log
+	require.NoError(t, f.logs.Update(ctx, invoiceEmail))
+	_, err = replies.replayThreadReply(ctx, "inv_1", "reply:thr_1:taken")
+	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
+
+	held("elog_reply", types.EmailTemplateDunningReply, "client-key", types.EmailDeliveryStatusSent)
+	_, err = notifications.findInvoiceEmailReplay(ctx, "inv_1", lo.ToPtr("client-key"))
+	require.True(t, ierr.IsValidation(err), "a reply is not replayed as an invoice email: %v", err)
+
+	approvedAt := time.Now()
+	reminderKey := reminderEmailKey("inv_1", "rem_1", approvedAt)
+	held("elog_claimed", types.EmailTemplateInvoiceFinalized, reminderKey, types.EmailDeliveryStatusQueued)
+	_, err = notifications.QueueReminderEmail(ctx, ReminderEmail{InvoiceID: "inv_1", ReminderID: "rem_1", ApprovedAt: approvedAt})
+	require.True(t, ierr.IsAlreadyExists(err), "an invoice email is not returned as the reminder: %v", err)
+	require.NoError(t, notifications.CancelReminderEmail(ctx, reminderKey))
+	got, err := f.logs.Get(ctx, "elog_claimed")
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "the queued invoice email is not cancelled")
+}

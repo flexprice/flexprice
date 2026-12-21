@@ -41,6 +41,10 @@ func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string
 func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
 	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
+	if err == nil && existing.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		// The key space is shared with emails whose keys clients choose; another email holding it is not this one.
+		return nil, ierr.NewError("reminder email key already used by another email").Mark(ierr.ErrAlreadyExists)
+	}
 	if err == nil {
 		return existing, nil
 	}
@@ -92,6 +96,9 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 	}
 	if err != nil {
 		return err
+	}
+	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		return nil // another email holds the key; no reminder email was queued under it
 	}
 
 	emailed := false

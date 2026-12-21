@@ -145,6 +145,12 @@ func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key 
 	if err != nil {
 		return nil, err
 	}
+	// Keys share one space with invoice emails, whose keys clients choose; only this thread's reply is replayed.
+	if existing.TemplateKey != types.EmailTemplateDunningReply {
+		return nil, ierr.NewError("idempotency key used for another email").
+			WithHint("This idempotency key was already used for a different email; send with a new key").
+			Mark(ierr.ErrVersionConflict)
+	}
 	// The key is scoped to the thread; a retry naming another invoice is not shown this thread's reply.
 	if existing.EntityID != invoiceID {
 		return nil, ierr.NewError("email thread not found").WithHint("The conversation was not found for this invoice").Mark(ierr.ErrNotFound)

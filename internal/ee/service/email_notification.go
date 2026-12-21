@@ -181,6 +181,11 @@ func (s *emailNotificationService) findInvoiceEmailReplay(ctx context.Context, i
 	if err != nil {
 		return nil, err
 	}
+	if existing.TemplateKey != types.EmailTemplateInvoiceFinalized {
+		return nil, ierr.NewError("idempotency key used for another email").
+			WithHint("This idempotency key was already used for a different email; send with a new key").
+			Mark(ierr.ErrValidation)
+	}
 	if existing.EntityID != invoiceID {
 		return nil, ierr.NewError("idempotency key used for another invoice").
 			WithHint("This idempotency key was already used to email another invoice").
