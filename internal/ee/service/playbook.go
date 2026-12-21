@@ -24,6 +24,8 @@ type PlaybookService interface {
 	UpdatePlaybook(ctx context.Context, id string, req dto.UpdatePlaybookRequest) (*dto.PlaybookResponse, error)
 	DeletePlaybook(ctx context.Context, id string) error
 	ReorderPlaybooks(ctx context.Context, req dto.ReorderPlaybooksRequest) (*dto.ListPlaybooksResponse, error)
+	// PreviewPlaybook matches and simulates a draft config; it writes nothing.
+	PreviewPlaybook(ctx context.Context, req dto.PreviewPlaybookRequest) (*dto.PreviewPlaybookResponse, error)
 	// ActivePlaybooks is the enabled Playbooks in match order with their current versions, seeding the catch-all.
 	ActivePlaybooks(ctx context.Context) ([]playbook.Candidate, error)
 }
@@ -47,6 +49,23 @@ func (p storedPlaybook) response() *dto.PlaybookResponse {
 	return dto.NewPlaybookResponse(p.def, p.version, p.config)
 }
 
+// responses is the Playbooks' API views with their stats.
+func (s *playbookService) responses(ctx context.Context, ps []storedPlaybook) ([]*dto.PlaybookResponse, error) {
+	items := lo.Map(ps, func(p storedPlaybook, _ int) *dto.PlaybookResponse { return p.response() })
+	if err := s.withStats(ctx, items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s *playbookService) response(ctx context.Context, p storedPlaybook) (*dto.PlaybookResponse, error) {
+	items, err := s.responses(ctx, []storedPlaybook{p})
+	if err != nil {
+		return nil, err
+	}
+	return items[0], nil
+}
+
 func (s *playbookService) ListPlaybooks(ctx context.Context, filter *types.QueryFilter) (*dto.ListPlaybooksResponse, error) {
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
@@ -63,9 +82,12 @@ func (s *playbookService) ListPlaybooks(ctx context.Context, filter *types.Query
 		return nil, err
 	}
 
-	page := lo.Slice(all, filter.GetOffset(), filter.GetOffset()+filter.GetLimit())
+	items, err := s.responses(ctx, lo.Slice(all, filter.GetOffset(), filter.GetOffset()+filter.GetLimit()))
+	if err != nil {
+		return nil, err
+	}
 	return &dto.ListPlaybooksResponse{
-		Items:      lo.Map(page, func(p storedPlaybook, _ int) *dto.PlaybookResponse { return p.response() }),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(len(all), filter.GetLimit(), filter.GetOffset()),
 	}, nil
 }
@@ -78,7 +100,7 @@ func (s *playbookService) GetPlaybook(ctx context.Context, id string) (*dto.Play
 	if err != nil {
 		return nil, err
 	}
-	return p.response(), nil
+	return s.response(ctx, p)
 }
 
 func (s *playbookService) CreatePlaybook(ctx context.Context, req dto.CreatePlaybookRequest) (*dto.PlaybookResponse, error) {
@@ -188,7 +210,7 @@ func (s *playbookService) UpdatePlaybook(ctx context.Context, id string, req dto
 		return nil, err
 	}
 
-	return storedPlaybook{def: &def, version: version, config: cfg}.response(), nil
+	return s.response(ctx, storedPlaybook{def: &def, version: version, config: cfg})
 }
 
 func (s *playbookService) DeletePlaybook(ctx context.Context, id string) error {
@@ -245,8 +267,12 @@ func (s *playbookService) ReorderPlaybooks(ctx context.Context, req dto.ReorderP
 		return nil, err
 	}
 
+	items, err := s.responses(ctx, ordered)
+	if err != nil {
+		return nil, err
+	}
 	return &dto.ListPlaybooksResponse{
-		Items:      lo.Map(ordered, func(p storedPlaybook, _ int) *dto.PlaybookResponse { return p.response() }),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(len(ordered), len(ordered), 0),
 	}, nil
 }
@@ -292,7 +318,11 @@ func (s *playbookService) loadPlaybooks(ctx context.Context) ([]storedPlaybook, 
 			return nil, err
 		}
 	}
+	return s.readPlaybooks(ctx, defs)
+}
 
+// readPlaybooks reads the definitions' current versions and configs, keeping their order.
+func (s *playbookService) readPlaybooks(ctx context.Context, defs []*workflow.WorkflowDefinition) ([]storedPlaybook, error) {
 	versions, err := s.WorkflowVersionRepo.ListByIDs(ctx, lo.Map(defs, func(f *workflow.WorkflowDefinition, _ int) string { return f.CurrentVersionID }))
 	if err != nil {
 		return nil, err

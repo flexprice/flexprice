@@ -14,6 +14,8 @@ type RunRepository interface {
 	GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*WorkflowRun, error)
 	List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*WorkflowRun, error)
 	Count(ctx context.Context, filter *types.WorkflowRunFilter) (int, error)
+	// CountByDefinition counts the filter's runs per workflow definition; definitions without runs are left out.
+	CountByDefinition(ctx context.Context, filter *types.WorkflowRunFilter) (map[string]int, error)
 	SetTemporalRunID(ctx context.Context, id, runID string) error
 	MarkStarted(ctx context.Context, id, temporalRunID string, at time.Time) (bool, error)
 	// UpdateOutput replaces the output of a running run, for runs that report progress before they finish.

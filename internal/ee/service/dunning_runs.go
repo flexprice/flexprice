@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -78,6 +80,11 @@ func (s *dunningService) dunningSubject(ctx context.Context, inv *invoice.Invoic
 			paymentMethod = string(sub.CollectionMethod)
 		}
 	}
+	return playbookSubject(inv, c, paymentMethod)
+}
+
+// playbookSubject is the facts a Playbook matches on; the payment method is the subscription's collection method.
+func playbookSubject(inv *invoice.Invoice, c *customer.Customer, paymentMethod string) playbook.Subject {
 	return playbook.NewSubject(inv.AmountDue, inv.Currency, paymentMethod, customerTags(c.Metadata), c.Metadata, lo.FromPtr(c.BillingEntityID))
 }
 
@@ -192,17 +199,60 @@ func (s *dunningService) DecideStep(ctx context.Context, invoiceID string, u mod
 	return &out, nil
 }
 
-// RecordPromise records a payment promise on the invoice's run.
-func (s *dunningService) RecordPromise(ctx context.Context, invoiceID string, in playbook.PromiseInput) (*models.RecordPromiseResult, error) {
-	var out models.RecordPromiseResult
-	if err := s.update(ctx, invoiceID, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: in}, &out); err != nil {
+func (s *dunningService) RecordPromise(ctx context.Context, invoiceID string, req *dto.RecordPromiseRequest) (*dto.RecordPromiseResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+
+	var out models.RecordPromiseResult
+	if err := s.update(ctx, invoiceID, models.DunningUpdateRecordPromise, models.RecordPromiseUpdate{PromiseInput: req.ToPromiseInput()}, &out); err != nil {
+		return nil, err
+	}
+	return &dto.RecordPromiseResponse{Decision: out.Decision, Dunning: invoiceDunningResponse(out.State)}, nil
 }
 
-// GetRunState reads the invoice's run as it is now.
-func (s *dunningService) GetRunState(ctx context.Context, invoiceID string) (*models.DunningStateView, error) {
+func (s *dunningService) GetInvoiceDunning(ctx context.Context, invoiceID string) (*dto.InvoiceDunningResponse, error) {
+	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+	view, err := s.runState(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	resp := invoiceDunningResponse(*view)
+	return &resp, nil
+}
+
+func invoiceDunningResponse(v models.DunningStateView) dto.InvoiceDunningResponse {
+	return dto.InvoiceDunningResponse{
+		InvoiceID:         v.InvoiceID,
+		PlaybookID:        v.PlaybookID,
+		PlaybookVersionID: v.PlaybookVersionID,
+		Next:              v.Next,
+		ActiveHoldUntil:   v.ActiveHoldUntil,
+		PromisesUsed:      v.PromisesUsed,
+		MaxPromises:       v.MaxPromises,
+		Promises:          lo.CoalesceSliceOrEmpty(v.State.Promises),
+		Pauses:            lo.CoalesceSliceOrEmpty(v.Pauses),
+		PendingStep:       v.State.Pending,
+		OverdueAt:         v.State.OverdueAt,
+		LastSendAt:        v.State.LastSendAt,
+		Done:              v.State.Done,
+		Outcome:           v.State.Outcome,
+	}
+}
+
+// runState queries the invoice's run as it is now.
+func (s *dunningService) runState(ctx context.Context, invoiceID string) (*models.DunningStateView, error) {
 	tc := dunningTemporal()
 	if tc == nil {
 		return nil, errNoDunningRun(invoiceID)
@@ -214,14 +264,13 @@ func (s *dunningService) GetRunState(ctx context.Context, invoiceID string) (*mo
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the Dunning run").Mark(ierr.ErrInternal)
 	}
-	encoded, ok := res.(interface {
-		Get(valuePtr interface{}) error
-	})
-	if !ok {
-		return nil, ierr.NewError("unexpected Dunning run query result").Mark(ierr.ErrSystem)
+	// The Temporal client decodes query results into plain JSON values; re-encode them into the view.
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to read the Dunning run").Mark(ierr.ErrInternal)
 	}
 	var view models.DunningStateView
-	if err := encoded.Get(&view); err != nil {
+	if err := json.Unmarshal(raw, &view); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the Dunning run").Mark(ierr.ErrInternal)
 	}
 	return &view, nil

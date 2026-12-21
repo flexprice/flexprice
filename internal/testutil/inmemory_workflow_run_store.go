@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // InMemoryWorkflowRunStore implements workflow.RunRepository.
@@ -149,6 +150,15 @@ func workflowRunFilterFn(ctx context.Context, run *workflow.WorkflowRun, filter 
 			return false
 		}
 	}
+	if len(filtered.WorkflowDefinitionIDs) > 0 && !lo.Contains(filtered.WorkflowDefinitionIDs, run.WorkflowDefinitionID) {
+		return false
+	}
+	if lo.Contains(filtered.ExcludeWorkflowDefinitionIDs, run.WorkflowDefinitionID) {
+		return false
+	}
+	if filtered.CompletedAfter != nil && (run.CompletedAt == nil || run.CompletedAt.Before(*filtered.CompletedAfter)) {
+		return false
+	}
 	if filtered.TimeRangeFilter != nil {
 		if filtered.StartTime != nil && run.CreatedAt.Before(*filtered.StartTime) {
 			return false
@@ -182,6 +192,19 @@ func (s *InMemoryWorkflowRunStore) List(ctx context.Context, filter *types.Workf
 
 func (s *InMemoryWorkflowRunStore) Count(ctx context.Context, filter *types.WorkflowRunFilter) (int, error) {
 	return s.InMemoryStore.Count(ctx, filter, workflowRunFilterFn)
+}
+
+func (s *InMemoryWorkflowRunStore) CountByDefinition(ctx context.Context, filter *types.WorkflowRunFilter) (map[string]int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	counts := map[string]int{}
+	for _, run := range s.items {
+		if workflowRunFilterFn(ctx, run, filter) {
+			counts[run.WorkflowDefinitionID]++
+		}
+	}
+	return counts, nil
 }
 
 func (s *InMemoryWorkflowRunStore) SetTemporalRunID(ctx context.Context, id, runID string) error {

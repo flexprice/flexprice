@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/types"
@@ -47,6 +48,7 @@ type Handlers struct {
 	Activity                 *v1.ActivityHandler
 	Collections              *v1.CollectionsHandler
 	Reminders                *v1.ReminderHandler
+	Playbooks                *v1.PlaybookHandler
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
@@ -588,6 +590,8 @@ func NewRouter(
 			invoices.POST("", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.CreateOneOffInvoice)
 			invoices.GET("", read(types.EntityInvoice, types.ActionRead), handlers.Invoice.ListInvoices)
 			invoices.GET("/:id", read(types.EntityInvoice, types.ActionRead), handlers.Invoice.GetInvoice)
+			invoices.GET("/:id/dunning", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.GetInvoiceDunning)
+			invoices.POST("/:id/dunning/promises", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.RecordInvoicePromise)
 			invoices.PUT("/:id", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.UpdateInvoice)
 			invoices.POST("/:id/modify/execute", write(types.EntityInvoice, types.ActionWrite), handlers.InvoiceModification.Execute)
 			invoices.POST("/:id/finalize", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.FinalizeInvoice)
@@ -638,6 +642,18 @@ func NewRouter(
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
+		}
+
+		playbookRoutes := v1Private.Group("/playbooks")
+		{
+			playbookBodyLimit := middleware.BodyLimitMiddleware(2 * playbook.MaxConfigBytes)
+			playbookRoutes.GET("", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.ListPlaybooks)
+			playbookRoutes.POST("", playbookBodyLimit, write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.CreatePlaybook)
+			playbookRoutes.PUT("/reorder", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.ReorderPlaybooks)
+			playbookRoutes.POST("/preview", playbookBodyLimit, read(types.EntityCollections, types.ActionRead), handlers.Playbooks.PreviewPlaybook)
+			playbookRoutes.GET("/:id", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.GetPlaybook)
+			playbookRoutes.PATCH("/:id", playbookBodyLimit, write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.UpdatePlaybook)
+			playbookRoutes.DELETE("/:id", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.DeletePlaybook)
 		}
 
 		checkoutSessions := v1Private.Group("/checkout/sessions")

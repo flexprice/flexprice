@@ -128,3 +128,97 @@ func NewPlaybookVersion(ctx context.Context, definitionID string, number int, co
 		BaseModel:            types.GetDefaultBaseModel(ctx),
 	}
 }
+
+// PreviewPlaybookRequest previews a draft Playbook config without saving it.
+type PreviewPlaybookRequest struct {
+	Config json.RawMessage `json:"config" swaggertype:"object" validate:"required"`
+	// Scenario limits the timelines to one sample scenario; omit it for every scenario.
+	Scenario string `json:"scenario,omitempty" validate:"omitempty,oneof=none promise_kept promise_missed keeps_promising dispute"`
+	// PlaybookID is the Playbook being edited, so the draft takes its place in the match order. Omit it for a new
+	// Playbook, which goes just above the catch-all.
+	PlaybookID string `json:"playbook_id,omitempty"`
+}
+
+func (r *PreviewPlaybookRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// Scenarios is the sample scenarios the preview simulates.
+func (r *PreviewPlaybookRequest) Scenarios() []playbook.Scenario {
+	if r.Scenario != "" {
+		return []playbook.Scenario{playbook.Scenario(r.Scenario)}
+	}
+	return playbook.Scenarios
+}
+
+// PreviewPlaybookResponse is what the draft would do: the open overdue invoices it would take and a simulated
+// timeline per scenario.
+type PreviewPlaybookResponse struct {
+	MatchedInvoices []PreviewMatchedInvoice `json:"matched_invoices"`
+	Timelines       []PreviewTimeline       `json:"timelines"`
+}
+
+// PreviewMatchedInvoice is an open overdue invoice the draft would take if it were saved now.
+type PreviewMatchedInvoice struct {
+	InvoiceID     string          `json:"invoice_id"`
+	InvoiceNumber string          `json:"invoice_number"`
+	CustomerName  string          `json:"customer_name"`
+	AmountDue     decimal.Decimal `json:"amount_due" swaggertype:"string"`
+	Currency      string          `json:"currency"`
+}
+
+// PreviewTimeline is the draft run simulated for one sample scenario, from an invoice going overdue today.
+type PreviewTimeline struct {
+	Scenario playbook.Scenario        `json:"scenario"`
+	Entries  []playbook.TimelineEntry `json:"entries"`
+}
+
+// InvoiceDunningResponse is an invoice's running Dunning run: what it does next and the promises it holds.
+type InvoiceDunningResponse struct {
+	InvoiceID         string `json:"invoice_id"`
+	PlaybookID        string `json:"playbook_id"`
+	PlaybookVersionID string `json:"playbook_version_id"`
+	// Next is the run's next action: wait, step, hold_end, stop or done, with when it happens.
+	Next            playbook.Action        `json:"next"`
+	ActiveHoldUntil *time.Time             `json:"active_hold_until,omitempty"`
+	PromisesUsed    int                    `json:"promises_used"`
+	MaxPromises     int                    `json:"max_promises"`
+	Promises        []playbook.Promise     `json:"promises"`
+	Pauses          []playbook.PauseReason `json:"pauses"`
+	// PendingStep is the step waiting for a person's decision, if any.
+	PendingStep *playbook.PendingStep `json:"pending_step,omitempty"`
+	OverdueAt   time.Time             `json:"overdue_at"`
+	LastSendAt  *time.Time            `json:"last_send_at,omitempty"`
+	Done        bool                  `json:"done"`
+	Outcome     playbook.Outcome      `json:"outcome,omitempty"`
+}
+
+// RecordPromiseRequest records a customer's promise to pay on the invoice's Dunning run.
+type RecordPromiseRequest struct {
+	PromisedDate time.Time        `json:"promised_date" validate:"required"`
+	Amount       *decimal.Decimal `json:"amount,omitempty" swaggertype:"string"`
+	// Source is where the promise came from, e.g. phone or email.
+	Source string `json:"source,omitempty" validate:"omitempty,max=50"`
+	// Approved accepts a promise the Playbook would otherwise ask about (past the furthest date, or after the first).
+	Approved bool `json:"approved,omitempty"`
+}
+
+func (r *RecordPromiseRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+func (r *RecordPromiseRequest) ToPromiseInput() playbook.PromiseInput {
+	source := r.Source
+	if source == "" {
+		source = "operator"
+	}
+	return playbook.PromiseInput{PromisedDate: r.PromisedDate, Amount: r.Amount, Source: source, Approved: r.Approved}
+}
+
+// RecordPromiseResponse is what the run did with the promise and the run after it.
+type RecordPromiseResponse struct {
+	// Decision is accepted (the promise holds reminders), needs_approval (send it again with approved) or review
+	// (past the promise limit; it holds nothing).
+	Decision playbook.PromiseDecision `json:"decision"`
+	Dunning  InvoiceDunningResponse   `json:"dunning"`
+}

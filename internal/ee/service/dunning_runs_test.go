@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
@@ -28,7 +29,25 @@ type fakeDunningTemporal struct {
 	options   []models.StartWorkflowOptions
 	signals   []string
 	decisions []models.StepDecisionUpdate
+	promises  []models.RecordPromiseUpdate
 	updateErr error
+	view      models.DunningStateView
+}
+
+func (f *fakeDunningTemporal) QueryWorkflow(_ context.Context, workflowID, _, _ string, _ ...interface{}) (interface{}, error) {
+	if _, ok := f.started[workflowID]; !ok {
+		return nil, serviceerror.NewNotFound("workflow not found")
+	}
+	// The real client decodes the result into plain JSON values.
+	raw, err := json.Marshal(f.view)
+	if err != nil {
+		return nil, err
+	}
+	var plain interface{}
+	if err := json.Unmarshal(raw, &plain); err != nil {
+		return nil, err
+	}
+	return plain, nil
 }
 
 func (f *fakeDunningTemporal) StartWorkflow(_ context.Context, o models.StartWorkflowOptions, _ types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error) {
@@ -48,15 +67,19 @@ func (f *fakeDunningTemporal) SignalWorkflow(_ context.Context, workflowID, _, n
 	return nil
 }
 
-func (f *fakeDunningTemporal) UpdateWorkflow(_ context.Context, workflowID, name string, arg, _ interface{}) error {
+func (f *fakeDunningTemporal) UpdateWorkflow(_ context.Context, workflowID, name string, arg, out interface{}) error {
 	if _, ok := f.started[workflowID]; !ok {
 		return serviceerror.NewNotFound("workflow not found")
 	}
 	if f.updateErr != nil {
 		return f.updateErr
 	}
-	if name == models.DunningUpdateStepDecision {
+	switch name {
+	case models.DunningUpdateStepDecision:
 		f.decisions = append(f.decisions, arg.(models.StepDecisionUpdate))
+	case models.DunningUpdateRecordPromise:
+		f.promises = append(f.promises, arg.(models.RecordPromiseUpdate))
+		*(out.(*models.RecordPromiseResult)) = models.RecordPromiseResult{Decision: playbook.PromiseDecisionAccepted, State: f.view}
 	}
 	return nil
 }
@@ -231,4 +254,43 @@ func invoiceEventMessage(t *testing.T, name, invoiceID string) *message.Message 
 	raw, err := json.Marshal(types.WebhookEvent{EventName: name, TenantID: "tenant_a", EnvironmentID: "env_a", Payload: payload})
 	require.NoError(t, err)
 	return message.NewMessage("m-"+invoiceID, raw)
+}
+
+func TestDunningRuns_InvoiceDunningAndPromises(t *testing.T) {
+	f, ctx := dunningFixture(t)
+	fake := withFakeDunningTemporal(t)
+	svc := f.dunning()
+	hold := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	fake.view = models.DunningStateView{
+		InvoiceID: "a1", PlaybookID: "wfd_1", PlaybookVersionID: "wfdv_1", ActiveHoldUntil: &hold, PromisesUsed: 1, MaxPromises: 2,
+		Next:  playbook.Action{Kind: playbook.ActionHoldEnd, At: &hold},
+		State: playbook.State{Promises: []playbook.Promise{{PromisedDate: hold.AddDate(0, 0, -1), Status: playbook.PromiseActive, HoldEnd: &hold}}},
+	}
+
+	_, err := svc.GetInvoiceDunning(ctx, "a1")
+	requireKind(t, err, ierr.ErrNotFound)
+	fake.started[models.DunningWorkflowID("env_a", "a1")] = models.DunningWorkflowInput{}
+
+	got, err := svc.GetInvoiceDunning(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, "wfd_1", got.PlaybookID)
+	assert.Equal(t, playbook.ActionHoldEnd, got.Next.Kind)
+	assert.True(t, hold.Equal(*got.ActiveHoldUntil))
+	assert.Equal(t, 1, got.PromisesUsed)
+	assert.Len(t, got.Promises, 1)
+	assert.Equal(t, []playbook.PauseReason{}, got.Pauses)
+
+	promised := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
+	res, err := svc.RecordPromise(ctx, "a1", &dto.RecordPromiseRequest{PromisedDate: promised, Approved: true})
+	require.NoError(t, err)
+	assert.Equal(t, playbook.PromiseDecisionAccepted, res.Decision)
+	assert.Equal(t, []models.RecordPromiseUpdate{{PromiseInput: playbook.PromiseInput{PromisedDate: promised, Source: "operator", Approved: true}}}, fake.promises)
+
+	_, err = svc.RecordPromise(ctx, "a1", &dto.RecordPromiseRequest{})
+	requireKind(t, err, ierr.ErrValidation)
+	_, err = svc.RecordPromise(ctx, "missing", &dto.RecordPromiseRequest{PromisedDate: promised})
+	requireKind(t, err, ierr.ErrNotFound)
+	f.setCollections(t, ctx, false)
+	_, err = svc.GetInvoiceDunning(ctx, "a1")
+	requireKind(t, err, ierr.ErrPermissionDenied)
 }

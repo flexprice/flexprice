@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/collections"
@@ -26,7 +27,7 @@ const (
 )
 
 // dunningRunOutputKey is the workflow_runs output entry holding the run summary, next to one entry per step.
-const dunningRunOutputKey = "dunning"
+const dunningRunOutputKey = playbook.ReservedStepID
 
 // DunningService is what DunningWorkflow's activities do: read the invoice, stage or send a Playbook step through
 // the collections reminders, and project the run onto its workflow_runs row.
@@ -45,8 +46,10 @@ type DunningService interface {
 	SignalPaymentReceived(ctx context.Context, invoiceID string) error
 	SignalInvoiceVoided(ctx context.Context, invoiceID string) error
 	DecideStep(ctx context.Context, invoiceID string, u models.StepDecisionUpdate) (*models.DunningStateView, error)
-	RecordPromise(ctx context.Context, invoiceID string, in playbook.PromiseInput) (*models.RecordPromiseResult, error)
-	GetRunState(ctx context.Context, invoiceID string) (*models.DunningStateView, error)
+	// RecordPromise records an operator-entered promise to pay on the invoice's run.
+	RecordPromise(ctx context.Context, invoiceID string, req *dto.RecordPromiseRequest) (*dto.RecordPromiseResponse, error)
+	// GetInvoiceDunning reads the invoice's running run.
+	GetInvoiceDunning(ctx context.Context, invoiceID string) (*dto.InvoiceDunningResponse, error)
 	// RegisterHandler consumes invoice.overdue, invoice.update.payment and invoice.update.voided for the runs.
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 }

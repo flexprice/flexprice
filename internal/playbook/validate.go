@@ -142,9 +142,15 @@ func validateCondition(c Condition, path string, add func(string, string)) {
 	}
 }
 
+// ReservedStepID is the run summary's key among the step results of a run's workflow_runs output.
+const ReservedStepID = "dunning"
+
 func validateStep(s Step, path string, add func(string, string)) {
 	if !stepIDPattern.MatchString(s.StepID) {
 		add(path+".step_id", "must be 1-32 lowercase letters, digits or underscores.")
+	}
+	if s.StepID == ReservedStepID {
+		add(path+".step_id", "is reserved for the run summary.")
 	}
 	if strings.TrimSpace(s.Name) == "" || len(s.Name) > 255 {
 		add(path+".name", "is required and must be at most 255 characters.")

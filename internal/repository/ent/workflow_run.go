@@ -195,6 +195,34 @@ func (r *workflowRunRepository) Count(ctx context.Context, filter *types.Workflo
 	return count, nil
 }
 
+func (r *workflowRunRepository) CountByDefinition(ctx context.Context, filter *types.WorkflowRunFilter) (map[string]int, error) {
+	span := StartRepositorySpan(ctx, "workflow_run", "count_by_definition", map[string]interface{}{
+		"filter": filter,
+	})
+	defer FinishSpan(span)
+
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).WorkflowRun.Query(), filter, r.queryOpts)
+	query = r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+
+	var rows []struct {
+		WorkflowDefinitionID string `json:"workflow_definition_id"`
+		Count                int    `json:"count"`
+	}
+	if err := query.GroupBy(workflowrun.FieldWorkflowDefinitionID).Aggregate(ent.Count()).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count workflow runs").
+			Mark(ierr.ErrDatabase)
+	}
+
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.WorkflowDefinitionID] = row.Count
+	}
+	SetSpanSuccess(span)
+	return counts, nil
+}
+
 func (r *workflowRunRepository) SetTemporalRunID(ctx context.Context, id, runID string) error {
 	span := StartRepositorySpan(ctx, "workflow_run", "set_temporal_run_id", map[string]interface{}{
 		"workflow_run_id": id,
@@ -387,6 +415,18 @@ func (o WorkflowRunQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 
 	if len(f.RunStatus) > 0 {
 		query = query.Where(workflowrun.RunStatusIn(f.RunStatus...))
+	}
+
+	if len(f.WorkflowDefinitionIDs) > 0 {
+		query = query.Where(workflowrun.WorkflowDefinitionIDIn(f.WorkflowDefinitionIDs...))
+	}
+
+	if len(f.ExcludeWorkflowDefinitionIDs) > 0 {
+		query = query.Where(workflowrun.WorkflowDefinitionIDNotIn(f.ExcludeWorkflowDefinitionIDs...))
+	}
+
+	if f.CompletedAfter != nil {
+		query = query.Where(workflowrun.CompletedAtGTE(*f.CompletedAfter))
 	}
 
 	if f.TimeRangeFilter != nil {

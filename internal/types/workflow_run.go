@@ -1,6 +1,8 @@
 package types
 
 import (
+	"time"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
@@ -73,6 +75,11 @@ type WorkflowRunFilter struct {
 
 	WorkflowDefinitionID string              `form:"workflow_definition_id" json:"workflow_definition_id"`
 	RunStatus            []WorkflowRunStatus `form:"status" json:"status" collection_format:"csv"`
+
+	// WorkflowDefinitionIDs and CompletedAfter are for internal reads; the API does not bind them.
+	WorkflowDefinitionIDs        []string   `form:"-" json:"-"`
+	ExcludeWorkflowDefinitionIDs []string   `form:"-" json:"-"`
+	CompletedAfter               *time.Time `form:"-" json:"-"`
 }
 
 func NewWorkflowRunFilter() *WorkflowRunFilter {
