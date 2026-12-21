@@ -4574,6 +4574,396 @@
         }
       }
     },
+    "marketplace.connection.auth_failed": {
+      "post": {
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "marketplace.connection.auth_failed",
+        "description": "Fired when a marketplace rejects a connection's credentials. Repeated failures for the same connection reuse the event ID within each three-hour UTC window. Carries connection_id and error.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agreement_id": {
+                    "type": "string"
+                  },
+                  "cancel_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "connection_id": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "marketplace.connection.auth_failed"
+                    ]
+                  },
+                  "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                    }
+                  },
+                  "marketplace": {
+                    "$ref": "#/components/schemas/types.SecretProvider"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "usage_record": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Marketplace connection auth failed",
+            "sidebarTitle": "marketplace.connection.auth_failed"
+          },
+          "href": "/api-reference/webhook-events/marketplaceconnectionauth_failed"
+        }
+      }
+    },
+    "marketplace.usage_flush.completed": {
+      "post": {
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "marketplace.usage_flush.completed",
+        "description": "Fired once a cancelled subscription's final usage flush completes without a reporting failure. A flush can complete without sending a final record when no final window is needed or when the record is skipped, such as for non-USD, negative, or zero-quantity Azure usage. Delink the mapping or end the marketplace agreement only after this event.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agreement_id": {
+                    "type": "string"
+                  },
+                  "cancel_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "connection_id": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "marketplace.usage_flush.completed"
+                    ]
+                  },
+                  "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                    }
+                  },
+                  "marketplace": {
+                    "$ref": "#/components/schemas/types.SecretProvider"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "usage_record": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Marketplace usage flush completed",
+            "sidebarTitle": "marketplace.usage_flush.completed"
+          },
+          "href": "/api-reference/webhook-events/marketplaceusage_flushcompleted"
+        }
+      }
+    },
+    "marketplace.usage_flush.failed": {
+      "post": {
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "marketplace.usage_flush.failed",
+        "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason, occurrence time, and provider_error_code when available.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agreement_id": {
+                    "type": "string"
+                  },
+                  "cancel_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "connection_id": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "marketplace.usage_flush.failed"
+                    ]
+                  },
+                  "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                    }
+                  },
+                  "marketplace": {
+                    "$ref": "#/components/schemas/types.SecretProvider"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "usage_record": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Marketplace usage flush failed",
+            "sidebarTitle": "marketplace.usage_flush.failed"
+          },
+          "href": "/api-reference/webhook-events/marketplaceusage_flushfailed"
+        }
+      }
+    },
+    "marketplace.usage_report.failed": {
+      "post": {
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "marketplace.usage_report.failed",
+        "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Retries for the same record, destination, and reason reuse the event ID. Carries connection_id, subscription_id, agreement_id, usage_record, and error.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agreement_id": {
+                    "type": "string"
+                  },
+                  "cancel_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "connection_id": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "marketplace.usage_report.failed"
+                    ]
+                  },
+                  "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                    }
+                  },
+                  "marketplace": {
+                    "$ref": "#/components/schemas/types.SecretProvider"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "usage_record": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Marketplace usage report failed",
+            "sidebarTitle": "marketplace.usage_report.failed"
+          },
+          "href": "/api-reference/webhook-events/marketplaceusage_reportfailed"
+        }
+      }
+    },
+    "marketplace.usage_report.succeeded": {
+      "post": {
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "marketplace.usage_report.succeeded",
+        "description": "Fired after AWS, GCP or Azure Marketplace accepts a usage record and Flexprice saves the marketplace's reporting receipt in usage_record.syncs. Skipped records, such as zero-quantity Azure records, produce no success event.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "agreement_id": {
+                    "type": "string"
+                  },
+                  "cancel_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "connection_id": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceError"
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "marketplace.usage_report.succeeded"
+                    ]
+                  },
+                  "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                    }
+                  },
+                  "marketplace": {
+                    "$ref": "#/components/schemas/types.SecretProvider"
+                  },
+                  "subscription_id": {
+                    "type": "string"
+                  },
+                  "usage_record": {
+                    "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Marketplace usage report succeeded",
+            "sidebarTitle": "marketplace.usage_report.succeeded"
+          },
+          "href": "/api-reference/webhook-events/marketplaceusage_reportsucceeded"
+        }
+      }
+    },
     "workflow_run.completed": {
       "post": {
         "tags": [
@@ -5516,6 +5906,10 @@
       "types.CommitmentInfo": {
         "type": "object",
         "properties": {
+          "allocated_commitment_cost": {
+            "type": "string",
+            "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost."
+          },
           "amount": {
             "type": "string",
             "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2)."
@@ -5979,6 +6373,26 @@
           "InvoiceTypeCredit"
         ],
         "x-speakeasy-name-override": "InvoiceType"
+      },
+      "types.MarketplaceFailureReason": {
+        "type": "string",
+        "enum": [
+          "auth_failed",
+          "connection_unavailable",
+          "missing_mapping",
+          "invalid_quantity",
+          "provider_error",
+          "flush_failed"
+        ],
+        "x-enum-varnames": [
+          "MarketplaceFailureReasonAuthFailed",
+          "MarketplaceFailureReasonConnectionUnavailable",
+          "MarketplaceFailureReasonMissingMapping",
+          "MarketplaceFailureReasonInvalidQuantity",
+          "MarketplaceFailureReasonProviderError",
+          "MarketplaceFailureReasonFlushFailed"
+        ],
+        "x-speakeasy-name-override": "MarketplaceFailureReason"
       },
       "types.Metadata": {
         "type": "object",
@@ -6543,6 +6957,34 @@
           }
         },
         "x-speakeasy-name-override": "UPIDetails"
+      },
+      "types.UsageRecordSyncEntry": {
+        "type": "object",
+        "properties": {
+          "agreement_id": {
+            "type": "string",
+            "description": "AgreementID is the subscription's identifier on this marketplace: license_arn on AWS,\nusage_reporting_id on GCP, resource_id on Azure. It records which agreement the usage was\nbilled against, which stays meaningful after the connection that reported it is replaced."
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "ConnectionID is the connection that reported this entry, kept for tracing which credentials\nwere used. It is deliberately not part of the map key: a replaced connection must not make an\nalready reported record look unreported."
+          },
+          "reporting_id": {
+            "type": "string"
+          },
+          "skip_reason": {
+            "type": "string"
+          },
+          "skipped": {
+            "type": "boolean"
+          },
+          "synced_at": {
+            "type": "string",
+            "description": "SyncedAt is when the marketplace accepted the record. Zero on a skip, since nothing was sent.",
+            "format": "date-time"
+          }
+        },
+        "x-speakeasy-name-override": "UsageRecordSyncEntry"
       },
       "types.WalletDetails": {
         "type": "object",
@@ -7239,6 +7681,64 @@
           },
           "upi": {
             "$ref": "#/components/schemas/types.UPIDetails"
+          }
+        }
+      },
+      "webhookDto.MarketplaceError": {
+        "type": "object",
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "provider_error_code": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/types.MarketplaceFailureReason"
+          }
+        }
+      },
+      "webhookDto.MarketplaceUsageRecord": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_external_id": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "synced": {
+            "type": "boolean"
+          },
+          "syncs": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/types.UsageRecordSyncEntry"
+            }
           }
         }
       },

@@ -5,9 +5,12 @@ package awsmarketplace
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awsConfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
@@ -147,11 +150,18 @@ func (c *client) AssumeRole(ctx context.Context, roleArn, externalID string, dur
 			"role_session_name", "flexprice-marketplace-metering",
 			"duration", duration,
 			"error", reason)
+		// Only a 4xx response from STS means the tenant's role or external ID was rejected;
+		// transport timeouts and 5xx outages are transient upstream failures, not auth rejections.
+		sentinel := ierr.ErrHTTPClient
+		var respErr *awshttp.ResponseError
+		if errors.As(err, &respErr) && respErr.HTTPStatusCode() >= http.StatusBadRequest && respErr.HTTPStatusCode() < http.StatusInternalServerError {
+			sentinel = ierr.ErrValidation
+		}
 		// NewError(reason), not WithError(err): wrapping the raw error would carry the unredacted
 		// message through .Error() into every caller's logs and the API response.
 		return aws.Credentials{}, ierr.NewError(reason).
 			WithHint("Failed to assume the provided AWS IAM role. Verify the role ARN, trust policy, and external ID.").
-			Mark(ierr.ErrValidation)
+			Mark(sentinel)
 	}
 
 	return creds, nil

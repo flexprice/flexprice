@@ -34,7 +34,7 @@ func (st RunState) lookup(raw string) (any, bool) {
 }
 
 func (st RunState) resolve(v Value) (any, bool) {
-	if v.Type == ValueTypeRef {
+	if v.Type == types.WorkflowValueTypeRef {
 		return st.lookup(v.Ref())
 	}
 	return v.Value, true

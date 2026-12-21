@@ -135,6 +135,36 @@ jobs:
           cache-from: type=registry,ref=${{ env.GHCR_IMAGE }}:buildcache
           cache-to: type=registry,ref=${{ env.GHCR_IMAGE }}:buildcache,mode=max
 
+      # Scan the pushed digest so the deployed image is the scanned one.
+      - name: Trivy vulnerability scan, linux/arm64 (fail on HIGH/CRITICAL)
+        if: ${{ steps.build.outputs.digest != '' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ env.GHCR_IMAGE }}@${{ steps.build.outputs.digest }}
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+
+      # A manifest list resolves to the runner's arch by default; scan the other.
+      - name: Trivy vulnerability scan, linux/amd64 (fail on HIGH/CRITICAL)
+        if: ${{ steps.build.outputs.digest != '' && contains(steps.image-tag.outputs.platforms, 'linux/amd64') }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ env.GHCR_IMAGE }}@${{ steps.build.outputs.digest }}
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+
       # Empty digest = best-effort GHCR login failed, nothing pushed to sign.
       - name: Install cosign
         if: ${{ steps.build.outputs.digest != '' }}

@@ -750,6 +750,12 @@ frontend:
 # for its own environment, so it never writes to a real customer.
 e2eprobe:
   enabled: false
+  # Run the probe from the main app image (`image.*`) with command ./e2eprobe,
+  # so it rolls with the app. image.tag must be a build that contains
+  # /app/e2eprobe. When false, `e2eprobe.image.*` below is used. Every app
+  # release then restarts the probe: enable state.persistence to keep an open
+  # incident across restarts; the usage ledger is in memory either way.
+  fromApp: false
   image:
     repository: ghcr.io/flexprice/e2eprobe
     # Pin an explicit tag or digest per region; empty falls back to appVersion.
@@ -758,6 +764,9 @@ e2eprobe:
     # the same upgrade that brings in the chart.
     tag: ""
     pullPolicy: IfNotPresent
+  # Container command; empty uses the image's own CMD (or ./e2eprobe when
+  # fromApp), so the pod spec of an existing release does not change on upgrade.
+  command: []
   # replicas is hardcoded to 1 in templates/probe/deployment.yaml: a second
   # sender breaks the oracle's exact usage totals.
   existingSecret: e2eprobe-secrets
@@ -1118,6 +1127,15 @@ migration:
   #         false and no external applier means migrations never run.
   asHook: true
   timeout: 300  # Timeout in seconds for migration
+
+  # Credentials for the migration steps only. When user is empty the steps use
+  # the application credentials. passwordSecretKey is a key in the chart secret.
+  postgres:
+    user: ""
+    passwordSecretKey: ""
+  clickhouse:
+    user: ""
+    passwordSecretKey: ""
 
   # 0 = do not retry a failed migration Job.
   #

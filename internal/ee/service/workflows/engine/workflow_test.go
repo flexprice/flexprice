@@ -22,13 +22,13 @@ func TestValueJSON(t *testing.T) {
 		wantInvalid bool
 	}{
 		{name: "fixed", in: `"plan_pro"`, check: func(t *testing.T, v Value) {
-			assert.Equal(t, Value{Type: ValueTypeFixed, Value: "plan_pro"}, v)
+			assert.Equal(t, Value{Type: types.WorkflowValueTypeFixed, Value: "plan_pro"}, v)
 		}},
 		{name: "ref", in: `{"$ref":"input.x"}`, check: func(t *testing.T, v Value) {
-			assert.Equal(t, Value{Type: ValueTypeRef, Value: "input.x"}, v)
+			assert.Equal(t, Value{Type: types.WorkflowValueTypeRef, Value: "input.x"}, v)
 		}},
 		{name: "number", in: `12.5`, check: func(t *testing.T, v Value) {
-			assert.Equal(t, Value{Type: ValueTypeFixed, Value: json.Number("12.5")}, v)
+			assert.Equal(t, Value{Type: types.WorkflowValueTypeFixed, Value: json.Number("12.5")}, v)
 		}},
 		{name: "extra key next to ref", in: `{"$ref":"input.x","extra":1}`, wantInvalid: true},
 		{name: "$or next to ref", in: `{"$ref":"input.x","$or":"z"}`, wantInvalid: true},

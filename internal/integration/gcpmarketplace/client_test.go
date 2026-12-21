@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google/externalaccount"
 	"google.golang.org/api/option"
 	servicecontrol "google.golang.org/api/servicecontrol/v1"
@@ -93,6 +95,125 @@ func TestAwsSecurityCredentials_ConfigValidation(t *testing.T) {
 
 			_, err := c.AwsSecurityCredentials(context.Background(), externalaccount.SupplierOptions{})
 			require.Error(t, err)
+		})
+	}
+}
+
+func TestWifSession_PlatformCredentialFailureStaysSystem(t *testing.T) {
+	wifConfig := `{"type":"external_account","audience":"//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/aws","service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/sa@p.iam.gserviceaccount.com:generateAccessToken"}`
+
+	tests := []struct {
+		name    string
+		awsCfg  config.AWSMarketplaceConfig
+		roleArn string
+	}{
+		{
+			name:    "flexprice aws credentials missing",
+			awsCfg:  config.AWSMarketplaceConfig{},
+			roleArn: "arn:aws:iam::123456789012:role/flexprice-gcp-metering",
+		},
+		{
+			name: "flexprice gcp metering role missing",
+			awsCfg: config.AWSMarketplaceConfig{
+				Region:           "us-east-1",
+				CredentialSource: config.CredentialSourceAmbient,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &client{awsCfg: tt.awsCfg, roleArn: tt.roleArn, region: tt.awsCfg.Region, logger: logger.NewNoopLogger()}
+
+			_, err := c.WifSession(context.Background(), wifConfig)
+			require.Error(t, err)
+			assert.True(t, ierr.IsSystem(err), "a platform credential failure must not read as the tenant's: %v", err)
+		})
+	}
+}
+
+func TestWifSession_ErrorProvenance(t *testing.T) {
+	stsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exp := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = w.Write([]byte(fmt.Sprintf(`<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>ASIAGCP</AccessKeyId>
+      <SecretAccessKey>secret</SecretAccessKey>
+      <SessionToken>token</SessionToken>
+      <Expiration>%s</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+</AssumeRoleResponse>`, exp)))
+	}))
+	t.Cleanup(stsSrv.Close)
+
+	tests := []struct {
+		name           string
+		setupTokenURL  func(t *testing.T) string
+		wantValidation bool
+	}{
+		{
+			name: "400 WIF rejection is ErrValidation",
+			setupTokenURL: func(t *testing.T) string {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":"invalid_target"}`))
+				}))
+				t.Cleanup(srv.Close)
+				return srv.URL
+			},
+			wantValidation: true,
+		},
+		{
+			name: "503 WIF outage is ErrHTTPClient, not ErrValidation",
+			setupTokenURL: func(t *testing.T) string {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`unavailable`))
+				}))
+				t.Cleanup(srv.Close)
+				return srv.URL
+			},
+		},
+		{
+			name: "transport failure is ErrHTTPClient, not ErrValidation",
+			setupTokenURL: func(t *testing.T) string {
+				srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+				addr := srv.URL
+				srv.Close()
+				return addr
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokenURL := tt.setupTokenURL(t)
+			wifConfig := fmt.Sprintf(`{"type":"external_account","audience":"//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/aws","token_url":%q,"service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/sa@p.iam.gserviceaccount.com:generateAccessToken"}`, tokenURL)
+
+			c := &client{
+				awsCfg: config.AWSMarketplaceConfig{
+					Region:          "us-east-1",
+					AccessKeyID:     "AKIATEST",
+					SecretAccessKey: "secret",
+				},
+				roleArn:     "arn:aws:iam::123456789012:role/flexprice-gcp-metering",
+				region:      "us-east-1",
+				stsEndpoint: stsSrv.URL,
+				logger:      logger.NewNoopLogger(),
+			}
+
+			ctx := context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Timeout: 2 * time.Second})
+			_, err := c.WifSession(ctx, wifConfig)
+			require.Error(t, err)
+			if tt.wantValidation {
+				assert.True(t, ierr.IsValidation(err), "expected ErrValidation, got: %v", err)
+			} else {
+				assert.True(t, ierr.IsHTTPClient(err), "expected ErrHTTPClient, got: %v", err)
+				assert.False(t, ierr.IsValidation(err), "transport/5xx must not be marked ErrValidation: %v", err)
+			}
 		})
 	}
 }

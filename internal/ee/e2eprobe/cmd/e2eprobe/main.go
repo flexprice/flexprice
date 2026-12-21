@@ -30,7 +30,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/ui"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // mintFunc provisions a fresh credential. Injected so tests need no network.
@@ -311,12 +310,10 @@ type runtime struct {
 }
 
 type runtimeOptions struct {
-	only          []string                 // scenario names to keep; empty keeps every binding
-	slack         bool                     // deliver incidents to Slack when it is configured
-	otelIncidents bool                     // mirror incidents as spans
-	stateFile     string                   // incident snapshot path; empty keeps state in memory
-	tracer        trace.Tracer             // nil runs without tracing
-	facts         func() map[string]string // the client's counters for the reports; nil adds none
+	only      []string                 // scenario names to keep; empty keeps every binding
+	slack     bool                     // deliver incidents to Slack when it is configured
+	stateFile string                   // incident snapshot path; empty keeps state in memory
+	facts     func() map[string]string // the client's counters for the reports; nil adds none
 }
 
 func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, client e2eprobe.Client, lg *logger.Logger, runID string, opts runtimeOptions) (*runtime, error) {
@@ -335,9 +332,6 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 	if opts.slack && (cfg.Slack.BotToken != "" || cfg.Slack.WebhookURL != "") {
 		notifiers = append(notifiers, incident.SlackNotifier(incident.SlackOptions{WebhookURL: cfg.Slack.WebhookURL, BotToken: cfg.Slack.BotToken, Channel: cfg.Slack.Channel, Logger: lg, Identity: identity}))
 	}
-	if opts.otelIncidents && opts.tracer != nil {
-		notifiers = append(notifiers, incident.OTELNotifier(opts.tracer))
-	}
 	notifier := incident.Multi(notifiers...)
 	tracker, err := incident.NewTracker(func(k incident.Key) incident.Policy {
 		a := s.AlertPolicy(suiteEntryFor(s, k.Scenario))
@@ -354,7 +348,6 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 		Inbox:     box,
 		Suite:     s,
 		Logger:    lg,
-		Tracer:    opts.tracer,
 		RunID:     runID,
 		Tick:      s.Defaults.Tick.Duration,
 		Now:       time.Now,
@@ -462,24 +455,9 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 		return err
 	}
 
-	tp, shutdownTracer, err := e2eprobe.NewTracerProvider(ctx, cfg.OTEL, "e2eprobe")
-	if err != nil {
-		lg.Error(ctx, "tracer init failed; continuing without OTEL", "error", err)
-	}
-	defer func() {
-		if shutdownTracer != nil {
-			shutCtx, cancelShut := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancelShut()
-			_ = shutdownTracer(shutCtx)
-		}
-	}()
-	var tracer trace.Tracer
-	if tp != nil {
-		tracer = tp.Tracer("e2eprobe")
-	}
 	client, facts := newClient(ctx, cfg, lg)
 	rt, err := newRuntime(cat, cfg, s, client, lg, runID, runtimeOptions{
-		only: only, slack: true, otelIncidents: cfg.OTEL.Enabled, stateFile: cfg.StateFile, tracer: tracer, facts: facts,
+		only: only, slack: true, stateFile: cfg.StateFile, facts: facts,
 	})
 	if err != nil {
 		return err

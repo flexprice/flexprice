@@ -2,12 +2,14 @@ package marketplace
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/samber/lo"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -22,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	temporalModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 // reportTimestampSafetyMargin is subtracted from the final record's period_end when it is reported,
@@ -131,6 +134,8 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	// run: that provider was never attempted, so nothing can be concluded about it.
 	marketplaceConns := make([]*marketplaceConnection, 0, len(subMappings))
 	connectionResolutionFailed := false
+	var failureReason types.MarketplaceFailureReason
+	var providerErrorCode string
 	for _, m := range subMappings {
 		conn, err := a.mappingConnection(ctx, m)
 		if err != nil {
@@ -139,15 +144,42 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 				"provider_type", m.ProviderType, "connection_id", lo.FromPtr(m.ConnectionID),
 				"error", err, "stage", "get_connection")
 			connectionResolutionFailed = true
+			if failureReason == "" && ierr.IsNotFound(err) {
+				failureReason = types.MarketplaceFailureReasonConnectionUnavailable
+			}
+			result.Agreements = append(result.Agreements, temporalModels.MarketplaceFlushAgreement{
+				Marketplace: types.SecretProvider(m.ProviderType),
+				AgreementID: m.ProviderEntityID,
+			})
 			continue
 		}
 		prepared, err := a.mktplaceReporter.prepareMarketplaceConnection(connection.WithOwner(ctx, conn), conn)
 		if err != nil {
 			// already logged inside prepareMarketplaceConnection at the stage that failed
 			connectionResolutionFailed = true
+			if failureReason == "" {
+				switch {
+				case ierr.IsNotFound(err):
+					failureReason = types.MarketplaceFailureReasonConnectionUnavailable
+				case ierr.IsValidation(err):
+					failureReason = types.MarketplaceFailureReasonAuthFailed
+				case ierr.IsHTTPClient(err):
+					failureReason = types.MarketplaceFailureReasonProviderError
+				}
+			}
+			result.Agreements = append(result.Agreements, temporalModels.MarketplaceFlushAgreement{
+				Marketplace:  conn.ProviderType,
+				ConnectionID: conn.ID,
+				AgreementID:  m.ProviderEntityID,
+			})
 			continue
 		}
 		marketplaceConns = append(marketplaceConns, prepared)
+		result.Agreements = append(result.Agreements, temporalModels.MarketplaceFlushAgreement{
+			Marketplace:  conn.ProviderType,
+			ConnectionID: conn.ID,
+			AgreementID:  m.ProviderEntityID,
+		})
 	}
 
 	cancelAt := input.CancelAt.UTC()
@@ -182,14 +214,18 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		a.logger.Error(ctx, "marketplace subscription flush: failed to list backlog usage records",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", input.SubscriptionID,
 			"error", err, "stage", "list_backlog")
-		return nil, err
+		return nil, temporal.NewApplicationErrorWithCause(err.Error(), string(types.MarketplaceFailureReasonFlushFailed), err, result)
 	}
 
 	for _, rec := range backlog {
 		if !a.mktplaceReporter.isEligibleForReport(ctx, rec) {
 			continue
 		}
-		a.reportRecord(ctx, rec, marketplaceConns, result)
+		_, recFailure := a.reportRecord(ctx, rec, rec.PeriodEnd, marketplaceConns, result)
+		if recFailure != nil && failureReason == "" {
+			failureReason = recFailure.Reason
+			providerErrorCode = recFailure.ProviderErrorCode
+		}
 	}
 
 	// Phase 2: the single record covering everything from the last computed point up to cancellation.
@@ -198,12 +234,13 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		a.logger.Error(ctx, "marketplace subscription flush: failed to determine last computed period",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", input.SubscriptionID,
 			"error", err, "stage", "last_computed_period_end")
-		return nil, err
+		return nil, temporal.NewApplicationErrorWithCause(err.Error(), string(types.MarketplaceFailureReasonFlushFailed), err, result)
 	}
 
 	finalUsageFlush, err := a.finalUsageRecord(ctx, input.SubscriptionID, computedThrough, cancelAt, environmentID)
 	if err != nil {
-		return nil, err
+		// already logged inside finalUsageRecord at the stage that failed
+		return nil, temporal.NewApplicationErrorWithCause(err.Error(), string(types.MarketplaceFailureReasonFlushFailed), err, result)
 	}
 
 	// An ineligible record — non-USD, or a negative amount — can never be accepted, so it is not
@@ -214,21 +251,20 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		result.PeriodStart = finalUsageFlush.PeriodStart
 		result.PeriodEnd = finalUsageFlush.PeriodEnd
 
-		// The providers receive cancelAt less the margin; the stored row keeps the true instant, and
-		// reporting never writes period_end back.
-		finalUsageFlush.PeriodEnd = cancelAt.Add(-reportTimestampSafetyMargin)
-		finalUsageFlushFailed = a.reportRecord(ctx, finalUsageFlush, marketplaceConns, result)
-		finalUsageFlush.PeriodEnd = cancelAt
+		// The providers receive cancelAt less the margin; the stored row keeps the true instant.
+		var finalFailure *webhookDto.MarketplaceError
+		finalUsageFlushFailed, finalFailure = a.reportRecord(ctx, finalUsageFlush, cancelAt.Add(-reportTimestampSafetyMargin), marketplaceConns, result)
+		if finalFailure != nil && failureReason == "" {
+			failureReason = finalFailure.Reason
+			providerErrorCode = finalFailure.ProviderErrorCode
+		}
 	}
 
 	if connectionResolutionFailed || finalUsageFlushFailed || result.RecordsFailed > 0 {
-		// Each cause is reported separately: an unresolved connection and an unreported final record
-		// both fail the run while leaving the failed-record count at zero, so that count alone would
-		// describe the failure as affecting no records and hide what actually went wrong.
-		//
-		// Returning an error retries the whole activity. That is safe to repeat: connections already
-		// holding a sync entry are not attempted again.
-		return result, ierr.NewErrorf("marketplace subscription flush failed for subscription %s", input.SubscriptionID).
+		// Returning an error retries the whole activity; connections already holding a sync entry are
+		// skipped on retry. The error type carries the reason, and details carry the attempt result
+		// followed by the optional structured provider code.
+		flushErr := ierr.NewErrorf("marketplace subscription flush failed for subscription %s", input.SubscriptionID).
 			WithReportableDetails(map[string]any{
 				"subscription_id":              input.SubscriptionID,
 				"connection_resolution_failed": connectionResolutionFailed,
@@ -238,6 +274,10 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 				"records_skipped":              result.RecordsSkipped,
 			}).
 			Mark(ierr.ErrInternal)
+		if failureReason == "" {
+			failureReason = types.MarketplaceFailureReasonFlushFailed
+		}
+		return nil, temporal.NewApplicationErrorWithCause(flushErr.Error(), string(failureReason), flushErr, result, providerErrorCode)
 	}
 
 	// Emitted through the structured logger, not the workflow logger, so a completed run is greppable
@@ -252,14 +292,19 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 }
 
 // reportRecord reports one record to every marketplace its subscription holds an agreement on, persists the
-// outcome, and records it on result. It reports whether the record was left unreported, which fails
-// the run so Temporal retries it.
+// outcome, and records it on result. It reports whether the record was left unreported, along with
+// the first failure observed for the record, which fails the run so Temporal retries it.
 func (a *FlushActivities) reportRecord(
 	ctx context.Context,
 	rec *usagerecord.UsageRecord,
+	reportPeriodEnd time.Time,
 	marketplaceConns []*marketplaceConnection,
 	result *temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult,
-) (failed bool) {
+) (failed bool, failure *webhookDto.MarketplaceError) {
+	if rec.Synced {
+		return false, nil
+	}
+
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
@@ -279,11 +324,25 @@ func (a *FlushActivities) reportRecord(
 			"error", "subscription holds no agreement on any resolved marketplace",
 			"stage", "relevant_connections")
 		result.RecordsFailed++
-		return true
+		result.FailedUsageRecords = append(result.FailedUsageRecords, usageRecordSnapshot(rec))
+		if len(marketplaceConns) > 0 {
+			return true, webhookDto.NewMarketplaceError(types.MarketplaceFailureReasonConnectionUnavailable, "")
+		}
+		return true, nil
 	}
 
-	reportedMarketplaces := a.mktplaceReporter.reportRecordToMarketplaces(ctx, rec, reportableConns)
+	reportedRec := *rec
+	reportedRec.PeriodEnd = reportPeriodEnd
+	reportedMarketplaces, failures := a.mktplaceReporter.reportRecordToMarketplaces(ctx, &reportedRec, reportableConns)
+	rec.Syncs = reportedRec.Syncs
+	rec.Synced = reportedRec.Synced
 	a.logReported(ctx, rec, reportedMarketplaces)
+
+	for _, marketplaceConn := range reportableConns {
+		if connFailure, ok := failures[string(marketplaceConn.conn.ProviderType)]; ok && failure == nil {
+			failure = connFailure
+		}
+	}
 
 	if err := a.usageRecordRepo.MarkSynced(ctx, rec.ID, rec.Syncs, rec.Synced); err != nil {
 		a.logger.Error(ctx, "marketplace subscription flush: failed to record usage sync state",
@@ -305,13 +364,14 @@ func (a *FlushActivities) reportRecord(
 	switch {
 	case !rec.Synced:
 		result.RecordsFailed++
-		return true
+		result.FailedUsageRecords = append(result.FailedUsageRecords, usageRecordSnapshot(rec))
+		return true, failure
 	case anyAccepted:
 		result.RecordsSucceeded++
 	default:
 		result.RecordsSkipped++
 	}
-	return false
+	return false, nil
 }
 
 // logReported logs one line per connection that accepted this record on this run.
@@ -456,4 +516,69 @@ func (a *FlushActivities) finalUsageRecord(ctx context.Context, subscriptionID s
 		"subscription_id", rec.SubscriptionID, "customer_id", rec.CustomerID, "usage_record_id", rec.ID,
 		"period_start", rec.PeriodStart, "period_end", rec.PeriodEnd, "amount", rec.Amount)
 	return rec, nil
+}
+
+// PublishMarketplaceFlushWebhookActivity publishes a flush's final outcome, once every retry is
+// spent: marketplace.usage_flush.completed, or marketplace.usage_flush.failed with every billable
+// record the flush could not report. One event per marketplace the subscription holds an agreement on.
+func (a *FlushActivities) PublishMarketplaceFlushWebhookActivity(ctx context.Context, input temporalModels.MarketplaceFlushWebhookInput) error {
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
+
+	eventName := types.WebhookEventMarketplaceUsageFlushCompleted
+	var failure *webhookDto.MarketplaceError
+	if input.FailureReason != "" {
+		eventName = types.WebhookEventMarketplaceUsageFlushFailed
+		failure = webhookDto.NewMarketplaceError(input.FailureReason, input.ProviderErrorCode)
+	}
+
+	result := input.Result
+	cancelAt := input.CancelAt.UTC()
+	event := webhookDto.InternalMarketplaceEvent{
+		SubscriptionID:     input.SubscriptionID,
+		FailedUsageRecords: result.FailedUsageRecords,
+		CancelAt:           &cancelAt,
+		Error:              failure,
+	}
+
+	// A flush that failed before it resolved any agreement is still reported, without a marketplace.
+	if len(result.Agreements) == 0 {
+		if failure != nil {
+			eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, nil, 0)
+			return a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &event, eventID)
+		}
+		return nil
+	}
+
+	for i, flushAgreement := range result.Agreements {
+		marketplaceEvent := event
+		marketplaceEvent.Marketplace = flushAgreement.Marketplace
+		marketplaceEvent.ConnectionID = flushAgreement.ConnectionID
+		marketplaceEvent.AgreementID = flushAgreement.AgreementID
+		eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, &flushAgreement, i)
+		if err := a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &marketplaceEvent, eventID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// flushWebhookEventID derives a stable system_events id (<= 50 chars) per workflow run and
+// agreement so retries of PublishMarketplaceFlushWebhookActivity deduplicate in system_events and Svix.
+func flushWebhookEventID(
+	runID, subscriptionID string,
+	eventName types.WebhookEventName,
+	agreement *temporalModels.MarketplaceFlushAgreement,
+	index int,
+) string {
+	if runID == "" {
+		return ""
+	}
+	parts := []string{runID, subscriptionID, string(eventName)}
+	if agreement != nil {
+		parts = append(parts, string(agreement.Marketplace), agreement.ConnectionID, agreement.AgreementID, strconv.Itoa(index))
+	} else {
+		parts = append(parts, "no_agreement")
+	}
+	return marketplaceWebhookEventID(parts...)
 }
