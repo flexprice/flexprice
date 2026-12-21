@@ -336,6 +336,18 @@ func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Me
 	return &result.Data, nil
 }
 
+// ListThreadMessages reads up to 50 of the newest messages in a grant's thread.
+func (c *Client) ListThreadMessages(ctx context.Context, grantID, threadID string) ([]Message, error) {
+	var result struct {
+		Data []Message `json:"data"`
+	}
+	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages?" + url.Values{"thread_id": {threadID}, "limit": {"50"}}.Encode()
+	if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
+		return nil, err
+	}
+	return result.Data, nil
+}
+
 // RevokeGrant deletes a grant so Nylas stops syncing a disconnected mailbox. A grant already gone is not an error.
 func (c *Client) RevokeGrant(ctx context.Context, grantID string) error {
 	err := c.do(ctx, http.MethodDelete, "/v3/grants/"+url.PathEscape(grantID), nil, nil, nil)

@@ -218,3 +218,39 @@ func TestSentEmailWhoseThreadCannotBeRecordedIsRecoveredByTheReply(t *testing.T)
 	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1`, f.tenantID).Scan(&n))
 	require.Equal(t, 2, n, "the sent email and the reply are both in the recovered thread")
 }
+
+// A send recorded only on a later attempt reads its thread from the mailbox, so a reply Nylas stopped redelivering
+// while the send was unrecorded is still recorded and pauses the case.
+func TestResumedMailboxSendRecordsRepliesAlreadyInItsThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	caseID, threadID := types.GenerateUUIDWithPrefix("ccase"), types.GenerateUUIDWithPrefix("ethr")
+	_, err := f.raw.Exec(`INSERT INTO collection_cases (id, tenant_id, environment_id, invoice_id) VALUES ($1, $2, $3, 'inv_resumed')`, caseID, f.tenantID, recoveryEnv)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, collection_case_id, connection_id, provider, provider_thread_id)
+		VALUES ($1, $2, $3, $4, $5, 'nylas', 'pthread-resumed')`, threadID, f.tenantID, recoveryEnv, caseID, f.connID)
+	require.NoError(t, err)
+
+	reply := f.reply("pthread-resumed")
+	var listed string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		listed = r.URL.Path + "?" + r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []nylas.Message{{
+			ID: reply.ID, ThreadID: "pthread-resumed", From: reply.From, To: reply.To, Subject: reply.Subject, Body: reply.Body, Date: reply.Date,
+		}}})
+	}))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	notify := NewEmailNotificationService(f.svc.ServiceParams).(*emailNotificationService)
+	notify.recordEarlierReplies(ctx, client, recoveryGrant, "pthread-resumed")
+
+	require.Equal(t, "/v3/grants/"+recoveryGrant+"/messages?limit=50&thread_id=pthread-resumed", listed)
+	var n int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE thread_id = $1 AND direction = 'inbound'`, threadID).Scan(&n))
+	require.Equal(t, 1, n, "the reply in the mailbox is recorded")
+	var paused bool
+	require.NoError(t, f.raw.QueryRow(`SELECT case_status = 'paused' FROM collection_cases WHERE id = $1`, caseID).Scan(&paused))
+	require.True(t, paused)
+}

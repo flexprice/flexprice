@@ -38,6 +38,8 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	}
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
+	// An earlier attempt may already be out, so replies may have arrived while this one was unrecorded.
+	resumed := mailboxMayHaveSent(e)
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
 	if err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID); err != nil {
 		return err
@@ -60,8 +62,33 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		return s.failIfPermanent(ctx, e, attempt.sendErr)
 	case attempt.sent:
 		s.Logger.Info(ctx, "email sent from connected mailbox", "email_log_id", e.ID, "connection_id", conn.ID)
+		if resumed {
+			s.recordEarlierReplies(ctx, client, grantID, attempt.res.ProviderThreadID)
+		}
 	}
 	return nil
+}
+
+// recordEarlierReplies records messages already in the thread of a send recorded only on a later attempt. Replies
+// that reached the webhook meanwhile were redelivered while the send could be out and then dropped by Nylas, so
+// they are read from the mailbox instead. It runs after the recording commits; a failure is logged, not retried.
+func (s *emailNotificationService) recordEarlierReplies(ctx context.Context, client *nylas.Client, grantID, providerThreadID string) {
+	if providerThreadID == "" {
+		return
+	}
+	messages, err := client.ListThreadMessages(ctx, grantID, providerThreadID)
+	if err != nil {
+		s.Logger.Error(ctx, "could not read the thread of a resumed mailbox send", "error", err, "provider_thread_id", providerThreadID)
+		return
+	}
+	replies := &reminderService{ServiceParams: s.ServiceParams}
+	for i := range messages {
+		msg := messages[i]
+		msg.GrantID, msg.ThreadID = grantID, providerThreadID
+		if err := replies.recordNylasMessage(ctx, &msg, false, false); err != nil {
+			s.Logger.Error(ctx, "could not record a message of a resumed mailbox send", "error", err, "provider_thread_id", providerThreadID)
+		}
+	}
 }
 
 // mailboxAttempt is what one locked send attempt did.
