@@ -248,7 +248,7 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 		return nil
 	}
 	grantHash := s.EncryptionService.Hash(grantID)
-	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
+	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
 		SELECT id, tenant_id, environment_id FROM connections
 		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`, grantHash)
 	if err != nil {
@@ -336,4 +336,39 @@ func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string)
 		return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)
 	}
 	return inFlight, nil
+}
+
+// settleAnswerHeldForConsoleReply applies a mailbox answer held back by a console reply that then failed: when the
+// thread's newest message is outbound and was recorded after that reply was queued, the merchant has answered.
+func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID string, queuedAt time.Time) error {
+	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
+			return err
+		}
+		rows, err := p.DB.Writer(txCtx).QueryContext(txCtx, `
+			SELECT direction, sent_at, created_at >= $4 FROM email_messages
+			WHERE tenant_id = $1 AND environment_id = $2 AND thread_id = $3 AND status = 'published' AND sent_at IS NOT NULL
+			ORDER BY sent_at DESC, created_at DESC LIMIT 1`,
+			types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), threadID, queuedAt)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to read the email thread").Mark(ierr.ErrDatabase)
+		}
+		defer rows.Close()
+		var direction string
+		var sentAt time.Time
+		var held bool
+		if rows.Next() {
+			if err := rows.Scan(&direction, &sentAt, &held); err != nil {
+				return ierr.WithError(err).WithHint("Failed to read the email thread").Mark(ierr.ErrDatabase)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return ierr.WithError(err).WithHint("Failed to read the email thread").Mark(ierr.ErrDatabase)
+		}
+		rows.Close()
+		if direction != "outbound" || !held {
+			return nil
+		}
+		return setThreadReplyState(txCtx, p, threadID, false, sentAt)
+	})
 }

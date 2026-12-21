@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/logger"
@@ -19,7 +20,7 @@ func LoggingMiddleware(log *logger.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		path := c.Request.URL.Path
-		raw := c.Request.URL.RawQuery
+		raw := redactQuery(c.Request.URL.RawQuery)
 
 		// Run the full handler + downstream middleware chain.
 		// otelgin (registered after this middleware) creates the OTel span during
@@ -84,4 +85,29 @@ func LoggingMiddleware(log *logger.Logger) gin.HandlerFunc {
 			log.Debug(spanCtx, "HTTP_REQUEST_INFO", fields...)
 		}
 	}
+}
+
+// sensitiveQueryParams are values that grant access, such as an OAuth callback's code and state; logs keep the key.
+var sensitiveQueryParams = []string{"code", "state"}
+
+// redactQuery hides sensitive values in a raw query string, leaving it unchanged when there are none.
+func redactQuery(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return "[unparseable query]"
+	}
+	redacted := false
+	for _, key := range sensitiveQueryParams {
+		if _, ok := values[key]; ok {
+			values.Set(key, "REDACTED")
+			redacted = true
+		}
+	}
+	if !redacted {
+		return raw
+	}
+	return values.Encode()
 }
