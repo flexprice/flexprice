@@ -55,39 +55,9 @@ func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 	c.JSON(http.StatusCreated, resp)
 }
 
-// @Summary List workflow definitions
-// @ID listWorkflowDefinitions
-// @Description Use when listing the environment's workflows, each with its current version number. Definitions are not included; get a workflow by id for its definition.
-// @Tags Workflow
-// @Produce json
-// @Security ApiKeyAuth
-// @Param filter query types.WorkflowDefinitionFilter false "Filter"
-// @Success 200 {object} dto.ListWorkflowDefinitionsResponse
-// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
-// @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflows/definitions [get]
-func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
-	filter := types.NewWorkflowDefinitionFilter()
-	if err := c.ShouldBindQuery(filter); err != nil {
-		c.Error(ierr.WithError(err).
-			WithHint("Invalid filter parameters").
-			Mark(ierr.ErrValidation))
-		return
-	}
-
-	resp, err := h.service.ListWorkflowDefinitions(c.Request.Context(), filter)
-	if err != nil {
-		c.Error(err)
-		return
-	}
-
-	c.JSON(http.StatusOK, resp)
-}
-
 // @Summary Query workflow definitions
 // @ID queryWorkflowDefinitions
-// @Description Use when searching the environment's workflows with filters in the request body. Returns the same page as listing workflows.
+// @Description Use when listing or searching the environment's workflows, each with its current version number. Definitions are not included; get a workflow by id for its definition.
 // @Tags Workflow
 // @x-scope "read"
 // @Accept json
