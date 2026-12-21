@@ -223,6 +223,22 @@ func (s *InMemoryWorkflowRunStore) MarkStarted(ctx context.Context, id, temporal
 	return moved, nil
 }
 
+func (s *InMemoryWorkflowRunStore) UpdateOutput(ctx context.Context, id string, output types.WorkflowRunOutput) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	run, exists := s.items[id]
+	if !exists || !workflowRunScopeMatches(ctx, run) || run.RunStatus != types.WorkflowRunStatusRunning {
+		return false, nil
+	}
+
+	updated := copyWorkflowRun(run)
+	updated.Output = copyWorkflowRunOutput(output)
+	updated.UpdatedAt = clock.Now()
+	s.items[id] = updated
+	return true, nil
+}
+
 func (s *InMemoryWorkflowRunStore) MarkCompleted(ctx context.Context, id string, output types.WorkflowRunOutput, at time.Time) (bool, error) {
 	return s.markFinal(ctx, id, output, nil, types.WorkflowRunStatusCompleted, at)
 }

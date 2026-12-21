@@ -253,6 +253,29 @@ func (r *workflowRunRepository) MarkStarted(ctx context.Context, id, temporalRun
 	return moved > 0, nil
 }
 
+func (r *workflowRunRepository) UpdateOutput(ctx context.Context, id string, output types.WorkflowRunOutput) (bool, error) {
+	span := StartRepositorySpan(ctx, "workflow_run", "update_output", map[string]interface{}{
+		"workflow_run_id": id,
+	})
+	defer FinishSpan(span)
+
+	moved, err := r.client.Writer(ctx).WorkflowRun.Update().
+		Where(r.scope(ctx, id)...).
+		Where(workflowrun.RunStatus(types.WorkflowRunStatusRunning)).
+		SetOutput(output).
+		SetUpdatedAt(clock.Now()).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).
+			WithHint("Failed to update workflow run output").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return moved > 0, nil
+}
+
 func (r *workflowRunRepository) MarkCompleted(ctx context.Context, id string, output types.WorkflowRunOutput, at time.Time) (bool, error) {
 	span := StartRepositorySpan(ctx, "workflow_run", "mark_completed", map[string]interface{}{
 		"workflow_run_id": id,

@@ -29,6 +29,8 @@ type ReminderEmail struct {
 	Subject    string
 	Body       string
 	ApprovedAt time.Time
+	// IdempotencyKey is the email's key when the reminder carries its own, as a Playbook step does.
+	IdempotencyKey string
 }
 
 // reminderEmailKey is stable for one approval: a repeated approval returns its email, a later one makes a new email.
@@ -36,8 +38,19 @@ func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string
 	return fmt.Sprintf("reminder:%s:%s:%d", invoiceID, reminderID, approvedAt.UnixMicro())
 }
 
+// reminderEmailKeyOf is the email key of an approved reminder: a Playbook step's own key, else one per approval.
+func reminderEmailKeyOf(invoiceID string, r *collections.InvoiceReminder) string {
+	if key, ok := r.Metadata[reminderMetaIdempotencyKey].(string); ok && key != "" {
+		return key
+	}
+	return reminderEmailKey(invoiceID, r.ID, lo.FromPtr(r.ApprovedAt))
+}
+
 func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
-	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+	key := r.IdempotencyKey
+	if key == "" {
+		key = reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+	}
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
 		return existing, nil
@@ -156,7 +169,7 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 	keys := map[string]string{}
 	for _, r := range rows {
 		if rem := r.Reminder; rem != nil && rem.ReminderStatus == types.ReminderStatusApproved && rem.ApprovedAt != nil {
-			keys[r.InvoiceID] = reminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
+			keys[r.InvoiceID] = reminderEmailKeyOf(r.InvoiceID, rem)
 		}
 	}
 	emails := map[string]*dto.ReminderEmailStatus{}

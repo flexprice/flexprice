@@ -27,6 +27,7 @@ import (
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	customerActivities "github.com/flexprice/flexprice/internal/temporal/activities/customer"
 	dlqActivities "github.com/flexprice/flexprice/internal/temporal/activities/dlq"
+	dunningActivities "github.com/flexprice/flexprice/internal/temporal/activities/dunning"
 	environmentActivities "github.com/flexprice/flexprice/internal/temporal/activities/environment"
 	eventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/events"
 	exportActivities "github.com/flexprice/flexprice/internal/temporal/activities/export"
@@ -51,6 +52,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/workflows"
 	cronWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/cron"
 	dlqWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/dlq"
+	dunningWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/dunning"
 	eventsWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/events"
 	exportWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/export"
 	invoiceWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/invoice"
@@ -346,6 +348,7 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	dunningActs := dunningActivities.NewDunningActivities(service.NewDunningService(params))
 	workflowRunService := workflowsvc.NewRunService(params)
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
@@ -458,6 +461,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			dunningActs,
 			workflowRunActivityFuncs,
 			cronBundle,
 			alertActs,
@@ -517,6 +521,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	dunningActs *dunningActivities.DunningActivities,
 	workflowRunActivityFuncs []interface{},
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
@@ -698,8 +703,15 @@ func buildWorkerConfig(
 			workflows.EnvironmentCloneWorkflow,
 			workflows.BillingEntityEnableWorkflow,
 			workflows.UsageAlertWorkflow,
+			dunningWorkflows.DunningWorkflow,
 		)
 		activitiesList = append(activitiesList,
+			dunningActs.DunningLoadInvoiceActivity,
+			dunningActs.DunningStageDraftActivity,
+			dunningActs.DunningQueueSendActivity,
+			dunningActs.DunningMarkPromiseMissedActivity,
+			dunningActs.DunningPauseServicesActivity,
+			dunningActs.DunningProjectRunActivity,
 			customerActivities.CreateCustomerActivity,
 			customerActivities.CreateWalletActivity,
 			customerActivities.CreateSubscriptionActivity,

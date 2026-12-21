@@ -315,7 +315,7 @@ func (s *reminderService) plan(ctx context.Context, row collections.InvoiceWithR
 		return nil, nil
 	}
 
-	if cur == nil || (target == types.ReminderStatusApproved && !cur.Edited()) {
+	if cur == nil || (target == types.ReminderStatusApproved && !cur.Edited() && !fromPlaybook(cur)) {
 		written, err := s.render(row, c, rc, "")
 		if err != nil {
 			return nil, err
@@ -353,6 +353,10 @@ func (s *reminderService) plan(ctx context.Context, row collections.InvoiceWithR
 		}
 	}
 	next := collections.NewInvoiceReminderBuilder(cur)
+	if current == types.ReminderStatusApproved && target != current {
+		// A Playbook step's email key is for its first approval; a reopened reminder is approved with a fresh key.
+		next = next.WithMetadata(lo.OmitByKeys(cur.Metadata, []string{reminderMetaIdempotencyKey}))
+	}
 	if mail != shown {
 		next = next.WithText(mail.tone, mail.subject, mail.body)
 	}
@@ -433,13 +437,14 @@ func (s *reminderService) queueEmail(ctx context.Context, row collections.Invoic
 		return nil
 	}
 	_, err := NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, ReminderEmail{
-		InvoiceID:  row.InvoiceID,
-		CustomerID: row.CustomerID,
-		ReminderID: next.ID,
-		Recipients: c.EmailRecipients(types.EmailTypeInvoicePaymentReminder),
-		Subject:    next.Subject,
-		Body:       next.Body,
-		ApprovedAt: *next.ApprovedAt,
+		InvoiceID:      row.InvoiceID,
+		CustomerID:     row.CustomerID,
+		ReminderID:     next.ID,
+		Recipients:     c.EmailRecipients(types.EmailTypeInvoicePaymentReminder),
+		Subject:        next.Subject,
+		Body:           next.Body,
+		ApprovedAt:     *next.ApprovedAt,
+		IdempotencyKey: reminderEmailKeyOf(row.InvoiceID, next),
 	})
 	return err
 }
@@ -450,7 +455,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collections.Invoi
 	if prev == nil || prev.ReminderStatus != types.ReminderStatusApproved || prev.ApprovedAt == nil || next.ReminderStatus == types.ReminderStatusApproved {
 		return nil
 	}
-	return NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderEmailKeyOf(row.InvoiceID, prev))
 }
 
 func (s *reminderService) render(r collections.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {
@@ -468,15 +473,26 @@ func (s *reminderService) render(r collections.InvoiceWithReminder, c *customer.
 	return reminderMail{tone: tone, subject: subject, body: body}, nil
 }
 
+// fromPlaybook reports a reminder a Playbook step wrote: its text keeps the step's tone instead of following the age.
+func fromPlaybook(rem *collections.InvoiceReminder) bool {
+	step, _ := rem.Metadata[reminderMetaPlaybookStepID].(string)
+	return step != ""
+}
+
+// keepsText reports a reminder whose stored text is shown as is rather than written again for the invoice's age.
+func keepsText(rem *collections.InvoiceReminder) bool {
+	return rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved || fromPlaybook(rem))
+}
+
 func (s *reminderService) shown(r collections.InvoiceWithReminder, c *customer.Customer, rc reminderCtx) (reminderMail, error) {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
+	if rem := r.Reminder; keepsText(rem) {
 		return reminderMail{tone: rem.Tone, subject: rem.Subject, body: rem.Body}, nil
 	}
 	return s.render(r, c, rc, "")
 }
 
 func shownTone(r collections.InvoiceWithReminder, days int) types.ReminderTone {
-	if rem := r.Reminder; rem != nil && (rem.Edited() || rem.ReminderStatus == types.ReminderStatusApproved) {
+	if rem := r.Reminder; keepsText(rem) {
 		return rem.Tone
 	}
 	return reminderToneForDays(days)
