@@ -67,6 +67,27 @@ func (k WorkflowStepKind) Validate() error {
 	return nil
 }
 
+// WorkflowValueType says where a workflow step input's value comes from.
+type WorkflowValueType string
+
+const (
+	// WorkflowValueTypeFixed is a value used as written.
+	WorkflowValueTypeFixed WorkflowValueType = "fixed"
+	// WorkflowValueTypeRef is a reference, read when the step runs.
+	WorkflowValueTypeRef WorkflowValueType = "ref"
+)
+
+var WorkflowValueTypeValues = []WorkflowValueType{WorkflowValueTypeFixed, WorkflowValueTypeRef}
+
+func (t WorkflowValueType) Validate() error {
+	if !lo.Contains(WorkflowValueTypeValues, t) {
+		return ierr.NewErrorf("invalid workflow value type %q", t).
+			WithHint("The value type must be fixed or ref.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 // WorkflowActionKind is the kind of a workflow action catalog entry.
 type WorkflowActionKind string
 

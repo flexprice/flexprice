@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -27,6 +28,7 @@ type MeterUsageEventsExporter struct {
 	integrationFactory *integration.Factory
 	config             *config.Configuration
 	logger             *logger.Logger
+	scope              customerScope
 }
 
 // FeatureUsageCSV represents the CSV structure for feature usage export
@@ -56,6 +58,7 @@ type FeatureUsageCSV struct {
 func NewMeterUsageEventsExporter(
 	meterUsageRepo events.MeterUsageRepository,
 	priceRepo price.Repository,
+	customerRepo customer.Repository,
 	integrationFactory *integration.Factory,
 	cfg *config.Configuration,
 	logger *logger.Logger,
@@ -66,6 +69,7 @@ func NewMeterUsageEventsExporter(
 		integrationFactory: integrationFactory,
 		config:             cfg,
 		logger:             logger,
+		scope:              newCustomerScope(customerRepo, types.ScheduledTaskEntityTypeEvents.MaxFilteredCustomers()),
 	}
 }
 
@@ -89,7 +93,15 @@ func (e *MeterUsageEventsExporter) WriteData(ctx context.Context, request *dto.E
 		"end_time", request.EndTime,
 		"batch_size", exportBatchSize)
 
-	rowCount, err := e.meterUsageRepo.CountMeterUsageForExport(ctx, request.StartTime, request.EndTime)
+	customerIDs, matchesNone, err := e.scope.externalIDs(ctx, request)
+	if err != nil {
+		return 0, err
+	}
+	if matchesNone {
+		return 0, gocsv.MarshalCSV([]*FeatureUsageCSV{}, gocsv.DefaultCSVWriter(w))
+	}
+
+	rowCount, err := e.meterUsageRepo.CountMeterUsageForExport(ctx, request.StartTime, request.EndTime, customerIDs)
 	if err != nil {
 		return 0, err
 	}
@@ -110,6 +122,7 @@ func (e *MeterUsageEventsExporter) WriteData(ctx context.Context, request *dto.E
 			ctx,
 			request.StartTime,
 			request.EndTime,
+			customerIDs,
 			exportBatchSize,
 			offset,
 		)
@@ -209,10 +222,15 @@ func (e *MeterUsageEventsExporter) GetFilenamePrefix() string {
 type EventsExporter struct {
 	eventRepo events.Repository
 	logger    *logger.Logger
+	scope     customerScope
 }
 
-func NewEventsExporter(eventRepo events.Repository, logger *logger.Logger) *EventsExporter {
-	return &EventsExporter{eventRepo: eventRepo, logger: logger}
+func NewEventsExporter(eventRepo events.Repository, customerRepo customer.Repository, logger *logger.Logger) *EventsExporter {
+	return &EventsExporter{
+		eventRepo: eventRepo,
+		logger:    logger,
+		scope:     newCustomerScope(customerRepo, types.ScheduledTaskEntityTypeRawEvents.MaxFilteredCustomers()),
+	}
 }
 
 type EventCSV struct {
@@ -238,8 +256,17 @@ func (e *EventsExporter) PrepareData(ctx context.Context, request *dto.ExportReq
 }
 
 func (e *EventsExporter) WriteData(ctx context.Context, request *dto.ExportRequest, w io.Writer) (int, error) {
+	customerIDs, matchesNone, err := e.scope.externalIDs(ctx, request)
+	if err != nil {
+		return 0, err
+	}
+	if matchesNone {
+		return 0, gocsv.MarshalCSV([]*EventCSV{}, gocsv.DefaultCSVWriter(w))
+	}
+
 	params := &events.GetEventsParams{
-		StartTime: request.StartTime,
+		ExternalCustomerIDs: customerIDs,
+		StartTime:           request.StartTime,
 		// GetEvents includes EndTime; export windows exclude it.
 		EndTime:    request.EndTime.Add(-time.Millisecond),
 		PageSize:   1,

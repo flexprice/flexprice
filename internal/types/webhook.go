@@ -50,6 +50,14 @@ func NewWebhookEvent(eventName WebhookEventName) *WebhookEventBuilder {
 	}
 }
 
+// WithID sets a caller-supplied event ID instead of the generated UUID, for idempotent retries.
+func (b *WebhookEventBuilder) WithID(id string) *WebhookEventBuilder {
+	if id != "" {
+		b.event.ID = id
+	}
+	return b
+}
+
 // WithIdentityFromContext copies tenant/environment/user identity from the request context.
 func (b *WebhookEventBuilder) WithIdentityFromContext(ctx context.Context) *WebhookEventBuilder {
 	b.event.TenantID = GetTenantID(ctx)
@@ -260,6 +268,24 @@ const (
 const (
 	// WebhookEventEventRejected fires when an ingested event produces no meter usage.
 	WebhookEventEventRejected WebhookEventName = "event.rejected"
+)
+
+// marketplace usage reporting webhook event names
+const (
+	// WebhookEventMarketplaceUsageReportFailed fires when the reporting cron fails to report a
+	// usage record to a marketplace.
+	WebhookEventMarketplaceUsageReportFailed WebhookEventName = "marketplace.usage_report.failed"
+	// WebhookEventMarketplaceUsageReportSucceeded fires when a marketplace accepts a usage record
+	// from the reporting cron.
+	WebhookEventMarketplaceUsageReportSucceeded WebhookEventName = "marketplace.usage_report.succeeded"
+	// WebhookEventMarketplaceConnectionAuthFailed fires when a marketplace connection fails to
+	// authenticate during a reporting run.
+	WebhookEventMarketplaceConnectionAuthFailed WebhookEventName = "marketplace.connection.auth_failed"
+	// WebhookEventMarketplaceUsageFlushCompleted fires once the cancellation flush has reported the
+	// subscription's final usage.
+	WebhookEventMarketplaceUsageFlushCompleted WebhookEventName = "marketplace.usage_flush.completed"
+	// WebhookEventMarketplaceUsageFlushFailed fires once the cancellation flush's last attempt fails.
+	WebhookEventMarketplaceUsageFlushFailed WebhookEventName = "marketplace.usage_flush.failed"
 )
 
 // RejectedEventReason explains why an event matched no meter.

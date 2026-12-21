@@ -26,7 +26,7 @@ server already carries.
 | `world` | fixtures and personas: `Provision`, `Clone`, the ephemeral registry, `Sweep` |
 | `ledger` | event profiles, `Batch`, the sent-tick ledger and the `Oracle` |
 | `inbox` | the webhook receiver: `Record`, `Find`, `Await`, HTTP handler and server |
-| `incident` | the tracker that turns results into incidents, notifiers (log, Slack, OTEL), digest, state file |
+| `incident` | the tracker that turns results into incidents, notifiers (log, Slack), digest, state file |
 | `scenario` | `Scenario`, `Context`, `Catalog`, `Runner`, `/status` |
 | `scenarios` | one file per scenario, registered in `register.go` |
 | `billingmatrix` | the proration oracle and its scenario catalog |

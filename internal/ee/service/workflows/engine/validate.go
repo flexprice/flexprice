@@ -13,6 +13,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // MaxSteps is the most steps a workflow can have.
@@ -187,7 +188,7 @@ func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string
 			continue
 		}
 
-		if value.Type == ValueTypeRef {
+		if value.Type == types.WorkflowValueTypeRef {
 			reportedPaths[name] = true
 			v.checkRef(path, value, earlier)
 			continue
@@ -265,7 +266,7 @@ func fixedEntityRefs(t reflect.Type, values map[string]Value, path string) []Ent
 
 		entity := entityOf(f)
 		id, isString := value.Value.(string)
-		if entity != "" && value.Type == ValueTypeFixed && isString && id != "" {
+		if entity != "" && value.Type == types.WorkflowValueTypeFixed && isString && id != "" {
 			out = append(out, EntityRef{Path: path + "." + actions.JSONName(f), Entity: entity, ID: id})
 		}
 	}

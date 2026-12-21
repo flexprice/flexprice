@@ -121,6 +121,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// line items keep their true-up / overage cost even when the export
 	// requests group_by=source. NEVER wire this into a user-facing DTO field.
 	ForceApplyCommitment bool
+	// BilledCostsOnly skips reporting-only instalment allocation for invoice and CSV consumers.
+	BilledCostsOnly bool
 	// CustomerID resolves the customer by id, reaching archived ones. Internal-only.
 	CustomerID string
 }
@@ -296,12 +298,13 @@ type MeterUsageRepository interface {
 	// GetDetailedAnalytics provides comprehensive analytics with filtering, grouping, and time-series data
 	GetDetailedAnalytics(ctx context.Context, params *MeterUsageDetailedAnalyticsParams) ([]*MeterUsageDetailedResult, error)
 
-	// GetMeterUsageForExport retrieves meter usage data for export in batches
-	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, batchSize int, offset int) ([]*MeterUsage, error)
+	// GetMeterUsageForExport retrieves meter usage data for export in batches.
+	// Non-empty externalCustomerIDs limits rows to those customers.
+	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*MeterUsage, error)
 
 	// CountMeterUsageForExport returns an approximate row count for the export
 	// window. Implementations should avoid FINAL so the check stays cheap.
-	CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time) (int, error)
+	CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string) (int, error)
 
 	// GetEventsByEventIDAndExternalCustomerID returns the customer's meter_usage rows for a single event
 	// within window, one per meter it matched, or none if not yet processed.

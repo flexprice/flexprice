@@ -15,10 +15,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/incident"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // Options tune the runner; zero values take the defaults below.
@@ -68,7 +64,6 @@ type Runner struct {
 	tracker  *incident.Tracker
 	notifier incident.Notifier
 	opts     Options
-	tracer   trace.Tracer
 	items    map[string]*item
 	order    []string
 	sem      chan struct{}
@@ -86,11 +81,7 @@ func bindingKey(b suite.Binding) incident.Key {
 // (cursors, legs) never leaks across personas.
 func NewRunner(cat *Catalog, d Deps, bindings []suite.Binding, tracker *incident.Tracker, notifier incident.Notifier, opts Options) (*Runner, error) {
 	opts = opts.withDefaults()
-	tracer := d.Tracer
-	if tracer == nil {
-		tracer = noop.NewTracerProvider().Tracer("e2eprobe")
-	}
-	r := &Runner{cat: cat, deps: d, tracker: tracker, notifier: notifier, opts: opts, tracer: tracer, items: map[string]*item{}, sem: make(chan struct{}, opts.Concurrency), status: map[string]*BindingStatus{}}
+	r := &Runner{cat: cat, deps: d, tracker: tracker, notifier: notifier, opts: opts, items: map[string]*item{}, sem: make(chan struct{}, opts.Concurrency), status: map[string]*BindingStatus{}}
 	for _, b := range bindings {
 		s, err := cat.Build(b.Scenario, d)
 		if err != nil {
@@ -279,23 +270,12 @@ func (r *Runner) execute(ctx context.Context, it *item) e2eprobe.Result {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, r.opts.RunTimeout)
 	defer cancel()
-	ctx, span := r.tracer.Start(ctx, "e2eprobe.scenario", trace.WithAttributes(
-		attribute.String("e2eprobe.scenario", b.Scenario),
-		attribute.String("e2eprobe.persona", b.Persona),
-		attribute.String("e2eprobe.run_id", r.deps.RunID),
-	))
-	defer span.End()
-
 	start := time.Now()
 	res := r.run(ctx, it)
 	res.Duration = time.Since(start)
 	if parent.Err() != nil && res.Status != e2eprobe.StatusPass {
 		// A run cut short by shutdown is not evidence either way.
 		return res
-	}
-	span.SetAttributes(attribute.String("e2eprobe.status", string(res.Status)), attribute.String("e2eprobe.step", res.Step))
-	if res.Failed() {
-		span.SetStatus(codes.Error, res.Summary())
 	}
 	// The run context may already be past its deadline; pages go out on the
 	// parent. The tracker sees the run before the status does, so a report sent

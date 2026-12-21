@@ -1162,8 +1162,8 @@ func propertiesString(p map[string]string) string {
 
 // GetMeterUsageForExport returns records within the time range, paginated by batchSize/offset.
 // Mirrors the ClickHouse impl's batching semantics for tests.
-func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, batchSize int, offset int) ([]*events.MeterUsage, error) {
-	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime)
+func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*events.MeterUsage, error) {
+	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)
 
 	sort.SliceStable(filtered, func(i, j int) bool {
 		return filtered[i].Timestamp.After(filtered[j].Timestamp)
@@ -1180,16 +1180,20 @@ func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, st
 }
 
 // CountMeterUsageForExport returns how many meter_usage rows fall in [startTime, endTime).
-func (s *InMemoryMeterUsageStore) CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time) (int, error) {
-	return len(s.meterUsageForExportWindow(ctx, startTime, endTime)), nil
+func (s *InMemoryMeterUsageStore) CountMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string) (int, error) {
+	return len(s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)), nil
 }
 
-func (s *InMemoryMeterUsageStore) meterUsageForExportWindow(ctx context.Context, startTime, endTime time.Time) []*events.MeterUsage {
+func (s *InMemoryMeterUsageStore) meterUsageForExportWindow(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string) []*events.MeterUsage {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
+	customers := make(map[string]struct{}, len(externalCustomerIDs))
+	for _, id := range externalCustomerIDs {
+		customers[id] = struct{}{}
+	}
 
 	var filtered []*events.MeterUsage
 	for _, rec := range s.records {
@@ -1197,6 +1201,9 @@ func (s *InMemoryMeterUsageStore) meterUsageForExportWindow(ctx context.Context,
 			continue
 		}
 		if rec.Timestamp.Before(startTime) || !rec.Timestamp.Before(endTime) {
+			continue
+		}
+		if _, ok := customers[rec.ExternalCustomerID]; len(customers) > 0 && !ok {
 			continue
 		}
 		filtered = append(filtered, rec)
