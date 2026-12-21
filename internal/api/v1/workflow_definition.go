@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
 type WorkflowDefinitionHandler struct {
@@ -105,6 +106,11 @@ func (h *WorkflowDefinitionHandler) QueryWorkflowDefinitions(c *gin.Context) {
 			WithHint("Invalid filter parameters").
 			Mark(ierr.ErrValidation))
 		return
+	}
+
+	// A null limit would read every row.
+	if filter.Limit == nil {
+		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
 	}
 
 	resp, err := h.service.ListWorkflowDefinitions(c.Request.Context(), filter)
@@ -298,6 +304,11 @@ func (h *WorkflowDefinitionHandler) QueryWorkflowActions(c *gin.Context) {
 			WithHint("Invalid filter parameters").
 			Mark(ierr.ErrValidation))
 		return
+	}
+
+	// A null limit would read every row.
+	if filter.Limit == nil {
+		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
 	}
 
 	resp, err := h.service.ListActions(c.Request.Context(), filter)
