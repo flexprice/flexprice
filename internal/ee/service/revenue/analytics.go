@@ -15,10 +15,12 @@ package revenue
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -116,7 +118,7 @@ func (s *revenueService) revenueAnalyticsEnabled(ctx context.Context) (bool, err
 		}
 		return false, err
 	}
-	cfg, err := utils.ToStruct[types.RevenueAnalyticsConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.RevenueAnalyticsConfig](setting.Value)
 	if err != nil || !cfg.Enabled {
 		return false, nil
 	}

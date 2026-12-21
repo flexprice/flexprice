@@ -271,7 +271,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 		covered[tc.key] = true
 	}
 
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := domainSettings.GetDefaults()
 	s.Require().NoError(err)
 	for key := range defaults {
 		// Not dispatched by UpdateSettingByKey, so it cannot be written through the settings API.
@@ -285,13 +285,13 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.
-	types.RegisterSAMLConfigValidator(func(value map[string]interface{}) error {
+	domainSettings.RegisterSAMLConfigValidator(func(value map[string]interface{}) error {
 		if value["enabled"] == true && value["idp_sso_url"] == "" {
 			return ierr.NewError("idp_sso_url is required when SAML is enabled").Mark(ierr.ErrValidation)
 		}
 		return nil
 	})
-	defer types.RegisterSAMLConfigValidator(nil)
+	defer domainSettings.RegisterSAMLConfigValidator(nil)
 
 	svc := s.newService(true)
 	ctx := context.WithValue(s.GetContext(), types.CtxRoles, []string{types.RoleSuperAdmin.String()})

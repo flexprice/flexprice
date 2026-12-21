@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
@@ -420,7 +421,7 @@ func (s *selfBillingService) raiseProductionLimit(ctx context.Context) error {
 		return err
 	}
 
-	cfg, err := utils.ToStruct[types.TenantConfig](setting.Value)
+	cfg, err := utils.ToStruct[settings.TenantConfig](setting.Value)
 	if err == nil && cfg.Production >= 1 {
 		return nil
 	}

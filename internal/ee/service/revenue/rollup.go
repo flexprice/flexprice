@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -742,7 +743,7 @@ func (s *revenueService) environmentIsOptedIn(ctx context.Context, environmentID
 		if tec.EnvironmentID != environmentID {
 			continue
 		}
-		cfg, cfgErr := utils.ToStruct[types.RevenueAnalyticsConfig](tec.Config)
+		cfg, cfgErr := utils.ToStruct[settings.RevenueAnalyticsConfig](tec.Config)
 		if cfgErr == nil && cfg.Enabled {
 			return true
 		}
@@ -771,7 +772,7 @@ func (s *revenueService) forEachOptedInEnvironment(ctx context.Context, op strin
 
 	var envErrs []error
 	for _, tec := range tenantEnvConfigs {
-		cfg, cfgErr := utils.ToStruct[types.RevenueAnalyticsConfig](tec.Config)
+		cfg, cfgErr := utils.ToStruct[settings.RevenueAnalyticsConfig](tec.Config)
 		if cfgErr != nil {
 			s.Logger.Info(ctx, "skipping tenant with malformed revenue_analytics_config",
 				"tenant_id", tec.TenantID,

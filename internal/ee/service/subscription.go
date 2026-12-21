@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -4633,7 +4634,7 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		} else {
 			settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-			subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
+			subscriptionConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, txCtx, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return err
 			}
@@ -5952,7 +5953,7 @@ func (s *subscriptionService) ProcessOverdueSubscriptionInvoices(ctx context.Con
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		config, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for overdue processing",
 				"error", err,
@@ -6182,7 +6183,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		tenantCtx := context.WithValue(ctx, types.CtxTenantID, env.TenantID)
 		tenantCtx = context.WithValue(tenantCtx, types.CtxEnvironmentID, env.EnvironmentID)
 
-		envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		envConfig, err := GetSetting[settings.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to get subscription config for auto-cancellation",
 				"error", err,
@@ -6190,7 +6191,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 				"environment_id", env.EnvironmentID)
 			continue
 		}
-		tenantConfig := &types.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
+		tenantConfig := &settings.TenantEnvSubscriptionConfig{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID, SubscriptionConfig: &envConfig}
 
 		s.Logger.Debug(ctx, "processing tenant",
 			"tenant_id", tenantConfig.TenantID,

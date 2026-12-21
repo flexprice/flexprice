@@ -31,6 +31,10 @@ const (
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
 )
 
+func (t SystemEntityType) ValidateEmailAutoSend() error {
+	return validateEnum("auto_send.entities", t, []SystemEntityType{SystemEntityTypeInvoice})
+}
+
 type EntityCreationStatus string
 
 const (

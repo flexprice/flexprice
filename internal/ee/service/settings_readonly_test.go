@@ -3,12 +3,12 @@ package service
 import (
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 )
 
 // A key is either read-only or has immutable fields, never both: a read-only key never reaches the field merge.
 func TestReadOnlySettingsHaveNoImmutableFields(t *testing.T) {
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := settings.GetDefaults()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -87,7 +87,7 @@ func TestUpdateTenantConfigRequest_ToSettingValue(t *testing.T) {
 }
 
 func TestNewTenantConfigResponse(t *testing.T) {
-	resp := NewTenantConfigResponse("tenant_1", types.TenantConfig{Production: 1, Development: 2, MaxUsers: 3})
+	resp := NewTenantConfigResponse("tenant_1", settings.TenantConfig{Production: 1, Development: 2, MaxUsers: 3})
 
 	assert.Equal(t, &TenantConfigResponse{TenantID: "tenant_1", Production: 1, Development: 2, MaxUsers: 3}, resp)
 }

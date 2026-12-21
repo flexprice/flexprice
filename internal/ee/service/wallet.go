@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -695,7 +696,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 
 	if req.TransactionReason == types.TransactionReasonFreeCredit {
 		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		topupCfg, err := GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+		topupCfg, err := GetSetting[settings.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -721,7 +722,7 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 		(req.TransactionReason == types.TransactionReasonPurchasedCreditDirect ||
 			req.TransactionReason == types.TransactionReasonPurchasedCreditInvoiced) {
 		settingsSvc := &settingsService{ServiceParams: s.ServiceParams}
-		bonusCfg, err := GetSetting[types.BonusCreditsTopupConfig](settingsSvc, ctx, types.SettingKeyBonusCreditsTopupConfig)
+		bonusCfg, err := GetSetting[settings.BonusCreditsTopupConfig](settingsSvc, ctx, types.SettingKeyBonusCreditsTopupConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -961,7 +962,7 @@ func (s *walletService) getAnyPendingCheckoutSession(ctx context.Context, custom
 
 // findBonusSlab returns the highest-threshold slab that credits clears. Requires slabs sorted
 // descending by Threshold (enforced by BonusCreditsTopupConfig.Validate) — first match wins.
-func findBonusSlab(slabs []types.BonusCreditsSlab, credits decimal.Decimal) *types.BonusCreditsSlab {
+func findBonusSlab(slabs []settings.BonusCreditsSlab, credits decimal.Decimal) *settings.BonusCreditsSlab {
 	for i := range slabs {
 		if slabs[i].Operator != types.GREATER_THAN_EQUAL {
 			continue
@@ -974,7 +975,7 @@ func findBonusSlab(slabs []types.BonusCreditsSlab, credits decimal.Decimal) *typ
 }
 
 // resolveBonusCredits turns a matched slab into an actual credit amount.
-func resolveBonusCredits(slab *types.BonusCreditsSlab, creditsToAdd decimal.Decimal) decimal.Decimal {
+func resolveBonusCredits(slab *settings.BonusCreditsSlab, creditsToAdd decimal.Decimal) decimal.Decimal {
 	switch slab.Bonus.Type {
 	case types.BonusValueTypeFlat:
 		return slab.Bonus.Value
@@ -3501,7 +3502,7 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
-	wbCfg, err := GetSetting[types.WalletBalanceConfig](
+	wbCfg, err := GetSetting[settings.WalletBalanceConfig](
 		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
 	if err != nil {
 		return decimal.Zero, nil, err

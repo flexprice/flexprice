@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -15,14 +16,14 @@ import (
 const collectionsNeedEmailsHint = "Turn on emails before Collections, and turn off Collections before emails."
 
 func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
-	defaults, err := types.GetDefaultSettings()
+	defaults, err := settings.GetDefaults()
 	require.NoError(t, err)
 	require.Equal(t, map[string]interface{}{"enabled": false}, defaults[types.SettingKeyCollectionsConfig].DefaultValue)
 
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)
 	f.settings.Clear()
-	got, err := GetSetting[types.CollectionsConfig](NewSettingsService(f.params(f.reminders)).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	got, err := GetSetting[settings.CollectionsConfig](NewSettingsService(f.params(f.reminders)).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
 	require.NoError(t, err)
 	require.False(t, got.Enabled)
 }

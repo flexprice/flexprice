@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -1833,7 +1834,7 @@ func (s *invoiceService) ListSubscriptionsDueForDailyDraftCompute(
 	var due []*subscription.Subscription
 
 	for _, tenantEnvConfig := range tenantEnvConfigs {
-		cfg, err := utils.ToStruct[types.DraftInvoiceRecomputeConfig](tenantEnvConfig.Config)
+		cfg, err := utils.ToStruct[settings.DraftInvoiceRecomputeConfig](tenantEnvConfig.Config)
 		if err != nil {
 			s.Logger.Info(ctx, "skipping tenant with malformed draft_invoice_recompute_config",
 				"tenant_id", tenantEnvConfig.TenantID,
@@ -4089,7 +4090,7 @@ func (s *invoiceService) renderStoredInvoicePDF(ctx context.Context, invoiceID s
 // invoicePDFData gathers everything the PDF shows except the issuer's images.
 func (s *invoiceService) invoicePDFData(ctx context.Context, invoiceID string) (*pdf.InvoiceData, types.TemplateName, *invoice.Invoice, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	pdfConfig, err := GetSetting[types.InvoicePDFConfig](
+	pdfConfig, err := GetSetting[settings.InvoicePDFConfig](
 		settingsSvc,
 		ctx,
 		types.SettingKeyInvoicePDFConfig,

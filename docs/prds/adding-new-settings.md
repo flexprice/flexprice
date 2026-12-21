@@ -38,7 +38,7 @@ const (
 
 ### Step 2: Create the Typed Struct
 
-**File:** `internal/types/settings.go`
+**File:** `internal/domain/settings/config.go`
 
 Define your configuration struct with validation tags:
 
@@ -81,12 +81,12 @@ func (c NotificationConfig) Validate() error {
 
 ### Step 3: Add Default Values
 
-**File:** `internal/types/settings.go`
+**File:** `internal/domain/settings/defaults.go`
 
-Add your default configuration to `GetDefaultSettings()`:
+Add your default configuration to `GetDefaults()`:
 
 ```go
-func GetDefaultSettings() map[SettingKey]DefaultSettingValue {
+func GetDefaults() map[SettingKey]DefaultSettingValue {
     return map[SettingKey]DefaultSettingValue{
         // ... existing settings ...
         
@@ -109,12 +109,12 @@ func GetDefaultSettings() map[SettingKey]DefaultSettingValue {
 
 ### Step 4: Add Validation Case
 
-**File:** `internal/types/settings.go`
+**File:** `internal/domain/settings/validate.go`
 
-Add your setting to the validation switch in `ValidateSettingValue()`:
+Add your setting to the validation switch in `ValidateValue()`:
 
 ```go
-func ValidateSettingValue(key string, value map[string]interface{}) error {
+func ValidateValue(key string, value map[string]interface{}) error {
     if value == nil {
         return errors.New("value cannot be nil")
     }
@@ -157,7 +157,7 @@ func (s *settingsService) GetSettingByKey(ctx context.Context, key types.Setting
         return getSettingByKey[types.InvoiceConfig](s, ctx, key)
     // ... other cases ...
     case types.SettingKeyNotificationConfig:  // ← NEW
-        return getSettingByKey[types.NotificationConfig](s, ctx, key)
+        return getSettingByKey[settings.NotificationConfig](s, ctx, key)
     default:
         return nil, ierr.NewErrorf("unknown setting key: %s", key).Mark(ierr.ErrValidation)
     }
@@ -177,7 +177,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
         return updateSettingByKey[types.InvoiceConfig](s, ctx, key, req)
     // ... other cases ...
     case types.SettingKeyNotificationConfig:  // ← NEW
-        return updateSettingByKey[types.NotificationConfig](s, ctx, key, req)
+        return updateSettingByKey[settings.NotificationConfig](s, ctx, key, req)
     default:
         return nil, ierr.NewErrorf("unknown setting key: %s", key).Mark(ierr.ErrValidation)
     }
@@ -193,7 +193,7 @@ func (s *settingsService) DeleteSettingByKey(ctx context.Context, key types.Sett
         return DeleteSetting[types.InvoiceConfig](s, ctx, key)
     // ... other cases ...
     case types.SettingKeyNotificationConfig:  // ← NEW
-        return DeleteSetting[types.NotificationConfig](s, ctx, key)
+        return DeleteSetting[settings.NotificationConfig](s, ctx, key)
     default:
         return ierr.NewErrorf("unknown setting key: %s", key).Mark(ierr.ErrValidation)
     }
@@ -214,6 +214,8 @@ const (
     SettingKeyPaymentConfig SettingKey = "payment_config"
 )
 
+// internal/domain/settings/config.go
+
 // 2. Define struct
 type PaymentConfig struct {
     Provider          string   `json:"provider" validate:"required,oneof=stripe razorpay"`
@@ -226,8 +228,10 @@ func (c PaymentConfig) Validate() error {
     return validator.ValidateRequest(c)
 }
 
+// internal/domain/settings/defaults.go
+
 // 3. Add to defaults
-func GetDefaultSettings() map[SettingKey]DefaultSettingValue {
+func GetDefaults() map[SettingKey]DefaultSettingValue {
     return map[SettingKey]DefaultSettingValue{
         SettingKeyPaymentConfig: {
             Key: SettingKeyPaymentConfig,
@@ -243,8 +247,10 @@ func GetDefaultSettings() map[SettingKey]DefaultSettingValue {
     }
 }
 
+// internal/domain/settings/validate.go
+
 // 4. Add to validation
-func ValidateSettingValue(key string, value map[string]interface{}) error {
+func ValidateValue(key string, value map[string]interface{}) error {
     settingKey := SettingKey(key)
     switch settingKey {
     case SettingKeyPaymentConfig:
@@ -259,15 +265,15 @@ func ValidateSettingValue(key string, value map[string]interface{}) error {
 // 5. Add to service layer (internal/ee/service/settings.go)
 // In GetSettingByKey:
 case types.SettingKeyPaymentConfig:
-    return getSettingByKey[types.PaymentConfig](s, ctx, key)
+    return getSettingByKey[settings.PaymentConfig](s, ctx, key)
 
 // In UpdateSettingByKey:
 case types.SettingKeyPaymentConfig:
-    return updateSettingByKey[types.PaymentConfig](s, ctx, key, req)
+    return updateSettingByKey[settings.PaymentConfig](s, ctx, key, req)
 
 // In DeleteSettingByKey:
 case types.SettingKeyPaymentConfig:
-    return DeleteSetting[types.PaymentConfig](s, ctx, key)
+    return DeleteSetting[settings.PaymentConfig](s, ctx, key)
 ```
 
 ---
@@ -278,7 +284,7 @@ case types.SettingKeyPaymentConfig:
 
 ```go
 // Get the setting (returns typed struct)
-paymentConfig, err := service.GetSetting[types.PaymentConfig](ctx, types.SettingKeyPaymentConfig)
+paymentConfig, err := service.GetSetting[settings.PaymentConfig](ctx, types.SettingKeyPaymentConfig)
 if err != nil {
     return err
 }
@@ -320,7 +326,7 @@ DELETE /api/v1/settings/payment_config
 Create tests to verify conversion works:
 
 ```go
-// internal/types/settings/conversion_test.go
+// internal/domain/settings/conversion_test.go
 
 func TestToStruct_PaymentConfig(t *testing.T) {
     input := map[string]interface{}{
@@ -330,7 +336,7 @@ func TestToStruct_PaymentConfig(t *testing.T) {
         "allowed_currencies":    []string{"USD", "EUR"},
     }
     
-    result, err := ToStruct[types.PaymentConfig](input)
+    result, err := ToStruct[settings.PaymentConfig](input)
     require.NoError(t, err)
     assert.Equal(t, "stripe", result.Provider)
     assert.True(t, result.AutoCaptureEnabled)
@@ -338,7 +344,7 @@ func TestToStruct_PaymentConfig(t *testing.T) {
 }
 
 func TestRoundTrip_PaymentConfig(t *testing.T) {
-    original := types.PaymentConfig{
+    original := settings.PaymentConfig{
         Provider:           "stripe",
         AutoCaptureEnabled: true,
         TimeoutSeconds:     60,
@@ -350,7 +356,7 @@ func TestRoundTrip_PaymentConfig(t *testing.T) {
     require.NoError(t, err)
     
     // Convert back
-    result, err := ToStruct[types.PaymentConfig](asMap)
+    result, err := ToStruct[settings.PaymentConfig](asMap)
     require.NoError(t, err)
     
     assert.Equal(t, original, result)
@@ -365,8 +371,8 @@ Before submitting your PR, ensure:
 
 - [ ] Setting key constant added
 - [ ] Typed struct created with `Validate()` method
-- [ ] Default values added to `GetDefaultSettings()`
-- [ ] Validation case added to `ValidateSettingValue()`
+- [ ] Default values added to `GetDefaults()`
+- [ ] Validation case added to `ValidateValue()`
 - [ ] Service layer `GetSettingByKey` updated
 - [ ] Service layer `UpdateSettingByKey` updated
 - [ ] Service layer `DeleteSettingByKey` updated
@@ -393,7 +399,7 @@ Before submitting your PR, ensure:
 - Forget to add to all 3 service switch statements
 - Use nested complex structures (keep it flat when possible)
 - Omit default values
-- Import `internal/types/settings` from `internal/types` (causes import cycle)
+- Import `internal/domain/settings` from `internal/types` (causes import cycle)
 
 ---
 
@@ -405,8 +411,8 @@ Before submitting your PR, ensure:
 
 **Solution:** Check these 6 locations:
 1. Constant defined in `internal/types/settings.go`
-2. Added to `GetDefaultSettings()` 
-3. Added to `ValidateSettingValue()` switch
+2. Added to `GetDefaults()` 
+3. Added to `ValidateValue()` switch
 4. Added to `GetSettingByKey()` switch
 5. Added to `UpdateSettingByKey()` switch
 6. Added to `DeleteSettingByKey()` switch
@@ -430,16 +436,16 @@ Before submitting your PR, ensure:
 
 ### Import Cycle Error
 
-**Cause:** Trying to import `internal/types/settings` from `internal/types`.
+**Cause:** Trying to import `internal/domain/settings` from `internal/types`.
 
-**Solution:** The `types` package has inline helpers (`convertToStruct`, `ConvertToMap`) to avoid this. Use the utilities from service/repository layers instead.
+**Solution:** Keep the setting key and any enum in `internal/types`; the value struct, its default and its validation belong in `internal/domain/settings`, which may import `types`.
 
 ### Default Values Not Applied
 
 **Cause:** Defaults not set properly.
 
 **Solution:**
-1. Check defaults are in `GetDefaultSettings()`
+1. Check defaults are in `GetDefaults()`
 2. Service automatically returns defaults on NotFound
 
 ---
@@ -472,7 +478,7 @@ You only need to:
 | -------------------------------------------- | --------------------------------------------- |
 | `internal/types/settings.go`                 | Steps 1-4 (key, struct, defaults, validation) |
 | `internal/ee/service/settings.go`               | Step 5 (3 switch cases)                       |
-| `internal/types/settings/conversion_test.go` | Tests (optional but recommended)              |
+| `internal/domain/settings/conversion_test.go` | Tests (optional but recommended)              |
 
 ---
 
@@ -481,13 +487,13 @@ You only need to:
 **The 5 Steps:**
 1. Define setting key constant
 2. Create typed struct with `Validate()` method
-3. Add default values to `GetDefaultSettings()`
-4. Add validation case to `ValidateSettingValue()`
+3. Add default values to `GetDefaults()`
+4. Add validation case to `ValidateValue()`
 5. Add 3 switch cases in service layer
 
 **Run Tests:**
 ```bash
-go test ./internal/types/settings/... -v
+go test ./internal/domain/settings/... -v
 ```
 
 **Verify Compilation:**

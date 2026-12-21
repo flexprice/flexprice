@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 
 	"github.com/sourcegraph/conc/pool"
 	"go.temporal.io/api/serviceerror"
@@ -407,7 +408,7 @@ func (s *meterUsageTrackingService) effectiveUsageAlertTiming(ctx context.Contex
 	delay, staleAfter = s.Config.UsageAlerts.ScheduleDelay, s.Config.UsageAlerts.StaleAfter
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 
-	tenantCfg, err := GetSetting[types.UsageAlertConfig](settingsSvc, ctx, types.SettingKeyUsageAlertConfig)
+	tenantCfg, err := GetSetting[settings.UsageAlertConfig](settingsSvc, ctx, types.SettingKeyUsageAlertConfig)
 	if err != nil {
 		s.Logger.Error(ctx, "usage alerts: failed to read usage alert setting, using deployment defaults",
 			"error", err,

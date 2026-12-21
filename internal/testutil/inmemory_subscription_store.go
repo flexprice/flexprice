@@ -720,10 +720,13 @@ func (s *InMemorySubscriptionStore) ListEnvironmentsForAutoCancellation(ctx cont
 		if err != nil {
 			return nil, err
 		}
-		envs = append(envs, lo.FilterMap(configs, func(c *types.TenantEnvConfig, _ int) (types.TenantEnvironment, bool) {
+		for _, c := range configs {
 			enabled, _ := c.Config["auto_cancellation_enabled"].(bool)
-			return types.TenantEnvironment{TenantID: c.TenantID, EnvironmentID: c.EnvironmentID}, enabled
-		})...)
+			if !enabled {
+				continue
+			}
+			envs = append(envs, types.TenantEnvironment{TenantID: c.TenantID, EnvironmentID: c.EnvironmentID})
+		}
 	}
 	if s.customerStore != nil {
 		customers, err := s.customerStore.InMemoryStore.List(ctx, nil, nil, nil)

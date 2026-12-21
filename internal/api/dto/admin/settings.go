@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -86,7 +87,7 @@ func (r *UpdateTenantConfigRequest) ToSettingValue() map[string]interface{} {
 	return value
 }
 
-func NewTenantConfigResponse(tenantID string, cfg types.TenantConfig) *TenantConfigResponse {
+func NewTenantConfigResponse(tenantID string, cfg settings.TenantConfig) *TenantConfigResponse {
 	return &TenantConfigResponse{
 		TenantID:    tenantID,
 		Production:  cfg.Production,
