@@ -64,7 +64,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
-	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
@@ -189,8 +189,8 @@ type ServiceParams struct {
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
 	CustomerDeletionRepo         customerdeletion.Repository
-	WorkflowDefinitionRepo       workflowdefinition.Repository
-	WorkflowVersionRepo          workflowdefinition.VersionRepository
+	WorkflowDefinitionRepo       workflow.Repository
+	WorkflowVersionRepo          workflow.VersionRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -337,8 +337,8 @@ func NewServiceParams(
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
 	arrFactRepo arrfactRepo.Repository,
-	workflowDefinitionRepo workflowdefinition.Repository,
-	workflowDefinitionVersionRepo workflowdefinition.VersionRepository,
+	workflowDefinitionRepo workflow.Repository,
+	workflowDefinitionVersionRepo workflow.VersionRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,

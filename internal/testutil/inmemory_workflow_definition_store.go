@@ -4,23 +4,23 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// InMemoryWorkflowDefinitionStore implements workflowdefinition.Repository.
+// InMemoryWorkflowDefinitionStore implements workflow.Repository.
 type InMemoryWorkflowDefinitionStore struct {
-	*InMemoryStore[*workflowdefinition.WorkflowDefinition]
+	*InMemoryStore[*workflow.WorkflowDefinition]
 }
 
 func NewInMemoryWorkflowDefinitionStore() *InMemoryWorkflowDefinitionStore {
 	return &InMemoryWorkflowDefinitionStore{
-		InMemoryStore: NewInMemoryStore[*workflowdefinition.WorkflowDefinition](),
+		InMemoryStore: NewInMemoryStore[*workflow.WorkflowDefinition](),
 	}
 }
 
-func copyWorkflowDefinition(f *workflowdefinition.WorkflowDefinition) *workflowdefinition.WorkflowDefinition {
+func copyWorkflowDefinition(f *workflow.WorkflowDefinition) *workflow.WorkflowDefinition {
 	if f == nil {
 		return nil
 	}
@@ -28,11 +28,11 @@ func copyWorkflowDefinition(f *workflowdefinition.WorkflowDefinition) *workflowd
 	return &copied
 }
 
-func workflowDefinitionScopeMatches(ctx context.Context, f *workflowdefinition.WorkflowDefinition) bool {
+func workflowDefinitionScopeMatches(ctx context.Context, f *workflow.WorkflowDefinition) bool {
 	return f.TenantID == types.GetTenantID(ctx) && f.EnvironmentID == types.GetEnvironmentID(ctx)
 }
 
-func (s *InMemoryWorkflowDefinitionStore) Create(ctx context.Context, f *workflowdefinition.WorkflowDefinition) error {
+func (s *InMemoryWorkflowDefinitionStore) Create(ctx context.Context, f *workflow.WorkflowDefinition) error {
 	if f == nil {
 		return ierr.NewError("workflow definition cannot be nil").
 			WithHint("Workflow definition cannot be nil").
@@ -64,7 +64,7 @@ func (s *InMemoryWorkflowDefinitionStore) Create(ctx context.Context, f *workflo
 	return nil
 }
 
-func (s *InMemoryWorkflowDefinitionStore) Get(ctx context.Context, id string) (*workflowdefinition.WorkflowDefinition, error) {
+func (s *InMemoryWorkflowDefinitionStore) Get(ctx context.Context, id string) (*workflow.WorkflowDefinition, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -78,7 +78,7 @@ func (s *InMemoryWorkflowDefinitionStore) Get(ctx context.Context, id string) (*
 	return copyWorkflowDefinition(f), nil
 }
 
-func (s *InMemoryWorkflowDefinitionStore) GetByLookupKey(ctx context.Context, lookupKey string) (*workflowdefinition.WorkflowDefinition, error) {
+func (s *InMemoryWorkflowDefinitionStore) GetByLookupKey(ctx context.Context, lookupKey string) (*workflow.WorkflowDefinition, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -93,7 +93,7 @@ func (s *InMemoryWorkflowDefinitionStore) GetByLookupKey(ctx context.Context, lo
 		Mark(ierr.ErrNotFound)
 }
 
-func workflowDefinitionFilterFn(ctx context.Context, f *workflowdefinition.WorkflowDefinition, filter interface{}) bool {
+func workflowDefinitionFilterFn(ctx context.Context, f *workflow.WorkflowDefinition, filter interface{}) bool {
 	if !workflowDefinitionScopeMatches(ctx, f) {
 		return false
 	}
@@ -133,20 +133,20 @@ func workflowDefinitionFilterFn(ctx context.Context, f *workflowdefinition.Workf
 	return true
 }
 
-func workflowDefinitionSortFn(i, j *workflowdefinition.WorkflowDefinition) bool {
+func workflowDefinitionSortFn(i, j *workflow.WorkflowDefinition) bool {
 	if i.CreatedAt.Equal(j.CreatedAt) {
 		return i.ID < j.ID
 	}
 	return i.CreatedAt.After(j.CreatedAt)
 }
 
-func (s *InMemoryWorkflowDefinitionStore) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflowdefinition.WorkflowDefinition, error) {
+func (s *InMemoryWorkflowDefinitionStore) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflow.WorkflowDefinition, error) {
 	definitions, err := s.InMemoryStore.List(ctx, filter, workflowDefinitionFilterFn, workflowDefinitionSortFn)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]*workflowdefinition.WorkflowDefinition, len(definitions))
+	out := make([]*workflow.WorkflowDefinition, len(definitions))
 	for i, f := range definitions {
 		out[i] = copyWorkflowDefinition(f)
 	}
@@ -157,7 +157,7 @@ func (s *InMemoryWorkflowDefinitionStore) Count(ctx context.Context, filter *typ
 	return s.InMemoryStore.Count(ctx, filter, workflowDefinitionFilterFn)
 }
 
-func (s *InMemoryWorkflowDefinitionStore) SetCurrentVersion(ctx context.Context, id, name, versionID string) (*workflowdefinition.WorkflowDefinition, error) {
+func (s *InMemoryWorkflowDefinitionStore) SetCurrentVersion(ctx context.Context, id, name, versionID string) (*workflow.WorkflowDefinition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
