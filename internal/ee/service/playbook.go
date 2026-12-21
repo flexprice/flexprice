@@ -24,6 +24,8 @@ type PlaybookService interface {
 	UpdatePlaybook(ctx context.Context, id string, req dto.UpdatePlaybookRequest) (*dto.PlaybookResponse, error)
 	DeletePlaybook(ctx context.Context, id string) error
 	ReorderPlaybooks(ctx context.Context, req dto.ReorderPlaybooksRequest) (*dto.ListPlaybooksResponse, error)
+	// ActivePlaybooks is the enabled Playbooks in match order with their current versions, seeding the catch-all.
+	ActivePlaybooks(ctx context.Context) ([]playbook.Candidate, error)
 }
 
 type playbookService struct {
@@ -249,6 +251,17 @@ func (s *playbookService) ReorderPlaybooks(ctx context.Context, req dto.ReorderP
 	}, nil
 }
 
+func (s *playbookService) ActivePlaybooks(ctx context.Context) ([]playbook.Candidate, error) {
+	all, err := s.loadPlaybooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enabled := lo.Filter(all, func(p storedPlaybook, _ int) bool { return p.def.Enabled })
+	return lo.Map(enabled, func(p storedPlaybook, _ int) playbook.Candidate {
+		return playbook.Candidate{PlaybookID: p.def.ID, VersionID: p.version.ID, Name: p.def.Name, IsDefault: p.def.IsDefault, Config: p.config}
+	}), nil
+}
+
 // renumber stores positions 1..n in the given order, writing only the Playbooks whose position changed.
 func (s *playbookService) renumber(ctx context.Context, ordered []storedPlaybook) error {
 	for i, p := range ordered {
@@ -374,6 +387,9 @@ func toStoredPlaybook(f *workflow.WorkflowDefinition, v *workflow.WorkflowDefini
 func parsePlaybookConfig(raw json.RawMessage) (playbook.Config, json.RawMessage, error) {
 	cfg, err := playbook.ParseConfig(raw)
 	if err != nil {
+		return playbook.Config{}, nil, err
+	}
+	if _, err := playbook.CompileConditions(cfg.Conditions); err != nil {
 		return playbook.Config{}, nil, err
 	}
 	normalized, err := json.Marshal(cfg)

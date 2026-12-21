@@ -196,3 +196,19 @@ func TestPlaybooks_ForbiddenWhileCollectionsOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, defs)
 }
+
+func TestPlaybooks_ActivePlaybooksInMatchOrder(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	off, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "Off", Enabled: lo.ToPtr(false), Config: json.RawMessage(highValueConfig)})
+	require.NoError(t, err)
+	on, err := f.svc.CreatePlaybook(ctx, dto.CreatePlaybookRequest{Name: "On", Config: json.RawMessage(highValueConfig)})
+	require.NoError(t, err)
+
+	active, err := f.svc.ActivePlaybooks(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{on.ID, active[1].PlaybookID}, lo.Map(active, func(c playbook.Candidate, _ int) string { return c.PlaybookID }))
+	assert.NotContains(t, lo.Map(active, func(c playbook.Candidate, _ int) string { return c.PlaybookID }), off.ID)
+	assert.True(t, active[1].IsDefault)
+	assert.Equal(t, on.VersionID, active[0].VersionID)
+}

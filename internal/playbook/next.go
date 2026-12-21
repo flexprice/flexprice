@@ -1,0 +1,256 @@
+package playbook
+
+import (
+	"time"
+
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
+)
+
+// ActionKind is what a run does next.
+type ActionKind string
+
+const (
+	// ActionWait has no time: the run waits for a Signal or Update (a staged step's decision, a pause release).
+	ActionWait ActionKind = "wait"
+	// ActionStep acts on a step at At: send, stage for approval, or stage pause services.
+	ActionStep ActionKind = "step"
+	// ActionHoldEnd checks at At whether the active promise was kept.
+	ActionHoldEnd ActionKind = "hold_end"
+	// ActionStop ends the sequence at At because the invoice reached the Playbook's stop age.
+	ActionStop ActionKind = "stop"
+	// ActionDone means the run is over.
+	ActionDone ActionKind = "done"
+)
+
+// Action is the next thing a run does and when.
+type Action struct {
+	Kind      ActionKind `json:"kind"`
+	At        *time.Time `json:"at,omitempty"`
+	StepIndex int        `json:"step_index"`
+	StepID    string     `json:"step_id,omitempty"`
+	// PromiseMissed makes the step use its "you promised payment by ..." wording.
+	PromiseMissed bool `json:"promise_missed"`
+	NeedsApproval bool `json:"needs_approval"`
+	// MovedFrom is the step's own due time when a hold, delay, send window or the day's touch moved it.
+	MovedFrom *time.Time  `json:"moved_from,omitempty"`
+	Reason    PauseReason `json:"reason,omitempty"`
+}
+
+// Due reports whether the action should happen now.
+func (a Action) Due(now time.Time) bool {
+	return a.At != nil && !a.At.After(now)
+}
+
+// NextAction computes what a run does next from its state; it is pure and shared by live runs and Preview.
+func NextAction(cfg Config, st *State, now time.Time) Action {
+	switch {
+	case st.Done:
+		return Action{Kind: ActionDone}
+	case st.Pending != nil:
+		return Action{Kind: ActionWait, StepIndex: st.Pending.StepIndex, StepID: st.Pending.StepID}
+	case st.Paused():
+		return Action{Kind: ActionWait, StepIndex: st.NextStep, Reason: st.Pauses[0]}
+	case st.NextStep >= len(cfg.Steps):
+		return Action{Kind: ActionDone}
+	}
+
+	w := newWindow(cfg, st)
+	step := cfg.Steps[st.NextStep]
+	base := st.OverdueAt
+	if st.LastSendAt != nil {
+		base = *st.LastSendAt
+	}
+	own := base.In(w.loc).AddDate(0, 0, step.WaitDays)
+
+	if p := st.ActivePromise(); p != nil && p.HoldEnd != nil {
+		at := laterOf(w.snap(*p.HoldEnd), now)
+		return Action{Kind: ActionHoldEnd, At: &at, StepIndex: st.NextStep, StepID: step.StepID}
+	}
+
+	due := own
+	for _, until := range []*time.Time{st.ReplyHoldUntil, st.DelayUntil} {
+		if until != nil && until.After(due) {
+			due = *until
+		}
+	}
+	if stop, ok := stopAt(cfg, st); ok && !due.Before(stop) {
+		at := laterOf(stop, now)
+		return Action{Kind: ActionStop, At: &at, StepIndex: st.NextStep, StepID: step.StepID}
+	}
+
+	at := w.snap(laterOf(due, now))
+	if cfg.Sending.OneTouchPerDay && st.LastTouchAt != nil && w.sameDay(at, *st.LastTouchAt) {
+		at = w.snap(w.nextDayStart(at))
+	}
+
+	a := Action{Kind: ActionStep, At: &at, StepIndex: st.NextStep, StepID: step.StepID, PromiseMissed: st.MissedWording}
+	if !w.sameDay(at, own) {
+		a.MovedFrom = &own
+	}
+	a.NeedsApproval = needsApproval(cfg, step, st.MissedWording)
+	return a
+}
+
+// needsApproval: a promise-missed follow-up uses promise_config.follow_up_approval; pause services always
+// waits for a person because Flexprice has no service-pause primitive yet.
+func needsApproval(cfg Config, step Step, missed bool) bool {
+	if step.Action == types.PlaybookStepActionPauseServices {
+		return true
+	}
+	if missed {
+		return cfg.PromiseConfig.FollowUpApproval == types.PlaybookApprovalModeAsk
+	}
+	return step.ApprovalMode == types.PlaybookApprovalModeAsk
+}
+
+func stopAt(cfg Config, st *State) (time.Time, bool) {
+	if cfg.Stop.AfterDaysOverdue <= 0 {
+		return time.Time{}, false
+	}
+	return st.OverdueAt.AddDate(0, 0, cfg.Stop.AfterDaysOverdue), true
+}
+
+// StopOutcome is how a run that reached its stop age ends.
+func StopOutcome(cfg Config) Outcome {
+	if cfg.Stop.Then == types.PlaybookStopActionHandOffToOwner {
+		return OutcomeHandedOff
+	}
+	return OutcomeStopped
+}
+
+// PromiseInput is a payment promise offered to the run.
+type PromiseInput struct {
+	PromisedDate time.Time        `json:"promised_date"`
+	Amount       *decimal.Decimal `json:"amount,omitempty"`
+	Source       string           `json:"source"`
+	// Approved is a person's approval, needed for promises after the first when the Playbook asks, and past the horizon.
+	Approved bool `json:"approved"`
+}
+
+// PromiseDecision is what the run did with a promise.
+type PromiseDecision string
+
+const (
+	PromiseDecisionAccepted PromiseDecision = "accepted"
+	// PromiseDecisionNeedsApproval stored nothing: send the promise again with approved=true.
+	PromiseDecisionNeedsApproval PromiseDecision = "needs_approval"
+	// PromiseDecisionReview stored the promise for review; it holds nothing.
+	PromiseDecisionReview PromiseDecision = "review"
+)
+
+// RecordPromise applies the promise limit: under promise_config.max_promises a promise holds the sequence until
+// its date plus grace days; past it, the promise goes to review and holds nothing.
+func RecordPromise(cfg Config, st *State, in PromiseInput, now time.Time) PromiseDecision {
+	p := Promise{PromisedDate: in.PromisedDate, Amount: in.Amount, Source: in.Source, RecordedAt: now}
+	used := st.PromisesUsed()
+	if used >= cfg.PromiseConfig.MaxPromises {
+		p.Status = PromiseReview
+		st.Promises = append(st.Promises, p)
+		return PromiseDecisionReview
+	}
+
+	pc := cfg.PromiseConfig
+	pastHorizon := in.PromisedDate.After(now.AddDate(0, 0, pc.MaxPromiseHorizonDays))
+	askAdditional := used >= 1 && pc.AdditionalPromiseApproval == types.PlaybookApprovalModeAsk
+	if (pastHorizon || askAdditional) && !in.Approved {
+		return PromiseDecisionNeedsApproval
+	}
+
+	if active := st.ActivePromise(); active != nil {
+		active.Status = PromiseReplaced
+	}
+	w := newWindow(cfg, st)
+	d := in.PromisedDate.In(w.loc)
+	holdEnd := time.Date(d.Year(), d.Month(), d.Day()+pc.GraceDays, 0, 0, 0, 0, w.loc)
+	p.Status, p.HoldEnd = PromiseActive, &holdEnd
+	st.Promises = append(st.Promises, p)
+	return PromiseDecisionAccepted
+}
+
+// EndHold marks the active promise missed once its hold is over. The step it held, if any, takes the
+// "promise missed" wording; NextAction then puts it at max(its own due date, now).
+func EndHold(cfg Config, st *State, now time.Time) bool {
+	p := st.ActivePromise()
+	if p == nil || p.HoldEnd == nil || now.Before(*p.HoldEnd) {
+		return false
+	}
+	p.Status = PromiseMissed
+	if st.NextStep < len(cfg.Steps) {
+		w := newWindow(cfg, st)
+		base := st.OverdueAt
+		if st.LastSendAt != nil {
+			base = *st.LastSendAt
+		}
+		own := base.In(w.loc).AddDate(0, 0, cfg.Steps[st.NextStep].WaitDays)
+		st.MissedWording = !own.After(*p.HoldEnd)
+	}
+	return true
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// window snaps times into the Playbook's send window in the run's time zone.
+type window struct {
+	loc          *time.Location
+	start, end   time.Duration
+	businessDays bool
+}
+
+func newWindow(cfg Config, st *State) window {
+	tz := cfg.Sending.Window.Timezone
+	if tz == types.PlaybookSendWindowCustomerTimezone {
+		tz = st.CustomerTimezone
+	}
+	start, err := parseClock(cfg.Sending.Window.Start)
+	if err != nil {
+		start = 0
+	}
+	end, err := parseClock(cfg.Sending.Window.End)
+	if err != nil || end <= start {
+		end = 24 * time.Hour
+	}
+	return window{loc: types.LoadTimezone(tz), start: start, end: end, businessDays: cfg.Sending.BusinessDaysOnly}
+}
+
+func (w window) dayStart(t time.Time) time.Time {
+	l := t.In(w.loc)
+	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, w.loc)
+}
+
+func (w window) nextDayStart(t time.Time) time.Time {
+	l := t.In(w.loc)
+	return time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, w.loc)
+}
+
+func (w window) sameDay(a, b time.Time) bool {
+	return w.dayStart(a).Equal(w.dayStart(b))
+}
+
+func (w window) at(day time.Time, offset time.Duration) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), int(offset/time.Hour), int(offset%time.Hour/time.Minute), 0, 0, w.loc)
+}
+
+// snap returns t if it is inside the send window on an allowed day, else the next window start.
+func (w window) snap(t time.Time) time.Time {
+	cur := t.In(w.loc)
+	for i := 0; i < 14; i++ {
+		day := w.dayStart(cur)
+		weekend := day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
+		if !(w.businessDays && weekend) {
+			if start := w.at(day, w.start); cur.Before(start) {
+				return start
+			}
+			if cur.Before(w.at(day, w.end)) {
+				return cur
+			}
+		}
+		cur = w.nextDayStart(cur)
+	}
+	return cur
+}
