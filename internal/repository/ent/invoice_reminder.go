@@ -749,7 +749,12 @@ func (r *invoiceReminderRepository) CustomerRepliedSince(ctx context.Context, in
 		         SELECT 1 FROM email_threads t
 		         JOIN email_messages m ON m.thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
 		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.invoice_id = $4
-		           AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5)`,
+		           AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5
+		           -- As at intake: a message claiming the mailbox as sender, not confirmed in Sent, is not a reply.
+		           AND NOT EXISTS (
+		             SELECT 1 FROM connections mb
+		             WHERE mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
+		               AND lower(m.from_address) = lower(coalesce(mb.metadata->>'email_address', ''))))`,
 		append(scopeArgs(ctx), invoiceID, since)...)
 	if err != nil {
 		SetSpanError(span, err)

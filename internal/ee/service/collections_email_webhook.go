@@ -163,7 +163,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 			return err
 		}
 		if row.Direction == "inbound" {
-			return reopenAfterConsoleAnswer(txCtx, s.ServiceParams, row.ThreadID, row.SentAt)
+			return reopenAfterConsoleAnswer(txCtx, s.ServiceParams, row.ThreadID, row.ProviderMessageID)
 		}
 		return nil
 	})
@@ -174,19 +174,21 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 const emailMetaAnsweredMessage = "answered_message_id"
 
 // reopenAfterConsoleAnswer puts the thread back in Replies when its latest exchange is a console reply (its log's
-// sent_at, which the echo's row may not share) that answered an earlier customer message than this one.
-func reopenAfterConsoleAnswer(ctx context.Context, p ServiceParams, threadID string, sentAt time.Time) error {
+// sent_at, which the echo's row may not share) and the customer message was written after the one it answered.
+// The answered message may be our own; a same-second tie goes by recording order.
+func reopenAfterConsoleAnswer(ctx context.Context, p ServiceParams, threadID, providerMessageID string) error {
 	if _, err := p.DB.Writer(ctx).ExecContext(ctx, `
 		UPDATE email_threads t SET customer_replied = true, updated_at = now()
 		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3 AND NOT t.customer_replied
 		  AND EXISTS (
 			SELECT 1 FROM email_logs l
-			JOIN email_messages a ON a.thread_id = t.id AND a.direction = 'inbound'
-			  AND a.provider_message_id = l.metadata->>'`+emailMetaAnsweredMessage+`'
+			JOIN email_messages a ON a.thread_id = t.id AND a.provider_message_id = l.metadata->>'`+emailMetaAnsweredMessage+`'
+			JOIN email_messages n ON n.thread_id = t.id AND n.direction = 'inbound' AND n.provider_message_id = $4
 			WHERE l.tenant_id = t.tenant_id AND l.environment_id = t.environment_id AND l.entity_type = 'invoice'
 			  AND l.entity_id = t.invoice_id AND l.template_key = 'dunning_reply'
-			  AND l.metadata->>'thread_id' = t.id AND l.sent_at = t.last_exchange_at AND a.sent_at < $4)`,
-		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), sentAt); err != nil {
+			  AND l.metadata->>'thread_id' = t.id AND l.sent_at = t.last_exchange_at
+			  AND (a.sent_at < n.sent_at OR (a.sent_at = n.sent_at AND a.created_at < n.created_at)))`,
+		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), providerMessageID); err != nil {
 		return ierr.WithError(err).WithHint("Failed to update the email thread").Mark(ierr.ErrDatabase)
 	}
 	return nil
@@ -220,7 +222,7 @@ func nylasMessageRow(threadID string, msg *nylas.Message) emailMessageRow {
 // as sent. It reports whether a row changed, so the reply state moves only on the first such update.
 func markMessageSent(ctx context.Context, p ServiceParams, row emailMessageRow, mailbox string) (bool, error) {
 	res, err := p.DB.Writer(ctx).ExecContext(ctx, `
-		UPDATE email_messages SET direction = 'outbound', updated_at = now()
+		UPDATE email_messages SET direction = 'outbound', updated_at = clock_timestamp()
 		WHERE tenant_id = $1 AND environment_id = $2 AND thread_id = $3 AND provider_message_id = $4
 		  AND direction = 'inbound' AND lower(from_address) = lower($5)`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), row.ThreadID, row.ProviderMessageID, mailbox)
@@ -367,14 +369,14 @@ func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string)
 }
 
 // settleAnswerHeldForConsoleReply applies a mailbox answer held back by a console reply that then failed: when the
-// thread's newest message is outbound and was recorded after that reply was queued, the merchant has answered.
+// thread's newest message is outbound and was recorded, or filed in Sent (updated_at), after that reply was queued.
 func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
 		rows, err := p.DB.Writer(txCtx).QueryContext(txCtx, `
-			SELECT direction, sent_at, created_at >= $4 FROM email_messages
+			SELECT direction, sent_at, GREATEST(created_at, updated_at) >= $4 FROM email_messages
 			WHERE tenant_id = $1 AND environment_id = $2 AND thread_id = $3 AND status = 'published' AND sent_at IS NOT NULL
 			ORDER BY sent_at DESC, created_at DESC LIMIT 1`,
 			types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), threadID, queuedAt)
