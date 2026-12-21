@@ -31,70 +31,59 @@ func subscriptionActions() []*Action {
 
 const ReplaceAny = "any"
 
+// ChangePlanInput is flat: currency to payment terms apply only when the customer has no subscription.
 type ChangePlanInput struct {
-	CustomerID string              `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
-	PlanID     string              `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
-	Replace    string              `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
-	Change     SubscriptionChange  `json:"change" jsonschema:"title=Change"`
-	Create     *SubscriptionCreate `json:"create" validate:"required" jsonschema:"title=New subscription"`
-}
-
-// SubscriptionChange says how an existing subscription moves to the plan.
-type SubscriptionChange struct {
+	CustomerID        string                  `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
+	PlanID            string                  `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
+	Replace           string                  `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
 	ChangeAt          types.ScheduleType      `json:"change_at,omitempty" jsonschema:"title=When,default=immediate"`
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior" validate:"required" jsonschema:"title=Proration"`
-}
 
-// SubscriptionCreate says how a new subscription is created.
-type SubscriptionCreate struct {
-	Currency      string              `json:"currency" validate:"required,len=3" jsonschema:"title=Currency,minLength=3,maxLength=3" jsonschema_extras:"x-format=currency"`
-	BillingCycle  types.BillingCycle  `json:"billing_cycle,omitempty" jsonschema:"title=Billing cycle,default=anniversary"`
-	BillingPeriod types.BillingPeriod `json:"billing_period" validate:"required" jsonschema:"title=Billing period"`
-
-	CollectionMethod types.CollectionMethod  `json:"collection_method,omitempty" jsonschema:"title=Collection method,default=charge_automatically"`
-	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty" jsonschema:"title=Payment terms,description=Omit to use the tenant's"`
+	Currency         string                  `json:"currency" validate:"required,len=3" jsonschema:"title=Currency,description=For a new subscription,minLength=3,maxLength=3" jsonschema_extras:"x-format=currency"`
+	BillingCycle     types.BillingCycle      `json:"billing_cycle,omitempty" jsonschema:"title=Billing cycle,description=For a new subscription,default=anniversary"`
+	BillingPeriod    types.BillingPeriod     `json:"billing_period" validate:"required" jsonschema:"title=Billing period,description=For a new subscription"`
+	CollectionMethod types.CollectionMethod  `json:"collection_method,omitempty" jsonschema:"title=Collection method,description=For a new subscription,default=charge_automatically"`
+	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty" jsonschema:"title=Payment terms,description=For a new subscription; omit to use the tenant's"`
 	PaymentTermsDays *int                    `json:"payment_terms_days,omitempty" jsonschema:"title=Payment terms days,description=Only with DAYS,minimum=1,maximum=365"`
 }
 
 func (in *ChangePlanInput) Validate() error {
 	fieldErrors := validateStruct(in)
 
-	fieldErrors = checkEnum(fieldErrors, "change.change_at", in.Change.ChangeAt, types.ScheduleTypeValues)
-	fieldErrors = checkEnum(fieldErrors, "change.proration_behavior", in.Change.ProrationBehavior, types.ProrationBehaviorValues)
+	fieldErrors = checkEnum(fieldErrors, "change_at", in.ChangeAt, types.ScheduleTypeValues)
+	fieldErrors = checkEnum(fieldErrors, "proration_behavior", in.ProrationBehavior, types.ProrationBehaviorValues)
 
-	if in.Change.ChangeAt == types.ScheduleTypePeriodEnd && in.Change.ProrationBehavior == types.ProrationBehaviorCreateProrations {
-		fieldErrors = append(fieldErrors, ierr.NewFieldError("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
+	if in.ChangeAt == types.ScheduleTypePeriodEnd && in.ProrationBehavior == types.ProrationBehaviorCreateProrations {
+		fieldErrors = append(fieldErrors, ierr.NewFieldError("proration_behavior", "can't be create_prorations with change_at end_of_period."))
 	}
 
-	if in.Create != nil {
-		fieldErrors = checkEnum(fieldErrors, "create.billing_cycle", in.Create.BillingCycle, types.BillingCycleValues)
-		fieldErrors = checkEnum(fieldErrors, "create.billing_period", in.Create.BillingPeriod, types.SubscriptionBillingPeriodValues)
-		fieldErrors = checkEnum(fieldErrors, "create.collection_method", in.Create.CollectionMethod, types.CollectionMethodValues)
-		fieldErrors = checkPaymentTerms(fieldErrors, in.Create)
-	}
+	fieldErrors = checkEnum(fieldErrors, "billing_cycle", in.BillingCycle, types.BillingCycleValues)
+	fieldErrors = checkEnum(fieldErrors, "billing_period", in.BillingPeriod, types.SubscriptionBillingPeriodValues)
+	fieldErrors = checkEnum(fieldErrors, "collection_method", in.CollectionMethod, types.CollectionMethodValues)
+	fieldErrors = checkPaymentTerms(fieldErrors, in)
 
 	return fieldErrors.Err()
 }
 
 // checkPaymentTerms checks the payment terms the way subscription create does.
-func checkPaymentTerms(fieldErrors ierr.FieldErrors, c *SubscriptionCreate) ierr.FieldErrors {
-	termsType := lo.FromPtr(c.PaymentTermsType)
+func checkPaymentTerms(fieldErrors ierr.FieldErrors, in *ChangePlanInput) ierr.FieldErrors {
+	termsType := lo.FromPtr(in.PaymentTermsType)
 
 	// A type taken from a run input is checked at run time, but a day count outside the DAYS range fits no type.
-	if termsType == "" && c.PaymentTermsDays != nil {
-		if _, err := types.NewPaymentTerms(types.PaymentTermsTypeDays, c.PaymentTermsDays); err != nil {
-			fieldErrors = append(fieldErrors, ierr.NewFieldError("create.payment_terms_days", errors.FlattenHints(err)))
+	if termsType == "" && in.PaymentTermsDays != nil {
+		if _, err := types.NewPaymentTerms(types.PaymentTermsTypeDays, in.PaymentTermsDays); err != nil {
+			fieldErrors = append(fieldErrors, ierr.NewFieldError("payment_terms_days", errors.FlattenHints(err)))
 		}
 	}
 
 	if termsType != "" && !slices.Contains(types.PaymentTermsTypeValues, termsType) {
-		return checkEnum(fieldErrors, "create.payment_terms_type", termsType, types.PaymentTermsTypeValues)
+		return checkEnum(fieldErrors, "payment_terms_type", termsType, types.PaymentTermsTypeValues)
 	}
 
-	if _, err := types.ResolvePaymentTerms(nil, c.PaymentTermsType, c.PaymentTermsDays); err != nil {
-		path := "create.payment_terms_days"
+	if _, err := types.ResolvePaymentTerms(nil, in.PaymentTermsType, in.PaymentTermsDays); err != nil {
+		path := "payment_terms_days"
 		if termsType == "" {
-			path = "create.payment_terms_type"
+			path = "payment_terms_type"
 		}
 		return append(fieldErrors, ierr.NewFieldError(path, errors.FlattenHints(err)))
 	}
@@ -102,12 +91,7 @@ func checkPaymentTerms(fieldErrors ierr.FieldErrors, c *SubscriptionCreate) ierr
 }
 
 func (ChangePlanInput) JSONSchemaExtend(s *jsonschema.Schema) {
-	create, ok := s.Properties.Get("create")
-	if !ok {
-		return
-	}
-
-	if period, ok := create.Properties.Get("billing_period"); ok {
+	if period, ok := s.Properties.Get("billing_period"); ok {
 		period.Enum = lo.Map(types.SubscriptionBillingPeriodValues, func(p types.BillingPeriod, _ int) any { return p })
 	}
 }

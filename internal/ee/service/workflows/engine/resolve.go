@@ -34,15 +34,10 @@ func (st RunState) lookup(raw string) (any, bool) {
 }
 
 func (st RunState) resolve(v Value) (any, bool) {
-	switch {
-	case v.IsRef():
-		return st.lookup(v.Ref)
-	case v.IsGroup():
-		out := ResolveInputs(v.Fields, st)
-		return out, len(out) > 0
-	default:
-		return v.Fixed, true
+	if v.Type == ValueTypeRef {
+		return st.lookup(v.Ref())
 	}
+	return v.Value, true
 }
 
 // ResolveInputs resolves a step's inputs; a reference with nothing to read is left out.

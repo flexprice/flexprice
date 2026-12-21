@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
@@ -22,7 +21,6 @@ const MaxSteps = 50
 var (
 	stepIDPattern    = regexp.MustCompile(`^[a-z0-9_]{1,50}$`)
 	inputNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	timeType         = reflect.TypeOf(time.Time{})
 )
 
 // EntityRef is a fixed id of an entity in a step input.
@@ -128,7 +126,7 @@ func (v *definitionValidator) checkInputs(a *actions.Action, s Step, path string
 	inputsPath := path + ".inputs"
 	reportedPaths := map[string]bool{}
 
-	fixed := v.buildFixedInputs(reflect.TypeOf(in), s.Inputs, inputsPath, "", reportedPaths, a, earlier)
+	fixed := v.buildFixedInputs(reflect.TypeOf(in), s.Inputs, inputsPath, reportedPaths, a, earlier)
 
 	raw, err := json.Marshal(fixed)
 	if err != nil {
@@ -158,77 +156,53 @@ func (v *definitionValidator) checkInputs(a *actions.Action, s Step, path string
 			return
 		}
 		for _, p := range fieldErrors {
-			if !isReported(reportedPaths, p.Path) {
+			if !reportedPaths[p.Path] {
 				v.fieldErrors = append(v.fieldErrors, p.Under(inputsPath))
 			}
 		}
 	}
 }
 
-func isReported(reportedPaths map[string]bool, path string) bool {
-	for skip := range reportedPaths {
-		if path == skip || strings.HasPrefix(path, skip+".") {
-			return true
-		}
-	}
-	return false
-}
-
-// buildFixedInputs builds the JSON object of fixed values for a struct type; reportedPaths gets the leaves it left out on purpose.
-func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string]Value, inputsPath, prefix string, reportedPaths map[string]bool, a *actions.Action, earlier map[string]bool) map[string]any {
+// buildFixedInputs builds the JSON object of fixed values for the action's input; reportedPaths gets the inputs it left out on purpose.
+func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string]Value, inputsPath string, reportedPaths map[string]bool, a *actions.Action, earlier map[string]bool) map[string]any {
 	t = actions.DerefType(t)
-	fields := map[string]reflect.StructField{}
+	fields := map[string]bool{}
 	for i := range t.NumField() {
-		fields[actions.JSONName(t.Field(i))] = t.Field(i)
+		fields[actions.JSONName(t.Field(i))] = true
 	}
 
 	out := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		value := values[name]
-		rel := strings.TrimPrefix(prefix+"."+name, ".")
-		path := inputsPath + "." + rel
+		path := inputsPath + "." + name
 
-		f, ok := fields[name]
-		if !ok {
+		if !fields[name] {
 			v.addError(path, fmt.Sprintf("is not an input of %s.", a.Name))
 			continue
 		}
 
 		if value.parseError != "" {
-			reportedPaths[rel] = true
+			reportedPaths[name] = true
 			v.addError(path, value.parseError)
 			continue
 		}
 
-		if isGroupType(f.Type) {
-			if !value.IsGroup() {
-				reportedPaths[rel] = true
-				v.addError(path, "must be an object.")
-				continue
-			}
-			out[name] = v.buildFixedInputs(f.Type, value.Fields, inputsPath, rel, reportedPaths, a, earlier)
+		if value.Type == ValueTypeRef {
+			reportedPaths[name] = true
+			v.checkRef(path, value, earlier)
 			continue
 		}
 
-		switch {
-		case value.IsGroup():
-			reportedPaths[rel] = true
-			v.addError(path, "must be a single value, not an object.")
-		case value.IsRef():
-			reportedPaths[rel] = true
-			v.checkRef(path, value, earlier)
-		default:
-			out[name] = value.Fixed
-		}
+		out[name] = value.Value
 	}
 	return out
 }
 
 // checkRef checks that a reference names a declared run input or an output of an earlier step.
 func (v *definitionValidator) checkRef(path string, value Value, earlier map[string]bool) {
-	ref, err := ParseRef(value.Ref)
+	ref, err := ParseRef(value.Ref())
 	if err != nil {
-		v.addError(path, fmt.Sprintf("refers to %s, which is not a valid reference.", value.Ref))
+		v.addError(path, fmt.Sprintf("refers to %s, which is not a valid reference.", value.Ref()))
 		return
 	}
 
@@ -288,17 +262,11 @@ func fixedEntityRefs(t reflect.Type, values map[string]Value, path string) []Ent
 		if !ok {
 			continue
 		}
-		fieldPath := path + "." + actions.JSONName(f)
-
-		if isGroupType(f.Type) {
-			out = append(out, fixedEntityRefs(f.Type, value.Fields, fieldPath)...)
-			continue
-		}
 
 		entity := entityOf(f)
-		id, isString := value.Fixed.(string)
-		if entity != "" && !value.IsRef() && isString && id != "" {
-			out = append(out, EntityRef{Path: fieldPath, Entity: entity, ID: id})
+		id, isString := value.Value.(string)
+		if entity != "" && value.Type == ValueTypeFixed && isString && id != "" {
+			out = append(out, EntityRef{Path: path + "." + actions.JSONName(f), Entity: entity, ID: id})
 		}
 	}
 	return out
@@ -311,11 +279,6 @@ func entityOf(f reflect.StructField) string {
 		}
 	}
 	return ""
-}
-
-func isGroupType(t reflect.Type) bool {
-	t = actions.DerefType(t)
-	return t.Kind() == reflect.Struct && t != timeType
 }
 
 func jsonKind(t reflect.Type) string {
