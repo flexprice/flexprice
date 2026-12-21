@@ -37,6 +37,9 @@ type EventConsumptionService interface {
 	// bulk-inserts every event in the batch into the events table in one call.
 	RegisterBulkHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 
+	// CloseBatcher flushes the batch-insert batcher.
+	CloseBatcher()
+
 	// Process a raw event payload (used for AWS Lambda and direct processing)
 	ProcessRawEvent(ctx context.Context, payload []byte) error
 }
@@ -50,6 +53,7 @@ type eventConsumptionService struct {
 	eventRepo      events.Repository
 	tracingService *tracing.Service
 	deletionWindow EventDeletionWindowService
+	batcher        *eventBatcher
 }
 
 // NewEventConsumptionService creates a new event consumption service
@@ -287,6 +291,16 @@ func (s *eventConsumptionService) RegisterHandler(
 		return
 	}
 
+	if cfg.EventProcessing.BatchInsert {
+		s.batcher = newEventBatcher(
+			cfg.EventProcessing.BatchFlushSize,
+			cfg.EventProcessing.BatchFlushMillis,
+			defaultWriteTimeout,
+			s.eventRepo.InsertEventBatch,
+			s.Logger,
+		)
+	}
+
 	// Add throttle middleware to this specific handler
 	throttle := middleware.NewThrottle(cfg.EventProcessing.RateLimit, time.Second)
 
@@ -303,6 +317,7 @@ func (s *eventConsumptionService) RegisterHandler(
 	s.Logger.Info(context.Background(), "registered event consumption handler",
 		"topic", cfg.EventProcessing.Topic,
 		"rate_limit", cfg.EventProcessing.RateLimit,
+		"batch_insert", cfg.EventProcessing.BatchInsert,
 	)
 }
 
@@ -419,6 +434,16 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 		environmentID = event.EnvironmentID
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 	}
+	if event.TenantID == "" {
+		event.TenantID = tenantID
+	}
+	if event.EnvironmentID == "" {
+		event.EnvironmentID = environmentID
+	}
+	// One bad row fails a shared insert.
+	if event.EnvironmentID == "" {
+		return fmt.Errorf("non-retriable: event %s has no environment_id", event.ID)
+	}
 
 	s.Logger.Debug(ctx, "processing event in event consumption service",
 		"event_id", event.ID,
@@ -448,7 +473,7 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 		"events_to_insert_count", len(eventsToInsert),
 	)
 
-	if err := s.eventRepo.BulkInsertEvents(ctx, eventsToInsert); err != nil {
+	if err := s.insertEvents(ctx, eventsToInsert); err != nil {
 		s.Logger.Error(ctx, "failed to insert events",
 			"error", err,
 			"event_id", event.ID,
@@ -468,6 +493,28 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 	)
 
 	return nil
+}
+
+// insertEvents writes now, or via the batcher when enabled.
+func (s *eventConsumptionService) insertEvents(ctx context.Context, evts []*events.Event) error {
+	if s.batcher == nil {
+		return s.eventRepo.BulkInsertEvents(ctx, evts)
+	}
+
+	// One invalid event must not fail its batch.
+	for _, evt := range evts {
+		if err := evt.Validate(); err != nil {
+			return err
+		}
+	}
+	return s.batcher.Enqueue(ctx, evts)
+}
+
+// CloseBatcher flushes pending batches. Nil-safe.
+func (s *eventConsumptionService) CloseBatcher() {
+	if s.batcher != nil {
+		s.batcher.Close()
+	}
 }
 
 // ProcessRawEvent processes a raw event payload (used for AWS Lambda and direct processing)

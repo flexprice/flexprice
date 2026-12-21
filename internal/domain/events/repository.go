@@ -11,6 +11,8 @@ import (
 type Repository interface {
 	InsertEvent(ctx context.Context, event *Event) error
 	BulkInsertEvents(ctx context.Context, events []*Event) error
+	// One INSERT; same-token resends dropped.
+	InsertEventBatch(ctx context.Context, events []*Event, dedupToken string) error
 	GetUsage(ctx context.Context, params *UsageParams) (*AggregationResult, error)
 	GetEvents(ctx context.Context, params *GetEventsParams) ([]*Event, uint64, error)
 	GetEventByID(ctx context.Context, eventID string) (*Event, error)

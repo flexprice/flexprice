@@ -21,6 +21,8 @@ type InMemoryEventStore struct {
 	mu       sync.RWMutex
 	events   map[string]*events.Event
 	versions []*events.Event
+
+	dedupTokens map[string]bool
 }
 
 func NewInMemoryEventStore() *InMemoryEventStore {
@@ -47,6 +49,24 @@ func (s *InMemoryEventStore) BulkInsertEvents(ctx context.Context, events []*eve
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, event := range events {
+		s.events[event.ID] = event
+		s.versions = append(s.versions, event)
+	}
+	return nil
+}
+
+// Mirrors ClickHouse token deduplication.
+func (s *InMemoryEventStore) InsertEventBatch(ctx context.Context, evts []*events.Event, dedupToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dedupTokens == nil {
+		s.dedupTokens = make(map[string]bool)
+	}
+	if s.dedupTokens[dedupToken] {
+		return nil
+	}
+	s.dedupTokens[dedupToken] = true
+	for _, event := range evts {
 		s.events[event.ID] = event
 		s.versions = append(s.versions, event)
 	}
