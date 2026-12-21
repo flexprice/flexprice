@@ -235,3 +235,37 @@ func TestFits(t *testing.T) {
 	msg.Attachments = nil
 	assert.True(t, Fits(msg), "the long body alone")
 }
+
+func TestListThreadMessagesReadsEveryPage(t *testing.T) {
+	var tokens []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "pthread", r.URL.Query().Get("thread_id"))
+		token := r.URL.Query().Get("page_token")
+		tokens = append(tokens, token)
+		if token == "" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"m1"}],"next_cursor":"page-2"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"m2"}]}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	messages, err := c.ListThreadMessages(context.Background(), "grant", "pthread")
+	require.NoError(t, err)
+	require.Equal(t, []string{"m1", "m2"}, []string{messages[0].ID, messages[1].ID}, "a reply past the first page is read")
+	require.Equal(t, []string{"", "page-2"}, tokens)
+}
+
+func TestListThreadMessagesRefusesAThreadPastTheBound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"m"}],"next_cursor":"more"}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	_, err = c.ListThreadMessages(context.Background(), "grant", "pthread")
+	require.Error(t, err, "never a partial thread read as whole")
+}
