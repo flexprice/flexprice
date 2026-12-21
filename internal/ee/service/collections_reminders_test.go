@@ -373,6 +373,8 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.False(t, toned.TextEdited, "a tone change alone is the template's text, nothing typed to lose")
 	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
+	require.Equal(t, types.ReminderToneFriendly, toned.SuggestedTone, "Ferry's suggestion stays the age's tone")
+	require.Equal(t, "Invoice is 5 days overdue, so a friendly tone.", toned.SuggestedReason)
 
 	both, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("firm"), Subject: lo.ToPtr("Mine again")})
 	require.NoError(t, err)

@@ -576,6 +576,7 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 
 	view.Email = rc.emails[r.InvoiceID]
 	view.ToneReason = toneReason(view, days)
+	view.SuggestedTone, view.SuggestedReason = reminderToneForDays(days), ageToneReason(days)
 
 	return view, nil
 }
@@ -595,6 +596,15 @@ func toneReason(v dto.InvoiceReminderResponse, days int) string {
 		return fmt.Sprintf("Tone set to %s by you (%s).", reminderToneLabel(v.Tone), age)
 	}
 
+	return ageToneReason(days)
+}
+
+// ageToneReason is the reason for the tone the invoice's age alone picks.
+func ageToneReason(days int) string {
+	age := fmt.Sprintf("invoice is %s", overdueLabel(days))
+	if days == 0 {
+		age = "invoice became overdue today"
+	}
 	return fmt.Sprintf("%s, so a %s tone.", strings.ToUpper(age[:1])+age[1:], reminderToneLabel(reminderToneForDays(days)))
 }
 
