@@ -213,6 +213,9 @@ func (s *reminderService) connectEmailSender(ctx context.Context, code string, s
 		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: lockKey, Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
 			return ierr.WithError(err).WithHint("The mailbox is being updated; try connecting it again").Mark(ierr.ErrServiceUnavailable)
 		}
+		if err := lockMailboxDefaults(txCtx, s.ServiceParams); err != nil {
+			return err
+		}
 		result, err = s.storeEmailSender(txCtx, baseURL, grant.GrantID, state)
 		return err
 	})
@@ -370,8 +373,11 @@ func (s *reminderService) UpdateEmailSender(ctx context.Context, id string, req 
 	patch["is_default"] = *req.IsDefault
 	// Demoting the old default and promoting this one commit together, so reminders never find no default.
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockMailboxDefaults(txCtx, s.ServiceParams); err != nil {
+			return err
+		}
 		if *req.IsDefault {
-			connections, err := s.ConnectionRepo.ListAllPublished(txCtx)
+			connections, err := s.ConnectionRepo.List(txCtx, types.NewNoLimitConnectionFilter())
 			if err != nil {
 				return err
 			}
@@ -453,6 +459,16 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 
 // nylasGrantLockWait bounds the wait for a grant's lock, held only while a mailbox is stored or its grant revoked.
 var nylasGrantLockWait = 10 * time.Second
+
+// lockMailboxDefaults serializes the changes that pick the default mailbox in this tenant and environment, so two
+// concurrent connections or edits cannot each find no default and both become it.
+func lockMailboxDefaults(ctx context.Context, p ServiceParams) error {
+	key := "nylas_default:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)
+	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: key, Timeout: lo.ToPtr(nylasGrantLockWait)}); err != nil {
+		return ierr.WithError(err).WithHint("Email senders are being updated; try again").Mark(ierr.ErrServiceUnavailable)
+	}
+	return nil
+}
 
 // nylasGrantLockKey is the advisory lock taken while a Nylas grant is stored on a mailbox or revoked.
 func nylasGrantLockKey(grantHash string) string {

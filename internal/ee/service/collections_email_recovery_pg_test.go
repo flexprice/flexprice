@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -26,6 +27,7 @@ import (
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -919,4 +921,49 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 	var mark sql.NullString
 	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).Scan(&mark))
 	require.True(t, mark.Valid, "still marked, so the thread is read again")
+}
+
+// A reply Nylas accepted but that could not be recorded tells the caller it went out, and its log stays queued, so
+// a retry with the same key also says to check the conversation rather than send again.
+func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	key := "reply:ethr_missing:k"
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "ethr_missing"},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
+
+	_, err = f.svc.recordSentReply(ctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1"}, conn, "ethr_missing", "On it.", "msg-sent")
+	require.Error(t, err, "the thread is gone, so the reply cannot be stored")
+	require.Contains(t, errors.FlattenHints(err), "sent but could not be recorded")
+	got, err := f.svc.EmailLogRepo.Get(ctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
+}
+
+// Choosing the default mailbox holds the environment's default lock, which connecting a mailbox also takes, so two
+// concurrent changes cannot each find no default and both become it.
+func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	wait := nylasGrantLockWait
+	nylasGrantLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { nylasGrantLockWait = wait })
+	holder, err := f.raw.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "nylas_default:"+f.tenantID+":"+recoveryEnv)
+	require.NoError(t, err)
+
+	err = f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)})
+	require.True(t, ierr.IsServiceUnavailable(err), "waits for the default lock: %v", err)
+	require.NoError(t, holder.Rollback())
+	require.NoError(t, f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)}))
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -86,19 +87,25 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
 		return nil, sendErr
 	}
+	return s.recordSentReply(ctx, log, thread, conn, threadID, bodyText, result.ProviderMessageID)
+}
+
+// recordSentReply stores a reply Nylas accepted and marks its log sent, taking the invoice out of Replies unless the
+// customer wrote again after the message it answered.
+func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, thread *replyThread, conn *connection.Connection, threadID, bodyText, providerMessageID string) (*dto.EmailMessageResponse, error) {
 	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
 	sentAt := clock.Now()
-	log.ProviderMessageID = &result.ProviderMessageID
+	log.ProviderMessageID = &providerMessageID
 	log.SentAt = &sentAt
 	log.DeliveryStatus = types.EmailDeliveryStatusSent
 	var messageID string
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
 		var err error
 		messageID, _, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
-			ThreadID: threadID, Direction: "outbound", ProviderMessageID: result.ProviderMessageID,
+			ThreadID: threadID, Direction: "outbound", ProviderMessageID: providerMessageID,
 			FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"),
 			ToAddresses: []string{thread.recipient}, Subject: thread.subject,
 			BodyText: bodyText, SentAt: sentAt,
@@ -120,7 +127,10 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		return s.EmailLogRepo.Update(txCtx, log)
 	})
 	if err != nil {
-		return nil, err
+		// The log stays queued, so a retry with the same key also says to check the conversation.
+		return nil, ierr.WithError(err).
+			WithHint("The reply was sent but could not be recorded. Check the conversation before sending it again.").
+			Mark(ierr.ErrInternal)
 	}
 	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"), ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
 }
