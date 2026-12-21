@@ -564,6 +564,47 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	require.True(t, replied(), "a customer message after the answer keeps the invoice in Replies")
 }
 
+// An answer held across a chain of console replies, each queued while the one before could still be sending, applies
+// when the last of them fails, even when the first was queued longer than the console reply window before it.
+func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	consoleReply := func(ago time.Duration) time.Time {
+		var at time.Time
+		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+			now() - make_interval(secs => $5), now() - make_interval(secs => $5)) RETURNING created_at`,
+			types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, ago.Seconds()).Scan(&at))
+		return at
+	}
+	consoleReply(0) // the first reply, queued when the answer arrives
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the first reply is sending")
+
+	// Shift the first reply and the answer back, then queue two more, each within the window of the one before.
+	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '18 minutes' WHERE template_key = 'dunning_reply' AND tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_messages SET created_at = now() - interval '17 minutes', updated_at = now() - interval '17 minutes'
+		WHERE provider_message_id = $1`, answer.ID)
+	require.NoError(t, err)
+	consoleReply(9 * time.Minute)
+	last := consoleReply(0)
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE template_key = 'dunning_reply' AND tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", last))
+	require.False(t, replied(), "the answer the first reply held applies once the last one fails")
+}
+
 // consoleAnswered records a console reply to the thread as ReplyToThread leaves it when the mailbox echo was recorded
 // first: the message row carries the echo's provider date, the log and the thread the console's send time.
 func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProviderID string) time.Time {

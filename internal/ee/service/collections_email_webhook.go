@@ -413,10 +413,9 @@ func uncertainConsoleAnswer(ctx context.Context, p ServiceParams, threadID strin
 	return answered, found, nil
 }
 
-// settleAnswerHeldForConsoleReply applies a mailbox answer held back by a console reply that then failed: when the
-// thread's newest message is outbound and was recorded, or filed in Sent (updated_at), after that reply was queued.
-// While another console reply to the thread still holds the answer, it is left to that reply, so the boundary is the
-// queue time of the earliest unrecorded reply that could have been sending when this one was queued.
+// settleAnswerHeldForConsoleReply applies a mailbox answer held by console replies that then failed: the thread's newest
+// message, when outbound and recorded (or filed in Sent) after the first of them was queued. Each reply in that chain
+// was queued within the window of the one before. While another console reply still holds the answer, it waits.
 func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
@@ -426,12 +425,14 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 			return err
 		}
 		rows, err := p.DB.Writer(txCtx).QueryContext(txCtx, `
-			WITH since AS (
-				SELECT COALESCE(MIN(l.created_at), $4::timestamptz) AS at FROM email_logs l
+			WITH RECURSIVE holders(at) AS (
+				SELECT $4::timestamptz
+				UNION
+				SELECT l.created_at FROM email_logs l JOIN holders h
+				  ON l.created_at >= h.at - make_interval(secs => $5) AND l.created_at < h.at
 				WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.template_key = 'dunning_reply' AND l.status = 'published'
-				  AND l.delivery_status IN ('queued', 'failed') AND l.metadata->>'thread_id' = $3
-				  AND l.created_at BETWEEN $4::timestamptz - make_interval(secs => $5) AND $4::timestamptz)
-			SELECT m.direction, m.sent_at, GREATEST(m.created_at, m.updated_at) >= LEAST($4::timestamptz, (SELECT at FROM since))
+				  AND l.delivery_status IN ('queued', 'failed') AND l.metadata->>'thread_id' = $3)
+			SELECT m.direction, m.sent_at, GREATEST(m.created_at, m.updated_at) >= (SELECT MIN(at) FROM holders)
 			FROM email_messages m
 			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.thread_id = $3 AND m.status = 'published' AND m.sent_at IS NOT NULL
 			ORDER BY m.sent_at DESC, m.created_at DESC LIMIT 1`,
