@@ -457,3 +457,41 @@ func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, newer, "the customer wrote again before the answer was recorded")
 }
+
+// While a reply sent from the console is being recorded, its echo from the mailbox leaves the reply state to that
+// recording, which knows the message it answered; once nothing is in flight, a sent message clears it as before.
+func TestSentEchoLeavesTheReplyStateToAConsoleReplyInFlight(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	echo := func(id string) *nylas.Message {
+		m := f.reply("pthread-lost")
+		m.ID = id
+		m.From, m.To, m.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+		m.Date = time.Now().Add(time.Second).Unix()
+		return m
+	}
+	require.True(t, replied())
+
+	inFlight := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+		inFlight, f.tenantID, recoveryEnv, threadID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), echo("msg-echo-1"), false, false))
+	require.True(t, replied(), "the console's own recording decides, against the message it answered")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent' WHERE id = $1`, inFlight)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), echo("msg-echo-2"), false, false))
+	require.False(t, replied(), "an answer from the mailbox itself still clears the reply")
+}

@@ -151,6 +151,14 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row emailMessag
 		if !recorded || !updatesReplyState {
 			return nil
 		}
+		if row.Direction == "outbound" {
+			// The echo of a reply sent from the console cannot say which message it answered; the console's own
+			// recording decides that under this lock (inboundSince), so the echo leaves the state alone meanwhile.
+			inFlight, err := consoleReplyInFlight(txCtx, s.ServiceParams, row.ThreadID)
+			if err != nil || inFlight {
+				return err
+			}
+		}
 		return setThreadReplyState(txCtx, s.ServiceParams, row.ThreadID, row.Direction == "inbound", row.SentAt)
 	})
 	return recorded, err
@@ -299,4 +307,33 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 	}
 	s.Logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
 	return nil
+}
+
+// consoleReplyWindow bounds how long a console reply counts as in flight; one stuck longer is treated as gone.
+const consoleReplyWindow = 10 * time.Minute
+
+// consoleReplyInFlight reports whether a reply to the thread was sent from the console and not yet recorded.
+func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string) (bool, error) {
+	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM email_logs l JOIN email_threads t
+			  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+			  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
+			  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4))`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, consoleReplyWindow.Seconds())
+	if err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	var inFlight bool
+	if rows.Next() {
+		if err := rows.Scan(&inFlight); err != nil {
+			return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)
+	}
+	return inFlight, nil
 }

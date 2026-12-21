@@ -571,7 +571,16 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 			view.OriginalTone = original.OriginalTone
 			view.OriginalSubject = original.OriginalSubject
 			view.OriginalBody = original.OriginalBody
-			view.TextEdited = original.TextEdited
+			if typed, ok := rem.SavedTextEdited(); ok {
+				view.TextEdited = typed
+			} else {
+				// Saved before the flag: compare with the template at the reminder's tone, as reads did then.
+				written, err := s.render(r, c, rc, mail.tone)
+				if err != nil {
+					return dto.InvoiceReminderResponse{}, err
+				}
+				view.TextEdited = written.subject != mail.subject || written.body != mail.body
+			}
 		}
 	}
 

@@ -18,8 +18,6 @@ type Metadata struct {
 	OriginalTone    types.ReminderTone `json:"original_tone"`
 	OriginalSubject string             `json:"original_subject"`
 	OriginalBody    string             `json:"original_body"`
-	// TextEdited is whether someone typed into the text, decided when it was saved; a tone change alone rewrites it.
-	TextEdited bool `json:"text_edited,omitempty"`
 }
 
 type InvoiceReminder struct {
@@ -43,6 +41,12 @@ func (r *InvoiceReminder) Original() Metadata {
 		_ = json.Unmarshal(raw, &original)
 	}
 	return original
+}
+
+// SavedTextEdited is whether the saved text was typed, and false for ok when the reminder predates the flag.
+func (r *InvoiceReminder) SavedTextEdited() (typed, ok bool) {
+	typed, ok = r.Metadata["text_edited"].(bool)
+	return typed, ok
 }
 
 // Edited reports whether the text differs from what the system wrote.

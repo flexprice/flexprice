@@ -1103,3 +1103,23 @@ func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
 	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
 	require.False(t, later.TextEdited, "nothing was typed, whatever the age")
 }
+
+// A reminder hand-edited before the typed flag existed still reads as typed, so its text is not silently replaced.
+func TestReminder_HandEditSavedBeforeTheFlagStillReadsAsTyped(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Hand body")})
+	require.NoError(t, err)
+
+	// As saved before the flag: the same reminder without it.
+	saved := f.reminders.All(ctx)[0]
+	legacy := *saved
+	legacy.Metadata = lo.OmitByKeys(saved.Metadata, []string{"text_edited"})
+	require.NoError(t, f.reminders.Update(ctx, &legacy, saved))
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.True(t, got.TextEdited, "the hand edit is still known")
+}
