@@ -785,3 +785,33 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 	require.True(t, ierr.IsInvalidOperation(err), "refused: %v", err)
 	require.Equal(t, 1, calls, "nothing reaches Nylas from a removed mailbox")
 }
+
+// Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a
+// slot and, if none frees up, is refused for a retry without touching the database or Nylas.
+func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++ }))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	svc := &reminderService{ServiceParams: f.params(f.reminders)}
+	wait := replySendWait
+	replySendWait = time.Millisecond
+	t.Cleanup(func() { replySendWait = wait })
+	for range cap(replySendSlots) {
+		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
+	}
+
+	_, err = svc.sendThreadReply(ctx, client, "conn_ar", "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
+	require.Zero(t, calls)
+
+	for range cap(replySendSlots) {
+		<-replySendSlots
+	}
+	replySendWait = wait
+	release, err := acquireReplySendSlot(ctx)
+	require.NoError(t, err, "a freed slot is taken")
+	release()
+}

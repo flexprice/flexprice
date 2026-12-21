@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -265,9 +266,15 @@ func (s *reminderService) failThreadReply(ctx context.Context, log *emaillog.Ema
 // a reply already going out, and a reply after the removal is refused rather than sent from a mailbox that is gone.
 func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (emailtypes.SendResult, error) {
 	var result emailtypes.SendResult
+	// Each send holds a writer connection for the provider call, so only a few run at once in a process.
+	release, err := acquireReplySendSlot(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer release()
 	var sendErr error
 	sent := false
-	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		live, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, connectionID, s.EncryptionService.Hash(grantID))
 		if err != nil {
 			return err
@@ -292,5 +299,27 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 		return result, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
 	default:
 		return result, err
+	}
+}
+
+// replySendSlots bounds the console replies sending at once in this process, leaving the rest of the writer pool to
+// other work; replySendWait is how long a reply waits for a slot before it is refused for a retry.
+var (
+	replySendSlots = make(chan struct{}, 3)
+	replySendWait  = 10 * time.Second
+)
+
+func acquireReplySendSlot(ctx context.Context) (func(), error) {
+	timer := time.NewTimer(replySendWait)
+	defer timer.Stop()
+	select {
+	case replySendSlots <- struct{}{}:
+		return func() { <-replySendSlots }, nil
+	case <-ctx.Done():
+		return nil, ierr.WithError(ctx.Err()).WithHint("The reply was not sent").Mark(ierr.ErrServiceUnavailable)
+	case <-timer.C:
+		return nil, ierr.NewError("too many replies being sent").
+			WithHint("Other replies are being sent right now; try again in a moment").
+			Mark(ierr.ErrServiceUnavailable)
 	}
 }
