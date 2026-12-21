@@ -300,9 +300,11 @@ helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> 
 ```
 
 The probe runs the release's app image (`image.tag`, or `image.digest`, which
-wins), so that image must already contain `/app/e2eprobe`. The command above
-leaves the app image unchanged. If the release pins an older `image.digest`,
-upgrade the app first; setting a new tag or digest rolls every app workload.
+wins), so that image must contain `/app/e2eprobe`. The chart refuses to render
+when neither is set: pin the app build already running with `--set
+image.tag=<running tag>`, which leaves the app unchanged. If the release pins
+an older `image.digest`, upgrade the app first; any new tag or digest rolls
+every app workload.
 
 ## Self-hosted tenants
 
