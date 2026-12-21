@@ -789,6 +789,8 @@ feature_configs:
     enabled: false
   arr:
     enabled: false
+workflows:
+  enabled: false  # FLEXPRICE_WORKFLOWS_ENABLED
 
 onboarding:
   default_tenant_name: "Flexprice"
