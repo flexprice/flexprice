@@ -116,7 +116,7 @@ func (s *subscriptionActions) subscriptionFacts(ctx context.Context, in actions.
 	facts := actions.SubscriptionFacts{
 		CustomerID: in.CustomerID,
 		PlanID:     in.PlanID,
-		ChangeAt:   in.Change.ChangeAt,
+		ChangeAt:   in.ChangeAt,
 	}
 
 	filter := types.NewNoLimitSubscriptionFilter()
@@ -182,8 +182,6 @@ func (s *subscriptionActions) subscriptionFact(ctx context.Context, sub *subscri
 }
 
 func (s *subscriptionActions) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
-	create := lo.FromPtr(in.Create)
-
 	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
@@ -191,13 +189,13 @@ func (s *subscriptionActions) createWorkflowDefinitionSubscription(ctx context.C
 	created, err := s.subscriptions.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:    in.CustomerID,
 		PlanID:        in.PlanID,
-		Currency:      create.Currency,
-		BillingCycle:  lo.CoalesceOrEmpty(create.BillingCycle, types.BillingCycleAnniversary),
-		BillingPeriod: create.BillingPeriod,
+		Currency:      in.Currency,
+		BillingCycle:  lo.CoalesceOrEmpty(in.BillingCycle, types.BillingCycleAnniversary),
+		BillingPeriod: in.BillingPeriod,
 
-		CollectionMethod: lo.EmptyableToPtr(create.CollectionMethod),
-		PaymentTermsType: create.PaymentTermsType,
-		PaymentTermsDays: create.PaymentTermsDays,
+		CollectionMethod: lo.EmptyableToPtr(in.CollectionMethod),
+		PaymentTermsType: in.PaymentTermsType,
+		PaymentTermsDays: in.PaymentTermsDays,
 	})
 	if err != nil {
 		return nil, err
@@ -213,11 +211,11 @@ func (s *subscriptionActions) changeWorkflowDefinitionSubscription(ctx context.C
 
 	req := dto.SubscriptionChangeV2Request{
 		TargetPlanID:      in.PlanID,
-		ProrationBehavior: in.Change.ProrationBehavior,
+		ProrationBehavior: in.ProrationBehavior,
 		IdempotencyKey:    lo.ToPtr(runID + ":" + stepID),
 	}
-	if in.Change.ChangeAt != "" {
-		req.ChangeAt = lo.ToPtr(in.Change.ChangeAt)
+	if in.ChangeAt != "" {
+		req.ChangeAt = lo.ToPtr(in.ChangeAt)
 	}
 	if outcome.Supersede {
 		req.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: types.OnPendingSchedulePolicySupersede}
