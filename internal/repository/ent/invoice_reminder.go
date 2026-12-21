@@ -194,7 +194,9 @@ const reminderSummarySQL = `
 SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
        coalesce(r.reminder_status, 'pending'), lower(i.currency),
        count(*), sum(i.amount_remaining), count(DISTINCT i.customer_id),
-       count(*) FILTER (WHERE rp.replied)
+       count(*) FILTER (WHERE rp.replied),
+       -- The status tabs leave out invoices awaiting an answer: those are in Replies only.
+       count(*) FILTER (WHERE NOT coalesce(rp.replied, false))
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
@@ -695,8 +697,9 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 			count, distinct  int
 			total            decimal.NullDecimal
 			repliedCount     int
+			inStatusTab      int
 		)
-		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct, &repliedCount); err != nil {
+		if err := rows.Scan(&grandTotal, &status, &currency, &count, &total, &distinct, &repliedCount, &inStatusTab); err != nil {
 			return err
 		}
 
@@ -707,7 +710,7 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 			return nil
 		}
 
-		statuses[types.ReminderStatus(status.String)] += count
+		statuses[types.ReminderStatus(status.String)] += inStatusTab
 		invoices += count
 		totals[currency.String] = totals[currency.String].Add(total.Decimal)
 		return nil
