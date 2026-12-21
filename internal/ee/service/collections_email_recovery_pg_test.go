@@ -552,21 +552,22 @@ func TestCustomerMessageRecordedAfterAConsoleReplyReopensTheThread(t *testing.T)
 		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
 		return r
 	}
-	// The console's recording of its reply, as ReplyToThread leaves it.
+	// The console's recording of its reply, as ReplyToThread leaves it when the mailbox echo was recorded first: the
+	// message row carries the echo's provider date, the log and the thread the console's send time.
 	sentAt := time.Now()
 	outID := types.GenerateUUIDWithPrefix("emsg")
 	_, err := f.raw.Exec(`INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
 		from_address, to_addresses, sent_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, 'outbound', 'nylas', 'msg-console', 'ar@flex.test', '["ap@acme.test"]', $5, now(), now())`,
-		outID, f.tenantID, recoveryEnv, threadID, sentAt)
+		outID, f.tenantID, recoveryEnv, threadID, sentAt.Add(-3*time.Second).Truncate(time.Second))
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, sent_at, metadata, created_at, updated_at)
 		SELECT $1, $2, $3, 'invoice', invoice_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', $7,
 		jsonb_build_object('thread_id', $4::text, 'email_message_id', $5::text, 'answered_message_id', $6::text), now(), now()
 		FROM email_threads WHERE id = $4`,
-		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, outID, answered.ID)
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, outID, answered.ID, sentAt)
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`UPDATE email_threads SET customer_replied = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
 	require.NoError(t, err)
