@@ -7,8 +7,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
-	"github.com/flexprice/flexprice/internal/workflows/runner"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 )
 
 // WorkflowRunActivities records workflow starts and results.

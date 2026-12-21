@@ -6,7 +6,7 @@ import (
 	stderrors "errors"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/workflows/runner"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -16,8 +16,8 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
-	"github.com/flexprice/flexprice/internal/workflows"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -78,7 +78,7 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 		return nil, false, err
 	}
 
-	hash, err := workflows.RequestHash(f.ID, req.Input)
+	hash, err := engine.RequestHash(f.ID, req.Input)
 	if err != nil {
 		return nil, false, err
 	}
@@ -178,13 +178,13 @@ func (s *workflowRunService) replay(ctx context.Context, f *workflow.WorkflowDef
 	return s.start(ctx, f, run, version.Version, def)
 }
 
-func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) (*workflow.WorkflowDefinitionVersion, *workflows.Definition, error) {
+func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) (*workflow.WorkflowDefinitionVersion, *engine.Definition, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, versionID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	def, err := workflows.ParseDefinition(version.Definition)
+	def, err := engine.ParseDefinition(version.Definition)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -193,7 +193,7 @@ func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) 
 }
 
 // start starts the run's workflow; a start that already went through, from a same-key retry, is recorded as is.
-func (s *workflowRunService) start(ctx context.Context, f *workflow.WorkflowDefinition, run *workflow.WorkflowRun, version int, def *workflows.Definition) (*dto.WorkflowRunResponse, bool, error) {
+func (s *workflowRunService) start(ctx context.Context, f *workflow.WorkflowDefinition, run *workflow.WorkflowRun, version int, def *engine.Definition) (*dto.WorkflowRunResponse, bool, error) {
 	temporal := temporalservice.GetGlobalTemporalService()
 	if temporal == nil {
 		return nil, false, ierr.NewError("temporal service not initialized").
@@ -234,7 +234,7 @@ func (s *workflowRunService) start(ctx context.Context, f *workflow.WorkflowDefi
 	return s.recordStart(ctx, f, run, version, resp.GetWorkflowExecutionInfo().GetExecution().GetRunId()), false, nil
 }
 
-func (s *workflowRunService) workflowInput(ctx context.Context, run *workflow.WorkflowRun, def *workflows.Definition) (runner.WorkflowRunWorkflowInput, error) {
+func (s *workflowRunService) workflowInput(ctx context.Context, run *workflow.WorkflowRun, def *engine.Definition) (runner.WorkflowRunWorkflowInput, error) {
 	actions := make(map[string]runner.WorkflowActionOptions)
 	for _, step := range def.Steps {
 		a, err := s.catalog.Lookup(step.Action)

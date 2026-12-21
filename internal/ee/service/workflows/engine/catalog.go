@@ -1,10 +1,10 @@
-package workflows
+package engine
 
 import (
 	"slices"
 
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // Entities returns the sorted entities the definition's actions write.

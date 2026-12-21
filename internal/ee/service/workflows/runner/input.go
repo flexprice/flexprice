@@ -5,8 +5,8 @@ import (
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 )
 
 // WorkflowRunWorkflowInput is the input of the workflow run workflow. Steps, input and actions stay out of workflow tracking.
@@ -16,7 +16,7 @@ type WorkflowRunWorkflowInput struct {
 	UserID               string                           `json:"user_id"`
 	WorkflowDefinitionID string                           `json:"workflow_definition_id"`
 	WorkflowRunID        string                           `json:"workflow_run_id"`
-	Steps                []workflows.Step                 `json:"steps" tracking:"-"`
+	Steps                []engine.Step                 `json:"steps" tracking:"-"`
 	Input                map[string]any                   `json:"input" tracking:"-"`
 	Actions              map[string]WorkflowActionOptions `json:"actions" tracking:"-"`
 }

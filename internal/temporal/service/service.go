@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/workflows/runner"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/flexprice/flexprice/internal/config"

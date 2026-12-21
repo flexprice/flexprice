@@ -3,8 +3,8 @@ package activities
 import (
 	"context"
 
-	"github.com/flexprice/flexprice/internal/workflows/actions"
-	"github.com/flexprice/flexprice/internal/workflows/runner"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 )
 
 type customerWorkflowActions interface {

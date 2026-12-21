@@ -5,7 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	"github.com/samber/lo"
 )
 

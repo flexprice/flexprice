@@ -51,8 +51,8 @@ import (
 	subscriptionWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/webhook"
-	workflowRunActivities "github.com/flexprice/flexprice/internal/workflows/activities"
-	"github.com/flexprice/flexprice/internal/workflows/runner"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 )
 
 // WorkerConfig defines the configuration for a specific task queue worker
@@ -520,34 +520,34 @@ func buildWorkerConfig(
 	switch taskQueue {
 	case types.TemporalTaskQueueTask:
 		workflowsList = append(workflowsList,
-			workflows.TaskProcessingWorkflow,
-			workflows.HubSpotDealSyncWorkflow,
-			workflows.HubSpotInvoiceSyncWorkflow,
-			workflows.HubSpotQuoteSyncWorkflow,
-			workflows.NomodInvoiceSyncWorkflow,
-			workflows.WhopInvoiceSyncWorkflow,
-			workflows.WhopInvoiceMarkPaidWorkflow,
-			workflows.MoyasarInvoiceSyncWorkflow,
-			workflows.PaddleInvoiceSyncWorkflow,
-			workflows.PaddleInvoicePullSyncWorkflow,
-			workflows.StripeInvoiceSyncWorkflow,
-			workflows.RazorpayInvoiceSyncWorkflow,
-			workflows.ChargebeeInvoiceSyncWorkflow,
-			workflows.QuickBooksInvoiceSyncWorkflow,
-			workflows.ZohoBooksInvoiceSyncWorkflow,
-			workflows.ZohoBooksInvoiceMarkPaidWorkflow,
-			workflows.ZohoBooksCreditNoteSyncWorkflow,
-			workflows.TabsInvoiceSyncWorkflow,
-			workflows.ContractExtractionWorkflow,
-			workflows.BankStatementClassificationWorkflow,
-			workflows.StripeCustomerSyncWorkflow,
-			workflows.RazorpayCustomerSyncWorkflow,
-			workflows.ChargebeeCustomerSyncWorkflow,
-			workflows.QuickBooksCustomerSyncWorkflow,
-			workflows.NomodCustomerSyncWorkflow,
-			workflows.PaddleCustomerSyncWorkflow,
-			workflows.PaddleSubscriptionSyncWorkflow,
-			workflows.PrepareProcessedEventsWorkflow,
+			engine.TaskProcessingWorkflow,
+			engine.HubSpotDealSyncWorkflow,
+			engine.HubSpotInvoiceSyncWorkflow,
+			engine.HubSpotQuoteSyncWorkflow,
+			engine.NomodInvoiceSyncWorkflow,
+			engine.WhopInvoiceSyncWorkflow,
+			engine.WhopInvoiceMarkPaidWorkflow,
+			engine.MoyasarInvoiceSyncWorkflow,
+			engine.PaddleInvoiceSyncWorkflow,
+			engine.PaddleInvoicePullSyncWorkflow,
+			engine.StripeInvoiceSyncWorkflow,
+			engine.RazorpayInvoiceSyncWorkflow,
+			engine.ChargebeeInvoiceSyncWorkflow,
+			engine.QuickBooksInvoiceSyncWorkflow,
+			engine.ZohoBooksInvoiceSyncWorkflow,
+			engine.ZohoBooksInvoiceMarkPaidWorkflow,
+			engine.ZohoBooksCreditNoteSyncWorkflow,
+			engine.TabsInvoiceSyncWorkflow,
+			engine.ContractExtractionWorkflow,
+			engine.BankStatementClassificationWorkflow,
+			engine.StripeCustomerSyncWorkflow,
+			engine.RazorpayCustomerSyncWorkflow,
+			engine.ChargebeeCustomerSyncWorkflow,
+			engine.QuickBooksCustomerSyncWorkflow,
+			engine.NomodCustomerSyncWorkflow,
+			engine.PaddleCustomerSyncWorkflow,
+			engine.PaddleSubscriptionSyncWorkflow,
+			engine.PrepareProcessedEventsWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			taskActivities.ProcessTask,
@@ -591,10 +591,10 @@ func buildWorkerConfig(
 
 	case types.TemporalTaskQueuePrice:
 		workflowsList = append(workflowsList,
-			workflows.PriceSyncWorkflow,
-			workflows.PriceSyncV2Workflow,
-			workflows.AddonPriceSyncWorkflow,
-			workflows.QuickBooksPriceSyncWorkflow,
+			engine.PriceSyncWorkflow,
+			engine.PriceSyncV2Workflow,
+			engine.AddonPriceSyncWorkflow,
+			engine.QuickBooksPriceSyncWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			planActivities.SyncPlanPrices,
@@ -669,11 +669,11 @@ func buildWorkerConfig(
 	case types.TemporalTaskQueueWorkflows:
 		// Customer workflows
 		workflowsList = append(workflowsList,
-			workflows.CustomerOnboardingWorkflow,
-			workflows.PrepareProcessedEventsWorkflow,
-			workflows.EnvironmentCloneWorkflow,
-			workflows.BillingEntityEnableWorkflow,
-			workflows.UsageAlertWorkflow,
+			engine.CustomerOnboardingWorkflow,
+			engine.PrepareProcessedEventsWorkflow,
+			engine.EnvironmentCloneWorkflow,
+			engine.BillingEntityEnableWorkflow,
+			engine.UsageAlertWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			customerActivities.CreateCustomerActivity,

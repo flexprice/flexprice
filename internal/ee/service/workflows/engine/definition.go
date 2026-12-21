@@ -1,4 +1,4 @@
-package workflows
+package engine
 
 import (
 	"bytes"
@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows/actions"
 )
 
 // SchemaVersion is the definition format this release reads.
