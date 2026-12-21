@@ -10,7 +10,7 @@ import (
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/clock"
-	domainWorkflowRun "github.com/flexprice/flexprice/internal/domain/workflowrun"
+	domainWorkflow "github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -22,7 +22,7 @@ type workflowRunRepository struct {
 	queryOpts WorkflowRunQueryOptions
 }
 
-func NewWorkflowRunRepository(client postgres.IClient) domainWorkflowRun.Repository {
+func NewWorkflowRunRepository(client postgres.IClient) domainWorkflow.RunRepository {
 	return &workflowRunRepository{
 		client:    client,
 		queryOpts: WorkflowRunQueryOptions{},
@@ -37,7 +37,7 @@ func (r *workflowRunRepository) scope(ctx context.Context, id string) []predicat
 	}
 }
 
-func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflowRun.Run) error {
+func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflow.WorkflowRun) error {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "create", map[string]interface{}{
@@ -87,7 +87,7 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflowR
 	return nil
 }
 
-func (r *workflowRunRepository) Get(ctx context.Context, id string) (*domainWorkflowRun.Run, error) {
+func (r *workflowRunRepository) Get(ctx context.Context, id string) (*domainWorkflow.WorkflowRun, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "get", map[string]interface{}{
@@ -114,10 +114,10 @@ func (r *workflowRunRepository) Get(ctx context.Context, id string) (*domainWork
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowRun.FromEnt(run), nil
+	return domainWorkflow.WorkflowRunFromEnt(run), nil
 }
 
-func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*domainWorkflowRun.Run, error) {
+func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*domainWorkflow.WorkflowRun, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "get_by_idempotency_key", map[string]interface{}{
@@ -146,10 +146,10 @@ func (r *workflowRunRepository) GetByIdempotencyKey(ctx context.Context, workflo
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowRun.FromEnt(run), nil
+	return domainWorkflow.WorkflowRunFromEnt(run), nil
 }
 
-func (r *workflowRunRepository) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*domainWorkflowRun.Run, error) {
+func (r *workflowRunRepository) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*domainWorkflow.WorkflowRun, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_run", "list", map[string]interface{}{
@@ -169,7 +169,7 @@ func (r *workflowRunRepository) List(ctx context.Context, filter *types.Workflow
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowRun.FromEntList(runs), nil
+	return domainWorkflow.WorkflowRunFromEntList(runs), nil
 }
 
 func (r *workflowRunRepository) Count(ctx context.Context, filter *types.WorkflowRunFilter) (int, error) {

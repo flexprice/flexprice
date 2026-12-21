@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/workflowrun"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -39,8 +39,8 @@ func (r *CreateWorkflowRunRequest) Validate() error {
 }
 
 // ToRun builds the queued run row for a workflow definition version.
-func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *workflowrun.Run {
-	return &workflowrun.Run{
+func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *workflow.WorkflowRun {
+	return &workflow.WorkflowRun{
 		ID:                          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN),
 		WorkflowDefinitionID:        workflowDefinitionID,
 		WorkflowDefinitionVersionID: versionID,
@@ -70,7 +70,7 @@ type WorkflowRunResponse struct {
 	CreatedAt                   time.Time               `json:"created_at"`
 }
 
-func ToWorkflowRunResponse(run *workflowrun.Run, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
+func ToWorkflowRunResponse(run *workflow.WorkflowRun, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
 	return &WorkflowRunResponse{
 		ID:                          run.ID,
 		WorkflowDefinitionID:        run.WorkflowDefinitionID,

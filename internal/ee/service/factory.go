@@ -66,7 +66,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
-	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
@@ -192,7 +191,7 @@ type ServiceParams struct {
 	CustomerDeletionRepo         customerdeletion.Repository
 	WorkflowDefinitionRepo       workflow.Repository
 	WorkflowVersionRepo          workflow.VersionRepository
-	WorkflowRunRepo              workflowrun.Repository
+	WorkflowRunRepo              workflow.RunRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -341,7 +340,7 @@ func NewServiceParams(
 	arrFactRepo arrfactRepo.Repository,
 	workflowDefinitionRepo workflow.Repository,
 	workflowDefinitionVersionRepo workflow.VersionRepository,
-	workflowRunRepo workflowrun.Repository,
+	workflowRunRepo workflow.RunRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,

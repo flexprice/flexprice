@@ -68,7 +68,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
-	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	accountingPeriodRepo "github.com/flexprice/flexprice/internal/repository/accountingperiod"
@@ -387,7 +386,7 @@ func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflow.Version
 	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
-func NewWorkflowRunRepository(p RepositoryParams) workflowrun.Repository {
+func NewWorkflowRunRepository(p RepositoryParams) workflow.RunRepository {
 	return entRepo.NewWorkflowRunRepository(p.EntClient)
 }
 
