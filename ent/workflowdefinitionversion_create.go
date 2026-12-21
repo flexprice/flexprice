@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowDefinitionVersionCreate is the builder for creating a WorkflowDefinitionVersion entity.
@@ -132,6 +133,12 @@ func (_c *WorkflowDefinitionVersionCreate) SetSchemaVersion(v int) *WorkflowDefi
 	return _c
 }
 
+// SetTriggerType sets the "trigger_type" field.
+func (_c *WorkflowDefinitionVersionCreate) SetTriggerType(v types.WorkflowTriggerType) *WorkflowDefinitionVersionCreate {
+	_c.mutation.SetTriggerType(v)
+	return _c
+}
+
 // SetDefinition sets the "definition" field.
 func (_c *WorkflowDefinitionVersionCreate) SetDefinition(v jsontext.Value) *WorkflowDefinitionVersionCreate {
 	_c.mutation.SetDefinition(v)
@@ -230,6 +237,14 @@ func (_c *WorkflowDefinitionVersionCreate) check() error {
 	if _, ok := _c.mutation.SchemaVersion(); !ok {
 		return &ValidationError{Name: "schema_version", err: errors.New(`ent: missing required field "WorkflowDefinitionVersion.schema_version"`)}
 	}
+	if _, ok := _c.mutation.TriggerType(); !ok {
+		return &ValidationError{Name: "trigger_type", err: errors.New(`ent: missing required field "WorkflowDefinitionVersion.trigger_type"`)}
+	}
+	if v, ok := _c.mutation.TriggerType(); ok {
+		if err := workflowdefinitionversion.TriggerTypeValidator(string(v)); err != nil {
+			return &ValidationError{Name: "trigger_type", err: fmt.Errorf(`ent: validator failed for field "WorkflowDefinitionVersion.trigger_type": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Definition(); !ok {
 		return &ValidationError{Name: "definition", err: errors.New(`ent: missing required field "WorkflowDefinitionVersion.definition"`)}
 	}
@@ -308,6 +323,10 @@ func (_c *WorkflowDefinitionVersionCreate) createSpec() (*WorkflowDefinitionVers
 	if value, ok := _c.mutation.SchemaVersion(); ok {
 		_spec.SetField(workflowdefinitionversion.FieldSchemaVersion, field.TypeInt, value)
 		_node.SchemaVersion = value
+	}
+	if value, ok := _c.mutation.TriggerType(); ok {
+		_spec.SetField(workflowdefinitionversion.FieldTriggerType, field.TypeString, value)
+		_node.TriggerType = value
 	}
 	if value, ok := _c.mutation.Definition(); ok {
 		_spec.SetField(workflowdefinitionversion.FieldDefinition, field.TypeJSON, value)
@@ -444,6 +463,9 @@ func (u *WorkflowDefinitionVersionUpsertOne) UpdateNewValues() *WorkflowDefiniti
 		}
 		if _, exists := u.create.mutation.SchemaVersion(); exists {
 			s.SetIgnore(workflowdefinitionversion.FieldSchemaVersion)
+		}
+		if _, exists := u.create.mutation.TriggerType(); exists {
+			s.SetIgnore(workflowdefinitionversion.FieldTriggerType)
 		}
 		if _, exists := u.create.mutation.Definition(); exists {
 			s.SetIgnore(workflowdefinitionversion.FieldDefinition)
@@ -731,6 +753,9 @@ func (u *WorkflowDefinitionVersionUpsertBulk) UpdateNewValues() *WorkflowDefinit
 			}
 			if _, exists := b.mutation.SchemaVersion(); exists {
 				s.SetIgnore(workflowdefinitionversion.FieldSchemaVersion)
+			}
+			if _, exists := b.mutation.TriggerType(); exists {
+				s.SetIgnore(workflowdefinitionversion.FieldTriggerType)
 			}
 			if _, exists := b.mutation.Definition(); exists {
 				s.SetIgnore(workflowdefinitionversion.FieldDefinition)

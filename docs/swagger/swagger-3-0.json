@@ -23179,7 +23179,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23245,7 +23245,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23314,7 +23314,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23351,6 +23351,76 @@
         ]
       }
     },
+    "/workflows/definitions/search": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "summary": "Query workflow definitions",
+        "description": "Use when searching the environment's workflows with filters in the request body. Returns the same page as listing workflows.",
+        "operationId": "queryWorkflowDefinitions",
+        "requestBody": {
+          "description": "Filter",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/types.WorkflowDefinitionFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowDefinitionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "filter"
+      }
+    },
     "/workflows/definitions/{id}": {
       "get": {
         "tags": [
@@ -23382,7 +23452,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23469,7 +23539,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23546,7 +23616,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23583,7 +23653,7 @@
         ]
       }
     },
-    "/workflows/definitions/{id}/versions/{version}": {
+    "/workflows/definitions/{id}/version/{version}": {
       "get": {
         "tags": [
           "Workflow"
@@ -23633,7 +23703,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23676,8 +23746,105 @@
           "Workflow Actions"
         ],
         "summary": "List workflow actions",
-        "description": "Use when building the workflow editor palette: every action a workflow can use, with its kind, category and version.",
+        "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.",
         "operationId": "listWorkflowActions",
+        "parameters": [
+          {
+            "name": "categories",
+            "in": "query",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "subscription"
+                ]
+              }
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "names",
+            "in": "query",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "deleted",
+                "archived",
+                "suppressed"
+              ],
+              "x-enum-varnames": [
+                "StatusPublished",
+                "StatusDeleted",
+                "StatusArchived",
+                "StatusSuppressed"
+              ]
+            },
+            "x-enum-varnames": [
+              "StatusPublished",
+              "StatusDeleted",
+              "StatusArchived",
+              "StatusSuppressed"
+            ]
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -23689,8 +23856,18 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23715,6 +23892,76 @@
             "ApiKeyAuth": []
           }
         ]
+      }
+    },
+    "/workflows/actions/search": {
+      "post": {
+        "tags": [
+          "Workflow Actions"
+        ],
+        "summary": "Query workflow actions",
+        "description": "Use when searching the action palette with filters in the request body, for example by category.",
+        "operationId": "queryWorkflowActions",
+        "requestBody": {
+          "description": "Filter",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/types.WorkflowActionFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowActionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "filter"
       }
     },
     "/workflows/actions/{name}": {
@@ -23766,7 +24013,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23916,7 +24163,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -23992,7 +24239,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -24040,6 +24287,76 @@
         "x-codegen-request-body-name": "workflow_run"
       }
     },
+    "/workflows/runs/search": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Query workflow runs",
+        "description": "Use when searching runs with filters in the request body. Returns the same page as listing runs.",
+        "operationId": "queryWorkflowRuns",
+        "requestBody": {
+          "description": "Filter",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/types.WorkflowRunFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "filter"
+      }
+    },
     "/workflows/runs/{id}": {
       "get": {
         "tags": [
@@ -24071,7 +24388,7 @@
             }
           },
           "403": {
-            "description": "Workflows are not enabled for this environment",
+            "description": "Workflows are disabled in this region",
             "content": {
               "application/json": {
                 "schema": {
@@ -24556,6 +24873,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WalletTransactionResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListWorkflowActionsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowActionResponse"
             }
           },
           "pagination": {
@@ -34784,17 +35115,6 @@
           }
         }
       },
-      "ListWorkflowActionsResponse": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WorkflowActionResponse"
-            }
-          }
-        }
-      },
       "ManualBalanceDebitRequest": {
         "required": [
           "credits",
@@ -41915,6 +42235,9 @@
           "tenant_id": {
             "type": "string"
           },
+          "trigger_type": {
+            "$ref": "#/components/schemas/types.WorkflowTriggerType"
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -44512,13 +44835,13 @@
         },
         "enum": [
           "3600000000000",
-          "7200000000000",
-          "604800000000000"
+          "604800000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -50879,6 +51202,106 @@
         },
         "x-speakeasy-name-override": "WalletDetails"
       },
+      "types.WorkflowActionCategory": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "subscription"
+        ],
+        "x-enum-varnames": [
+          "WorkflowActionCategoryCustomer",
+          "WorkflowActionCategorySubscription"
+        ],
+        "x-speakeasy-name-override": "WorkflowActionCategory"
+      },
+      "types.WorkflowActionFilter": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.WorkflowActionCategory"
+            }
+          },
+          "expand": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sort": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowActionFilter"
+      },
+      "types.WorkflowDefinitionFilter": {
+        "type": "object",
+        "properties": {
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expand": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lookup_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sort": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowDefinitionFilter"
+      },
       "types.WorkflowRunError": {
         "type": "object",
         "properties": {
@@ -50891,6 +51314,51 @@
           }
         },
         "x-speakeasy-name-override": "WorkflowRunError"
+      },
+      "types.WorkflowRunFilter": {
+        "type": "object",
+        "properties": {
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expand": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sort": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.WorkflowRunStatus"
+            }
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunFilter"
       },
       "types.WorkflowRunOutput": {
         "type": "object",
@@ -50943,6 +51411,16 @@
           "WorkflowStepStatusFailed"
         ],
         "x-speakeasy-name-override": "WorkflowStepStatus"
+      },
+      "types.WorkflowTriggerType": {
+        "type": "string",
+        "enum": [
+          "manual"
+        ],
+        "x-enum-varnames": [
+          "WorkflowTriggerTypeManual"
+        ],
+        "x-speakeasy-name-override": "WorkflowTriggerType"
       },
       "webhookDto.AlertWebhookPayload": {
         "type": "object",

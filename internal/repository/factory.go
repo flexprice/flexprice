@@ -66,7 +66,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
+	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	accountingPeriodRepo "github.com/flexprice/flexprice/internal/repository/accountingperiod"
@@ -78,7 +80,6 @@ import (
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/tracing"
-	"github.com/flexprice/flexprice/internal/workflows"
 	"go.uber.org/fx"
 )
 
@@ -378,15 +379,15 @@ func NewGroupRepository(p RepositoryParams) group.Repository {
 	return entRepo.NewGroupRepository(p.EntClient, p.Logger, p.InMemoryCache)
 }
 
-func NewWorkflowDefinitionRepository(p RepositoryParams) workflows.Repository {
+func NewWorkflowDefinitionRepository(p RepositoryParams) workflowdefinition.Repository {
 	return entRepo.NewWorkflowDefinitionRepository(p.EntClient)
 }
 
-func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflows.VersionRepository {
+func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflowdefinition.VersionRepository {
 	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
-func NewWorkflowRunRepository(p RepositoryParams) workflows.RunRepository {
+func NewWorkflowRunRepository(p RepositoryParams) workflowrun.Repository {
 	return entRepo.NewWorkflowRunRepository(p.EntClient)
 }
 

@@ -32,7 +32,7 @@ func NewWorkflowRunHandler(service service.WorkflowRunService, log *logger.Logge
 // @Success 200 {object} dto.WorkflowRunResponse "Run already created for this idempotency_key"
 // @Success 202 {object} dto.WorkflowRunResponse "Run accepted"
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request or input"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 409 {object} ierr.ErrorResponse "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -68,12 +68,44 @@ func (h *WorkflowRunHandler) CreateWorkflowRun(c *gin.Context) {
 // @Param filter query types.WorkflowRunFilter false "Filter"
 // @Success 200 {object} dto.ListWorkflowRunsResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/runs [get]
 func (h *WorkflowRunHandler) ListWorkflowRuns(c *gin.Context) {
 	filter := types.NewWorkflowRunFilter()
 	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ListRuns(c.Request.Context(), filter)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Query workflow runs
+// @ID queryWorkflowRuns
+// @Description Use when searching runs with filters in the request body. Returns the same page as listing runs.
+// @Tags Workflow Runs
+// @x-scope "read"
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param filter body types.WorkflowRunFilter true "Filter"
+// @Success 200 {object} dto.ListWorkflowRunsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /workflows/runs/search [post]
+func (h *WorkflowRunHandler) QueryWorkflowRuns(c *gin.Context) {
+	filter := types.NewWorkflowRunFilter()
+	if err := c.ShouldBindJSON(filter); err != nil {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid filter parameters").
 			Mark(ierr.ErrValidation))
@@ -97,7 +129,7 @@ func (h *WorkflowRunHandler) ListWorkflowRuns(c *gin.Context) {
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow run ID"
 // @Success 200 {object} dto.WorkflowRunResponse
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow run not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/runs/{id} [get]

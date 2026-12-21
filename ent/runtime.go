@@ -4116,6 +4116,10 @@ func init() {
 	workflowdefinitionversionDescWorkflowDefinitionID := workflowdefinitionversionFields[1].Descriptor()
 	// workflowdefinitionversion.WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
 	workflowdefinitionversion.WorkflowDefinitionIDValidator = workflowdefinitionversionDescWorkflowDefinitionID.Validators[0].(func(string) error)
+	// workflowdefinitionversionDescTriggerType is the schema descriptor for trigger_type field.
+	workflowdefinitionversionDescTriggerType := workflowdefinitionversionFields[4].Descriptor()
+	// workflowdefinitionversion.TriggerTypeValidator is a validator for the "trigger_type" field. It is called by the builders before save.
+	workflowdefinitionversion.TriggerTypeValidator = workflowdefinitionversionDescTriggerType.Validators[0].(func(string) error)
 	workflowexecutionMixin := schema.WorkflowExecution{}.Mixin()
 	workflowexecutionMixinFields0 := workflowexecutionMixin[0].Fields()
 	_ = workflowexecutionMixinFields0

@@ -253,6 +253,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowActionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowActionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowDefinitionsResponse:
     properties:
       items:
@@ -7931,13 +7940,6 @@ definitions:
           $ref: '#/definitions/ViewResponse'
         type: array
     type: object
-  ListWorkflowActionsResponse:
-    properties:
-      items:
-        items:
-          $ref: '#/definitions/WorkflowActionResponse'
-        type: array
-    type: object
   ManualBalanceDebitRequest:
     properties:
       credits:
@@ -13359,6 +13361,8 @@ definitions:
         $ref: '#/definitions/types.Status'
       tenant_id:
         type: string
+      trigger_type:
+        $ref: '#/definitions/types.WorkflowTriggerType'
       updated_at:
         type: string
       updated_by:
@@ -15147,8 +15151,8 @@ definitions:
   types.Duration:
     enum:
     - 3600000000000
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15157,8 +15161,8 @@ definitions:
     type: object
     x-enum-varnames:
     - EntitlementGrantMinDuration
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -19870,6 +19874,72 @@ definitions:
       provider:
         type: string
     type: object
+  types.WorkflowActionCategory:
+    enum:
+    - customer
+    - subscription
+    type: string
+    x-enum-varnames:
+    - WorkflowActionCategoryCustomer
+    - WorkflowActionCategorySubscription
+  types.WorkflowActionFilter:
+    properties:
+      categories:
+        items:
+          $ref: '#/definitions/types.WorkflowActionCategory'
+        type: array
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      names:
+        items:
+          type: string
+        type: array
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+    type: object
+  types.WorkflowDefinitionFilter:
+    properties:
+      end_time:
+        type: string
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      lookup_keys:
+        items:
+          type: string
+        type: array
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+    type: object
   types.WorkflowRunError:
     properties:
       message:
@@ -19877,6 +19947,35 @@ definitions:
       step_id:
         description: StepID is the failed step; empty when the run stopped outside
           a step.
+        type: string
+    type: object
+  types.WorkflowRunFilter:
+    properties:
+      end_time:
+        type: string
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        items:
+          $ref: '#/definitions/types.WorkflowRunStatus'
+        type: array
+      workflow_definition_id:
         type: string
     type: object
   types.WorkflowRunOutput:
@@ -19913,6 +20012,12 @@ definitions:
     x-enum-varnames:
     - WorkflowStepStatusSucceeded
     - WorkflowStepStatusFailed
+  types.WorkflowTriggerType:
+    enum:
+    - manual
+    type: string
+    x-enum-varnames:
+    - WorkflowTriggerTypeManual
   webhookDto.AlertWebhookPayload:
     properties:
       alert_status:
@@ -35094,9 +35199,59 @@ paths:
       - Workflow Runs
   /workflows/actions:
     get:
-      description: 'Use when building the workflow editor palette: every action a
-        workflow can use, with its kind, category and version.'
+      description: 'Use when building the workflow editor palette: the actions a workflow
+        can use, with their kind, category and version.'
       operationId: listWorkflowActions
+      parameters:
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - customer
+          - subscription
+          type: string
+        name: categories
+        type: array
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: names
+        type: array
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
       produces:
       - application/json
       responses:
@@ -35104,8 +35259,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/ListWorkflowActionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -35145,7 +35304,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35161,6 +35320,45 @@ paths:
       summary: Get workflow action
       tags:
       - Workflow Actions
+  /workflows/actions/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when searching the action palette with filters in the request
+        body, for example by category.
+      operationId: queryWorkflowActions
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowActionFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowActionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow actions
+      tags:
+      - Workflow Actions
+      x-scope: read
   /workflows/definitions:
     get:
       description: Use when listing the environment's workflows, each with its current
@@ -35226,7 +35424,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -35265,7 +35463,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
@@ -35301,7 +35499,7 @@ paths:
           schema:
             $ref: '#/definitions/SuccessResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35335,7 +35533,7 @@ paths:
           schema:
             $ref: '#/definitions/WorkflowDefinitionResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35382,7 +35580,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35402,7 +35600,7 @@ paths:
       summary: Update workflow definition
       tags:
       - Workflow
-  /workflows/definitions/{id}/versions/{version}:
+  /workflows/definitions/{id}/version/{version}:
     get:
       description: Use when you need the definition of one saved version of a workflow,
         for example the version a run executed.
@@ -35430,7 +35628,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35466,7 +35664,7 @@ paths:
           schema:
             $ref: '#/definitions/WorkflowDefinitionResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35482,6 +35680,45 @@ paths:
       summary: Get workflow definition by lookup key
       tags:
       - Workflow
+  /workflows/definitions/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when searching the environment's workflows with filters in
+        the request body. Returns the same page as listing workflows.
+      operationId: queryWorkflowDefinitions
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowDefinitionFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowDefinitionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow definitions
+      tags:
+      - Workflow
+      x-scope: read
   /workflows/runs:
     get:
       description: Use when listing runs, newest first, filtered by workflow, status
@@ -35541,7 +35778,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -35586,7 +35823,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35627,7 +35864,7 @@ paths:
           schema:
             $ref: '#/definitions/WorkflowRunResponse'
         "403":
-          description: Workflows are not enabled for this environment
+          description: Workflows are disabled in this region
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
@@ -35643,6 +35880,45 @@ paths:
       summary: Get workflow run
       tags:
       - Workflow Runs
+  /workflows/runs/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when searching runs with filters in the request body. Returns
+        the same page as listing runs.
+      operationId: queryWorkflowRuns
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowRunFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowRunsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow runs
+      tags:
+      - Workflow Runs
+      x-scope: read
   /workflows/search:
     post:
       consumes:

@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
-	"github.com/flexprice/flexprice/internal/workflows"
 )
 
 // CreateWorkflowRunRequest triggers a run of a workflow's current version.
@@ -39,8 +39,8 @@ func (r *CreateWorkflowRunRequest) Validate() error {
 }
 
 // ToRun builds the queued run row for a workflow definition version.
-func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *workflows.Run {
-	return &workflows.Run{
+func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *workflowrun.Run {
+	return &workflowrun.Run{
 		ID:                          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN),
 		WorkflowDefinitionID:        workflowDefinitionID,
 		WorkflowDefinitionVersionID: versionID,
@@ -70,7 +70,7 @@ type WorkflowRunResponse struct {
 	CreatedAt                   time.Time               `json:"created_at"`
 }
 
-func ToWorkflowRunResponse(run *workflows.Run, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
+func ToWorkflowRunResponse(run *workflowrun.Run, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
 	return &WorkflowRunResponse{
 		ID:                          run.ID,
 		WorkflowDefinitionID:        run.WorkflowDefinitionID,

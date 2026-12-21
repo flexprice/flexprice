@@ -64,7 +64,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
+	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
@@ -88,7 +90,6 @@ import (
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookPublisher "github.com/flexprice/flexprice/internal/webhook/publisher"
-	"github.com/flexprice/flexprice/internal/workflows"
 )
 
 // ServiceParams holds common dependencies for services
@@ -189,9 +190,9 @@ type ServiceParams struct {
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
 	CustomerDeletionRepo         customerdeletion.Repository
-	WorkflowDefinitionRepo       workflows.Repository
-	WorkflowVersionRepo          workflows.VersionRepository
-	WorkflowRunRepo              workflows.RunRepository
+	WorkflowDefinitionRepo       workflowdefinition.Repository
+	WorkflowVersionRepo          workflowdefinition.VersionRepository
+	WorkflowRunRepo              workflowrun.Repository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -338,9 +339,9 @@ func NewServiceParams(
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
 	arrFactRepo arrfactRepo.Repository,
-	workflowDefinitionRepo workflows.Repository,
-	workflowDefinitionVersionRepo workflows.VersionRepository,
-	workflowRunRepo workflows.RunRepository,
+	workflowDefinitionRepo workflowdefinition.Repository,
+	workflowDefinitionVersionRepo workflowdefinition.VersionRepository,
+	workflowRunRepo workflowrun.Repository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
