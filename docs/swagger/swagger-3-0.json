@@ -23746,7 +23746,7 @@
           "Workflow Actions"
         ],
         "summary": "List workflow actions",
-        "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.",
+        "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind and category.",
         "operationId": "listWorkflowActions",
         "parameters": [
           {
@@ -23980,14 +23980,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "Action version (default 1)",
-            "schema": {
-              "type": "integer"
             }
           }
         ],
@@ -42122,9 +42114,6 @@
           },
           "title": {
             "type": "string"
-          },
-          "version": {
-            "type": "integer"
           }
         }
       },
@@ -42153,9 +42142,6 @@
           },
           "title": {
             "type": "string"
-          },
-          "version": {
-            "type": "integer"
           }
         }
       },

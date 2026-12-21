@@ -20790,7 +20790,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.",
+                "description": "Use when building the workflow editor palette: the actions a workflow can use, with their kind and category.",
                 "produces": [
                     "application/json"
                 ],
@@ -20982,12 +20982,6 @@
                         "name": "name",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Action version (default 1)",
-                        "name": "version",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -39460,9 +39454,6 @@
                 },
                 "title": {
                     "type": "string"
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },
@@ -39489,9 +39480,6 @@
                 },
                 "title": {
                     "type": "string"
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },

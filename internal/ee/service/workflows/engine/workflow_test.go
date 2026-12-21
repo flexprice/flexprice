@@ -146,13 +146,11 @@ func TestCatalogSchemas(t *testing.T) {
 func TestCatalogLookup(t *testing.T) {
 	cat := actions.NewCatalog()
 
-	for _, ref := range []string{"find_or_create_customer", "find_or_create_customer@1"} {
-		a, err := cat.Lookup(ref)
-		require.NoError(t, err, ref)
-		assert.Equal(t, "find_or_create_customer", a.Name)
-	}
+	a, err := cat.Lookup("find_or_create_customer")
+	require.NoError(t, err)
+	assert.Equal(t, "find_or_create_customer", a.Name)
 
-	for _, ref := range []string{"find_or_create_customer@2", "nope"} {
+	for _, ref := range []string{"find_or_create_customer@1", "nope"} {
 		_, err := cat.Lookup(ref)
 		require.Error(t, err, ref)
 	}
