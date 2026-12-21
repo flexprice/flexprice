@@ -34,6 +34,8 @@ const (
 )
 ```
 
+Then add the constant to the `allowedKeys` list in `SettingKey.Validate` in the same file. The settings API rejects any key missing from that list as an invalid setting key.
+
 ---
 
 ### Step 2: Create the Typed Struct
@@ -129,10 +131,12 @@ A setting that needs a check before decoding gets its own function in `validate.
 
 Add your setting to **three** switch statements:
 
-#### 5a. GetSettingByKey
+#### 5a. GetSettingByKeyUnchecked
+
+`GetSettingByKey` runs the SAML access guards and then delegates here; add the case to `GetSettingByKeyUnchecked`, not to `GetSettingByKey`.
 
 ```go
-func (s *settingsService) GetSettingByKey(ctx context.Context, key types.SettingKey) (*dto.SettingResponse, error) {
+func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key types.SettingKey) (*dto.SettingResponse, error) {
     switch key {
     case types.SettingKeyInvoiceConfig:
         return getSettingByKey[types.InvoiceConfig](s, ctx, key)
@@ -235,7 +239,7 @@ var validatorsByKey = map[types.SettingKey]func(value map[string]interface{}) er
 }
 
 // 5. Add to service layer (internal/ee/service/settings.go)
-// In GetSettingByKey:
+// In GetSettingByKeyUnchecked:
 case types.SettingKeyPaymentConfig:
     return getSettingByKey[settings.PaymentConfig](s, ctx, key)
 
@@ -308,7 +312,7 @@ func TestToStruct_PaymentConfig(t *testing.T) {
         "allowed_currencies":    []string{"USD", "EUR"},
     }
     
-    result, err := ToStruct[settings.PaymentConfig](input)
+    result, err := utils.ToStruct[PaymentConfig](input)
     require.NoError(t, err)
     assert.Equal(t, "stripe", result.Provider)
     assert.True(t, result.AutoCaptureEnabled)
@@ -316,7 +320,7 @@ func TestToStruct_PaymentConfig(t *testing.T) {
 }
 
 func TestRoundTrip_PaymentConfig(t *testing.T) {
-    original := settings.PaymentConfig{
+    original := PaymentConfig{
         Provider:           "stripe",
         AutoCaptureEnabled: true,
         TimeoutSeconds:     60,
@@ -324,11 +328,11 @@ func TestRoundTrip_PaymentConfig(t *testing.T) {
     }
     
     // Convert to map
-    asMap, err := ToMap(original)
+    asMap, err := utils.ToMap(original)
     require.NoError(t, err)
     
     // Convert back
-    result, err := ToStruct[settings.PaymentConfig](asMap)
+    result, err := utils.ToStruct[PaymentConfig](asMap)
     require.NoError(t, err)
     
     assert.Equal(t, original, result)
@@ -341,11 +345,11 @@ func TestRoundTrip_PaymentConfig(t *testing.T) {
 
 Before submitting your PR, ensure:
 
-- [ ] Setting key constant added
+- [ ] Setting key constant added and listed in `allowedKeys` in `SettingKey.Validate`
 - [ ] Typed struct created with `Validate()` method
 - [ ] Default value added to `typedDefaults()` or `rawDefaults()`, description to `descriptionsByKey`
 - [ ] Validator added to `validatorsByKey`
-- [ ] Service layer `GetSettingByKey` updated
+- [ ] Service layer `GetSettingByKeyUnchecked` updated
 - [ ] Service layer `UpdateSettingByKey` updated
 - [ ] Service layer `DeleteSettingByKey` updated
 - [ ] Tests written and passing
@@ -382,10 +386,10 @@ Before submitting your PR, ensure:
 **Cause:** Setting key not added to all required places.
 
 **Solution:** Check these 6 locations:
-1. Constant defined in `internal/types/settings.go`
+1. Constant defined in `internal/types/settings.go` and listed in `allowedKeys` in `SettingKey.Validate`
 2. Default and description added (`typedDefaults()`/`rawDefaults()`, `descriptionsByKey`)
 3. Validator added to `validatorsByKey`
-4. Added to `GetSettingByKey()` switch
+4. Added to `GetSettingByKeyUnchecked()` switch
 5. Added to `UpdateSettingByKey()` switch
 6. Added to `DeleteSettingByKey()` switch
 
