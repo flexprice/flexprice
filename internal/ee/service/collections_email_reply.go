@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -74,13 +75,13 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := s.EmailLogRepo.Create(ctx, log); err != nil {
 		return nil, err
 	}
-	result, sendErr := client.Send(ctx, grantID, emailtypes.OutboundEmail{
+	result, sendErr := s.sendThreadReply(ctx, client, conn.ID, grantID, emailtypes.OutboundEmail{
 		IdempotencyKey: idempotencyKey, From: log.FromAddress, ReplyTo: log.ReplyTo,
 		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
 	}, thread.replyToMessageID)
 	if sendErr != nil {
 		s.failThreadReply(ctx, log, threadID, sendErr)
-		return nil, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
+		return nil, sendErr
 	}
 	sentAt := clock.Now()
 	log.ProviderMessageID = &result.ProviderMessageID
@@ -257,5 +258,39 @@ func (s *reminderService) failThreadReply(ctx context.Context, log *emaillog.Ema
 	}
 	if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
 		s.Logger.Error(ctx, "failed to settle the reply state after a failed reply", "thread_id", threadID, "error", err)
+	}
+}
+
+// sendThreadReply sends while share-locking the mailbox, as the reminder worker does: removing the mailbox waits for
+// a reply already going out, and a reply after the removal is refused rather than sent from a mailbox that is gone.
+func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (emailtypes.SendResult, error) {
+	var result emailtypes.SendResult
+	var sendErr error
+	sent := false
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		live, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, connectionID, s.EncryptionService.Hash(grantID))
+		if err != nil {
+			return err
+		}
+		if !live {
+			sendErr = ierr.NewError("thread mailbox is unavailable").
+				WithHint("The mailbox used by this conversation was removed or reconnected; reconnect it to reply").
+				Mark(ierr.ErrInvalidOperation)
+			return nil
+		}
+		result, sendErr = client.Send(ctx, grantID, email, replyTo)
+		sent = sendErr == nil
+		return nil
+	})
+	switch {
+	case sent:
+		// Out already: a failed commit of this read-only lock does not undo it.
+		return result, nil
+	case sendErr != nil && ierr.IsInvalidOperation(sendErr):
+		return result, sendErr
+	case sendErr != nil:
+		return result, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
+	default:
+		return result, err
 	}
 }

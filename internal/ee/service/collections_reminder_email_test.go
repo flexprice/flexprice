@@ -756,3 +756,32 @@ func TestReplyToThread_NeedsAWebhookSecretToReceiveTheAnswer(t *testing.T) {
 	require.True(t, ierr.IsInvalidOperation(err), "refused before the thread is read: %v", err)
 	require.ErrorContains(t, err, "mailbox replies cannot be received")
 }
+
+// A console reply is fenced like a reminder: it goes out through a live mailbox, and is refused without reaching
+// Nylas once the mailbox was removed.
+func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"data":{"id":"msg-1","thread_id":"pthread-1"}}`))
+	}))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	p := f.params(f.reminders)
+	notifications := NewEmailNotificationService(p).(*emailNotificationService)
+	svc := &reminderService{ServiceParams: p}
+	conn := liveMailbox(ctx, t, f, notifications, "conn_ar", "grant")
+	email := emailtypes.OutboundEmail{IdempotencyKey: "reply:1", From: "ar@flex.test", To: []string{"ap@acme.test"}, Text: "Thanks"}
+
+	_, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+
+	conn.Status = types.StatusArchived
+	require.NoError(t, f.conns.Delete(ctx, conn))
+	_, err = svc.sendThreadReply(ctx, client, conn.ID, "grant", email, "msg-0")
+	require.True(t, ierr.IsInvalidOperation(err), "refused: %v", err)
+	require.Equal(t, 1, calls, "nothing reaches Nylas from a removed mailbox")
+}
