@@ -336,35 +336,26 @@ func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Me
 	return &result.Data, nil
 }
 
-// maxThreadPages bounds a thread read: 20 pages of 50 messages, far past any dunning conversation.
-const maxThreadPages = 20
+// ThreadPage is one page of a thread's messages; NextCursor is empty on the last page.
+type ThreadPage struct {
+	Messages   []Message
+	NextCursor string
+}
 
-// ListThreadMessages reads every message in a grant's thread, page by page.
-func (c *Client) ListThreadMessages(ctx context.Context, grantID, threadID string) ([]Message, error) {
-	var all []Message
-	cursor := ""
-	for range maxThreadPages {
-		query := url.Values{"thread_id": {threadID}, "limit": {"50"}}
-		if cursor != "" {
-			query.Set("page_token", cursor)
-		}
-		var result struct {
-			Data       []Message `json:"data"`
-			NextCursor string    `json:"next_cursor"`
-		}
-		if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID)+"/messages?"+query.Encode(), nil, nil, &result); err != nil {
-			return nil, err
-		}
-		all = append(all, result.Data...)
-		if result.NextCursor == "" {
-			return all, nil
-		}
-		cursor = result.NextCursor
+// ListThreadMessagesPage reads one page of a grant's thread from pageToken; an empty token reads the first page.
+func (c *Client) ListThreadMessagesPage(ctx context.Context, grantID, threadID, pageToken string) (*ThreadPage, error) {
+	query := url.Values{"thread_id": {threadID}, "limit": {"50"}}
+	if pageToken != "" {
+		query.Set("page_token", pageToken)
 	}
-	// Returning part of the thread would let a caller treat it as read in full.
-	return nil, ierr.NewError("email thread too long").
-		WithHintf("The thread has more than %d messages", maxThreadPages*50).
-		Mark(ierr.ErrValidation)
+	var result struct {
+		Data       []Message `json:"data"`
+		NextCursor string    `json:"next_cursor"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v3/grants/"+url.PathEscape(grantID)+"/messages?"+query.Encode(), nil, nil, &result); err != nil {
+		return nil, err
+	}
+	return &ThreadPage{Messages: result.Data, NextCursor: result.NextCursor}, nil
 }
 
 // RevokeGrant deletes a grant so Nylas stops syncing a disconnected mailbox. A grant already gone is not an error.

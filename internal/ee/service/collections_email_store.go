@@ -36,6 +36,8 @@ const (
 	// emailMetaUnrecordedThread is the provider thread of a sent mailbox email not yet fully recorded: its thread
 	// failed to record, or a resumed send may have replies in the mailbox. Cleared by reconcileMailboxThread.
 	emailMetaUnrecordedThread = "nylas_unrecorded_thread"
+	// emailMetaUnrecordedCursor is the page of the marked thread to read next, so a long thread resumes where it stopped.
+	emailMetaUnrecordedCursor = "nylas_unrecorded_cursor"
 )
 
 // emailMessageRow is one message to record in a thread.

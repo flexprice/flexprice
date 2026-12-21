@@ -111,10 +111,12 @@ const mailboxReconcileBatch = 20
 // mailboxReconcileGiveUp is how long a marked email is retried before it is left for a person.
 const mailboxReconcileGiveUp = 7 * 24 * time.Hour
 
+// mailboxReconcilePages is how many pages of a thread one reconcile reads; a longer thread resumes on the next run.
+const mailboxReconcilePages = 20
+
 // reconcileMailboxThread brings a marked sent email's thread up to date from the mailbox: its thread and sent
-// message, then every message already in the provider thread. The mark is set with the sent status and cleared only
-// once all of that is recorded, so a failure or stop at any step is retried by the next caller; every step is
-// idempotent and nothing is sent. Provider reads happen outside the transactions.
+// message, then the provider thread's messages page by page, saving the cursor after each page. The mark is cleared
+// only after the last page, so a failure or stop resumes from the saved page. Every step is idempotent.
 func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID string) error {
 	e, err := s.EmailLogRepo.Get(ctx, logID)
 	if err != nil {
@@ -139,22 +141,47 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	if err := s.recordSentThread(ctx, logID, sent); err != nil {
 		return err
 	}
-	messages, err := client.ListThreadMessages(ctx, grantID, providerThreadID)
-	if err != nil {
-		return err
-	}
-	for i := range messages {
-		msg := messages[i]
-		msg.GrantID, msg.ThreadID = grantID, providerThreadID
-		if err := s.recordNylasMessage(ctx, &msg, false, false); err != nil {
+	cursor, recorded := e.Metadata[emailMetaUnrecordedCursor], 0
+	for range mailboxReconcilePages {
+		page, err := client.ListThreadMessagesPage(ctx, grantID, providerThreadID, cursor)
+		if err != nil {
+			return err
+		}
+		for i := range page.Messages {
+			msg := page.Messages[i]
+			msg.GrantID, msg.ThreadID = grantID, providerThreadID
+			if err := s.recordNylasMessage(ctx, &msg, false, false); err != nil {
+				return err
+			}
+		}
+		recorded += len(page.Messages)
+		if page.NextCursor == "" {
+			if err := s.clearReconcileMark(ctx, logID, providerThreadID); err != nil {
+				return err
+			}
+			s.Logger.Info(ctx, "reconciled the thread of a sent mailbox email from the mailbox", "email_log_id", logID, "messages", recorded)
+			return nil
+		}
+		cursor = page.NextCursor
+		if err := s.saveReconcileCursor(ctx, logID, providerThreadID, cursor); err != nil {
 			return err
 		}
 	}
-	if err := s.clearReconcileMark(ctx, logID, providerThreadID); err != nil {
-		return err
-	}
-	s.Logger.Info(ctx, "reconciled the thread of a sent mailbox email from the mailbox", "email_log_id", logID, "messages", len(messages))
+	s.Logger.Info(ctx, "read part of a sent mailbox email's thread; the next run resumes it", "email_log_id", logID, "messages", recorded)
 	return nil
+}
+
+// saveReconcileCursor keeps how far a marked email's thread has been read, unless the mark was cleared or changed.
+func (s *reminderService) saveReconcileCursor(ctx context.Context, logID, providerThreadID, cursor string) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil || cur.Metadata[emailMetaUnrecordedThread] != providerThreadID {
+			return err
+		}
+		next := *cur
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaUnrecordedCursor: cursor})
+		return s.EmailLogRepo.Update(txCtx, &next)
+	})
 }
 
 // recordSentThread records, under the log's lock, the thread and sent message of a marked mailbox email.
@@ -203,6 +230,7 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 		next := *cur
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata)
 		delete(next.Metadata, emailMetaUnrecordedThread)
+		delete(next.Metadata, emailMetaUnrecordedCursor)
 		return s.EmailLogRepo.Update(txCtx, &next)
 	})
 }
@@ -234,7 +262,8 @@ func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([
 }
 
 // reconcileMarkedMailboxEmails retries the reconciliation of marked emails; the email dispatcher runs it each run.
-// One sent over a week ago is left for a person: the mark is cleared and the failure logged.
+// One still failing a week after it was sent is left for a person: the mark is cleared and the failure logged. A long
+// thread is not a failure; each run reads further from the saved cursor.
 func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
 	if s.Config.Email.Nylas.APIKey == "" {
 		return

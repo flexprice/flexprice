@@ -236,7 +236,7 @@ func TestFits(t *testing.T) {
 	assert.True(t, Fits(msg), "the long body alone")
 }
 
-func TestListThreadMessagesReadsEveryPage(t *testing.T) {
+func TestListThreadMessagesPageReadsFromTheGivenCursor(t *testing.T) {
 	var tokens []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "pthread", r.URL.Query().Get("thread_id"))
@@ -252,20 +252,14 @@ func TestListThreadMessagesReadsEveryPage(t *testing.T) {
 	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
 	require.NoError(t, err)
 
-	messages, err := c.ListThreadMessages(context.Background(), "grant", "pthread")
+	first, err := c.ListThreadMessagesPage(context.Background(), "grant", "pthread", "")
 	require.NoError(t, err)
-	require.Equal(t, []string{"m1", "m2"}, []string{messages[0].ID, messages[1].ID}, "a reply past the first page is read")
+	require.Equal(t, "m1", first.Messages[0].ID)
+	require.Equal(t, "page-2", first.NextCursor, "the cursor to resume from")
+
+	last, err := c.ListThreadMessagesPage(context.Background(), "grant", "pthread", first.NextCursor)
+	require.NoError(t, err)
+	require.Equal(t, "m2", last.Messages[0].ID)
+	require.Empty(t, last.NextCursor, "the last page")
 	require.Equal(t, []string{"", "page-2"}, tokens)
-}
-
-func TestListThreadMessagesRefusesAThreadPastTheBound(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"data":[{"id":"m"}],"next_cursor":"more"}`))
-	}))
-	defer srv.Close()
-	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
-
-	_, err = c.ListThreadMessages(context.Background(), "grant", "pthread")
-	require.Error(t, err, "never a partial thread read as whole")
 }

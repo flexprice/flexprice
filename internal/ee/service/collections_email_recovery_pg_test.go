@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +37,9 @@ type recoveryFixture struct {
 	// thread is what the fake Nylas lists for a provider thread; listFails makes the list call fail.
 	thread    []nylas.Message
 	listFails bool
+	// pages, when set, is the thread served a page at a time; tokens records each page token asked for.
+	pages  [][]nylas.Message
+	tokens []string
 }
 
 const (
@@ -59,7 +64,21 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 				http.Error(w, `{"error":{"type":"internal","message":"down"}}`, http.StatusInternalServerError)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.thread})
+			if f.pages == nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": f.thread})
+				return
+			}
+			token := r.URL.Query().Get("page_token")
+			f.tokens = append(f.tokens, token)
+			page := 0
+			if token != "" {
+				page, _ = strconv.Atoi(strings.TrimPrefix(token, "p"))
+			}
+			next := ""
+			if page+1 < len(f.pages) {
+				next = "p" + strconv.Itoa(page+1)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.pages[page], "next_cursor": next})
 		default:
 			http.NotFound(w, r)
 		}
@@ -312,4 +331,40 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	msg := threads.Threads[0].Messages[0]
 	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", msg.BodyText, "the text written, without the email's layout")
 	require.Equal(t, []string{"INV-1.pdf"}, msg.Attachments)
+}
+
+// A thread longer than one run's pages is recorded across runs: each run resumes from the saved page, and the mark
+// stays until the last page is recorded, so no reply past the first run is lost.
+func TestReconcileReadsALongThreadAcrossRuns(t *testing.T) {
+	f := newRecoveryFixture(t)
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	for range mailboxReconcilePages + 1 {
+		f.pages = append(f.pages, []nylas.Message{*f.reply("pthread-lost")})
+	}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	mark := func() (sql.NullString, sql.NullString) {
+		var thread, cursor sql.NullString
+		require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', metadata->>'nylas_unrecorded_cursor' FROM email_logs WHERE id = $1`,
+			logID).Scan(&thread, &cursor))
+		return thread, cursor
+	}
+	inbound := func() int {
+		var n int
+		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&n))
+		return n
+	}
+
+	require.NoError(t, f.svc.reconcileMailboxThread(ctx, logID))
+	thread, cursor := mark()
+	require.True(t, thread.Valid, "the last page is unread, so the email stays marked")
+	require.Equal(t, "p"+strconv.Itoa(mailboxReconcilePages), cursor.String, "the page to resume from")
+	require.Equal(t, mailboxReconcilePages, inbound())
+
+	require.NoError(t, f.svc.reconcileMailboxThread(ctx, logID))
+	require.Equal(t, "p"+strconv.Itoa(mailboxReconcilePages), f.tokens[len(f.tokens)-1], "the second run starts at the saved page")
+	require.Len(t, f.tokens, mailboxReconcilePages+1, "no page is read twice")
+	thread, cursor = mark()
+	require.False(t, thread.Valid, "cleared once the whole thread is recorded")
+	require.False(t, cursor.Valid)
+	require.Equal(t, mailboxReconcilePages+1, inbound())
 }
