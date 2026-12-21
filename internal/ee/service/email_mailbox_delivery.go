@@ -29,22 +29,12 @@ type mailboxSend struct {
 // Like the shared-domain path, the log row stays locked from the final status check until the send is recorded, and
 // the log id is the provider idempotency key.
 func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *emaillog.EmailLog, composed *composedEmail) error {
-	if err := s.mailboxUsable(ctx, e); err != nil {
+	// One read of the mailbox serves both the check and the send, so it cannot pass one and fail the other.
+	conn, grantID, client, err := s.usableMailbox(ctx, e)
+	if err != nil {
 		// The mailbox was lost after the first check: the same locked fallback applies. A switched email goes on its
 		// next dispatch, composed for the shared sender.
-		moved, err := s.fallBackIfMailboxUnusable(ctx, e)
-		if err == nil && moved.DeliveryStatus == types.EmailDeliveryStatusQueued && moved.Provider != types.EmailProviderNylas {
-			return errSenderSwitched
-		}
-		return err
-	}
-	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, e.Metadata[emailMetaNylasConnectionID])
-	if err != nil {
-		return s.failIfPermanent(ctx, e, err)
-	}
-	client, err := nylasClient(s.ServiceParams)
-	if err != nil {
-		return s.failIfPermanent(ctx, e, err)
+		return s.fallBackAfterComposing(ctx, e, err)
 	}
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed}
 
@@ -193,8 +183,8 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 }
 
 // recordAfterFailedRecording handles a send Nylas accepted whose recording failed. It tries the recording once more,
-// so the thread that will receive the customer's reply still exists. Failing that, it at least marks the email sent,
-// so it is never sent again.
+// so the thread that will receive the customer's reply still exists. Failing that, it marks the email sent, so it is
+// never sent again, with its provider thread, so the first message in that thread records it (matchUnrecordedSend).
 func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Context, id string, send *mailboxSend, res emailtypes.SendResult, cause error) {
 	s.Logger.Error(ctx, "mailbox email sent but not recorded, retrying the recording", "error", cause, "email_log_id", id)
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -212,8 +202,13 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
 			return nil
 		}
-		return emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
-			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent).Build()
+		b := emaillog.NewEmailLogBuilder(cur).WithProviderMessageID(res.ProviderMessageID).
+			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent)
+		if cur.EntityType == types.SystemEntityTypeInvoice && res.ProviderThreadID != "" {
+			// The customer's reply lands in this provider thread; the webhook records the thread from it.
+			b = b.WithMetadata(emailMetaUnrecordedThread, res.ProviderThreadID)
+		}
+		return b.Build()
 	})
 	if err != nil {
 		s.Logger.Error(ctx, "could not mark the sent mailbox email", "error", err, "email_log_id", id)
@@ -353,23 +348,51 @@ func mailboxMayHaveSent(e *emaillog.EmailLog) bool {
 
 // mailboxUsable reports why the queued mailbox cannot send, before any provider call.
 func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillog.EmailLog) error {
+	_, _, _, err := s.usableMailbox(ctx, e)
+	return err
+}
+
+// usableMailbox loads the queued mailbox, its grant id and the Nylas client, or says why the mailbox cannot send.
+func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillog.EmailLog) (*connection.Connection, string, *nylas.Client, error) {
 	connectionID := e.Metadata[emailMetaNylasConnectionID]
 	if connectionID == "" {
-		return ierr.NewError("email has no mailbox").
+		return nil, "", nil, ierr.NewError("email has no mailbox").
 			WithHint("The mailbox this email was queued for is unknown").
 			Mark(ierr.ErrValidation)
 	}
 	// A mailbox send invites replies into the thread; without the webhook secret they would all be rejected.
 	if s.Config.Email.Nylas.WebhookSecret == "" {
-		return ierr.NewError("mailbox replies cannot be received").
+		return nil, "", nil, ierr.NewError("mailbox replies cannot be received").
 			WithHint("Set the Nylas webhook secret so replies to mailbox emails reach their conversations").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	if _, _, err := nylasGrant(ctx, s.ServiceParams, connectionID); err != nil {
-		return err
+	conn, grantID, err := nylasGrant(ctx, s.ServiceParams, connectionID)
+	if err != nil {
+		return nil, "", nil, err
 	}
-	_, err := nylasClient(s.ServiceParams)
-	return err
+	client, err := nylasClient(s.ServiceParams)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return conn, grantID, client, nil
+}
+
+// fallBackAfterComposing handles a mailbox that became unusable after the email was composed for it. The locked
+// fallback moves it to the shared sender when that is safe, and the switched email is left queued to be composed
+// again; otherwise the fallback has failed it permanently or returned a transient error for retry. A mailbox that is
+// usable again by the time the fallback looks keeps the email queued for the next dispatch.
+func (s *emailNotificationService) fallBackAfterComposing(ctx context.Context, e *emaillog.EmailLog, cause error) error {
+	moved, err := s.fallBackIfMailboxUnusable(ctx, e)
+	switch {
+	case err != nil:
+		return err
+	case moved.DeliveryStatus != types.EmailDeliveryStatusQueued:
+		return nil
+	case moved.Provider != types.EmailProviderNylas:
+		return errSenderSwitched
+	default:
+		return cause
+	}
 }
 
 // bareAddress is the address of "Name <email>", or s unchanged when it does not parse.

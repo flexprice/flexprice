@@ -83,6 +83,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		return nil
 	}
 	match, err := s.findNylasThread(ctx, msg.GrantID, msg.ThreadID)
+	if err == nil && match == nil {
+		match, err = s.matchUnrecordedSend(ctx, msg.GrantID, msg.ThreadID)
+	}
 	if err != nil || match == nil {
 		return err
 	}
