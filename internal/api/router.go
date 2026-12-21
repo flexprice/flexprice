@@ -474,10 +474,11 @@ func NewRouter(
 		{
 			// Room for a 256 KB definition plus the request around it.
 			definitionBodyLimit := middleware.BodyLimitMiddleware(512 << 10)
+			searchBodyLimit := middleware.BodyLimitMiddleware(64 << 10)
 
 			definitions.POST("", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.CreateWorkflowDefinition)
 			definitions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowDefinitions)
-			definitions.POST("/search", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowDefinitions)
+			definitions.POST("/search", searchBodyLimit, read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowDefinitions)
 			definitions.GET("/lookup/:lookup_key", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
 			definitions.GET("/:id", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinition)
 			definitions.PUT("/:id", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.UpdateWorkflowDefinition)
@@ -488,7 +489,7 @@ func NewRouter(
 		workflowActions := v1Private.Group("/workflows/actions")
 		{
 			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
-			workflowActions.POST("/search", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowActions)
+			workflowActions.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowActions)
 			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
 		}
 
