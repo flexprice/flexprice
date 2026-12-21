@@ -166,9 +166,11 @@ func nylasMessageRow(threadID string, msg *nylas.Message) emailMessageRow {
 	for _, a := range msg.To {
 		to = append(to, strings.ToLower(a.Email))
 	}
+	// The Date header is the sender's, so only a past date orders a message; a future one would outrank every later
+	// exchange and pin the thread's reply state.
 	sentAt := clock.Now()
-	if msg.Date > 0 {
-		sentAt = time.Unix(msg.Date, 0).UTC()
+	if sent := time.Unix(msg.Date, 0).UTC(); msg.Date > 0 && sent.Before(sentAt) {
+		sentAt = sent
 	}
 	reply, quoted := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
 	return emailMessageRow{

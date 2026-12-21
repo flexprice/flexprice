@@ -368,3 +368,30 @@ func TestReconcileReadsALongThreadAcrossRuns(t *testing.T) {
 	require.False(t, cursor.Valid)
 	require.Equal(t, mailboxReconcilePages+1, inbound())
 }
+
+// A reply dated in the future by its sender is ordered at the time it arrives, so the merchant's later answer still
+// moves the thread out of Replies.
+func TestReplyDatedInTheFutureDoesNotPinTheThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	ctx := context.Background()
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1 AND invoice_id = 'inv_recover'`,
+			f.tenantID).Scan(&r))
+		return r
+	}
+
+	future := f.reply("pthread-lost")
+	future.Date = time.Now().AddDate(1, 0, 0).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, future, false, false))
+	require.True(t, replied())
+
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	answer.Folders, answer.Body = []string{"SENT"}, "Thanks, noted."
+	// Dated a second ahead, so it is also taken at its recording time: after the clamped reply, not before it.
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.False(t, replied(), "the merchant's answer clears the reply despite the earlier future date")
+}
