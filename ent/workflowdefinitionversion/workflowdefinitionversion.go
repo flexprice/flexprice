@@ -33,6 +33,8 @@ const (
 	FieldVersion = "version"
 	// FieldSchemaVersion holds the string denoting the schema_version field in the database.
 	FieldSchemaVersion = "schema_version"
+	// FieldTriggerType holds the string denoting the trigger_type field in the database.
+	FieldTriggerType = "trigger_type"
 	// FieldDefinition holds the string denoting the definition field in the database.
 	FieldDefinition = "definition"
 	// Table holds the table name of the workflowdefinitionversion in the database.
@@ -52,6 +54,7 @@ var Columns = []string{
 	FieldWorkflowDefinitionID,
 	FieldVersion,
 	FieldSchemaVersion,
+	FieldTriggerType,
 	FieldDefinition,
 }
 
@@ -80,6 +83,8 @@ var (
 	DefaultEnvironmentID string
 	// WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
 	WorkflowDefinitionIDValidator func(string) error
+	// TriggerTypeValidator is a validator for the "trigger_type" field. It is called by the builders before save.
+	TriggerTypeValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the WorkflowDefinitionVersion queries.
@@ -138,4 +143,9 @@ func ByVersion(opts ...sql.OrderTermOption) OrderOption {
 // BySchemaVersion orders the results by the schema_version field.
 func BySchemaVersion(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSchemaVersion, opts...).ToFunc()
+}
+
+// ByTriggerType orders the results by the trigger_type field.
+func ByTriggerType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTriggerType, opts...).ToFunc()
 }

@@ -32,7 +32,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 // @Param workflow body dto.CreateWorkflowDefinitionRequest true "Workflow"
 // @Success 201 {object} dto.WorkflowDefinitionResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 409 {object} ierr.ErrorResponse "A workflow with this lookup key already exists"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/definitions [post]
@@ -63,12 +63,44 @@ func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 // @Param filter query types.WorkflowDefinitionFilter false "Filter"
 // @Success 200 {object} dto.ListWorkflowDefinitionsResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/definitions [get]
 func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
 	filter := types.NewWorkflowDefinitionFilter()
 	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ListWorkflowDefinitions(c.Request.Context(), filter)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Query workflow definitions
+// @ID queryWorkflowDefinitions
+// @Description Use when searching the environment's workflows with filters in the request body. Returns the same page as listing workflows.
+// @Tags Workflow
+// @x-scope "read"
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param filter body types.WorkflowDefinitionFilter true "Filter"
+// @Success 200 {object} dto.ListWorkflowDefinitionsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /workflows/definitions/search [post]
+func (h *WorkflowDefinitionHandler) QueryWorkflowDefinitions(c *gin.Context) {
+	filter := types.NewWorkflowDefinitionFilter()
+	if err := c.ShouldBindJSON(filter); err != nil {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid filter parameters").
 			Mark(ierr.ErrValidation))
@@ -92,7 +124,7 @@ func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow ID"
 // @Success 200 {object} dto.WorkflowDefinitionResponse
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/definitions/{id} [get]
@@ -114,7 +146,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinition(c *gin.Context) {
 // @Security ApiKeyAuth
 // @Param lookup_key path string true "Workflow lookup key"
 // @Success 200 {object} dto.WorkflowDefinitionResponse
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/definitions/lookup/{lookup_key} [get]
@@ -139,7 +171,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionByLookupKey(c *gin.Cont
 // @Param workflow body dto.UpdateWorkflowDefinitionRequest true "Workflow"
 // @Success 200 {object} dto.WorkflowDefinitionResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 409 {object} ierr.ErrorResponse "Another request saved this workflow at the same time"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -172,10 +204,10 @@ func (h *WorkflowDefinitionHandler) UpdateWorkflowDefinition(c *gin.Context) {
 // @Param version path int true "Version number"
 // @Success 200 {object} dto.WorkflowDefinitionVersionResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow or version not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflows/definitions/{id}/versions/{version} [get]
+// @Router /workflows/definitions/{id}/version/{version} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionVersion(c *gin.Context) {
 	version, err := strconv.Atoi(c.Param("version"))
 	if err != nil || version < 1 {
@@ -202,7 +234,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionVersion(c *gin.Context)
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow ID"
 // @Success 200 {object} dto.SuccessResponse
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/definitions/{id} [delete]
@@ -217,16 +249,58 @@ func (h *WorkflowDefinitionHandler) DeleteWorkflowDefinition(c *gin.Context) {
 
 // @Summary List workflow actions
 // @ID listWorkflowActions
-// @Description Use when building the workflow editor palette: every action a workflow can use, with its kind, category and version.
+// @Description Use when building the workflow editor palette: the actions a workflow can use, with their kind, category and version.
 // @Tags Workflow Actions
 // @Produce json
 // @Security ApiKeyAuth
+// @Param filter query types.WorkflowActionFilter false "Filter"
 // @Success 200 {object} dto.ListWorkflowActionsResponse
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/actions [get]
 func (h *WorkflowDefinitionHandler) ListWorkflowActions(c *gin.Context) {
-	resp, err := h.service.ListActions(c.Request.Context())
+	filter := types.NewWorkflowActionFilter()
+	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ListActions(c.Request.Context(), filter)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Query workflow actions
+// @ID queryWorkflowActions
+// @Description Use when searching the action palette with filters in the request body, for example by category.
+// @Tags Workflow Actions
+// @x-scope "read"
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param filter body types.WorkflowActionFilter true "Filter"
+// @Success 200 {object} dto.ListWorkflowActionsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /workflows/actions/search [post]
+func (h *WorkflowDefinitionHandler) QueryWorkflowActions(c *gin.Context) {
+	filter := types.NewWorkflowActionFilter()
+	if err := c.ShouldBindJSON(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ListActions(c.Request.Context(), filter)
 	if err != nil {
 		c.Error(err)
 		return
@@ -245,7 +319,7 @@ func (h *WorkflowDefinitionHandler) ListWorkflowActions(c *gin.Context) {
 // @Param version query int false "Action version (default 1)"
 // @Success 200 {object} dto.WorkflowActionSchemaResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
+// @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow action not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/actions/{name} [get]

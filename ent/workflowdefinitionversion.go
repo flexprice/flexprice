@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // WorkflowDefinitionVersion is the model entity for the WorkflowDefinitionVersion schema.
@@ -39,6 +40,8 @@ type WorkflowDefinitionVersion struct {
 	Version int `json:"version,omitempty"`
 	// SchemaVersion holds the value of the "schema_version" field.
 	SchemaVersion int `json:"schema_version,omitempty"`
+	// TriggerType holds the value of the "trigger_type" field.
+	TriggerType types.WorkflowTriggerType `json:"trigger_type,omitempty"`
 	// Definition holds the value of the "definition" field.
 	Definition   jsontext.Value `json:"definition,omitempty"`
 	selectValues sql.SelectValues
@@ -53,7 +56,7 @@ func (*WorkflowDefinitionVersion) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case workflowdefinitionversion.FieldVersion, workflowdefinitionversion.FieldSchemaVersion:
 			values[i] = new(sql.NullInt64)
-		case workflowdefinitionversion.FieldID, workflowdefinitionversion.FieldTenantID, workflowdefinitionversion.FieldStatus, workflowdefinitionversion.FieldCreatedBy, workflowdefinitionversion.FieldUpdatedBy, workflowdefinitionversion.FieldEnvironmentID, workflowdefinitionversion.FieldWorkflowDefinitionID:
+		case workflowdefinitionversion.FieldID, workflowdefinitionversion.FieldTenantID, workflowdefinitionversion.FieldStatus, workflowdefinitionversion.FieldCreatedBy, workflowdefinitionversion.FieldUpdatedBy, workflowdefinitionversion.FieldEnvironmentID, workflowdefinitionversion.FieldWorkflowDefinitionID, workflowdefinitionversion.FieldTriggerType:
 			values[i] = new(sql.NullString)
 		case workflowdefinitionversion.FieldCreatedAt, workflowdefinitionversion.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -138,6 +141,12 @@ func (_m *WorkflowDefinitionVersion) assignValues(columns []string, values []any
 			} else if value.Valid {
 				_m.SchemaVersion = int(value.Int64)
 			}
+		case workflowdefinitionversion.FieldTriggerType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field trigger_type", values[i])
+			} else if value.Valid {
+				_m.TriggerType = types.WorkflowTriggerType(value.String)
+			}
 		case workflowdefinitionversion.FieldDefinition:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field definition", values[i])
@@ -211,6 +220,9 @@ func (_m *WorkflowDefinitionVersion) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("schema_version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SchemaVersion))
+	builder.WriteString(", ")
+	builder.WriteString("trigger_type=")
+	builder.WriteString(fmt.Sprintf("%v", _m.TriggerType))
 	builder.WriteString(", ")
 	builder.WriteString("definition=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Definition))

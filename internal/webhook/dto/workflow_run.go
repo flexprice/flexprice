@@ -3,8 +3,9 @@ package webhookDto
 import (
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
+	"github.com/flexprice/flexprice/internal/domain/workflowrun"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/workflows"
 )
 
 type InternalWorkflowRunEvent struct {
@@ -31,7 +32,7 @@ type WorkflowRunSummary struct {
 	CompletedAt                 *time.Time              `json:"completed_at"`
 }
 
-func NewWorkflowRunWebhookPayload(run *workflows.Run, f *workflows.WorkflowDefinition, eventType types.WebhookEventName) *WorkflowRunWebhookPayload {
+func NewWorkflowRunWebhookPayload(run *workflowrun.Run, f *workflowdefinition.WorkflowDefinition, eventType types.WebhookEventName) *WorkflowRunWebhookPayload {
 	return &WorkflowRunWebhookPayload{
 		EventType: eventType,
 		WorkflowRun: WorkflowRunSummary{
