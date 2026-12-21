@@ -151,11 +151,28 @@ func (r *PreviewPlaybookRequest) Scenarios() []playbook.Scenario {
 	return playbook.Scenarios
 }
 
-// PreviewPlaybookResponse is what the draft would do: the open overdue invoices it would take and a simulated
-// timeline per scenario.
+// PreviewPlaybookResponse is what the draft would do: the open overdue invoices it would take, the sample invoice its
+// emails are written for, and a simulated timeline per scenario.
 type PreviewPlaybookResponse struct {
 	MatchedInvoices []PreviewMatchedInvoice `json:"matched_invoices"`
+	SampleInvoice   PreviewSampleInvoice    `json:"sample_invoice"`
 	Timelines       []PreviewTimeline       `json:"timelines"`
+}
+
+// PreviewSampleInvoice is the invoice the preview's emails are written for: the first matched invoice, or a built-in
+// sample when none matches.
+type PreviewSampleInvoice struct {
+	// InvoiceID is empty for the built-in sample.
+	InvoiceID     string `json:"invoice_id,omitempty"`
+	InvoiceNumber string `json:"invoice_number"`
+	CustomerName  string `json:"customer_name"`
+	CustomerEmail string `json:"customer_email"`
+	// AmountDue is what the emails ask for: the invoice's remaining balance.
+	AmountDue decimal.Decimal `json:"amount_due" swaggertype:"string"`
+	Currency  string          `json:"currency"`
+	// DueDate is the day the simulated run treats as the due date: today, so the emails count days overdue as the
+	// timeline does.
+	DueDate time.Time `json:"due_date"`
 }
 
 // PreviewMatchedInvoice is an open overdue invoice the draft would take if it were saved now.
@@ -169,8 +186,28 @@ type PreviewMatchedInvoice struct {
 
 // PreviewTimeline is the draft run simulated for one sample scenario, from an invoice going overdue today.
 type PreviewTimeline struct {
-	Scenario playbook.Scenario        `json:"scenario"`
-	Entries  []playbook.TimelineEntry `json:"entries"`
+	Scenario playbook.Scenario `json:"scenario"`
+	Entries  []PreviewEntry    `json:"entries"`
+}
+
+// PreviewEntry is one line of a simulated run; an email entry carries the email the step would send.
+type PreviewEntry struct {
+	playbook.TimelineEntry
+	Email *PreviewEmail `json:"email,omitempty"`
+}
+
+// PreviewEmail is the email a step would send for the sample invoice, written by the live send path's renderer.
+type PreviewEmail struct {
+	ToName  string `json:"to_name"`
+	ToEmail string `json:"to_email"`
+	// CcAccountOwner is whether the account owner is copied. Playbook emails copy no one yet, so it is false.
+	CcAccountOwner bool   `json:"cc_account_owner"`
+	Subject        string `json:"subject"`
+	Body           string `json:"body"`
+	// Attachments is the file names attached, the invoice PDF when the email settings attach it.
+	Attachments []string `json:"attachments"`
+	// Delivery is ask when the email waits in Reminders for a person to approve it, auto when it goes out on its own.
+	Delivery types.PlaybookApprovalMode `json:"delivery"`
 }
 
 // InvoiceDunningResponse is an invoice's running Dunning run: what it does next and the promises it holds.

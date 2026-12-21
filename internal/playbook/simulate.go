@@ -51,6 +51,8 @@ type TimelineEntry struct {
 	MovedFrom     *time.Time `json:"moved_from,omitempty"`
 	NeedsApproval bool       `json:"needs_approval"`
 	Badge         string     `json:"badge,omitempty"`
+	// MissedPromiseDate is the promise a promise-missed email cites, as the live step's PromisedDate.
+	MissedPromiseDate *time.Time `json:"-"`
 }
 
 const (
@@ -197,7 +199,11 @@ func (s *simulation) act(a Action, now time.Time) {
 			Detail: fmt.Sprintf("The invoice is %d days overdue; the Playbook stops (%s).", s.cfg.Stop.AfterDaysOverdue, s.cfg.Stop.Then)})
 	case ActionStep:
 		step := s.cfg.Steps[a.StepIndex]
-		s.add(stepEntry(step, a, now))
+		entry := stepEntry(step, a, now)
+		if a.PromiseMissed {
+			entry.MissedPromiseDate = s.st.LastMissedPromiseDate()
+		}
+		s.add(entry)
 		sent := step.Action == types.PlaybookStepActionSendEmail
 		s.st.CompleteStep(now, sent)
 		if sent {

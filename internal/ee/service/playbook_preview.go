@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -42,18 +44,130 @@ func (s *playbookService) PreviewPlaybook(ctx context.Context, req dto.PreviewPl
 	if err != nil {
 		return nil, err
 	}
-	matched, err := s.previewMatches(ctx, candidates, draftID)
+	matched, sample, err := s.previewMatches(ctx, candidates, draftID)
 	if err != nil {
 		return nil, err
 	}
 
 	start := types.UTCDay(clock.Now())
+	sample.row.DueDate = &start
+	mailer, err := s.newPreviewMailer(ctx, sample)
+	if err != nil {
+		return nil, err
+	}
+
 	timelines := make([]dto.PreviewTimeline, 0, len(req.Scenarios()))
 	for _, sc := range req.Scenarios() {
-		entries := playbook.Simulate(cfg, playbook.NewState(start, time.UTC.String()), playbook.ScenarioScript(cfg, sc), start.AddDate(0, 0, previewDays))
+		simulated := playbook.Simulate(cfg, playbook.NewState(start, time.UTC.String()), playbook.ScenarioScript(cfg, sc), start.AddDate(0, 0, previewDays))
+		entries, err := mailer.entries(cfg, simulated)
+		if err != nil {
+			return nil, err
+		}
 		timelines = append(timelines, dto.PreviewTimeline{Scenario: sc, Entries: entries})
 	}
-	return &dto.PreviewPlaybookResponse{MatchedInvoices: matched, Timelines: timelines}, nil
+	return &dto.PreviewPlaybookResponse{MatchedInvoices: matched, SampleInvoice: sample.response(), Timelines: timelines}, nil
+}
+
+// previewSample is the invoice and customer the preview writes its emails for.
+type previewSample struct {
+	row      collections.InvoiceWithReminder
+	customer *customer.Customer
+}
+
+// builtInPreviewSample stands in when no open overdue invoice matches, so a new Playbook still shows its emails.
+func builtInPreviewSample() previewSample {
+	amount := decimal.NewFromInt(12500)
+	return previewSample{
+		row:      collections.InvoiceWithReminder{InvoiceNumber: "INV-0042", Currency: "usd", AmountTotal: amount, AmountRemaining: amount},
+		customer: &customer.Customer{Name: "Acme Analytics", Email: "billing@acme.example"},
+	}
+}
+
+func newPreviewSample(inv *invoice.Invoice, c *customer.Customer) previewSample {
+	return previewSample{
+		row: collections.InvoiceWithReminder{
+			InvoiceID:       inv.ID,
+			InvoiceNumber:   invoiceNumber(inv),
+			CustomerID:      inv.CustomerID,
+			Currency:        inv.Currency,
+			AmountTotal:     inv.Total,
+			AmountRemaining: inv.AmountRemaining,
+		},
+		customer: c,
+	}
+}
+
+func (p previewSample) response() dto.PreviewSampleInvoice {
+	return dto.PreviewSampleInvoice{
+		InvoiceID:     p.row.InvoiceID,
+		InvoiceNumber: p.row.InvoiceNumber,
+		CustomerName:  p.customer.Name,
+		CustomerEmail: p.customer.Email,
+		AmountDue:     p.row.AmountRemaining,
+		Currency:      p.row.Currency,
+		DueDate:       lo.FromPtr(p.row.DueDate),
+	}
+}
+
+// previewMailer writes the email of each simulated step for the sample invoice, with the renderer live steps use.
+type previewMailer struct {
+	reminders   *reminderService
+	tenant      string
+	sample      previewSample
+	attachments []string
+}
+
+func (s *playbookService) newPreviewMailer(ctx context.Context, sample previewSample) (*previewMailer, error) {
+	emailCfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	if err != nil {
+		return nil, err
+	}
+	attachments := []string{}
+	if emailCfg.AttachInvoicePDF {
+		attachments = append(attachments, sample.row.InvoiceNumber+".pdf")
+	}
+
+	reminders := &reminderService{ServiceParams: s.ServiceParams}
+	return &previewMailer{reminders: reminders, tenant: reminders.tenantName(ctx), sample: sample, attachments: attachments}, nil
+}
+
+// entries adds to each email entry the email its step would send on the entry's date.
+func (m *previewMailer) entries(cfg playbook.Config, simulated []playbook.TimelineEntry) ([]dto.PreviewEntry, error) {
+	stepsByID := lo.KeyBy(cfg.Steps, func(step playbook.Step) string { return step.StepID })
+
+	out := make([]dto.PreviewEntry, 0, len(simulated))
+	for _, entry := range simulated {
+		step, isStep := stepsByID[entry.StepID]
+		if entry.Kind != playbook.EntryKindEmail || !isStep {
+			out = append(out, dto.PreviewEntry{TimelineEntry: entry})
+			continue
+		}
+
+		email, err := m.email(step, entry)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, dto.PreviewEntry{TimelineEntry: entry, Email: email})
+	}
+	return out, nil
+}
+
+func (m *previewMailer) email(step playbook.Step, entry playbook.TimelineEntry) (*dto.PreviewEmail, error) {
+	rc := reminderCtx{now: entry.At, tenant: m.tenant}
+	mail, err := m.reminders.renderStep(m.sample.row, m.sample.customer, rc, step.Tone, entry.MissedPromiseDate)
+	if err != nil {
+		return nil, err
+	}
+
+	recipients := m.sample.customer.EmailRecipients(types.EmailTypeInvoicePaymentReminder)
+	return &dto.PreviewEmail{
+		ToName:      m.sample.customer.Name,
+		ToEmail:     strings.Join(recipients, ", "),
+		Subject:     mail.subject,
+		Body:        mail.body,
+		Attachments: m.attachments,
+		Delivery:    lo.Ternary(entry.NeedsApproval, types.PlaybookApprovalModeAsk, types.PlaybookApprovalModeAuto),
+	}, nil
 }
 
 // previewCandidates is the enabled Playbooks in match order with the draft spliced in: in place of the Playbook
@@ -95,11 +209,13 @@ func (s *playbookService) previewCandidates(ctx context.Context, editing string,
 	return out, draftID, nil
 }
 
-// previewMatches is the open overdue invoices, largest balance first, whose first matching Playbook is the draft.
-func (s *playbookService) previewMatches(ctx context.Context, candidates []playbook.Candidate, draftID string) ([]dto.PreviewMatchedInvoice, error) {
+// previewMatches is the open overdue invoices, largest balance first, whose first matching Playbook is the draft, and
+// the sample the preview writes its emails for: the first of them, else the built-in one.
+func (s *playbookService) previewMatches(ctx context.Context, candidates []playbook.Candidate, draftID string) ([]dto.PreviewMatchedInvoice, previewSample, error) {
+	sample := builtInPreviewSample()
 	invoices, customers, methods, err := s.previewInvoices(ctx)
 	if err != nil {
-		return nil, err
+		return nil, sample, err
 	}
 
 	matched := []dto.PreviewMatchedInvoice{}
@@ -110,10 +226,13 @@ func (s *playbookService) previewMatches(ctx context.Context, candidates []playb
 		}
 		hit, ok, err := playbook.MatchPlaybook(candidates, playbookSubject(inv, c, methods[lo.FromPtr(inv.SubscriptionID)]))
 		if err != nil {
-			return nil, err
+			return nil, sample, err
 		}
 		if !ok || hit.PlaybookID != draftID {
 			continue
+		}
+		if len(matched) == 0 {
+			sample = newPreviewSample(inv, c)
 		}
 		matched = append(matched, dto.PreviewMatchedInvoice{
 			InvoiceID:     inv.ID,
@@ -123,7 +242,7 @@ func (s *playbookService) previewMatches(ctx context.Context, candidates []playb
 			Currency:      inv.Currency,
 		})
 	}
-	return matched, nil
+	return matched, sample, nil
 }
 
 // previewInvoices reads the open overdue invoices the preview matches, their customers, and the collection method

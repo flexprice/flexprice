@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +86,73 @@ func TestPlaybookPreview_TimelinesPerScenario(t *testing.T) {
 	assert.Equal(t, []string{"s1", "s2"}, []string{entries[1].StepID, entries[2].StepID})
 	assert.Equal(t, playbook.EntryKindEmail, entries[1].Kind)
 	assert.False(t, entries[1].At.Before(start.AddDate(0, 0, 3)), "the first step waits its days from overdue")
+}
+
+func TestPlaybookPreview_EmailsForTheSampleInvoice(t *testing.T) {
+	f, ctx := dunningFixture(t)
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: true})
+	start := types.UTCDay(clock.Now())
+
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "none"})
+	require.NoError(t, err)
+	assert.Equal(t, dto.PreviewSampleInvoice{
+		InvoiceID: "a1", InvoiceNumber: "INV-a1", CustomerName: "Acme", CustomerEmail: "ap@acme.test",
+		AmountDue: decimal.NewFromInt(11000), Currency: "usd", DueDate: start,
+	}, resp.SampleInvoice, "the first matched invoice, played as falling due today")
+
+	entries := resp.Timelines[0].Entries
+	assert.Nil(t, entries[0].Email, "an event carries no email")
+	friendly, final := entries[1], entries[2]
+	require.NotNil(t, friendly.Email)
+	require.NotNil(t, final.Email)
+
+	subject, body, err := renderReminder(types.ReminderToneFriendly, "Acme", "Flex", reminderInvoice{number: "INV-a1", currency: "usd", remaining: decimal.NewFromInt(11000), due: start}, friendly.At)
+	require.NoError(t, err)
+	assert.Equal(t, dto.PreviewEmail{
+		ToName: "Acme", ToEmail: "ap@acme.test", Subject: subject, Body: body,
+		Attachments: []string{"INV-a1.pdf"}, Delivery: types.PlaybookApprovalModeAsk,
+	}, *friendly.Email, "the live step's text, on the step's own date")
+	assert.Contains(t, final.Email.Body, fmt.Sprintf("%d days overdue", types.CalendarDaysBetween(start, final.At)))
+	assert.True(t, strings.HasPrefix(final.Email.Subject, "Final notice:"), "each step writes in its own tone")
+}
+
+func TestPlaybookPreview_BuiltInSampleWhenNothingMatches(t *testing.T) {
+	f, ctx := dunningFixture(t)
+	f.withEmail(t, ctx, emailSetup{provider: true, enabled: true, attachPDF: false})
+	euro := `{"conditions":[{"field":"invoice.currency","op":"eq","value":"eur"}],"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly","approval_mode":"auto"}]}`
+
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(euro), Scenario: "none"})
+	require.NoError(t, err)
+	assert.Empty(t, resp.MatchedInvoices)
+	assert.Empty(t, resp.SampleInvoice.InvoiceID, "the built-in sample is no real invoice")
+	assert.Equal(t, "Acme Analytics", resp.SampleInvoice.CustomerName)
+
+	email := resp.Timelines[0].Entries[1].Email
+	require.NotNil(t, email)
+	assert.Equal(t, "billing@acme.example", email.ToEmail)
+	assert.Contains(t, email.Body, "Hi Acme Analytics,")
+	assert.Contains(t, email.Body, "Flex Billing", "signed with the tenant's name")
+	assert.Equal(t, []string{}, email.Attachments, "no PDF when the email settings do not attach it")
+	assert.Equal(t, types.PlaybookApprovalModeAuto, email.Delivery)
+}
+
+func TestPlaybookPreview_StepAfterAMissedPromiseCitesIt(t *testing.T) {
+	f, ctx := dunningFixture(t)
+
+	resp, err := f.svc.PreviewPlaybook(ctx, dto.PreviewPlaybookRequest{Config: json.RawMessage(matchAllConfig), Scenario: "promise_missed"})
+	require.NoError(t, err)
+	entries := resp.Timelines[0].Entries
+
+	promise, ok := lo.Find(entries, func(e dto.PreviewEntry) bool { return e.Title == "Promise to pay" })
+	require.True(t, ok)
+	promised := promise.At.AddDate(0, 0, 7)
+	missedLine := "You let us know payment would arrive by " + promised.Format("Jan 2")
+
+	emails := lo.Filter(entries, func(e dto.PreviewEntry, _ int) bool { return e.Email != nil })
+	require.Len(t, emails, 2)
+	assert.NotContains(t, emails[0].Email.Body, "You let us know", "the first email comes before any promise")
+	assert.Equal(t, "Promise missed", emails[1].Badge)
+	assert.Contains(t, emails[1].Email.Body, "Hi Acme,\n\n"+missedLine)
 }
 
 func TestPlaybookPreview_Rejects(t *testing.T) {
