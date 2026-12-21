@@ -461,6 +461,10 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 		baseQuery += " AND external_customer_id = ?"
 		args = append(args, params.ExternalCustomerID)
 	}
+	if len(params.ExternalCustomerIDs) > 0 {
+		baseQuery += " AND external_customer_id IN ?"
+		args = append(args, params.ExternalCustomerIDs)
+	}
 	if params.EventName != "" {
 		baseQuery += " AND event_name = ?"
 		args = append(args, params.EventName)

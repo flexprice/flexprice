@@ -9,7 +9,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -22,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google/externalaccount"
 	"google.golang.org/api/option"
 	servicecontrol "google.golang.org/api/servicecontrol/v1"
@@ -192,6 +195,22 @@ func (c *client) AwsSecurityCredentials(ctx context.Context, _ externalaccount.S
 	}, nil
 }
 
+// statusCapturingTransport records the last HTTP status returned during a WIF exchange so callers
+// can distinguish 4xx credential rejections from transport failures and 5xx upstream outages.
+type statusCapturingTransport struct {
+	base       http.RoundTripper
+	lastStatus atomic.Int32
+}
+
+func (t *statusCapturingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.lastStatus.Store(0)
+	resp, err := t.base.RoundTrip(req)
+	if err == nil && resp != nil {
+		t.lastStatus.Store(int32(resp.StatusCode)) // #nosec G115 -- HTTP status codes fit in int32
+	}
+	return resp, err
+}
+
 func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servicecontrol.Service, error) {
 	if credentialsJSON == "" {
 		return nil, ierr.NewError("credentials_json is required").
@@ -224,7 +243,19 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 			Mark(ierr.ErrValidation)
 	}
 
-	tokenSource, err := externalaccount.NewTokenSource(ctx, externalaccount.Config{
+	httpClient := http.Client{}
+	if existingClient, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && existingClient != nil {
+		httpClient = *existingClient
+	}
+	baseTransport := httpClient.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	tracker := &statusCapturingTransport{base: baseTransport}
+	httpClient.Transport = tracker
+	exchangeCtx := context.WithValue(ctx, oauth2.HTTPClient, &httpClient)
+
+	tokenSource, err := externalaccount.NewTokenSource(exchangeCtx, externalaccount.Config{
 		Audience:                       parsed.Audience,
 		SubjectTokenType:               awsSubjectTokenType,
 		TokenURL:                       parsed.TokenURL,
@@ -238,6 +269,12 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 			Mark(ierr.ErrValidation)
 	}
 
+	// Flexprice's own AWS identity is checked first: the token exchange below would flatten its
+	// failure into the tenant's error, and callers must tell the two apart (ErrSystem vs the tenant's).
+	if _, err := c.AwsSecurityCredentials(ctx, externalaccount.SupplierOptions{}); err != nil {
+		return nil, err
+	}
+
 	// Force the AWS -> GCP federated token -> service-account impersonation exchange now, so a
 	// misconfigured pool/provider/binding fails here with GCP's own error rather than later at
 	// report time.
@@ -248,9 +285,15 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 		// kept verbatim.
 		reason := utils.RedactSecrets(err.Error(), parsed.Audience, parsed.ServiceAccountImpersonationURL, c.roleArn)
 		c.logger.Error(ctx, "gcp marketplace wif exchange failed", "error", reason)
+		// Only a 4xx response from GCP STS / IAM Credentials means the tenant's WIF config was
+		// rejected; transport timeouts and 5xx outages are transient upstream failures.
+		sentinel := ierr.ErrHTTPClient
+		if status := int(tracker.lastStatus.Load()); status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+			sentinel = ierr.ErrValidation
+		}
 		return nil, ierr.NewError(reason).
 			WithHint("Could not complete the workload identity federation exchange. Verify the workload identity pool, provider, and service account binding.").
-			Mark(ierr.ErrValidation)
+			Mark(sentinel)
 	}
 
 	svc, err := servicecontrol.NewService(ctx, option.WithTokenSource(tokenSource))

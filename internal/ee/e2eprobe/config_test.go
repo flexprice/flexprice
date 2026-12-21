@@ -58,7 +58,7 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if !c.Enabled || c.DryRun || c.OTEL.Enabled || c.LogLevel != "info" || c.ListenerPort != 8765 {
+	if !c.Enabled || c.DryRun || c.LogLevel != "info" || c.ListenerPort != 8765 {
 		t.Errorf("defaults mismatch: %+v", c)
 	}
 	if c.SuiteFile != "" || c.WebhookToken != "" {

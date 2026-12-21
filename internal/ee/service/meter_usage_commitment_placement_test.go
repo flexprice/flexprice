@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -44,6 +45,7 @@ func placementFixture(
 	line.OveragePrice, line.PerWindow = overagePrice, true
 	sc := stacked("cmt_w", 0, []int{0, 1, 2, 3, 4, 5}, []*usageLine{line}, 2, 2, 2, 2, 2, 2)
 	sc.Binding, sc.CommittedPrice = true, committed
+	sc.Measurement = measurement
 	sc.Period = commitmentPeriod{Amount: amountOf(intDec(12)), Capacity: intDec(12)}
 	stack := &commitmentStack{
 		Type:        types.COMMITMENT_TYPE_QUANTITY,
@@ -187,7 +189,7 @@ func TestWindowPlacer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			loader, billing, midnight := placementFixture(t, tt.measurement, tt.committed, tt.overagePrice)
 			period := types.Period{Start: midnight, End: midnight.Add(time.Duration(tt.periodHours) * time.Hour)}
-			p := newWindowPlacer(context.Background(), loader, billing, tt.window, nil, period)
+			p := newWindowPlacer(context.Background(), loader, billing, tt.window, nil, period, nil)
 			for _, row := range billing.lines {
 				switch kind := types.CommitmentLineKind(row.Metadata[types.MetadataKeyCommitmentLineKind]); kind {
 				case types.CommitmentLineUtilized:
@@ -251,8 +253,31 @@ func TestWindowPlacer(t *testing.T) {
 func TestWindowPlacerLeavesALineWithAnUnplaceableCharge(t *testing.T) {
 	flat := &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: intDec(1)}
 	loader, billing, midnight := placementFixture(t, types.CommitmentMeasurementWindow, flat, nil)
-	p := newWindowPlacer(context.Background(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: midnight, End: midnight.Add(6 * time.Hour)})
+	p := newWindowPlacer(context.Background(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: midnight, End: midnight.Add(6 * time.Hour)}, nil)
 	p.utilized("cmt_w", "li_w", intDec(2), intDec(2))
 	p.overage("li_w", types.CommitmentLinePlain, intDec(5), intDec(1))
 	require.Nil(t, p.windows("li_w"))
+}
+
+func TestWindowPlacerProjectedInstalmentCut(t *testing.T) {
+	flat := &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: intDec(1)}
+	loader, billing, start := placementFixture(t, types.CommitmentMeasurementWindow, flat, nil)
+	end := start.Add(6 * time.Hour)
+	cut := start.Add(3*time.Hour + 30*time.Minute)
+	instalments := map[string][]*billingterm.Instalment{"cmt_w": {{
+		ServicePeriodStart: start,
+		ServicePeriodEnd:   end,
+		Amount:             intDec(6),
+	}}}
+	first := newWindowPlacer(t.Context(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: start, End: cut}, instalments)
+	got := first.capacityByLine["li_w"].AllocatedCommitmentCost
+	require.True(t, got.Equal(intDec(3)), "first range allocated %s", got)
+
+	stack := billing.stacks[0]
+	stack.Windows = stack.Windows[3:]
+	stack.Commitments[0].PoolOf = stack.Commitments[0].PoolOf[3:]
+	billing.allocs[0].Commitments[0].Takes = nil
+	second := newWindowPlacer(t.Context(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: cut, End: end}, instalments)
+	total := got.Add(second.capacityByLine["li_w"].AllocatedCommitmentCost)
+	require.True(t, total.Equal(intDec(6)), "adjacent ranges allocated %s", total)
 }

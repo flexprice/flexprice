@@ -42,7 +42,6 @@ type Config struct {
 	WebhookToken string // E2EPROBE_WEBHOOK_TOKEN; shared secret the inbox requires when set
 
 	Slack SlackConfig
-	OTEL  OTELConfig
 
 	// Warnings are malformed or removed env vars; main logs them once the
 	// logger exists.
@@ -54,10 +53,6 @@ type SlackConfig struct {
 	// BotToken wins over WebhookURL and requires Channel.
 	BotToken string
 	Channel  string
-}
-
-type OTELConfig struct {
-	Enabled bool
 }
 
 // removedEnv maps env vars the suite file replaced to the suite key to use.
@@ -100,9 +95,6 @@ func LoadConfig() (*Config, error) {
 			WebhookURL: os.Getenv("E2EPROBE_SLACK_WEBHOOK_URL"),
 			BotToken:   os.Getenv("E2EPROBE_SLACK_BOT_TOKEN"),
 			Channel:    os.Getenv("E2EPROBE_SLACK_CHANNEL"),
-		},
-		OTEL: OTELConfig{
-			Enabled: getBool("E2EPROBE_OTEL_ENABLED", false),
 		},
 	}
 	if c.StateFile == "" {
