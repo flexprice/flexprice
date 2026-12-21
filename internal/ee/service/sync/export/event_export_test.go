@@ -207,9 +207,10 @@ func TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly(t *testing
 	}
 }
 
-// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages seeds one event
-// fanned out to more than a page of meters (same id and timestamp) plus a row
-// on the previous UTC day, so paging must split days and key on meter_id too.
+// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages seeds more than a
+// page of rows sharing id and timestamp, in customer pairs per meter, offset
+// so a page boundary splits a pair, plus a row on the previous UTC day. Paging
+// must split days and key on both customer and meter.
 func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	tenantID := "tenant-5"
 	envID := "env-5"
@@ -234,10 +235,10 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 				EventName:          "batched_event",
 				Timestamp:          ts,
 				IngestedAt:         now,
-				ExternalCustomerID: "cust-batch",
+				ExternalCustomerID: fmt.Sprintf("cust-%d", i%2),
 				Properties:         map[string]interface{}{},
 			},
-			MeterID:    fmt.Sprintf("meter-%05d", i),
+			MeterID:    fmt.Sprintf("meter-%05d", (i+1)/2),
 			QtyTotal:   decimal.NewFromInt(1),
 			UniqueHash: fmt.Sprintf("hash-%d", i),
 		})
@@ -266,7 +267,7 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 		if r.ID == "id" {
 			t.Fatalf("header row repeated inside the CSV")
 		}
-		key := r.ID + "/" + r.MeterID
+		key := r.ID + "/" + r.ExternalCustomerID + "/" + r.MeterID
 		if seen[key] {
 			t.Fatalf("row %s exported twice", key)
 		}

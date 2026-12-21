@@ -1161,7 +1161,7 @@ func propertiesString(p map[string]string) string {
 }
 
 // GetMeterUsageForExport mirrors the ClickHouse keyset page: newest first by
-// (timestamp, id, meter_id), rows strictly after `after`.
+// (timestamp, id, external_customer_id, meter_id), rows strictly after `after`.
 func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.MeterUsageExportCursor) ([]*events.MeterUsage, error) {
 	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)
 
@@ -1183,16 +1183,19 @@ func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, st
 }
 
 func exportCursorOf(rec *events.MeterUsage) events.MeterUsageExportCursor {
-	return events.MeterUsageExportCursor{Timestamp: rec.Timestamp, ID: rec.ID, MeterID: rec.MeterID}
+	return events.MeterUsageExportCursor{Timestamp: rec.Timestamp, ID: rec.ID, ExternalCustomerID: rec.ExternalCustomerID, MeterID: rec.MeterID}
 }
 
-// exportKeyAfter reports whether a sorts after b by (timestamp, id, meter_id).
+// exportKeyAfter reports whether a sorts after b by the export key.
 func exportKeyAfter(a, b events.MeterUsageExportCursor) bool {
 	if !a.Timestamp.Equal(b.Timestamp) {
 		return a.Timestamp.After(b.Timestamp)
 	}
 	if a.ID != b.ID {
 		return a.ID > b.ID
+	}
+	if a.ExternalCustomerID != b.ExternalCustomerID {
+		return a.ExternalCustomerID > b.ExternalCustomerID
 	}
 	return a.MeterID > b.MeterID
 }

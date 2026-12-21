@@ -174,7 +174,7 @@ func (e *MeterUsageEventsExporter) WriteData(ctx context.Context, request *dto.E
 	return totalRecords, nil
 }
 
-// writeDay pages one day newest first by (timestamp, id, meter_id).
+// writeDay pages one day newest first by the export key.
 func (e *MeterUsageEventsExporter) writeDay(ctx context.Context, out *csvBatches, start, end time.Time, customerIDs []string) (int, error) {
 	written := 0
 	var after *events.MeterUsageExportCursor
@@ -206,7 +206,7 @@ func (e *MeterUsageEventsExporter) writeDay(ctx context.Context, out *csvBatches
 			return written, nil
 		}
 		last := page[len(page)-1]
-		after = &events.MeterUsageExportCursor{Timestamp: last.Timestamp, ID: last.ID, MeterID: last.MeterID}
+		after = &events.MeterUsageExportCursor{Timestamp: last.Timestamp, ID: last.ID, ExternalCustomerID: last.ExternalCustomerID, MeterID: last.MeterID}
 	}
 }
 

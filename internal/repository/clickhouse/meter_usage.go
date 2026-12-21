@@ -1236,7 +1236,7 @@ func (r *MeterUsageRepository) GetMeterUsageForExport(ctx context.Context, start
 		  AND environment_id = ?
 		  AND timestamp >= ?
 		  AND timestamp < ?` + customerClause + afterClause + `
-		ORDER BY timestamp DESC, id DESC, meter_id DESC
+		ORDER BY timestamp DESC, id DESC, external_customer_id DESC, meter_id DESC
 		LIMIT ?
 		SETTINGS max_memory_usage = 96636764160, do_not_merge_across_partitions_select_final = 1
 	`
@@ -1306,7 +1306,7 @@ func exportAfterClause(after *events.MeterUsageExportCursor) (string, []interfac
 	if after == nil {
 		return "", nil
 	}
-	return "\n\t\t  AND (timestamp, id, meter_id) < (?, ?, ?)", []interface{}{after.Timestamp, after.ID, after.MeterID}
+	return "\n\t\t  AND (timestamp, id, external_customer_id, meter_id) < (?, ?, ?, ?)", []interface{}{after.Timestamp, after.ID, after.ExternalCustomerID, after.MeterID}
 }
 
 // CountMeterUsageForExport returns an approximate row count for the export window.

@@ -8,13 +8,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// MeterUsageExportCursor is the last row of an export page. One event
-// yields a row per matching meter with the same id and timestamp, so
-// meter_id is part of the key.
+// MeterUsageExportCursor is the last row of an export page. Rows sharing
+// id and timestamp differ by customer or meter (one event yields a row per
+// matching meter; event ids are caller-supplied), so both are in the key.
 type MeterUsageExportCursor struct {
-	Timestamp time.Time
-	ID        string
-	MeterID   string
+	Timestamp          time.Time
+	ID                 string
+	ExternalCustomerID string
+	MeterID            string
 }
 
 // MeterUsage represents a meter-level usage record in the meter_usage ClickHouse table.
@@ -308,7 +309,7 @@ type MeterUsageRepository interface {
 	GetDetailedAnalytics(ctx context.Context, params *MeterUsageDetailedAnalyticsParams) ([]*MeterUsageDetailedResult, error)
 
 	// GetMeterUsageForExport returns one page of [startTime, endTime), newest
-	// first by (timestamp, id, meter_id), starting after `after` when set.
+	// first by (timestamp, id, external_customer_id, meter_id), after `after`.
 	// Non-empty externalCustomerIDs limits rows to those customers.
 	GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *MeterUsageExportCursor) ([]*MeterUsage, error)
 
