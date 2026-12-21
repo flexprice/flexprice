@@ -27,7 +27,7 @@ type breakdownSQL struct {
 	keyAliases map[usageanalytics.Key]string
 }
 
-// breakdownSQLBuilder builds the usage breakdown query. The inner "priced" CTE prices every event inside a
+// breakdownSQLBuilder builds the usage breakdown query. The inner "priced" CTE prices grouped quantities inside a
 // line window; the outer levels filter, group, sort, page and total, and never depend on pricing.
 type breakdownSQLBuilder struct {
 	params *usageanalytics.QueryParams
@@ -39,12 +39,10 @@ type breakdownSQLBuilder struct {
 
 func buildBreakdownSQL(params *usageanalytics.QueryParams) *breakdownSQL {
 	b := &breakdownSQLBuilder{params: params, query: params.Query}
-	b.collectKeys()
+	b.keys = b.query.Keys()
 
 	var sb strings.Builder
 	sb.WriteString("WITH\n")
-	sb.WriteString(b.linesCTE())
-	sb.WriteString(",\n")
 	sb.WriteString(b.pricedCTE())
 	sb.WriteString(",\n")
 	sb.WriteString(b.groupedCTE())
@@ -58,13 +56,11 @@ func buildBreakdownSQL(params *usageanalytics.QueryParams) *breakdownSQL {
 // buildPointsSQL returns amount per window for each page row (pageGroups, in GroupBy order).
 func buildPointsSQL(params *usageanalytics.QueryParams, pageGroups [][]string) *breakdownSQL {
 	b := &breakdownSQLBuilder{params: params, query: params.Query, window: true}
-	b.collectKeys()
+	b.keys = b.query.Keys()
 	groupCols := b.groupAliases()
 
 	var sb strings.Builder
 	sb.WriteString("WITH\n")
-	sb.WriteString(b.linesCTE())
-	sb.WriteString(",\n")
 	sb.WriteString(b.pricedCTE())
 	sb.WriteString(",\n")
 	sb.WriteString(fmt.Sprintf("filtered AS (\n    SELECT *\n    FROM priced%s\n)\n", b.filterWhere(groupCols)))
@@ -85,8 +81,8 @@ func (b *breakdownSQLBuilder) result(query string) *breakdownSQL {
 }
 
 // windowExpr is the local date that starts the event's window, in the query timezone.
-func (b *breakdownSQLBuilder) windowExpr() string {
-	day := fmt.Sprintf("toDate(mu.timestamp, %s)", sqlStringLiteral(b.query.Timezone.String()))
+func (b *breakdownSQLBuilder) windowExpr(stamp string) string {
+	day := fmt.Sprintf("toDate(%s, %s)", stamp, sqlStringLiteral(b.query.Timezone.String()))
 	switch b.query.WindowSize {
 	case types.WindowSizeWeek:
 		return fmt.Sprintf("toStartOfWeek(%s, 0)", day) // Sunday, as in usage analytics
@@ -109,26 +105,6 @@ func (b *breakdownSQLBuilder) bind(name string, value any) string {
 	return "@" + name
 }
 
-func (b *breakdownSQLBuilder) collectKeys() {
-	add := func(k usageanalytics.Key) {
-		if !lo.Contains(b.keys, k) {
-			b.keys = append(b.keys, k)
-		}
-	}
-	for _, k := range b.query.GroupBy {
-		add(k)
-	}
-	if b.query.Columns != nil {
-		add(*b.query.Columns)
-	}
-	for _, f := range b.query.Filters {
-		add(f.Key)
-	}
-	for _, m := range b.query.Metrics {
-		add(m.Key)
-	}
-}
-
 func keyAlias(i int) string { return fmt.Sprintf("k%d", i) }
 
 func (b *breakdownSQLBuilder) alias(k usageanalytics.Key) string {
@@ -136,9 +112,12 @@ func (b *breakdownSQLBuilder) alias(k usageanalytics.Key) string {
 }
 
 // keyExpr reads a key from an event row (mu) joined to its line window (l).
-func (b *breakdownSQLBuilder) keyExpr(k usageanalytics.Key) string {
+func (b *breakdownSQLBuilder) keyExpr(k usageanalytics.Key, stamp string) string {
 	switch k.Kind {
 	case usageanalytics.KeyProperty:
+		if read := b.params.Rollup; read != nil {
+			return fmt.Sprintf("toString(mu.f%d)", read.Slots[k.Property])
+		}
 		// JSONExtractString returns '' for numbers, so non-strings are read raw.
 		name := sqlStringLiteral(k.Property)
 		return fmt.Sprintf("if(JSONType(mu.properties, %[1]s) = 'String', JSONExtractString(mu.properties, %[1]s), JSONExtractRaw(mu.properties, %[1]s))", name)
@@ -151,7 +130,7 @@ func (b *breakdownSQLBuilder) keyExpr(k usageanalytics.Key) string {
 	case usageanalytics.KeySubLineItemID:
 		return "l.line_id"
 	case usageanalytics.KeyMonth:
-		return fmt.Sprintf("formatDateTime(mu.timestamp, '%%Y-%%m', %s)", sqlStringLiteral(b.query.Timezone.String()))
+		return fmt.Sprintf("formatDateTime(%s, '%%Y-%%m', %s)", stamp, sqlStringLiteral(b.query.Timezone.String()))
 	}
 	panic(fmt.Sprintf("usageanalytics: unhandled key kind %q", k.Kind))
 }
@@ -214,10 +193,10 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 }
 
 // linesCTE has one row per line slice.
-func (b *breakdownSQLBuilder) linesCTE() string {
+func (b *breakdownSQLBuilder) linesCTE(prefix string, slices []lineSlice) string {
 	var lineIDs, meterIDs, featureIDs, customerIDs, prices, listPrices []string
 	var starts, ends, primary []int64
-	for _, sl := range lineSlices(b.query, b.params.Lines) {
+	for _, sl := range slices {
 		lineIDs = append(lineIDs, sl.line.LineItemID)
 		meterIDs = append(meterIDs, sl.line.MeterID)
 		featureIDs = append(featureIDs, sl.line.FeatureID)
@@ -228,7 +207,7 @@ func (b *breakdownSQLBuilder) linesCTE() string {
 		listPrices = append(listPrices, sl.line.ListUnitPrice.String())
 		primary = append(primary, lo.Ternary[int64](sl.primary, 1, 0))
 	}
-	return fmt.Sprintf(`lines AS (
+	return prefix + fmt.Sprintf(`lines AS (
     SELECT
         l.1 AS line_id,
         l.2 AS meter_id,
@@ -241,60 +220,95 @@ func (b *breakdownSQLBuilder) linesCTE() string {
         l.9 = 1 AS is_primary
     FROM (SELECT arrayJoin(arrayZip(%[2]s, %[3]s, %[4]s, %[5]s, %[6]s, %[7]s, %[8]s, %[9]s, %[10]s)) AS l)
 )`, usagePriceScale,
-		b.bind("line_ids", lineIDs), b.bind("line_meter_ids", meterIDs), b.bind("line_feature_ids", featureIDs),
-		b.bind("line_customer_ids", customerIDs), b.bind("line_starts", starts), b.bind("line_ends", ends),
-		b.bind("line_unit_prices", prices), b.bind("line_list_unit_prices", listPrices), b.bind("line_primary", primary))
+		b.bind(prefix+"line_ids", lineIDs), b.bind(prefix+"line_meter_ids", meterIDs), b.bind(prefix+"line_feature_ids", featureIDs),
+		b.bind(prefix+"line_customer_ids", customerIDs), b.bind(prefix+"line_starts", starts), b.bind(prefix+"line_ends", ends),
+		b.bind(prefix+"line_unit_prices", prices), b.bind(prefix+"line_list_unit_prices", listPrices), b.bind(prefix+"line_primary", primary))
 }
 
-// pricedCTE has one row per event × matching line window, with its amount and every key the query uses.
+// Aggregate quantities at a constant price before doing Decimal256 multiplications.
+// Keep all dimension values until the outer query computes distincts and global totals.
 func (b *breakdownSQLBuilder) pricedCTE() string {
-	customers := lo.Uniq(lo.FlatMap(b.params.Lines, func(l usageanalytics.LineWindow, _ int) []string { return l.ExternalCustomerIDs }))
-	meters := lo.Uniq(lo.Map(b.params.Lines, func(l usageanalytics.LineWindow, _ int) string { return l.MeterID }))
-	minStart := lo.MinBy(b.params.Lines, func(a, b usageanalytics.LineWindow) bool { return a.Start.Before(b.Start) }).Start
-	maxEnd := lo.MaxBy(b.params.Lines, func(a, b usageanalytics.LineWindow) bool { return a.End.After(b.End) }).End
+	var ctes, branches []string
+	b.bind("tenant_id", b.params.TenantID)
+	b.bind("environment_id", b.params.EnvironmentID)
+	for _, read := range b.usageReads() {
+		prefix := ""
+		if read.table == dailyUsageTable {
+			prefix = "daily_"
+		}
+		ctes = append(ctes, b.linesCTE(prefix, read.slices))
+		branches = append(branches, b.quantitySQL(prefix, read))
+	}
+	ctes = append(ctes, "quantities AS (\n"+strings.Join(branches, "\n    UNION ALL\n")+"\n)")
+	ctes = append(ctes, fmt.Sprintf(`priced AS (
+    SELECT *, toDecimal256(qty, %[1]d) * unit_price AS amount,
+              toDecimal256(qty, %[1]d) * list_unit_price AS subtotal
+    FROM quantities
+)`, usageQtyScale))
+	return strings.Join(ctes, ",\n")
+}
 
-	cols := []string{
-		"mu.qty_total AS qty",
-		"l.line_id AS line_id",
-		"l.is_primary AS is_primary",
-		fmt.Sprintf("toDecimal256(mu.qty_total, %d) * l.unit_price AS amount", usageQtyScale),
-		fmt.Sprintf("toDecimal256(mu.qty_total, %d) * l.list_unit_price AS subtotal", usageQtyScale),
-	}
-	for i, k := range b.keys {
-		cols = append(cols, fmt.Sprintf("%s AS %s", b.keyExpr(k), keyAlias(i)))
-	}
-	if b.window {
-		cols = append(cols, b.windowExpr()+" AS w")
-	}
-
-	final := ""
-	if b.query.Deduplicate {
+func (b *breakdownSQLBuilder) quantitySQL(prefix string, read usageRead) string {
+	stamp, qty, count, final := "mu.timestamp", "mu.qty_total", "count()", ""
+	if read.table == dailyUsageTable {
+		stamp, qty, count = "mu.bucket_start", "mu.quantity", "toUInt64(sum(mu.event_count))"
+	} else if b.query.Deduplicate {
 		final = " FINAL"
 	}
-	return fmt.Sprintf(`priced AS (
-    SELECT
+	cols := []string{"l.line_id AS line_id", "l.is_primary AS is_primary", "l.unit_price AS unit_price", "l.list_unit_price AS list_unit_price",
+		"sum(toDecimal128(" + qty + ", 15)) AS qty", count + " AS events"}
+	groups := []string{"l.line_id", "l.is_primary", "l.unit_price", "l.list_unit_price"}
+	for i, k := range b.keys {
+		cols = append(cols, b.keyExpr(k, stamp)+" AS "+keyAlias(i))
+		groups = append(groups, keyAlias(i))
+	}
+	if b.window {
+		cols = append(cols, b.windowExpr(stamp)+" AS w")
+		groups = append(groups, "w")
+	}
+	var customers, meters []string
+	for _, sl := range read.slices {
+		customers = append(customers, sl.customer)
+		meters = append(meters, sl.line.MeterID)
+	}
+	return fmt.Sprintf(`    SELECT
         %s
-    FROM meter_usage AS mu%s
-    INNER JOIN lines AS l ON mu.meter_id = l.meter_id AND mu.external_customer_id = l.customer_id
-    WHERE mu.tenant_id = %s
-      AND mu.environment_id = %s
+    FROM %s AS mu%s
+    INNER JOIN %slines AS l ON mu.meter_id = l.meter_id AND mu.external_customer_id = l.customer_id
+    WHERE mu.tenant_id = @tenant_id
+      AND mu.environment_id = @environment_id
       AND mu.external_customer_id IN %s
       AND mu.meter_id IN %s
-      AND mu.timestamp >= %s
-      AND mu.timestamp < %s
-      AND mu.timestamp >= l.w_start
-      AND mu.timestamp < l.w_end
-)`, strings.Join(cols, ",\n        "), final,
-		b.bind("tenant_id", b.params.TenantID), b.bind("environment_id", b.params.EnvironmentID),
-		b.bind("customer_ids", customers), b.bind("meter_ids", meters),
-		b.bind("min_start", minStart.UTC().Truncate(time.Second)), b.bind("max_end", maxEnd.UTC().Truncate(time.Second)))
+      AND (%s)
+      AND %s >= l.w_start AND %s < l.w_end
+    GROUP BY %s`, strings.Join(cols, ",\n        "), read.table, final, prefix,
+		b.bind(prefix+"customer_ids", lo.Uniq(customers)), b.bind(prefix+"meter_ids", lo.Uniq(meters)),
+		b.timePredicate(prefix, stamp, read.slices), stamp, stamp, strings.Join(groups, ", "))
+}
+
+// Prune gaps between partial days before the join. The join applies exact per-line bounds.
+func (b *breakdownSQLBuilder) timePredicate(prefix, stamp string, slices []lineSlice) string {
+	ranges := append([]lineSlice(nil), slices...)
+	sort.Slice(ranges, func(i, j int) bool { return ranges[i].start < ranges[j].start })
+	var terms []string
+	for i := 0; i < len(ranges); {
+		start, end := ranges[i].start, ranges[i].end
+		i++
+		for i < len(ranges) && ranges[i].start <= end {
+			end = max(end, ranges[i].end)
+			i++
+		}
+		name := fmt.Sprintf("%srange_%d_", prefix, len(terms))
+		terms = append(terms, fmt.Sprintf("(%s >= %s AND %s < %s)", stamp, b.bind(name+"from", time.Unix(start, 0).UTC()), stamp, b.bind(name+"until", time.Unix(end, 0).UTC())))
+	}
+	return strings.Join(terms, " OR ")
 }
 
 // groupedCTE filters the priced events, then aggregates per group.
 func (b *breakdownSQLBuilder) groupedCTE() string {
 	groupCols := b.groupAliases()
 	cols := append([]string{}, groupCols...)
-	cols = append(cols, "sum(amount) AS g_amount", "sum(subtotal) AS g_subtotal", "sumIf(qty, is_primary) AS g_qty", "countIf(is_primary) AS g_events")
+	cols = append(cols, "sum(amount) AS g_amount", "sum(subtotal) AS g_subtotal", "sumIf(qty, is_primary) AS g_qty", "sumIf(events, is_primary) AS g_events")
 	if b.query.Columns != nil {
 		cols = append(cols, fmt.Sprintf("sumMap(map(%s, amount)) AS g_columns", b.alias(*b.query.Columns)))
 	}
