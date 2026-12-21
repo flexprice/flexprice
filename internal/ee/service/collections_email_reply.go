@@ -73,12 +73,7 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		To: []string{thread.recipient}, Subject: thread.subject, Text: bodyText,
 	}, thread.replyToMessageID)
 	if sendErr != nil {
-		if err := s.EmailLogRepo.Update(ctx, emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()); err == nil {
-			// A mailbox answer recorded while this reply was queued waited on it; with the reply gone, it applies.
-			if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
-				s.Logger.Error(ctx, "failed to settle the reply state after a failed reply", "thread_id", threadID, "error", err)
-			}
-		}
+		s.failThreadReply(ctx, log, threadID, sendErr)
 		return nil, ierr.WithError(sendErr).WithHint("Could not send the email reply").Mark(ierr.ErrServiceUnavailable)
 	}
 	sentAt := clock.Now()
@@ -245,4 +240,16 @@ func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProvid
 		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
 	}
 	return newer, nil
+}
+
+// failThreadReply marks a console reply failed. A mailbox answer recorded while it was queued waited on it; with
+// the reply gone, that answer applies.
+func (s *reminderService) failThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, sendErr error) {
+	failed := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
+	if err := s.EmailLogRepo.Update(ctx, failed); err != nil {
+		return
+	}
+	if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
+		s.Logger.Error(ctx, "failed to settle the reply state after a failed reply", "thread_id", threadID, "error", err)
+	}
 }
