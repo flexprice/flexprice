@@ -46,6 +46,13 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 			WithHint("Set the Nylas webhook secret so the customer's answer reaches this conversation").
 			Mark(ierr.ErrInvalidOperation)
 	}
+	// Each send holds a writer connection for the provider call, so only a few run at once in a process. Taken
+	// before the log exists, so a reply refused here leaves nothing behind and can be retried with the same key.
+	release, err := acquireReplySendSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
 	if err != nil {
 		return nil, err
@@ -284,12 +291,6 @@ func replySendUncertain(err error) bool {
 // a reply already going out, and a reply after the removal is refused rather than sent from a mailbox that is gone.
 // reached reports whether Nylas was called, so a failure before that is known to have sent nothing.
 func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {
-	// Each send holds a writer connection for the provider call, so only a few run at once in a process.
-	release, err := acquireReplySendSlot(ctx)
-	if err != nil {
-		return result, false, err
-	}
-	defer release()
 	var sendErr error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {

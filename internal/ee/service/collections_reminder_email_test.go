@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -789,15 +791,12 @@ func TestReplyToThread_IsNotSentFromARemovedMailbox(t *testing.T) {
 }
 
 // Console replies hold a writer connection while they send, so only a few send at once; one beyond that waits for a
-// slot and, if none frees up, is refused for a retry without touching the database or Nylas.
+// slot and, if none frees up, is refused before its log exists, so the same key can be sent again.
 func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++ }))
-	defer srv.Close()
-	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
-	require.NoError(t, err)
-	svc := &reminderService{ServiceParams: f.params(f.reminders)}
+	p := f.params(f.reminders)
+	p.Config.Email.Nylas.WebhookSecret = "secret"
+	svc := &reminderService{ServiceParams: p}
 	wait := replySendWait
 	replySendWait = time.Millisecond
 	t.Cleanup(func() { replySendWait = wait })
@@ -805,10 +804,12 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 		replySendSlots <- struct{}{} // every slot is taken by a reply already sending
 	}
 
-	_, reached, err := svc.sendThreadReply(ctx, client, "conn_ar", "grant", emailtypes.OutboundEmail{IdempotencyKey: "reply:1"}, "")
+	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
 	require.True(t, ierr.IsServiceUnavailable(err), "refused for a retry: %v", err)
-	require.False(t, reached)
-	require.Zero(t, calls)
+	sum := sha256.Sum256([]byte("key-1"))
+	replayed, err := svc.replayThreadReply(ctx, "reply:thr_1:"+hex.EncodeToString(sum[:16]))
+	require.NoError(t, err, "no log is left, so the same key can be sent again")
+	require.Nil(t, replayed)
 
 	for range cap(replySendSlots) {
 		<-replySendSlots
