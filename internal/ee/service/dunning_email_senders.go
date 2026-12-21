@@ -379,13 +379,20 @@ func (s *reminderService) DeleteEmailSender(ctx context.Context, id string) erro
 		return ierr.NewError("email sender not found").WithHint("Email sender was not found").Mark(ierr.ErrNotFound)
 	}
 	// The grant is read before archiving, while the connection can still decrypt it. The archive runs under a lock
-	// that confirms this grant is still the stored one, so a reconnect cannot swap in a grant that is then never
-	// revoked; a reconnect waiting on the lock finds the mailbox archived and does not patch it.
+	// that confirms the grant read with the row is still the stored one, so a reconnect cannot swap in a grant that
+	// is then never revoked; a reconnect waiting on the lock finds the mailbox archived and does not patch it.
 	_, grantID, grantErr := nylasGrant(ctx, s.ServiceParams, id)
+	readHash := ""
+	if conn.Status == types.StatusPublished {
+		readHash = metadataString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
+	}
+	if grantErr == nil {
+		readHash = s.EncryptionService.Hash(grantID)
+	}
 	conn.Status = types.StatusArchived
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if grantErr == nil {
-			current, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, id, s.EncryptionService.Hash(grantID))
+		if readHash != "" {
+			current, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, id, readHash)
 			if err != nil {
 				return err
 			}

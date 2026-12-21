@@ -820,8 +820,8 @@ func TestReplyToThread_SendsAreBoundedPerProcess(t *testing.T) {
 	release()
 }
 
-// A reply Nylas may have accepted is not offered for sending again: its log stays queued and marked uncertain, and a
-// retry with the same key says to check the conversation. A rejection or rate limit sent nothing.
+// A reply Nylas may have accepted is not offered for sending again: a retry with the same key of its uncertain log
+// says to check the conversation. A rejection or rate limit sent nothing.
 func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -842,14 +842,9 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	log := &emaillog.EmailLog{
 		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
 		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
-		IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "thr_1"}, BaseModel: types.GetDefaultBaseModel(ctx),
+		IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "thr_1", emailMetaSendUncertain: "true"}, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
-	require.NoError(t, f.logs.Create(ctx, log))
-	svc.abandonThreadReply(ctx, log, "thr_1", reached, sendErr)
-	got, err := f.logs.Get(ctx, log.ID)
-	require.NoError(t, err)
-	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: it may be out")
-	require.Equal(t, "true", got.Metadata[emailMetaSendUncertain])
+	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
 
 	_, err = svc.replayThreadReply(ctx, key)
 	require.ErrorContains(t, err, "reply already attempted")

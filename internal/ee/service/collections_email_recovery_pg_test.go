@@ -14,6 +14,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -772,4 +773,88 @@ func TestQueuedConsoleReplyIsNotListedForDispatch(t *testing.T) {
 	}
 	require.Contains(t, ids, reminderID)
 	require.NotContains(t, ids, replyID)
+}
+
+// staleConnections returns the connection as it was read before a reconnect committed a new grant hash.
+type staleConnections struct {
+	connection.Repository
+	hash string
+}
+
+func (r staleConnections) Get(ctx context.Context, id string) (*connection.Connection, error) {
+	conn, err := r.Repository.Get(ctx, id)
+	if err == nil {
+		conn.Metadata["grant_hash"] = r.hash
+	}
+	return conn, err
+}
+
+// A mailbox whose grant cannot be read is still removed under the grant fence: the hash read with the row must still
+// be the stored one, so a reconnect committed meanwhile is not archived with its new grant left live at Nylas.
+func TestRemovingAMailboxWithAnUnreadableGrantIsStillFenced(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	conns := f.svc.ConnectionRepo
+	conn, err := conns.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, conns.PatchMetadata(ctx, conn, map[string]interface{}{
+		"sender_status": "reauth_required", "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
+	}, nil))
+	_, _, grantErr := nylasGrant(ctx, f.svc.ServiceParams, f.connID)
+	require.Error(t, grantErr, "the grant cannot be read")
+
+	svc := *f.svc
+	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant)}
+	err = svc.DeleteEmailSender(ctx, f.connID)
+	require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
+	_, err = conns.Get(ctx, f.connID)
+	require.NoError(t, err, "still connected")
+
+	svc.ConnectionRepo = conns
+	require.NoError(t, svc.DeleteEmailSender(ctx, f.connID), "removed once the read is current")
+}
+
+// A console reply Nylas may have accepted no longer holds the reply state once its send is over: its SENT echo,
+// whether it arrived during the send or after it, records the answer.
+func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
+	for _, echoDuringSend := range []bool{true, false} {
+		t.Run("echo during send "+strconv.FormatBool(echoDuringSend), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+			require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+			threadID, replied := f.threadState(t)
+			require.True(t, replied())
+
+			sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+			key := "reply:" + threadID + ":k"
+			log := &emaillog.EmailLog{
+				ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+				CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+				ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+				DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": threadID},
+				EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
+			}
+			require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
+			echo := f.reply("pthread-lost")
+			echo.ID = "msg-console-reply"
+			echo.From, echo.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+			echo.Date = time.Now().Add(time.Second).Unix()
+			echo.Folders = []string{"SENT"}
+			if echoDuringSend {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, echo, false, false))
+				require.True(t, replied(), "held while the reply is sending")
+			}
+
+			f.svc.abandonThreadReply(sctx, log, threadID, true, errors.New("response timed out"))
+			if !echoDuringSend {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, echo, false, false))
+			}
+			require.False(t, replied(), "the confirmed answer is recorded")
+			got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: it may be out")
+			require.Equal(t, "true", got.Metadata[emailMetaSendUncertain])
+		})
+	}
 }

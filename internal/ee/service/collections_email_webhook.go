@@ -342,7 +342,8 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 // consoleReplyWindow bounds how long a console reply counts as in flight; one stuck longer is treated as gone.
 const consoleReplyWindow = 10 * time.Minute
 
-// consoleReplyInFlight reports whether a reply to the thread was sent from the console and not yet recorded.
+// consoleReplyInFlight reports whether a reply to the thread was sent from the console and not yet recorded. One
+// whose send finished uncertain is not in flight: its echo is the only confirmation it will get.
 func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string) (bool, error) {
 	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
 		SELECT EXISTS (
@@ -350,7 +351,8 @@ func consoleReplyInFlight(ctx context.Context, p ServiceParams, threadID string)
 			  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
 			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
 			  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
-			  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4))`,
+			  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
+			  AND l.metadata->>'`+emailMetaSendUncertain+`' IS DISTINCT FROM 'true')`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, consoleReplyWindow.Seconds())
 	if err != nil {
 		return false, ierr.WithError(err).WithHint("Failed to check for a reply being sent").Mark(ierr.ErrDatabase)

@@ -261,14 +261,19 @@ func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProvid
 }
 
 // abandonThreadReply records a console reply that did not go through. One Nylas may have accepted stays queued and
-// marked uncertain, so it is not offered for sending again; a definite failure is marked failed, and a mailbox answer
-// recorded while it was queued, which waited on it, applies.
+// marked uncertain, so it is not offered for sending again; a definite failure is marked failed. Either way a mailbox
+// answer recorded while it was queued, which waited on it, applies.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
 	if reached && replySendUncertain(sendErr) {
 		uncertain := *log
 		uncertain.Metadata = lo.Assign(types.Metadata{}, log.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
 		if err := s.EmailLogRepo.Update(ctx, &uncertain); err != nil {
 			s.Logger.Error(ctx, "failed to mark a console reply as possibly sent", "thread_id", threadID, "error", err)
+			return
+		}
+		// Its echo, if it arrived while the send was running, was held for it; with the send over it applies now.
+		if err := settleAnswerHeldForConsoleReply(ctx, s.ServiceParams, threadID, log.CreatedAt); err != nil {
+			s.Logger.Error(ctx, "failed to settle the reply state after an uncertain reply", "thread_id", threadID, "error", err)
 		}
 		return
 	}
