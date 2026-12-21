@@ -866,7 +866,9 @@ func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
 				require.True(t, replied(), "held while the reply is sending")
 			}
 
-			f.svc.abandonThreadReply(sctx, log, threadID, true, errors.New("response timed out"))
+			cancelled, cancel := context.WithCancel(sctx)
+			cancel() // the request gave up waiting on the send
+			f.svc.abandonThreadReply(cancelled, log, threadID, true, context.Canceled)
 			if !tc.echoDuringSend {
 				require.NoError(t, f.svc.recordNylasMessage(ctx, echo, false, false))
 			}

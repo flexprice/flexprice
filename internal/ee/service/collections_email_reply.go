@@ -276,6 +276,7 @@ func validateThreadReply(threadID, idempotencyKey string, req *dto.SendEmailThre
 // marked uncertain, so it is not offered for sending again; a definite failure is marked failed. Either way a mailbox
 // answer recorded while it was queued, which waited on it, applies.
 func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.EmailLog, threadID string, reached bool, sendErr error) {
+	ctx = context.WithoutCancel(ctx) // the send often failed because the request was cancelled; these writes must land
 	if reached && replySendUncertain(sendErr) {
 		uncertain := *log
 		uncertain.Metadata = lo.Assign(types.Metadata{}, log.Metadata, types.Metadata{emailMetaSendUncertain: "true"})
