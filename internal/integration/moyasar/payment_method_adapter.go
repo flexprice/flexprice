@@ -49,7 +49,7 @@ func (a *PaymentMethodAdapter) ListSavedMethods(ctx context.Context, customerID 
 			Method:              pm.Type,
 			CreatedAt:           pm.CreatedAt,
 			Card:                cardDetailsFromMethod(pm),
-			InstantlyChargeable: isActive,
+			InstantlyChargeable: false,
 			IsDefault:           pm.ID == chargedMethodID,
 			Active:              isActive,
 		})
