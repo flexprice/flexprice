@@ -37,7 +37,8 @@ func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.
 		rangeEnd = q.EndDate
 	}
 
-	currencies, err := r.queryARRCurrencies(ctx, tenantID, environmentID, rangeEnd)
+	cacheTag := q.AsOf.UTC().Format(time.RFC3339Nano)
+	currencies, err := r.queryARRCurrencies(ctx, tenantID, environmentID, rangeEnd, cacheTag)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +56,7 @@ func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.
 		return nil, err
 	}
 
-	totals, err := r.queryARRWaterfallTotals(ctx, cte, params, q.Movement)
+	totals, err := r.queryARRWaterfallTotals(ctx, cte, params, cacheTag, q.Movement)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.
 		return result, nil
 	}
 
-	items, totalItems, err := r.queryARRWaterfallItems(ctx, cte, params, q.Movement, q.Limit, q.Offset)
+	items, totalItems, err := r.queryARRWaterfallItems(ctx, cte, params, cacheTag, q.Movement, q.Limit, q.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func (r *ReportsRepository) QueryARRWaterfall(ctx context.Context, q *analytics.
 	return result, nil
 }
 
-func (r *ReportsRepository) queryARRCurrencies(ctx context.Context, tenantID, environmentID string, asOf time.Time) ([]string, error) {
+func (r *ReportsRepository) queryARRCurrencies(ctx context.Context, tenantID, environmentID string, asOf time.Time, cacheTag string) ([]string, error) {
 	sql := "SELECT lower(currency) AS curr FROM (" + latestRows(r.cfg.Database, "arr_facts") + ")" +
 		" WHERE _peerdb_is_deleted = 0 AND currency != ''" +
 		" GROUP BY curr" +
@@ -92,7 +93,8 @@ func (r *ReportsRepository) queryARRCurrencies(ctx context.Context, tenantID, en
 			"environment_id": environmentID,
 			"as_of":          asOf.Format(time.DateOnly),
 		},
-		Columns: make([]analytics.ReportColumn, 1),
+		Columns:  make([]analytics.ReportColumn, 1),
+		CacheTag: cacheTag,
 	}
 	rows, err := r.run(ctx, rq)
 	if err != nil {
@@ -217,7 +219,7 @@ classified AS (
 	return cte, params, nil
 }
 
-func (r *ReportsRepository) queryARRWaterfallTotals(ctx context.Context, cte string, baseParams map[string]string, movement types.ARRWaterfallMovement) ([]analytics.ARRWaterfallPeriodTotal, error) {
+func (r *ReportsRepository) queryARRWaterfallTotals(ctx context.Context, cte string, baseParams map[string]string, cacheTag string, movement types.ARRWaterfallMovement) ([]analytics.ARRWaterfallPeriodTotal, error) {
 	sql := cte + `
 SELECT
 	toString(p.period_start),
@@ -255,9 +257,10 @@ LEFT JOIN (
 ORDER BY p.period_start ASC`
 
 	rows, err := r.run(ctx, &reportQuery{
-		SQL:     sql,
-		Params:  baseParams,
-		Columns: make([]analytics.ReportColumn, 13),
+		SQL:      sql,
+		Params:   baseParams,
+		Columns:  make([]analytics.ReportColumn, 13),
+		CacheTag: cacheTag,
 	})
 	if err != nil {
 		return nil, err
@@ -274,7 +277,7 @@ ORDER BY p.period_start ASC`
 	return totals, nil
 }
 
-func (r *ReportsRepository) queryARRWaterfallItems(ctx context.Context, cte string, baseParams map[string]string, movement types.ARRWaterfallMovement, limit, offset int) ([]analytics.ARRWaterfallItem, int, error) {
+func (r *ReportsRepository) queryARRWaterfallItems(ctx context.Context, cte string, baseParams map[string]string, cacheTag string, movement types.ARRWaterfallMovement, limit, offset int) ([]analytics.ARRWaterfallItem, int, error) {
 	params := maps.Clone(baseParams)
 	if limit < 0 {
 		limit = 0
@@ -305,9 +308,10 @@ ORDER BY abs(change) DESC, period_start DESC, customer_id ASC, product_id ASC
 LIMIT %d OFFSET %d`, where, limit, offset)
 
 	rows, err := r.run(ctx, &reportQuery{
-		SQL:     sql,
-		Params:  params,
-		Columns: make([]analytics.ReportColumn, 8),
+		SQL:      sql,
+		Params:   params,
+		Columns:  make([]analytics.ReportColumn, 8),
+		CacheTag: cacheTag,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -327,9 +331,10 @@ LIMIT %d OFFSET %d`, where, limit, offset)
 	if len(rows) == 0 && (offset > 0 || limit == 0) {
 		countSQL := cte + fmt.Sprintf(" SELECT toString(count()) FROM classified WHERE %s", where)
 		countRows, err := r.run(ctx, &reportQuery{
-			SQL:     countSQL,
-			Params:  params,
-			Columns: make([]analytics.ReportColumn, 1),
+			SQL:      countSQL,
+			Params:   params,
+			Columns:  make([]analytics.ReportColumn, 1),
+			CacheTag: cacheTag,
 		})
 		if err != nil {
 			return nil, 0, err

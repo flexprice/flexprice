@@ -19,7 +19,8 @@ type reportQuery struct {
 	Params  map[string]string
 	Columns []analytics.ReportColumn
 	// TopN: LIMIT is the view limit.
-	TopN bool
+	TopN     bool
+	CacheTag string
 }
 
 // buildInput is handed to custom builders.

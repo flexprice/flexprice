@@ -293,8 +293,8 @@ func (s *ARREventsSuite) TestBulkEventsStartWorkflow() {
 			s.Require().Len(s.temporalSvc.calls, 1)
 			call := s.temporalSvc.calls[0]
 			s.Equal("arr-compute-"+tc.eventID, call.opts.ID)
-			s.Equal(types.TemporalTaskQueueSubscription.String(), call.opts.TaskQueue)
-			s.Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, call.opts.WorkflowIDReusePolicy)
+			s.Equal(types.TemporalTaskQueueARR.String(), call.opts.TaskQueue)
+			s.Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, call.opts.WorkflowIDReusePolicy)
 			s.Equal(types.TemporalARRComputeWorkflow, call.wfType)
 			s.Equal(models.ARRComputeInput{
 				TenantID:       types.GetTenantID(ctx),

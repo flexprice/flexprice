@@ -458,6 +458,68 @@ func (s *ARRServiceSuite) TestComputeSubscription_CommitmentsWindowTerminatedLeg
 	s.True(facts[1].GrossAmount().Equal(decimal.NewFromInt(1200)))
 }
 
+func (s *ARRServiceSuite) TestComputeSubscription_LoadsCommittedUsageLine() {
+	ctx := s.GetContext()
+	mtr := &meter.Meter{
+		ID: "mtr_api", Name: "API Calls", EventName: "api_call",
+		Aggregation:   meter.Aggregation{Type: types.AggregationSum},
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, mtr))
+	usagePrice := s.mustCreatePrice(&price.Price{ID: "price_api", ProductID: "prod_api", Type: types.PRICE_TYPE_USAGE, MeterID: mtr.ID, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY, Amount: decimal.NewFromInt(1), Currency: "usd"})
+
+	jan1 := arrDate(2026, 1, 1)
+	sub := activeMonthlySub("sub_api", "cus_api", "plan_api", jan1)
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{
+		{ID: "li_api", PriceID: usagePrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: mtr.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: jan1, CommitmentType: types.COMMITMENT_TYPE_AMOUNT, CommitmentAmount: lo.ToPtr(decimal.NewFromInt(100)), CommitmentTrueUpEnabled: true},
+	})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 1)
+	s.True(facts[0].GrossAmount().Equal(decimal.NewFromInt(1200)), facts[0].GrossAmount().String())
+}
+
+func (s *ARRServiceSuite) TestComputeSubscription_WindowCommitmentKeepsPlainUsageLines() {
+	ctx := s.GetContext()
+	mtr := &meter.Meter{
+		ID: "mtr_win", Name: "Seats", EventName: "seat_usage",
+		Aggregation:   meter.Aggregation{Type: types.AggregationMax, BucketSize: types.WindowSizeHour},
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, mtr))
+	usagePrice := s.mustCreatePrice(&price.Price{ID: "price_win", ProductID: "prod_win", Type: types.PRICE_TYPE_USAGE, MeterID: mtr.ID, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY, Amount: decimal.NewFromInt(1), Currency: "usd"})
+	fixedPrice := s.mustCreateFixedPrice("price_win_base", "prod_win", 100)
+
+	jan1, mar1 := arrDate(2026, 1, 1), arrDate(2026, 3, 1)
+	sub := activeMonthlySub("sub_win", "cus_win", "plan_win", jan1)
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{
+		fixedLine("li_win_base", fixedPrice.ID, 1, jan1),
+		{ID: "li_win_usage", PriceID: usagePrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: mtr.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: jan1},
+		{ID: "li_win_late", PriceID: usagePrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: mtr.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: mar1},
+	})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 1)
+	s.True(facts[0].GrossAmount().Equal(decimal.NewFromInt(1200)), facts[0].GrossAmount().String())
+
+	s.mustCreateCommitment(&commitment.Commitment{
+		ID: "cmt_win_only", SubscriptionID: sub.ID, CustomerID: sub.CustomerID, ProductID: lo.ToPtr("prod_win"), Currency: "usd",
+		ScopeEntityType: types.CommitmentScopeMeter, ScopeEntityID: mtr.ID, Type: types.COMMITMENT_TYPE_AMOUNT, Value: decimal.NewFromInt(10),
+		Measurement: types.CommitmentMeasurementWindow, ActiveWindows: types.ActiveWindows{{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 17}}},
+		Binding: true, StartDate: jan1, CommitmentStatus: types.CommitmentStatusActive,
+	})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err = s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 1)
+	s.True(facts[0].GrossAmount().Equal(decimal.NewFromInt(30400)), facts[0].GrossAmount().String())
+}
+
 func (s *ARRServiceSuite) TestComputeSubscription_TenantIsolationAndCalcVersion() {
 	ctxA := s.GetContext()
 	ctxB := context.WithValue(ctxA, types.CtxTenantID, "tenant_other")

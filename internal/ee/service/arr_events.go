@@ -216,6 +216,6 @@ func (s *arrService) startARRComputeForEvent(ctx context.Context, eventID string
 		ScopeID:        scopeID,
 		ARRCalcVersion: version,
 	}
-	_, err = s.startARRComputeWorkflow(ctx, "arr-compute-"+eventID, enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, input)
+	_, err = s.startARRComputeWorkflow(ctx, "arr-compute-"+eventID, enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, input)
 	return err
 }

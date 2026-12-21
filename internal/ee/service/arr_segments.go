@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 )
 
 // arrDaySpan is a half-open [start, end) local-day interval; nil end means open-ended.
@@ -39,11 +40,13 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 	var endTS *time.Time
 	switch sub.SubscriptionStatus {
 	case types.SubscriptionStatusCancelled:
+		// CancelledAt is the request time; CancelAt is the effective date, e.g. earlier for a backdated cancel.
+		dates := lo.Filter([]*time.Time{sub.EndDate, sub.CancelledAt}, func(t *time.Time, _ int) bool { return t != nil && !t.IsZero() })
 		switch {
-		case sub.CancelledAt != nil && !sub.CancelledAt.IsZero():
-			endTS = sub.CancelledAt
-		case sub.EndDate != nil && !sub.EndDate.IsZero():
-			endTS = sub.EndDate
+		case sub.CancelAt != nil && !sub.CancelAt.IsZero():
+			endTS = sub.CancelAt
+		case len(dates) > 0:
+			endTS = lo.MinBy(dates, func(a, b *time.Time) bool { return a.Before(*b) })
 		case !sub.UpdatedAt.IsZero():
 			endTS = &sub.UpdatedAt
 		}

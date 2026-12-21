@@ -3560,6 +3560,7 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 			s.Logger.Info(ctx, "activated period-end pause",
 				"subscription_id", sub.ID,
 				"pause_id", pause.ID)
+			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionPaused, sub.ID)
 
 			// Skip further processing
 			return nil
@@ -3588,6 +3589,7 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 			s.Logger.Info(ctx, "activated scheduled pause",
 				"subscription_id", sub.ID,
 				"pause_id", pause.ID)
+			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionPaused, sub.ID)
 
 			// Skip further processing
 			return nil
@@ -3642,6 +3644,7 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 				"subscription_id", sub.ID,
 				"pause_id", pause.ID,
 				"pause_duration", pauseDuration)
+			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionResumed, sub.ID)
 
 			// Continue with normal processing
 		} else {
@@ -4721,7 +4724,6 @@ func (s *subscriptionService) PauseSubscription(
 		"auto_cancel_at", sub.CancelAt,
 		"proration_behavior", prorationBehavior)
 
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionPaused, subscriptionID)
 
 	return &dto.PauseSubscriptionResponse{
@@ -4897,7 +4899,6 @@ func (s *subscriptionService) ResumeSubscription(
 		"resumed_at", pause.ResumedAt,
 		"current_period_end", sub.CurrentPeriodEnd)
 
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionResumed, subscriptionID)
 
 	return &dto.ResumeSubscriptionResponse{

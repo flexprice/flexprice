@@ -106,7 +106,7 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 	}
 
 	if len(targets) == 0 {
-		if (in.Scope == types.ARRComputeScopeReplay || in.Scope == types.ARRComputeScopeEnvironment) && res.FailedCount > 0 {
+		if res.FailedCount > 0 {
 			return res, ierr.NewErrorf("ARR %s failed for one or more subscriptions", in.Scope).
 				WithHint("Some subscriptions failed during ARR compute; retry once the underlying error is resolved").
 				WithReportableDetails(map[string]interface{}{"failed_count": res.FailedCount}).

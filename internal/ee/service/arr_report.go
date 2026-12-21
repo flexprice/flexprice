@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
@@ -43,7 +44,7 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 	if req == nil {
 		req = &dto.ArrWaterfallRequest{}
 	}
-	query, err := buildARRWaterfallQuery(req, s.now())
+	query, err := buildARRWaterfallQuery(req, clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +62,7 @@ func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallR
 		}, nil
 	}
 	asOf := maxTime(backfillEnd, replayEnd).UTC()
+	query.AsOf = asOf
 
 	result, err := s.ReportsRepo.QueryARRWaterfall(ctx, query)
 	if err != nil {

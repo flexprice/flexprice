@@ -41,7 +41,6 @@ func (s *ARRReportSuite) SetupTest() {
 
 	params := s.baseParams()
 	svc := NewARRService(params)
-	svc.(*arrService).now = func() time.Time { return s.fixedNow }
 	s.arrService = svc
 	s.settingsService = NewSettingsService(params)
 }
@@ -68,12 +67,18 @@ func (s *ARRReportSuite) testCtx() context.Context {
 }
 
 func (s *ARRReportSuite) enableARR(ctx context.Context) {
+	s.updateARRConfig(ctx, map[string]interface{}{"enabled": true})
+}
+
+func (s *ARRReportSuite) setCalcVersion(ctx context.Context, version int) {
+	s.updateARRConfig(ctx, map[string]interface{}{"enabled": true, "calc_version": version})
+}
+
+func (s *ARRReportSuite) updateARRConfig(ctx context.Context, value map[string]interface{}) {
 	orig := arrTemporalService
 	arrTemporalService = func() temporalservice.TemporalService { return nil }
 	defer func() { arrTemporalService = orig }()
-	_, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
-		Value: map[string]interface{}{"enabled": true},
-	})
+	_, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{Value: value})
 	s.Require().NoError(err)
 }
 
@@ -86,8 +91,12 @@ func (s *ARRReportSuite) seedBackfill(ctx context.Context, status types.Workflow
 	if windowEnd != "" {
 		meta["window_end"] = windowEnd
 	}
+	workflowID := arrReplayWorkflowIDPrefix(envID) + start.Format("20060102T150405Z")
+	if scope == types.ARRComputeScopeEnvironment {
+		workflowID = arrBackfillWorkflowID(envID, int(version))
+	}
 	s.execRepo.rows = append(s.execRepo.rows, &workflowexecution.WorkflowExecution{
-		WorkflowID:     "arr-" + scope.String() + "-" + start.Format("20060102150405"),
+		WorkflowID:     workflowID,
 		WorkflowType:   types.TemporalARRComputeWorkflow.String(),
 		WorkflowStatus: status,
 		Entity:         "environment",
@@ -167,15 +176,28 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 			wantAsOf:   &backfillEnd,
 		},
 		{
-			name:       "calc_version rerun stays ready",
+			name:       "calc_version bump falls back to the previous version while its backfill runs",
 			enableFlag: true,
 			reportsOn:  true,
 			seed: func(ctx context.Context) {
+				s.setCalcVersion(ctx, 2)
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
 				s.seedBackfill(ctx, types.WorkflowExecutionStatusRunning, types.ARRComputeScopeEnvironment, 2, replayEnd, replayEnd, "")
 			},
 			wantStatus: types.ARRWaterfallStatusReady,
 			wantAsOf:   &backfillEnd,
+		},
+		{
+			name:       "calc_version bump uses the new version once its backfill completes",
+			enableFlag: true,
+			reportsOn:  true,
+			seed: func(ctx context.Context) {
+				s.setCalcVersion(ctx, 2)
+				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, backfillStart, backfillEnd, "")
+				s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 2, backfillEnd, replayEnd, "")
+			},
+			wantStatus: types.ARRWaterfallStatusReady,
+			wantAsOf:   &replayEnd,
 		},
 		{
 			name:       "newer completed replay advances as_of",
@@ -215,6 +237,8 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 			} else {
 				s.Require().NotNil(resp.AsOf)
 				s.True(tc.wantAsOf.Equal(*resp.AsOf), "got %v want %v", resp.AsOf, tc.wantAsOf)
+				s.Require().NotNil(s.reportsRepo.LastARRQuery)
+				s.True(tc.wantAsOf.Equal(s.reportsRepo.LastARRQuery.AsOf), "query as_of %v want %v", s.reportsRepo.LastARRQuery.AsOf, tc.wantAsOf)
 			}
 			s.NotNil(resp.Totals)
 			s.NotNil(resp.Items)
@@ -231,15 +255,8 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 }
 
 func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
-	ctx := s.testCtx()
-	s.enableARR(ctx)
-	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
-	s.seedBackfill(ctx, types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, 1, t0, t0, "")
-
-	_, err := s.arrService.GetARRWaterfall(ctx, &dto.ArrWaterfallRequest{Limit: 999})
+	q, err := buildARRWaterfallQuery(&dto.ArrWaterfallRequest{Limit: 999}, s.fixedNow)
 	s.Require().NoError(err)
-	q := s.reportsRepo.LastARRQuery
-	s.Require().NotNil(q)
 	s.Equal(types.ARRWaterfallGranularityMonth, q.Granularity)
 	s.Equal(types.ARRWaterfallMetricARR, q.Metric)
 	s.Equal(types.ARRWaterfallDiscountsIncluded, q.Discounts)
@@ -274,7 +291,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 	}
 	for _, tc := range invalid {
 		s.Run(tc.name, func() {
-			_, err := s.arrService.GetARRWaterfall(ctx, tc.req)
+			_, err := buildARRWaterfallQuery(tc.req, s.fixedNow)
 			s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
 		})
 	}

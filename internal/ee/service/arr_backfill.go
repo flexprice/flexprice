@@ -22,7 +22,7 @@ const arrEnvironmentPageSize = 50
 var arrTemporalService = temporalservice.GetGlobalTemporalService
 
 // StartBackfill starts an environment-scoped ARRCompute backfill at the effective CalcVersion.
-// Without force, it skips Completed/Running rows and uses REJECT_DUPLICATE (AlreadyStarted is a no-op).
+// Without force, it skips Completed/Running rows and uses ALLOW_DUPLICATE_FAILED_ONLY (AlreadyStarted is a no-op).
 // With force, it re-runs Completed environments via ALLOW_DUPLICATE and refuses Running ones.
 func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
 	if err := requireTenantAndEnvironment(ctx); err != nil {
@@ -45,7 +45,7 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	if err != nil {
 		return "", false, err
 	}
-	workflowID := fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
+	workflowID := arrBackfillWorkflowID(envID, version)
 
 	if !force {
 		existingID, running, completed, err := s.checkExistingBackfill(ctx, envID, version)
@@ -122,9 +122,9 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 
 	end := windowEnd.UTC()
 	start := windowStart.UTC()
-	workflowID := fmt.Sprintf("arr-replay-%s-%s", envID, end.Format("20060102T150405Z"))
+	workflowID := arrReplayWorkflowIDPrefix(envID) + end.Format("20060102T150405Z")
 
-	alreadyStarted, err := s.startARRComputeWorkflow(ctx, workflowID, enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, models.ARRComputeInput{
+	alreadyStarted, err := s.startARRComputeWorkflow(ctx, workflowID, enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, models.ARRComputeInput{
 		TenantID:       tenantID,
 		EnvironmentID:  envID,
 		Scope:          types.ARRComputeScopeReplay,
@@ -263,53 +263,59 @@ func (s *arrService) startARRComputeWorkflow(
 	return false, nil
 }
 
-func newARREnvWorkflowFilter(envID string, completedOnly bool) *types.WorkflowExecutionFilter {
-	filter := types.NewDefaultWorkflowExecutionFilter()
-	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
-	filter.Entity = "environment"
-	filter.EntityID = envID
-	filter.Limit = lo.ToPtr(arrEnvironmentPageSize)
-	if completedOnly {
-		filter.WorkflowStatus = string(types.WorkflowExecutionStatusCompleted)
-	}
-	return filter
+func arrBackfillWorkflowID(envID string, version int) string {
+	return fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
 }
 
-// latestCompletedARRRuns scans completed environment-scoped ARRCompute rows (newest first)
-// and stops once both the latest backfill and latest replay have been seen.
+func arrReplayWorkflowIDPrefix(envID string) string {
+	return fmt.Sprintf("arr-replay-%s-", envID)
+}
+
+func (s *arrService) latestARRRun(ctx context.Context, workflowID, workflowIDPrefix string, status types.WorkflowExecutionStatus) (*workflowexecution.WorkflowExecution, error) {
+	filter := types.NewDefaultWorkflowExecutionFilter()
+	filter.WorkflowID = workflowID
+	filter.WorkflowIDPrefix = workflowIDPrefix
+	filter.WorkflowStatus = string(status)
+	filter.Limit = lo.ToPtr(1)
+	execs, err := s.WorkflowExecutionRepo.List(ctx, filter)
+	if err != nil || len(execs) == 0 {
+		return nil, err
+	}
+	return execs[0], nil
+}
+
+// latestCompletedARRRuns returns the completed backfill at the newest CalcVersion that has one and the window end
+// of the latest completed replay.
 func (s *arrService) latestCompletedARRRuns(ctx context.Context, envID string) (hasBackfill bool, backfillStart, backfillEnd, replayEnd time.Time, err error) {
 	if s.WorkflowExecutionRepo == nil {
 		return false, time.Time{}, time.Time{}, time.Time{}, nil
 	}
 
-	filter := newARREnvWorkflowFilter(envID, true)
-	for offset := 0; ; offset += arrEnvironmentPageSize {
-		filter.Offset = lo.ToPtr(offset)
-		execs, listErr := s.WorkflowExecutionRepo.List(ctx, filter)
-		if listErr != nil {
-			return false, time.Time{}, time.Time{}, time.Time{}, listErr
-		}
-		for _, exec := range execs {
-			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
-				continue
-			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-				if replayEnd.IsZero() {
-					replayEnd = parseARRTime(exec.Metadata, "window_end")
-				}
-				continue
-			}
-			if !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) || hasBackfill {
-				continue
-			}
-			hasBackfill = true
-			backfillStart, backfillEnd = arrBackfillTimes(exec)
-		}
-		if (hasBackfill && !replayEnd.IsZero()) || len(execs) < arrEnvironmentPageSize {
-			break
+	version, err := s.CalcVersion(ctx)
+	if err != nil {
+		return false, time.Time{}, time.Time{}, time.Time{}, err
+	}
+	// Fall back to older versions so the report keeps serving while a new version's backfill runs.
+	var backfill *workflowexecution.WorkflowExecution
+	for v := version; v >= 1 && backfill == nil; v-- {
+		backfill, err = s.latestARRRun(ctx, arrBackfillWorkflowID(envID, v), "", types.WorkflowExecutionStatusCompleted)
+		if err != nil {
+			return false, time.Time{}, time.Time{}, time.Time{}, err
 		}
 	}
-	return hasBackfill, backfillStart, backfillEnd, replayEnd, nil
+	if backfill == nil {
+		return false, time.Time{}, time.Time{}, time.Time{}, nil
+	}
+	backfillStart, backfillEnd = arrBackfillTimes(backfill)
+
+	replay, err := s.latestARRRun(ctx, "", arrReplayWorkflowIDPrefix(envID), types.WorkflowExecutionStatusCompleted)
+	if err != nil {
+		return false, time.Time{}, time.Time{}, time.Time{}, err
+	}
+	if replay != nil {
+		replayEnd = parseARRTime(replay.Metadata, "window_end")
+	}
+	return true, backfillStart, backfillEnd, replayEnd, nil
 }
 
 // arrBackfillTimes returns the original start and end of a completed environment backfill:
@@ -326,40 +332,19 @@ func arrBackfillTimes(exec *workflowexecution.WorkflowExecution) (time.Time, tim
 	return start, end
 }
 
-// checkExistingBackfill reports whether any environment backfill for envID is currently Running
-// (regardless of version) or whether a backfill at version has already Completed.
+// checkExistingBackfill reports whether the backfill at version for envID is Running or has Completed,
+// from its latest tracked run.
 func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int) (workflowID string, running, completed bool, err error) {
 	if s.WorkflowExecutionRepo == nil {
 		return "", false, false, nil
 	}
 
-	filter := newARREnvWorkflowFilter(envID, false)
-	for offset := 0; ; offset += arrEnvironmentPageSize {
-		filter.Offset = lo.ToPtr(offset)
-		execs, listErr := s.WorkflowExecutionRepo.List(ctx, filter)
-		if listErr != nil {
-			return "", false, false, listErr
-		}
-		for _, exec := range execs {
-			if exec == nil || !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
-				continue
-			}
-			if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning {
-				return exec.WorkflowID, true, false, nil
-			}
-			if !completed && exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
-				if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); ok && execVersion == version {
-					workflowID = exec.WorkflowID
-					completed = true
-				}
-			}
-		}
-		if len(execs) < arrEnvironmentPageSize {
-			break
-		}
+	workflowID = arrBackfillWorkflowID(envID, version)
+	exec, err := s.latestARRRun(ctx, workflowID, "", "")
+	if err != nil || exec == nil {
+		return "", false, false, err
 	}
-
-	return workflowID, false, completed, nil
+	return workflowID, exec.WorkflowStatus == types.WorkflowExecutionStatusRunning, exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted, nil
 }
 
 func parseARRTime(meta map[string]interface{}, key string) time.Time {
@@ -377,19 +362,4 @@ func parseARRTime(meta map[string]interface{}, key string) time.Time {
 		}
 	}
 	return time.Time{}
-}
-
-func hasARRScope(meta map[string]interface{}, want types.ARRComputeScope) bool {
-	v, ok := meta["scope"]
-	if !ok || v == nil {
-		return false
-	}
-	switch sc := v.(type) {
-	case string:
-		return sc == want.String()
-	case types.ARRComputeScope:
-		return sc == want
-	default:
-		return false
-	}
 }

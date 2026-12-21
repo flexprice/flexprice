@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -42,7 +41,6 @@ type arrService struct {
 	ServiceParams
 	priceService    PriceService
 	settingsService SettingsService
-	now             func() time.Time
 }
 
 // NewARRService constructs an ARRService wired with ServiceParams.
@@ -51,7 +49,6 @@ func NewARRService(params ServiceParams) ARRService {
 		ServiceParams:   params,
 		priceService:    NewPriceService(params),
 		settingsService: NewSettingsService(params),
-		now:             clock.Now,
 	}
 }
 
@@ -142,25 +139,33 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 			return s.applyARRDiff(txCtx, existing, nil)
 		}
 
+		commitments, err := s.CommitmentRepo.List(txCtx, &commitment.Filter{
+			QueryFilter:     types.NewNoLimitQueryFilter(),
+			SubscriptionIDs: []string{subscriptionID},
+		})
+		if err != nil {
+			return err
+		}
+
 		// Load all published line items (including historical ones ended before CurrentPeriodStart)
-		// so renewals never erase prior ARR segments.
+		// so renewals never erase prior ARR segments. Plain usage lines carry no ARR, so they are
+		// skipped unless a binding window commitment needs their bucket size.
 		lineFilter := types.NewNoLimitSubscriptionLineItemFilter()
 		lineFilter.SubscriptionIDs = []string{subscriptionID}
 		lineFilter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+		needsUsageLines := lo.ContainsBy(commitments, func(c *commitment.Commitment) bool {
+			return c != nil && c.Binding && c.Measurement == types.CommitmentMeasurementWindow
+		})
+		if !needsUsageLines {
+			lineFilter.PriceTypes = []types.PriceType{types.PRICE_TYPE_FIXED}
+			lineFilter.IncludeCommitted = true
+		}
 		lineItems, err := s.SubscriptionLineItemRepo.List(txCtx, lineFilter)
 		if err != nil {
 			return err
 		}
 
 		pauses, err := s.SubRepo.ListPauses(txCtx, subscriptionID)
-		if err != nil {
-			return err
-		}
-
-		commitments, err := s.CommitmentRepo.List(txCtx, &commitment.Filter{
-			QueryFilter:     types.NewNoLimitQueryFilter(),
-			SubscriptionIDs: []string{subscriptionID},
-		})
 		if err != nil {
 			return err
 		}

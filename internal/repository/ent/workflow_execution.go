@@ -409,6 +409,9 @@ func (o WorkflowExecutionQueryOptions) applyEntityQueryOptions(ctx context.Conte
 	if f.EntityID != "" {
 		query = query.Where(workflowexecution.EntityIDEQ(f.EntityID))
 	}
+	if f.WorkflowIDPrefix != "" {
+		query = query.Where(workflowexecution.WorkflowIDHasPrefix(f.WorkflowIDPrefix))
+	}
 	if f.TimeRangeFilter != nil {
 		if f.TimeRangeFilter.StartTime != nil {
 			query = query.Where(workflowexecution.StartTimeGTE(*f.TimeRangeFilter.StartTime))

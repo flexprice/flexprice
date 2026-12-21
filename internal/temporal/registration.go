@@ -623,7 +623,6 @@ func buildWorkerConfig(
 			subscriptionWorkflows.ProcessSubscriptionBillingWorkflow,
 			invoiceWorkflows.RecalculateInvoiceWorkflow,
 			subscriptionWorkflows.MarketplaceSubscriptionFinalUsageFlushWorkflow,
-			workflows.ARRCompute,
 		)
 		activitiesList = append(activitiesList,
 			// Schedule billing activities
@@ -640,6 +639,11 @@ func buildWorkerConfig(
 			invoiceActs.RecalculateInvoiceActivity,
 			marketplaceFlushActivities.MarketplaceSubscriptionFinalUsageFlushActivity,
 			marketplaceFlushActivities.PublishMarketplaceFlushWebhookActivity,
+		)
+
+	case types.TemporalTaskQueueARR:
+		workflowsList = append(workflowsList, workflows.ARRCompute)
+		activitiesList = append(activitiesList,
 			arrActs.ListARRSubscriptions,
 			arrActs.ComputeARRBatch,
 			arrActs.ResolveARRReplayTargets,

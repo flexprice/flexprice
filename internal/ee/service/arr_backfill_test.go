@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -47,6 +49,10 @@ func (r *stubWorkflowExecutionRepo) List(ctx context.Context, filter *types.Work
 		}
 		rows = filtered
 	}
+	rows = lo.Filter(rows, func(row *workflowexecution.WorkflowExecution, _ int) bool {
+		return (filter.WorkflowID == "" || row.WorkflowID == filter.WorkflowID) &&
+			strings.HasPrefix(row.WorkflowID, filter.WorkflowIDPrefix)
+	})
 	if filter.QueryFilter != nil && filter.QueryFilter.Sort != nil && *filter.QueryFilter.Sort == "start_time" {
 		desc := filter.QueryFilter.Order != nil && *filter.QueryFilter.Order == "desc"
 		sort.Slice(rows, func(i, j int) bool {
@@ -167,8 +173,12 @@ func (s *ARRBackfillSuite) testCtx() context.Context {
 func (s *ARRBackfillSuite) seedExec(status types.WorkflowExecutionStatus, scope string, version float64) {
 	ctx := s.testCtx()
 	envID := types.GetEnvironmentID(ctx)
+	workflowID := "arr-" + scope + "-" + envID
+	if scope == types.ARRComputeScopeEnvironment.String() {
+		workflowID = arrBackfillWorkflowID(envID, int(version))
+	}
 	s.execRepo.rows = append(s.execRepo.rows, &workflowexecution.WorkflowExecution{
-		WorkflowID:     "arr-backfill-" + envID + "-v1",
+		WorkflowID:     workflowID,
 		WorkflowType:   types.TemporalARRComputeWorkflow.String(),
 		WorkflowStatus: status,
 		Entity:         "environment",
@@ -205,7 +215,6 @@ func (s *ARRBackfillSuite) TestStartBackfill_IdempotentAndVersionBump() {
 	s.enableARR(ctx)
 	envID := types.GetEnvironmentID(ctx)
 
-	// Fresh env starts v1 with REJECT_DUPLICATE.
 	wfID, started, err := s.arrService.StartBackfill(ctx, false)
 	s.Require().NoError(err)
 	s.Require().True(started)
@@ -287,6 +296,31 @@ func (s *ARRBackfillSuite) TestUpdateSettingByKey_VersionOnlyWithGlobalEnabled()
 	s.Require().Equal(2, s.temporalSvc.calls[0].input.ARRCalcVersion)
 }
 
+func (s *ARRBackfillSuite) TestCreateEnvironment_StartsBackfillWhenARREnabled() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "")
+	params := ServiceParams{
+		Logger:                s.GetLogger(),
+		Config:                s.GetConfig(),
+		DB:                    s.GetDB(),
+		SettingsRepo:          s.GetStores().SettingsRepo,
+		WorkflowExecutionRepo: s.execRepo,
+	}
+	envService := NewEnvironmentService(s.GetStores().EnvironmentRepo, nil, s.settingsService, params)
+
+	_, err := envService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "ARR off", Type: string(types.EnvironmentDevelopment)})
+	s.Require().NoError(err)
+	s.Require().Empty(s.temporalSvc.calls)
+
+	origFlags := s.GetConfig().FeatureConfigs
+	defer func() { s.GetConfig().FeatureConfigs = origFlags }()
+	s.GetConfig().FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: true}}
+	env, err := envService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "ARR on", Type: string(types.EnvironmentDevelopment)})
+	s.Require().NoError(err)
+	s.Require().Len(s.temporalSvc.calls, 1)
+	s.Require().Equal(arrBackfillWorkflowID(env.ID, 1), s.temporalSvc.calls[0].opts.ID)
+	s.Require().Equal(env.ID, s.temporalSvc.calls[0].input.EnvironmentID)
+}
+
 func (s *ARRBackfillSuite) TestUpdateSettingByKey_TemporalUnavailableDoesNotFailSave() {
 	ctx := s.testCtx()
 	arrTemporalService = func() temporalservice.TemporalService { return nil }
@@ -311,7 +345,12 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 		for k, v := range meta {
 			m[k] = v
 		}
+		workflowID := arrReplayWorkflowIDPrefix(envID) + startTime.Format("20060102T150405Z")
+		if scope == types.ARRComputeScopeEnvironment {
+			workflowID = arrBackfillWorkflowID(envID, 1)
+		}
 		return &workflowexecution.WorkflowExecution{
+			WorkflowID:     workflowID,
 			WorkflowType:   types.TemporalARRComputeWorkflow.String(),
 			Entity:         "environment",
 			EntityID:       envID,
@@ -396,7 +435,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 				s.Require().Equal("arr-replay-"+envID+"-20261217T123045Z", wfID)
 				s.Require().Len(s.temporalSvc.calls, 1)
 				call := s.temporalSvc.calls[0]
-				s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, call.opts.WorkflowIDReusePolicy)
+				s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, call.opts.WorkflowIDReusePolicy)
 				s.Require().Equal(types.ARRComputeScopeReplay, call.input.Scope)
 				s.Require().Equal(tc.wantStart, call.input.WindowStart)
 				s.Require().Equal(&tc.windowEnd, call.input.WindowEnd)

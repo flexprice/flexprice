@@ -37,8 +37,11 @@ func TestARRComputeScope(t *testing.T) {
 
 func TestTemporalARRComputeWorkflow(t *testing.T) {
 	require.NoError(t, TemporalARRComputeWorkflow.Validate())
-	require.Equal(t, TemporalTaskQueueSubscription, TemporalARRComputeWorkflow.TaskQueue())
-	require.Contains(t, GetWorkflowsForTaskQueue(TemporalTaskQueueSubscription), TemporalARRComputeWorkflow)
+	require.NoError(t, TemporalTaskQueueARR.Validate())
+	require.Contains(t, GetAllTaskQueues(), TemporalTaskQueueARR)
+	require.Equal(t, TemporalTaskQueueARR, TemporalARRComputeWorkflow.TaskQueue())
+	require.Equal(t, []TemporalWorkflowType{TemporalARRComputeWorkflow}, GetWorkflowsForTaskQueue(TemporalTaskQueueARR))
+	require.NotContains(t, GetWorkflowsForTaskQueue(TemporalTaskQueueSubscription), TemporalARRComputeWorkflow)
 	require.NotContains(t, GetWorkflowsForTaskQueue(TemporalTaskQueueCron), TemporalARRComputeWorkflow)
 	require.True(t, ShouldTrackWorkflowType(TemporalARRComputeWorkflow))
 }

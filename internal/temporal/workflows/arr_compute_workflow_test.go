@@ -293,6 +293,28 @@ func TestARRCompute_ReplayFailsWhenAnySubscriptionFails(t *testing.T) {
 	require.Error(t, env.GetWorkflowError())
 }
 
+func TestARRCompute_PlanScopeFailsWhenAnySubscriptionFails(t *testing.T) {
+	env := newARRTestEnv()
+	env.OnActivity(ActivityListARRSubscriptions, mock.Anything, mock.Anything).Return(&models.ListARRSubscriptionsResult{
+		SubscriptionIDs: []string{"sub_1", "sub_2"},
+	}, nil).Once()
+	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(&models.ComputeARRBatchResult{
+		ProcessedCount: 2,
+		FailedIDs:      []string{"sub_2"},
+	}, nil).Once()
+
+	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+		TenantID:       "t1",
+		EnvironmentID:  "e1",
+		Scope:          types.ARRComputeScopePlan,
+		ScopeID:        "plan_1",
+		ARRCalcVersion: 1,
+	})
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.ErrorContains(t, env.GetWorkflowError(), "ARR plan failed for one or more subscriptions")
+}
+
 func TestARRCompute_ReplayValidationErrors(t *testing.T) {
 	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)

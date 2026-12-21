@@ -23,6 +23,7 @@ type ARRWaterfallQuery struct {
 	Movement     types.ARRWaterfallMovement
 	Limit        int
 	Offset       int
+	AsOf         time.Time
 }
 
 // ARRWaterfallResult holds the resolved currency, available currencies, per-period totals, and optional paged items.

@@ -496,7 +496,7 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 		if err != nil {
 			return nil, err
 		}
-		s.triggerARRBackfillIfEnabled(ctx)
+		StartARRBackfillIfEnabled(ctx, s.ServiceParams)
 		return resp, nil
 	default:
 		return s.updateTypedSettingByKey(ctx, key, req)
@@ -552,27 +552,27 @@ func (s *settingsService) updateTypedSettingByKey(ctx context.Context, key types
 	}
 }
 
-func (s *settingsService) triggerARRBackfillIfEnabled(ctx context.Context) {
+func StartARRBackfillIfEnabled(ctx context.Context, params ServiceParams) {
 	runCtx := types.WithoutDBTransaction(ctx)
 	run := func() {
-		enabled, err := s.IsFeatureEnabled(runCtx, types.FeatureFlagARR)
+		enabled, err := NewSettingsService(params).IsFeatureEnabled(runCtx, types.FeatureFlagARR)
 		if err != nil {
-			s.Logger.Error(runCtx, "failed to check ARR feature flag after updating arr_config", "error", err)
+			params.Logger.Error(runCtx, "failed to check ARR feature flag before starting backfill", "error", err)
 			return
 		}
 		if !enabled {
 			return
 		}
-		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(runCtx, false)
+		wfID, started, berr := NewARRService(params).StartBackfill(runCtx, false)
 		if berr != nil {
-			s.Logger.Error(runCtx, "failed to start ARR backfill after updating arr_config",
+			params.Logger.Error(runCtx, "failed to start ARR backfill",
 				"workflow_id", wfID,
 				"error", berr,
 			)
 		} else if started {
-			s.Logger.Info(runCtx, "started ARR backfill after updating arr_config", "workflow_id", wfID)
+			params.Logger.Info(runCtx, "started ARR backfill", "workflow_id", wfID)
 		} else {
-			s.Logger.Info(runCtx, "skipped ARR backfill after updating arr_config", "workflow_id", wfID)
+			params.Logger.Info(runCtx, "skipped ARR backfill", "workflow_id", wfID)
 		}
 	}
 	if !types.RegisterPostCommit(ctx, run) {

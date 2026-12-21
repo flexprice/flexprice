@@ -23,6 +23,7 @@ const (
 	TemporalTaskQueueCron            TemporalTaskQueue = "cron"
 	TemporalTaskQueueBilling         TemporalTaskQueue = "billing"
 	TemporalTaskQueueEventDeletion   TemporalTaskQueue = "event_deletion"
+	TemporalTaskQueueARR             TemporalTaskQueue = "arr"
 )
 
 // String returns the string representation of the task queue
@@ -43,6 +44,7 @@ func (tq TemporalTaskQueue) Validate() error {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueARR,
 	}
 	if lo.Contains(allowedQueues, tq) {
 		return nil
@@ -266,7 +268,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 	case TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
 		return TemporalTaskQueueSubscription
 	case TemporalARRComputeWorkflow:
-		return TemporalTaskQueueSubscription
+		return TemporalTaskQueueARR
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
 	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow:
@@ -343,7 +345,6 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalProcessSubscriptionBillingWorkflow,
 			TemporalRecalculateInvoiceWorkflow,
 			TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
-			TemporalARRComputeWorkflow,
 		}
 	case TemporalTaskQueueInvoice:
 		return []TemporalWorkflowType{
@@ -369,6 +370,10 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 	case TemporalTaskQueueEventDeletion:
 		return []TemporalWorkflowType{
 			TemporalEventDeletionSchedulerWorkflow,
+		}
+	case TemporalTaskQueueARR:
+		return []TemporalWorkflowType{
+			TemporalARRComputeWorkflow,
 		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))
@@ -396,6 +401,7 @@ func GetAllTaskQueues() []TemporalTaskQueue {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueARR,
 	}
 }
 

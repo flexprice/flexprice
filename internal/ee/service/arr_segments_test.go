@@ -108,6 +108,34 @@ func TestSubscriptionWindow(t *testing.T) {
 			wantEnd:   arrDatePtr(2026, 3, 15),
 		},
 		{
+			name: "backdated immediate cancel closes at the effective date, not when it was requested",
+			sub: &subscription.Subscription{
+				SubscriptionStatus: types.SubscriptionStatusCancelled,
+				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				CancelledAt:        lo.ToPtr(time.Date(2026, 3, 20, 9, 0, 0, 0, time.UTC)),
+				CancelAt:           lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
+				EndDate:            lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
+			},
+			loc:       time.UTC,
+			wantOK:    true,
+			wantStart: arrDate(2026, 1, 1),
+			wantEnd:   arrDatePtr(2026, 3, 1),
+		},
+		{
+			name: "period-end cancel closes at CancelAt, not when it was scheduled",
+			sub: &subscription.Subscription{
+				SubscriptionStatus: types.SubscriptionStatusCancelled,
+				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				CancelAtPeriodEnd:  true,
+				CancelledAt:        lo.ToPtr(time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)),
+				CancelAt:           lo.ToPtr(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)),
+			},
+			loc:       time.UTC,
+			wantOK:    true,
+			wantStart: arrDate(2026, 1, 1),
+			wantEnd:   arrDatePtr(2026, 2, 1),
+		},
+		{
 			name: "active subscription with scheduled future cancellation stays open-ended",
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusActive,
