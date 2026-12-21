@@ -4189,6 +4189,70 @@ var (
 			},
 		},
 	}
+	// WorkflowDefinitionsColumns holds the columns for the "workflow_definitions" table.
+	WorkflowDefinitionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "lookup_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "current_version_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+	}
+	// WorkflowDefinitionsTable holds the schema information for the "workflow_definitions" table.
+	WorkflowDefinitionsTable = &schema.Table{
+		Name:       "workflow_definitions",
+		Columns:    WorkflowDefinitionsColumns,
+		PrimaryKey: []*schema.Column{WorkflowDefinitionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_workflow_definitions_tenant_env_lookup_key_published",
+				Unique:  true,
+				Columns: []*schema.Column{WorkflowDefinitionsColumns[1], WorkflowDefinitionsColumns[7], WorkflowDefinitionsColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(((status)::text = 'published'::text) AND (lookup_key IS NOT NULL) AND ((lookup_key)::text <> ''::text))",
+				},
+			},
+			{
+				Name:    "idx_workflow_definitions_tenant_env_status_created",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowDefinitionsColumns[1], WorkflowDefinitionsColumns[7], WorkflowDefinitionsColumns[2], WorkflowDefinitionsColumns[3]},
+			},
+		},
+	}
+	// WorkflowDefinitionVersionsColumns holds the columns for the "workflow_definition_versions" table.
+	WorkflowDefinitionVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "workflow_definition_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "version", Type: field.TypeInt},
+		{Name: "schema_version", Type: field.TypeInt},
+		{Name: "trigger_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "definition", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
+	}
+	// WorkflowDefinitionVersionsTable holds the schema information for the "workflow_definition_versions" table.
+	WorkflowDefinitionVersionsTable = &schema.Table{
+		Name:       "workflow_definition_versions",
+		Columns:    WorkflowDefinitionVersionsColumns,
+		PrimaryKey: []*schema.Column{WorkflowDefinitionVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_workflow_definition_versions_definition_version_unique",
+				Unique:  true,
+				Columns: []*schema.Column{WorkflowDefinitionVersionsColumns[1], WorkflowDefinitionVersionsColumns[7], WorkflowDefinitionVersionsColumns[8], WorkflowDefinitionVersionsColumns[9]},
+			},
+		},
+	}
 	// WorkflowExecutionsColumns holds the columns for the "workflow_executions" table.
 	WorkflowExecutionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(26)"}},
@@ -4363,6 +4427,8 @@ var (
 		UsersTable,
 		WalletsTable,
 		WalletTransactionsTable,
+		WorkflowDefinitionsTable,
+		WorkflowDefinitionVersionsTable,
 		WorkflowExecutionsTable,
 		CouponAssociationCouponApplicationsTable,
 	}

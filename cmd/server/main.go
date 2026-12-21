@@ -38,6 +38,7 @@ import (
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	integrationevents "github.com/flexprice/flexprice/internal/integration/events"
@@ -236,6 +237,8 @@ func main() {
 			repository.NewSystemEventRepository,
 			repository.NewSystemEventDomainRepository,
 			repository.NewGroupRepository,
+			repository.NewWorkflowDefinitionRepository,
+			repository.NewWorkflowDefinitionVersionRepository,
 			repository.NewScheduledTaskRepository,
 			repository.NewCustomerDeletionRepository,
 			repository.NewPriceUnitRepository,
@@ -390,6 +393,7 @@ func main() {
 			service.NewAlertLogsService,
 			service.NewAlertService,
 			service.NewGroupService,
+			workflows.NewDefinitionService,
 			service.NewScheduledTaskService,
 			service.NewWalletPaymentService,
 			service.NewWalletBalanceAlertService,
@@ -501,6 +505,7 @@ func provideHandlers(
 	alertLogsService service.AlertLogsService,
 	alertService service.AlertService,
 	groupService service.GroupService,
+	workflowDefinitionService workflows.DefinitionService,
 	integrationFactory *integration.Factory,
 	db postgres.IClient,
 	scheduledTaskService service.ScheduledTaskService,
@@ -582,6 +587,7 @@ func provideHandlers(
 		Settings:                 v1.NewSettingsHandler(settingsService, logger),
 		SetupIntent:              v1.NewSetupIntentHandler(integrationFactory, customerService, billingEntityService, cfg, logger),
 		Group:                    v1.NewGroupHandler(groupService, logger),
+		WorkflowDefinition:       v1.NewWorkflowDefinitionHandler(workflowDefinitionService, logger),
 		ScheduledTask:            v1.NewScheduledTaskHandler(scheduledTaskService, logger),
 		AlertLogsHandler:         v1.NewAlertLogsHandler(alertLogsService, customerService, walletService, featureService, logger),
 		AlertSettingsHandler:     v1.NewAlertSettingsHandler(alertService, logger),

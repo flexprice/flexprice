@@ -94,6 +94,8 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
 )
 
@@ -237,6 +239,8 @@ func checkColumn(t, c string) error {
 			user.Table:                             user.ValidColumn,
 			wallet.Table:                           wallet.ValidColumn,
 			wallettransaction.Table:                wallettransaction.ValidColumn,
+			workflowdefinition.Table:               workflowdefinition.ValidColumn,
+			workflowdefinitionversion.Table:        workflowdefinitionversion.ValidColumn,
 			workflowexecution.Table:                workflowexecution.ValidColumn,
 		})
 	})

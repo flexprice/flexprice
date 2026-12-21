@@ -252,5 +252,11 @@ type Wallet func(*sql.Selector)
 // WalletTransaction is the predicate function for wallettransaction builders.
 type WalletTransaction func(*sql.Selector)
 
+// WorkflowDefinition is the predicate function for workflowdefinition builders.
+type WorkflowDefinition func(*sql.Selector)
+
+// WorkflowDefinitionVersion is the predicate function for workflowdefinitionversion builders.
+type WorkflowDefinitionVersion func(*sql.Selector)
+
 // WorkflowExecution is the predicate function for workflowexecution builders.
 type WorkflowExecution func(*sql.Selector)

@@ -278,7 +278,9 @@ ClusterIP service with liveness and readiness probes on `/healthz`, keeps the
 incident snapshot in the pod's `tmp` volume and renders `e2eprobe.suite` into
 a ConfigMap whose checksum rolls the pod when the suite changes. Image:
 `ghcr.io/flexprice/e2eprobe`, built by
-`.github/workflows/publish-e2eprobe-image.yml` from `Dockerfile.e2eprobe`.
+`.github/workflows/publish-e2eprobe-image.yml` from `Dockerfile.e2eprobe`, or
+set `e2eprobe.fromApp=true` to run `./e2eprobe` from the main app image so the
+probe rolls with the app.
 
 The chart sets no API host: pass it through `e2eprobe.env`, and create the
 secret before enabling the component. To cover payments, give the region's
