@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/ee/service/workflows/engine"
-	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
 )
 
 // WorkflowRunWorkflowInput is the input of the workflow run workflow. Steps, input and actions stay out of workflow tracking.
@@ -16,7 +19,7 @@ type WorkflowRunWorkflowInput struct {
 	UserID               string                           `json:"user_id"`
 	WorkflowDefinitionID string                           `json:"workflow_definition_id"`
 	WorkflowRunID        string                           `json:"workflow_run_id"`
-	Steps                []engine.Step                 `json:"steps" tracking:"-"`
+	Steps                []engine.Step                    `json:"steps" tracking:"-"`
 	Input                map[string]any                   `json:"input" tracking:"-"`
 	Actions              map[string]WorkflowActionOptions `json:"actions" tracking:"-"`
 }
@@ -66,4 +69,24 @@ type FinishWorkflowRunInput struct {
 	WorkflowRunID string                  `json:"workflow_run_id"`
 	Output        types.WorkflowRunOutput `json:"output"`
 	Error         *types.WorkflowRunError `json:"error"`
+}
+
+// ScopeContext puts the run's tenant, environment and user on ctx and reads from the writer.
+func ScopeContext(ctx context.Context, tenantID, environmentID, userID string) context.Context {
+	ctx = types.SetTenantID(ctx, tenantID)
+	ctx = types.SetEnvironmentID(ctx, environmentID)
+	ctx = types.SetUserID(ctx, userID)
+	return types.WithForceWriter(ctx)
+}
+
+// DecodeInputs decodes the step's resolved inputs into its action's input struct.
+func (in WorkflowActionInput) DecodeInputs(out any) error {
+	raw, err := json.Marshal(in.Inputs)
+	if err == nil {
+		err = json.Unmarshal(raw, out)
+	}
+	if err != nil {
+		return &actions.StepError{Message: "The inputs of step " + in.StepID + " don't match the action: " + strings.TrimPrefix(err.Error(), "json: ") + "."}
+	}
+	return nil
 }

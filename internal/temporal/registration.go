@@ -10,7 +10,9 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	workflowsvc "github.com/flexprice/flexprice/internal/ee/service/workflows"
-	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities"
+	workflowCustomerActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/customer"
+	workflowSubscriptionActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/subscription"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/workflowrun"
 	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
@@ -340,9 +342,9 @@ func RegisterWorkflowsAndActivities(
 	workflowRunService := workflowsvc.NewRunService(params)
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
-	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
+	customerWorkflowActs := workflowCustomerActivities.NewCustomerActivities(customerActions)
 	subscriptionActions := workflowsvc.NewSubscriptionActions(params, subscriptionService, workflowRunService)
-	subscriptionWorkflowActs := workflowRunActivities.NewSubscriptionWorkflowActivities(subscriptionActions)
+	subscriptionWorkflowActs := workflowSubscriptionActivities.NewSubscriptionActivities(subscriptionActions)
 	workflowRunActivityFuncs := []interface{}{
 		lifecycle.MarkWorkflowRunStartedActivity,
 		lifecycle.FinishWorkflowRunActivity,
