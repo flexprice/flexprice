@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/playbook"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
@@ -97,12 +98,10 @@ func (s *dunningService) writeStep(ctx context.Context, in models.DunningStepInp
 		return &models.DunningStepResult{ReminderID: cur.ID, Staged: cur.ReminderStatus != types.ReminderStatusApproved}, nil
 	}
 
-	mail, err := s.reminders.render(row, c, rc, in.Step.Tone)
+	missed := lo.Ternary(in.PromiseMissed, in.PromisedDate, nil)
+	mail, err := s.reminders.renderStep(row, c, rc, in.Step.Tone, missed)
 	if err != nil {
 		return nil, err
-	}
-	if in.PromiseMissed && in.PromisedDate != nil {
-		mail.body = withPromiseMissedLine(mail.body, *in.PromisedDate)
 	}
 
 	reason := ""
@@ -151,6 +150,17 @@ func (s *dunningService) stepReminder(ctx context.Context, row collections.Invoi
 		WithText(mail.tone, mail.subject, mail.body).
 		WithStatus(status, reason, approvedAt).
 		Build()
+}
+
+// renderStep writes a Playbook step's email: the reminder in the step's tone, citing the missed promise when the step
+// follows one. Live steps and the Playbook preview both write their text here.
+func (s *reminderService) renderStep(row collections.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone, missedPromise *time.Time) (reminderMail, error) {
+	mail, err := s.render(row, c, rc, tone)
+	if err != nil || missedPromise == nil {
+		return mail, err
+	}
+	mail.body = withPromiseMissedLine(mail.body, *missedPromise)
+	return mail, nil
 }
 
 // withPromiseMissedLine adds the promise-missed sentence after the greeting.

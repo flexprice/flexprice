@@ -112,6 +112,17 @@ func (s *State) ActivePromise() *Promise {
 	return nil
 }
 
+// LastMissedPromiseDate is the date of the latest promise that was missed, which a step after it cites.
+func (s *State) LastMissedPromiseDate() *time.Time {
+	for i := len(s.Promises) - 1; i >= 0; i-- {
+		if s.Promises[i].Status == PromiseMissed {
+			d := s.Promises[i].PromisedDate
+			return &d
+		}
+	}
+	return nil
+}
+
 func (s *State) Paused() bool {
 	return len(s.Pauses) > 0
 }

@@ -164,7 +164,7 @@ func (r *run) actOnStep(ctx workflow.Context, next playbook.Action, now time.Tim
 		PlaybookVersionID: r.in.PlaybookVersionID,
 		Step:              step,
 		PromiseMissed:     next.PromiseMissed,
-		PromisedDate:      r.lastMissedPromiseDate(),
+		PromisedDate:      r.st.LastMissedPromiseDate(),
 		ApprovalMode:      types.PlaybookApprovalModeAuto,
 	}
 
@@ -231,16 +231,6 @@ func (r *run) stillOwed(ctx workflow.Context) (bool, error) {
 	}
 	r.dirty = true
 	return false, nil
-}
-
-func (r *run) lastMissedPromiseDate() *time.Time {
-	for i := len(r.st.Promises) - 1; i >= 0; i-- {
-		if r.st.Promises[i].Status == playbook.PromiseMissed {
-			d := r.st.Promises[i].PromisedDate
-			return &d
-		}
-	}
-	return nil
 }
 
 func (r *run) record(stepID, status string, at time.Time, reminderID string) {
