@@ -113,6 +113,10 @@ func (r *fakeConnectionRepo) Delete(_ context.Context, c *connection.Connection)
 	return nil
 }
 
+func (r *fakeConnectionRepo) HoldsGrantForShare(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func mustTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
 	cfg := &config.Configuration{

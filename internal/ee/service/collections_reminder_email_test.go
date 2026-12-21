@@ -570,7 +570,8 @@ func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 	require.True(t, a.backingOff, "left for the next dispatch, which stamps the key first")
 	require.False(t, called, "never sent under a key with no committed first-use time")
 
-	// Once the dispatch has committed the stamp, the locked send goes ahead.
+	// Once the dispatch has committed the stamp, the locked send goes ahead through the mailbox, still connected.
+	liveMailbox(ctx, t, f, svc, "conn_gone", "grant")
 	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant"))
 	a = mailboxAttempt{}
 	_ = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -578,6 +579,45 @@ func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 	})
 	require.False(t, a.backingOff)
 	require.True(t, called, "a stamped key is sent")
+}
+
+// liveMailbox stores the mailbox as connected with the grant, as the locked send reads it.
+func liveMailbox(ctx context.Context, t *testing.T, f *reminderFixture, svc *emailNotificationService, id, grant string) *connection.Connection {
+	t.Helper()
+	conn := &connection.Connection{
+		ID: id, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		Metadata: map[string]interface{}{"grant_hash": svc.EncryptionService.Hash(grant)}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.conns.Create(ctx, conn))
+	return conn
+}
+
+// A mailbox archived after the email was prepared for it is not sent through; the email stays queued for the next
+// dispatch to fall back to the shared sender.
+func TestReminderEmail_MailboxSendStopsWhenTheMailboxWasArchived(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+	conn := liveMailbox(ctx, t, f, svc, "conn_gone", "grant")
+	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant"))
+	send := &mailboxSend{conn: conn, composed: &composedEmail{}}
+
+	conn.Status = types.StatusArchived
+	require.NoError(t, f.conns.Delete(ctx, conn))
+	var a mailboxAttempt
+	err = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
+	})
+	require.ErrorIs(t, err, errSenderSwitched)
+	require.False(t, called, "nothing is sent through a mailbox that is gone")
+	got, err := f.logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
 }
 
 func TestReminderEmail_DisconnectedMailboxWithoutASharedReplyToFails(t *testing.T) {
@@ -703,4 +743,16 @@ func TestReminderEmail_MailboxSendIsNotRetriedThroughAReconnectedGrant(t *testin
 	}))
 	require.Error(t, a.stopped, "stopped as possibly sent")
 	require.False(t, called, "never sent again through the new grant")
+}
+
+// A console reply invites the customer's answer, so like a reminder it is refused while answers cannot be received.
+func TestReplyToThread_NeedsAWebhookSecretToReceiveTheAnswer(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	p := f.params(f.reminders)
+	p.Config.Email.Nylas.WebhookSecret = ""
+	svc := &reminderService{ServiceParams: p}
+
+	_, err := svc.ReplyToThread(ctx, "inv_1", "thr_1", "key-1", &dto.SendEmailThreadReplyRequest{BodyText: "We will look into it."})
+	require.True(t, ierr.IsInvalidOperation(err), "refused before the thread is read: %v", err)
+	require.ErrorContains(t, err, "mailbox replies cannot be received")
 }

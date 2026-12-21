@@ -37,6 +37,12 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
+	// As for reminders: without the webhook secret the customer's answer to this reply could not be received.
+	if s.Config.Email.Nylas.WebhookSecret == "" {
+		return nil, ierr.NewError("mailbox replies cannot be received").
+			WithHint("Set the Nylas webhook secret so the customer's answer reaches this conversation").
+			Mark(ierr.ErrInvalidOperation)
+	}
 	thread, err := s.loadReplyThread(ctx, invoiceID, threadID)
 	if err != nil {
 		return nil, err

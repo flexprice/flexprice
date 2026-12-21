@@ -114,6 +114,15 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 			Mark(ierr.ErrInvalidOperation)
 		return nil
 	}
+	// Archiving the mailbox waits for this share lock, so a send that starts after an archive or reconnect is deferred;
+	// the next dispatch falls back or uses the new grant.
+	live, err := s.ConnectionRepo.HoldsGrantForShare(ctx, send.conn.ID, s.EncryptionService.Hash(grantID))
+	if err != nil {
+		return err
+	}
+	if !live {
+		return errSenderSwitched
+	}
 	send.email.IdempotencyKey = mailboxSendKey(cur)
 	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
 		next := *cur

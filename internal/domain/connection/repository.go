@@ -29,4 +29,7 @@ type Repository interface {
 	// read of the rest of the connection. connection.Metadata is updated to match.
 	PatchMetadata(ctx context.Context, connection *Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
 	Delete(ctx context.Context, connection *Connection) error
+	// HoldsGrantForShare share-locks the connection until the surrounding transaction ends, so an archive waits for
+	// it, and reports whether it is still published with the grant whose hash is grantHash.
+	HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error)
 }

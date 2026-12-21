@@ -310,3 +310,15 @@ func cloneEntitySyncConfig(c *types.EntitySyncConfig) *types.EntitySyncConfig {
 	clone := *c
 	return &clone
 }
+
+func (s *InMemoryConnectionStore) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
+	item, err := s.store.Get(ctx, id)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	hash, _ := item.Metadata["grant_hash"].(string)
+	return item.Status == types.StatusPublished && hash == grantHash, nil
+}

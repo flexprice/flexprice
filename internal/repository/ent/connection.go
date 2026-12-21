@@ -923,3 +923,30 @@ func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
 		r.redisCache.Delete(ctx, cache.GenerateKey(ctx, cache.PrefixPublishedConnections))
 	})
 }
+
+func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
+	span := StartRepositorySpan(ctx, "connection", "holds_grant_for_share", map[string]interface{}{"connection_id": id})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT status = 'published' AND metadata->>'grant_hash' = $4 FROM connections
+		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 FOR SHARE`,
+		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	holds := false
+	if rows.Next() {
+		if err := rows.Scan(&holds); err != nil {
+			SetSpanError(span, err)
+			return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+	}
+	return holds, nil
+}

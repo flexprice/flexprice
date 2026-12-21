@@ -679,3 +679,41 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, got, "the customer wrote after the approval")
 }
+
+// The locked send reads the live mailbox: it holds only while published with the grant the send uses.
+func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
+	f := newRecoveryFixture(t)
+	repo := entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	hash := f.svc.EncryptionService.Hash(recoveryGrant)
+	holds := func(h string) bool {
+		var got bool
+		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+			var err error
+			got, err = repo.HoldsGrantForShare(txCtx, f.connID, h)
+			return err
+		}))
+		return got
+	}
+	require.True(t, holds(hash))
+	require.False(t, holds(f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
+
+	// While a send holds the lock, archiving the mailbox waits for it.
+	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := repo.HoldsGrantForShare(txCtx, f.connID, hash); err != nil {
+			return err
+		}
+		conn, err := f.raw.Conn(context.Background())
+		require.NoError(t, err)
+		defer conn.Close()
+		_, err = conn.ExecContext(context.Background(), `SET lock_timeout = '200ms'`)
+		require.NoError(t, err)
+		_, err = conn.ExecContext(context.Background(), `UPDATE connections SET status = 'archived' WHERE id = $1`, f.connID)
+		require.ErrorContains(t, err, "lock timeout", "the archive waits for the send")
+		_, err = conn.ExecContext(context.Background(), `RESET lock_timeout`)
+		return err
+	}))
+	_, err := f.raw.Exec(`UPDATE connections SET status = 'archived' WHERE id = $1`, f.connID)
+	require.NoError(t, err)
+	require.False(t, holds(hash), "archived")
+}
