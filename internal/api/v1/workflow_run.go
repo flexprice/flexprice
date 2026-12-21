@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 )
 
 type WorkflowRunHandler struct {
@@ -110,6 +111,11 @@ func (h *WorkflowRunHandler) QueryWorkflowRuns(c *gin.Context) {
 			WithHint("Invalid filter parameters").
 			Mark(ierr.ErrValidation))
 		return
+	}
+
+	// A null limit would read every row.
+	if filter.Limit == nil {
+		filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
 	}
 
 	resp, err := h.service.ListRuns(c.Request.Context(), filter)

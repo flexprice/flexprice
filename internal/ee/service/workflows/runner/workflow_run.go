@@ -17,7 +17,10 @@ const (
 	ActivityFinishRun      = "FinishWorkflowRunActivity"
 )
 
-const workflowStepFailedMessage = "The step could not be completed. Run the workflow again."
+const (
+	workflowStepFailedMessage  = "The step could not be completed. Run the workflow again."
+	workflowStartFailedMessage = "The run could not be started. Run the workflow again."
+)
 
 // WorkflowRunWorkflow walks a workflow definition version's steps, one activity per action, and records the outcome. It stops at the first failed step.
 func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) error {
@@ -36,19 +39,19 @@ func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) erro
 		WorkflowRunID: in.WorkflowRunID,
 		TemporalRunID: workflow.GetInfo(ctx).WorkflowExecution.RunID,
 	}
-	var started MarkWorkflowRunStartedOutput
-	if err := workflow.ExecuteLocalActivity(markCtx, ActivityMarkRunStarted, mark).Get(ctx, &started); err != nil {
-		workflow.GetLogger(ctx).Error("failed to mark workflow run started", "error", err, "workflow_run_id", in.WorkflowRunID)
-	}
-
 	run := &workflowRunWalk{
 		in:     in,
 		state:  engine.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
 		output: types.WorkflowRunOutput{},
 	}
 
+	// Steps run only once the start is recorded, so a later same-key retry can never repeat them.
 	var runErr *types.WorkflowRunError
-	if started.Final {
+	var started MarkWorkflowRunStartedOutput
+	if err := workflow.ExecuteLocalActivity(markCtx, ActivityMarkRunStarted, mark).Get(ctx, &started); err != nil {
+		workflow.GetLogger(ctx).Error("failed to mark workflow run started", "error", err, "workflow_run_id", in.WorkflowRunID)
+		runErr = &types.WorkflowRunError{Message: workflowStartFailedMessage}
+	} else if started.Final {
 		workflow.GetLogger(ctx).Info("workflow run already final, steps skipped", "workflow_run_id", in.WorkflowRunID)
 	} else {
 		runErr = run.walk(ctx, in.Steps)
