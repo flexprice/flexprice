@@ -12,8 +12,11 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
+	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/security"
@@ -275,4 +278,38 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	var paused bool
 	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
 	require.True(t, paused)
+}
+
+// A reminder sent from the mailbox shows in its thread as the person wrote it, with the files it carried; the layout
+// around the text stays only in the stored HTML.
+func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
+	p := f.svc.ServiceParams
+	notify := NewEmailNotificationService(p).(*emailNotificationService)
+	e, err := p.EmailLogRepo.Get(ctx, logID)
+	require.NoError(t, err)
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{
+		content:     render.Content{Text: "Acme\n\nHi Acme,\n\nPlease pay INV-1.\n\nView invoice: https://pay.test/x", HTML: "<p>Hi Acme,</p>"},
+		attachments: []email.Attachment{{Filename: "INV-1.pdf", Content: []byte("%PDF")}},
+	}}
+	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		_, _, err := notify.openMailboxThread(txCtx, e, send, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, time.Now())
+		return err
+	}))
+
+	settings := testutil.NewInMemorySettingsStore()
+	require.NoError(t, settings.Create(ctx, &domainsettings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": true},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.svc.SettingsRepo = settings
+	threads, err := f.svc.ListThreads(ctx, "inv_recover")
+	require.NoError(t, err)
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1)
+	msg := threads.Threads[0].Messages[0]
+	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", msg.BodyText, "the text written, without the email's layout")
+	require.Equal(t, []string{"INV-1.pdf"}, msg.Attachments)
 }

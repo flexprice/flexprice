@@ -51,6 +51,8 @@ type emailMessageRow struct {
 	BodyHTML          string
 	QuotedText        string
 	SentAt            time.Time
+	// Attachments names the files the message carried; the thread shows them under the text.
+	Attachments []string
 }
 
 // lockInvoiceConversation takes the invoice's conversation lock for the rest of the transaction. Every writer to
@@ -108,16 +110,29 @@ func insertEmailMessage(ctx context.Context, p ServiceParams, m emailMessageRow)
 	if err != nil {
 		return "", false, err
 	}
+	var headers []byte
+	if m.FromName != "" || len(m.Attachments) > 0 {
+		h := map[string]any{}
+		if m.FromName != "" {
+			h["from_name"] = m.FromName
+		}
+		if len(m.Attachments) > 0 {
+			h["attachments"] = m.Attachments
+		}
+		if headers, err = json.Marshal(h); err != nil {
+			return "", false, err
+		}
+	}
 	id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE)
 	res, err := db.ExecContext(ctx, `
 		INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
 		                            from_address, to_addresses, subject, body_text, body_html, quoted_text, sent_at, headers,
 		                            created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, 'nylas', NULLIF($6, ''), $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13,
-		        CASE WHEN $14 = '' THEN NULL ELSE jsonb_build_object('from_name', $14::text) END, clock_timestamp(), clock_timestamp())
+		        $14::jsonb, clock_timestamp(), clock_timestamp())
 		ON CONFLICT DO NOTHING`,
 		id, tenantID, envID, m.ThreadID, m.Direction, m.ProviderMessageID,
-		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, m.SentAt, m.FromName)
+		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, m.SentAt, nullableJSON(headers))
 	if err != nil {
 		return "", false, ierr.WithError(err).WithHint("Failed to record the email message").Mark(ierr.ErrDatabase)
 	}
@@ -246,4 +261,12 @@ func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*con
 		return nil, "", ierr.WithError(err).WithHint("Could not read the mailbox grant").Mark(ierr.ErrInternal)
 	}
 	return conn, grantID, nil
+}
+
+// nullableJSON is NULL for no document, so a message without headers stores none.
+func nullableJSON(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
 }

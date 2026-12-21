@@ -17,7 +17,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 
 	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
 		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at, t.metadata->'ferry',
-		       m.id, m.direction, m.from_address, m.headers->>'from_name', m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
+		       m.id, m.direction, m.from_address, m.headers->>'from_name', m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at, m.headers->'attachments'
 		FROM email_threads t
 	LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = 'published'
 	WHERE t.invoice_id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
@@ -39,8 +39,9 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		var insight []byte
 		var toAddresses []byte
 		var sentAt sql.NullTime
+		var attachments []byte
 		if err := rows.Scan(&threadID, &provider, &threadSubject, &threadStatus, &lastMessageAt, &insight,
-			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt); err != nil {
+			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt, &attachments); err != nil {
 			return nil, ierr.WithError(err).WithHint("Failed to read email threads").Mark(ierr.ErrDatabase)
 		}
 
@@ -66,6 +67,11 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		}
 		if sentAt.Valid {
 			message.SentAt = &sentAt.Time
+		}
+		if len(attachments) > 0 {
+			if err := json.Unmarshal(attachments, &message.Attachments); err != nil {
+				return nil, ierr.WithError(err).WithHint("Failed to read email message attachments").Mark(ierr.ErrDatabase)
+			}
 		}
 		resp.Threads[threadIndex].Messages = append(resp.Threads[threadIndex].Messages, message)
 	}

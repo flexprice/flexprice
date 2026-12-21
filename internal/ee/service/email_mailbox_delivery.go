@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -188,8 +189,11 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		FromName:          metadataString(send.conn.Metadata, "display_name"),
 		ToAddresses:       e.ToAddresses,
 		Subject:           e.Subject,
-		BodyText:          send.composed.content.Text,
-		SentAt:            sentAt,
+		// The thread shows what the person wrote; the layout around it stays in the HTML as sent.
+		BodyText:    lo.CoalesceOrEmpty(e.Metadata[emailMetaReminderBody], send.composed.content.Text),
+		BodyHTML:    send.composed.content.HTML,
+		SentAt:      sentAt,
+		Attachments: lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename }),
 	})
 	return threadID, messageID, err
 }

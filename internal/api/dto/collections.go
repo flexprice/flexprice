@@ -337,6 +337,8 @@ type EmailMessageResponse struct {
 	BodyText    string     `json:"body_text,omitempty"`
 	QuotedText  string     `json:"quoted_text,omitempty"`
 	SentAt      *time.Time `json:"sent_at,omitempty"`
+	// Attachments names the files the email carried, such as the invoice PDF.
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.
