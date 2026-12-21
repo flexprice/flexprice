@@ -7,7 +7,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
-	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
+	domainWorkflow "github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -18,11 +18,11 @@ type workflowDefinitionVersionRepository struct {
 	client postgres.IClient
 }
 
-func NewWorkflowDefinitionVersionRepository(client postgres.IClient) domainWorkflowDefinition.VersionRepository {
+func NewWorkflowDefinitionVersionRepository(client postgres.IClient) domainWorkflow.VersionRepository {
 	return &workflowDefinitionVersionRepository{client: client}
 }
 
-func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *domainWorkflowDefinition.Version) error {
+func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *domainWorkflow.WorkflowDefinitionVersion) error {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "create", map[string]interface{}{
@@ -71,7 +71,7 @@ func (r *workflowDefinitionVersionRepository) Create(ctx context.Context, v *dom
 	return nil
 }
 
-func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string) (*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string) (*domainWorkflow.WorkflowDefinitionVersion, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "get", map[string]interface{}{
@@ -102,10 +102,10 @@ func (r *workflowDefinitionVersionRepository) Get(ctx context.Context, id string
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEnt(v), nil
+	return domainWorkflow.WorkflowDefinitionVersionFromEnt(v), nil
 }
 
-func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, workflowDefinitionID string, version int) (*domainWorkflow.WorkflowDefinitionVersion, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition_version", "get_by_number", map[string]interface{}{
@@ -139,7 +139,7 @@ func (r *workflowDefinitionVersionRepository) GetByNumber(ctx context.Context, w
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEnt(v), nil
+	return domainWorkflow.WorkflowDefinitionVersionFromEnt(v), nil
 }
 
 func (r *workflowDefinitionVersionRepository) GetLatestNumber(ctx context.Context, workflowDefinitionID string) (int, error) {
@@ -174,7 +174,7 @@ func (r *workflowDefinitionVersionRepository) GetLatestNumber(ctx context.Contex
 	return v.Version, nil
 }
 
-func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainWorkflowDefinition.Version, error) {
+func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainWorkflow.WorkflowDefinitionVersion, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -201,7 +201,7 @@ func (r *workflowDefinitionVersionRepository) ListByIDs(ctx context.Context, ids
 	}
 
 	SetSpanSuccess(span)
-	return domainWorkflowDefinition.VersionFromEntList(versions), nil
+	return domainWorkflow.WorkflowDefinitionVersionFromEntList(versions), nil
 }
 
 func (r *workflowDefinitionVersionRepository) ListNumbersByIDs(ctx context.Context, ids []string) (map[string]int, error) {
