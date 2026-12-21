@@ -921,6 +921,9 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 	var mark sql.NullString
 	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).Scan(&mark))
 	require.True(t, mark.Valid, "still marked, so the thread is read again")
+	var threads int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threads))
+	require.Zero(t, threads, "the sent message read with the old grant is not recorded either")
 }
 
 // A reply Nylas accepted but that could not be recorded tells the caller it went out, and its log stays queued, so
@@ -942,7 +945,7 @@ func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
 
 	_, err = f.svc.recordSentReply(ctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1"}, conn, "ethr_missing", "On it.", "msg-sent")
 	require.Error(t, err, "the thread is gone, so the reply cannot be stored")
-	require.Contains(t, errors.FlattenHints(err), "sent but could not be recorded")
+	require.Equal(t, "The reply was sent but could not be recorded. Check the conversation before sending it again.", ierr.Hint(err), "the hint shown to the caller")
 	got, err := f.svc.EmailLogRepo.Get(ctx, log.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)

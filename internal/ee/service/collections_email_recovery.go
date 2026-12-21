@@ -142,7 +142,7 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	if err != nil {
 		return err
 	}
-	if err := s.recordSentThread(ctx, logID, sent); err != nil {
+	if err := s.recordSentThread(ctx, logID, grantID, sent); err != nil {
 		return err
 	}
 	cursor, recorded := e.Metadata[emailMetaUnrecordedCursor], 0
@@ -200,7 +200,7 @@ func (s *reminderService) noteReconcile(ctx context.Context, logID, providerThre
 }
 
 // recordSentThread records, under the log's lock, the thread and sent message of a marked mailbox email.
-func (s *reminderService) recordSentThread(ctx context.Context, logID string, sent *nylas.Message) error {
+func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID string, sent *nylas.Message) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil {
@@ -209,6 +209,10 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID string, se
 		providerThreadID := cur.Metadata[emailMetaUnrecordedThread]
 		if providerThreadID == "" {
 			return nil // Another caller finished it first.
+		}
+		// The sent message was read with grantID; it is recorded only while the mailbox still holds that grant.
+		if err := s.mailboxStillHolds(txCtx, cur.Metadata[emailMetaNylasConnectionID], grantID); err != nil {
+			return err
 		}
 		sentAt := lo.FromPtr(cur.SentAt)
 		if err := lockInvoiceConversation(txCtx, s.ServiceParams, cur.EntityID); err != nil {

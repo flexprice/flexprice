@@ -127,8 +127,10 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		return s.EmailLogRepo.Update(txCtx, log)
 	})
 	if err != nil {
-		// The log stays queued, so a retry with the same key also says to check the conversation.
-		return nil, ierr.WithError(err).
+		// The log stays queued, so a retry with the same key also says to check the conversation. The cause is
+		// logged, not returned, so its own hint cannot take the place of this one.
+		s.Logger.Error(ctx, "reply accepted by Nylas but not recorded", "thread_id", threadID, "email_log_id", log.ID, "error", err)
+		return nil, ierr.NewError("reply sent but not recorded").
 			WithHint("The reply was sent but could not be recorded. Check the conversation before sending it again.").
 			Mark(ierr.ErrInternal)
 	}
