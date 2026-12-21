@@ -571,7 +571,7 @@ func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 	require.False(t, called, "never sent under a key with no committed first-use time")
 
 	// Once the dispatch has committed the stamp, the locked send goes ahead.
-	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone"))
+	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant"))
 	a = mailboxAttempt{}
 	_ = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
@@ -667,4 +667,40 @@ func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
 	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(-time.Minute))
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "approving after reading the reply is a deliberate choice")
+}
+
+// A mailbox send whose log another worker moved to a different sender is deferred, not counted as sent.
+func TestReminderEmail_MailboxSendDefersWhenTheSenderChangedUnderIt(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+
+	send := &mailboxSend{conn: &connection.Connection{ID: "conn_prepared_for"}, composed: &composedEmail{}}
+	var attempt mailboxAttempt
+	err := svc.sendFromMailboxLocked(ctx, e.ID, nil, "grant", send, &attempt)
+	require.ErrorIs(t, err, errSenderSwitched)
+	require.False(t, attempt.sent)
+	require.Equal(t, deliveryDeferred, classifyDelivery(err))
+}
+
+// A key first sent through one grant is not retried through another: the mailbox was reconnected meanwhile, and Nylas
+// would not know the key under the new grant, so the customer could get the email twice.
+func TestReminderEmail_MailboxSendIsNotRetriedThroughAReconnectedGrant(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true }))
+	defer srv.Close()
+	client, err := nylas.New(nylas.Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+	send := &mailboxSend{conn: &connection.Connection{ID: "conn_gone"}, composed: &composedEmail{}}
+
+	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant-before"))
+	var a mailboxAttempt
+	require.NoError(t, svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant-after", send, &a)
+	}))
+	require.Error(t, a.stopped, "stopped as possibly sent")
+	require.False(t, called, "never sent again through the new grant")
 }

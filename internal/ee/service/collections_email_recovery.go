@@ -111,6 +111,9 @@ const mailboxReconcileBatch = 20
 // mailboxReconcileGiveUp is how long a marked email is retried before it is left for a person.
 const mailboxReconcileGiveUp = 7 * 24 * time.Hour
 
+// mailboxReconcileBudget bounds one run's reconciling, so the queued delivery that follows it in the run still happens.
+const mailboxReconcileBudget = 3 * time.Minute
+
 // mailboxReconcilePages is how many pages of a thread one reconcile reads; a longer thread resumes on the next run.
 const mailboxReconcilePages = 20
 
@@ -163,7 +166,7 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 			return nil
 		}
 		cursor = page.NextCursor
-		if err := s.saveReconcileCursor(ctx, logID, providerThreadID, cursor); err != nil {
+		if err := s.noteReconcile(ctx, logID, providerThreadID, emailMetaUnrecordedCursor, cursor); err != nil {
 			return err
 		}
 	}
@@ -171,15 +174,16 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	return nil
 }
 
-// saveReconcileCursor keeps how far a marked email's thread has been read, unless the mark was cleared or changed.
-func (s *reminderService) saveReconcileCursor(ctx context.Context, logID, providerThreadID, cursor string) error {
+// noteReconcile sets a reconcile key on a marked email, such as how far its thread has been read, unless the mark was
+// cleared or changed. The write also moves the email's updated_at, which orders the marked queue.
+func (s *reminderService) noteReconcile(ctx context.Context, logID, providerThreadID, key, value string) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, logID)
 		if err != nil || cur.Metadata[emailMetaUnrecordedThread] != providerThreadID {
 			return err
 		}
 		next := *cur
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaUnrecordedCursor: cursor})
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{key: value})
 		return s.EmailLogRepo.Update(txCtx, &next)
 	})
 }
@@ -205,6 +209,8 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID string, se
 		}
 		row := nylasMessageRow(threadID, sent)
 		row.Direction, row.SentAt = "outbound", sentAt
+		// As openMailboxThread records it: a reminder shows the text that was approved, not its rendered layout.
+		row.BodyText = lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], row.BodyText)
 		messageID, _, err := insertEmailMessage(txCtx, s.ServiceParams, row)
 		if err != nil {
 			return err
@@ -231,6 +237,7 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata)
 		delete(next.Metadata, emailMetaUnrecordedThread)
 		delete(next.Metadata, emailMetaUnrecordedCursor)
+		delete(next.Metadata, emailMetaReconcileFailedAt)
 		return s.EmailLogRepo.Update(txCtx, &next)
 	})
 }
@@ -268,22 +275,38 @@ func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
 	if s.Config.Email.Nylas.APIKey == "" {
 		return
 	}
-	marked, err := s.markedMailboxEmails(ctx, mailboxReconcileBatch)
+	budget, cancel := context.WithTimeout(ctx, mailboxReconcileBudget)
+	defer cancel()
+	marked, err := s.markedMailboxEmails(budget, mailboxReconcileBatch)
 	if err != nil {
 		s.Logger.Error(ctx, "could not list mailbox emails to reconcile", "error", err)
 		return
 	}
-	for _, u := range marked {
-		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
+	for i, u := range marked {
+		if budget.Err() != nil {
+			s.Logger.Info(ctx, "stopped reconciling mailbox emails for this run; the rest wait for the next", "left", len(marked)-i)
+			return
+		}
+		envCtx := types.SetEnvironmentID(types.SetTenantID(budget, u.tenantID), u.environmentID)
 		err := s.reconcileMailboxThread(envCtx, u.logID)
 		if err == nil {
 			continue
 		}
 		s.Logger.Error(envCtx, "could not reconcile a mailbox email's thread", "error", err, "email_log_id", u.logID)
-		if e, getErr := s.EmailLogRepo.Get(envCtx, u.logID); getErr == nil && e.SentAt != nil && clock.Now().Sub(*e.SentAt) > mailboxReconcileGiveUp {
-			if clearErr := s.clearReconcileMark(envCtx, u.logID, e.Metadata[emailMetaUnrecordedThread]); clearErr != nil {
+		e, getErr := s.EmailLogRepo.Get(envCtx, u.logID)
+		if getErr != nil {
+			continue
+		}
+		thread := e.Metadata[emailMetaUnrecordedThread]
+		if e.SentAt != nil && clock.Now().Sub(*e.SentAt) > mailboxReconcileGiveUp {
+			if clearErr := s.clearReconcileMark(envCtx, u.logID, thread); clearErr != nil {
 				s.Logger.Error(envCtx, "could not stop reconciling a mailbox email", "error", clearErr, "email_log_id", u.logID)
 			}
+			continue
+		}
+		// Sent to the back of the queue, so emails that keep failing do not hold the batch from the others.
+		if noteErr := s.noteReconcile(envCtx, u.logID, thread, emailMetaReconcileFailedAt, clock.Now().UTC().Format(time.RFC3339)); noteErr != nil {
+			s.Logger.Error(envCtx, "could not note a failed mailbox reconcile", "error", noteErr, "email_log_id", u.logID)
 		}
 	}
 }

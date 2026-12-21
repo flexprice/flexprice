@@ -42,7 +42,7 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed, resumed: mailboxMayHaveSent(e)}
 
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
-	if err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID); err != nil {
+	if err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID, grantID); err != nil {
 		return err
 	}
 	var attempt mailboxAttempt
@@ -91,13 +91,21 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 		return err
 	}
 	if !sameMailbox(cur, send.conn.ID) {
-		// Another worker moved it to the shared sender while this one was preparing; that send owns it now.
-		return nil
+		// Another worker moved it to the shared sender while this one was preparing; that send owns it now, so this
+		// attempt is deferred rather than counted as sent.
+		return errSenderSwitched
 	}
 	// The current key must have a committed first-use time before it is sent. One rotated by another worker's 429
 	// after this attempt stamped the old key has none yet, so this attempt waits for the next dispatch to stamp it.
 	if mailboxBackingOff(cur) || cur.Metadata[emailMetaKeyFirstUsed] == "" {
 		a.backingOff = true
+		return nil
+	}
+	// Nylas remembers a key per grant: a reconnected mailbox has a new grant that would send the email again.
+	if stamped := cur.Metadata[emailMetaKeyGrant]; stamped != "" && stamped != s.EncryptionService.Hash(grantID) {
+		a.stopped = ierr.NewError("mailbox send may have gone out").
+			WithHint("The mailbox was reconnected after an attempt that may have sent this email, so it was not sent again").
+			Mark(ierr.ErrInvalidOperation)
 		return nil
 	}
 	if mailboxKeyExpired(cur) {
@@ -236,7 +244,7 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 const mailboxKeyWindow = 50 * time.Minute
 
 // noteMailboxKeyUse records when the email's current idempotency key is first sent, committed before the send.
-func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, connectionID string) error {
+func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, connectionID, grantID string) error {
 	return s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
@@ -244,7 +252,10 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 			return nil
 		}
 		next := *cur
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339)})
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{
+			emailMetaKeyFirstUsed: clock.Now().UTC().Format(time.RFC3339),
+			emailMetaKeyGrant:     s.EncryptionService.Hash(grantID),
+		})
 		return &next
 	})
 }
@@ -267,6 +278,7 @@ func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) types.Metadata {
 		emailMetaSendAttempt:    strconv.Itoa(prev + 1),
 		emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
 		emailMetaKeyFirstUsed:   "", // the next attempt uses a new key
+		emailMetaKeyGrant:       "",
 	}
 }
 

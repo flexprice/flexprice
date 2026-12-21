@@ -395,7 +395,13 @@ func (s *reminderService) plan(ctx context.Context, row collections.InvoiceWithR
 	}
 	next := collections.NewInvoiceReminderBuilder(cur)
 	if mail != shown {
-		next = next.WithText(mail.tone, mail.subject, mail.body)
+		// Typed is decided now, against the template as it renders today: a later day's render must not decide it.
+		written, err := s.render(row, c, rc, mail.tone)
+		if err != nil {
+			return nil, err
+		}
+		typed := written.subject != mail.subject || written.body != mail.body
+		next = next.WithText(mail.tone, mail.subject, mail.body).WithTextEdited(typed)
 	}
 	return next.WithStatus(target, reason, approvedAt).Build(), nil
 }
@@ -565,12 +571,7 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 			view.OriginalTone = original.OriginalTone
 			view.OriginalSubject = original.OriginalSubject
 			view.OriginalBody = original.OriginalBody
-			// A tone change alone rewrites the text from that tone's template; only typing differs from it.
-			written, err := s.render(r, c, rc, mail.tone)
-			if err != nil {
-				return dto.InvoiceReminderResponse{}, err
-			}
-			view.TextEdited = written.subject != mail.subject || written.body != mail.body
+			view.TextEdited = original.TextEdited
 		}
 	}
 

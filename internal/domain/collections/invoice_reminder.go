@@ -4,6 +4,7 @@ package collections
 import (
 	"context"
 	"encoding/json"
+	"github.com/samber/lo"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -16,6 +17,8 @@ type Metadata struct {
 	OriginalTone    types.ReminderTone `json:"original_tone"`
 	OriginalSubject string             `json:"original_subject"`
 	OriginalBody    string             `json:"original_body"`
+	// TextEdited is whether someone typed into the text, decided when it was saved; a tone change alone rewrites it.
+	TextEdited bool `json:"text_edited,omitempty"`
 }
 
 type InvoiceReminder struct {
@@ -73,6 +76,12 @@ func (b *invoiceReminderBuilder) WithText(tone types.ReminderTone, subject, body
 // WithOriginal records what the system wrote in the metadata; the text is set separately.
 func (b *invoiceReminderBuilder) WithOriginal(tone types.ReminderTone, subject, body string) *invoiceReminderBuilder {
 	b.r.Metadata = map[string]interface{}{"original_tone": string(tone), "original_subject": subject, "original_body": body}
+	return b
+}
+
+// WithTextEdited records whether the saved text was typed, beside the original.
+func (b *invoiceReminderBuilder) WithTextEdited(typed bool) *invoiceReminderBuilder {
+	b.r.Metadata = lo.Assign(map[string]interface{}{}, b.r.Metadata, map[string]interface{}{"text_edited": typed})
 	return b
 }
 

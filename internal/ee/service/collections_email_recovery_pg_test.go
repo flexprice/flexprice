@@ -148,7 +148,9 @@ func (f *recoveryFixture) reply(threadID string) *nylas.Message {
 // reply, and pauses the case, so the customer's answer is not lost.
 func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	f := newRecoveryFixture(t)
-	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{
+		emailMetaUnrecordedThread: "pthread-lost", emailMetaReminderBody: "Hi Acme, please pay INV-1.",
+	})
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
 
@@ -163,6 +165,10 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	require.Equal(t, []string{"outbound", "inbound"}, directions, "the sent email, then the customer's reply")
+	var sentText string
+	require.NoError(t, f.raw.QueryRow(`SELECT m.body_text FROM email_messages m WHERE m.tenant_id = $1 AND m.direction = 'outbound'`,
+		f.tenantID).Scan(&sentText))
+	require.Equal(t, "Hi Acme, please pay INV-1.", sentText, "the approved text, as a normal send records it")
 
 	var mark, threadID sql.NullString
 	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', metadata->>'email_thread_id' FROM email_logs WHERE id = $1`,
@@ -220,8 +226,8 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 	require.Nil(t, match, "not recorded yet when the webhook first looks")
 
 	// The send's recording commits now.
-	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, connection_id, provider, provider_thread_id)
-		VALUES ($1, $2, $3, 'inv_late', $4, 'nylas', 'pthread-late')`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, connection_id, provider, provider_thread_id,
+		created_at, updated_at) VALUES ($1, $2, $3, 'inv_late', $4, 'nylas', 'pthread-late', now(), now())`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
 	require.NoError(t, err)
 
 	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
@@ -240,8 +246,8 @@ func TestSentEmailWhoseThreadCannotBeRecordedIsRecoveredByTheReply(t *testing.T)
 	p.EmailLogRepo = entrepo.NewEmailLogRepository(p.DB, p.Logger)
 	notify := NewEmailNotificationService(p).(*emailNotificationService)
 
-	// Recording fails on both attempts: the thread names a mailbox row that does not exist.
-	send := &mailboxSend{conn: &connection.Connection{ID: "conn_missing"}, composed: &composedEmail{}}
+	// Recording fails on both attempts: the thread's mailbox id is too long for its column. The log keeps the real one.
+	send := &mailboxSend{conn: &connection.Connection{ID: strings.Repeat("x", 51)}, composed: &composedEmail{}}
 	res := emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-lost"}
 	notify.recordAfterFailedRecording(ctx, logID, send, res, errors.New("first recording failed"))
 
@@ -287,6 +293,9 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	f.listFails = true
 	f.svc.reconcileMarkedMailboxEmails(ctx)
 	require.Equal(t, "pthread-lost", mark(), "a failed read keeps the mark for the next run")
+	var failedAt sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_reconcile_failed_at' FROM email_logs WHERE id = $1`, logID).Scan(&failedAt))
+	require.True(t, failedAt.Valid, "the failure is noted, which moves the email behind the others waiting")
 
 	f.listFails = false
 	f.svc.reconcileMarkedMailboxEmails(ctx)

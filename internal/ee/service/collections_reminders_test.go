@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -164,8 +165,13 @@ func (f *reminderFixture) serviceWith(repo collections.InvoiceReminderRepository
 
 func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) ServiceParams {
 	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "reminder-test-key"}}, log)
+	if err != nil {
+		panic(err)
+	}
 	return ServiceParams{
-		Logger: log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
+		EncryptionService: enc,
+		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
@@ -1075,4 +1081,25 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	require.NoError(t, err)
 	require.Equal(t, 4, all.Summary.InvoiceCount)
 	require.Equal(t, 2, all.Summary.CustomerCount)
+}
+
+// A tone chosen without typing stays untyped the next day, though the template then renders a different age.
+func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 61)
+	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("friendly")})
+	require.NoError(t, err)
+	require.False(t, toned.TextEdited)
+
+	// A day later: the invoice is a day older, so today's template no longer matches the saved text.
+	inv, err := f.invoices.Get(ctx, "a1")
+	require.NoError(t, err)
+	inv.DueDate = lo.ToPtr(inv.DueDate.Add(-day))
+	require.NoError(t, f.invoices.Update(ctx, inv))
+	later, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
+	require.False(t, later.TextEdited, "nothing was typed, whatever the age")
 }

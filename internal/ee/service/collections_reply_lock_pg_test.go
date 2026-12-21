@@ -33,17 +33,18 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
 		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=" + env("FLEXPRICE_TEST_POSTGRES_SSLMODE", "disable")
 	db, err := sql.Open("postgres", dsn)
-	if err == nil {
-		err = db.Ping()
-	}
 	if err != nil {
 		t.Skipf("skipping: no real Postgres test database (%v)", err)
 	}
-	if err := db.QueryRow(`SELECT 1 FROM email_messages LIMIT 1`).Err(); err != nil && err != sql.ErrNoRows {
-		t.Skipf("skipping: test database has no dunning email tables (%v)", err)
-	}
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { _ = client.Close() })
+	if err := db.Ping(); err != nil {
+		t.Skipf("skipping: no real Postgres test database (%v)", err)
+	}
+	var one int
+	if err := db.QueryRow(`SELECT 1 FROM email_messages LIMIT 1`).Scan(&one); err != nil && err != sql.ErrNoRows {
+		t.Skipf("skipping: test database has no dunning email tables (%v)", err)
+	}
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
 	require.NoError(t, err)
 	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log

@@ -31,6 +31,8 @@ const (
 	emailMetaSendUncertain = "nylas_send_uncertain"
 	// emailMetaKeyFirstUsed holds when the current idempotency key was first sent to Nylas (RFC 3339).
 	emailMetaKeyFirstUsed = "nylas_key_first_used_at"
+	// emailMetaKeyGrant is the hash of the grant the current key was first sent through; Nylas keys are per grant.
+	emailMetaKeyGrant = "nylas_key_grant_hash"
 	// emailMetaRetryNotBefore holds when a rate-limited mailbox email may be tried again (RFC 3339).
 	emailMetaRetryNotBefore = "nylas_retry_not_before"
 	// emailMetaUnrecordedThread is the provider thread of a sent mailbox email not yet fully recorded: its thread
@@ -38,6 +40,8 @@ const (
 	emailMetaUnrecordedThread = "nylas_unrecorded_thread"
 	// emailMetaUnrecordedCursor is the page of the marked thread to read next, so a long thread resumes where it stopped.
 	emailMetaUnrecordedCursor = "nylas_unrecorded_cursor"
+	// emailMetaReconcileFailedAt is when reconciling the marked thread last failed; writing it requeues the email.
+	emailMetaReconcileFailedAt = "nylas_reconcile_failed_at"
 )
 
 // emailMessageRow is one message to record in a thread.
