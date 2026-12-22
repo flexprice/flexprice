@@ -1522,6 +1522,14 @@ func (s *InvoiceServiceSuite) TestSettlingPaymentClosesOnlyThatInvoicesThreads()
 				})
 			},
 		},
+		{
+			name: "partial payment reported as succeeded keeps the thread open while money is owed",
+			pay: func(ctx context.Context, invoiceID string) error {
+				return s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+					InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &part,
+				})
+			},
+		},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {

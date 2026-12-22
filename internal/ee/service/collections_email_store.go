@@ -73,7 +73,7 @@ func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.Em
 		return "", err
 	}
 	t.ThreadStatus = types.EmailThreadStatusOpen
-	if inv.PaymentStatus.SettlesInvoice() {
+	if invoiceSettled(inv) {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
 	threadID, err := p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
@@ -105,10 +105,15 @@ func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.Em
 // settles an owed invoice calls it in the transaction of its invoice update, without the conversation lock
 // (emailthread.Repository.CloseForEntity).
 func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
-	if !inv.PaymentStatus.SettlesInvoice() {
+	if !invoiceSettled(inv) {
 		return nil
 	}
 	return p.EmailThreadRepo.CloseForEntity(ctx, types.SystemEntityTypeInvoice, inv.ID)
+}
+
+// invoiceSettled reports whether nothing is left to collect: a gateway can report SUCCEEDED for a partial payment.
+func invoiceSettled(inv *invoice.Invoice) bool {
+	return inv.PaymentStatus.SettlesInvoice() && !inv.AmountRemaining.IsPositive()
 }
 
 func scanReturnedID(rows interface {
