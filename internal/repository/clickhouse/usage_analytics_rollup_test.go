@@ -132,9 +132,8 @@ func TestUsageRollupReference_Integration(t *testing.T) {
 	repo := NewUsageAnalyticsRepository(store, log)
 	ctx := context.Background()
 	require.NoError(t, store.GetConn().Exec(ctx, `INSERT INTO meter_usage_expanded
- (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,customer_tz,local_day_start,qty_total,f1,f2,f3)
+ (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,local_day_start,qty_total,f1,f2,f3)
  SELECT tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,
- if(external_customer_id='child','Asia/Kolkata','UTC'),
  if(external_customer_id='child',toStartOfDay(timestamp,'Asia/Kolkata'),toStartOfDay(timestamp,'UTC')),qty_total,
  if(JSONType(properties,'user')='String', JSONExtractString(properties,'user'), JSONExtractRaw(properties,'user')),
  JSONExtractString(properties,'app'),JSONExtractString(properties,'owner')
