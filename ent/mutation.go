@@ -45667,16 +45667,16 @@ type EmailThreadMutation struct {
 	created_by         *string
 	updated_by         *string
 	environment_id     *string
-	invoice_id         *string
+	entity_type        *types.SystemEntityType
+	entity_id          *string
 	connection_id      *string
 	provider           *string
 	provider_thread_id *string
 	subject            *string
 	thread_status      *string
 	last_message_at    *time.Time
-	customer_replied   *bool
+	awaiting_reply     *bool
 	last_exchange_at   *time.Time
-	metadata           *map[string]interface{}
 	clearedFields      map[string]struct{}
 	done               bool
 	oldValue           func(context.Context) (*EmailThread, error)
@@ -46078,40 +46078,76 @@ func (m *EmailThreadMutation) ResetEnvironmentID() {
 	delete(m.clearedFields, emailthread.FieldEnvironmentID)
 }
 
-// SetInvoiceID sets the "invoice_id" field.
-func (m *EmailThreadMutation) SetInvoiceID(s string) {
-	m.invoice_id = &s
+// SetEntityType sets the "entity_type" field.
+func (m *EmailThreadMutation) SetEntityType(tet types.SystemEntityType) {
+	m.entity_type = &tet
 }
 
-// InvoiceID returns the value of the "invoice_id" field in the mutation.
-func (m *EmailThreadMutation) InvoiceID() (r string, exists bool) {
-	v := m.invoice_id
+// EntityType returns the value of the "entity_type" field in the mutation.
+func (m *EmailThreadMutation) EntityType() (r types.SystemEntityType, exists bool) {
+	v := m.entity_type
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldInvoiceID returns the old "invoice_id" field's value of the EmailThread entity.
+// OldEntityType returns the old "entity_type" field's value of the EmailThread entity.
 // If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldInvoiceID(ctx context.Context) (v string, err error) {
+func (m *EmailThreadMutation) OldEntityType(ctx context.Context) (v types.SystemEntityType, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInvoiceID is only allowed on UpdateOne operations")
+		return v, errors.New("OldEntityType is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInvoiceID requires an ID field in the mutation")
+		return v, errors.New("OldEntityType requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInvoiceID: %w", err)
+		return v, fmt.Errorf("querying old value for OldEntityType: %w", err)
 	}
-	return oldValue.InvoiceID, nil
+	return oldValue.EntityType, nil
 }
 
-// ResetInvoiceID resets all changes to the "invoice_id" field.
-func (m *EmailThreadMutation) ResetInvoiceID() {
-	m.invoice_id = nil
+// ResetEntityType resets all changes to the "entity_type" field.
+func (m *EmailThreadMutation) ResetEntityType() {
+	m.entity_type = nil
+}
+
+// SetEntityID sets the "entity_id" field.
+func (m *EmailThreadMutation) SetEntityID(s string) {
+	m.entity_id = &s
+}
+
+// EntityID returns the value of the "entity_id" field in the mutation.
+func (m *EmailThreadMutation) EntityID() (r string, exists bool) {
+	v := m.entity_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityID returns the old "entity_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldEntityID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityID: %w", err)
+	}
+	return oldValue.EntityID, nil
+}
+
+// ResetEntityID resets all changes to the "entity_id" field.
+func (m *EmailThreadMutation) ResetEntityID() {
+	m.entity_id = nil
 }
 
 // SetConnectionID sets the "connection_id" field.
@@ -46369,40 +46405,40 @@ func (m *EmailThreadMutation) ResetLastMessageAt() {
 	delete(m.clearedFields, emailthread.FieldLastMessageAt)
 }
 
-// SetCustomerReplied sets the "customer_replied" field.
-func (m *EmailThreadMutation) SetCustomerReplied(b bool) {
-	m.customer_replied = &b
+// SetAwaitingReply sets the "awaiting_reply" field.
+func (m *EmailThreadMutation) SetAwaitingReply(b bool) {
+	m.awaiting_reply = &b
 }
 
-// CustomerReplied returns the value of the "customer_replied" field in the mutation.
-func (m *EmailThreadMutation) CustomerReplied() (r bool, exists bool) {
-	v := m.customer_replied
+// AwaitingReply returns the value of the "awaiting_reply" field in the mutation.
+func (m *EmailThreadMutation) AwaitingReply() (r bool, exists bool) {
+	v := m.awaiting_reply
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldCustomerReplied returns the old "customer_replied" field's value of the EmailThread entity.
+// OldAwaitingReply returns the old "awaiting_reply" field's value of the EmailThread entity.
 // If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldCustomerReplied(ctx context.Context) (v bool, err error) {
+func (m *EmailThreadMutation) OldAwaitingReply(ctx context.Context) (v bool, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCustomerReplied is only allowed on UpdateOne operations")
+		return v, errors.New("OldAwaitingReply is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCustomerReplied requires an ID field in the mutation")
+		return v, errors.New("OldAwaitingReply requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCustomerReplied: %w", err)
+		return v, fmt.Errorf("querying old value for OldAwaitingReply: %w", err)
 	}
-	return oldValue.CustomerReplied, nil
+	return oldValue.AwaitingReply, nil
 }
 
-// ResetCustomerReplied resets all changes to the "customer_replied" field.
-func (m *EmailThreadMutation) ResetCustomerReplied() {
-	m.customer_replied = nil
+// ResetAwaitingReply resets all changes to the "awaiting_reply" field.
+func (m *EmailThreadMutation) ResetAwaitingReply() {
+	m.awaiting_reply = nil
 }
 
 // SetLastExchangeAt sets the "last_exchange_at" field.
@@ -46452,55 +46488,6 @@ func (m *EmailThreadMutation) LastExchangeAtCleared() bool {
 func (m *EmailThreadMutation) ResetLastExchangeAt() {
 	m.last_exchange_at = nil
 	delete(m.clearedFields, emailthread.FieldLastExchangeAt)
-}
-
-// SetMetadata sets the "metadata" field.
-func (m *EmailThreadMutation) SetMetadata(value map[string]interface{}) {
-	m.metadata = &value
-}
-
-// Metadata returns the value of the "metadata" field in the mutation.
-func (m *EmailThreadMutation) Metadata() (r map[string]interface{}, exists bool) {
-	v := m.metadata
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMetadata returns the old "metadata" field's value of the EmailThread entity.
-// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldMetadata(ctx context.Context) (v map[string]interface{}, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMetadata is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMetadata requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMetadata: %w", err)
-	}
-	return oldValue.Metadata, nil
-}
-
-// ClearMetadata clears the value of the "metadata" field.
-func (m *EmailThreadMutation) ClearMetadata() {
-	m.metadata = nil
-	m.clearedFields[emailthread.FieldMetadata] = struct{}{}
-}
-
-// MetadataCleared returns if the "metadata" field was cleared in this mutation.
-func (m *EmailThreadMutation) MetadataCleared() bool {
-	_, ok := m.clearedFields[emailthread.FieldMetadata]
-	return ok
-}
-
-// ResetMetadata resets all changes to the "metadata" field.
-func (m *EmailThreadMutation) ResetMetadata() {
-	m.metadata = nil
-	delete(m.clearedFields, emailthread.FieldMetadata)
 }
 
 // Where appends a list predicates to the EmailThreadMutation builder.
@@ -46559,8 +46546,11 @@ func (m *EmailThreadMutation) Fields() []string {
 	if m.environment_id != nil {
 		fields = append(fields, emailthread.FieldEnvironmentID)
 	}
-	if m.invoice_id != nil {
-		fields = append(fields, emailthread.FieldInvoiceID)
+	if m.entity_type != nil {
+		fields = append(fields, emailthread.FieldEntityType)
+	}
+	if m.entity_id != nil {
+		fields = append(fields, emailthread.FieldEntityID)
 	}
 	if m.connection_id != nil {
 		fields = append(fields, emailthread.FieldConnectionID)
@@ -46580,14 +46570,11 @@ func (m *EmailThreadMutation) Fields() []string {
 	if m.last_message_at != nil {
 		fields = append(fields, emailthread.FieldLastMessageAt)
 	}
-	if m.customer_replied != nil {
-		fields = append(fields, emailthread.FieldCustomerReplied)
+	if m.awaiting_reply != nil {
+		fields = append(fields, emailthread.FieldAwaitingReply)
 	}
 	if m.last_exchange_at != nil {
 		fields = append(fields, emailthread.FieldLastExchangeAt)
-	}
-	if m.metadata != nil {
-		fields = append(fields, emailthread.FieldMetadata)
 	}
 	return fields
 }
@@ -46611,8 +46598,10 @@ func (m *EmailThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedBy()
 	case emailthread.FieldEnvironmentID:
 		return m.EnvironmentID()
-	case emailthread.FieldInvoiceID:
-		return m.InvoiceID()
+	case emailthread.FieldEntityType:
+		return m.EntityType()
+	case emailthread.FieldEntityID:
+		return m.EntityID()
 	case emailthread.FieldConnectionID:
 		return m.ConnectionID()
 	case emailthread.FieldProvider:
@@ -46625,12 +46614,10 @@ func (m *EmailThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.ThreadStatus()
 	case emailthread.FieldLastMessageAt:
 		return m.LastMessageAt()
-	case emailthread.FieldCustomerReplied:
-		return m.CustomerReplied()
+	case emailthread.FieldAwaitingReply:
+		return m.AwaitingReply()
 	case emailthread.FieldLastExchangeAt:
 		return m.LastExchangeAt()
-	case emailthread.FieldMetadata:
-		return m.Metadata()
 	}
 	return nil, false
 }
@@ -46654,8 +46641,10 @@ func (m *EmailThreadMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldUpdatedBy(ctx)
 	case emailthread.FieldEnvironmentID:
 		return m.OldEnvironmentID(ctx)
-	case emailthread.FieldInvoiceID:
-		return m.OldInvoiceID(ctx)
+	case emailthread.FieldEntityType:
+		return m.OldEntityType(ctx)
+	case emailthread.FieldEntityID:
+		return m.OldEntityID(ctx)
 	case emailthread.FieldConnectionID:
 		return m.OldConnectionID(ctx)
 	case emailthread.FieldProvider:
@@ -46668,12 +46657,10 @@ func (m *EmailThreadMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldThreadStatus(ctx)
 	case emailthread.FieldLastMessageAt:
 		return m.OldLastMessageAt(ctx)
-	case emailthread.FieldCustomerReplied:
-		return m.OldCustomerReplied(ctx)
+	case emailthread.FieldAwaitingReply:
+		return m.OldAwaitingReply(ctx)
 	case emailthread.FieldLastExchangeAt:
 		return m.OldLastExchangeAt(ctx)
-	case emailthread.FieldMetadata:
-		return m.OldMetadata(ctx)
 	}
 	return nil, fmt.Errorf("unknown EmailThread field %s", name)
 }
@@ -46732,12 +46719,19 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEnvironmentID(v)
 		return nil
-	case emailthread.FieldInvoiceID:
+	case emailthread.FieldEntityType:
+		v, ok := value.(types.SystemEntityType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityType(v)
+		return nil
+	case emailthread.FieldEntityID:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetInvoiceID(v)
+		m.SetEntityID(v)
 		return nil
 	case emailthread.FieldConnectionID:
 		v, ok := value.(string)
@@ -46781,12 +46775,12 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastMessageAt(v)
 		return nil
-	case emailthread.FieldCustomerReplied:
+	case emailthread.FieldAwaitingReply:
 		v, ok := value.(bool)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetCustomerReplied(v)
+		m.SetAwaitingReply(v)
 		return nil
 	case emailthread.FieldLastExchangeAt:
 		v, ok := value.(time.Time)
@@ -46794,13 +46788,6 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetLastExchangeAt(v)
-		return nil
-	case emailthread.FieldMetadata:
-		v, ok := value.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMetadata(v)
 		return nil
 	}
 	return fmt.Errorf("unknown EmailThread field %s", name)
@@ -46853,9 +46840,6 @@ func (m *EmailThreadMutation) ClearedFields() []string {
 	if m.FieldCleared(emailthread.FieldLastExchangeAt) {
 		fields = append(fields, emailthread.FieldLastExchangeAt)
 	}
-	if m.FieldCleared(emailthread.FieldMetadata) {
-		fields = append(fields, emailthread.FieldMetadata)
-	}
 	return fields
 }
 
@@ -46891,9 +46875,6 @@ func (m *EmailThreadMutation) ClearField(name string) error {
 	case emailthread.FieldLastExchangeAt:
 		m.ClearLastExchangeAt()
 		return nil
-	case emailthread.FieldMetadata:
-		m.ClearMetadata()
-		return nil
 	}
 	return fmt.Errorf("unknown EmailThread nullable field %s", name)
 }
@@ -46923,8 +46904,11 @@ func (m *EmailThreadMutation) ResetField(name string) error {
 	case emailthread.FieldEnvironmentID:
 		m.ResetEnvironmentID()
 		return nil
-	case emailthread.FieldInvoiceID:
-		m.ResetInvoiceID()
+	case emailthread.FieldEntityType:
+		m.ResetEntityType()
+		return nil
+	case emailthread.FieldEntityID:
+		m.ResetEntityID()
 		return nil
 	case emailthread.FieldConnectionID:
 		m.ResetConnectionID()
@@ -46944,14 +46928,11 @@ func (m *EmailThreadMutation) ResetField(name string) error {
 	case emailthread.FieldLastMessageAt:
 		m.ResetLastMessageAt()
 		return nil
-	case emailthread.FieldCustomerReplied:
-		m.ResetCustomerReplied()
+	case emailthread.FieldAwaitingReply:
+		m.ResetAwaitingReply()
 		return nil
 	case emailthread.FieldLastExchangeAt:
 		m.ResetLastExchangeAt()
-		return nil
-	case emailthread.FieldMetadata:
-		m.ResetMetadata()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailThread field %s", name)

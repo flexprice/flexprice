@@ -83,7 +83,6 @@ func (s *InMemoryEmailThreadStore) RecordMessage(ctx context.Context, m *emailth
 	if t, ok := s.threads[m.ThreadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
 		t.LastMessageAt = laterOf(t.LastMessageAt, m.SentAt)
 		t.UpdatedAt = clock.Now()
-		delete(t.Metadata, "ferry")
 	}
 	return next.ID, true, nil
 }
@@ -95,10 +94,13 @@ func (s *InMemoryEmailThreadStore) GetInvoiceID(ctx context.Context, threadID st
 	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
 		return "", ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
 	}
-	return t.InvoiceID, nil
+	if t.EntityType != types.SystemEntityTypeInvoice {
+		return "", ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
+	}
+	return t.EntityID, nil
 }
 
-func (s *InMemoryEmailThreadStore) SetReplyState(ctx context.Context, threadID string, customerReplied bool, at time.Time) error {
+func (s *InMemoryEmailThreadStore) SetReplyState(ctx context.Context, threadID string, awaitingReply bool, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.threads[threadID]
@@ -108,7 +110,7 @@ func (s *InMemoryEmailThreadStore) SetReplyState(ctx context.Context, threadID s
 	if t.LastExchangeAt != nil && t.LastExchangeAt.After(at) {
 		return nil
 	}
-	t.CustomerReplied, t.LastExchangeAt, t.UpdatedAt = customerReplied, &at, clock.Now()
+	t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaitingReply, &at, clock.Now()
 	return nil
 }
 
@@ -117,7 +119,8 @@ func (s *InMemoryEmailThreadStore) ListByInvoice(ctx context.Context, invoiceID 
 	defer s.mu.Unlock()
 	var out []*emailthread.ThreadWithMessages
 	for _, t := range s.threads {
-		if !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.Status != types.StatusPublished || t.InvoiceID != invoiceID {
+		if !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.Status != types.StatusPublished ||
+			t.EntityType != types.SystemEntityTypeInvoice || t.EntityID != invoiceID {
 			continue
 		}
 		copied := *t

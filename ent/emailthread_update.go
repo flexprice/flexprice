@@ -170,16 +170,16 @@ func (_u *EmailThreadUpdate) ClearLastMessageAt() *EmailThreadUpdate {
 	return _u
 }
 
-// SetCustomerReplied sets the "customer_replied" field.
-func (_u *EmailThreadUpdate) SetCustomerReplied(v bool) *EmailThreadUpdate {
-	_u.mutation.SetCustomerReplied(v)
+// SetAwaitingReply sets the "awaiting_reply" field.
+func (_u *EmailThreadUpdate) SetAwaitingReply(v bool) *EmailThreadUpdate {
+	_u.mutation.SetAwaitingReply(v)
 	return _u
 }
 
-// SetNillableCustomerReplied sets the "customer_replied" field if the given value is not nil.
-func (_u *EmailThreadUpdate) SetNillableCustomerReplied(v *bool) *EmailThreadUpdate {
+// SetNillableAwaitingReply sets the "awaiting_reply" field if the given value is not nil.
+func (_u *EmailThreadUpdate) SetNillableAwaitingReply(v *bool) *EmailThreadUpdate {
 	if v != nil {
-		_u.SetCustomerReplied(*v)
+		_u.SetAwaitingReply(*v)
 	}
 	return _u
 }
@@ -201,18 +201,6 @@ func (_u *EmailThreadUpdate) SetNillableLastExchangeAt(v *time.Time) *EmailThrea
 // ClearLastExchangeAt clears the value of the "last_exchange_at" field.
 func (_u *EmailThreadUpdate) ClearLastExchangeAt() *EmailThreadUpdate {
 	_u.mutation.ClearLastExchangeAt()
-	return _u
-}
-
-// SetMetadata sets the "metadata" field.
-func (_u *EmailThreadUpdate) SetMetadata(v map[string]interface{}) *EmailThreadUpdate {
-	_u.mutation.SetMetadata(v)
-	return _u
-}
-
-// ClearMetadata clears the value of the "metadata" field.
-func (_u *EmailThreadUpdate) ClearMetadata() *EmailThreadUpdate {
-	_u.mutation.ClearMetadata()
 	return _u
 }
 
@@ -329,20 +317,14 @@ func (_u *EmailThreadUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
 	}
-	if value, ok := _u.mutation.CustomerReplied(); ok {
-		_spec.SetField(emailthread.FieldCustomerReplied, field.TypeBool, value)
+	if value, ok := _u.mutation.AwaitingReply(); ok {
+		_spec.SetField(emailthread.FieldAwaitingReply, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.LastExchangeAt(); ok {
 		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
 	}
 	if _u.mutation.LastExchangeAtCleared() {
 		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.Metadata(); ok {
-		_spec.SetField(emailthread.FieldMetadata, field.TypeJSON, value)
-	}
-	if _u.mutation.MetadataCleared() {
-		_spec.ClearField(emailthread.FieldMetadata, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -506,16 +488,16 @@ func (_u *EmailThreadUpdateOne) ClearLastMessageAt() *EmailThreadUpdateOne {
 	return _u
 }
 
-// SetCustomerReplied sets the "customer_replied" field.
-func (_u *EmailThreadUpdateOne) SetCustomerReplied(v bool) *EmailThreadUpdateOne {
-	_u.mutation.SetCustomerReplied(v)
+// SetAwaitingReply sets the "awaiting_reply" field.
+func (_u *EmailThreadUpdateOne) SetAwaitingReply(v bool) *EmailThreadUpdateOne {
+	_u.mutation.SetAwaitingReply(v)
 	return _u
 }
 
-// SetNillableCustomerReplied sets the "customer_replied" field if the given value is not nil.
-func (_u *EmailThreadUpdateOne) SetNillableCustomerReplied(v *bool) *EmailThreadUpdateOne {
+// SetNillableAwaitingReply sets the "awaiting_reply" field if the given value is not nil.
+func (_u *EmailThreadUpdateOne) SetNillableAwaitingReply(v *bool) *EmailThreadUpdateOne {
 	if v != nil {
-		_u.SetCustomerReplied(*v)
+		_u.SetAwaitingReply(*v)
 	}
 	return _u
 }
@@ -537,18 +519,6 @@ func (_u *EmailThreadUpdateOne) SetNillableLastExchangeAt(v *time.Time) *EmailTh
 // ClearLastExchangeAt clears the value of the "last_exchange_at" field.
 func (_u *EmailThreadUpdateOne) ClearLastExchangeAt() *EmailThreadUpdateOne {
 	_u.mutation.ClearLastExchangeAt()
-	return _u
-}
-
-// SetMetadata sets the "metadata" field.
-func (_u *EmailThreadUpdateOne) SetMetadata(v map[string]interface{}) *EmailThreadUpdateOne {
-	_u.mutation.SetMetadata(v)
-	return _u
-}
-
-// ClearMetadata clears the value of the "metadata" field.
-func (_u *EmailThreadUpdateOne) ClearMetadata() *EmailThreadUpdateOne {
-	_u.mutation.ClearMetadata()
 	return _u
 }
 
@@ -695,20 +665,14 @@ func (_u *EmailThreadUpdateOne) sqlSave(ctx context.Context) (_node *EmailThread
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(emailthread.FieldLastMessageAt, field.TypeTime)
 	}
-	if value, ok := _u.mutation.CustomerReplied(); ok {
-		_spec.SetField(emailthread.FieldCustomerReplied, field.TypeBool, value)
+	if value, ok := _u.mutation.AwaitingReply(); ok {
+		_spec.SetField(emailthread.FieldAwaitingReply, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.LastExchangeAt(); ok {
 		_spec.SetField(emailthread.FieldLastExchangeAt, field.TypeTime, value)
 	}
 	if _u.mutation.LastExchangeAtCleared() {
 		_spec.ClearField(emailthread.FieldLastExchangeAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.Metadata(); ok {
-		_spec.SetField(emailthread.FieldMetadata, field.TypeJSON, value)
-	}
-	if _u.mutation.MetadataCleared() {
-		_spec.ClearField(emailthread.FieldMetadata, field.TypeJSON)
 	}
 	_node = &EmailThread{config: _u.config}
 	_spec.Assign = _node.assignValues

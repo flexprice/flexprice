@@ -27,8 +27,10 @@ const (
 	FieldUpdatedBy = "updated_by"
 	// FieldEnvironmentID holds the string denoting the environment_id field in the database.
 	FieldEnvironmentID = "environment_id"
-	// FieldInvoiceID holds the string denoting the invoice_id field in the database.
-	FieldInvoiceID = "invoice_id"
+	// FieldEntityType holds the string denoting the entity_type field in the database.
+	FieldEntityType = "entity_type"
+	// FieldEntityID holds the string denoting the entity_id field in the database.
+	FieldEntityID = "entity_id"
 	// FieldConnectionID holds the string denoting the connection_id field in the database.
 	FieldConnectionID = "connection_id"
 	// FieldProvider holds the string denoting the provider field in the database.
@@ -41,12 +43,10 @@ const (
 	FieldThreadStatus = "thread_status"
 	// FieldLastMessageAt holds the string denoting the last_message_at field in the database.
 	FieldLastMessageAt = "last_message_at"
-	// FieldCustomerReplied holds the string denoting the customer_replied field in the database.
-	FieldCustomerReplied = "customer_replied"
+	// FieldAwaitingReply holds the string denoting the awaiting_reply field in the database.
+	FieldAwaitingReply = "awaiting_reply"
 	// FieldLastExchangeAt holds the string denoting the last_exchange_at field in the database.
 	FieldLastExchangeAt = "last_exchange_at"
-	// FieldMetadata holds the string denoting the metadata field in the database.
-	FieldMetadata = "metadata"
 	// Table holds the table name of the emailthread in the database.
 	Table = "email_threads"
 )
@@ -61,16 +61,16 @@ var Columns = []string{
 	FieldCreatedBy,
 	FieldUpdatedBy,
 	FieldEnvironmentID,
-	FieldInvoiceID,
+	FieldEntityType,
+	FieldEntityID,
 	FieldConnectionID,
 	FieldProvider,
 	FieldProviderThreadID,
 	FieldSubject,
 	FieldThreadStatus,
 	FieldLastMessageAt,
-	FieldCustomerReplied,
+	FieldAwaitingReply,
 	FieldLastExchangeAt,
-	FieldMetadata,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -96,16 +96,18 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
-	// InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
-	InvoiceIDValidator func(string) error
+	// EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
+	EntityTypeValidator func(string) error
+	// EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
+	EntityIDValidator func(string) error
 	// ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
 	ProviderValidator func(string) error
 	// ProviderThreadIDValidator is a validator for the "provider_thread_id" field. It is called by the builders before save.
 	ProviderThreadIDValidator func(string) error
 	// DefaultThreadStatus holds the default value on creation for the "thread_status" field.
 	DefaultThreadStatus string
-	// DefaultCustomerReplied holds the default value on creation for the "customer_replied" field.
-	DefaultCustomerReplied bool
+	// DefaultAwaitingReply holds the default value on creation for the "awaiting_reply" field.
+	DefaultAwaitingReply bool
 )
 
 // OrderOption defines the ordering options for the EmailThread queries.
@@ -151,9 +153,14 @@ func ByEnvironmentID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEnvironmentID, opts...).ToFunc()
 }
 
-// ByInvoiceID orders the results by the invoice_id field.
-func ByInvoiceID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldInvoiceID, opts...).ToFunc()
+// ByEntityType orders the results by the entity_type field.
+func ByEntityType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEntityType, opts...).ToFunc()
+}
+
+// ByEntityID orders the results by the entity_id field.
+func ByEntityID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEntityID, opts...).ToFunc()
 }
 
 // ByConnectionID orders the results by the connection_id field.
@@ -186,9 +193,9 @@ func ByLastMessageAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastMessageAt, opts...).ToFunc()
 }
 
-// ByCustomerReplied orders the results by the customer_replied field.
-func ByCustomerReplied(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCustomerReplied, opts...).ToFunc()
+// ByAwaitingReply orders the results by the awaiting_reply field.
+func ByAwaitingReply(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAwaitingReply, opts...).ToFunc()
 }
 
 // ByLastExchangeAt orders the results by the last_exchange_at field.

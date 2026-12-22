@@ -340,7 +340,7 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 	return domainEmailLog.FromEntList(rows), nil
 }
 
-// The console reply queries join email_threads only to tie a log to its thread's invoice; they answer a question about
+// The console reply queries join email_threads only to tie a log to its invoice thread; they answer a question about
 // email logs, so they live here.
 
 func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
@@ -351,7 +351,7 @@ func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID 
 		SELECT EXISTS (
 			SELECT 1 FROM email_logs l JOIN email_threads t
 			  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
-			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND t.entity_type = 'invoice' AND l.entity_id = t.entity_id
 			  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
 			  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
 			  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' IS DISTINCT FROM 'true')`,
@@ -376,7 +376,7 @@ func (r *emailLogRepository) UncertainConsoleAnswer(ctx context.Context, threadI
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 		SELECT COALESCE(l.metadata->>'`+domainEmailLog.MetaAnsweredMessage+`', '') FROM email_logs l JOIN email_threads t
 		  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
-		WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+		WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND t.entity_type = 'invoice' AND l.entity_id = t.entity_id
 		  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
 		  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
 		  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' = 'true'

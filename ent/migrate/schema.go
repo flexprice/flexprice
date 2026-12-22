@@ -1599,16 +1599,16 @@ var (
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "invoice_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entity_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entity_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "connection_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "provider", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "provider_thread_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "subject", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "thread_status", Type: field.TypeString, Default: "open", SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "last_message_at", Type: field.TypeTime, Nullable: true},
-		{Name: "customer_replied", Type: field.TypeBool, Default: false},
+		{Name: "awaiting_reply", Type: field.TypeBool, Default: false},
 		{Name: "last_exchange_at", Type: field.TypeTime, Nullable: true},
-		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// EmailThreadsTable holds the schema information for the "email_threads" table.
 	EmailThreadsTable = &schema.Table{
@@ -1617,19 +1617,19 @@ var (
 		PrimaryKey: []*schema.Column{EmailThreadsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "idx_email_threads_invoice_activity",
+				Name:    "idx_email_threads_entity_activity",
 				Unique:  false,
-				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[8], EmailThreadsColumns[14]},
+				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[8], EmailThreadsColumns[9], EmailThreadsColumns[15]},
 				Annotation: &entsql.IndexAnnotation{
 					DescColumns: map[string]bool{
-						EmailThreadsColumns[14].Name: true,
+						EmailThreadsColumns[15].Name: true,
 					},
 				},
 			},
 			{
 				Name:    "idx_email_threads_provider_thread",
 				Unique:  true,
-				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[9], EmailThreadsColumns[11]},
+				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[10], EmailThreadsColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "connection_id IS NOT NULL AND ((status)::text = 'published'::text)",
 				},

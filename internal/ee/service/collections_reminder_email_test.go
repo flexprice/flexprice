@@ -680,7 +680,7 @@ func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testin
 	// Widen the gap between approval and queueing so the reply lands inside it.
 	e.Metadata[emailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	require.NoError(t, f.logs.Update(ctx, e))
-	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(-30*time.Second))
+	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(-30*time.Second))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all(), "the reply came after the approval, even though before the email was queued")
@@ -691,7 +691,7 @@ func TestReminderEmail_CustomerReplyAfterApprovalStopsTheReminder(t *testing.T) 
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(time.Minute))
+	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(time.Minute))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all(), "the reminder would talk past the customer's reply")
@@ -706,7 +706,7 @@ func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	f.reminders.SetCustomerReplied("a1", e.CreatedAt.Add(-time.Minute))
+	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(-time.Minute))
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "approving after reading the reply is a deliberate choice")
 }

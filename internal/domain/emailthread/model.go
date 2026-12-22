@@ -1,4 +1,4 @@
-// Package emailthread holds the dunning conversations of invoices: one thread per provider conversation in a mailbox,
+// Package emailthread holds the dunning conversations about invoices: one thread per provider conversation in a mailbox,
 // and the messages recorded in it.
 package emailthread
 
@@ -17,42 +17,22 @@ const (
 	DirectionOutbound = "outbound"
 )
 
-// metaInsight is the thread metadata key holding the latest reading of the customer's reply.
-const metaInsight = "ferry"
-
-// EmailThread is one provider conversation about an invoice.
+// EmailThread is one provider conversation about an entity; Phase 1 threads are about invoices.
 type EmailThread struct {
 	ID               string
 	EnvironmentID    string
-	InvoiceID        string
+	EntityType       types.SystemEntityType
+	EntityID         string
 	ConnectionID     *string
 	Provider         string
 	ProviderThreadID string
 	Subject          *string
 	ThreadStatus     string
 	LastMessageAt    *time.Time
-	// CustomerReplied is true while the customer's latest reply is unanswered.
-	CustomerReplied bool
-	LastExchangeAt  *time.Time
-	Metadata        map[string]interface{}
+	// AwaitingReply is true while the customer waits for an answer from the merchant; a reminder does not clear it.
+	AwaitingReply  bool
+	LastExchangeAt *time.Time
 	types.BaseModel
-}
-
-// Insight is the thread's reading of the customer's reply, or nil when there is none or it cannot be read.
-func (t *EmailThread) Insight() *types.ReplyInsight {
-	raw, ok := t.Metadata[metaInsight]
-	if !ok {
-		return nil
-	}
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-	var read types.ReplyInsight
-	if json.Unmarshal(b, &read) != nil {
-		return nil
-	}
-	return &read
 }
 
 // EmailMessage is one message recorded in a thread. Subject and BodyText are stored as given, empty included;
@@ -169,16 +149,16 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 	return &EmailThread{
 		ID:               e.ID,
 		EnvironmentID:    e.EnvironmentID,
-		InvoiceID:        e.InvoiceID,
+		EntityType:       e.EntityType,
+		EntityID:         e.EntityID,
 		ConnectionID:     e.ConnectionID,
 		Provider:         e.Provider,
 		ProviderThreadID: e.ProviderThreadID,
 		Subject:          e.Subject,
 		ThreadStatus:     e.ThreadStatus,
 		LastMessageAt:    e.LastMessageAt,
-		CustomerReplied:  e.CustomerReplied,
+		AwaitingReply:    e.AwaitingReply,
 		LastExchangeAt:   e.LastExchangeAt,
-		Metadata:         e.Metadata,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

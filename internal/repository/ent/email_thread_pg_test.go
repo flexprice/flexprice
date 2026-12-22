@@ -5,7 +5,6 @@ package ent_test
 import (
 	"context"
 	"database/sql"
-	"os"
 	"testing"
 	"time"
 
@@ -24,10 +23,9 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Run against the local Postgres only, naming the database explicitly:
+// Run against the local Postgres only, as the reminder tests are:
 //
-//	FLEXPRICE_TEST_POSTGRES_PORT=5432 FLEXPRICE_TEST_POSTGRES_DBNAME=flexprice_local \
-//	  go test -tags pgintegration ./internal/repository/ent -run EmailThread
+//	set -a; . ./.env.local; set +a; go test -tags pgintegration ./internal/repository/ent -run EmailThread
 
 type emailThreadFixture struct {
 	ctx, other context.Context
@@ -39,17 +37,15 @@ type emailThreadFixture struct {
 
 func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 	t.Helper()
-	env := func(k, def string) string { return lo.CoalesceOrEmpty(os.Getenv(k), def) }
-	dsn := "host=" + env("FLEXPRICE_TEST_POSTGRES_HOST", "localhost") + " port=" + env("FLEXPRICE_TEST_POSTGRES_PORT", "55432") +
-		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
-		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=disable"
-	raw, err := sql.Open("postgres", dsn)
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	raw, err := sql.Open("postgres", cfg.Postgres.GetDSN())
 	require.NoError(t, err)
 	require.NoError(t, raw.Ping())
 	entClient := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, raw)))
 	t.Cleanup(func() { _ = entClient.Close() })
-	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
-	require.NoError(t, err)
 	client := postgres.NewClient(&postgres.EntClients{Writer: entClient, Reader: entClient}, log, nil)
 
 	f := &emailThreadFixture{raw: raw, repo: entrepo.NewEmailThreadRepository(client, log),
@@ -70,7 +66,7 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 func (f *emailThreadFixture) upsert(ctx context.Context, t *testing.T, providerThreadID string, at time.Time) string {
 	t.Helper()
 	id, err := f.repo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), InvoiceID: "inv_thread",
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_thread",
 		ConnectionID: lo.ToPtr(f.connID), ProviderThreadID: providerThreadID, Subject: lo.ToPtr("Invoice INV-1"), LastMessageAt: &at,
 	})
 	require.NoError(t, err)
@@ -89,13 +85,13 @@ func (f *emailThreadFixture) record(ctx context.Context, t *testing.T, threadID,
 
 func (f *emailThreadFixture) replyState(t *testing.T, threadID string) (bool, *time.Time) {
 	t.Helper()
-	var replied bool
+	var awaiting bool
 	var at sql.NullTime
-	require.NoError(t, f.raw.QueryRow(`SELECT customer_replied, last_exchange_at FROM email_threads WHERE id = $1`, threadID).Scan(&replied, &at))
+	require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply, last_exchange_at FROM email_threads WHERE id = $1`, threadID).Scan(&awaiting, &at))
 	if !at.Valid {
-		return replied, nil
+		return awaiting, nil
 	}
-	return replied, &at.Time
+	return awaiting, &at.Time
 }
 
 // A second send into the same provider thread reuses its thread and only moves its activity forward, leaving the

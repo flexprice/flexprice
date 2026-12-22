@@ -113,8 +113,6 @@ type InvoiceWithReminder struct {
 	// ReplyCount and LastReplyAt count the customer's replies in the invoice's email threads.
 	ReplyCount  int
 	LastReplyAt *time.Time
-	// ReplyInsight reads the latest thread's customer reply, when one was read.
-	ReplyInsight *types.ReplyInsight
 }
 
 type invoiceWithReminderBuilder struct {
@@ -155,11 +153,6 @@ func (b *invoiceWithReminderBuilder) WithReplies(count int, last *time.Time) *in
 	return b
 }
 
-func (b *invoiceWithReminderBuilder) WithReplyInsight(insight *types.ReplyInsight) *invoiceWithReminderBuilder {
-	b.r.ReplyInsight = insight
-	return b
-}
-
 func (b *invoiceWithReminderBuilder) Build() *InvoiceWithReminder {
 	return b.r
 }
@@ -169,7 +162,7 @@ type InvoiceReminderRepository interface {
 	Create(ctx context.Context, reminder *InvoiceReminder) error
 	CreateMany(ctx context.Context, reminders []*InvoiceReminder) error
 	Update(ctx context.Context, reminder *InvoiceReminder, previous *InvoiceReminder) error
-	// CustomerRepliedSince reports whether the invoice's case is paused for a customer reply recorded after since.
+	// AwaitingReplySince reports whether the invoice awaits an answer to a customer reply recorded after since.
 	// Inside a transaction it locks the case row, so a reply cannot be recorded until the transaction ends.
-	CustomerRepliedSince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
+	AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
 }

@@ -27,8 +27,8 @@ type InvoiceFilter struct {
 	Column     types.CollectionsColumnKey
 	Statuses   []types.ReminderStatus
 	CustomerID string
-	// Replied keeps only invoices whose customer replied (true), drops them (false), or ignores replies (nil).
-	Replied *bool
+	// AwaitingReply keeps only invoices awaiting a reply (true), drops them (false), or ignores reply state (nil).
+	AwaitingReply *bool
 }
 
 type CurrencyTotal struct {
@@ -57,7 +57,7 @@ type ReminderSummary struct {
 	InvoiceCount  int
 	CustomerCount int
 	Statuses      map[types.ReminderStatus]int
-	// Replies counts the invoices whose customer replied and is awaiting an answer.
+	// Replies counts the invoices awaiting a reply to their customer.
 	Replies int
 }
 

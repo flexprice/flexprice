@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ID filters vertices based on their ID field.
@@ -99,9 +100,15 @@ func EnvironmentID(v string) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldEnvironmentID, v))
 }
 
-// InvoiceID applies equality check predicate on the "invoice_id" field. It's identical to InvoiceIDEQ.
-func InvoiceID(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldInvoiceID, v))
+// EntityType applies equality check predicate on the "entity_type" field. It's identical to EntityTypeEQ.
+func EntityType(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldEntityType, vc))
+}
+
+// EntityID applies equality check predicate on the "entity_id" field. It's identical to EntityIDEQ.
+func EntityID(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldEntityID, v))
 }
 
 // ConnectionID applies equality check predicate on the "connection_id" field. It's identical to ConnectionIDEQ.
@@ -134,9 +141,9 @@ func LastMessageAt(v time.Time) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldEQ(FieldLastMessageAt, v))
 }
 
-// CustomerReplied applies equality check predicate on the "customer_replied" field. It's identical to CustomerRepliedEQ.
-func CustomerReplied(v bool) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldCustomerReplied, v))
+// AwaitingReply applies equality check predicate on the "awaiting_reply" field. It's identical to AwaitingReplyEQ.
+func AwaitingReply(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldAwaitingReply, v))
 }
 
 // LastExchangeAt applies equality check predicate on the "last_exchange_at" field. It's identical to LastExchangeAtEQ.
@@ -579,69 +586,153 @@ func EnvironmentIDContainsFold(v string) predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldContainsFold(FieldEnvironmentID, v))
 }
 
-// InvoiceIDEQ applies the EQ predicate on the "invoice_id" field.
-func InvoiceIDEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldInvoiceID, v))
+// EntityTypeEQ applies the EQ predicate on the "entity_type" field.
+func EntityTypeEQ(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldEntityType, vc))
 }
 
-// InvoiceIDNEQ applies the NEQ predicate on the "invoice_id" field.
-func InvoiceIDNEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNEQ(FieldInvoiceID, v))
+// EntityTypeNEQ applies the NEQ predicate on the "entity_type" field.
+func EntityTypeNEQ(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldNEQ(FieldEntityType, vc))
 }
 
-// InvoiceIDIn applies the In predicate on the "invoice_id" field.
-func InvoiceIDIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldIn(FieldInvoiceID, vs...))
+// EntityTypeIn applies the In predicate on the "entity_type" field.
+func EntityTypeIn(vs ...types.SystemEntityType) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldIn(FieldEntityType, v...))
 }
 
-// InvoiceIDNotIn applies the NotIn predicate on the "invoice_id" field.
-func InvoiceIDNotIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNotIn(FieldInvoiceID, vs...))
+// EntityTypeNotIn applies the NotIn predicate on the "entity_type" field.
+func EntityTypeNotIn(vs ...types.SystemEntityType) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldNotIn(FieldEntityType, v...))
 }
 
-// InvoiceIDGT applies the GT predicate on the "invoice_id" field.
-func InvoiceIDGT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGT(FieldInvoiceID, v))
+// EntityTypeGT applies the GT predicate on the "entity_type" field.
+func EntityTypeGT(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGT(FieldEntityType, vc))
 }
 
-// InvoiceIDGTE applies the GTE predicate on the "invoice_id" field.
-func InvoiceIDGTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGTE(FieldInvoiceID, v))
+// EntityTypeGTE applies the GTE predicate on the "entity_type" field.
+func EntityTypeGTE(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGTE(FieldEntityType, vc))
 }
 
-// InvoiceIDLT applies the LT predicate on the "invoice_id" field.
-func InvoiceIDLT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLT(FieldInvoiceID, v))
+// EntityTypeLT applies the LT predicate on the "entity_type" field.
+func EntityTypeLT(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLT(FieldEntityType, vc))
 }
 
-// InvoiceIDLTE applies the LTE predicate on the "invoice_id" field.
-func InvoiceIDLTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLTE(FieldInvoiceID, v))
+// EntityTypeLTE applies the LTE predicate on the "entity_type" field.
+func EntityTypeLTE(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLTE(FieldEntityType, vc))
 }
 
-// InvoiceIDContains applies the Contains predicate on the "invoice_id" field.
-func InvoiceIDContains(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContains(FieldInvoiceID, v))
+// EntityTypeContains applies the Contains predicate on the "entity_type" field.
+func EntityTypeContains(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContains(FieldEntityType, vc))
 }
 
-// InvoiceIDHasPrefix applies the HasPrefix predicate on the "invoice_id" field.
-func InvoiceIDHasPrefix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasPrefix(FieldInvoiceID, v))
+// EntityTypeHasPrefix applies the HasPrefix predicate on the "entity_type" field.
+func EntityTypeHasPrefix(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasPrefix(FieldEntityType, vc))
 }
 
-// InvoiceIDHasSuffix applies the HasSuffix predicate on the "invoice_id" field.
-func InvoiceIDHasSuffix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasSuffix(FieldInvoiceID, v))
+// EntityTypeHasSuffix applies the HasSuffix predicate on the "entity_type" field.
+func EntityTypeHasSuffix(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasSuffix(FieldEntityType, vc))
 }
 
-// InvoiceIDEqualFold applies the EqualFold predicate on the "invoice_id" field.
-func InvoiceIDEqualFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEqualFold(FieldInvoiceID, v))
+// EntityTypeEqualFold applies the EqualFold predicate on the "entity_type" field.
+func EntityTypeEqualFold(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEqualFold(FieldEntityType, vc))
 }
 
-// InvoiceIDContainsFold applies the ContainsFold predicate on the "invoice_id" field.
-func InvoiceIDContainsFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContainsFold(FieldInvoiceID, v))
+// EntityTypeContainsFold applies the ContainsFold predicate on the "entity_type" field.
+func EntityTypeContainsFold(v types.SystemEntityType) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContainsFold(FieldEntityType, vc))
+}
+
+// EntityIDEQ applies the EQ predicate on the "entity_id" field.
+func EntityIDEQ(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldEntityID, v))
+}
+
+// EntityIDNEQ applies the NEQ predicate on the "entity_id" field.
+func EntityIDNEQ(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldEntityID, v))
+}
+
+// EntityIDIn applies the In predicate on the "entity_id" field.
+func EntityIDIn(vs ...string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldIn(FieldEntityID, vs...))
+}
+
+// EntityIDNotIn applies the NotIn predicate on the "entity_id" field.
+func EntityIDNotIn(vs ...string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNotIn(FieldEntityID, vs...))
+}
+
+// EntityIDGT applies the GT predicate on the "entity_id" field.
+func EntityIDGT(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGT(FieldEntityID, v))
+}
+
+// EntityIDGTE applies the GTE predicate on the "entity_id" field.
+func EntityIDGTE(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldGTE(FieldEntityID, v))
+}
+
+// EntityIDLT applies the LT predicate on the "entity_id" field.
+func EntityIDLT(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLT(FieldEntityID, v))
+}
+
+// EntityIDLTE applies the LTE predicate on the "entity_id" field.
+func EntityIDLTE(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldLTE(FieldEntityID, v))
+}
+
+// EntityIDContains applies the Contains predicate on the "entity_id" field.
+func EntityIDContains(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldContains(FieldEntityID, v))
+}
+
+// EntityIDHasPrefix applies the HasPrefix predicate on the "entity_id" field.
+func EntityIDHasPrefix(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldHasPrefix(FieldEntityID, v))
+}
+
+// EntityIDHasSuffix applies the HasSuffix predicate on the "entity_id" field.
+func EntityIDHasSuffix(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldHasSuffix(FieldEntityID, v))
+}
+
+// EntityIDEqualFold applies the EqualFold predicate on the "entity_id" field.
+func EntityIDEqualFold(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEqualFold(FieldEntityID, v))
+}
+
+// EntityIDContainsFold applies the ContainsFold predicate on the "entity_id" field.
+func EntityIDContainsFold(v string) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldContainsFold(FieldEntityID, v))
 }
 
 // ConnectionIDEQ applies the EQ predicate on the "connection_id" field.
@@ -1039,14 +1130,14 @@ func LastMessageAtNotNil() predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldNotNull(FieldLastMessageAt))
 }
 
-// CustomerRepliedEQ applies the EQ predicate on the "customer_replied" field.
-func CustomerRepliedEQ(v bool) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldCustomerReplied, v))
+// AwaitingReplyEQ applies the EQ predicate on the "awaiting_reply" field.
+func AwaitingReplyEQ(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldEQ(FieldAwaitingReply, v))
 }
 
-// CustomerRepliedNEQ applies the NEQ predicate on the "customer_replied" field.
-func CustomerRepliedNEQ(v bool) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNEQ(FieldCustomerReplied, v))
+// AwaitingReplyNEQ applies the NEQ predicate on the "awaiting_reply" field.
+func AwaitingReplyNEQ(v bool) predicate.EmailThread {
+	return predicate.EmailThread(sql.FieldNEQ(FieldAwaitingReply, v))
 }
 
 // LastExchangeAtEQ applies the EQ predicate on the "last_exchange_at" field.
@@ -1097,16 +1188,6 @@ func LastExchangeAtIsNil() predicate.EmailThread {
 // LastExchangeAtNotNil applies the NotNil predicate on the "last_exchange_at" field.
 func LastExchangeAtNotNil() predicate.EmailThread {
 	return predicate.EmailThread(sql.FieldNotNull(FieldLastExchangeAt))
-}
-
-// MetadataIsNil applies the IsNil predicate on the "metadata" field.
-func MetadataIsNil() predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldIsNull(FieldMetadata))
-}
-
-// MetadataNotNil applies the NotNil predicate on the "metadata" field.
-func MetadataNotNil() predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNotNull(FieldMetadata))
 }
 
 // And groups predicates with the AND operator between them.

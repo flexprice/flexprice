@@ -9,19 +9,21 @@ import (
 // the invoice's conversation lock (collections.ConversationLockKey); the repository never takes it.
 type Repository interface {
 	// UpsertForProviderThread returns the id of the live thread for t's connection and provider thread, creating it
-	// from t when new. An existing thread only moves its last_message_at forward; its reply state is left alone.
+	// from t when new. An existing thread only moves its last_message_at forward; its reply state is left alone, so a
+	// reminder never clears awaiting_reply.
 	UpsertForProviderThread(ctx context.Context, t *EmailThread) (string, error)
 
-	// RecordMessage stores m and moves its thread's activity time, dropping the thread's reading of an earlier
-	// message. When the provider message is already in the thread it returns that row's id and false.
+	// RecordMessage stores m and moves its thread's activity time. When the provider message is already in the thread
+	// it returns that row's id and false.
 	RecordMessage(ctx context.Context, m *EmailMessage) (string, bool, error)
 
-	// GetInvoiceID returns the invoice a thread belongs to, archived or not; ErrNotFound when there is no thread.
+	// GetInvoiceID returns the invoice an invoice thread belongs to, archived or not; ErrNotFound when there is no such
+	// thread.
 	GetInvoiceID(ctx context.Context, threadID string) (string, error)
 
 	// SetReplyState sets whether the customer awaits an answer as of at, unless the thread's latest exchange is
 	// newer; on a tie the later call wins.
-	SetReplyState(ctx context.Context, threadID string, customerReplied bool, at time.Time) error
+	SetReplyState(ctx context.Context, threadID string, awaitingReply bool, at time.Time) error
 
 	// ListByInvoice returns the invoice's live threads, most recently active first, each with its live messages.
 	ListByInvoice(ctx context.Context, invoiceID string) ([]*ThreadWithMessages, error)

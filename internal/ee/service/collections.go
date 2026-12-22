@@ -147,9 +147,9 @@ func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto
 	}
 
 	filter := collections.InvoiceFilter{
-		Column:   column,
-		Statuses: types.ColumnStatuses(column),
-		Replied:  types.ColumnReplied(column),
+		Column:        column,
+		Statuses:      types.ColumnStatuses(column),
+		AwaitingReply: types.ColumnAwaitingReply(column),
 	}
 
 	invoices, hasMore, err := s.CollectionsRepo.ListInvoicesWithReminders(ctx, boardQuery(asOf, req), filter, req.PageOffset(), req.PageLimit())
@@ -256,7 +256,6 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collections.Inv
 		}
 		card.ReplyCount = r.ReplyCount
 		card.LastReplyAt = r.LastReplyAt
-		card.ReplyInsight = r.ReplyInsight
 	}
 
 	return card

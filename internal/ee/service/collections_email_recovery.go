@@ -163,7 +163,8 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		}
 		threadID, err := s.EmailThreadRepo.UpsertForProviderThread(txCtx, &emailthread.EmailThread{
 			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
-			InvoiceID:        cur.EntityID,
+			EntityType:       types.SystemEntityTypeInvoice,
+			EntityID:         cur.EntityID,
 			ConnectionID:     lo.ToPtr(cur.Metadata[emailMetaNylasConnectionID]),
 			ProviderThreadID: providerThreadID,
 			Subject:          lo.ToPtr(cur.Subject),

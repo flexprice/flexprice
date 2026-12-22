@@ -84,12 +84,12 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 	switch req.Status {
 	case "":
 	case types.ReminderFilterNeedsReply:
-		replied := true
-		filter.Replied = &replied
+		awaiting := true
+		filter.AwaitingReply = &awaiting
 	default:
 		// The tabs are exclusive: an invoice awaiting an answer is in Replies, not its status tab, until answered.
-		replied := false
-		filter.Statuses, filter.Replied = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &replied
+		awaiting := false
+		filter.Statuses, filter.AwaitingReply = []types.ReminderStatus{types.ReminderStatus(req.Status)}, &awaiting
 	}
 	query := collections.Query{AsOf: asOf, Text: req.Q, Currency: normalizedCurrency(req.Currency), Range: req.ToDomain()}
 
@@ -548,7 +548,6 @@ func (s *reminderService) view(r collections.InvoiceWithReminder, c *customer.Cu
 		DaysOverdue:   days,
 		ReplyCount:    r.ReplyCount,
 		LastReplyAt:   r.LastReplyAt,
-		ReplyInsight:  r.ReplyInsight,
 		Status:        reminderStatusOf(r),
 		Tone:          mail.tone,
 		Subject:       mail.subject,

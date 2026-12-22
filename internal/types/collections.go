@@ -29,12 +29,12 @@ func CollectionsBoardColumns() []CollectionsColumnKey {
 	}
 }
 
-// ReminderFilterNeedsReply is the reminder list filter for invoices whose customer replied and is awaiting an answer.
+// ReminderFilterNeedsReply is the reminder list filter for invoices awaiting a reply to their customer.
 const ReminderFilterNeedsReply = "needs_reply"
 
-// ColumnReplied says how a board column treats invoices whose customer replied: only them (true), never them
-// (false), or either (nil). A replied invoice leaves the reminder columns until someone answers.
-func ColumnReplied(column CollectionsColumnKey) *bool {
+// ColumnAwaitingReply says how a board column treats invoices awaiting a reply: only them (true), never them (false),
+// or either (nil). An invoice awaiting a reply leaves the reminder columns until someone answers.
+func ColumnAwaitingReply(column CollectionsColumnKey) *bool {
 	switch column {
 	case CollectionsColumnReplied:
 		v := true
@@ -107,15 +107,4 @@ func ColumnStatuses(column CollectionsColumnKey) []ReminderStatus {
 		return []ReminderStatus{ReminderStatusHeld, ReminderStatusSkipped}
 	}
 	return nil
-}
-
-// ReplyInsight is what was read from a customer's latest reply in a dunning thread: its intent, a one-line summary,
-// the sentence it rests on and a suggested answer. Stored on the thread's metadata under "ferry"; Phase 2 (Ferry AI)
-// writes it, the console only shows it.
-type ReplyInsight struct {
-	Intent    string `json:"intent,omitempty"`     // promise_to_pay, question, says_paid, dispute, unsure
-	Label     string `json:"label,omitempty"`      // short badge, e.g. "Promise · needs date"
-	Summary   string `json:"summary,omitempty"`    // one line for the list, e.g. Will pay "early next quarter"
-	Highlight string `json:"highlight,omitempty"`  // the words in the reply the reading rests on
-	DraftBody string `json:"draft_body,omitempty"` // suggested answer, sent only after the merchant approves it
 }

@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/emailthread"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // EmailThread is the model entity for the EmailThread schema.
@@ -32,8 +32,10 @@ type EmailThread struct {
 	UpdatedBy string `json:"updated_by,omitempty"`
 	// EnvironmentID holds the value of the "environment_id" field.
 	EnvironmentID string `json:"environment_id,omitempty"`
-	// InvoiceID holds the value of the "invoice_id" field.
-	InvoiceID string `json:"invoice_id,omitempty"`
+	// EntityType holds the value of the "entity_type" field.
+	EntityType types.SystemEntityType `json:"entity_type,omitempty"`
+	// EntityID holds the value of the "entity_id" field.
+	EntityID string `json:"entity_id,omitempty"`
 	// ConnectionID holds the value of the "connection_id" field.
 	ConnectionID *string `json:"connection_id,omitempty"`
 	// Provider holds the value of the "provider" field.
@@ -46,13 +48,11 @@ type EmailThread struct {
 	ThreadStatus string `json:"thread_status,omitempty"`
 	// LastMessageAt holds the value of the "last_message_at" field.
 	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
-	// CustomerReplied holds the value of the "customer_replied" field.
-	CustomerReplied bool `json:"customer_replied,omitempty"`
+	// AwaitingReply holds the value of the "awaiting_reply" field.
+	AwaitingReply bool `json:"awaiting_reply,omitempty"`
 	// LastExchangeAt holds the value of the "last_exchange_at" field.
 	LastExchangeAt *time.Time `json:"last_exchange_at,omitempty"`
-	// Metadata holds the value of the "metadata" field.
-	Metadata     map[string]interface{} `json:"metadata,omitempty"`
-	selectValues sql.SelectValues
+	selectValues   sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -60,11 +60,9 @@ func (*EmailThread) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case emailthread.FieldMetadata:
-			values[i] = new([]byte)
-		case emailthread.FieldCustomerReplied:
+		case emailthread.FieldAwaitingReply:
 			values[i] = new(sql.NullBool)
-		case emailthread.FieldID, emailthread.FieldTenantID, emailthread.FieldStatus, emailthread.FieldCreatedBy, emailthread.FieldUpdatedBy, emailthread.FieldEnvironmentID, emailthread.FieldInvoiceID, emailthread.FieldConnectionID, emailthread.FieldProvider, emailthread.FieldProviderThreadID, emailthread.FieldSubject, emailthread.FieldThreadStatus:
+		case emailthread.FieldID, emailthread.FieldTenantID, emailthread.FieldStatus, emailthread.FieldCreatedBy, emailthread.FieldUpdatedBy, emailthread.FieldEnvironmentID, emailthread.FieldEntityType, emailthread.FieldEntityID, emailthread.FieldConnectionID, emailthread.FieldProvider, emailthread.FieldProviderThreadID, emailthread.FieldSubject, emailthread.FieldThreadStatus:
 			values[i] = new(sql.NullString)
 		case emailthread.FieldCreatedAt, emailthread.FieldUpdatedAt, emailthread.FieldLastMessageAt, emailthread.FieldLastExchangeAt:
 			values[i] = new(sql.NullTime)
@@ -131,11 +129,17 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.EnvironmentID = value.String
 			}
-		case emailthread.FieldInvoiceID:
+		case emailthread.FieldEntityType:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field invoice_id", values[i])
+				return fmt.Errorf("unexpected type %T for field entity_type", values[i])
 			} else if value.Valid {
-				_m.InvoiceID = value.String
+				_m.EntityType = types.SystemEntityType(value.String)
+			}
+		case emailthread.FieldEntityID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field entity_id", values[i])
+			} else if value.Valid {
+				_m.EntityID = value.String
 			}
 		case emailthread.FieldConnectionID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -176,11 +180,11 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 				_m.LastMessageAt = new(time.Time)
 				*_m.LastMessageAt = value.Time
 			}
-		case emailthread.FieldCustomerReplied:
+		case emailthread.FieldAwaitingReply:
 			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field customer_replied", values[i])
+				return fmt.Errorf("unexpected type %T for field awaiting_reply", values[i])
 			} else if value.Valid {
-				_m.CustomerReplied = value.Bool
+				_m.AwaitingReply = value.Bool
 			}
 		case emailthread.FieldLastExchangeAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -188,14 +192,6 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.LastExchangeAt = new(time.Time)
 				*_m.LastExchangeAt = value.Time
-			}
-		case emailthread.FieldMetadata:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field metadata", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.Metadata); err != nil {
-					return fmt.Errorf("unmarshal field metadata: %w", err)
-				}
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -254,8 +250,11 @@ func (_m *EmailThread) String() string {
 	builder.WriteString("environment_id=")
 	builder.WriteString(_m.EnvironmentID)
 	builder.WriteString(", ")
-	builder.WriteString("invoice_id=")
-	builder.WriteString(_m.InvoiceID)
+	builder.WriteString("entity_type=")
+	builder.WriteString(fmt.Sprintf("%v", _m.EntityType))
+	builder.WriteString(", ")
+	builder.WriteString("entity_id=")
+	builder.WriteString(_m.EntityID)
 	builder.WriteString(", ")
 	if v := _m.ConnectionID; v != nil {
 		builder.WriteString("connection_id=")
@@ -281,16 +280,13 @@ func (_m *EmailThread) String() string {
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")
-	builder.WriteString("customer_replied=")
-	builder.WriteString(fmt.Sprintf("%v", _m.CustomerReplied))
+	builder.WriteString("awaiting_reply=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AwaitingReply))
 	builder.WriteString(", ")
 	if v := _m.LastExchangeAt; v != nil {
 		builder.WriteString("last_exchange_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
-	builder.WriteString(", ")
-	builder.WriteString("metadata=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))
 	builder.WriteByte(')')
 	return builder.String()
 }

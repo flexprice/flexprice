@@ -59,8 +59,8 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
 	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
-	_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, provider, provider_thread_id, created_at, updated_at)
-		VALUES ($1, $2, 'env_lockwait', $3, 'nylas', $1, now(), now())`, threadID, tenantID, invoiceID)
+	_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, provider, provider_thread_id, created_at, updated_at)
+		VALUES ($1, $2, 'env_lockwait', 'invoice', $3, 'nylas', $1, now(), now())`, threadID, tenantID, invoiceID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_messages", "email_threads"} {
@@ -93,7 +93,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	repo := entrepo.NewInvoiceReminderRepository(db, log)
 	var replied bool
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
-		replied, err = repo.CustomerRepliedSince(txCtx, invoiceID, approvedAt)
+		replied, err = repo.AwaitingReplySince(txCtx, invoiceID, approvedAt)
 		return err
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
@@ -108,8 +108,8 @@ func TestCustomerMessageIsUniquePerThreadNotAcrossTenants(t *testing.T) {
 	record := func(tenantID string) (bool, bool) {
 		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
 		threadID := types.GenerateUUIDWithPrefix("thr")
-		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, provider, provider_thread_id, created_at, updated_at)
-			VALUES ($1, $2, 'env_unique', 'inv_1', 'nylas', 'pthread-shared', now(), now())`, threadID, tenantID)
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, provider, provider_thread_id, created_at, updated_at)
+			VALUES ($1, $2, 'env_unique', 'invoice', 'inv_1', 'nylas', 'pthread-shared', now(), now())`, threadID, tenantID)
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			for _, table := range []string{"email_messages", "email_threads"} {

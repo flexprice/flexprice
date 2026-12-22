@@ -226,11 +226,11 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emailMetaApprovedAt]); err == nil {
 		since = at
 	}
-	replied, err := s.InvoiceReminderRepo.CustomerRepliedSince(ctx, e.EntityID, since)
+	awaiting, err := s.InvoiceReminderRepo.AwaitingReplySince(ctx, e.EntityID, since)
 	if err != nil {
 		return err
 	}
-	if replied {
+	if awaiting {
 		return ierr.NewError("customer replied after approval").
 			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies").
 			Mark(ierr.ErrInvalidOperation)

@@ -34,11 +34,11 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	return resp, nil
 }
 
-// threadResponse builds a thread without its messages; an unreadable reading is left out rather than failing the list.
+// threadResponse builds a thread without its messages.
 func threadResponse(t *emailthread.EmailThread) dto.EmailThreadResponse {
 	return dto.EmailThreadResponse{
 		ID: t.ID, Provider: t.Provider, Status: t.ThreadStatus, Subject: lo.FromPtr(t.Subject), LastMessageAt: t.LastMessageAt,
-		Insight: t.Insight(), Messages: []dto.EmailMessageResponse{},
+		Messages: []dto.EmailMessageResponse{},
 	}
 }
 

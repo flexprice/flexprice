@@ -192,7 +192,7 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	require.True(t, threadID.Valid)
 
 	var replied bool
-	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1 AND invoice_id = 'inv_recover'`,
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1 AND entity_id = 'inv_recover'`,
 		f.tenantID).Scan(&replied))
 	require.True(t, replied, "the reply puts the invoice in Replies")
 
@@ -241,8 +241,8 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 	require.Nil(t, match, "not recorded yet when the webhook first looks")
 
 	// The send's recording commits now.
-	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, invoice_id, connection_id, provider, provider_thread_id,
-		created_at, updated_at) VALUES ($1, $2, $3, 'inv_late', $4, 'nylas', 'pthread-late', now(), now())`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, connection_id, provider,
+		provider_thread_id, created_at, updated_at) VALUES ($1, $2, $3, 'invoice', 'inv_late', $4, 'nylas', 'pthread-late', now(), now())`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
 	require.NoError(t, err)
 
 	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
@@ -319,7 +319,7 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
 	require.Equal(t, 1, inbound, "the reply in the mailbox is recorded")
 	var paused bool
-	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
 	require.True(t, paused)
 }
 
@@ -401,7 +401,7 @@ func TestReplyDatedInTheFutureDoesNotPinTheThread(t *testing.T) {
 	ctx := context.Background()
 	replied := func() bool {
 		var r bool
-		require.NoError(t, f.raw.QueryRow(`SELECT bool_or(customer_replied) FROM email_threads WHERE tenant_id = $1 AND invoice_id = 'inv_recover'`,
+		require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1 AND entity_id = 'inv_recover'`,
 			f.tenantID).Scan(&r))
 		return r
 	}
@@ -483,7 +483,7 @@ func TestSentEchoLeavesTheReplyStateToAConsoleReplyInFlight(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
 	replied := func() bool {
 		var r bool
-		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
 		return r
 	}
 	echo := func(id string) *nylas.Message {
@@ -521,7 +521,7 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
 	replied := func() bool {
 		var r bool
-		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
 		return r
 	}
 	logID := types.GenerateUUIDWithPrefix("elog")
@@ -654,13 +654,13 @@ func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProvid
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
 		from_address, reply_to, to_addresses, subject, provider, delivery_status, sent_at, metadata, created_at, updated_at)
-		SELECT $1, $2, $3, 'invoice', invoice_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		SELECT $1, $2, $3, 'invoice', entity_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
 		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', $7,
 		jsonb_build_object('thread_id', $4::text, 'email_message_id', $5::text, 'answered_message_id', $6::text), now(), now()
 		FROM email_threads WHERE id = $4`,
 		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, outID, answeredProviderID, sentAt)
 	require.NoError(t, err)
-	_, err = f.raw.Exec(`UPDATE email_threads SET customer_replied = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
+	_, err = f.raw.Exec(`UPDATE email_threads SET awaiting_reply = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
 	require.NoError(t, err)
 	return sentAt
 }
@@ -671,7 +671,7 @@ func (f *recoveryFixture) threadState(t *testing.T) (string, func() bool) {
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
 	return threadID, func() bool {
 		var r bool
-		require.NoError(t, f.raw.QueryRow(`SELECT customer_replied FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
 		return r
 	}
 }
@@ -768,19 +768,19 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	require.True(t, replied())
 	var invoiceID string
 	var approvedAt time.Time
-	require.NoError(t, f.raw.QueryRow(`SELECT invoice_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
+	require.NoError(t, f.raw.QueryRow(`SELECT entity_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
 
 	claim := f.reply("pthread-lost")
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(ctx, claim, false, false))
 	repo := entrepo.NewInvoiceReminderRepository(f.svc.DB, f.svc.Logger)
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	got, err := repo.CustomerRepliedSince(sctx, invoiceID, approvedAt)
+	got, err := repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.False(t, got, "not a reply at intake, so not one here")
 
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
-	got, err = repo.CustomerRepliedSince(sctx, invoiceID, approvedAt)
+	got, err = repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.True(t, got, "the customer wrote after the approval")
 }

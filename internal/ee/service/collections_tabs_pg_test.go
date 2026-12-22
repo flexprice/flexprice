@@ -37,9 +37,9 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	}
 	// One unanswered reply, and one the merchant answered.
 	for id, replied := range map[string]bool{"inv_replied": true, "inv_answered": false} {
-		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, invoice_id, provider,
-			provider_thread_id, customer_replied, last_exchange_at)
-			VALUES ($1, $2, $3, $4, $4, $5, 'nylas', $1, $6, $4)`, "thr_"+id, tenantID, envID, now.Add(-time.Hour), id, replied)
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
+			provider_thread_id, awaiting_reply, last_exchange_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', $5, 'nylas', $1, $6, $4)`, "thr_"+id, tenantID, envID, now.Add(-time.Hour), id, replied)
 		require.NoError(t, err)
 	}
 
@@ -47,7 +47,7 @@ func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
 	q := collections.Query{AsOf: now}
 	list := func(replied bool) []string {
 		rows, _, err := repo.ListInvoicesWithReminders(ctx, q, collections.InvoiceFilter{
-			Column: types.CollectionsColumnOverdue, Statuses: []types.ReminderStatus{types.ReminderStatusApproved}, Replied: &replied,
+			Column: types.CollectionsColumnOverdue, Statuses: []types.ReminderStatus{types.ReminderStatusApproved}, AwaitingReply: &replied,
 		}, 0, 50)
 		require.NoError(t, err)
 		return lo.Map(rows, func(r collections.InvoiceWithReminder, _ int) string { return r.InvoiceID })
@@ -86,9 +86,9 @@ func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
 	require.NoError(t, err)
 	// The later thread is answered; the earlier one still shows the customer's reply, at the same second.
 	for id, replied := range map[string]bool{"thr_tie_a": true, "thr_tie_b": false} {
-		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, invoice_id, provider,
-			provider_thread_id, customer_replied, last_exchange_at)
-			VALUES ($1, $2, $3, $4, $4, 'inv_tie', 'nylas', $1, $5, $4)`, id, tenantID, envID, now, replied)
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
+			provider_thread_id, awaiting_reply, last_exchange_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_tie', 'nylas', $1, $5, $4)`, id, tenantID, envID, now, replied)
 		require.NoError(t, err)
 	}
 	// A stale message lands in the earlier thread: recorded, so touched, but not an accepted exchange.

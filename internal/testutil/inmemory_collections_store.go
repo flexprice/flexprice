@@ -156,8 +156,8 @@ func (s *InMemoryCollectionsStore) rows(ctx context.Context, q collections.Query
 		return nil, err
 	}
 
-	// This store records no customer replies: the replied column is empty and every invoice counts as unreplied.
-	if lo.FromPtr(f.Replied) {
+	// This store records no customer replies: the replied column is empty and no invoice awaits a reply.
+	if lo.FromPtr(f.AwaitingReply) {
 		return nil, nil
 	}
 	var rows []receivable
@@ -257,7 +257,7 @@ func (s *InMemoryCollectionsStore) Board(ctx context.Context, q collections.Quer
 		types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
 		types.CollectionsColumnReplied, types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 	} {
-		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), Replied: types.ColumnReplied(column)})
+		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), AwaitingReply: types.ColumnAwaitingReply(column)})
 		if err != nil {
 			return nil, err
 		}

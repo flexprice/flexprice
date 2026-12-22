@@ -197,7 +197,8 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 	}
 	threadID, err := s.EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
-		InvoiceID:        e.EntityID,
+		EntityType:       types.SystemEntityTypeInvoice,
+		EntityID:         e.EntityID,
 		ConnectionID:     lo.ToPtr(send.conn.ID),
 		ProviderThreadID: res.ProviderThreadID,
 		Subject:          lo.ToPtr(e.Subject),
