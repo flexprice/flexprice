@@ -2,19 +2,50 @@ package ent
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/ent"
 	cfg "github.com/flexprice/flexprice/ent/analyticsrollupconfig"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-type rollupConfigRepository struct{ client postgres.IClient }
+const rollupConfigTTL = 10 * time.Minute
 
-func NewRollupConfigRepository(client postgres.IClient) usageanalytics.RollupConfigRepository {
-	return &rollupConfigRepository{client: client}
+type rollupConfigRepository struct {
+	client postgres.IClient
+	cache  cache.InMemoryCache
+}
+
+func NewRollupConfigRepository(client postgres.IClient, memory cache.InMemoryCache) usageanalytics.RollupConfigRepository {
+	return &rollupConfigRepository{client: client, cache: memory}
+}
+
+func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usageanalytics.RollupConfig, error) {
+	if r.client.TxFromContext(ctx) != nil {
+		return r.Lookup(ctx)
+	}
+	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
+	if value, found := r.cache.ForceCacheGet(ctx, key); found {
+		if config, ok := value.(*usageanalytics.RollupConfig); ok {
+			return config, nil
+		}
+	}
+	config, err := r.Lookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Cache typed nils too, so unconfigured environments avoid a lookup per batch.
+	r.cache.ForceCacheSet(ctx, key, config, rollupConfigTTL)
+	return config, nil
+}
+
+func (r *rollupConfigRepository) invalidateAfterCommit(ctx context.Context) {
+	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
+	afterCommit(ctx, func() { r.cache.ForceCacheDelete(ctx, key) })
 }
 
 func (r *rollupConfigRepository) Lookup(ctx context.Context) (*usageanalytics.RollupConfig, error) {
@@ -49,6 +80,7 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 		}
 		return nil, ierr.WithError(err).WithHint("Failed to create rollup configuration").Mark(ierr.ErrDatabase)
 	}
+	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
@@ -66,6 +98,7 @@ func (r *rollupConfigRepository) SetLifecycle(ctx context.Context, c *usageanaly
 		}
 		return nil, ierr.WithError(err).WithHint("Failed to update rollup configuration").Mark(ierr.ErrDatabase)
 	}
+	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }

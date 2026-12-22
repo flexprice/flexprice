@@ -4,17 +4,13 @@ import (
 	"context"
 	"maps"
 	"strings"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
-
-const rollupConfigTTL = 10 * time.Second
 
 type AnalyticsRollupConfigService interface {
 	Create(context.Context, dto.CreateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error)
@@ -23,16 +19,11 @@ type AnalyticsRollupConfigService interface {
 }
 
 type analyticsRollupConfigService struct {
-	repo  usageanalytics.RollupConfigRepository
-	cache cache.InMemoryCache
+	repo usageanalytics.RollupConfigRepository
 }
 
-func NewAnalyticsRollupConfigService(repo usageanalytics.RollupConfigRepository, memory cache.InMemoryCache) AnalyticsRollupConfigService {
-	return &analyticsRollupConfigService{repo: repo, cache: memory}
-}
-
-func rollupConfigKey(ctx context.Context) string {
-	return cache.GenerateKey(ctx, "analytics_rollup_config:v1")
+func NewAnalyticsRollupConfigService(repo usageanalytics.RollupConfigRepository) AnalyticsRollupConfigService {
+	return &analyticsRollupConfigService{repo: repo}
 }
 
 func validateRollupScope(ctx context.Context) error {
@@ -97,25 +88,17 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 		prev.Status = types.StatusPublished
 		return s.saveLifecycle(ctx, prev)
 	}
-	c, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
+	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
 		PropertySlots: maps.Clone(req.PropertySlots),
 	})
-	if err == nil {
-		s.cache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
-	}
-	return c, err
 }
 
 func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	c.UpdatedBy = types.GetUserID(ctx)
 	c.UpdatedAt = clock.Now()
-	updated, err := s.repo.SetLifecycle(ctx, c)
-	if err == nil {
-		s.cache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
-	}
-	return updated, err
+	return s.repo.SetLifecycle(ctx, c)
 }
 
 func (s *analyticsRollupConfigService) Delete(ctx context.Context) error {

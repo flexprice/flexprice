@@ -28,6 +28,10 @@ func cloneRollup(c *usageanalytics.RollupConfig) *usageanalytics.RollupConfig {
 	return &out
 }
 
+func (s *InMemoryRollupConfigStore) LookupForIngestion(ctx context.Context) (*usageanalytics.RollupConfig, error) {
+	return s.Lookup(ctx)
+}
+
 func (s *InMemoryRollupConfigStore) Lookup(ctx context.Context) (*usageanalytics.RollupConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

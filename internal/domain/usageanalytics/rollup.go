@@ -25,7 +25,9 @@ func RollupConfigFromEnt(c *ent.AnalyticsRollupConfig) *RollupConfig {
 }
 
 type RollupConfigRepository interface {
-	// Lookup includes the archived mapping so reactivation preserves historical dimensions.
+	// LookupForIngestion returns a read-only cached mapping, or (nil, nil) if absent.
+	LookupForIngestion(ctx context.Context) (*RollupConfig, error)
+	// Lookup bypasses the cache and includes archived mappings. Absence returns (nil, nil).
 	Lookup(ctx context.Context) (*RollupConfig, error)
 	Create(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 	SetLifecycle(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
