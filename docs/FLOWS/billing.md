@@ -18,6 +18,10 @@ Billing threads multiple engines:
 4. **Invoice materialization**: line items aggregated, persisted via Ent invoice repositories (**`BillingService`** + **`InvoiceService`** interplay).
 5. **Payment intents / processor routing** delegated to integrations via **`IntegrationFactory`** and payment processor service.
 
+### Early cycle invoices
+
+With a positive `subscription_config.renewal_invoice_lead_days`, `ScheduleBillingActivity` calls `RaiseEarlyCycleInvoices` after dispatching the period-end rollovers. For each environment with lead days set, it lists active standalone and parent subscriptions whose period ends within the lead window and bills their usual `SUBSCRIPTION_CYCLE` invoice early through `CreateSubscriptionInvoice` with the current period and the period-end reference point, the same call the rollover makes, which finalizes and collects when `auto_finalize` is on. Only subscriptions with no usage charges in the current period qualify. A parent also needs every active grouped child to have no usage charges, and is skipped with an info log otherwise. A subscription cancelling or ending at the period end keeps normal timing. The rollover at period end creates the cycle with the same idempotency key, so it skips a finalized early cycle or processes an early draft.
+
 Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations sync) invoked from deeper service methods (`GetGlobalTemporalService` hotspots remain).
 
 ## Plan price resolution

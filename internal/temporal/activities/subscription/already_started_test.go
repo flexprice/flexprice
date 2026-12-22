@@ -125,6 +125,10 @@ func (stubSubscriptionService) GetSubscriptionsForBillingPeriodUpdate(_ context.
 	}}, nil
 }
 
+func (stubSubscriptionService) RaiseEarlyCycleInvoices(context.Context) error {
+	return nil
+}
+
 func TestScheduleBillingActivityAlreadyStarted(t *testing.T) {
 	tests := []struct {
 		name    string

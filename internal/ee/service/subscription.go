@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/utils"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -9208,4 +9209,164 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 	if !types.RegisterPostCommit(ctx, startFlush) {
 		startFlush()
 	}
+}
+
+// RaiseEarlyCycleInvoices bills the cycle invoice of eligible subscriptions within renewal_invoice_lead_days of
+// their period end. The period-end rollover reuses that invoice through the same idempotency key.
+func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error {
+	settings, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return err
+	}
+
+	var failures []error
+	for _, tenantEnvConfig := range settings {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if tenantEnvConfig.TenantID == "" || tenantEnvConfig.EnvironmentID == "" {
+			continue
+		}
+
+		config, err := utils.ToStruct[types.SubscriptionConfig](tenantEnvConfig.Config)
+		if err != nil {
+			s.Logger.Info(ctx, "skipping tenant with malformed subscription_config for early cycle invoices",
+				"tenant_id", tenantEnvConfig.TenantID,
+				"environment_id", tenantEnvConfig.EnvironmentID,
+				"error", err)
+			continue
+		}
+		if config.RenewalInvoiceLeadDays <= 0 {
+			continue
+		}
+
+		tenantCtx := types.SetTenantID(ctx, tenantEnvConfig.TenantID)
+		tenantCtx = types.SetEnvironmentID(tenantCtx, tenantEnvConfig.EnvironmentID)
+		if err := s.raiseEnvironmentEarlyCycles(tenantCtx, config.RenewalInvoiceLeadDays); err != nil {
+			s.Logger.Error(tenantCtx, "failed to raise early cycle invoices", "error", err)
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, leadDays int) error {
+	const pageSize = 100
+	now := clock.Now()
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.Limit = lo.ToPtr(pageSize)
+	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive}
+	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeStandalone, types.SubscriptionTypeParent}
+	filter.TimeRangeFilter = &types.TimeRangeFilter{EndTime: lo.ToPtr(now.AddDate(0, 0, leadDays))}
+	filter.Sort = []*types.SortCondition{{Field: "id", Direction: types.SortDirectionAsc}}
+
+	for offset := 0; ; offset += pageSize {
+		filter.Offset = lo.ToPtr(offset)
+		subs, err := s.SubRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+
+		for _, sub := range subs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			subCtx := types.SetUserID(ctx, sub.CreatedBy)
+			if err := s.raiseEarlyCycle(subCtx, sub.ID, leadDays, now); err != nil {
+				s.Logger.Error(subCtx, "failed to raise early cycle invoice", "error", err, "subscription_id", sub.ID)
+			}
+		}
+
+		if len(subs) < pageSize {
+			return nil
+		}
+	}
+}
+
+func (s *subscriptionService) raiseEarlyCycle(ctx context.Context, subscriptionID string, leadDays int, now time.Time) error {
+	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(ctx, subscriptionID)
+	if err != nil {
+		return err
+	}
+
+	sub, err := s.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return err
+	}
+	eligible, err := s.eligibleForEarlyCycle(ctx, sub, leadDays, now)
+	if err != nil || !eligible {
+		return err
+	}
+
+	invoiceService := NewInvoiceService(s.ServiceParams)
+	paymentParams := dto.NewPaymentParametersFromSubscription(sub.CollectionMethod, sub.PaymentBehavior, sub.GatewayPaymentMethodID)
+	paymentParams = paymentParams.NormalizePaymentParameters()
+	_, _, err = invoiceService.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
+		SubscriptionID: sub.ID,
+		PeriodStart:    sub.CurrentPeriodStart,
+		PeriodEnd:      sub.CurrentPeriodEnd,
+		ReferencePoint: types.ReferencePointPeriodEnd,
+	}, paymentParams, types.InvoiceFlowRenewal, false)
+	// An earlier run already finalized this period's cycle invoice.
+	if ierr.IsAlreadyExists(err) {
+		return nil
+	}
+	return err
+}
+
+// eligibleForEarlyCycle reports whether sub is inside its lead window, renews into another period and bills no
+// usage charges. A parent's cycle invoice carries its grouped children's charges, so they must bill no usage either.
+func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *subscription.Subscription, leadDays int, now time.Time) (bool, error) {
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+		return false, nil
+	}
+	if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
+		return false, nil
+	}
+	if now.Before(sub.CurrentPeriodEnd.AddDate(0, 0, -leadDays)) || !now.Before(sub.CurrentPeriodEnd) {
+		return false, nil
+	}
+	if sub.CancelAtPeriodEnd ||
+		(sub.CancelAt != nil && !sub.CancelAt.After(sub.CurrentPeriodEnd)) ||
+		(sub.EndDate != nil && !sub.EndDate.After(sub.CurrentPeriodEnd)) {
+		return false, nil
+	}
+
+	hasUsage, err := s.hasUsageCharges(ctx, sub)
+	if err != nil || hasUsage {
+		return false, err
+	}
+
+	children, err := getGroupedInvoicingChildren(ctx, s.ServiceParams, sub, false)
+	if err != nil {
+		return false, err
+	}
+	for _, child := range children {
+		childHasUsage, err := s.hasUsageCharges(ctx, child)
+		if err != nil {
+			return false, err
+		}
+		if childHasUsage {
+			s.Logger.Info(ctx, "skipping early cycle invoice: grouped child bills usage charges",
+				"subscription_id", sub.ID,
+				"child_subscription_id", child.ID)
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// hasUsageCharges reports whether sub has a usage line item billed in its current period.
+func (s *subscriptionService) hasUsageCharges(ctx context.Context, sub *subscription.Subscription) (bool, error) {
+	lineItems, err := listActiveLineItems(ctx, s.SubscriptionLineItemRepo, sub.ID, sub.CurrentPeriodStart)
+	if err != nil {
+		return false, err
+	}
+
+	for _, item := range lineItems {
+		if item.IsUsage() && item.StartDate.Before(sub.CurrentPeriodEnd) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

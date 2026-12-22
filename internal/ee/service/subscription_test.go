@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
@@ -12017,4 +12018,254 @@ func TestHideMarkupFromCustomer(t *testing.T) {
 	require.Nil(t, resp.MarkupPercent)
 	require.Empty(t, copied.OverriddenPriceID)
 	require.Empty(t, copied.OverrideSource)
+}
+
+func (s *SubscriptionServiceSuite) TestRaiseEarlyCycleInvoices() {
+	now := clock.Now().Truncate(time.Second)
+	tests := []struct {
+		name         string
+		leadDays     int
+		renewsAt     time.Time
+		cadences     []types.InvoiceCadence
+		usage        bool
+		adjust       func(*subscription.Subscription)
+		child        *types.PriceType
+		usageWindow  func(sub *subscription.Subscription) (start, end time.Time)
+		otherEnv     bool
+		autoFinalize bool
+		wantSubtotal int64
+		wantStatus   types.InvoiceStatus
+	}{
+		{name: "zero lead days bills at period end", renewsAt: now.Add(72 * time.Hour)},
+		{name: "outside the lead window waits", leadDays: 2, renewsAt: now.Add(72 * time.Hour)},
+		{name: "ended period is left to the rollover", leadDays: 5, renewsAt: now.Add(-time.Hour)},
+		{name: "usage charge bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), usage: true},
+		{
+			name:     "cancellation at period end bills at period end",
+			leadDays: 5,
+			renewsAt: now.Add(72 * time.Hour),
+			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
+		},
+		{
+			name:         "fixed advance and arrears share one early draft",
+			leadDays:     5,
+			renewsAt:     now.Add(72 * time.Hour),
+			cadences:     []types.InvoiceCadence{types.InvoiceCadenceAdvance, types.InvoiceCadenceArrear},
+			wantSubtotal: 200,
+			wantStatus:   types.InvoiceStatusDraft,
+		},
+		{
+			name:         "auto finalize finalizes the early cycle",
+			leadDays:     5,
+			renewsAt:     now.Add(72 * time.Hour),
+			autoFinalize: true,
+			wantSubtotal: 100,
+			wantStatus:   types.InvoiceStatusFinalized,
+		},
+		{
+			name:         "parent with a fixed child bills both early",
+			leadDays:     5,
+			renewsAt:     now.Add(72 * time.Hour),
+			child:        lo.ToPtr(types.PRICE_TYPE_FIXED),
+			wantSubtotal: 200,
+			wantStatus:   types.InvoiceStatusDraft,
+		},
+		{
+			name:     "parent with a usage child bills at period end",
+			leadDays: 5,
+			renewsAt: now.Add(72 * time.Hour),
+			child:    lo.ToPtr(types.PRICE_TYPE_USAGE),
+		},
+		{
+			name:     "usage item ended before the period does not block",
+			leadDays: 5,
+			renewsAt: now.Add(72 * time.Hour),
+			usageWindow: func(sub *subscription.Subscription) (time.Time, time.Time) {
+				return sub.CurrentPeriodStart.AddDate(0, -1, 0), sub.CurrentPeriodStart.AddDate(0, 0, -1)
+			},
+			wantSubtotal: 100,
+			wantStatus:   types.InvoiceStatusDraft,
+		},
+		{
+			name:     "usage item starting next period does not block",
+			leadDays: 5,
+			renewsAt: now.Add(72 * time.Hour),
+			usageWindow: func(sub *subscription.Subscription) (time.Time, time.Time) {
+				return sub.CurrentPeriodEnd, time.Time{}
+			},
+			wantSubtotal: 100,
+			wantStatus:   types.InvoiceStatusDraft,
+		},
+		{name: "environment without lead days is not billed", leadDays: 5, renewsAt: now.Add(72 * time.Hour), otherEnv: true},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.WithEnvironment("env_early_cycle")
+			ctx := s.GetContext()
+			params := s.service.(*subscriptionService).ServiceParams
+			settingsSvc := NewSettingsService(params).(*settingsService)
+			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+				GracePeriodDays:        3,
+				RenewalInvoiceLeadDays: tt.leadDays,
+			}))
+			invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+			s.Require().NoError(err)
+			invoiceConfig.AutoFinalize = tt.autoFinalize
+			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, invoiceConfig))
+
+			if tt.otherEnv {
+				s.WithEnvironment("env_early_cycle_off")
+				ctx = s.GetContext()
+				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{GracePeriodDays: 3}))
+			}
+
+			cadences := lo.Ternary(len(tt.cadences) > 0, tt.cadences, []types.InvoiceCadence{types.InvoiceCadenceAdvance})
+			sub := s.seedEarlyCycleSubscription(tt.renewsAt, cadences...)
+			if tt.usage {
+				s.addEarlyCycleUsageItem(sub, sub.CurrentPeriodStart, time.Time{})
+			}
+			if tt.usageWindow != nil {
+				start, end := tt.usageWindow(sub)
+				s.addEarlyCycleUsageItem(sub, start, end)
+			}
+			if tt.adjust != nil {
+				tt.adjust(sub)
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			}
+			var child *subscription.Subscription
+			if tt.child != nil {
+				sub.SubscriptionType = types.SubscriptionTypeParent
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+				child = s.seedEarlyCycleSubscription(tt.renewsAt, types.InvoiceCadenceArrear)
+				if *tt.child == types.PRICE_TYPE_USAGE {
+					s.addEarlyCycleUsageItem(child, child.CurrentPeriodStart, time.Time{})
+				}
+				child.SubscriptionType = types.SubscriptionTypeGroupedInvoicing
+				child.ParentSubscriptionID = lo.ToPtr(sub.ID)
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, child))
+			}
+
+			s.Require().NoError(s.service.RaiseEarlyCycleInvoices(ctx))
+			s.Require().NoError(s.service.RaiseEarlyCycleInvoices(ctx))
+
+			filter := types.NewNoLimitInvoiceFilter()
+			filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
+			cycles, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+			s.Require().NoError(err)
+			if tt.wantSubtotal == 0 {
+				s.Empty(cycles)
+				return
+			}
+			s.Require().Len(cycles, 1)
+			s.Equal(sub.ID, lo.FromPtr(cycles[0].SubscriptionID))
+			s.True(cycles[0].PeriodEnd.Equal(tt.renewsAt))
+			s.True(cycles[0].Subtotal.Equal(decimal.NewFromInt(tt.wantSubtotal)), "subtotal %s", cycles[0].Subtotal)
+			s.Equal(tt.wantStatus, cycles[0].InvoiceStatus)
+		})
+	}
+}
+
+// addEarlyCycleUsageItem attaches a usage line item active from start until end; a zero end leaves it open.
+func (s *SubscriptionServiceSuite) addEarlyCycleUsageItem(sub *subscription.Subscription, start, end time.Time) {
+	ctx := s.GetContext()
+	usagePrice := &price.Price{
+		ID:                 s.GetUUID(),
+		Amount:             decimal.NewFromInt(1),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           sub.PlanID,
+		Type:               types.PRICE_TYPE_USAGE,
+		MeterID:            s.testData.meters.apiCalls.ID,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		BillingCadence:     types.BILLING_CADENCE_RECURRING,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, usagePrice))
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{
+		ID:                 s.GetUUID(),
+		SubscriptionID:     sub.ID,
+		CustomerID:         sub.CustomerID,
+		EntityID:           sub.PlanID,
+		EntityType:         types.SubscriptionLineItemEntityTypePlan,
+		PriceID:            usagePrice.ID,
+		PriceType:          types.PRICE_TYPE_USAGE,
+		MeterID:            s.testData.meters.apiCalls.ID,
+		DisplayName:        "API calls",
+		Quantity:           decimal.Zero,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		StartDate:          start,
+		EndDate:            end,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+// seedEarlyCycleSubscription stores a monthly standalone subscription renewing at renewsAt with one $100 line item per cadence.
+func (s *SubscriptionServiceSuite) seedEarlyCycleSubscription(renewsAt time.Time, cadences ...types.InvoiceCadence) *subscription.Subscription {
+	ctx := s.GetContext()
+	periodStart := renewsAt.AddDate(0, -1, 0)
+	sub := &subscription.Subscription{
+		ID:                 s.GetUUID(),
+		PlanID:             s.testData.plan.ID,
+		CustomerID:         s.testData.customer.ID,
+		Currency:           "usd",
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		SubscriptionType:   types.SubscriptionTypeStandalone,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingAnchor:      renewsAt,
+		StartDate:          periodStart,
+		CurrentPeriodStart: periodStart,
+		CurrentPeriodEnd:   renewsAt,
+		Timezone:           "UTC",
+		CollectionMethod:   string(types.CollectionMethodSendInvoice),
+		PaymentBehavior:    string(types.PaymentBehaviorDefaultActive),
+		ProrationBehavior:  types.ProrationBehaviorNone,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+
+	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(cadences))
+	for _, cadence := range cadences {
+		p := &price.Price{
+			ID:                 s.GetUUID(),
+			Amount:             decimal.NewFromInt(100),
+			Currency:           "usd",
+			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+			EntityID:           sub.PlanID,
+			Type:               types.PRICE_TYPE_FIXED,
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+			BillingCadence:     types.BILLING_CADENCE_RECURRING,
+			InvoiceCadence:     cadence,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
+		lineItems = append(lineItems, &subscription.SubscriptionLineItem{
+			ID:                 s.GetUUID(),
+			SubscriptionID:     sub.ID,
+			CustomerID:         sub.CustomerID,
+			EntityID:           sub.PlanID,
+			EntityType:         types.SubscriptionLineItemEntityTypePlan,
+			PriceID:            p.ID,
+			PriceType:          types.PRICE_TYPE_FIXED,
+			DisplayName:        "Platform fee",
+			Quantity:           decimal.NewFromInt(1),
+			Currency:           "usd",
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			InvoiceCadence:     cadence,
+			StartDate:          periodStart,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		})
+	}
+	s.Require().NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, lineItems))
+	return sub
 }

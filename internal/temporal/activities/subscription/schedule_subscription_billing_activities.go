@@ -59,6 +59,7 @@ func (s *SubscriptionActivities) ScheduleBillingActivity(ctx context.Context, in
 	}
 
 	now := clock.Now()
+	earlyCycleCtx := ctx
 	offset := 0
 	batchSize := input.BatchSize
 	totalProcessed := 0
@@ -161,5 +162,11 @@ func (s *SubscriptionActivities) ScheduleBillingActivity(ctx context.Context, in
 	}
 
 	logger.Info("Completed processing all subscriptions", "total_processed", totalProcessed)
+
+	// Best effort: the next run picks up what this one leaves.
+	activity.RecordHeartbeat(ctx, totalProcessed)
+	if err := s.subscriptionService.RaiseEarlyCycleInvoices(earlyCycleCtx); err != nil {
+		logger.Error("Failed to raise early cycle invoices", "error", err)
+	}
 	return response, nil
 }
