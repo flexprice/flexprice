@@ -250,10 +250,10 @@ func (s *Service) baseResourceAttrs() []attribute.KeyValue {
 		attrs = append(attrs, semconv.CloudRegion(s.cfg.Logging.Region))
 	}
 
-	// app.component identifies which binary this process is (api / consumer /
+	// component identifies which binary this process is (api / consumer /
 	// temporal_worker). Visible in SigNoz as a filterable resource attribute.
 	if mode := string(s.cfg.Deployment.Mode); mode != "" {
-		attrs = append(attrs, attribute.String("app.component", mode))
+		attrs = append(attrs, attribute.String("component", mode))
 	}
 
 	// service.instance.id identifies which replica emitted this, on both signals.
