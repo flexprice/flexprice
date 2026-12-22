@@ -276,7 +276,17 @@ func (h *Handler) handlePaymentLifecycle(ctx context.Context, payment *moyasar.M
 
 	switch flexpricePayment.DestinationType {
 	case types.PaymentDestinationTypeCustomer:
-		h.activatePaymentMethod(ctx, payment, flexpricePayment.DestinationID)
+		paymentMethodID := h.activatePaymentMethod(ctx, payment, flexpricePayment.DestinationID)
+		if paymentMethodID != "" {
+			if _, err := services.PaymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{
+				PaymentMethodID: &paymentMethodID,
+			}); err != nil {
+				h.logger.Error(ctx, "failed to link saved payment method to setup payment",
+					"error", err,
+					"flexprice_payment_id", flexpricePaymentID,
+					"payment_method_id", paymentMethodID)
+			}
+		}
 		h.voidOrRefundAuthPayment(ctx, flexpricePaymentID, payment.ID)
 	case types.PaymentDestinationTypeInvoice:
 		// Invoice reconciliation is handled inside RecordPaymentSuccess via InvoiceService.
@@ -339,16 +349,17 @@ func (h *Handler) initiateReplacementSetupPayment(ctx context.Context, payment *
 	return replacementID, nil
 }
 
-// activatePaymentMethod saves the Moyasar token from the payment source as an ACTIVE PaymentMethod.
+// activatePaymentMethod saves the Moyasar token from the payment source as an ACTIVE PaymentMethod
+// and returns its id, or "" when no payment method was created.
 // Idempotent: skips if a method with the same token already exists for the customer.
-func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.MoyasarPayment, customerID string) {
+func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.MoyasarPayment, customerID string) string {
 	if payment.Source == nil || payment.Source.Token == "" {
 		h.logger.Error(ctx, "no token in payment source, cannot activate payment method",
 			"moyasar_payment_id", payment.ID,
 			"customer_id", customerID,
 			"error", "missing token in payment source",
 		)
-		return
+		return ""
 	}
 
 	token := payment.Source.Token
@@ -363,13 +374,13 @@ func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.Mo
 			"customer_id", customerID,
 			"error", err,
 		)
-		return
+		return ""
 	}
 	if count > 0 {
 		h.logger.Info(ctx, "payment method already exists for token, skipping",
 			"customer_id", customerID,
 		)
-		return
+		return ""
 	}
 
 	paymentMethod := &paymentmethod.PaymentMethod{
@@ -394,13 +405,14 @@ func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.Mo
 			"customer_id", customerID,
 			"error", err,
 		)
-		return
+		return ""
 	}
 
 	h.logger.Info(ctx, "payment method activated",
 		"customer_id", customerID,
 		"payment_method_id", paymentMethod.ID,
 	)
+	return paymentMethod.ID
 }
 
 // VoidOrRefund voids a Moyasar payment, falling back to a full refund.

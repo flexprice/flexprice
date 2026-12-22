@@ -219,6 +219,9 @@ func (s *MoyasarCardSetupSuite) TestApprovalAfterDecline_SavesCardAndVoidsCharge
 	s.Equal(types.PaymentStatusVoided, s.paymentStatus(id))
 	s.Require().Len(s.pmRepo.methods, 1)
 	s.Equal("token_mp_approved", s.pmRepo.methods[0].GatewayMethodID)
+	setupPayment, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+	s.Require().NoError(err)
+	s.Equal(s.pmRepo.methods[0].ID, setupPayment.PaymentMethodID)
 	s.Equal([]string{"mp_approved"}, s.client.voided)
 	s.Equal([]types.PaymentStatus{types.PaymentStatusFailed, types.PaymentStatusSucceeded}, s.attemptStatuses(id))
 }
