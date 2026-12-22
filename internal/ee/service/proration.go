@@ -167,22 +167,22 @@ func (s *prorationService) CalculateSubscriptionCancellationProration(
 	return result, nil
 }
 
-// creditBasis is what a line item was billed and already credited, falling back to its list
-// total when no invoice has billed it yet.
+// creditBasis is what invoices charged and already credited for the line item.
+// A line item no invoice has billed has nothing to credit back.
 func creditBasis(
 	item *subscription.SubscriptionLineItem,
 	billed map[string]*invoice.BilledAmounts,
-	listTotal decimal.Decimal,
 ) (originalAmountPaid, previousCredits decimal.Decimal) {
 	if item == nil {
 		return decimal.Zero, decimal.Zero
 	}
 
-	if amounts := billed[item.ID]; amounts != nil {
-		return amounts.Charged(), amounts.Credited()
+	amounts := billed[item.ID]
+	if amounts == nil {
+		return decimal.Zero, decimal.Zero
 	}
 
-	return listTotal, decimal.Zero
+	return amounts.Charged(), amounts.Credited()
 }
 
 // CalculateEntitlementProration calculates prorated entitlement limits for a subscription

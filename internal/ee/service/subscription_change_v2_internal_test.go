@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -113,56 +112,73 @@ func TestPlanChangeIdempotencyKey(t *testing.T) {
 
 func TestCreditBasis(t *testing.T) {
 	item := &subscription.SubscriptionLineItem{ID: "subs_line_1", Quantity: decimal.NewFromInt(2)}
-	p := &price.Price{Amount: decimal.NewFromInt(20), BillingModel: types.BILLING_MODEL_FLAT_FEE}
-	priceSvc := NewPriceService(ServiceParams{})
-	listPrice := priceSvc.CalculateCost(context.Background(), p, item.Quantity)
-	assert.True(t, listPrice.Equal(decimal.NewFromInt(40)), "list total is the price's cost for the item's quantity")
 
-	t.Run("a billed row caps the credit at what was charged", func(t *testing.T) {
-		billed := map[string]*invoice.BilledAmounts{
-			item.ID: invoice.NewBilledAmounts(decimal.NewFromInt(5), decimal.NewFromInt(1)),
-		}
+	tests := []struct {
+		name        string
+		item        *subscription.SubscriptionLineItem
+		billed      map[string]*invoice.BilledAmounts
+		wantPaid    decimal.Decimal
+		wantCredits decimal.Decimal
+	}{
+		{
+			name: "a billed row caps the credit at what was charged",
+			item: item,
+			billed: map[string]*invoice.BilledAmounts{
+				item.ID: invoice.NewBilledAmounts(decimal.NewFromInt(5), decimal.NewFromInt(1)),
+			},
+			wantPaid:    decimal.NewFromInt(5),
+			wantCredits: decimal.NewFromInt(1),
+		},
+		{
+			name: "a row charging zero caps the credit at zero",
+			item: item,
+			billed: map[string]*invoice.BilledAmounts{
+				item.ID: invoice.NewBilledAmounts(decimal.Zero, decimal.Zero),
+			},
+			wantPaid:    decimal.Zero,
+			wantCredits: decimal.Zero,
+		},
+		{
+			name: "another line item's billing does not fund this one",
+			item: item,
+			billed: map[string]*invoice.BilledAmounts{
+				"subs_line_other": invoice.NewBilledAmounts(decimal.NewFromInt(5), decimal.Zero),
+			},
+			wantPaid:    decimal.Zero,
+			wantCredits: decimal.Zero,
+		},
+		{
+			name:        "a line item never billed has nothing to credit",
+			item:        item,
+			billed:      map[string]*invoice.BilledAmounts{},
+			wantPaid:    decimal.Zero,
+			wantCredits: decimal.Zero,
+		},
+		{
+			name:        "a nil map has nothing to credit",
+			item:        item,
+			billed:      nil,
+			wantPaid:    decimal.Zero,
+			wantCredits: decimal.Zero,
+		},
+		{
+			name: "a nil line item has nothing to credit",
+			item: nil,
+			billed: map[string]*invoice.BilledAmounts{
+				item.ID: invoice.NewBilledAmounts(decimal.NewFromInt(5), decimal.Zero),
+			},
+			wantPaid:    decimal.Zero,
+			wantCredits: decimal.Zero,
+		},
+	}
 
-		paid, credits := creditBasis(item, billed, listPrice)
-		assert.True(t, paid.Equal(decimal.NewFromInt(5)))
-		assert.True(t, credits.Equal(decimal.NewFromInt(1)))
-	})
-
-	t.Run("a row charging zero caps the credit at zero", func(t *testing.T) {
-		billed := map[string]*invoice.BilledAmounts{
-			item.ID: invoice.NewBilledAmounts(decimal.Zero, decimal.Zero),
-		}
-
-		paid, credits := creditBasis(item, billed, listPrice)
-		assert.True(t, paid.IsZero(), "an invoice that charged nothing is evidence, not absence")
-		assert.True(t, credits.IsZero())
-	})
-
-	t.Run("no row for this line item falls back to list price", func(t *testing.T) {
-		billed := map[string]*invoice.BilledAmounts{
-			"subs_line_other": invoice.NewBilledAmounts(decimal.NewFromInt(5), decimal.Zero),
-		}
-
-		paid, credits := creditBasis(item, billed, listPrice)
-		assert.True(t, paid.Equal(listPrice))
-		assert.True(t, credits.IsZero())
-	})
-
-	// A transient repo failure must not change the money: it hands creditBasis a
-	// nil map, which has to land on the same basis as a lookup that found nothing.
-	t.Run("a failed lookup credits the same as an empty one", func(t *testing.T) {
-		failed, _ := creditBasis(item, nil, listPrice)
-		empty, _ := creditBasis(item, map[string]*invoice.BilledAmounts{}, listPrice)
-
-		assert.True(t, failed.Equal(empty))
-		assert.True(t, failed.Equal(listPrice))
-	})
-
-	t.Run("a missing price cannot invent a basis", func(t *testing.T) {
-		paid, credits := creditBasis(item, nil, priceSvc.CalculateCost(context.Background(), nil, item.Quantity))
-		assert.True(t, paid.IsZero())
-		assert.True(t, credits.IsZero())
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paid, credits := creditBasis(tt.item, tt.billed)
+			assert.True(t, paid.Equal(tt.wantPaid), "paid: want %s, got %s", tt.wantPaid, paid)
+			assert.True(t, credits.Equal(tt.wantCredits), "credits: want %s, got %s", tt.wantCredits, credits)
+		})
+	}
 }
 
 func TestPlanChangeInvoiceRequest_SetsCollapsedInvoiceDisplayName(t *testing.T) {

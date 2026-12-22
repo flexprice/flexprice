@@ -19,6 +19,17 @@ const (
 	ProrationActionPriceChange    ProrationAction = "price_change"
 )
 
+// CapsCreditAtBilled reports whether the action's credit is capped at what was invoiced
+// for the line item, so a line item nothing has billed earns no credit.
+func (a ProrationAction) CapsCreditAtBilled() bool {
+	switch a {
+	case ProrationActionRemoveItem, ProrationActionPriceChange, ProrationActionCancellation:
+		return true
+	default:
+		return false
+	}
+}
+
 // ProrationStrategy defines how the proration coefficient is calculated.
 type ProrationStrategy string
 
