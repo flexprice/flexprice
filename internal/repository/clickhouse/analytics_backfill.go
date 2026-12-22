@@ -12,7 +12,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/temporal/models"
+	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
 )
@@ -62,7 +62,7 @@ const backfillPageSize = 10000
 
 // Page advances by the complete replacement key. A retry after an uncertain
 // acknowledgement checks durable expanded rows before sending anything again.
-func (r *AnalyticsBackfillStore) Page(ctx context.Context, day, cutover time.Time, cursor *models.AnalyticsCursor) ([]*events.MeterUsage, *models.AnalyticsCursor, error) {
+func (r *AnalyticsBackfillStore) Page(ctx context.Context, day, cutover time.Time, cursor *usageanalytics.BackfillCursor) ([]*events.MeterUsage, *usageanalytics.BackfillCursor, error) {
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	end := day.Add(24 * time.Hour)
 	query := `SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,properties
@@ -98,10 +98,10 @@ func (r *AnalyticsBackfillStore) Page(ctx context.Context, day, cutover time.Tim
 	if len(records) == 0 {
 		return nil, nil, nil
 	}
-	var next *models.AnalyticsCursor
+	var next *usageanalytics.BackfillCursor
 	if len(records) == backfillPageSize {
 		last := records[len(records)-1]
-		next = &models.AnalyticsCursor{Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(), ID: last.ID}
+		next = &usageanalytics.BackfillCursor{Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(), ID: last.ID}
 	}
 	missing, err := r.missingRows(ctx, day, records)
 	return missing, next, err
@@ -126,9 +126,9 @@ func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time,
 		return nil, err
 	}
 	defer existing.Close()
-	seen := make(map[models.AnalyticsCursor]bool)
+	seen := make(map[usageanalytics.BackfillCursor]bool)
 	for existing.Next() {
-		var k models.AnalyticsCursor
+		var k usageanalytics.BackfillCursor
 		if err := existing.Scan(&k.Customer, &k.Meter, &k.Timestamp, &k.ID); err != nil {
 			return nil, err
 		}
@@ -140,7 +140,7 @@ func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time,
 	}
 	missing := records[:0]
 	for _, m := range records {
-		if !seen[models.AnalyticsCursor{Customer: m.ExternalCustomerID, Meter: m.MeterID, Timestamp: m.Timestamp.UTC(), ID: m.ID}] {
+		if !seen[usageanalytics.BackfillCursor{Customer: m.ExternalCustomerID, Meter: m.MeterID, Timestamp: m.Timestamp.UTC(), ID: m.ID}] {
 			missing = append(missing, m)
 		}
 	}
@@ -188,21 +188,6 @@ func (r *AnalyticsBackfillStore) RebuildPartition(ctx context.Context, day time.
 		return err
 	}
 	return r.VerifyBuckets(ctx, day)
-}
-
-// Check each canonical identity and version, including the live overlap up
-// to a fixed watermark. FINAL alone cannot detect a missing MV contribution.
-func (r *AnalyticsBackfillStore) VerifyDay(ctx context.Context, day, before time.Time) error {
-	const query = `SELECT count() FROM (
- SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total FROM (
- SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,1 AS sign FROM meter_usage FINAL
- WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?
- UNION ALL
- SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,-1 AS sign FROM meter_usage_expanded FINAL
- WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?)
- GROUP BY external_customer_id,meter_id,timestamp,id,ingested_at,qty_total HAVING sum(sign)!=0 LIMIT 1)`
-	args := []any{types.GetTenantID(ctx), types.GetEnvironmentID(ctx), day, day.Add(24 * time.Hour), before}
-	return r.check(ctx, query, append(args, args...)...)
 }
 
 // VerifyBuckets checks the published table at the exact MV grain.

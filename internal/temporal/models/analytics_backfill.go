@@ -2,25 +2,22 @@ package models
 
 import "time"
 
-// AnalyticsBackfill is the durable checkpoint. No usage rows or properties enter workflow history.
+// AnalyticsBackfill is the manual workflow input.
 type AnalyticsBackfill struct {
-	TenantID, EnvironmentID, ConfigID string
-	Version                           int64
-	Cutover                           time.Time
-	Day                               time.Time
-	Cursor                            *AnalyticsCursor
-	Verifying                         bool
-	Watermark                         time.Time
+	TenantID, EnvironmentID string
 }
 
-type AnalyticsCursor struct {
-	Customer, Meter, ID string
-	Timestamp           time.Time
+// AnalyticsBackfillScope pins the configuration resolved at the start of the run.
+type AnalyticsBackfillScope struct {
+	AnalyticsBackfill
+	ConfigID string
+	Version  int64
+	Cutover  time.Time
 }
 
 // AnalyticsRollupRebuild can also be started independently with selected UTC bucket dates.
 type AnalyticsRollupRebuild struct {
-	Scope AnalyticsBackfill
+	Scope AnalyticsBackfillScope
 	Days  []time.Time
 }
 

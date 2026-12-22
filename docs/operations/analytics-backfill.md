@@ -5,21 +5,18 @@ Deploy the PostgreSQL and ClickHouse migrations, Temporal cron worker and meter 
 ## Initial activation
 
 1. POST the immutable mapping to `/analytics/rollup-config`. Record the config ID, version and `live_ingestion_from`. The cutover is 15 minutes after creation or restoration. Consumers expand rows ingested at or after it, and the MV processes those inserts normally.
-2. Creation, restoration and repeated POSTs never start a workflow. When ready, use Temporal's Start Workflow action. Select workflow type `AnalyticsBackfillWorkflow`, task queue `cron` and workflow ID `analytics-backfill-<id>-<version>`. Supply one JSON object using the exact config values, including the original `live_ingestion_from` as `Cutover`. Leave checkpoint fields unset.
+2. Creation, restoration and repeated POSTs never start a workflow. When ready, use Temporal's Start Workflow action. Select workflow type `AnalyticsBackfillWorkflow`, task queue `cron` and workflow ID `analytics-backfill-<id>-<version>`. Supply only the tenant and environment. The worker reads the config ID, version and cutover from PostgreSQL.
 
    ```json
    {
      "TenantID": "tenant_example",
-     "EnvironmentID": "env_example",
-     "ConfigID": "config_example",
-     "Version": 1,
-     "Cutover": "2026-12-22T12:00:00Z"
+     "EnvironmentID": "env_example"
    }
    ```
 
-   Monitor the parent workflow and its child in Temporal. After an hour for in-flight writes, the workflow pages through earlier `meter_usage FINAL` by UTC event date. It applies the current customer timezone and property mapping. Historical inserts carry `is_backfill=1` so the incremental MV skips them.
+   Monitor the parent workflow and its child in Temporal. The workflow waits until one hour after the cutover, then processes each UTC event day in one activity. Each activity reads pre-cutover `meter_usage FINAL` in pages of 10,000. A retry starts that day again and skips existing expanded rows. It applies the current customer timezone and property mapping. Historical inserts carry `is_backfill=1` so the incremental MV skips them.
 3. The parent finds the UTC dates of historical `local_day_start` values and starts `AnalyticsRollupRebuildWorkflow`. Each replacement covers one tenant, environment and UTC bucket date across all customers. The child aggregates **all** matching expanded rows with FINAL, including live usage. It verifies the staging table, replaces the partition and checks the published sums, counts and maxima by customer, meter, bucket and property slots.
-4. The parent checks canonical and expanded identities, versions and quantities through a watermark one minute behind verification start and checks daily totals again. GET the config to confirm `backfill_complete`. Until then, analytics reads canonical usage. Billing is unchanged.
+4. After the rebuild succeeds, the parent marks the same config version complete. There is no separate check for missing live writes or missing expanded rows. GET the config to confirm `backfill_complete`. Until then, analytics reads canonical usage. Billing is unchanged.
 
 ## Timing and recovery
 
@@ -27,4 +24,4 @@ A UTC bucket date can contain local midnights nearly 24 hours apart. The child w
 
 Grace reduces concurrent writes. A backdated insert can still race replacement. A verification mismatch retries the partition from a fresh snapshot. If the workflow fails, reads remain on canonical usage. Check customer timezones, missing expanded rows and ClickHouse errors before manually restarting the failed workflow with the same ID and input. Avoid starting a second run while one is active. Retries skip existing expanded keys and replace whole partitions, so they do not add the same historical totals again.
 
-The child accepts a Scope with TenantID, EnvironmentID, ConfigID, Version and Cutover, plus Days containing UTC midnight timestamps. It only rebuilds daily totals from expanded usage. Avoid overlapping runs for the same partitions. After a worker crash, check for orphaned analytics_rollup_stage_ tables before removing them. Initial activation is the only automated trigger. Scheduled reconciliation, late-event routing and re-expansion after mapping or timezone changes remain future work.
+The child accepts a Scope with TenantID, EnvironmentID, ConfigID, Version and Cutover, plus Days containing UTC midnight timestamps. It only rebuilds daily totals from expanded usage. Avoid overlapping runs for the same partitions. After a worker crash, check for orphaned analytics_rollup_stage_ tables before removing them. The manually started parent launches the child after expansion. Scheduled reconciliation, late-event routing and re-expansion after mapping or timezone changes remain future work.

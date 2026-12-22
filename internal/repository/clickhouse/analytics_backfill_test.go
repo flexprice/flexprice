@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
-	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -31,7 +30,7 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	require.Nil(t, next)
 	require.Len(t, page, 2)
 	require.Equal(t, "p", page[0].Properties["project"])
-	after, _, err := repo.Page(ctx, day, cut, &models.AnalyticsCursor{Customer: "cust", Meter: "meter", Timestamp: day, ID: "a"})
+	after, _, err := repo.Page(ctx, day, cut, &usageanalytics.BackfillCursor{Customer: "cust", Meter: "meter", Timestamp: day, ID: "a"})
 	require.NoError(t, err)
 	require.Len(t, after, 1)
 	require.Equal(t, "b", after[0].ID)
@@ -45,20 +44,17 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	require.Equal(t, "b", page[0].ID)
-	require.ErrorContains(t, repo.VerifyDay(ctx, day, cut), "mismatch")
 	row.Record = page[0]
 	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
 	page, _, err = repo.Page(ctx, day, cut, nil)
 	require.NoError(t, err)
 	require.Empty(t, page)
-	require.NoError(t, repo.VerifyDay(ctx, day, cut))
 	partitions, err := repo.RollupDays(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []time.Time{day.Add(-24 * time.Hour)}, partitions)
 	var count int64
 	require.NoError(t, conn.QueryRow(ctx, `SELECT sum(event_count) FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=?`, tenant, "env").Scan(&count))
 	require.Zero(t, count)
-	require.ErrorContains(t, repo.VerifyDay(ctx, day, cut.Add(time.Second)), "mismatch")
 	// Live usage shares the partition and must survive every replacement.
 	live := *row.Record
 	live.ID = "live"
@@ -66,7 +62,6 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	row.Record = &live
 	row.IsBackfill = false
 	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
-	require.NoError(t, repo.VerifyDay(ctx, day, cut.Add(time.Second)))
 	for range 2 {
 		require.NoError(t, repo.RebuildPartition(ctx, partitions[0]))
 		require.NoError(t, conn.QueryRow(ctx, `SELECT sum(event_count) FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=?`, tenant, "env").Scan(&count))
@@ -106,6 +101,5 @@ func TestAnalyticsBackfillPage_Integration(t *testing.T) {
 	require.Len(t, page, 1)
 	require.Nil(t, next)
 	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{{IsBackfill: true, Record: page[0], LocalDayStart: day}}))
-	require.NoError(t, repo.VerifyDay(ctx, day, cut))
 	require.NoError(t, repo.RebuildPartition(ctx, day))
 }

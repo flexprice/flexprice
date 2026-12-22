@@ -8,84 +8,44 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// AnalyticsBackfillWorkflow checkpoints every page in Temporal history. A
-// continued run resumes at the last acknowledged replacement key.
+// AnalyticsBackfillWorkflow loads the current mapping once and pins its version
+// for expansion, partition replacement and publication.
 func AnalyticsBackfillWorkflow(ctx workflow.Context, in models.AnalyticsBackfill) error {
-	if in.TenantID == "" || in.EnvironmentID == "" || in.ConfigID == "" || in.Version < 1 || in.Cutover.IsZero() {
-		return temporal.NewNonRetryableApplicationError("missing analytics backfill scope or cutover", "InvalidBackfill", nil)
+	ctx = analyticsActivityContext(ctx)
+	var scope models.AnalyticsBackfillScope
+	if err := workflow.ExecuteActivity(ctx, "LoadAnalyticsBackfillScope", in).Get(ctx, &scope); err != nil {
+		return err
 	}
-	// ingested_at is stamped before the canonical insert. Allow in-flight batches
-	// to drain and verify coverage independently before publishing.
-	if wait := in.Cutover.Add(time.Hour).Sub(workflow.Now(ctx)); wait > 0 {
+	// Allow in-flight canonical writes to drain before listing historical days.
+	if wait := scope.Cutover.Add(time.Hour).Sub(workflow.Now(ctx)); wait > 0 {
 		if err := workflow.Sleep(ctx, wait); err != nil {
 			return err
 		}
 	}
-	ctx = analyticsActivityContext(ctx)
 	var days []time.Time
-	if in.Watermark.IsZero() {
-		in.Watermark = in.Cutover
-	}
-	if err := workflow.ExecuteActivity(ctx, "AnalyticsBackfillDays", in).Get(ctx, &days); err != nil {
+	if err := workflow.ExecuteActivity(ctx, "AnalyticsBackfillDays", scope).Get(ctx, &days); err != nil {
 		return err
 	}
-	steps := 0
+	// A single day can span many pages. Heartbeats detect a stalled worker.
+	dayCtx := workflow.WithStartToCloseTimeout(ctx, time.Hour)
+	dayCtx = workflow.WithScheduleToCloseTimeout(dayCtx, 3*time.Hour)
+	dayCtx = workflow.WithHeartbeatTimeout(dayCtx, 5*time.Minute)
 	for _, day := range days {
-		if day.Before(in.Day) {
-			continue
-		}
-		in.Day = day
-		for {
-			if err := processAnalyticsStep(ctx, &in); err != nil {
-				return err
-			}
-			steps++
-			if in.Cursor == nil {
-				in.Day = day.Add(24 * time.Hour)
-			}
-			if steps >= 500 || workflow.GetInfo(ctx).GetContinueAsNewSuggested() {
-				return workflow.NewContinueAsNewError(ctx, AnalyticsBackfillWorkflow, in)
-			}
-			if in.Cursor == nil {
-				break
-			}
-		}
-	}
-	if !in.Verifying {
-		if err := rebuildBackfilledDays(ctx, in); err != nil {
+		if err := workflow.ExecuteActivity(dayCtx, "BackfillAnalyticsDay", scope, day).Get(ctx, nil); err != nil {
 			return err
 		}
-		in.Verifying = true
-		in.Watermark = workflow.Now(ctx).UTC().Add(-time.Minute).Truncate(time.Second)
-		in.Day = time.Time{}
-		return workflow.NewContinueAsNewError(ctx, AnalyticsBackfillWorkflow, in)
 	}
-	return workflow.ExecuteActivity(ctx, "PublishAnalyticsBackfill", in).Get(ctx, nil)
-}
-
-func rebuildBackfilledDays(ctx workflow.Context, in models.AnalyticsBackfill) error {
 	var partitions []time.Time
-	if err := workflow.ExecuteActivity(ctx, "AnalyticsRollupDays", in).Get(ctx, &partitions); err != nil {
+	if err := workflow.ExecuteActivity(ctx, "AnalyticsRollupDays", scope).Get(ctx, &partitions); err != nil {
 		return err
 	}
-	if len(partitions) == 0 {
-		return nil
+	if len(partitions) > 0 {
+		rebuild := models.AnalyticsRollupRebuild{Scope: scope, Days: partitions}
+		if err := workflow.ExecuteChildWorkflow(ctx, AnalyticsRollupRebuildWorkflow, rebuild).Get(ctx, nil); err != nil {
+			return err
+		}
 	}
-	rebuild := models.AnalyticsRollupRebuild{Scope: in, Days: partitions}
-	return workflow.ExecuteChildWorkflow(ctx, AnalyticsRollupRebuildWorkflow, rebuild).Get(ctx, nil)
-}
-
-func processAnalyticsStep(ctx workflow.Context, in *models.AnalyticsBackfill) error {
-	if in.Verifying {
-		in.Cursor = nil
-		return workflow.ExecuteActivity(ctx, "VerifyAnalyticsDay", *in).Get(ctx, nil)
-	}
-	var next *models.AnalyticsCursor
-	if err := workflow.ExecuteActivity(ctx, "BackfillAnalyticsPage", *in).Get(ctx, &next); err != nil {
-		return err
-	}
-	in.Cursor = next
-	return nil
+	return workflow.ExecuteActivity(ctx, "PublishAnalyticsBackfill", scope).Get(ctx, nil)
 }
 
 func analyticsActivityContext(ctx workflow.Context) workflow.Context {
@@ -108,8 +68,7 @@ func AnalyticsRollupRebuildWorkflow(ctx workflow.Context, in models.AnalyticsRol
 				return err
 			}
 		}
-		in.Scope.Day = day.UTC()
-		if err := workflow.ExecuteActivity(ctx, "RebuildAnalyticsPartition", in.Scope).Get(ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(ctx, "RebuildAnalyticsPartition", in.Scope, day.UTC()).Get(ctx, nil); err != nil {
 			return err
 		}
 		if i+1 < len(in.Days) && (i >= 499 || workflow.GetInfo(ctx).GetContinueAsNewSuggested()) {
