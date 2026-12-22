@@ -20,8 +20,16 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cfg := s.expandedUsageConfig(ctx, len(records))
+	cfg, err := s.rollupConfigs.LookupForIngestion(ctx)
+	if err != nil {
+		s.Logger.Error(ctx, "expanded usage configuration lookup failed", "error", err, "record_count", len(records))
+		return
+	}
 	if cfg == nil || cfg.Status != types.StatusPublished {
+		return
+	}
+	if err := validateRollupSlots(cfg.PropertySlots); err != nil {
+		s.Logger.Error(ctx, "invalid stored rollup configuration", "error", err)
 		return
 	}
 
@@ -48,29 +56,6 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	if err := s.expandedUsage.BulkInsert(ctx, rows); err != nil {
 		s.Logger.Error(ctx, "expanded usage insert requires repair", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
 	}
-}
-
-func (s *meterUsageTrackingService) expandedUsageConfig(ctx context.Context, count int) *usageanalytics.RollupConfig {
-	key := rollupConfigKey(ctx)
-	// Cache even absent configurations locally so disabled environments avoid a database read per message.
-	cached, ok := s.InMemoryCache.ForceCacheGet(ctx, key)
-	cfg, _ := cached.(*usageanalytics.RollupConfig)
-	if !ok {
-		var err error
-		cfg, err = s.rollupConfigs.Lookup(ctx)
-		if err != nil {
-			s.Logger.Error(ctx, "expanded usage configuration lookup failed", "error", err, "record_count", count)
-			return nil
-		}
-		if cfg != nil {
-			if err := validateRollupSlots(cfg.PropertySlots); err != nil {
-				s.Logger.Error(ctx, "invalid stored rollup configuration", "error", err)
-				return nil
-			}
-		}
-		s.InMemoryCache.ForceCacheSet(ctx, key, cfg, rollupConfigTTL)
-	}
-	return cfg
 }
 
 func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, records []*events.MeterUsage) map[string]string {

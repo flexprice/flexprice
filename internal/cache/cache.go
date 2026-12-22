@@ -103,6 +103,7 @@ const (
 	PrefixPlan                       = "plan:v1:"
 	PrefixSubscription               = "subscription:v1:"
 	PrefixPrice                      = "price:v1:"
+	PrefixAnalyticsRollupConfig      = "analytics_rollup_config:v1"
 	PrefixMeter                      = "meter:v1:"
 	PrefixEvent                      = "event:v1:"
 	PrefixWallet                     = "wallet:v1:"

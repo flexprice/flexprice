@@ -18,7 +18,7 @@ import (
 
 func TestAnalyticsRollupConfig(t *testing.T) {
 	ctx := usageRollupCtx()
-	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}, cache.NewInMemoryCache())
+	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{})
 	for _, slots := range []map[string]string{nil, {"f0": "user"}, {"f9": "user"}, {"f1": " "}, {"f1": "user", "f2": "user"}, {"f1": "bad'key"}} {
 		_, err := svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: slots})
 		require.Error(t, err)
@@ -52,10 +52,8 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	svc.rollupConfigs = &testutil.InMemoryRollupConfigStore{}
 	sink := &testutil.InMemoryExpandedUsageStore{}
 	svc.expandedUsage = sink
-	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs, svc.InMemoryCache)
-	svc.InMemoryCache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
+	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs)
 	t.Cleanup(func() {
-		svc.InMemoryCache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
 		svc.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", "cust_1"))
 	})
 	require.NoError(t, svc.CustomerRepo.Create(ctx, &customer.Customer{ID: "c", ExternalID: "cust_1", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}))

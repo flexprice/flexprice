@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestAnalyticsRollupConfigHTTP(t *testing.T) {
-	h := NewAnalyticsRollupConfigHandler(service.NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}, cache.NewInMemoryCache()))
+	h := NewAnalyticsRollupConfigHandler(service.NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}))
 	r := gin.New()
 	r.Use(middleware.ErrorHandler())
 	const path = "/analytics/rollup-config"
