@@ -109,8 +109,9 @@ FILE="$DIR/$(date -u +%Y%m%d%H%M%S)_${NAME}.sql"
   echo "-- add CONCURRENTLY by hand, and note that IF NOT EXISTS on a concurrent build"
   echo "-- silently skips an INVALID index left by an earlier failure."
   echo "-- Then choose the lane and write the down block."
-  echo "SET lock_timeout = '3s';"
-  echo "SET statement_timeout = '30s';"
+  # SET LOCAL: a plain SET outlives the file and kills a later concurrent index build.
+  echo "SET LOCAL lock_timeout = '3s';"
+  echo "SET LOCAL statement_timeout = '30s';"
   echo
   echo "$DDL"
   echo
