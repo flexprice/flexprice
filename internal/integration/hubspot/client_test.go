@@ -103,6 +103,14 @@ func (r *fakeConnectionRepo) HoldsGrantForShare(context.Context, string, string)
 	return false, nil
 }
 
+func (r *fakeConnectionRepo) HoldsGrantForUpdate(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (r *fakeConnectionRepo) ListGrantHolders(context.Context, string) ([]*connection.GrantHolder, error) {
+	return nil, nil
+}
+
 // fakeHTTPClient is a minimal httpclient.Client double, local to this test file for
 // the same import-cycle-avoidance reason as fakeConnectionRepo (avoids internal/testutil).
 // Matches routes by URL suffix, same as testutil.MockHTTPClient, just not imported.
