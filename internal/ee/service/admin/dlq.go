@@ -129,6 +129,22 @@ func (s *dlqService) GetReplay(ctx context.Context, workflowID, runID string) (*
 	return run, nil
 }
 
+// describeRun reports a background admin job's run; an empty runID reads the latest run.
+func describeRun(ctx context.Context, runs backfillRuns, workflowID, runID string) (*admindto.WorkflowRun, error) {
+	state, err := runs.describe(ctx, workflowID, runID)
+	if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
+		return nil, ierr.WithError(err).WithHint("No run found with this workflow ID").Mark(ierr.ErrNotFound)
+	}
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Could not read the workflow").Mark(ierr.ErrInternal)
+	}
+
+	return &admindto.WorkflowRun{
+		WorkflowID: workflowID, RunID: state.runID, Status: runStatus(state),
+		Attempt: state.attempt, LastError: state.lastFailure, StartedAt: state.startedAt, ClosedAt: state.closedAt,
+	}, nil
+}
+
 // runStatus is queued until a worker picks up the activity, so a region without a polling worker is visible.
 func runStatus(state *replayRunState) admindto.ReplayStatus {
 	switch state.status {

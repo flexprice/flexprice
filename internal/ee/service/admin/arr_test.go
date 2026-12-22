@@ -16,17 +16,9 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	arractivities "github.com/flexprice/flexprice/internal/temporal/activities/arr"
-	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
-	commonpb "go.temporal.io/api/common/v1"
-	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
-	taskqueuepb "go.temporal.io/api/taskqueue/v1"
-	workflowpb "go.temporal.io/api/workflow/v1"
-	"go.temporal.io/api/workflowservice/v1"
-	"go.temporal.io/sdk/client"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type fakeARRService struct {
@@ -67,20 +59,7 @@ func (f *fakeARRService) StartBackfill(ctx context.Context, force bool) (string,
 	return wfID, true, nil
 }
 
-type fakeTemporalSDKClient struct {
-	client.Client
-	resp *workflowservice.DescribeWorkflowExecutionResponse
-	err  error
-}
-
-func (f *fakeTemporalSDKClient) DescribeWorkflowExecution(_ context.Context, _, _ string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	return f.resp, nil
-}
-
-func newARRAdminTestService(t *testing.T) (*arrService, *fakeARRService, *fakeTemporalSDKClient, *settingsTestDeps) {
+func newARRAdminTestService(t *testing.T) (*arrService, *fakeARRService, *settingsTestDeps) {
 	t.Helper()
 	d := newSettingsTestDeps(t)
 	ten, err := d.tenants.GetByID(context.Background(), settingsTenantID)
@@ -91,13 +70,11 @@ func newARRAdminTestService(t *testing.T) (*arrService, *fakeARRService, *fakeTe
 	d.withEnvironment(t, settingsTenantID, "env_2")
 
 	fakeARR := &fakeARRService{real: service.NewARRService(d.params), skipEnv: map[string]bool{}, errEnv: map[string]error{}}
-	fakeClient := &fakeTemporalSDKClient{}
 	svc := &arrService{
 		ServiceParams: d.params,
 		arr:           fakeARR,
-		querier:       queries.NewWorkflowQuerier(fakeClient, logger.NewNoopLogger()),
 	}
-	return svc, fakeARR, fakeClient, d
+	return svc, fakeARR, d
 }
 
 func seedARRSetting(t *testing.T, d *settingsTestDeps, tenantID, envID string, enabled bool) {
@@ -114,7 +91,7 @@ func seedARRSetting(t *testing.T, d *settingsTestDeps, tenantID, envID string, e
 
 func TestAdminARRStartBackfill_SingleEnvAndValidation(t *testing.T) {
 	t.Run("validation rejects partial target and force on all-envs", func(t *testing.T) {
-		svc, _, _, _ := newARRAdminTestService(t)
+		svc, _, _ := newARRAdminTestService(t)
 		_, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{TenantID: settingsTenantID})
 		require.True(t, ierr.IsValidation(err))
 
@@ -123,7 +100,7 @@ func TestAdminARRStartBackfill_SingleEnvAndValidation(t *testing.T) {
 	})
 
 	t.Run("single env forwards force and returns conflict on running", func(t *testing.T) {
-		svc, fakeARR, _, _ := newARRAdminTestService(t)
+		svc, fakeARR, _ := newARRAdminTestService(t)
 		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{
 			TenantID:      settingsTenantID,
 			EnvironmentID: "env_1",
@@ -146,7 +123,7 @@ func TestAdminARRStartBackfill_SingleEnvAndValidation(t *testing.T) {
 
 func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
 	t.Run("starts the all-environments workflow", func(t *testing.T) {
-		svc, fakeARR, _, _ := newARRAdminTestService(t)
+		svc, fakeARR, _ := newARRAdminTestService(t)
 		runs := &fakeBackfillRuns{}
 		svc.runs = runs
 
@@ -159,7 +136,7 @@ func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
 	})
 
 	t.Run("running workflow is a no-op", func(t *testing.T) {
-		svc, _, _, _ := newARRAdminTestService(t)
+		svc, _, _ := newARRAdminTestService(t)
 		svc.runs = &fakeBackfillRuns{startErr: serviceerror.NewWorkflowExecutionAlreadyStarted("running", "", "")}
 
 		resp, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
@@ -168,7 +145,7 @@ func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
 	})
 
 	t.Run("start failure is returned", func(t *testing.T) {
-		svc, _, _, _ := newARRAdminTestService(t)
+		svc, _, _ := newARRAdminTestService(t)
 		svc.runs = &fakeBackfillRuns{startErr: fmt.Errorf("temporal down")}
 
 		_, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
@@ -179,7 +156,7 @@ func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
 
 func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 	t.Run("global off picks only per-env enabled", func(t *testing.T) {
-		_, fakeARR, _, d := newARRAdminTestService(t)
+		_, fakeARR, d := newARRAdminTestService(t)
 		seedARRSetting(t, d, settingsTenantID, "env_1", true)
 		seedARRSetting(t, d, settingsTenantID, "env_2", false)
 
@@ -189,7 +166,7 @@ func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 	})
 
 	t.Run("global on discovers all environments and respects explicit disable", func(t *testing.T) {
-		_, fakeARR, _, d := newARRAdminTestService(t)
+		_, fakeARR, d := newARRAdminTestService(t)
 		d.params.Config.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: true}}
 		seedARRSetting(t, d, settingsTenantID, "env_2", false)
 
@@ -198,7 +175,7 @@ func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 	})
 
 	t.Run("one environment failing does not stop the others", func(t *testing.T) {
-		_, fakeARR, _, d := newARRAdminTestService(t)
+		_, fakeARR, d := newARRAdminTestService(t)
 		seedARRSetting(t, d, settingsTenantID, "env_1", true)
 		seedARRSetting(t, d, settingsTenantID, "env_2", true)
 		fakeARR.errEnv["env_1"] = fmt.Errorf("boom")
@@ -206,29 +183,4 @@ func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 		require.ErrorContains(t, arractivities.NewARRActivities(nil, nil, fakeARR, logger.NewNoopLogger()).StartARRBackfills(context.Background()), "boom")
 		require.ElementsMatch(t, []string{"env_1", "env_2"}, fakeARR.calls)
 	})
-}
-
-func TestAdminARRGetWorkflowStatus(t *testing.T) {
-	svc, _, fakeClient, _ := newARRAdminTestService(t)
-	now := time.Now().UTC().Truncate(time.Second)
-	fakeClient.resp = &workflowservice.DescribeWorkflowExecutionResponse{
-		WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{
-			Execution: &commonpb.WorkflowExecution{WorkflowId: "arr-backfill-env_1-v1", RunId: "run_1"},
-			Type:      &commonpb.WorkflowType{Name: "ARRCompute"},
-			Status:    enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED,
-			StartTime: timestamppb.New(now),
-		},
-		ExecutionConfig: &workflowpb.WorkflowExecutionConfig{
-			TaskQueue: &taskqueuepb.TaskQueue{Name: "subscription"},
-		},
-	}
-
-	resp, err := svc.GetWorkflowStatus(context.Background(), "arr-backfill-env_1-v1", "run_1")
-	require.NoError(t, err)
-	require.Equal(t, "Completed", resp.Status)
-	require.Equal(t, "ARRCompute", resp.WorkflowType)
-
-	fakeClient.err = fmt.Errorf("failed: %w", serviceerror.NewNotFound("missing"))
-	_, err = svc.GetWorkflowStatus(context.Background(), "missing", "")
-	require.True(t, ierr.IsNotFound(err))
 }

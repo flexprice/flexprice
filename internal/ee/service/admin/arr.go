@@ -3,13 +3,11 @@ package admin
 import (
 	"context"
 	stderrors "errors"
-	"strings"
 
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
-	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/api/serviceerror"
 )
@@ -23,27 +21,24 @@ const (
 // ARRService exposes operator ARR backfill triggers and generic Temporal workflow inspection.
 type ARRService interface {
 	StartBackfill(ctx context.Context, req admindto.StartARRBackfillRequest) (*admindto.StartARRBackfillResponse, error)
-	GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowStatusResponse, error)
+	GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowRun, error)
 }
 
 type arrService struct {
 	service.ServiceParams
-	arr     service.ARRService
-	querier *queries.WorkflowQuerier
-	runs    backfillRuns
+	arr  service.ARRService
+	runs backfillRuns
 }
 
 // NewARRService constructs the admin ARR service.
 func NewARRService(
 	params service.ServiceParams,
 	arr service.ARRService,
-	querier *queries.WorkflowQuerier,
 	client temporalclient.TemporalClient,
 ) ARRService {
 	return &arrService{
 		ServiceParams: params,
 		arr:           arr,
-		querier:       querier,
 		runs:          &temporalBackfillRuns{temporalReplayRuns{client: client}},
 	}
 }
@@ -92,40 +87,6 @@ func recordARRBackfillResult(resp *admindto.StartARRBackfillResponse, tenantID, 
 	})
 }
 
-func (s *arrService) GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowStatusResponse, error) {
-	workflowID = strings.TrimSpace(workflowID)
-	if workflowID == "" {
-		return nil, ierr.NewError("workflow_id is required").
-			WithHint("Provide a workflow ID").
-			Mark(ierr.ErrValidation)
-	}
-	if s.querier == nil {
-		return nil, ierr.NewError("temporal workflow querier not configured").
-			WithHint("Temporal is not configured on this server").
-			Mark(ierr.ErrInternal)
-	}
-
-	info, err := s.querier.DescribeWorkflow(ctx, workflowID, strings.TrimSpace(runID))
-	if err != nil {
-		if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
-			return nil, ierr.WithError(err).
-				WithHint("No workflow found with this ID").
-				Mark(ierr.ErrNotFound)
-		}
-		return nil, ierr.WithError(err).
-			WithHint("Could not describe workflow execution").
-			Mark(ierr.ErrInternal)
-	}
-
-	return &admindto.WorkflowStatusResponse{
-		WorkflowID:   info.WorkflowID,
-		RunID:        info.RunID,
-		WorkflowType: info.WorkflowType,
-		Status:       info.Status,
-		StartTime:    info.StartTime,
-		CloseTime:    info.CloseTime,
-		DurationMs:   info.DurationMs,
-		TaskQueue:    info.TaskQueue,
-		HistorySize:  info.HistorySize,
-	}, nil
+func (s *arrService) GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowRun, error) {
+	return describeRun(ctx, s.runs, workflowID, runID)
 }
