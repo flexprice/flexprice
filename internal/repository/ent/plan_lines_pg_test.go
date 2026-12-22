@@ -309,6 +309,22 @@ func (p *planPricingFixture) rateOwners(t *testing.T, ctx context.Context) {
 			require.Equal(t, rate, page[0].PriceID)
 		})
 	}
+
+	t.Run("ARR excludes uncommitted usage from a Latest subscription", func(t *testing.T) {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{p.latest}
+		filter.PriceTypes = []types.PriceType{types.PRICE_TYPE_FIXED}
+		filter.IncludeCommitted = true
+
+		items, total, err := p.lr.ListWithCount(ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, 3, total)
+		require.Len(t, items, total)
+		for _, item := range items {
+			require.Equal(t, types.PRICE_TYPE_FIXED, item.PriceType)
+		}
+	})
+
 	// Setup fees match all USD cadences, so the same limit still applies.
 	search := types.NewSubscriptionLineItemFilter()
 	search.PriceIDs = []string{fee}
