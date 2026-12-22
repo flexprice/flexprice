@@ -1672,7 +1672,7 @@ func (r *subscriptionRepository) MarkOverdueGatedSubscriptionsIncomplete(ctx con
 }
 
 func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
-	span := StartRepositorySpan(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
 		"scope":    scope,
 		"scope_id": scopeID,
 		"limit":    limit,
@@ -1715,13 +1715,19 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 			),
 		)
 	case types.ARRComputeScopePrice:
+		stored := subscription.HasLineItemsWith(
+			subscriptionlineitem.TenantID(tenantID),
+			subscriptionlineitem.EnvironmentID(envID),
+			subscriptionlineitem.Status(string(types.StatusPublished)),
+			subscriptionlineitem.PriceIDEQ(scopeID),
+		)
+		projected := matchesPlanPriceFilter(ctx, &types.SubscriptionLineItemFilter{PriceIDs: []string{scopeID}})
+
 		query = query.Where(
 			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
-			subscription.HasLineItemsWith(
-				subscriptionlineitem.TenantID(tenantID),
-				subscriptionlineitem.EnvironmentID(envID),
-				subscriptionlineitem.Status(string(types.StatusPublished)),
-				subscriptionlineitem.PriceIDEQ(scopeID),
+			subscription.Or(
+				subscription.And(subscription.PricingModeEQ(types.SubscriptionPricingManual), stored),
+				subscription.And(subscription.PricingModeEQ(types.SubscriptionPricingLatest), projected),
 			),
 		)
 	case types.ARRComputeScopeEnvironment:

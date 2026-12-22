@@ -183,33 +183,42 @@ func latestSubscriptionQuery(ctx context.Context, c *ent.Client, f *types.Subscr
 	}
 
 	if f.FiltersSubscriptionsByPrice() {
-		q.Where(func(sel *sql.Selector) {
-			rates := sel.New().Select(price.FieldEntityID).From(sql.Table(price.Table))
-			price.TenantID(tenant)(rates)
-			price.EnvironmentID(env)(rates)
-			price.Status(string(types.StatusPublished))(rates)
-			price.EntityType(types.PRICE_ENTITY_TYPE_PLAN)(rates)
-			if len(f.PriceIDs) > 0 {
-				price.IDIn(f.PriceIDs...)(rates)
-			}
-			if len(f.MeterIDs) > 0 {
-				price.MeterIDIn(f.MeterIDs...)(rates)
-			}
-			// Match Subscription.MatchesPlanPrice before applying the owner limit.
-			rates.Where(sql.ColumnsEQ(rates.C(price.FieldEntityID), sel.C(sub.FieldPlanID)))
-			rates.Where(sql.ColumnsEQ(sql.Lower(rates.C(price.FieldCurrency)), sql.Lower(sel.C(sub.FieldCurrency))))
-			priceCount := "GREATEST(" + rates.C(price.FieldBillingPeriodCount) + ", 1)"
-			subCount := "GREATEST(" + sel.C(sub.FieldBillingPeriodCount) + ", 1)"
-			sameSchedule := sql.And(
-				sql.ColumnsEQ(rates.C(price.FieldBillingPeriod), sel.C(sub.FieldBillingPeriod)),
-				sql.ColumnsEQ(priceCount, subCount),
-			)
-			rates.Where(sql.Or(sql.EQ(rates.C(price.FieldBillingPeriod), types.BILLING_PERIOD_ONETIME), sameSchedule))
-			sel.Where(sql.Exists(rates))
-		})
+		q.Where(matchesPlanPriceFilter(ctx, f))
 	}
 
 	return q
+}
+
+// Mirror Subscription.MatchesPlanPrice before paginating line-item searches and ARR recomputations.
+func matchesPlanPriceFilter(ctx context.Context, f *types.SubscriptionLineItemFilter) predicate.Subscription {
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+
+	return func(sel *sql.Selector) {
+		rates := sel.New().Select(price.FieldEntityID).From(sql.Table(price.Table))
+		price.TenantID(tenant)(rates)
+		price.EnvironmentID(env)(rates)
+		price.Status(string(types.StatusPublished))(rates)
+		price.EntityType(types.PRICE_ENTITY_TYPE_PLAN)(rates)
+
+		if len(f.PriceIDs) > 0 {
+			price.IDIn(f.PriceIDs...)(rates)
+		}
+		if len(f.MeterIDs) > 0 {
+			price.MeterIDIn(f.MeterIDs...)(rates)
+		}
+
+		rates.Where(sql.ColumnsEQ(rates.C(price.FieldEntityID), sel.C(sub.FieldPlanID)))
+		rates.Where(sql.ColumnsEQ(sql.Lower(rates.C(price.FieldCurrency)), sql.Lower(sel.C(sub.FieldCurrency))))
+
+		priceCount := "GREATEST(" + rates.C(price.FieldBillingPeriodCount) + ", 1)"
+		subCount := "GREATEST(" + sel.C(sub.FieldBillingPeriodCount) + ", 1)"
+		sameSchedule := sql.And(
+			sql.ColumnsEQ(rates.C(price.FieldBillingPeriod), sel.C(sub.FieldBillingPeriod)),
+			sql.ColumnsEQ(priceCount, subCount),
+		)
+		rates.Where(sql.Or(sql.EQ(rates.C(price.FieldBillingPeriod), types.BILLING_PERIOD_ONETIME), sameSchedule))
+		sel.Where(sql.Exists(rates))
+	}
 }
 
 // Fetch one extra owner to reject a broad search before loading any price schedules.
