@@ -19,7 +19,6 @@ const rollupConfigTTL = 10 * time.Second
 type AnalyticsRollupConfigService interface {
 	Create(context.Context, dto.CreateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error)
 	Get(context.Context) (*usageanalytics.RollupConfig, error)
-	Update(context.Context, dto.UpdateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error)
 	Delete(context.Context) error
 }
 
@@ -92,7 +91,12 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
 		}
-		return s.replace(ctx, prev, req)
+		if !maps.Equal(prev.PropertySlots, req.PropertySlots) {
+			return nil, ierr.Validationf("restoring a rollup configuration requires the original property slots")
+		}
+		prev.Status = types.StatusPublished
+		prev.Enabled = req.Enabled
+		return s.saveLifecycle(ctx, prev)
 	}
 	c, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
@@ -105,43 +109,10 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	return c, err
 }
 
-func (s *analyticsRollupConfigService) Update(ctx context.Context, req dto.UpdateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error) {
-	c, err := s.Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if c.Version != req.Version {
-		return nil, ierr.NewError("reload the rollup configuration before saving").Mark(ierr.ErrVersionConflict)
-	}
-	if err := validateRollupSlots(req.PropertySlots); err != nil {
-		return nil, err
-	}
-	return s.replace(ctx, c, req.CreateAnalyticsRollupConfig)
-}
-
-func (s *analyticsRollupConfigService) replace(ctx context.Context, c *usageanalytics.RollupConfig, req dto.CreateAnalyticsRollupConfig) (*usageanalytics.RollupConfig, error) {
-	for slot, name := range c.PropertySlots {
-		if req.PropertySlots[slot] != name {
-			return nil, ierr.Validationf("cannot remove or reassign historical slot %s", slot)
-		}
-	}
-	// Initial slots cover historical imports. Allow workers to expire cached mappings before new slots take effect.
-	active := clock.Now().UTC().Add(rollupConfigTTL).Truncate(time.Second).Add(time.Second)
-	for slot := range req.PropertySlots {
-		if _, exists := c.PropertySlots[slot]; !exists {
-			c.SlotActivatedAt[slot] = active
-		}
-	}
-	c.Status = types.StatusPublished
-	c.Enabled = req.Enabled
-	c.PropertySlots = maps.Clone(req.PropertySlots)
-	return s.save(ctx, c)
-}
-
-func (s *analyticsRollupConfigService) save(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	c.UpdatedBy = types.GetUserID(ctx)
 	c.UpdatedAt = clock.Now()
-	updated, err := s.repo.Update(ctx, c)
+	updated, err := s.repo.SetLifecycle(ctx, c)
 	if err == nil {
 		s.cache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
 	}
@@ -155,6 +126,6 @@ func (s *analyticsRollupConfigService) Delete(ctx context.Context) error {
 	}
 	c.Status = types.StatusArchived
 	c.Enabled = false
-	_, err = s.save(ctx, c)
+	_, err = s.saveLifecycle(ctx, c)
 	return err
 }

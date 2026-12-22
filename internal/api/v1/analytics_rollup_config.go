@@ -18,7 +18,7 @@ func NewAnalyticsRollupConfigHandler(svc service.AnalyticsRollupConfigService) *
 }
 
 // @Summary Create the environment's usage rollup configuration
-// @Description Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.
+// @Description Property mappings are immutable. Restoring an archived configuration requires the original mapping.
 // @ID createAnalyticsRollupConfig
 // @Tags Analytics
 // @Security ApiKeyAuth
@@ -46,7 +46,7 @@ func (h *AnalyticsRollupConfigHandler) Create(c *gin.Context) {
 }
 
 // @Summary Get the environment's usage rollup configuration
-// @Description Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.
+// @Description Property mappings are immutable. Restoring an archived configuration requires the original mapping.
 // @ID getAnalyticsRollupConfig
 // @Tags Analytics
 // @Security ApiKeyAuth
@@ -66,36 +66,8 @@ func (h *AnalyticsRollupConfigHandler) Get(c *gin.Context) {
 	c.JSON(200, res)
 }
 
-// @Summary Update the environment's usage rollup configuration
-// @Description Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.
-// @ID updateAnalyticsRollupConfig
-// @Tags Analytics
-// @Security ApiKeyAuth
-// @Produce json
-// @Accept json
-// @Param request body dto.UpdateAnalyticsRollupConfig true "Configuration"
-// @Success 200 {object} usageanalytics.RollupConfig
-// @Failure 400 {object} ierr.ErrorResponse
-// @Failure 404 {object} ierr.ErrorResponse
-// @Failure 409 {object} ierr.ErrorResponse
-// @Failure 500 {object} ierr.ErrorResponse
-// @Router /analytics/rollup-config [put]
-func (h *AnalyticsRollupConfigHandler) Update(c *gin.Context) {
-	var req dto.UpdateAnalyticsRollupConfig
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.Error(ierr.WithError(err).WithHint("Check rollup configuration").Mark(ierr.ErrValidation))
-		return
-	}
-	res, err := h.svc.Update(c.Request.Context(), req)
-	if err != nil {
-		c.Error(err)
-		return
-	}
-	c.JSON(200, res)
-}
-
 // @Summary Delete the environment's usage rollup configuration
-// @Description Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.
+// @Description Property mappings are immutable. Restoring an archived configuration requires the original mapping.
 // @ID deleteAnalyticsRollupConfig
 // @Tags Analytics
 // @Security ApiKeyAuth

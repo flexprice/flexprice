@@ -53,12 +53,12 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 	return usageanalytics.RollupConfigFromEnt(row), nil
 }
 
-func (r *rollupConfigRepository) Update(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
-	span := StartRepositorySpan(ctx, "analytics_rollup_config", "update", map[string]any{"id": c.ID})
+func (r *rollupConfigRepository) SetLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+	span := StartRepositorySpan(ctx, "analytics_rollup_config", "set_lifecycle", map[string]any{"id": c.ID})
 	defer FinishSpan(span)
 	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(c.ID).
 		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(c.Version)).
-		SetEnabled(c.Enabled).SetPropertySlots(c.PropertySlots).SetSlotActivatedAt(c.SlotActivatedAt).
+		SetEnabled(c.Enabled).
 		SetUpdatedBy(c.UpdatedBy).SetUpdatedAt(c.UpdatedAt).SetStatus(string(c.Status)).AddVersion(1).Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)

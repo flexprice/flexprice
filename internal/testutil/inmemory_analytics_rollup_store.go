@@ -49,7 +49,7 @@ func (s *InMemoryRollupConfigStore) Create(ctx context.Context, c *usageanalytic
 	return cloneRollup(c), nil
 }
 
-func (s *InMemoryRollupConfigStore) Update(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
+func (s *InMemoryRollupConfigStore) SetLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := rollupScope(ctx)
@@ -57,7 +57,9 @@ func (s *InMemoryRollupConfigStore) Update(ctx context.Context, c *usageanalytic
 	if old == nil || old.ID != c.ID || old.Version != c.Version {
 		return nil, ierr.ErrVersionConflict
 	}
-	next := cloneRollup(c)
+	next := cloneRollup(old)
+	next.Status, next.Enabled = c.Status, c.Enabled
+	next.UpdatedAt, next.UpdatedBy = c.UpdatedAt, c.UpdatedBy
 	next.Version++
 	s.configs[key] = next
 	return cloneRollup(next), nil

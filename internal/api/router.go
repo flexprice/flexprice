@@ -292,7 +292,6 @@ func NewRouter(
 		{
 			analytics.GET("/rollup-config", read(types.EntityAnalytics, types.ActionRead), handlers.RollupConfig.Get)
 			analytics.POST("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Create)
-			analytics.PUT("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Update)
 			analytics.DELETE("/rollup-config", write(types.EntityAnalytics, types.ActionWrite), handlers.RollupConfig.Delete)
 			analytics.POST("/query", read(types.EntityAnalytics, types.ActionRead), handlers.Analytics.Query)
 			analytics.POST("/revenue", read(types.EntityAnalytics, types.ActionRead), handlers.Analytics.GetRevenueAnalytics)

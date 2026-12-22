@@ -32,30 +32,17 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 		_, err = svc.Get(other)
 		require.True(t, ierr.IsNotFound(err))
 	}
-	req.PropertySlots["f8"] = "project"
-	update := dto.UpdateAnalyticsRollupConfig{CreateAnalyticsRollupConfig: req, Version: c.Version}
-	next, err := svc.Update(ctx, update)
-	require.NoError(t, err)
-	require.Equal(t, c.Version+1, next.Version)
-	_, err = svc.Update(ctx, update)
-	require.True(t, ierr.IsVersionConflict(err))
-	record := &events.MeterUsage{Event: events.Event{Properties: map[string]any{"user": "alice", "project": 42}, Timestamp: next.SlotActivatedAt["f8"].Add(-time.Second)}}
-	slots, err := flattenUsage(record, next)
-	require.NoError(t, err)
-	require.Equal(t, "alice", slots[0])
-	require.Empty(t, slots[7])
-	record.Timestamp = next.SlotActivatedAt["f8"]
-	slots, err = flattenUsage(record, next)
-	require.NoError(t, err)
-	require.Equal(t, "42", slots[7])
 	require.NoError(t, svc.Delete(ctx))
 	_, err = svc.Get(ctx)
 	require.True(t, ierr.IsNotFound(err))
 	_, err = svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "new"}})
 	require.Error(t, err)
+	_, err = svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "user", "f8": "project"}})
+	require.True(t, ierr.IsValidation(err))
 	restored, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, c.ID, restored.ID)
+	require.Equal(t, c.PropertySlots, restored.PropertySlots)
 }
 
 func TestExpandedUsageConsumer(t *testing.T) {
