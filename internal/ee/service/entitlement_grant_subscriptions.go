@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -10,7 +11,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/addonassociation"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -53,24 +53,29 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 		if item == nil || item.PriceType != types.PRICE_TYPE_USAGE {
 			continue
 		}
-		// Lines scheduled for a later period are judged now, since the grant will cover them when they start.
+
 		if !item.EndDate.IsZero() && !item.EndDate.After(st.periodStart) {
 			continue
 		}
 		if st.commitmentLineIDs[item.ID] {
 			return errSubGrantCommitment
 		}
-		if item.BillingPeriod != st.sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(st.sub.BillingPeriodCount, 1) {
-			return errSubGrantCadence
-		}
-		if m := st.meters[item.MeterID]; m != nil && m.ResetUsage == types.ResetUsageNever {
-			return errSubGrantNeverReset
-		}
-		if reason := GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
+		if reason := subscriptionGrantLineBlocker(st.sub, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
 			return reason
 		}
 	}
 	return nil
+}
+
+func subscriptionGrantLineBlocker(sub *subscription.Subscription, item *subscription.SubscriptionLineItem, p *priceDomain.Price, m *meter.Meter) error {
+	if item.BillingPeriod != sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(sub.BillingPeriodCount, 1) {
+		return errSubGrantCadence
+	}
+	if m != nil && m.ResetUsage == types.ResetUsageNever {
+		return errSubGrantNeverReset
+	}
+
+	return GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, p, m)
 }
 
 // isFeatureEntitlementGrant reports whether an entitlement makes some feature usage free: a feature grant,
@@ -101,10 +106,13 @@ func (s *entitlementGrantService) hasSubscriptionScopedEntitlement(ctx context.C
 	if err != nil {
 		return false, err
 	}
-	now := clock.Now()
-	return lo.ContainsBy(ecs, func(e *entitlement.Entitlement) bool {
-		return e.EndDate == nil || e.EndDate.After(now)
-	}), nil
+	return hasUnexpiredGrant(ecs, clock.Now()), nil
+}
+
+func hasUnexpiredGrant(grants []*entitlement.Entitlement, at time.Time) bool {
+	return lo.ContainsBy(grants, func(e *entitlement.Entitlement) bool {
+		return e.EndDate == nil || e.EndDate.After(at)
+	})
 }
 
 // validateWithSubscriptionScopedEntitlement refuses the change when the subscription has a subscription-scoped
@@ -126,7 +134,11 @@ func (s *entitlementGrantService) validateChange(ctx context.Context, sub *subsc
 	if err != nil {
 		return err
 	}
-	reason := subscriptionEntitlementGrantBlocker(st)
+
+	return subscriptionGrantValidationError(sub, subscriptionEntitlementGrantBlocker(st))
+}
+
+func subscriptionGrantValidationError(sub *subscription.Subscription, reason error) error {
 	if reason == nil {
 		return nil
 	}
@@ -205,6 +217,10 @@ func (s *entitlementGrantService) hasActiveCommitment(ctx context.Context, sub *
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
 // starts now unless the request dates it; inside a caller's transaction the webhook waits for its commit.
 func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Context, req dto.CreateEntitlementRequest, sub *subscription.Subscription) (*dto.EntitlementResponse, error) {
+	if err := sub.PricingMode.RequireManual(types.ManualMonetaryGrants); err != nil {
+		return nil, err
+	}
+
 	e := req.ToEntitlement(ctx)
 	e.EntityType = types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION
 	e.EntityID = sub.ID
@@ -288,60 +304,22 @@ func sameGrantWindow(a, b *entitlement.Entitlement) bool {
 		a.GrantAllocationBehavior == b.GrantAllocationBehavior
 }
 
-// validateCatalogChange refuses a plan or addon change that would break the subscription entitlement grant on any
-// subscription using that plan or addon. change builds the write as it lands on one subscription.
-func (s *entitlementGrantService) validateCatalogChange(
+// Restrict the owner query before loading grant configurations in batches.
+func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlementOn(
 	ctx context.Context,
 	entityType types.EntitlementEntityType,
 	entityID string,
-	change func(sub *subscription.Subscription) subscriptionEntitlementGrantChange,
-) error {
-	subs, err := s.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, entityType, entityID)
-	if err != nil {
-		return err
-	}
-	for _, sub := range subs {
-		if err := s.validateChange(ctx, sub, change(sub)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// subscriptionsWithSubscriptionScopedEntitlementOn returns the live subscriptions on the plan or addon that have a published,
-// subscription-scoped entitlement which has not ended.
-func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlementOn(ctx context.Context, entityType types.EntitlementEntityType, entityID string) ([]*subscription.Subscription, error) {
+) ([]*subscription.Subscription, error) {
 	if s.EntitlementRepo == nil {
 		return nil, nil
 	}
-	ecs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter())
-	if err != nil {
-		return nil, err
-	}
-	now := clock.Now()
-	ecs = lo.Filter(ecs, func(ec *entitlement.Entitlement, _ int) bool { return ec.EndDate == nil || ec.EndDate.After(now) })
-	if len(ecs) == 0 {
-		return nil, nil
-	}
-	subIDs := lo.Uniq(lo.Map(ecs, func(ec *entitlement.Entitlement, _ int) string { return ec.EntityID }))
 
-	if entityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
-		assocFilter := types.NewNoLimitAddonAssociationFilter()
-		assocFilter.AddonIDs = []string{entityID}
-		assocFilter.EntityIDs = subIDs
-		assocFilter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
-		assocs, err := s.AddonAssociationRepo.List(ctx, assocFilter)
-		if err != nil {
-			return nil, err
-		}
-		subIDs = lo.Uniq(lo.Map(assocs, func(a *addonassociation.AddonAssociation, _ int) string { return a.EntityID }))
-		if len(subIDs) == 0 {
-			return nil, nil
-		}
+	if entityID == "" {
+		return nil, ierr.NewError("missing grant owner ID").Mark(ierr.ErrValidation)
 	}
 
 	subFilter := types.NewNoLimitSubscriptionFilter()
-	subFilter.SubscriptionIDs = subIDs
+	subFilter.HasSubscriptionGrant = true
 	subFilter.SubscriptionStatus = []types.SubscriptionStatus{
 		types.SubscriptionStatusActive,
 		types.SubscriptionStatusTrialing,
@@ -349,10 +327,29 @@ func (s *entitlementGrantService) subscriptionsWithSubscriptionScopedEntitlement
 		types.SubscriptionStatusIncomplete,
 		types.SubscriptionStatusPaused,
 	}
-	if entityType == types.ENTITLEMENT_ENTITY_TYPE_PLAN {
+	switch entityType {
+	case types.ENTITLEMENT_ENTITY_TYPE_PLAN:
 		subFilter.PlanID = entityID
+	case types.ENTITLEMENT_ENTITY_TYPE_ADDON:
+		subFilter.AddonID = entityID
+	default:
+		return nil, ierr.NewError("expected a plan or add-on for grant eligibility").Mark(ierr.ErrValidation)
 	}
-	return s.SubRepo.List(ctx, subFilter)
+
+	subs, err := s.SubRepo.List(ctx, subFilter)
+	if err != nil || len(subs) == 0 {
+		return nil, err
+	}
+
+	configs, err := s.subscriptionEntitlementGrantConfigsBySub(ctx, subs)
+	if err != nil {
+		return nil, err
+	}
+
+	now := clock.Now()
+	return slices.DeleteFunc(subs, func(sub *subscription.Subscription) bool {
+		return !hasUnexpiredGrant(configs[sub.ID], now)
+	}), nil
 }
 
 // updateSubscriptionEntitlementGrant changes a subscription entitlement grant's quota. The live window closes and a successor
@@ -534,15 +531,12 @@ func (s *entitlementGrantService) measureSubscriptionEntitlementGrantWindows(ctx
 	return nil
 }
 
-// subscriptionEntitlementGrantConfigFilter matches the published subscription entitlement grants on subIDs, or on every
-// subscription when none are given.
-func subscriptionEntitlementGrantConfigFilter(subIDs ...string) *types.EntitlementFilter {
+// An empty EntityIDs filter would select all subscriptions. Callers must supply at least one ID.
+func subscriptionEntitlementGrantConfigFilter(subID string, additionalIDs ...string) *types.EntitlementFilter {
 	filter := types.NewNoLimitEntitlementFilter().
 		WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION).
+		WithEntityIDs(append([]string{subID}, additionalIDs...)).
 		WithStatus(types.StatusPublished)
-	if len(subIDs) > 0 {
-		filter = filter.WithEntityIDs(subIDs)
-	}
 	filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
 	return filter
 }
@@ -564,12 +558,22 @@ func (s *entitlementGrantService) subscriptionEntitlementGrantConfigsBySub(
 	ctx context.Context,
 	subs []*subscription.Subscription,
 ) (map[string][]*entitlement.Entitlement, error) {
-	subIDs := lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID })
-	ecs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(subIDs...))
-	if err != nil {
-		return nil, err
+	// Keep the ID list below Postgres's parameter limit, even for large plans.
+	const batchSize = 1000
+	bySubscription := make(map[string][]*entitlement.Entitlement, len(subs))
+	for batch := range slices.Chunk(subs, batchSize) {
+		ids := lo.Map(batch, func(sub *subscription.Subscription, _ int) string { return sub.ID })
+		configs, err := s.EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(ids[0], ids[1:]...))
+		if err != nil {
+			return nil, err
+		}
+
+		for _, config := range configs {
+			bySubscription[config.EntityID] = append(bySubscription[config.EntityID], config)
+		}
 	}
-	return lo.GroupBy(ecs, func(ec *entitlement.Entitlement) string { return ec.EntityID }), nil
+
+	return bySubscription, nil
 }
 
 // SubscriptionEntitlementGrantState is the ledger of the subscription's own grants, or nil when it has none.

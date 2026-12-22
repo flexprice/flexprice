@@ -718,10 +718,90 @@ func TestSplitByBillingPeriod(t *testing.T) {
 		t.Fatalf("segment 2 wrong: %+v", segs[1])
 	}
 
+	start := time.Date(2027, time.March, 1, 12, 0, 0, 0, time.UTC)
+	renewal := time.Date(2027, time.March, 3, 0, 0, 0, 0, time.UTC)
+	latest := &subscription.Subscription{
+		ID: "latest", PricingMode: types.SubscriptionPricingLatest, StartDate: start,
+		BillingAnchor: types.CalculateCalendarBillingAnchor(start, types.BILLING_PERIOD_DAILY, "UTC"),
+		BillingPeriod: types.BILLING_PERIOD_DAILY, BillingPeriodCount: 2, Timezone: "UTC",
+	}
+	segs, err = splitByBillingPeriod(billedSubscription{sub: latest, owner: latest, start: start, end: renewal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(segs) != 1 || !segs[0].PeriodStart.Equal(start) || !segs[0].PeriodEnd.Equal(renewal) {
+		t.Fatalf("expected one segment through the two-day renewal, got %+v", segs)
+	}
+
 	// Billing cannot invoice a subscription without a valid schedule, so neither can usage analytics.
 	broken := *sub
 	broken.BillingPeriod = "FORTNIGHTLY"
 	if _, err := splitByBillingPeriod(billedSubscription{sub: &broken, owner: &broken, start: cs.start, end: cs.end}); err == nil {
 		t.Fatal("want an error for an invalid billing period")
+	}
+}
+
+func (s *UsageAnalyticsSuite) TestLatestUsageBilledByEventTime() {
+	for _, tc := range []struct {
+		name                 string
+		model                types.BillingModel
+		tier                 types.BillingTier
+		bucket               types.WindowSize
+		oldAmount, newAmount string
+	}{
+		{"flat", types.BILLING_MODEL_FLAT_FEE, "", "", "14.00", "11.20"},
+		{"slab", types.BILLING_MODEL_TIERED, types.BILLING_TIER_SLAB, "", "12.00", "9.60"},
+		{"volume", types.BILLING_MODEL_TIERED, types.BILLING_TIER_VOLUME, "", "7.00", "5.60"},
+		{"package", types.BILLING_MODEL_PACKAGE, "", "", "20.00", "16.00"},
+		{"hourly slab", types.BILLING_MODEL_TIERED, types.BILLING_TIER_SLAB, types.WindowSizeHour, "13.00", "10.80"},
+	} {
+		s.Run(tc.name, func() {
+			ctx, st := s.GetContext(), s.GetStores()
+			cust := &customer.Customer{ID: types.GenerateUUIDWithPrefix("cust"), ExternalID: types.GenerateUUID(), Name: "Usage", BaseModel: types.GetDefaultBaseModel(ctx)}
+			s.Require().NoError(st.CustomerRepo.Create(ctx, cust))
+			sub := *s.parent
+			sub.ID, sub.CustomerID, sub.PlanID = types.GenerateUUIDWithPrefix("subs"), cust.ID, types.GenerateUUIDWithPrefix("plan")
+			sub.SubscriptionType, sub.PricingMode = types.SubscriptionTypeStandalone, types.SubscriptionPricingLatest
+			sub.LineItems = nil
+			s.Require().NoError(st.SubscriptionRepo.Create(ctx, &sub))
+			template, err := st.PriceRepo.Get(ctx, "p_tok_old")
+			s.Require().NoError(err)
+			makeRate := func(cents int64) price.Price {
+				p := *template
+				p.ID, p.EntityID = types.GenerateUUIDWithPrefix("price"), sub.PlanID
+				p.BillingModel, p.TierMode, p.BucketSize = tc.model, tc.tier, tc.bucket
+				p.Amount = decimal.New(cents, -2)
+				switch tc.model {
+				case types.BILLING_MODEL_TIERED:
+					p.Tiers = price.JSONBTiers{{UpTo: lo.ToPtr(uint64(100)), UnitAmount: p.Amount}, {UnitAmount: p.Amount.Div(decimal.NewFromInt(2))}}
+				case types.BILLING_MODEL_PACKAGE:
+					p.Amount = decimal.NewFromInt(cents)
+					p.TransformQuantity = price.JSONBTransformQuantity{DivideBy: 100, Round: types.ROUND_UP}
+				}
+				return p
+			}
+			cut := queryOct15.Add(30 * time.Minute)
+			a, b := makeRate(10), makeRate(8)
+			a.EndDate = &cut
+			b.ParentPriceID, b.StartDate, b.EndDate = a.ID, &cut, nil
+			s.Require().NoError(st.PriceRepo.Create(ctx, &a))
+			s.Require().NoError(st.PriceRepo.Create(ctx, &b))
+			// The switch splits an hour. Each version also sees a second bucket.
+			s.usage("m_tokens", cust.ExternalID, cut, "110", map[string]any{})
+			s.usage("m_tokens", cust.ExternalID, cut.Add(time.Hour), "30", map[string]any{})
+			s.usage("m_tokens", cust.ExternalID, cut.Add(-time.Second), "120", map[string]any{})
+			s.usage("m_tokens", cust.ExternalID, cut.Add(-time.Hour), "20", map[string]any{})
+			inv, err := s.billing.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+				Subscription: &sub, PeriodStart: queryOct1, PeriodEnd: queryNov1, ReferencePoint: types.ReferencePointPeriodEnd,
+			})
+			s.Require().NoError(err)
+			s.Require().Len(inv.LineItems, 2)
+			amounts := map[string]string{}
+			for _, line := range inv.LineItems {
+				s.Equal(sub.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(line.SubscriptionLineItemID)))
+				amounts[lo.FromPtr(line.PriceID)] = line.Amount.StringFixed(2)
+			}
+			s.Equal(map[string]string{a.ID: tc.oldAmount, b.ID: tc.newAmount}, amounts)
+		})
 	}
 }

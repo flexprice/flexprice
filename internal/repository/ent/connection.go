@@ -23,8 +23,8 @@ import (
 
 const connectionPrimaryKey = "connections_pkey"
 
-// connectionOwnerProviderOld is the owner index's name between migrations 20261222100000, which renames it, and
-// 20261222100020, which drops it; until then it still refuses a second connection per owner and provider.
+// connectionOwnerProviderOld is the owner index's name between migrations 20261222110000, which renames it, and
+// 20261222110020, which drops it; until then it still refuses a second connection per owner and provider.
 const connectionOwnerProviderOld = schema.ConnectionOwnerProviderUnique + "_old"
 
 // isOwnerProviderConflict reports a unique violation of the per-owner provider index, under either name.

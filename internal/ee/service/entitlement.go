@@ -984,7 +984,7 @@ func (s *entitlementService) markEntitlementSourceChanged(ctx context.Context, e
 	usageRollup := NewUsageRollupService(s.ServiceParams)
 	switch ent.EntityType {
 	case types.ENTITLEMENT_ENTITY_TYPE_PLAN:
-		usageRollup.ClearEligibility(ctx, UsageRollupPlan, ent.EntityID)
+		usageRollup.ClearEligibility(ctx, UsageRollupPlanEntitlements, ent.EntityID)
 	case types.ENTITLEMENT_ENTITY_TYPE_ADDON:
 		usageRollup.ClearEligibility(ctx, UsageRollupAddon, ent.EntityID)
 	case types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION:

@@ -509,6 +509,20 @@ func (_c *SubscriptionCreate) SetNillableProrationBehavior(v *types.ProrationBeh
 	return _c
 }
 
+// SetPricingMode sets the "pricing_mode" field.
+func (_c *SubscriptionCreate) SetPricingMode(v types.SubscriptionPricingMode) *SubscriptionCreate {
+	_c.mutation.SetPricingMode(v)
+	return _c
+}
+
+// SetNillablePricingMode sets the "pricing_mode" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillablePricingMode(v *types.SubscriptionPricingMode) *SubscriptionCreate {
+	if v != nil {
+		_c.SetPricingMode(*v)
+	}
+	return _c
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_c *SubscriptionCreate) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionCreate {
 	_c.mutation.SetLineItemGrouping(v)
@@ -868,6 +882,10 @@ func (_c *SubscriptionCreate) defaults() {
 		v := subscription.DefaultProrationBehavior
 		_c.mutation.SetProrationBehavior(v)
 	}
+	if _, ok := _c.mutation.PricingMode(); !ok {
+		v := subscription.DefaultPricingMode
+		_c.mutation.SetPricingMode(v)
+	}
 	if _, ok := _c.mutation.LineItemGrouping(); !ok {
 		v := subscription.DefaultLineItemGrouping
 		_c.mutation.SetLineItemGrouping(v)
@@ -1020,6 +1038,14 @@ func (_c *SubscriptionCreate) check() error {
 	if v, ok := _c.mutation.ProrationBehavior(); ok {
 		if err := subscription.ProrationBehaviorValidator(string(v)); err != nil {
 			return &ValidationError{Name: "proration_behavior", err: fmt.Errorf(`ent: validator failed for field "Subscription.proration_behavior": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.PricingMode(); !ok {
+		return &ValidationError{Name: "pricing_mode", err: errors.New(`ent: missing required field "Subscription.pricing_mode"`)}
+	}
+	if v, ok := _c.mutation.PricingMode(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "pricing_mode", err: fmt.Errorf(`ent: validator failed for field "Subscription.pricing_mode": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.LineItemGrouping(); !ok {
@@ -1236,6 +1262,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
 		_node.ProrationBehavior = value
+	}
+	if value, ok := _c.mutation.PricingMode(); ok {
+		_spec.SetField(subscription.FieldPricingMode, field.TypeString, value)
+		_node.PricingMode = value
 	}
 	if value, ok := _c.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)
@@ -2082,6 +2112,9 @@ func (u *SubscriptionUpsertOne) UpdateNewValues() *SubscriptionUpsertOne {
 		}
 		if _, exists := u.create.mutation.BillingCycle(); exists {
 			s.SetIgnore(subscription.FieldBillingCycle)
+		}
+		if _, exists := u.create.mutation.PricingMode(); exists {
+			s.SetIgnore(subscription.FieldPricingMode)
 		}
 	}))
 	return u
@@ -3005,6 +3038,9 @@ func (u *SubscriptionUpsertBulk) UpdateNewValues() *SubscriptionUpsertBulk {
 			}
 			if _, exists := b.mutation.BillingCycle(); exists {
 				s.SetIgnore(subscription.FieldBillingCycle)
+			}
+			if _, exists := b.mutation.PricingMode(); exists {
+				s.SetIgnore(subscription.FieldPricingMode)
 			}
 		}
 	}))

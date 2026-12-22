@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -22,6 +23,9 @@ import (
 // The credited side (Current*) is set by every action that credits, the charged side (New*)
 // by every action that charges. An action that only does one carries nil on the other.
 type LineItemProrationEntry struct {
+	// Latest charges share a service window, so cancellation reads their billed amounts in one batch.
+	prepaid *invoice.BilledAmounts
+
 	LineItem *subscription.SubscriptionLineItem
 	Action   types.ProrationAction
 
@@ -316,7 +320,10 @@ func (s *lineItemProrationService) Compute(ctx context.Context, req LineItemPror
 				}
 			}
 
-			originalPaid, creditsIssued := s.creditBasisForWindow(ctx, req, entry, w)
+			originalPaid, creditsIssued, err := s.creditBasisForWindow(ctx, req, entry, w)
+			if err != nil {
+				return nil, err
+			}
 			// A merged invoice row spans every window, so earlier windows' credits draw on it too.
 			// e.g. one $30 row for a monthly item's quarter: windows credit 13.33 + 16.67 + 0, not 3 × up to $30.
 			if sub.LineItemGrouping.MergesIntoBillingPeriod() {
@@ -559,13 +566,16 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	req LineItemProrationRequest,
 	entry LineItemProrationEntry,
 	window periodWindow,
-) (originalAmountPaid, previousCredits decimal.Decimal) {
+) (originalAmountPaid, previousCredits decimal.Decimal, err error) {
+	if entry.prepaid != nil {
+		return entry.prepaid.Charged(), entry.prepaid.Credited(), nil
+	}
 	listTotal := s.priceService.CalculateCost(ctx, entry.CurrentPrice, entry.LineItem.Quantity)
 
 	switch entry.Action {
 	case types.ProrationActionRemoveItem, types.ProrationActionPriceChange, types.ProrationActionCancellation:
 	default:
-		return listTotal, decimal.Zero
+		return listTotal, decimal.Zero, nil
 	}
 
 	asOf := req.EffectiveDate
@@ -577,13 +587,21 @@ func (s *lineItemProrationService) creditBasisForWindow(
 		ctx, []string{entry.LineItem.ID}, asOf,
 	)
 	if err != nil {
+		if req.Subscription.PricingMode == types.SubscriptionPricingLatest {
+			return decimal.Zero, decimal.Zero, err
+		}
 		s.params.Logger.Info(ctx, "failed to read billed amounts for credit basis, falling back to list price",
 			"error", err,
 			"subscription_id", req.Subscription.ID,
 			"line_item_id", entry.LineItem.ID)
 	}
 
-	return creditBasis(entry.LineItem, billed, listTotal)
+	if req.Subscription.PricingMode == types.SubscriptionPricingLatest && billed[entry.LineItem.ID] == nil {
+		// A price being eligible is not evidence that the customer was charged.
+		return decimal.Zero, decimal.Zero, nil
+	}
+	originalAmountPaid, previousCredits = creditBasis(entry.LineItem, billed, listTotal)
+	return originalAmountPaid, previousCredits, nil
 }
 
 func (s *lineItemProrationService) buildProrationParams(

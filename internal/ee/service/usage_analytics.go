@@ -313,7 +313,12 @@ func (s *usageAnalyticsService) cancelledChildren(ctx context.Context, cs billed
 // splitByBillingPeriod cuts a subscription's range at the billing period boundaries of its owner.
 func splitByBillingPeriod(cs billedSubscription) ([]usageanalytics.BillingPeriodSegment, error) {
 	owner := cs.owner
-	grid, err := types.NewBillingPeriodGrid(owner.BillingAnchor, owner.BillingPeriod, max(owner.BillingPeriodCount, 1), owner.Timezone)
+	anchor, err := owner.BillingPeriodAnchor()
+	if err != nil {
+		return nil, err
+	}
+
+	grid, err := types.NewBillingPeriodGrid(anchor, owner.BillingPeriod, max(owner.BillingPeriodCount, 1), owner.Timezone)
 	if err != nil {
 		return nil, err
 	}

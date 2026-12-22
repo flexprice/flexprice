@@ -8,7 +8,7 @@
 
 ## Execution path
 
-1. **Provisioning** persists subscription aggregates + line items + phase records (PostgreSQL Ent).
+1. **Provisioning** stores the subscription and its pricing mode. Manual subscriptions also store their line items and any phases.
 2. **Entitlement derivation** aligns feature access snapshots against plan + addon overlays (`EntitlementService` synergy).
 3. **Trial / paused / resumed** nuances encoded in specialized types (`types/pause_mode.go`, subscription schema mixins).
 4. **Renewal ticks** orchestrated primarily through Temporal workflows & schedules — HTTP cron endpoints exist but are secondary helpers.
@@ -16,6 +16,18 @@
 6. **Cancellation & dunning semantics** interplay with alerting (`alert_logs`) and wallets where credits applied.
 
 Dominant hotspot: **`internal/ee/service/subscription.go`** (multi-thousand-line orchestrator—see hotspots doc).
+
+## Pricing mode
+
+Omitting `pricing_mode` on creation selects `manual`. This is also the database default for existing subscriptions. Use this mode for purchased seat counts, negotiated prices, line coupons, selected price lists, add-ons, commitments, phases and trials. During rollout both versions of plan price sync still maintain usage rows for both pricing modes. Latest reads ignore these stored copies.
+
+Set `pricing_mode` to `latest` for a subscription that follows its plan. Creation takes a shared lock on the scoped plan, verifies the eligible charges and writes no subscription line items. Single and bulk price publication take exclusive locks in plan ID order. When a published Latest subscription matches the currency and recurring period and count, new prices without an effective date start at publication, and backdating is rejected. A one-time fee matches by currency alone. The billing rules are in [Billing](billing.md#plan-price-resolution).
+
+Latest supports direct signup and the existing pay-first checkout for subscriptions starting now without a fixed end date. Checkout creates an internal draft while payment is pending. Only checkout can activate it. If there is nothing to collect, the subscription activates immediately. Use Manual for explicit drafts, scheduled or fixed-term checkout, and prepayment before service starts.
+
+Plan entitlements, credits and usage rollups remain available. Use Manual for subscription-wide monetary entitlement grants, commitments, trials, phases, add-ons, grouped billing, pauses, plan changes, invoice thresholds and changes to individual charges. Cancellation clips service at the subscription end and keeps invoice references readable.
+
+Deploy the schema and compatible API, consumer and worker versions before allowing latest signups. Stop new enrollments to pause rollout. Keep compatible readers running while any latest subscriptions exist. The down migration refuses to drop the mode while those rows remain.
 
 ## Modules touched
 

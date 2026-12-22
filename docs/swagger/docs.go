@@ -24327,7 +24327,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ARRWaterfallDiscounts"
                 },
                 "end_date": {
-                    "description": "YYYY-MM-DD; defaults to current period end",
+                    "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today",
                     "type": "string"
                 },
                 "granularity": {
@@ -28867,6 +28867,14 @@ const docTemplate = `{
                 },
                 "plan_id": {
                     "type": "string"
+                },
+                "pricing_mode": {
+                    "description": "PricingMode defaults to manual. Latest derives read-only charges from plan prices.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SubscriptionPricingMode"
+                        }
+                    ]
                 },
                 "proration_behavior": {
                     "description": "ProrationBehavior: create_prorations or none (default). Ignored for anniversary billing.",
@@ -37430,6 +37438,9 @@ const docTemplate = `{
                     "description": "PlanID is the identifier for the plan in our system",
                     "type": "string"
                 },
+                "pricing_mode": {
+                    "$ref": "#/definitions/types.SubscriptionPricingMode"
+                },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
                 },
@@ -37715,6 +37726,9 @@ const docTemplate = `{
                 "plan_prices_out_of_sync": {
                     "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence — i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items.",
                     "type": "boolean"
+                },
+                "pricing_mode": {
+                    "$ref": "#/definitions/types.SubscriptionPricingMode"
                 },
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
@@ -49583,6 +49597,17 @@ const docTemplate = `{
                 "StatementRowStatusAlreadyImported",
                 "StatementRowStatusDebitIgnored",
                 "StatementRowStatusUnparseable"
+            ]
+        },
+        "types.SubscriptionPricingMode": {
+            "type": "string",
+            "enum": [
+                "manual",
+                "latest"
+            ],
+            "x-enum-varnames": [
+                "SubscriptionPricingManual",
+                "SubscriptionPricingLatest"
             ]
         },
         "types.SuggestionSource": {

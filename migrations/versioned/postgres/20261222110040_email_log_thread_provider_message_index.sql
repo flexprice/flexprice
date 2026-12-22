@@ -9,7 +9,7 @@
 -- If the build finished but the version was not recorded, keep the index: when
 --   SELECT indisvalid, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = 'idx_email_log_thread_provider_message'::regclass;
 -- shows it valid and matching the statement below, record the version instead of dropping it:
---   INSERT INTO schema_migrations (version) VALUES ('20261222100040');
+--   INSERT INTO schema_migrations (version) VALUES ('20261222110040');
 
 CREATE UNIQUE INDEX CONCURRENTLY idx_email_log_thread_provider_message
   ON email_logs (email_thread_id, provider_message_id)

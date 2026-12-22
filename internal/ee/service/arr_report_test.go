@@ -240,6 +240,23 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 	s.Equal("2026-01-01", q.StartDate.Format("2006-01-02"))
 	s.Equal("2026-12-18", q.EndDate.Format("2006-01-02"))
 
+	futureEnds := []struct {
+		name string
+		req  *dto.ArrWaterfallRequest
+	}{
+		{name: "month end of the current month", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-01", EndDate: "2026-12-31"}},
+		{name: "next month", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-01", EndDate: "2027-01-01"}},
+		{name: "week granularity past the current week", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityWeek, StartDate: "2026-08-01", EndDate: "2026-12-31"}},
+		{name: "day granularity past today", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityDay, StartDate: "2026-12-01", EndDate: "2026-12-31"}},
+	}
+	for _, tc := range futureEnds {
+		s.Run(tc.name, func() {
+			q, err := buildARRWaterfallQuery(tc.req, s.fixedNow)
+			s.Require().NoError(err)
+			s.Equal("2026-12-18", q.EndDate.Format("2006-01-02"))
+		})
+	}
+
 	invalid := []struct {
 		name string
 		req  *dto.ArrWaterfallRequest
@@ -247,8 +264,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 		{name: "bad start_date", req: &dto.ArrWaterfallRequest{StartDate: "2026-1-1"}},
 		{name: "bad end_date", req: &dto.ArrWaterfallRequest{EndDate: "not-a-date"}},
 		{name: "end before start", req: &dto.ArrWaterfallRequest{StartDate: "2026-05-01", EndDate: "2026-04-01"}},
-		{name: "end past current month", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-01", EndDate: "2027-01-01"}},
-		{name: "end past current day", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityDay, StartDate: "2026-12-18", EndDate: "2026-12-19"}},
+		{name: "start in the future", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-19", EndDate: "2026-12-31"}},
 		{name: "month span > 36", req: &dto.ArrWaterfallRequest{StartDate: "2023-12-01", EndDate: "2026-12-31"}},
 		{name: "week span > 104", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityWeek, StartDate: "2024-12-16", EndDate: "2026-12-20"}},
 		{name: "day span > 366", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityDay, StartDate: "2025-12-17", EndDate: "2026-12-18"}},

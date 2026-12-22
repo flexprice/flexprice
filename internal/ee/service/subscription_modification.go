@@ -33,7 +33,6 @@ const (
 
 // SubscriptionModificationService handles mid-cycle subscription modifications.
 type SubscriptionModificationService interface {
-	// Execute performs the modification and persists all changes.
 	Execute(ctx context.Context, subscriptionID string, req dto.ExecuteSubscriptionModifyRequest) (*dto.SubscriptionModifyResponse, error)
 
 	// Preview returns what would happen without committing any changes.
@@ -151,6 +150,9 @@ func (s *subscriptionModificationService) executeInheritance(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+		return nil, err
+	}
 
 	// 2. Validate: not inherited, is active
 	if sub.SubscriptionType == types.SubscriptionTypeInherited {
@@ -265,6 +267,9 @@ func (s *subscriptionModificationService) previewInheritance(
 	// Get subscription (read-only)
 	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 		return nil, err
 	}
 

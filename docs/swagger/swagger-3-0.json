@@ -26697,7 +26697,7 @@
           },
           "end_date": {
             "type": "string",
-            "description": "YYYY-MM-DD; defaults to current period end"
+            "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today"
           },
           "granularity": {
             "$ref": "#/components/schemas/types.ARRWaterfallGranularity"
@@ -30920,6 +30920,9 @@
           },
           "plan_id": {
             "type": "string"
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -39082,6 +39085,9 @@
             "type": "string",
             "description": "PlanID is the identifier for the plan in our system"
           },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
+          },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
           },
@@ -39337,6 +39343,9 @@
           "plan_prices_out_of_sync": {
             "type": "boolean",
             "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence \u2014 i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items."
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -51282,6 +51291,18 @@
           "StatementRowStatusUnparseable"
         ],
         "x-speakeasy-name-override": "StatementRowStatus"
+      },
+      "types.SubscriptionPricingMode": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "latest"
+        ],
+        "x-enum-varnames": [
+          "SubscriptionPricingManual",
+          "SubscriptionPricingLatest"
+        ],
+        "x-speakeasy-name-override": "SubscriptionPricingMode"
       },
       "types.SuggestionSource": {
         "type": "string",

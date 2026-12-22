@@ -166,6 +166,9 @@ func (s *commitmentService) validateAgainstSubscription(
 	cc *commitmentContext,
 	opts commitmentCreateOptions,
 ) error {
+	if err := cc.Sub.PricingMode.RequireManual(types.ManualCommitments); err != nil {
+		return err
+	}
 	if err := validateTerm(c, cc.Sub, opts); err != nil {
 		return err
 	}

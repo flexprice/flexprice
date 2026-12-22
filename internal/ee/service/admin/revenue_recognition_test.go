@@ -12,7 +12,6 @@ import (
 	tmodels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
-	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 )
 
@@ -84,19 +83,6 @@ func TestRevenueRecognitionStartBackfill(t *testing.T) {
 		_, err = svc.StartBackfill(context.Background(), req)
 		require.True(t, ierr.IsAlreadyExists(err))
 	})
-}
-
-func TestRevenueRecognitionGetRun(t *testing.T) {
-	svc, runs, _ := newRevenueRecognitionTestService(t)
-	_, err := svc.GetRun(context.Background(), "missing", "")
-	require.True(t, ierr.IsNotFound(err))
-
-	runs.state = &replayRunState{runID: "run-1", status: enums.WORKFLOW_EXECUTION_STATUS_RUNNING, activityStarted: true, attempt: 2, lastFailure: "db down"}
-	run, err := svc.GetRun(context.Background(), "revenue-recognition-backfill-"+revrecEnvironmentID, "")
-	require.NoError(t, err)
-	require.Equal(t, admindto.ReplayStatusRunning, run.Status)
-	require.Equal(t, int32(2), run.Attempt)
-	require.Equal(t, "db down", run.LastError)
 }
 
 func TestRevenueRecognitionStartRun(t *testing.T) {

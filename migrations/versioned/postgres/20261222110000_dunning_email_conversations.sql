@@ -95,7 +95,7 @@ END $$;
 --
 -- provider_message_id stays varchar(255): narrowing it fails once a longer id is stored.
 -- The old connections index gets its name back only if it still exists,
--- that is when 20261222100020 never dropped it.
+-- that is when 20261222110020 never dropped it.
 
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
