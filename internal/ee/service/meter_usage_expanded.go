@@ -28,14 +28,9 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	zones := s.expandedUsageTimezones(ctx, records)
 	rows := make([]usageanalytics.ExpandedUsage, 0, len(records))
 	for _, m := range records {
-		// Forced replacement of a canonical row needs a rebuild, never another additive insert.
 		zone := zones[m.ExternalCustomerID]
-		if m.ForceReprocess || zone == "" {
-			reason := errors.New("customer timezone unavailable")
-			if m.ForceReprocess {
-				reason = errors.New("forced reprocessing requires a rollup rebuild")
-			}
-			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", reason)
+		if zone == "" {
+			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
 			continue
 		}
 		row := usageanalytics.ExpandedUsage{Record: m, Timezone: zone, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC()}
@@ -83,7 +78,7 @@ func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, 
 	var missing []string
 	for _, m := range records {
 		id := m.ExternalCustomerID
-		if _, found := zones[id]; found || m.ForceReprocess || id == "" {
+		if _, found := zones[id]; found || id == "" {
 			continue
 		}
 		zones[id] = ""
