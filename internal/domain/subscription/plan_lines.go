@@ -296,6 +296,7 @@ func (li *SubscriptionLineItem) MatchesPlanFilter(f *types.SubscriptionLineItemF
 	return (f.IDAfter == "" || li.ID > f.IDAfter) &&
 		(len(f.SubscriptionLineItemIDs) == 0 || slices.Contains(f.SubscriptionLineItemIDs, li.ID)) &&
 		(len(f.PriceIDs) == 0 || slices.Contains(f.PriceIDs, li.PriceID)) &&
+		(len(f.PriceTypes) == 0 || slices.Contains(f.PriceTypes, li.PriceType)) &&
 		(len(f.MeterIDs) == 0 || slices.Contains(f.MeterIDs, li.MeterID)) &&
 		(len(f.BillingPeriods) == 0 || slices.Contains(f.BillingPeriods, string(li.BillingPeriod))) &&
 		(!f.ActiveFilter || f.CurrentPeriodStart == nil || li.EndDate.IsZero() || li.EndDate.After(*f.CurrentPeriodStart))
