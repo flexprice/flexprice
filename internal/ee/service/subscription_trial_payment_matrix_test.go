@@ -115,7 +115,9 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 		amountDue        decimal.Decimal
 		startStatus      types.SubscriptionStatus
 		billingReason    types.InvoiceBillingReason
+		flowType         types.InvoiceFlowType
 		wantStatus       types.SubscriptionStatus
+		wantEvents       []types.WebhookEventName
 		notes            string
 	}{
 		{
@@ -132,6 +134,7 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			paymentBehavior:  types.PaymentBehaviorDefaultActive,
 			amountDue:        decimal.NewFromInt(25),
 			wantStatus:       types.SubscriptionStatusActive,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionActivated},
 			notes:            "default_active: always activates regardless of payment; period already correct.",
 		},
 		{
@@ -148,6 +151,7 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			paymentBehavior:  types.PaymentBehaviorAllowIncomplete,
 			amountDue:        decimal.Zero,
 			wantStatus:       types.SubscriptionStatusActive,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionActivated},
 			notes:            "Zero-amount: marks active immediately.",
 		},
 		{
@@ -156,6 +160,7 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			paymentBehavior:  types.PaymentBehaviorDefaultActive,
 			amountDue:        decimal.NewFromInt(40),
 			wantStatus:       types.SubscriptionStatusActive,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionActivated},
 			notes:            "send_invoice + default_active: activates without waiting for payment.",
 		},
 		{
@@ -173,6 +178,7 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			amountDue:        decimal.NewFromInt(25),
 			startStatus:      types.SubscriptionStatusActive,
 			wantStatus:       types.SubscriptionStatusIncomplete,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionUpdated},
 			notes:            "Failed renewal moves an active error_if_incomplete subscription to incomplete.",
 		},
 		{
@@ -203,6 +209,46 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			startStatus:      types.SubscriptionStatusActive,
 			wantStatus:       types.SubscriptionStatusActive,
 			notes:            "Nothing due on renewal → stays active.",
+		},
+		{
+			name:             "send_invoice_default_incomplete_zero_due",
+			collectionMethod: types.CollectionMethodSendInvoice,
+			paymentBehavior:  types.PaymentBehaviorDefaultIncomplete,
+			amountDue:        decimal.Zero,
+			wantStatus:       types.SubscriptionStatusActive,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionActivated},
+			notes:            "Nothing owed at trial end → active.",
+		},
+		{
+			name:             "active_send_invoice_default_active_renewal",
+			collectionMethod: types.CollectionMethodSendInvoice,
+			paymentBehavior:  types.PaymentBehaviorDefaultActive,
+			amountDue:        decimal.NewFromInt(40),
+			startStatus:      types.SubscriptionStatusActive,
+			billingReason:    types.InvoiceBillingReasonSubscriptionCycle,
+			wantStatus:       types.SubscriptionStatusActive,
+			notes:            "A renewal that leaves the status unchanged announces nothing.",
+		},
+		{
+			name:             "manual_zero_due_activates_incomplete",
+			collectionMethod: types.CollectionMethodChargeAutomatically,
+			paymentBehavior:  types.PaymentBehaviorAllowIncomplete,
+			amountDue:        decimal.Zero,
+			flowType:         types.InvoiceFlowManual,
+			wantStatus:       types.SubscriptionStatusActive,
+			wantEvents:       []types.WebhookEventName{types.WebhookEventSubscriptionActivated},
+			notes:            "A paid manual invoice activates an incomplete subscription.",
+		},
+		{
+			name:             "creation_send_invoice_default_incomplete",
+			collectionMethod: types.CollectionMethodSendInvoice,
+			paymentBehavior:  types.PaymentBehaviorDefaultIncomplete,
+			amountDue:        decimal.NewFromInt(40),
+			startStatus:      types.SubscriptionStatusActive,
+			billingReason:    types.InvoiceBillingReasonSubscriptionCreate,
+			flowType:         types.InvoiceFlowSubscriptionCreation,
+			wantStatus:       types.SubscriptionStatusIncomplete,
+			notes:            "Creation publishes its own subscription event after this step.",
 		},
 	}
 
@@ -255,11 +301,13 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
 
 			invResp := dto.NewInvoiceResponse(inv)
-			s.Require().NoError(s.proc.HandlePaymentBehavior(ctx, sub, invResp, tt.paymentBehavior, types.InvoiceFlowRenewal))
+			flowType := lo.Ternary(tt.flowType != "", tt.flowType, types.InvoiceFlowRenewal)
+			s.Require().NoError(s.proc.HandlePaymentBehavior(ctx, sub, invResp, tt.paymentBehavior, flowType))
 
 			updated, gerr := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
 			s.Require().NoError(gerr)
 			s.Require().Equal(tt.wantStatus, updated.SubscriptionStatus, tt.notes)
+			s.Equal(tt.wantEvents, subscriptionEventNames(s.GetPublishedWebhooks(), sub.ID), "ARR recomputes only on these events")
 
 			// Period must always remain at the first real billing window — HandlePaymentBehavior
 			// does not touch periods; they were set correctly by processSubscriptionTrialEnd.
@@ -463,4 +511,15 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestManualFlow_FailedCharge() {
 			s.Equal(tt.wantStatus, updated.SubscriptionStatus)
 		})
 	}
+}
+
+// subscriptionEventNames lists, in order, the subscription events published for subscriptionID.
+func subscriptionEventNames(events []*types.WebhookEvent, subscriptionID string) []types.WebhookEventName {
+	var names []types.WebhookEventName
+	for _, event := range events {
+		if event.EntityType == types.SystemEntityTypeSubscription && event.EntityID == subscriptionID {
+			names = append(names, event.EventName)
+		}
+	}
+	return names
 }
