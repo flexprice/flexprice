@@ -84,7 +84,9 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	return workflowID, true, nil
 }
 
-// StartReplay replays [windowStart, windowEnd) for the ctx environment, where windowStart is the latest
+const arrReplayOverlap = time.Hour
+
+// StartReplay replays from arrReplayOverlap before windowStart to windowEnd, where windowStart is the latest
 // completed replay's window_end or else the completed backfill's StartTime. It first starts the current
 // version's backfill if none is running or completed, and returns ("", false, nil) until one completes
 // or when the window is empty.
@@ -124,7 +126,8 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 	}
 
 	end := windowEnd.UTC()
-	start := windowStart.UTC()
+	// Overlap the previous window: an event's created_at is set before its transaction commits.
+	start := windowStart.Add(-arrReplayOverlap).UTC()
 	workflowID := arrReplayWorkflowIDPrefix(envID) + end.Format("20060102T150405Z")
 
 	alreadyStarted, err := s.startARRComputeWorkflow(ctx, workflowID, enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, models.ARRComputeInput{

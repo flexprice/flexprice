@@ -339,6 +339,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 	t0 := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 17, 12, 30, 45, 0, time.UTC)
+	replayFromT1 := t1.Add(-time.Hour)
 
 	makeExec := func(status types.WorkflowExecutionStatus, scope types.ARRComputeScope, startTime time.Time, meta map[string]interface{}) *workflowexecution.WorkflowExecution {
 		m := map[string]interface{}{"scope": scope.String()}
@@ -403,7 +404,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t0, nil), makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t1, nil)},
 			windowEnd:   t2,
 			wantStarted: true,
-			wantStart:   &t1,
+			wantStart:   &replayFromT1,
 		},
 		{
 			name: "uses latest completed replay window_end string thereafter",
@@ -414,7 +415,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 			},
 			windowEnd:   t2,
 			wantStarted: true,
-			wantStart:   &t1,
+			wantStart:   &replayFromT1,
 		},
 		{
 			name: "skips empty window when windowEnd equals windowStart",
