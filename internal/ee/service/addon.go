@@ -651,6 +651,11 @@ func (s *addonService) SyncAddonPrices(ctx context.Context, addonID string) (*dt
 	lineItemsCreated := 0
 	lineItemsTerminated := 0
 	associationsProcessed := 0
+	defer func() {
+		if lineItemsCreated+lineItemsTerminated > 0 {
+			publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypeAddon, addonID)
+		}
+	}()
 
 	// Page through behind associations doing create -> terminate -> stamp. Stamping
 	// is the cursor: stamped associations fall out of the next discovery.

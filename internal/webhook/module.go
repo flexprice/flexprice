@@ -47,6 +47,7 @@ func provideEventCascader(
 		webhookPublisher,
 		cascaderules.NewEntitlementCascadeRule(entitlementService, logger),
 		cascaderules.NewCommitmentCascadeRule(logger),
+		cascaderules.NewSubscriptionPauseCascadeRule(logger),
 	)
 }
 

@@ -1251,7 +1251,7 @@ func (s *SubscriptionPauseSuite) TestPauseAndResume_PublishWebhooks() {
 	s.Require().NoError(err)
 	s.Equal(1, s.webhookCount(sub.ID, types.WebhookEventSubscriptionPaused))
 	s.Equal(1, s.webhookCount(sub.ID, types.WebhookEventSubscriptionResumed))
-	s.Equal(2, s.webhookCount(sub.ID, types.WebhookEventSubscriptionUpdated))
+	s.Equal(0, s.webhookCount(sub.ID, types.WebhookEventSubscriptionUpdated))
 }
 
 // A refused pause or resume publishes nothing.

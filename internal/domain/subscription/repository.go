@@ -54,4 +54,8 @@ type Repository interface {
 	// renewal invoice due within their grace period before asOf to incomplete and returns their IDs.
 	// graceDays is the environment value; subscription and customer overrides take precedence.
 	MarkOverdueGatedSubscriptionsIncomplete(ctx context.Context, asOf time.Time, graceDays int) ([]string, error)
+
+	// ListIDsForARRScope returns keyset-paginated subscription IDs (id > cursor, ordered by id ASC)
+	// within the ctx tenant and environment matching the given ARR compute scope.
+	ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error)
 }

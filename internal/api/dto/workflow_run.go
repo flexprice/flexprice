@@ -12,10 +12,10 @@ import (
 
 // CreateWorkflowRunRequest triggers a run of a workflow's current version.
 type CreateWorkflowRunRequest struct {
-	WorkflowDefinitionID        string         `json:"workflow_definition_id"`
-	WorkflowDefinitionLookupKey string         `json:"workflow_definition_lookup_key"`
-	IdempotencyKey              string         `json:"idempotency_key" validate:"required,max=255"`
-	Input                       map[string]any `json:"input"`
+	WorkflowDefinitionID        string                 `json:"workflow_definition_id"`
+	WorkflowDefinitionLookupKey string                 `json:"workflow_definition_lookup_key"`
+	IdempotencyKey              string                 `json:"idempotency_key" validate:"required,max=255"`
+	Input                       map[string]interface{} `json:"input"`
 }
 
 func (r *CreateWorkflowRunRequest) Validate() error {
@@ -60,7 +60,7 @@ type WorkflowRunResponse struct {
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
 	WorkflowDefinitionVersion   int                     `json:"workflow_definition_version"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
-	Input                       map[string]any          `json:"input"`
+	Input                       map[string]interface{}  `json:"input"`
 	Status                      types.WorkflowRunStatus `json:"status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
 	Error                       *types.WorkflowRunError `json:"error"`

@@ -288,6 +288,37 @@ const (
 	WebhookEventMarketplaceUsageFlushFailed WebhookEventName = "marketplace.usage_flush.failed"
 )
 
+// internal-only event names (consumed by internal workers, skipped by customer webhook delivery)
+const (
+	WebhookEventPriceSyncCompleted  WebhookEventName = "price_sync.completed"
+	WebhookEventPriceProductChanged WebhookEventName = "price.product_changed"
+)
+
+// InternalWebhookEvents lists events consumed only by internal workers and skipped by customer webhook delivery.
+var InternalWebhookEvents = []WebhookEventName{
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductChanged,
+}
+
+// ARRTriggerWebhookEvents lists the events that trigger ARR recomputation in both the live consumer and replay.
+var ARRTriggerWebhookEvents = []WebhookEventName{
+	WebhookEventSubscriptionCreated,
+	WebhookEventSubscriptionActivated,
+	WebhookEventSubscriptionUpdated,
+	WebhookEventSubscriptionPaused,
+	WebhookEventSubscriptionCancelled,
+	WebhookEventSubscriptionResumed,
+	WebhookEventSubscriptionPlanChanged,
+	WebhookEventSubscriptionPhaseCreated,
+	WebhookEventSubscriptionPhaseUpdated,
+	WebhookEventSubscriptionPhaseDeleted,
+	WebhookEventCommitmentCreated,
+	WebhookEventCommitmentUpdated,
+	WebhookEventCommitmentTerminated,
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductChanged,
+}
+
 // RejectedEventReason explains why an event matched no meter.
 type RejectedEventReason = string
 

@@ -1160,23 +1160,44 @@ func propertiesString(p map[string]string) string {
 	return strings.Join(parts, "|")
 }
 
-// GetMeterUsageForExport returns records within the time range, paginated by batchSize/offset.
-// Mirrors the ClickHouse impl's batching semantics for tests.
-func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, offset int) ([]*events.MeterUsage, error) {
+// GetMeterUsageForExport mirrors the ClickHouse keyset page: newest first by
+// (timestamp, id, external_customer_id, meter_id), rows strictly after `after`.
+func (s *InMemoryMeterUsageStore) GetMeterUsageForExport(ctx context.Context, startTime, endTime time.Time, externalCustomerIDs []string, batchSize int, after *events.MeterUsageExportCursor) ([]*events.MeterUsage, error) {
 	filtered := s.meterUsageForExportWindow(ctx, startTime, endTime, externalCustomerIDs)
 
-	sort.SliceStable(filtered, func(i, j int) bool {
-		return filtered[i].Timestamp.After(filtered[j].Timestamp)
+	sort.Slice(filtered, func(i, j int) bool {
+		return exportKeyAfter(exportCursorOf(filtered[i]), exportCursorOf(filtered[j]))
 	})
 
-	if offset >= len(filtered) {
-		return nil, nil
+	page := make([]*events.MeterUsage, 0, batchSize)
+	for _, rec := range filtered {
+		if after != nil && !exportKeyAfter(*after, exportCursorOf(rec)) {
+			continue
+		}
+		page = append(page, rec)
+		if len(page) == batchSize {
+			break
+		}
 	}
-	end := offset + batchSize
-	if end > len(filtered) {
-		end = len(filtered)
+	return page, nil
+}
+
+func exportCursorOf(rec *events.MeterUsage) events.MeterUsageExportCursor {
+	return events.MeterUsageExportCursor{Timestamp: rec.Timestamp, ID: rec.ID, ExternalCustomerID: rec.ExternalCustomerID, MeterID: rec.MeterID}
+}
+
+// exportKeyAfter reports whether a sorts after b by the export key.
+func exportKeyAfter(a, b events.MeterUsageExportCursor) bool {
+	if !a.Timestamp.Equal(b.Timestamp) {
+		return a.Timestamp.After(b.Timestamp)
 	}
-	return filtered[offset:end], nil
+	if a.ID != b.ID {
+		return a.ID > b.ID
+	}
+	if a.ExternalCustomerID != b.ExternalCustomerID {
+		return a.ExternalCustomerID > b.ExternalCustomerID
+	}
+	return a.MeterID > b.MeterID
 }
 
 // CountMeterUsageForExport returns how many meter_usage rows fall in [startTime, endTime).
