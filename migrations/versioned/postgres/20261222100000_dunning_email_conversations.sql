@@ -69,20 +69,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_email_threads_provider_thread"
 
 -- ── 3. email_logs: conversation columns ─────────────────────────────────────────────────
 
-ALTER TABLE "email_logs"
-  -- 'outbound' (we or the merchant sent it) or 'inbound' (the customer sent it)
-  ADD COLUMN IF NOT EXISTS "direction"             varchar(20)  NOT NULL DEFAULT 'outbound',
-  -- The conversation and mailbox; both NULL for ordinary invoice emails
-  ADD COLUMN IF NOT EXISTS "email_thread_id"       varchar(50)  NULL,
-  ADD COLUMN IF NOT EXISTS "connection_id"         varchar(50)  NULL,
-  -- The message itself
-  ADD COLUMN IF NOT EXISTS "from_name"             varchar(320) NULL,
-  ADD COLUMN IF NOT EXISTS "body_text"             text         NULL,
-  ADD COLUMN IF NOT EXISTS "attachments"           jsonb        NULL,
-  -- For a reply sent from the console: the inbound email_logs row it answers
-  ADD COLUMN IF NOT EXISTS "answered_email_log_id" varchar(50)  NULL,
-  -- Microsoft Graph message ids run past 100 characters; widening a varchar keeps its indexes
-  ALTER COLUMN "provider_message_id" TYPE varchar(255);
+-- Guarded, since ADD COLUMN IF NOT EXISTS still fails on a deployment without the table.
+DO $$
+BEGIN
+  IF to_regclass('email_logs') IS NOT NULL THEN
+    ALTER TABLE "email_logs"
+      -- 'outbound' (we or the merchant sent it) or 'inbound' (the customer sent it)
+      ADD COLUMN IF NOT EXISTS "direction"             varchar(20)  NOT NULL DEFAULT 'outbound',
+      -- The conversation and mailbox; both NULL for ordinary invoice emails
+      ADD COLUMN IF NOT EXISTS "email_thread_id"       varchar(50)  NULL,
+      ADD COLUMN IF NOT EXISTS "connection_id"         varchar(50)  NULL,
+      -- The message itself
+      ADD COLUMN IF NOT EXISTS "from_name"             varchar(320) NULL,
+      ADD COLUMN IF NOT EXISTS "body_text"             text         NULL,
+      ADD COLUMN IF NOT EXISTS "attachments"           jsonb        NULL,
+      -- For a reply sent from the console: the inbound email_logs row it answers
+      ADD COLUMN IF NOT EXISTS "answered_email_log_id" varchar(50)  NULL,
+      -- Microsoft Graph message ids run past 100 characters; widening a varchar keeps its indexes
+      ALTER COLUMN "provider_message_id" TYPE varchar(255);
+  END IF;
+END $$;
 
 
 -- migrate:down
@@ -94,14 +100,19 @@ ALTER TABLE "email_logs"
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
 
-ALTER TABLE "email_logs"
-  DROP COLUMN IF EXISTS "answered_email_log_id",
-  DROP COLUMN IF EXISTS "attachments",
-  DROP COLUMN IF EXISTS "body_text",
-  DROP COLUMN IF EXISTS "from_name",
-  DROP COLUMN IF EXISTS "connection_id",
-  DROP COLUMN IF EXISTS "email_thread_id",
-  DROP COLUMN IF EXISTS "direction";
+DO $$
+BEGIN
+  IF to_regclass('email_logs') IS NOT NULL THEN
+    ALTER TABLE "email_logs"
+      DROP COLUMN IF EXISTS "answered_email_log_id",
+      DROP COLUMN IF EXISTS "attachments",
+      DROP COLUMN IF EXISTS "body_text",
+      DROP COLUMN IF EXISTS "from_name",
+      DROP COLUMN IF EXISTS "connection_id",
+      DROP COLUMN IF EXISTS "email_thread_id",
+      DROP COLUMN IF EXISTS "direction";
+  END IF;
+END $$;
 
 DROP TABLE IF EXISTS "email_threads";
 
