@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -83,12 +84,13 @@ func newConnectionServiceForTest(t *testing.T) (ConnectionService, *testutil.InM
 	connRepo := testutil.NewInMemoryConnectionStore()
 
 	params := ServiceParams{
-		Logger:         log,
-		Config:         cfg,
-		ConnectionRepo: connRepo,
-		DB:             testutil.NewMockPostgresClient(log),
-		TenantRepo:     testutil.NewInMemoryTenantStore(),
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:            log,
+		Config:            cfg,
+		ConnectionRepo:    connRepo,
+		ScheduledTaskRepo: &exportRepoFake{},
+		DB:                testutil.NewMockPostgresClient(log),
+		TenantRepo:        testutil.NewInMemoryTenantStore(),
+		SettingsRepo:      testutil.NewInMemorySettingsStore(),
 	}
 
 	return NewConnectionService(params, encSvc), connRepo
@@ -708,6 +710,62 @@ func TestUpdateConnection_StripeSecrets_RejectedForOtherProviders(t *testing.T) 
 		},
 	})
 	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
+}
+
+// Mailboxes are changed or disconnected only through Settings > Email senders, which revokes the grant and owns
+// the default flag; the generic update and delete must refuse them and leave the row exactly as stored.
+func TestGenericConnectionWritesRefuseMailboxes(t *testing.T) {
+	tests := []struct {
+		name  string
+		write func(ctx context.Context, svc ConnectionService, id string) error
+	}{
+		{name: "delete keeps the mailbox connected", write: func(ctx context.Context, svc ConnectionService, id string) error {
+			return svc.DeleteConnection(ctx, id)
+		}},
+		{name: "name-only update keeps the name and grant", write: func(ctx context.Context, svc ConnectionService, id string) error {
+			_, err := svc.UpdateConnection(ctx, id, dto.UpdateConnectionRequest{Name: "Renamed"})
+			return err
+		}},
+		{name: "metadata update keeps the default sender", write: func(ctx context.Context, svc ConnectionService, id string) error {
+			_, err := svc.UpdateConnection(ctx, id, dto.UpdateConnectionRequest{
+				Metadata: map[string]interface{}{"email_address": "ar@flex.test", "is_default": false},
+			})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, connRepo := newConnectionServiceForTest(t)
+			ctx := testutil.SetupContext()
+			id := seedMailboxConnection(ctx, t, connRepo)
+
+			err := tt.write(ctx, svc, id)
+
+			require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
+			stored, err := connRepo.Get(ctx, id)
+			require.NoError(t, err, "mailbox must stay published")
+			require.Equal(t, "AR mailbox", stored.Name)
+			require.Equal(t, map[string]interface{}{"email_address": "ar@flex.test", "is_default": true}, stored.Metadata)
+			require.Equal(t, map[string]interface{}{"grant_id": "enc-grant"}, stored.EncryptedSecretData.Generic.Data)
+		})
+	}
+}
+
+func seedMailboxConnection(ctx context.Context, t *testing.T, connRepo *testutil.InMemoryConnectionStore) string {
+	t.Helper()
+	conn := &connection.Connection{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONNECTION),
+		Name:          "AR mailbox",
+		ProviderType:  types.SecretProviderNylas,
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		EncryptedSecretData: types.ConnectionMetadata{
+			Generic: &types.GenericConnectionMetadata{Data: map[string]interface{}{"grant_id": "enc-grant"}},
+		},
+		Metadata:  map[string]interface{}{"email_address": "ar@flex.test", "is_default": true},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, connRepo.Create(ctx, conn))
+	return conn.ID
 }
 
 func TestUpdateConnection_S3KeyRotation(t *testing.T) {
