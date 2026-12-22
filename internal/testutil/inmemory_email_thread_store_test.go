@@ -80,3 +80,43 @@ func TestInMemoryEmailThreadReopenedThreadTakesALaterMailboxAnswer(t *testing.T)
 	awaiting, _ = f.awaiting(t)
 	require.False(t, awaiting, "the mailbox answer was written after the reopening message")
 }
+
+// The answered message bounds InboundSince even once archived, while an archived customer message never counts.
+func TestInMemoryEmailThreadInboundSinceKeepsAnArchivedAnswerAsTheBoundary(t *testing.T) {
+	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name            string
+		archiveAnswered bool
+		archiveInbound  bool
+		inboundAt       time.Time
+		want            bool
+	}{
+		{name: "an archived answered message still bounds", archiveAnswered: true, inboundAt: noon.Add(-time.Minute)},
+		{name: "a message after an archived answered one counts", archiveAnswered: true, inboundAt: noon.Add(time.Minute), want: true},
+		{name: "an archived customer message never counts", archiveInbound: true, inboundAt: noon.Add(time.Minute)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newEmailThreadStoreFixture(t)
+			answered := f.record(t, "msg-answered", types.EmailDirectionInbound, noon)
+			inbound := f.record(t, "msg-inbound", types.EmailDirectionInbound, tt.inboundAt)
+			archive := func(id string) {
+				e, err := f.logs.Get(f.ctx, id)
+				require.NoError(t, err)
+				next := *e
+				next.Status = types.StatusArchived
+				require.NoError(t, f.logs.InMemoryStore.Update(f.ctx, id, &next))
+			}
+			if tt.archiveAnswered {
+				archive(answered)
+			}
+			if tt.archiveInbound {
+				archive(inbound)
+			}
+
+			got, err := f.threads.InboundSince(f.ctx, f.id, answered, "ar@flex.test")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

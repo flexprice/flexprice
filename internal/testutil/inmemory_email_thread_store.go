@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -120,15 +119,14 @@ func (s *InMemoryEmailThreadStore) ListByInvoice(ctx context.Context, invoiceID 
 	return out, nil
 }
 
+// InboundSince orders by the answered message even once it is archived, as the repository does; only live inbound
+// messages count.
 func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
-	messages := s.logs.threadMessages(ctx, threadID)
-	var answered *emaillog.EmailLog
-	for _, m := range messages {
-		if m.ID == answeredID {
-			answered = m
-		}
+	answered := s.logs.threadLog(ctx, threadID, answeredID)
+	if answered != nil && answered.SentAt == nil {
+		answered = nil
 	}
-	for _, m := range messages {
+	for _, m := range s.logs.threadMessages(ctx, threadID) {
 		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
 			(answered == nil || s.logs.writtenBefore(answered, m)) {
 			return true, nil

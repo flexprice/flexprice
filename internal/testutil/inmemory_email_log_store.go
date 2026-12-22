@@ -171,7 +171,8 @@ func (s *InMemoryEmailLogStore) ListQueued(ctx context.Context, limit int) ([]*e
 	}
 	queued := lo.Filter(all, func(e *emaillog.EmailLog, _ int) bool {
 		return e.TenantID == types.GetTenantID(ctx) && e.EnvironmentID == types.GetEnvironmentID(ctx) &&
-			e.DeliveryStatus == types.EmailDeliveryStatusQueued && isOutbound(e)
+			e.Status == types.StatusPublished && e.DeliveryStatus == types.EmailDeliveryStatusQueued && isOutbound(e) &&
+			e.TemplateKey != types.EmailTemplateDunningReply
 	})
 	sort.SliceStable(queued, func(i, j int) bool {
 		mi, mj := queued[i].Trigger == types.EmailTriggerManual, queued[j].Trigger == types.EmailTriggerManual
