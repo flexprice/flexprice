@@ -12,17 +12,16 @@ import (
 // RollupConfig is the one stable mapping for a tenant and environment.
 type RollupConfig struct {
 	types.BaseModel
-	ID              string               `json:"id"`
-	EnvironmentID   string               `json:"environment_id"`
-	Version         int64                `json:"version"`
-	PropertySlots   map[string]string    `json:"property_slots"`
-	SlotActivatedAt map[string]time.Time `json:"slot_activated_at"`
+	ID            string            `json:"id"`
+	EnvironmentID string            `json:"environment_id"`
+	Version       int64             `json:"version"`
+	PropertySlots map[string]string `json:"property_slots"`
 }
 
 func RollupConfigFromEnt(c *ent.AnalyticsRollupConfig) *RollupConfig {
 	return &RollupConfig{ID: c.ID, EnvironmentID: c.EnvironmentID, Version: c.Version,
-		PropertySlots: c.PropertySlots, SlotActivatedAt: c.SlotActivatedAt,
-		BaseModel: types.BaseModel{TenantID: c.TenantID, Status: types.Status(c.Status), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, CreatedBy: c.CreatedBy, UpdatedBy: c.UpdatedBy}}
+		PropertySlots: c.PropertySlots,
+		BaseModel:     types.BaseModel{TenantID: c.TenantID, Status: types.Status(c.Status), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, CreatedBy: c.CreatedBy, UpdatedBy: c.UpdatedBy}}
 }
 
 type RollupConfigRepository interface {

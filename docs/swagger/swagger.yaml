@@ -19941,10 +19941,6 @@ definitions:
         additionalProperties:
           type: string
         type: object
-      slot_activated_at:
-        additionalProperties:
-          type: string
-        type: object
       status:
         $ref: '#/definitions/types.Status'
       tenant_id:

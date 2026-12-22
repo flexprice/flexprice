@@ -100,7 +100,7 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	c, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
-		PropertySlots: maps.Clone(req.PropertySlots), SlotActivatedAt: map[string]time.Time{},
+		PropertySlots: maps.Clone(req.PropertySlots),
 	})
 	if err == nil {
 		s.cache.ForceCacheDelete(ctx, rollupConfigKey(ctx))
