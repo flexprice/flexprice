@@ -82,9 +82,9 @@ func (s *subscriptionActions) decideAndApplySubscription(ctx context.Context, ru
 	case actions.OutcomeFail:
 		return nil, outcome.Err
 	case actions.OutcomeCreate:
-		return s.createWorkflowDefinitionSubscription(ctx, runID, stepID, in)
+		return s.createSubscription(ctx, runID, stepID, in)
 	case actions.OutcomeChange:
-		out, err := s.changeWorkflowDefinitionSubscription(ctx, runID, stepID, in, outcome)
+		out, err := s.changeSubscriptionPlan(ctx, runID, stepID, in, outcome)
 		if err == nil || !(ierr.IsValidation(err) || ierr.IsNotFound(err)) {
 			return out, err
 		}
@@ -174,7 +174,7 @@ func (s *subscriptionActions) subscriptionFact(ctx context.Context, sub *subscri
 	return fact, nil
 }
 
-func (s *subscriptionActions) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionActions) createSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
 	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (s *subscriptionActions) createWorkflowDefinitionSubscription(ctx context.C
 	return &actions.ChangePlanOutput{SubscriptionID: created.ID}, nil
 }
 
-func (s *subscriptionActions) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.ChangePlanOutcome) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionActions) changeSubscriptionPlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.ChangePlanOutcome) (*actions.ChangePlanOutput, error) {
 	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
