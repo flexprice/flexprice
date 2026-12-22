@@ -9378,6 +9378,132 @@
                 "x-scope": "write"
             }
         },
+        "/invoices/{id}/dunning": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need what an overdue invoice's running Playbook does next: next.kind is wait, step, hold_end, stop or done with next.at; plus the active promise hold, promises used of the limit, pauses and the step waiting for a decision. 404 when the invoice has no running Dunning run.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Get invoice Dunning run",
+                "operationId": "getInvoiceDunning",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoiceDunningResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Invoice not found or no running Dunning run",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/invoices/{id}/dunning/promises": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer promised to pay an overdue invoice, for example on a call. The running Playbook decides: accepted holds reminders until the promised date plus grace days; needs_approval stores nothing, so send it again with approved true; review stores it past the promise limit and holds nothing. 404 when the invoice has no running Dunning run.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Record promise to pay",
+                "operationId": "recordInvoicePromise",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Promise",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecordPromiseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordPromiseResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, or the run ended",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Invoice not found or no running Dunning run",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/invoices/{id}/email": {
             "post": {
                 "security": [
@@ -11276,6 +11402,425 @@
                         }
                     }
                 }
+            }
+        },
+        "/playbooks": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need the environment's Dunning Playbooks in match order: an overdue invoice runs the first enabled Playbook whose conditions it meets, and the locked catch-all (is_default) is always last. The first read creates the catch-all. Each Playbook carries its current config and stats: in_progress is how many invoices it is chasing now, and recovered_30d is what invoices it chased paid in the last 30 days, per currency, counting a payment only when the Playbook sent a step in the 30 days before it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List Playbooks",
+                "operationId": "listPlaybooks",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListPlaybooksResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when adding a Dunning Playbook. It goes just above the catch-all; reorder to move it. The config is validated and stored as version 1; an environment can have at most 50 Playbooks.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Create Playbook",
+                "operationId": "createPlaybook",
+                "parameters": [
+                    {
+                        "description": "Name, config and whether it is on",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CreatePlaybookRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/PlaybookResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or config",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/playbooks/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what a draft config would do before saving it. Nothing is written. matched_invoices is the open overdue invoices (up to 200, largest balance first) whose first matching Playbook would be the draft, placed where playbook_id sits in the match order, or just above the catch-all when playbook_id is omitted. timelines simulates the run for an invoice going overdue today (UTC) under each sample scenario (none, promise_kept, promise_missed, keeps_promising, dispute), or only the one given; every staged step is treated as approved when due.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Preview Playbook",
+                "operationId": "previewPlaybook",
+                "parameters": [
+                    {
+                        "description": "Draft config and an optional scenario",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PreviewPlaybookRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PreviewPlaybookResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or config",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "playbook_id not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/playbooks/reorder": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when changing the match order. ids lists every Playbook except the catch-all exactly once, first match first; the catch-all stays last. Invoices already running keep their Playbook. Returns every Playbook in the new order.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Reorder Playbooks",
+                "operationId": "reorderPlaybooks",
+                "parameters": [
+                    {
+                        "description": "Playbook ids in match order, without the catch-all",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ReorderPlaybooksRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListPlaybooksResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "ids is not every Playbook except the catch-all",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/playbooks/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need one Playbook with its current config and stats.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Get Playbook",
+                "operationId": "getPlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PlaybookResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Playbook not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when removing a Playbook. Invoices it is already chasing keep running it; new overdue invoices skip it. The catch-all can't be deleted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Delete Playbook",
+                "operationId": "deletePlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "The catch-all can't be deleted",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Playbook not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            },
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when renaming a Playbook, switching it on or off ({\"enabled\": false}), or changing its config. A config saves a new immutable version; invoices already running keep the version they started with. Renaming or switching on or off saves no version. The catch-all can be renamed and its steps changed, but it can't have conditions or be switched off.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Update Playbook",
+                "operationId": "updatePlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdatePlaybookRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PlaybookResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or config",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Playbook not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/portal/billing/checkout": {
@@ -19616,6 +20161,29 @@
                 }
             }
         },
+        "/webhook-events/invoice.overdue": {
+            "post": {
+                "description": "Fired once per invoice, within about 15 minutes of it going past its due date while finalized and unpaid. Unlike `invoice.payment.overdue`, it is not repeated when the invoice is read. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Invoice"
+                ],
+                "summary": "invoice.overdue",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.InvoiceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook-events/invoice.payment.failed": {
             "post": {
                 "description": "Fired when a payment of an invoice does not succeed. `reason` is `payment_method_unavailable`, `provider_error` or `declined`; `is_auto_charge_attempt` is true when Flexprice charged the saved payment method. Doc-only for parsing.",
@@ -20972,7 +21540,8 @@
                         "items": {
                             "enum": [
                                 "customer",
-                                "subscription"
+                                "subscription",
+                                "dunning"
                             ],
                             "type": "string"
                         },
@@ -22100,6 +22669,20 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/PlanResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListPlaybooksResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PlaybookResponse"
                     }
                 },
                 "pagination": {
@@ -27922,6 +28505,25 @@
                 }
             }
         },
+        "CreatePlaybookRequest": {
+            "type": "object",
+            "required": [
+                "config",
+                "name"
+            ],
+            "properties": {
+                "config": {
+                    "type": "object"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255
+                }
+            }
+        },
         "CreatePriceRequest": {
             "type": "object",
             "required": [
@@ -31372,6 +31974,61 @@
                 }
             }
         },
+        "InvoiceDunningResponse": {
+            "type": "object",
+            "properties": {
+                "active_hold_until": {
+                    "type": "string"
+                },
+                "done": {
+                    "type": "boolean"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "last_send_at": {
+                    "type": "string"
+                },
+                "max_promises": {
+                    "type": "integer"
+                },
+                "next": {
+                    "description": "Next is the run's next action: wait, step, hold_end, stop or done, with when it happens.",
+                    "$ref": "#/definitions/playbook.Action"
+                },
+                "outcome": {
+                    "$ref": "#/definitions/playbook.Outcome"
+                },
+                "overdue_at": {
+                    "type": "string"
+                },
+                "pauses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/playbook.PauseReason"
+                    }
+                },
+                "pending_step": {
+                    "description": "PendingStep is the step waiting for a person's decision, if any.",
+                    "$ref": "#/definitions/playbook.PendingStep"
+                },
+                "playbook_id": {
+                    "type": "string"
+                },
+                "playbook_version_id": {
+                    "type": "string"
+                },
+                "promises": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/playbook.Promise"
+                    }
+                },
+                "promises_used": {
+                    "type": "integer"
+                }
+            }
+        },
         "InvoiceLineItemCoupon": {
             "type": "object",
             "required": [
@@ -31906,6 +32563,10 @@
                 "metadata": {
                     "description": "metadata contains custom key-value pairs for storing additional information about this invoice",
                     "$ref": "#/definitions/types.Metadata"
+                },
+                "overdue_at": {
+                    "description": "overdue_at is when the overdue detector first saw this invoice past due and unpaid; set once.",
+                    "type": "string"
                 },
                 "overpaid_amount": {
                     "description": "overpaid_amount is the amount overpaid if payment_status is OVERPAID (amount_paid - total)",
@@ -33283,6 +33944,71 @@
                 }
             }
         },
+        "PlaybookRecoveredAmount": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                }
+            }
+        },
+        "PlaybookResponse": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/playbook.Config"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_default": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "position": {
+                    "type": "integer"
+                },
+                "stats": {
+                    "$ref": "#/definitions/PlaybookStats"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "version_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "PlaybookStats": {
+            "type": "object",
+            "properties": {
+                "in_progress": {
+                    "description": "InProgress is how many invoices this Playbook is chasing now.",
+                    "type": "integer"
+                },
+                "recovered_30d": {
+                    "description": "Recovered30d is what invoices this Playbook chased were paid in the last 30 days, per currency.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PlaybookRecoveredAmount"
+                    }
+                }
+            }
+        },
         "PointBucket": {
             "type": "object",
             "properties": {
@@ -33305,6 +34031,179 @@
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "PreviewEmail": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "description": "Attachments is the file names attached, the invoice PDF when the email settings attach it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "body": {
+                    "type": "string"
+                },
+                "cc_account_owner": {
+                    "description": "CcAccountOwner is whether the account owner is copied. Playbook emails copy no one yet, so it is false.",
+                    "type": "boolean"
+                },
+                "delivery": {
+                    "description": "Delivery is ask when the email waits in Reminders for a person to approve it, auto when it goes out on its own.",
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "to_email": {
+                    "type": "string"
+                },
+                "to_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewEntry": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "badge": {
+                    "type": "string"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "email": {
+                    "$ref": "#/definitions/PreviewEmail"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "moved_from": {
+                    "type": "string"
+                },
+                "needs_approval": {
+                    "type": "boolean"
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewMatchedInvoice": {
+            "type": "object",
+            "properties": {
+                "amount_due": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewPlaybookRequest": {
+            "type": "object",
+            "required": [
+                "config"
+            ],
+            "properties": {
+                "config": {
+                    "type": "object"
+                },
+                "playbook_id": {
+                    "description": "PlaybookID is the Playbook being edited, so the draft takes its place in the match order. Omit it for a new\nPlaybook, which goes just above the catch-all.",
+                    "type": "string"
+                },
+                "scenario": {
+                    "description": "Scenario limits the timelines to one sample scenario; omit it for every scenario.",
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "promise_kept",
+                        "promise_missed",
+                        "keeps_promising",
+                        "dispute"
+                    ]
+                }
+            }
+        },
+        "PreviewPlaybookResponse": {
+            "type": "object",
+            "properties": {
+                "matched_invoices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewMatchedInvoice"
+                    }
+                },
+                "sample_invoice": {
+                    "$ref": "#/definitions/PreviewSampleInvoice"
+                },
+                "timelines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewTimeline"
+                    }
+                }
+            }
+        },
+        "PreviewSampleInvoice": {
+            "type": "object",
+            "properties": {
+                "amount_due": {
+                    "description": "AmountDue is what the emails ask for: the invoice's remaining balance.",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_email": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "description": "DueDate is the day the simulated run treats as the due date: today, so the emails count days overdue as the\ntimeline does.",
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "description": "InvoiceID is empty for the built-in sample.",
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewTimeline": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewEntry"
+                    }
+                },
+                "scenario": {
+                    "$ref": "#/definitions/playbook.Scenario"
                 }
             }
         },
@@ -33754,6 +34653,41 @@
                 }
             }
         },
+        "RecordPromiseRequest": {
+            "type": "object",
+            "required": [
+                "promised_date"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "approved": {
+                    "description": "Approved accepts a promise the Playbook would otherwise ask about (past the furthest date, or after the first).",
+                    "type": "boolean"
+                },
+                "promised_date": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source is where the promise came from, e.g. phone or email.",
+                    "type": "string",
+                    "maxLength": 50
+                }
+            }
+        },
+        "RecordPromiseResponse": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "description": "Decision is accepted (the promise holds reminders), needs_approval (send it again with approved) or review\n(past the promise limit; it holds nothing).",
+                    "$ref": "#/definitions/playbook.PromiseDecision"
+                },
+                "dunning": {
+                    "$ref": "#/definitions/InvoiceDunningResponse"
+                }
+            }
+        },
         "RefundResponse": {
             "type": "object",
             "properties": {
@@ -33977,6 +34911,21 @@
                 },
                 "reason": {
                     "type": "string"
+                }
+            }
+        },
+        "ReorderPlaybooksRequest": {
+            "type": "object",
+            "required": [
+                "ids"
+            ],
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -38159,6 +39108,22 @@
                 }
             }
         },
+        "UpdatePlaybookRequest": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "type": "object"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                }
+            }
+        },
         "UpdatePriceRequest": {
             "type": "object",
             "properties": {
@@ -42212,8 +43177,8 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 7200000000000,
+                3600000000000,
                 604800000000000
             ],
             "properties": {
@@ -42225,8 +43190,8 @@
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow"
             ]
         },
@@ -46121,6 +47086,7 @@
                 "invoice.update",
                 "invoice.payment.overdue",
                 "invoice.payment.failed",
+                "invoice.overdue",
                 "invoice.sync.success",
                 "invoice.sync.failed",
                 "wallet.credit_balance.dropped",
@@ -46212,6 +47178,7 @@
                 "WebhookEventInvoiceUpdate",
                 "WebhookEventInvoicePaymentOverdue",
                 "WebhookEventInvoicePaymentFailed",
+                "WebhookEventInvoiceOverdue",
                 "WebhookEventInvoiceSyncSuccess",
                 "WebhookEventInvoiceSyncFailed",
                 "WebhookEventWalletCreditBalanceDropped",
@@ -46739,6 +47706,351 @@
                 },
                 "workflow_id": {
                     "type": "string"
+                }
+            }
+        },
+        "playbook.Action": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/playbook.ActionKind"
+                },
+                "moved_from": {
+                    "description": "MovedFrom is the step's own due time when a hold, delay, send window or the day's touch moved it.",
+                    "type": "string"
+                },
+                "needs_approval": {
+                    "type": "boolean"
+                },
+                "promise_missed": {
+                    "description": "PromiseMissed makes the step use its \"you promised payment by ...\" wording.",
+                    "type": "boolean"
+                },
+                "reason": {
+                    "$ref": "#/definitions/playbook.PauseReason"
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "step_index": {
+                    "type": "integer"
+                }
+            }
+        },
+        "playbook.ActionKind": {
+            "type": "string",
+            "enum": [
+                "wait",
+                "step",
+                "hold_end",
+                "stop",
+                "done"
+            ],
+            "x-enum-varnames": [
+                "ActionWait",
+                "ActionStep",
+                "ActionHoldEnd",
+                "ActionStop",
+                "ActionDone"
+            ]
+        },
+        "playbook.Condition": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "op": {
+                    "$ref": "#/definitions/types.PlaybookConditionOp"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "playbook.Config": {
+            "type": "object",
+            "properties": {
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/playbook.Condition"
+                    }
+                },
+                "promise_config": {
+                    "$ref": "#/definitions/playbook.PromiseConfig"
+                },
+                "reply_config": {
+                    "$ref": "#/definitions/playbook.ReplyConfig"
+                },
+                "sending": {
+                    "$ref": "#/definitions/playbook.Sending"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/playbook.Step"
+                    }
+                },
+                "stop": {
+                    "$ref": "#/definitions/playbook.Stop"
+                }
+            }
+        },
+        "playbook.Outcome": {
+            "type": "string",
+            "enum": [
+                "paid",
+                "voided",
+                "sequence_completed",
+                "stopped",
+                "handed_off"
+            ],
+            "x-enum-varnames": [
+                "OutcomePaid",
+                "OutcomeVoided",
+                "OutcomeCompleted",
+                "OutcomeStopped",
+                "OutcomeHandedOff"
+            ]
+        },
+        "playbook.PauseReason": {
+            "type": "string",
+            "enum": [
+                "dispute",
+                "reply_review",
+                "bounce",
+                "step_held"
+            ],
+            "x-enum-varnames": [
+                "PauseDispute",
+                "PauseReplyReview",
+                "PauseBounce",
+                "PauseStepHeld"
+            ]
+        },
+        "playbook.PendingStep": {
+            "type": "object",
+            "properties": {
+                "promise_missed": {
+                    "type": "boolean"
+                },
+                "reminder_id": {
+                    "type": "string"
+                },
+                "staged_at": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "step_index": {
+                    "type": "integer"
+                }
+            }
+        },
+        "playbook.Promise": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "hold_end": {
+                    "description": "HoldEnd is when an accepted promise stops holding the sequence: the promised date plus grace days.",
+                    "type": "string"
+                },
+                "promised_date": {
+                    "type": "string"
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/playbook.PromiseStatus"
+                }
+            }
+        },
+        "playbook.PromiseConfig": {
+            "type": "object",
+            "properties": {
+                "additional_promise_approval": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "follow_up_approval": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "grace_days": {
+                    "type": "integer"
+                },
+                "max_promise_horizon_days": {
+                    "type": "integer"
+                },
+                "max_promises": {
+                    "type": "integer"
+                }
+            }
+        },
+        "playbook.PromiseDecision": {
+            "type": "string",
+            "enum": [
+                "accepted",
+                "needs_approval",
+                "review"
+            ],
+            "x-enum-varnames": [
+                "PromiseDecisionAccepted",
+                "PromiseDecisionNeedsApproval",
+                "PromiseDecisionReview"
+            ]
+        },
+        "playbook.PromiseStatus": {
+            "type": "string",
+            "enum": [
+                "active",
+                "kept",
+                "missed",
+                "replaced",
+                "review"
+            ],
+            "x-enum-varnames": [
+                "PromiseActive",
+                "PromiseKept",
+                "PromiseMissed",
+                "PromiseReplaced",
+                "PromiseReview"
+            ]
+        },
+        "playbook.ReplyConfig": {
+            "type": "object",
+            "properties": {
+                "intents": {
+                    "$ref": "#/definitions/playbook.ReplyIntents"
+                },
+                "out_of_office": {
+                    "$ref": "#/definitions/types.PlaybookOutOfOfficeMode"
+                },
+                "pause_on_bank_match": {
+                    "type": "boolean"
+                },
+                "pause_on_reply": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "playbook.ReplyIntents": {
+            "type": "object",
+            "properties": {
+                "contact_change": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "dispute": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "promise_to_pay": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "question": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "says_paid": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                }
+            }
+        },
+        "playbook.Scenario": {
+            "type": "string",
+            "enum": [
+                "none",
+                "promise_kept",
+                "promise_missed",
+                "keeps_promising",
+                "dispute"
+            ],
+            "x-enum-varnames": [
+                "ScenarioNone",
+                "ScenarioPromiseKept",
+                "ScenarioPromiseMissed",
+                "ScenarioKeepsPromising",
+                "ScenarioDispute"
+            ]
+        },
+        "playbook.SendWindow": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "type": "string"
+                },
+                "start": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
+        "playbook.Sending": {
+            "type": "object",
+            "properties": {
+                "business_days_only": {
+                    "type": "boolean"
+                },
+                "one_touch_per_day": {
+                    "type": "boolean"
+                },
+                "window": {
+                    "$ref": "#/definitions/playbook.SendWindow"
+                }
+            }
+        },
+        "playbook.Step": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "$ref": "#/definitions/types.PlaybookStepAction"
+                },
+                "approval_mode": {
+                    "$ref": "#/definitions/types.PlaybookApprovalMode"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sender_id": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "template_id": {
+                    "type": "string"
+                },
+                "thread_mode": {
+                    "$ref": "#/definitions/types.PlaybookThreadMode"
+                },
+                "tone": {
+                    "$ref": "#/definitions/types.ReminderTone"
+                },
+                "wait_days": {
+                    "type": "integer"
+                }
+            }
+        },
+        "playbook.Stop": {
+            "type": "object",
+            "properties": {
+                "after_days_overdue": {
+                    "type": "integer"
+                },
+                "then": {
+                    "$ref": "#/definitions/types.PlaybookStopAction"
                 }
             }
         },
@@ -48221,6 +49533,84 @@
                 "PaymentViewExcluded"
             ]
         },
+        "types.PlaybookApprovalMode": {
+            "type": "string",
+            "enum": [
+                "ask",
+                "auto"
+            ],
+            "x-enum-varnames": [
+                "PlaybookApprovalModeAsk",
+                "PlaybookApprovalModeAuto"
+            ]
+        },
+        "types.PlaybookConditionOp": {
+            "type": "string",
+            "enum": [
+                "eq",
+                "neq",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "contains",
+                "not_contains"
+            ],
+            "x-enum-varnames": [
+                "PlaybookConditionOpEq",
+                "PlaybookConditionOpNeq",
+                "PlaybookConditionOpGt",
+                "PlaybookConditionOpGte",
+                "PlaybookConditionOpLt",
+                "PlaybookConditionOpLte",
+                "PlaybookConditionOpContains",
+                "PlaybookConditionOpNotContains"
+            ]
+        },
+        "types.PlaybookOutOfOfficeMode": {
+            "type": "string",
+            "enum": [
+                "delay",
+                "ignore"
+            ],
+            "x-enum-varnames": [
+                "PlaybookOutOfOfficeDelay",
+                "PlaybookOutOfOfficeIgnore"
+            ]
+        },
+        "types.PlaybookStepAction": {
+            "type": "string",
+            "enum": [
+                "send_email",
+                "pause_services"
+            ],
+            "x-enum-varnames": [
+                "PlaybookStepActionSendEmail",
+                "PlaybookStepActionPauseServices"
+            ]
+        },
+        "types.PlaybookStopAction": {
+            "type": "string",
+            "enum": [
+                "hand_off_to_owner",
+                "stop"
+            ],
+            "x-enum-varnames": [
+                "PlaybookStopActionHandOffToOwner",
+                "PlaybookStopActionStop"
+            ]
+        },
+        "types.PlaybookThreadMode": {
+            "type": "string",
+            "enum": [
+                "same_thread",
+                "new_thread"
+            ],
+            "x-enum-varnames": [
+                "PlaybookThreadModeSameThread",
+                "PlaybookThreadModeNewThread"
+            ]
+        },
         "types.PriceOverrideSource": {
             "type": "string",
             "enum": [
@@ -48394,11 +49784,13 @@
             "type": "string",
             "enum": [
                 "customer",
-                "subscription"
+                "subscription",
+                "dunning"
             ],
             "x-enum-varnames": [
                 "WorkflowActionCategoryCustomer",
-                "WorkflowActionCategorySubscription"
+                "WorkflowActionCategorySubscription",
+                "WorkflowActionCategoryDunning"
             ]
         },
         "types.WorkflowActionFilter": {
@@ -48589,10 +49981,12 @@
         "types.WorkflowTriggerType": {
             "type": "string",
             "enum": [
-                "manual"
+                "manual",
+                "invoice_overdue"
             ],
             "x-enum-varnames": [
-                "WorkflowTriggerTypeManual"
+                "WorkflowTriggerTypeManual",
+                "WorkflowTriggerTypeInvoiceOverdue"
             ]
         },
         "webhookDto.AlertWebhookPayload": {
