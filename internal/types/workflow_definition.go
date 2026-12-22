@@ -36,13 +36,13 @@ const (
 	WorkflowTriggerTypeInvoiceOverdue WorkflowTriggerType = "invoice_overdue"
 )
 
-// WorkflowTriggerTypeValues lists the trigger types a definition may use.
-var WorkflowTriggerTypeValues = []WorkflowTriggerType{WorkflowTriggerTypeManual}
+// WorkflowTriggerTypeValues lists every stored trigger type; general workflows may use only manual.
+var WorkflowTriggerTypeValues = []WorkflowTriggerType{WorkflowTriggerTypeManual, WorkflowTriggerTypeInvoiceOverdue}
 
 func (t WorkflowTriggerType) Validate() error {
 	if !lo.Contains(WorkflowTriggerTypeValues, t) {
 		return ierr.NewErrorf("invalid workflow trigger type %q", t).
-			WithHint("The trigger type must be manual.").
+			WithHint("The trigger type must be manual or invoice_overdue.").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -133,17 +133,20 @@ type WorkflowActionCategory string
 const (
 	WorkflowActionCategoryCustomer     WorkflowActionCategory = "customer"
 	WorkflowActionCategorySubscription WorkflowActionCategory = "subscription"
+	// WorkflowActionCategoryDunning holds Dunning Playbook steps; only Playbooks can use them.
+	WorkflowActionCategoryDunning WorkflowActionCategory = "dunning"
 )
 
 var WorkflowActionCategoryValues = []WorkflowActionCategory{
 	WorkflowActionCategoryCustomer,
 	WorkflowActionCategorySubscription,
+	WorkflowActionCategoryDunning,
 }
 
 func (c WorkflowActionCategory) Validate() error {
 	if !lo.Contains(WorkflowActionCategoryValues, c) {
 		return ierr.NewErrorf("invalid workflow action category %q", c).
-			WithHint("The action category must be customer or subscription.").
+			WithHint("The action category must be customer, subscription or dunning.").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

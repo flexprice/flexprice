@@ -161,17 +161,22 @@ func validateStep(s Step, path string, add func(string, string)) {
 	if s.Action.Validate() != nil {
 		add(path+".action", "must be send_email or pause_services.")
 	}
-	if s.Action == types.PlaybookStepActionSendEmail && !s.Tone.Valid() {
-		add(path+".tone", "must be friendly, firm or final.")
+	if s.Action == types.PlaybookStepActionSendEmail {
+		// The email's fields are the send_dunning_email catalog action's input.
+		validateCatalogInput(s, path, add)
+		return
 	}
-	if s.Action == types.PlaybookStepActionPauseServices && s.Tone != "" && !s.Tone.Valid() {
+	if s.Action == types.PlaybookStepActionPauseServices {
+		validateCatalogInput(s, path, add)
+	} else if s.ApprovalMode.Validate() != nil {
+		add(path+".approval_mode", "must be ask or auto.")
+	}
+	// pause_services takes neither a tone nor a thread mode, so a pause step's are checked here.
+	if s.Tone != "" && !s.Tone.Valid() {
 		add(path+".tone", "must be friendly, firm or final.")
 	}
 	if s.ThreadMode.Validate() != nil {
 		add(path+".thread_mode", "must be same_thread or new_thread.")
-	}
-	if s.ApprovalMode.Validate() != nil {
-		add(path+".approval_mode", "must be ask or auto.")
 	}
 }
 

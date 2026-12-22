@@ -83,6 +83,9 @@ func TestParseConfigRejects(t *testing.T) {
 		{"wrong type", `{` + minimalSteps + `,"promise_config":{"max_promises":"two"}}`, "config.promise_config.max_promises"},
 		{"email without tone", `{"steps":[{"name":"x","wait_days":1,"action":"send_email"}]}`, "config.steps[0].tone"},
 		{"duplicate step id", `{"steps":[{"step_id":"a","name":"x","action":"send_email","tone":"firm"},{"step_id":"a","name":"y","action":"send_email","tone":"firm"}]}`, "config.steps[1].step_id"},
+		{"email with unknown tone", `{"steps":[{"name":"x","wait_days":1,"action":"send_email","tone":"loud"}]}`, "config.steps[0].tone"},
+		{"email with unknown thread mode", `{"steps":[{"name":"x","action":"send_email","tone":"firm","thread_mode":"reply_all"}]}`, "config.steps[0].thread_mode"},
+		{"pause with unknown approval", `{"steps":[{"name":"x","action":"pause_services","approval_mode":"later"}]}`, "config.steps[0].approval_mode"},
 		{"negative wait", `{"steps":[{"name":"x","wait_days":-1,"action":"send_email","tone":"firm"}]}`, "config.steps[0].wait_days"},
 		{"amount without currency", `{` + minimalSteps + `,"conditions":[{"field":"invoice.amount_due","op":"gt","value":"5"}]}`, "config.conditions[0].currency"},
 		{"amount not a number", `{` + minimalSteps + `,"conditions":[{"field":"invoice.amount_due","op":"gt","value":"lots","currency":"usd"}]}`, "config.conditions[0].value"},
@@ -127,4 +130,10 @@ func TestCatchAllConfigIsValid(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 	assert.Empty(t, cfg.Conditions)
 	assert.Len(t, cfg.Steps, 3)
+}
+
+func TestStep_CatalogAction(t *testing.T) {
+	assert.Equal(t, "send_dunning_email", Step{Action: types.PlaybookStepActionSendEmail}.CatalogAction())
+	assert.Equal(t, "pause_services", Step{Action: types.PlaybookStepActionPauseServices}.CatalogAction())
+	assert.Empty(t, Step{Action: "call"}.CatalogAction())
 }

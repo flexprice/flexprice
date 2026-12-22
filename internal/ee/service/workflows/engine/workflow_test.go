@@ -89,8 +89,8 @@ func TestCatalogSchemas(t *testing.T) {
 		names = append(names, a.Name)
 		categories = append(categories, string(a.Category))
 	}
-	assert.Equal(t, []string{"find_or_create_customer", "change_plan"}, names)
-	assert.Equal(t, []string{"customer", "subscription"}, categories)
+	assert.Equal(t, []string{"find_or_create_customer", "change_plan", "pause_services", "send_dunning_email"}, names)
+	assert.Equal(t, []string{"customer", "subscription", "dunning", "dunning"}, categories)
 
 	a, err := cat.Lookup("change_plan")
 	require.NoError(t, err)
@@ -129,6 +129,38 @@ func TestCatalogSchemas(t *testing.T) {
 			assert.NotEqual(t, reflect.Struct, actions.DerefType(in.Field(i).Type).Kind(), "%s.%s", a.Name, in.Field(i).Name)
 		}
 	}
+}
+
+func TestCatalogDunningSchemas(t *testing.T) {
+	cat := actions.NewCatalog()
+
+	a, err := cat.Lookup(actions.ActionSendDunningEmail)
+	require.NoError(t, err)
+	assert.Equal(t, "Send email", a.Title)
+	raw, err := json.Marshal(a.InputSchema())
+	require.NoError(t, err)
+
+	var schema struct {
+		Required   []string `json:"required"`
+		Properties map[string]struct {
+			Title string   `json:"title"`
+			Enum  []string `json:"enum"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	assert.ElementsMatch(t, []string{"tone", "thread_mode", "approval_mode"}, schema.Required)
+	assert.Equal(t, []string{"friendly", "firm", "final"}, schema.Properties["tone"].Enum)
+	assert.Equal(t, []string{"same_thread", "new_thread"}, schema.Properties["thread_mode"].Enum)
+	assert.Equal(t, []string{"ask", "auto"}, schema.Properties["approval_mode"].Enum)
+	assert.Equal(t, "Template", schema.Properties["template_id"].Title)
+	assert.Equal(t, []string{"email_id"}, a.OutputKeys())
+
+	pause, err := cat.Lookup(actions.ActionPauseServices)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"paused"}, pause.OutputKeys())
+
+	in := &actions.SendDunningEmailInput{Tone: "loud", ThreadMode: "same_thread", ApprovalMode: "ask"}
+	assert.Equal(t, []string{"tone"}, fieldErrorPaths(t, in.Validate()))
 }
 
 func TestCatalogLookup(t *testing.T) {
@@ -213,6 +245,16 @@ func TestValidate(t *testing.T) {
 			name:      "unknown action",
 			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
 			wantPaths: []string{"steps.x.action"},
+		},
+		{
+			name:      "dunning action",
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "x", "kind": "action", "action": "send_dunning_email", "inputs": {"tone": "firm", "thread_mode": "same_thread", "approval_mode": "ask"}}]}`,
+			wantPaths: []string{"steps.x.action"},
+		},
+		{
+			name:      "invoice_overdue trigger",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"type": "manual"`, `"type": "invoice_overdue"`, 1),
+			wantPaths: []string{"trigger.type"},
 		},
 		{
 			name:      "step id over 50 characters",
