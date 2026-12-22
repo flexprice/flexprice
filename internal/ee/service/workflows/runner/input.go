@@ -71,12 +71,11 @@ type FinishWorkflowRunInput struct {
 	Error         *types.WorkflowRunError `json:"error"`
 }
 
-// ScopeContext puts the run's tenant, environment and user on ctx and reads from the writer.
+// ScopeContext puts the run's tenant, environment and user on ctx.
 func ScopeContext(ctx context.Context, tenantID, environmentID, userID string) context.Context {
 	ctx = types.SetTenantID(ctx, tenantID)
 	ctx = types.SetEnvironmentID(ctx, environmentID)
-	ctx = types.SetUserID(ctx, userID)
-	return types.WithForceWriter(ctx)
+	return types.SetUserID(ctx, userID)
 }
 
 // DecodeInputs decodes the step's resolved inputs into its action's input struct.
