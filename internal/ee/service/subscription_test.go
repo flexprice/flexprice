@@ -6167,6 +6167,34 @@ func (s *SubscriptionServiceSuite) TestGetSubscriptionsForCustomer_Expand() {
 	})
 }
 
+func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod_ScheduledPauseActivationPublishesPaused() {
+	ctx := s.GetContext()
+	now := time.Now().UTC()
+	sub := s.testData.subscription
+	pause := &subscription.SubscriptionPause{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_PAUSE),
+		SubscriptionID: sub.ID,
+		PauseStatus:    types.PauseStatusScheduled,
+		PauseMode:      types.PauseModeScheduled,
+		PauseStart:     now.Add(-time.Hour),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().SubscriptionRepo.CreatePause(ctx, pause))
+	sub.PauseStatus = types.PauseStatusScheduled
+	sub.ActivePauseID = &pause.ID
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+	publisher.Reset()
+
+	s.Require().NoError(s.service.(*subscriptionService).processSubscriptionPeriod(ctx, sub, now))
+
+	s.Equal(types.SubscriptionStatusPaused, sub.SubscriptionStatus)
+	paused := lo.Filter(publisher.Events(), func(e *types.WebhookEvent, _ int) bool {
+		return e.EventName == types.WebhookEventSubscriptionPaused && e.EntityID == sub.ID
+	})
+	s.Len(paused, 1)
+}
+
 func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod() {
 	// Create a test subscription that's ready for period transition
 	now := time.Now().UTC()

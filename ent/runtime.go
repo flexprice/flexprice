@@ -90,6 +90,7 @@ import (
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -4230,4 +4231,53 @@ func init() {
 	workflowexecutionDescID := workflowexecutionFields[0].Descriptor()
 	// workflowexecution.DefaultID holds the default value on creation for the id field.
 	workflowexecution.DefaultID = workflowexecutionDescID.Default.(func() string)
+	workflowrunMixin := schema.WorkflowRun{}.Mixin()
+	workflowrunMixinFields0 := workflowrunMixin[0].Fields()
+	_ = workflowrunMixinFields0
+	workflowrunMixinFields1 := workflowrunMixin[1].Fields()
+	_ = workflowrunMixinFields1
+	workflowrunFields := schema.WorkflowRun{}.Fields()
+	_ = workflowrunFields
+	// workflowrunDescTenantID is the schema descriptor for tenant_id field.
+	workflowrunDescTenantID := workflowrunMixinFields0[0].Descriptor()
+	// workflowrun.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	workflowrun.TenantIDValidator = workflowrunDescTenantID.Validators[0].(func(string) error)
+	// workflowrunDescStatus is the schema descriptor for status field.
+	workflowrunDescStatus := workflowrunMixinFields0[1].Descriptor()
+	// workflowrun.DefaultStatus holds the default value on creation for the status field.
+	workflowrun.DefaultStatus = workflowrunDescStatus.Default.(string)
+	// workflowrunDescCreatedAt is the schema descriptor for created_at field.
+	workflowrunDescCreatedAt := workflowrunMixinFields0[2].Descriptor()
+	// workflowrun.DefaultCreatedAt holds the default value on creation for the created_at field.
+	workflowrun.DefaultCreatedAt = workflowrunDescCreatedAt.Default.(func() time.Time)
+	// workflowrunDescUpdatedAt is the schema descriptor for updated_at field.
+	workflowrunDescUpdatedAt := workflowrunMixinFields0[3].Descriptor()
+	// workflowrun.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	workflowrun.DefaultUpdatedAt = workflowrunDescUpdatedAt.Default.(func() time.Time)
+	// workflowrun.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	workflowrun.UpdateDefaultUpdatedAt = workflowrunDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// workflowrunDescEnvironmentID is the schema descriptor for environment_id field.
+	workflowrunDescEnvironmentID := workflowrunMixinFields1[0].Descriptor()
+	// workflowrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	workflowrun.DefaultEnvironmentID = workflowrunDescEnvironmentID.Default.(string)
+	// workflowrunDescWorkflowDefinitionID is the schema descriptor for workflow_definition_id field.
+	workflowrunDescWorkflowDefinitionID := workflowrunFields[1].Descriptor()
+	// workflowrun.WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
+	workflowrun.WorkflowDefinitionIDValidator = workflowrunDescWorkflowDefinitionID.Validators[0].(func(string) error)
+	// workflowrunDescWorkflowDefinitionVersionID is the schema descriptor for workflow_definition_version_id field.
+	workflowrunDescWorkflowDefinitionVersionID := workflowrunFields[2].Descriptor()
+	// workflowrun.WorkflowDefinitionVersionIDValidator is a validator for the "workflow_definition_version_id" field. It is called by the builders before save.
+	workflowrun.WorkflowDefinitionVersionIDValidator = workflowrunDescWorkflowDefinitionVersionID.Validators[0].(func(string) error)
+	// workflowrunDescIdempotencyKey is the schema descriptor for idempotency_key field.
+	workflowrunDescIdempotencyKey := workflowrunFields[3].Descriptor()
+	// workflowrun.IdempotencyKeyValidator is a validator for the "idempotency_key" field. It is called by the builders before save.
+	workflowrun.IdempotencyKeyValidator = workflowrunDescIdempotencyKey.Validators[0].(func(string) error)
+	// workflowrunDescRunStatus is the schema descriptor for run_status field.
+	workflowrunDescRunStatus := workflowrunFields[5].Descriptor()
+	// workflowrun.DefaultRunStatus holds the default value on creation for the run_status field.
+	workflowrun.DefaultRunStatus = types.WorkflowRunStatus(workflowrunDescRunStatus.Default.(string))
+	// workflowrunDescTemporalWorkflowID is the schema descriptor for temporal_workflow_id field.
+	workflowrunDescTemporalWorkflowID := workflowrunFields[9].Descriptor()
+	// workflowrun.TemporalWorkflowIDValidator is a validator for the "temporal_workflow_id" field. It is called by the builders before save.
+	workflowrun.TemporalWorkflowIDValidator = workflowrunDescTemporalWorkflowID.Validators[0].(func(string) error)
 }

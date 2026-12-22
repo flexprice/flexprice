@@ -3733,6 +3733,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7]},
 			},
+			{
+				Name:    "idx_system_events_tenant_env_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7], SystemEventsColumns[3]},
+			},
 		},
 	}
 	// TasksColumns holds the columns for the "tasks" table.
@@ -4281,6 +4286,52 @@ var (
 			},
 		},
 	}
+	// WorkflowRunsColumns holds the columns for the "workflow_runs" table.
+	WorkflowRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "workflow_definition_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "workflow_definition_version_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "idempotency_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "input", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "run_status", Type: field.TypeString, Default: "queued", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "output", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "failed_step_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "failure_message", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "temporal_workflow_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "temporal_run_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "completed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// WorkflowRunsTable holds the schema information for the "workflow_runs" table.
+	WorkflowRunsTable = &schema.Table{
+		Name:       "workflow_runs",
+		Columns:    WorkflowRunsColumns,
+		PrimaryKey: []*schema.Column{WorkflowRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_workflow_runs_definition_idempotency_key_unique",
+				Unique:  true,
+				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[10]},
+			},
+			{
+				Name:    "idx_workflow_runs_tenant_env_definition_created",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[3]},
+			},
+			{
+				Name:    "idx_workflow_runs_tenant_env_created",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[3]},
+			},
+		},
+	}
 	// CouponAssociationCouponApplicationsColumns holds the columns for the "coupon_association_coupon_applications" table.
 	CouponAssociationCouponApplicationsColumns = []*schema.Column{
 		{Name: "coupon_association_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4392,6 +4443,7 @@ var (
 		WorkflowDefinitionsTable,
 		WorkflowDefinitionVersionsTable,
 		WorkflowExecutionsTable,
+		WorkflowRunsTable,
 		CouponAssociationCouponApplicationsTable,
 	}
 )

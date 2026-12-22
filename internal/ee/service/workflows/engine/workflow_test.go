@@ -345,3 +345,82 @@ func TestFixedEntityRefs(t *testing.T) {
 	refs := FixedEntityRefs(def, actions.NewCatalog())
 	assert.Equal(t, []EntityRef{{Path: "steps.plan.inputs.plan_id", Entity: "plan", ID: "plan_pro"}}, refs)
 }
+
+func mustValue(t *testing.T, raw string) Value {
+	t.Helper()
+	var v Value
+	require.NoError(t, json.Unmarshal([]byte(raw), &v))
+	return v
+}
+
+func TestResolveInputs(t *testing.T) {
+	st := RunState{
+		Input: map[string]any{"x": "org_42"},
+		Outputs: map[string]map[string]any{
+			"a": {"customer_id": "cus_a"},
+		},
+	}
+
+	tests := []struct {
+		name  string
+		value string
+		want  any
+		omit  bool
+	}{
+		{name: "fixed", value: `"plan_pro"`, want: "plan_pro"},
+		{name: "input present", value: `{"$ref":"input.x"}`, want: "org_42"},
+		{name: "input absent", value: `{"$ref":"input.y"}`, omit: true},
+		{name: "step output", value: `{"$ref":"steps.a.output.customer_id"}`, want: "cus_a"},
+		{name: "step not run", value: `{"$ref":"steps.c.output.id"}`, omit: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveInputs(map[string]Value{"k": mustValue(t, tt.value)}, st)
+			v, ok := got["k"]
+			if tt.omit {
+				assert.False(t, ok)
+				return
+			}
+			require.True(t, ok)
+			assert.Equal(t, tt.want, v)
+		})
+	}
+}
+
+func TestCheckRunInput(t *testing.T) {
+	def := &Definition{
+		Inputs: map[string]InputSpec{
+			"name":   {Type: types.WorkflowInputTypeString, Required: true},
+			"n":      {Type: types.WorkflowInputTypeNumber},
+			"flag":   {Type: types.WorkflowInputTypeBoolean},
+			"when":   {Type: types.WorkflowInputTypeTimestamp},
+			"region": {Type: types.WorkflowInputTypeString},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		input     map[string]any
+		wantPaths []string
+	}{
+		{name: "valid", input: map[string]any{"name": "a", "n": 1.5, "flag": true, "when": "2026-12-09T10:00:00Z"}},
+		{name: "required missing", input: map[string]any{}, wantPaths: []string{"input.name"}},
+		{name: "string wrong type", input: map[string]any{"name": 5.0}, wantPaths: []string{"input.name"}},
+		{name: "number wrong type", input: map[string]any{"name": "a", "n": "1"}, wantPaths: []string{"input.n"}},
+		{name: "boolean wrong type", input: map[string]any{"name": "a", "flag": "true"}, wantPaths: []string{"input.flag"}},
+		{name: "timestamp wrong type", input: map[string]any{"name": "a", "when": "yesterday"}, wantPaths: []string{"input.when"}},
+		{name: "unknown key", input: map[string]any{"name": "a", "extra": 1.0}, wantPaths: []string{"input.extra"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := def.CheckRunInput(tt.input)
+			if len(tt.wantPaths) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
+		})
+	}
+}

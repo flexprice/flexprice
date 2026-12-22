@@ -193,6 +193,7 @@ type ServiceParams struct {
 	CustomerDeletionRepo         customerdeletion.Repository
 	WorkflowDefinitionRepo       workflow.Repository
 	WorkflowVersionRepo          workflow.VersionRepository
+	WorkflowRunRepo              workflow.RunRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -219,6 +220,7 @@ type ServiceParams struct {
 	WalletBalanceAlertPubSub types.WalletBalanceAlertPubSub
 	WebhookPubSub            pubsub.PubSub
 	EmailEventsPubSub        types.EmailEventsPubSub
+	ARREventsPubSub          types.ARREventsPubSub
 	UsageBenchmarkPubSub     types.UsageBenchmarkPubSub
 
 	// RevenueFacts is the revenue_facts service the invoice hooks call after
@@ -310,6 +312,7 @@ func NewServiceParams(
 	walletBalanceAlertPubSub types.WalletBalanceAlertPubSub,
 	webhookPubSub pubsub.PubSub,
 	emailEventsPubSub types.EmailEventsPubSub,
+	arrEventsPubSub types.ARREventsPubSub,
 	usageBenchmarkPubSub types.UsageBenchmarkPubSub,
 	planPriceSyncRepo planpricesync.Repository,
 	addonPriceSyncRepo addonpricesync.Repository,
@@ -342,6 +345,7 @@ func NewServiceParams(
 	arrFactRepo arrfactRepo.Repository,
 	workflowDefinitionRepo workflow.Repository,
 	workflowDefinitionVersionRepo workflow.VersionRepository,
+	workflowRunRepo workflow.RunRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -420,6 +424,7 @@ func NewServiceParams(
 		WalletBalanceAlertPubSub:     walletBalanceAlertPubSub,
 		WebhookPubSub:                webhookPubSub,
 		EmailEventsPubSub:            emailEventsPubSub,
+		ARREventsPubSub:              arrEventsPubSub,
 		UsageBenchmarkPubSub:         usageBenchmarkPubSub,
 		PlanPriceSyncRepo:            planPriceSyncRepo,
 		AddonPriceSyncRepo:           addonPriceSyncRepo,
@@ -450,5 +455,6 @@ func NewServiceParams(
 		CustomerDeletionRepo:         customerDeletionRepo,
 		WorkflowDefinitionRepo:       workflowDefinitionRepo,
 		WorkflowVersionRepo:          workflowDefinitionVersionRepo,
+		WorkflowRunRepo:              workflowRunRepo,
 	}
 }

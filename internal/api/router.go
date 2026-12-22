@@ -77,6 +77,7 @@ type Handlers struct {
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
 	WorkflowDefinition       *v1.WorkflowDefinitionHandler
+	WorkflowRun              *v1.WorkflowRunHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -454,6 +455,7 @@ func NewRouter(
 			revenueReport.POST("/rollforward", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetWaterfall)
 			revenueReport.POST("/invoicing_schedule", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetInvoicingSchedule)
+			revenueReport.POST("/arr_waterfall", middleware.BodyLimitMiddleware(middleware.MaxARRWaterfallBodyBytes), read(types.EntityAnalytics, types.ActionRead), handlers.RevenueReport.GetArrWaterfall)
 		}
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")
@@ -490,6 +492,13 @@ func NewRouter(
 			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
 			workflowActions.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowActions)
 			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
+		}
+
+		workflowRuns := v1Private.Group("/workflows/runs")
+		{
+			workflowRuns.POST("", middleware.BodyLimitMiddleware(64<<10), write(types.EntityWorkflowRun, types.ActionWrite), handlers.WorkflowRun.CreateWorkflowRun)
+			workflowRuns.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.QueryWorkflowRuns)
+			workflowRuns.GET("/:id", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.GetWorkflowRun)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
