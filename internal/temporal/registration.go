@@ -718,7 +718,7 @@ func buildWorkerConfig(
 
 	case types.TemporalTaskQueueWorkflowRuns:
 		workflowsList = append(workflowsList,
-			runner.WorkflowRunWorkflow,
+			runner.RunWorkflow,
 		)
 		activitiesList = append(activitiesList, workflowRunActivityFuncs...)
 

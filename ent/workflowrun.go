@@ -39,8 +39,6 @@ type WorkflowRun struct {
 	WorkflowDefinitionVersionID string `json:"workflow_definition_version_id,omitempty"`
 	// IdempotencyKey holds the value of the "idempotency_key" field.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-	// RequestHash holds the value of the "request_hash" field.
-	RequestHash string `json:"request_hash,omitempty"`
 	// Input holds the value of the "input" field.
 	Input map[string]interface{} `json:"input,omitempty"`
 	// RunStatus holds the value of the "run_status" field.
@@ -69,7 +67,7 @@ func (*WorkflowRun) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case workflowrun.FieldInput, workflowrun.FieldOutput:
 			values[i] = new([]byte)
-		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
+		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
 			values[i] = new(sql.NullString)
 		case workflowrun.FieldCreatedAt, workflowrun.FieldUpdatedAt, workflowrun.FieldStartedAt, workflowrun.FieldCompletedAt:
 			values[i] = new(sql.NullTime)
@@ -153,12 +151,6 @@ func (_m *WorkflowRun) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field idempotency_key", values[i])
 			} else if value.Valid {
 				_m.IdempotencyKey = value.String
-			}
-		case workflowrun.FieldRequestHash:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field request_hash", values[i])
-			} else if value.Valid {
-				_m.RequestHash = value.String
 			}
 		case workflowrun.FieldInput:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -288,9 +280,6 @@ func (_m *WorkflowRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("idempotency_key=")
 	builder.WriteString(_m.IdempotencyKey)
-	builder.WriteString(", ")
-	builder.WriteString("request_hash=")
-	builder.WriteString(_m.RequestHash)
 	builder.WriteString(", ")
 	builder.WriteString("input=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Input))

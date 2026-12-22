@@ -123623,7 +123623,6 @@ type WorkflowRunMutation struct {
 	workflow_definition_id         *string
 	workflow_definition_version_id *string
 	idempotency_key                *string
-	request_hash                   *string
 	input                          *map[string]interface{}
 	run_status                     *types.WorkflowRunStatus
 	output                         *types.WorkflowRunOutput
@@ -124142,42 +124141,6 @@ func (m *WorkflowRunMutation) ResetIdempotencyKey() {
 	m.idempotency_key = nil
 }
 
-// SetRequestHash sets the "request_hash" field.
-func (m *WorkflowRunMutation) SetRequestHash(s string) {
-	m.request_hash = &s
-}
-
-// RequestHash returns the value of the "request_hash" field in the mutation.
-func (m *WorkflowRunMutation) RequestHash() (r string, exists bool) {
-	v := m.request_hash
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRequestHash returns the old "request_hash" field's value of the WorkflowRun entity.
-// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkflowRunMutation) OldRequestHash(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRequestHash is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRequestHash requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRequestHash: %w", err)
-	}
-	return oldValue.RequestHash, nil
-}
-
-// ResetRequestHash resets all changes to the "request_hash" field.
-func (m *WorkflowRunMutation) ResetRequestHash() {
-	m.request_hash = nil
-}
-
 // SetInput sets the "input" field.
 func (m *WorkflowRunMutation) SetInput(value map[string]interface{}) {
 	m.input = &value
@@ -124627,7 +124590,7 @@ func (m *WorkflowRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowRunMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowrun.FieldTenantID)
 	}
@@ -124657,9 +124620,6 @@ func (m *WorkflowRunMutation) Fields() []string {
 	}
 	if m.idempotency_key != nil {
 		fields = append(fields, workflowrun.FieldIdempotencyKey)
-	}
-	if m.request_hash != nil {
-		fields = append(fields, workflowrun.FieldRequestHash)
 	}
 	if m.input != nil {
 		fields = append(fields, workflowrun.FieldInput)
@@ -124716,8 +124676,6 @@ func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
 		return m.WorkflowDefinitionVersionID()
 	case workflowrun.FieldIdempotencyKey:
 		return m.IdempotencyKey()
-	case workflowrun.FieldRequestHash:
-		return m.RequestHash()
 	case workflowrun.FieldInput:
 		return m.Input()
 	case workflowrun.FieldRunStatus:
@@ -124765,8 +124723,6 @@ func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldWorkflowDefinitionVersionID(ctx)
 	case workflowrun.FieldIdempotencyKey:
 		return m.OldIdempotencyKey(ctx)
-	case workflowrun.FieldRequestHash:
-		return m.OldRequestHash(ctx)
 	case workflowrun.FieldInput:
 		return m.OldInput(ctx)
 	case workflowrun.FieldRunStatus:
@@ -124863,13 +124819,6 @@ func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetIdempotencyKey(v)
-		return nil
-	case workflowrun.FieldRequestHash:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRequestHash(v)
 		return nil
 	case workflowrun.FieldInput:
 		v, ok := value.(map[string]interface{})
@@ -125075,9 +125024,6 @@ func (m *WorkflowRunMutation) ResetField(name string) error {
 		return nil
 	case workflowrun.FieldIdempotencyKey:
 		m.ResetIdempotencyKey()
-		return nil
-	case workflowrun.FieldRequestHash:
-		m.ResetRequestHash()
 		return nil
 	case workflowrun.FieldInput:
 		m.ResetInput()

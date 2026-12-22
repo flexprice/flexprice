@@ -34,8 +34,6 @@ const (
 	FieldWorkflowDefinitionVersionID = "workflow_definition_version_id"
 	// FieldIdempotencyKey holds the string denoting the idempotency_key field in the database.
 	FieldIdempotencyKey = "idempotency_key"
-	// FieldRequestHash holds the string denoting the request_hash field in the database.
-	FieldRequestHash = "request_hash"
 	// FieldInput holds the string denoting the input field in the database.
 	FieldInput = "input"
 	// FieldRunStatus holds the string denoting the run_status field in the database.
@@ -71,7 +69,6 @@ var Columns = []string{
 	FieldWorkflowDefinitionID,
 	FieldWorkflowDefinitionVersionID,
 	FieldIdempotencyKey,
-	FieldRequestHash,
 	FieldInput,
 	FieldRunStatus,
 	FieldOutput,
@@ -112,8 +109,6 @@ var (
 	WorkflowDefinitionVersionIDValidator func(string) error
 	// IdempotencyKeyValidator is a validator for the "idempotency_key" field. It is called by the builders before save.
 	IdempotencyKeyValidator func(string) error
-	// RequestHashValidator is a validator for the "request_hash" field. It is called by the builders before save.
-	RequestHashValidator func(string) error
 	// DefaultRunStatus holds the default value on creation for the "run_status" field.
 	DefaultRunStatus types.WorkflowRunStatus
 	// TemporalWorkflowIDValidator is a validator for the "temporal_workflow_id" field. It is called by the builders before save.
@@ -176,11 +171,6 @@ func ByWorkflowDefinitionVersionID(opts ...sql.OrderTermOption) OrderOption {
 // ByIdempotencyKey orders the results by the idempotency_key field.
 func ByIdempotencyKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldIdempotencyKey, opts...).ToFunc()
-}
-
-// ByRequestHash orders the results by the request_hash field.
-func ByRequestHash(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRequestHash, opts...).ToFunc()
 }
 
 // ByRunStatus orders the results by the run_status field.

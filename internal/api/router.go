@@ -496,7 +496,6 @@ func NewRouter(
 		workflowRuns := v1Private.Group("/workflows/runs")
 		{
 			workflowRuns.POST("", middleware.BodyLimitMiddleware(64<<10), write(types.EntityWorkflowRun, types.ActionWrite), handlers.WorkflowRun.CreateWorkflowRun)
-			workflowRuns.GET("", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.ListWorkflowRuns)
 			workflowRuns.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.QueryWorkflowRuns)
 			workflowRuns.GET("/:id", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.GetWorkflowRun)
 		}

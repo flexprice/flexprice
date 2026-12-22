@@ -115,11 +115,6 @@ func IdempotencyKey(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldEQ(FieldIdempotencyKey, v))
 }
 
-// RequestHash applies equality check predicate on the "request_hash" field. It's identical to RequestHashEQ.
-func RequestHash(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldRequestHash, v))
-}
-
 // RunStatus applies equality check predicate on the "run_status" field. It's identical to RunStatusEQ.
 func RunStatus(v types.WorkflowRunStatus) predicate.WorkflowRun {
 	vc := string(v)
@@ -784,71 +779,6 @@ func IdempotencyKeyEqualFold(v string) predicate.WorkflowRun {
 // IdempotencyKeyContainsFold applies the ContainsFold predicate on the "idempotency_key" field.
 func IdempotencyKeyContainsFold(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldContainsFold(FieldIdempotencyKey, v))
-}
-
-// RequestHashEQ applies the EQ predicate on the "request_hash" field.
-func RequestHashEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldRequestHash, v))
-}
-
-// RequestHashNEQ applies the NEQ predicate on the "request_hash" field.
-func RequestHashNEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNEQ(FieldRequestHash, v))
-}
-
-// RequestHashIn applies the In predicate on the "request_hash" field.
-func RequestHashIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIn(FieldRequestHash, vs...))
-}
-
-// RequestHashNotIn applies the NotIn predicate on the "request_hash" field.
-func RequestHashNotIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotIn(FieldRequestHash, vs...))
-}
-
-// RequestHashGT applies the GT predicate on the "request_hash" field.
-func RequestHashGT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGT(FieldRequestHash, v))
-}
-
-// RequestHashGTE applies the GTE predicate on the "request_hash" field.
-func RequestHashGTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGTE(FieldRequestHash, v))
-}
-
-// RequestHashLT applies the LT predicate on the "request_hash" field.
-func RequestHashLT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLT(FieldRequestHash, v))
-}
-
-// RequestHashLTE applies the LTE predicate on the "request_hash" field.
-func RequestHashLTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLTE(FieldRequestHash, v))
-}
-
-// RequestHashContains applies the Contains predicate on the "request_hash" field.
-func RequestHashContains(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContains(FieldRequestHash, v))
-}
-
-// RequestHashHasPrefix applies the HasPrefix predicate on the "request_hash" field.
-func RequestHashHasPrefix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasPrefix(FieldRequestHash, v))
-}
-
-// RequestHashHasSuffix applies the HasSuffix predicate on the "request_hash" field.
-func RequestHashHasSuffix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasSuffix(FieldRequestHash, v))
-}
-
-// RequestHashEqualFold applies the EqualFold predicate on the "request_hash" field.
-func RequestHashEqualFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEqualFold(FieldRequestHash, v))
-}
-
-// RequestHashContainsFold applies the ContainsFold predicate on the "request_hash" field.
-func RequestHashContainsFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContainsFold(FieldRequestHash, v))
 }
 
 // InputIsNil applies the IsNil predicate on the "input" field.

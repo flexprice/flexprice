@@ -104,7 +104,7 @@ const (
 	TemporalReprocessRawEventsWorkflow                     TemporalWorkflowType = "ReprocessRawEventsWorkflow"
 	TemporalReplayDLQWorkflow                              TemporalWorkflowType = "ReplayDLQWorkflow"
 	TemporalEventDeletionSchedulerWorkflow                 TemporalWorkflowType = "EventDeletionSchedulerWorkflow"
-	TemporalWorkflowRunWorkflow                            TemporalWorkflowType = "WorkflowRunWorkflow"
+	TemporalRunWorkflow                                    TemporalWorkflowType = "RunWorkflow"
 	TemporalScheduleDraftFinalizationWorkflow              TemporalWorkflowType = "ScheduleDraftFinalizationWorkflow"
 	TemporalScheduleSubscriptionBillingWorkflow            TemporalWorkflowType = "ScheduleSubscriptionBillingWorkflow"
 	TemporalStripeCustomerSyncWorkflow                     TemporalWorkflowType = "StripeCustomerSyncWorkflow"
@@ -217,7 +217,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalReprocessRawEventsWorkflow,
 		TemporalReplayDLQWorkflow,
 		TemporalEventDeletionSchedulerWorkflow,
-		TemporalWorkflowRunWorkflow,
+		TemporalRunWorkflow,
 		TemporalScheduleDraftFinalizationWorkflow,
 		TemporalScheduleSubscriptionBillingWorkflow,
 		TemporalStripeCustomerSyncWorkflow,
@@ -273,7 +273,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueReprocessEvents
 	case TemporalEventDeletionSchedulerWorkflow:
 		return TemporalTaskQueueEventDeletion
-	case TemporalWorkflowRunWorkflow:
+	case TemporalRunWorkflow:
 		return TemporalTaskQueueWorkflowRuns
 	default:
 		return TemporalTaskQueueTask // Default fallback
@@ -371,7 +371,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		}
 	case TemporalTaskQueueWorkflowRuns:
 		return []TemporalWorkflowType{
-			TemporalWorkflowRunWorkflow,
+			TemporalRunWorkflow,
 		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))

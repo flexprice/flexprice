@@ -58,7 +58,6 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflow.
 		SetWorkflowDefinitionID(run.WorkflowDefinitionID).
 		SetWorkflowDefinitionVersionID(run.WorkflowDefinitionVersionID).
 		SetIdempotencyKey(run.IdempotencyKey).
-		SetRequestHash(run.RequestHash).
 		SetInput(run.Input).
 		SetRunStatus(run.RunStatus).
 		SetTemporalWorkflowID(run.TemporalWorkflowID).

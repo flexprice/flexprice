@@ -45,6 +45,12 @@ func (w *workflowRun) Get(ctx context.Context, valuePtr interface{}) error {
 	return w.run.Get(ctx, valuePtr)
 }
 
+// WorkflowExecutionState is an execution's run ID and whether it is still running.
+type WorkflowExecutionState struct {
+	RunID   string
+	Running bool
+}
+
 // StartWorkflowOptions represents options for starting a workflow
 type StartWorkflowOptions struct {
 	// ID is the workflow ID

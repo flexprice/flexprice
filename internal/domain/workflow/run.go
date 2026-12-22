@@ -13,7 +13,6 @@ type WorkflowRun struct {
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
-	RequestHash                 string                  `json:"request_hash"`
 	Input                       map[string]any          `json:"input"`
 	RunStatus                   types.WorkflowRunStatus `json:"run_status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
@@ -51,7 +50,6 @@ func WorkflowRunFromEnt(e *ent.WorkflowRun) *WorkflowRun {
 		WorkflowDefinitionID:        e.WorkflowDefinitionID,
 		WorkflowDefinitionVersionID: e.WorkflowDefinitionVersionID,
 		IdempotencyKey:              e.IdempotencyKey,
-		RequestHash:                 e.RequestHash,
 		Input:                       e.Input,
 		RunStatus:                   e.RunStatus,
 		Output:                      e.Output,

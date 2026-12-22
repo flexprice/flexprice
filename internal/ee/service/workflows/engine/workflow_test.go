@@ -425,24 +425,6 @@ func TestCheckRunInput(t *testing.T) {
 	}
 }
 
-func TestRequestHash(t *testing.T) {
-	hash := func(workflowDefinitionID, input string) string {
-		t.Helper()
-		var m map[string]any
-		require.NoError(t, json.Unmarshal([]byte(input), &m))
-		h, err := RequestHash(workflowDefinitionID, m)
-		require.NoError(t, err)
-		return h
-	}
-
-	base := hash("wfdef_a", `{"a":"x","b":2}`)
-	assert.Len(t, base, 64)
-	assert.Equal(t, base, hash("wfdef_a", `{"b":2,"a":"x"}`))
-	assert.Equal(t, hash("wfdef_a", `{"n":1}`), hash("wfdef_a", `{"n":1.0}`))
-	assert.NotEqual(t, base, hash("wfdef_b", `{"a":"x","b":2}`))
-	assert.NotEqual(t, base, hash("wfdef_a", `{"a":"y","b":2}`))
-}
-
 func TestDecideSubscription(t *testing.T) {
 	active := func(id, plan string) actions.SubscriptionFact {
 		return actions.SubscriptionFact{ID: id, PlanID: plan, Status: types.SubscriptionStatusActive}

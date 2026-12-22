@@ -4214,16 +4214,12 @@ func init() {
 	workflowrunDescIdempotencyKey := workflowrunFields[3].Descriptor()
 	// workflowrun.IdempotencyKeyValidator is a validator for the "idempotency_key" field. It is called by the builders before save.
 	workflowrun.IdempotencyKeyValidator = workflowrunDescIdempotencyKey.Validators[0].(func(string) error)
-	// workflowrunDescRequestHash is the schema descriptor for request_hash field.
-	workflowrunDescRequestHash := workflowrunFields[4].Descriptor()
-	// workflowrun.RequestHashValidator is a validator for the "request_hash" field. It is called by the builders before save.
-	workflowrun.RequestHashValidator = workflowrunDescRequestHash.Validators[0].(func(string) error)
 	// workflowrunDescRunStatus is the schema descriptor for run_status field.
-	workflowrunDescRunStatus := workflowrunFields[6].Descriptor()
+	workflowrunDescRunStatus := workflowrunFields[5].Descriptor()
 	// workflowrun.DefaultRunStatus holds the default value on creation for the run_status field.
 	workflowrun.DefaultRunStatus = types.WorkflowRunStatus(workflowrunDescRunStatus.Default.(string))
 	// workflowrunDescTemporalWorkflowID is the schema descriptor for temporal_workflow_id field.
-	workflowrunDescTemporalWorkflowID := workflowrunFields[10].Descriptor()
+	workflowrunDescTemporalWorkflowID := workflowrunFields[9].Descriptor()
 	// workflowrun.TemporalWorkflowIDValidator is a validator for the "temporal_workflow_id" field. It is called by the builders before save.
 	workflowrun.TemporalWorkflowIDValidator = workflowrunDescTemporalWorkflowID.Validators[0].(func(string) error)
 }
