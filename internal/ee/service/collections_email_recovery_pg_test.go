@@ -844,6 +844,40 @@ func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
 	require.False(t, holds(hash), "archived")
 }
 
+// A grant notification finds its mailboxes across tenants by the grant alone, and each is locked only while it still
+// holds that grant, in its own tenant and environment.
+func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
+	f := newRecoveryFixture(t)
+	repo := entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)
+	hash := f.svc.EncryptionService.Hash(recoveryGrant)
+
+	holders, err := repo.ListGrantHolders(context.Background(), hash)
+	require.NoError(t, err)
+	require.Equal(t, []*connection.GrantHolder{{ConnectionID: f.connID, TenantID: f.tenantID, EnvironmentID: recoveryEnv}}, holders)
+	none, err := repo.ListGrantHolders(context.Background(), f.svc.EncryptionService.Hash("another-grant"))
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	locked := func(ctx context.Context, h string) bool {
+		var got bool
+		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+			var err error
+			got, err = repo.HoldsGrantForUpdate(txCtx, f.connID, h)
+			return err
+		}))
+		return got
+	}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	require.True(t, locked(ctx, hash))
+	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
+	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
+
+	require.NoError(t, f.svc.markGrantDisconnected(context.Background(), recoveryGrant))
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.Equal(t, "reauth_required", conn.Metadata["sender_status"])
+}
+
 // Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the
 // one it retired; a reconnect that swapped the grant in meanwhile leaves the mailbox in place for another try.
 func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {

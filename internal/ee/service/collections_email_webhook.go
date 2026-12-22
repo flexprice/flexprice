@@ -257,30 +257,14 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 		return nil
 	}
 	grantHash := s.EncryptionService.Hash(grantID)
-	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT id, tenant_id, environment_id FROM connections
-		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`, grantHash)
+	holders, err := s.ConnectionRepo.ListGrantHolders(ctx, grantHash)
 	if err != nil {
-		return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+		return err
 	}
-	type ref struct{ id, tenantID, environmentID string }
-	var refs []ref
-	for rows.Next() {
-		var r ref
-		if err := rows.Scan(&r.id, &r.tenantID, &r.environmentID); err != nil {
-			rows.Close()
-			return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
-		}
-		refs = append(refs, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
-	}
-	for _, r := range refs {
-		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, r.tenantID), r.environmentID)
+	for _, h := range holders {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
 		if err := s.DB.WithTx(envCtx, func(txCtx context.Context) error {
-			return s.markConnectionDisconnected(txCtx, r.id, grantHash)
+			return s.markConnectionDisconnected(txCtx, h.ConnectionID, grantHash)
 		}); err != nil {
 			return err
 		}
@@ -292,20 +276,9 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 // notification named. The row is locked and the grant re-checked first, so a reconnect that installed a new grant
 // meanwhile is neither undone nor marked disconnected.
 func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, grantHash string) error {
-	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT 1 FROM connections
-		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 AND status = 'published' AND metadata->>'grant_hash' = $4
-		FOR UPDATE`, id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
-	if err != nil {
-		return ierr.WithError(err).WithHint("Failed to lock the mailbox").Mark(ierr.ErrDatabase)
-	}
-	held := rows.Next()
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return ierr.WithError(err).WithHint("Failed to lock the mailbox").Mark(ierr.ErrDatabase)
-	}
-	if !held {
-		return nil
+	held, err := s.ConnectionRepo.HoldsGrantForUpdate(ctx, id, grantHash)
+	if err != nil || !held {
+		return err
 	}
 	conn, err := s.ConnectionRepo.Get(ctx, id)
 	if err != nil {

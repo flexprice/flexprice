@@ -32,4 +32,17 @@ type Repository interface {
 	// HoldsGrantForShare share-locks the connection until the surrounding transaction ends, so an archive waits for
 	// it, and reports whether it is still published with the grant whose hash is grantHash.
 	HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error)
+	// HoldsGrantForUpdate locks the connection until the surrounding transaction ends when it is still published with
+	// the grant whose hash is grantHash, and reports whether it is; a connection that no longer holds it is not locked.
+	HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error)
+	// ListGrantHolders returns, across tenants and environments, the published Nylas connections holding the grant whose
+	// hash is grantHash. A Nylas notification names only the grant, so the tenant comes from each holder, not ctx.
+	ListGrantHolders(ctx context.Context, grantHash string) ([]*GrantHolder, error)
+}
+
+// GrantHolder is a connection holding a Nylas grant, with the tenant and environment it belongs to.
+type GrantHolder struct {
+	ConnectionID  string
+	TenantID      string
+	EnvironmentID string
 }
