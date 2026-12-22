@@ -66,6 +66,8 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req admindto
 		}
 	}
 
+	service.StartARRBackfillIfEnabled(types.SetEnvironmentID(ctx, env.ID), s.ServiceParams)
+
 	if s.Logger != nil {
 		s.Logger.Info(ctx, "created environment", "environment_id", env.ID, "tenant_id", tenantID, "type", env.Type.String())
 	}

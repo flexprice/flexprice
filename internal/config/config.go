@@ -80,11 +80,13 @@ type Configuration struct {
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Workflows              WorkflowsConfig              `mapstructure:"workflows" validate:"omitempty"`
+	ARR                    ARRConfig                    `mapstructure:"arr" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
+	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -223,8 +225,6 @@ type ExportsConfig struct {
 	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
 	// Overrides email.from_address for exports.
 	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
-	// Enable after workers understand customer filters.
-	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
 	// Allows several export destinations.
 	MultiDestinationEnabled bool `mapstructure:"multi_destination_enabled"`
 }
@@ -1490,6 +1490,13 @@ type EmailEventsConfig struct {
 	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
 }
 
+// ARREventsConfig is the consumer group that updates arr_facts from webhook.topic events.
+type ARREventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"arr-events-consumer"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
+}
+
 type ResendEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
@@ -1510,6 +1517,11 @@ type BillingEntitiesConfig struct {
 }
 
 type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
+
+// ARRConfig holds global ARR waterfall settings; calc_version can be overridden per tenant x env via arr_config.
+type ARRConfig struct {
+	CalcVersion int `mapstructure:"calc_version" default:"1"`
+}
 
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled
@@ -1633,6 +1645,11 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
 	v.SetDefault("workflows.enabled", false)
+	// ARR defaults, for deploys whose config.yaml predates these keys.
+	v.SetDefault("arr_events.enabled", true)
+	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
+	v.SetDefault("arr_events.rate_limit", 50)
+	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {

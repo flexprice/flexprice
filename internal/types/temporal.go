@@ -24,6 +24,7 @@ const (
 	TemporalTaskQueueBilling         TemporalTaskQueue = "billing"
 	TemporalTaskQueueEventDeletion   TemporalTaskQueue = "event_deletion"
 	TemporalTaskQueueWorkflowRuns    TemporalTaskQueue = "workflow_runs"
+	TemporalTaskQueueARR             TemporalTaskQueue = "arr"
 )
 
 // String returns the string representation of the task queue
@@ -45,6 +46,7 @@ func (tq TemporalTaskQueue) Validate() error {
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
 		TemporalTaskQueueWorkflowRuns,
+		TemporalTaskQueueARR,
 	}
 	if lo.Contains(allowedQueues, tq) {
 		return nil
@@ -127,6 +129,9 @@ const (
 	TemporalMarketplaceUsageReportWorkflow                 TemporalWorkflowType = "MarketplaceUsageReportWorkflow"
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
+	TemporalARRComputeWorkflow                             TemporalWorkflowType = "ARRCompute"
+	TemporalARRBackfillWorkflow                            TemporalWorkflowType = "ARRBackfillWorkflow"
+	TemporalARRReplayCronWorkflow                          TemporalWorkflowType = "ARRReplayCron"
 )
 
 // temporalCronWorkflowTypes is the single list of schedule/worker cron workflows (keeps
@@ -147,6 +152,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalMarketplaceUsageReportWorkflow,
 	TemporalRevenueRecognitionBackfillWorkflow,
 	TemporalRevenueRecognitionWorkflow,
+	TemporalARRReplayCronWorkflow,
 }
 
 var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
@@ -235,6 +241,8 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalSubscriptionCreationWorkflow,
 		TemporalTaskProcessingWorkflow,
 		TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
+		TemporalARRComputeWorkflow,
+		TemporalARRBackfillWorkflow,
 	}...)
 	if lo.Contains(allowedWorkflows, w) {
 		return nil
@@ -265,6 +273,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueSubscription
 	case TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
 		return TemporalTaskQueueSubscription
+	case TemporalARRComputeWorkflow, TemporalARRBackfillWorkflow:
+		return TemporalTaskQueueARR
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
 	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow:
@@ -373,6 +383,11 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		return []TemporalWorkflowType{
 			TemporalRunWorkflow,
 		}
+	case TemporalTaskQueueARR:
+		return []TemporalWorkflowType{
+			TemporalARRComputeWorkflow,
+			TemporalARRBackfillWorkflow,
+		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))
 		copy(out, temporalCronWorkflowTypes)
@@ -400,6 +415,7 @@ func GetAllTaskQueues() []TemporalTaskQueue {
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
 		TemporalTaskQueueWorkflowRuns,
+		TemporalTaskQueueARR,
 	}
 }
 
