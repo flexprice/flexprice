@@ -76,8 +76,6 @@ type Tx struct {
 	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
-	// EmailMessage is the client for interacting with the EmailMessage builders.
-	EmailMessage *EmailMessageClient
 	// EmailThread is the client for interacting with the EmailThread builders.
 	EmailThread *EmailThreadClient
 	// Entitlement is the client for interacting with the Entitlement builders.
@@ -346,7 +344,6 @@ func (tx *Tx) init() {
 	tx.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(tx.config)
 	tx.CustomerDeletionRequest = NewCustomerDeletionRequestClient(tx.config)
 	tx.EmailLog = NewEmailLogClient(tx.config)
-	tx.EmailMessage = NewEmailMessageClient(tx.config)
 	tx.EmailThread = NewEmailThreadClient(tx.config)
 	tx.Entitlement = NewEntitlementClient(tx.config)
 	tx.EntitlementGrant = NewEntitlementGrantClient(tx.config)

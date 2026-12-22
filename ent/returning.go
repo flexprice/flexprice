@@ -40,7 +40,6 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
-	"github.com/flexprice/flexprice/ent/emailmessage"
 	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -2092,68 +2091,6 @@ func scanReturningEmailLog(rows *sql.Rows) ([]*EmailLog, error) {
 	var out []*EmailLog
 	for rows.Next() {
 		node := &EmailLog{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*EmailMessage.
-func (_u *EmailMessageUpdate) SaveReturning(ctx context.Context) ([]*EmailMessage, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *EmailMessageUpdate) sqlSaveReturning(ctx context.Context) ([]*EmailMessage, error) {
-	var out []*EmailMessage
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", emailmessage.Table, emailmessage.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningEmailMessage(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*EmailMessage.
-func (_d *EmailMessageDelete) ExecReturning(ctx context.Context) ([]*EmailMessage, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *EmailMessageDelete) sqlExecReturning(ctx context.Context) ([]*EmailMessage, error) {
-	var out []*EmailMessage
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", emailmessage.Table, emailmessage.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningEmailMessage(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningEmailMessage(rows *sql.Rows) ([]*EmailMessage, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*EmailMessage
-	for rows.Next() {
-		node := &EmailMessage{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

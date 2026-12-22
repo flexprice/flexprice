@@ -1552,48 +1552,6 @@ var (
 			},
 		},
 	}
-	// EmailMessagesColumns holds the columns for the "email_messages" table.
-	EmailMessagesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
-		{Name: "created_at", Type: field.TypeTime},
-		{Name: "updated_at", Type: field.TypeTime},
-		{Name: "created_by", Type: field.TypeString, Nullable: true},
-		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "thread_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "direction", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
-		{Name: "provider_message_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
-		{Name: "from_address", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(320)"}},
-		{Name: "from_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(320)"}},
-		{Name: "to_addresses", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "subject", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "body_text", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "attachments", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "sent_at", Type: field.TypeTime},
-	}
-	// EmailMessagesTable holds the schema information for the "email_messages" table.
-	EmailMessagesTable = &schema.Table{
-		Name:       "email_messages",
-		Columns:    EmailMessagesColumns,
-		PrimaryKey: []*schema.Column{EmailMessagesColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "idx_email_messages_thread_sent_at",
-				Unique:  false,
-				Columns: []*schema.Column{EmailMessagesColumns[1], EmailMessagesColumns[7], EmailMessagesColumns[8], EmailMessagesColumns[17]},
-			},
-			{
-				Name:    "idx_email_messages_thread_provider_message",
-				Unique:  true,
-				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[10]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "provider_message_id IS NOT NULL",
-				},
-			},
-		},
-	}
 	// EmailThreadsColumns holds the columns for the "email_threads" table.
 	EmailThreadsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4381,7 +4339,6 @@ var (
 		CustomerDeletionCategoriesTable,
 		CustomerDeletionRequestsTable,
 		EmailLogsTable,
-		EmailMessagesTable,
 		EmailThreadsTable,
 		EntitlementsTable,
 		EntitlementGrantsTable,

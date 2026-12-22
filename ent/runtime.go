@@ -36,7 +36,6 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
-	"github.com/flexprice/flexprice/ent/emailmessage"
 	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -1545,47 +1544,6 @@ func init() {
 	emaillogDescDirection := emaillogFields[19].Descriptor()
 	// emaillog.DefaultDirection holds the default value on creation for the direction field.
 	emaillog.DefaultDirection = types.EmailDirection(emaillogDescDirection.Default.(string))
-	emailmessageMixin := schema.EmailMessage{}.Mixin()
-	emailmessageMixinFields0 := emailmessageMixin[0].Fields()
-	_ = emailmessageMixinFields0
-	emailmessageMixinFields1 := emailmessageMixin[1].Fields()
-	_ = emailmessageMixinFields1
-	emailmessageFields := schema.EmailMessage{}.Fields()
-	_ = emailmessageFields
-	// emailmessageDescTenantID is the schema descriptor for tenant_id field.
-	emailmessageDescTenantID := emailmessageMixinFields0[0].Descriptor()
-	// emailmessage.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
-	emailmessage.TenantIDValidator = emailmessageDescTenantID.Validators[0].(func(string) error)
-	// emailmessageDescStatus is the schema descriptor for status field.
-	emailmessageDescStatus := emailmessageMixinFields0[1].Descriptor()
-	// emailmessage.DefaultStatus holds the default value on creation for the status field.
-	emailmessage.DefaultStatus = emailmessageDescStatus.Default.(string)
-	// emailmessageDescCreatedAt is the schema descriptor for created_at field.
-	emailmessageDescCreatedAt := emailmessageMixinFields0[2].Descriptor()
-	// emailmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
-	emailmessage.DefaultCreatedAt = emailmessageDescCreatedAt.Default.(func() time.Time)
-	// emailmessageDescUpdatedAt is the schema descriptor for updated_at field.
-	emailmessageDescUpdatedAt := emailmessageMixinFields0[3].Descriptor()
-	// emailmessage.DefaultUpdatedAt holds the default value on creation for the updated_at field.
-	emailmessage.DefaultUpdatedAt = emailmessageDescUpdatedAt.Default.(func() time.Time)
-	// emailmessage.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
-	emailmessage.UpdateDefaultUpdatedAt = emailmessageDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// emailmessageDescEnvironmentID is the schema descriptor for environment_id field.
-	emailmessageDescEnvironmentID := emailmessageMixinFields1[0].Descriptor()
-	// emailmessage.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	emailmessage.DefaultEnvironmentID = emailmessageDescEnvironmentID.Default.(string)
-	// emailmessageDescThreadID is the schema descriptor for thread_id field.
-	emailmessageDescThreadID := emailmessageFields[1].Descriptor()
-	// emailmessage.ThreadIDValidator is a validator for the "thread_id" field. It is called by the builders before save.
-	emailmessage.ThreadIDValidator = emailmessageDescThreadID.Validators[0].(func(string) error)
-	// emailmessageDescDirection is the schema descriptor for direction field.
-	emailmessageDescDirection := emailmessageFields[2].Descriptor()
-	// emailmessage.DirectionValidator is a validator for the "direction" field. It is called by the builders before save.
-	emailmessage.DirectionValidator = emailmessageDescDirection.Validators[0].(func(string) error)
-	// emailmessageDescFromAddress is the schema descriptor for from_address field.
-	emailmessageDescFromAddress := emailmessageFields[4].Descriptor()
-	// emailmessage.FromAddressValidator is a validator for the "from_address" field. It is called by the builders before save.
-	emailmessage.FromAddressValidator = emailmessageDescFromAddress.Validators[0].(func(string) error)
 	emailthreadMixin := schema.EmailThread{}.Mixin()
 	emailthreadMixinFields0 := emailthreadMixin[0].Fields()
 	_ = emailthreadMixinFields0

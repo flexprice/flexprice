@@ -46,7 +46,6 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
-	"github.com/flexprice/flexprice/ent/emailmessage"
 	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -171,8 +170,6 @@ type Client struct {
 	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
-	// EmailMessage is the client for interacting with the EmailMessage builders.
-	EmailMessage *EmailMessageClient
 	// EmailThread is the client for interacting with the EmailThread builders.
 	EmailThread *EmailThreadClient
 	// Entitlement is the client for interacting with the Entitlement builders.
@@ -321,7 +318,6 @@ func (c *Client) init() {
 	c.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(c.config)
 	c.CustomerDeletionRequest = NewCustomerDeletionRequestClient(c.config)
 	c.EmailLog = NewEmailLogClient(c.config)
-	c.EmailMessage = NewEmailMessageClient(c.config)
 	c.EmailThread = NewEmailThreadClient(c.config)
 	c.Entitlement = NewEntitlementClient(c.config)
 	c.EntitlementGrant = NewEntitlementGrantClient(c.config)
@@ -498,7 +494,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
 		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
-		EmailMessage:                     NewEmailMessageClient(cfg),
 		EmailThread:                      NewEmailThreadClient(cfg),
 		Entitlement:                      NewEntitlementClient(cfg),
 		EntitlementGrant:                 NewEntitlementGrantClient(cfg),
@@ -602,7 +597,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
 		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
-		EmailMessage:                     NewEmailMessageClient(cfg),
 		EmailThread:                      NewEmailThreadClient(cfg),
 		Entitlement:                      NewEntitlementClient(cfg),
 		EntitlementGrant:                 NewEntitlementGrantClient(cfg),
@@ -692,8 +686,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
-		c.CustomerDeletionRequest, c.EmailLog, c.EmailMessage, c.EmailThread,
-		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
+		c.CustomerDeletionRequest, c.EmailLog, c.EmailThread, c.Entitlement,
+		c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
 		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
 		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
@@ -722,8 +716,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.ContractAssociation, c.Costsheet, c.Coupon, c.CouponApplication,
 		c.CouponAssociation, c.CreditGrant, c.CreditGrantApplication, c.CreditNote,
 		c.CreditNoteLineItem, c.Customer, c.CustomerDeletionCategory,
-		c.CustomerDeletionRequest, c.EmailLog, c.EmailMessage, c.EmailThread,
-		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
+		c.CustomerDeletionRequest, c.EmailLog, c.EmailThread, c.Entitlement,
+		c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
 		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
 		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
@@ -806,8 +800,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CustomerDeletionRequest.mutate(ctx, m)
 	case *EmailLogMutation:
 		return c.EmailLog.mutate(ctx, m)
-	case *EmailMessageMutation:
-		return c.EmailMessage.mutate(ctx, m)
 	case *EmailThreadMutation:
 		return c.EmailThread.mutate(ctx, m)
 	case *EntitlementMutation:
@@ -5327,139 +5319,6 @@ func (c *EmailLogClient) mutate(ctx context.Context, m *EmailLogMutation) (Value
 		return (&EmailLogDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown EmailLog mutation op: %q", m.Op())
-	}
-}
-
-// EmailMessageClient is a client for the EmailMessage schema.
-type EmailMessageClient struct {
-	config
-}
-
-// NewEmailMessageClient returns a client for the EmailMessage from the given config.
-func NewEmailMessageClient(c config) *EmailMessageClient {
-	return &EmailMessageClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `emailmessage.Hooks(f(g(h())))`.
-func (c *EmailMessageClient) Use(hooks ...Hook) {
-	c.hooks.EmailMessage = append(c.hooks.EmailMessage, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `emailmessage.Intercept(f(g(h())))`.
-func (c *EmailMessageClient) Intercept(interceptors ...Interceptor) {
-	c.inters.EmailMessage = append(c.inters.EmailMessage, interceptors...)
-}
-
-// Create returns a builder for creating a EmailMessage entity.
-func (c *EmailMessageClient) Create() *EmailMessageCreate {
-	mutation := newEmailMessageMutation(c.config, OpCreate)
-	return &EmailMessageCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of EmailMessage entities.
-func (c *EmailMessageClient) CreateBulk(builders ...*EmailMessageCreate) *EmailMessageCreateBulk {
-	return &EmailMessageCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *EmailMessageClient) MapCreateBulk(slice any, setFunc func(*EmailMessageCreate, int)) *EmailMessageCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &EmailMessageCreateBulk{err: fmt.Errorf("calling to EmailMessageClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*EmailMessageCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &EmailMessageCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for EmailMessage.
-func (c *EmailMessageClient) Update() *EmailMessageUpdate {
-	mutation := newEmailMessageMutation(c.config, OpUpdate)
-	return &EmailMessageUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *EmailMessageClient) UpdateOne(_m *EmailMessage) *EmailMessageUpdateOne {
-	mutation := newEmailMessageMutation(c.config, OpUpdateOne, withEmailMessage(_m))
-	return &EmailMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *EmailMessageClient) UpdateOneID(id string) *EmailMessageUpdateOne {
-	mutation := newEmailMessageMutation(c.config, OpUpdateOne, withEmailMessageID(id))
-	return &EmailMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for EmailMessage.
-func (c *EmailMessageClient) Delete() *EmailMessageDelete {
-	mutation := newEmailMessageMutation(c.config, OpDelete)
-	return &EmailMessageDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *EmailMessageClient) DeleteOne(_m *EmailMessage) *EmailMessageDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *EmailMessageClient) DeleteOneID(id string) *EmailMessageDeleteOne {
-	builder := c.Delete().Where(emailmessage.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &EmailMessageDeleteOne{builder}
-}
-
-// Query returns a query builder for EmailMessage.
-func (c *EmailMessageClient) Query() *EmailMessageQuery {
-	return &EmailMessageQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeEmailMessage},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a EmailMessage entity by its id.
-func (c *EmailMessageClient) Get(ctx context.Context, id string) (*EmailMessage, error) {
-	return c.Query().Where(emailmessage.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *EmailMessageClient) GetX(ctx context.Context, id string) *EmailMessage {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *EmailMessageClient) Hooks() []Hook {
-	return c.hooks.EmailMessage
-}
-
-// Interceptors returns the client interceptors.
-func (c *EmailMessageClient) Interceptors() []Interceptor {
-	return c.inters.EmailMessage
-}
-
-func (c *EmailMessageClient) mutate(ctx context.Context, m *EmailMessageMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&EmailMessageCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&EmailMessageUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&EmailMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&EmailMessageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown EmailMessage mutation op: %q", m.Op())
 	}
 }
 
@@ -12889,15 +12748,15 @@ type (
 		Connection, Contract, ContractAssociation, Costsheet, Coupon,
 		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
 		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
-		CustomerDeletionRequest, EmailLog, EmailMessage, EmailThread, Entitlement,
-		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
-		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
-		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
-		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
-		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
-		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		CustomerDeletionRequest, EmailLog, EmailThread, Entitlement, EntitlementGrant,
+		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
+		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
+		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
+		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
+		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
+		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
+		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
 		WorkflowDefinitionVersion, WorkflowExecution []ent.Hook
@@ -12909,15 +12768,15 @@ type (
 		Connection, Contract, ContractAssociation, Costsheet, Coupon,
 		CouponApplication, CouponAssociation, CreditGrant, CreditGrantApplication,
 		CreditNote, CreditNoteLineItem, Customer, CustomerDeletionCategory,
-		CustomerDeletionRequest, EmailLog, EmailMessage, EmailThread, Entitlement,
-		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
-		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
-		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
-		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
-		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
-		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		CustomerDeletionRequest, EmailLog, EmailThread, Entitlement, EntitlementGrant,
+		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
+		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
+		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
+		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
+		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
+		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
+		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
 		WorkflowDefinitionVersion, WorkflowExecution []ent.Interceptor
