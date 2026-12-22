@@ -63,24 +63,28 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.Empty(t, sink.Batches)
 	_, err := cfg.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "tokens", "f3": "flag", "f8": "absent"}})
 	require.NoError(t, err)
+	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("reprocess", 1, true)))
+	require.Len(t, sink.Batches, 1)
+	require.Len(t, sink.Batches[0], 1)
+	require.True(t, sink.Batches[0][0].Record.ForceReprocess)
+	require.Equal(t, "America/New_York", sink.Batches[0][0].Timezone)
+
 	evt := usageRollupEvent("e1", 2, false)
 	evt.Timestamp = time.Date(2026, 3, 8, 19, 0, 0, 0, time.UTC)
 	evt.Properties["flag"] = true
 	batch := events.EventBatch{TenantID: "tenant_on", EnvironmentID: "env_1", Events: []*events.Event{evt, evt, usageRollupEvent("e2", 4, false)}}
 	require.NoError(t, svc.processBulkMessage(ctx, scopedMsg(t, batch)))
-	require.Len(t, sink.Batches, 1)
-	require.Len(t, sink.Batches[0], 2)
-	row := sink.Batches[0][0]
+	require.Len(t, sink.Batches, 2)
+	require.Len(t, sink.Batches[1], 2)
+	row := sink.Batches[1][0]
 	require.Equal(t, time.Date(2026, 3, 8, 5, 0, 0, 0, time.UTC), row.LocalDayStart)
 	require.Equal(t, [8]string{"2", "", "true"}, row.Slots)
-	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("reprocess", 1, true)))
-	require.Len(t, sink.Batches, 1)
 	sink.Err = errors.New("unavailable")
 	for range 2 {
 		require.NoError(t, svc.processEvent(ctx, usageRollupEvent("single", 3, false)))
 	}
-	require.Len(t, sink.Batches, 2)
+	require.Len(t, sink.Batches, 3)
 	require.NoError(t, cfg.Delete(ctx))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("archived", 3, false)))
-	require.Len(t, sink.Batches, 2)
+	require.Len(t, sink.Batches, 3)
 }
