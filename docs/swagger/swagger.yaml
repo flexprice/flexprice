@@ -253,6 +253,24 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowActionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowActionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListWorkflowDefinitionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowDefinitionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowsResponse:
     properties:
       items:
@@ -1561,6 +1579,128 @@ definitions:
           items:
             type: string
           type: array
+        type: array
+    type: object
+  ArrWaterfallCustomerCounts:
+    properties:
+      churned:
+        type: integer
+      closing:
+        type: integer
+      new:
+        type: integer
+      opening:
+        type: integer
+    type: object
+  ArrWaterfallItem:
+    properties:
+      change:
+        type: string
+      closing:
+        type: string
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      opening:
+        type: string
+      period_start:
+        type: string
+      product_id:
+        type: string
+      product_name:
+        type: string
+    type: object
+  ArrWaterfallMovements:
+    properties:
+      churn:
+        type: string
+      contraction:
+        type: string
+      expansion:
+        type: string
+      new:
+        type: string
+    type: object
+  ArrWaterfallPeriodTotal:
+    properties:
+      closing:
+        type: string
+      customers:
+        $ref: '#/definitions/ArrWaterfallCustomerCounts'
+      movements:
+        $ref: '#/definitions/ArrWaterfallMovements'
+      ndr:
+        type: string
+      opening:
+        type: string
+      period_end:
+        type: string
+      period_start:
+        type: string
+    type: object
+  ArrWaterfallRequest:
+    properties:
+      classify_by:
+        $ref: '#/definitions/types.ARRWaterfallClassifyBy'
+      currency:
+        type: string
+      customer_ids:
+        items:
+          type: string
+        type: array
+      discounts:
+        $ref: '#/definitions/types.ARRWaterfallDiscounts'
+      end_date:
+        description: YYYY-MM-DD; defaults to current period end
+        type: string
+      granularity:
+        $ref: '#/definitions/types.ARRWaterfallGranularity'
+      include_items:
+        type: boolean
+      limit:
+        type: integer
+      metric:
+        $ref: '#/definitions/types.ARRWaterfallMetric'
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      offset:
+        type: integer
+      plan_ids:
+        items:
+          type: string
+        type: array
+      product_ids:
+        items:
+          type: string
+        type: array
+      start_date:
+        description: YYYY-MM-DD; defaults to 12 months back
+        type: string
+    type: object
+  ArrWaterfallResponse:
+    properties:
+      as_of:
+        type: string
+      currencies:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/ArrWaterfallItem'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+      status:
+        $ref: '#/definitions/types.ARRWaterfallStatus'
+      totals:
+        items:
+          $ref: '#/definitions/ArrWaterfallPeriodTotal'
         type: array
     type: object
   AttributedToCustomerResult:
@@ -5058,6 +5198,21 @@ definitions:
         $ref: '#/definitions/types.WalletType'
     required:
     - currency
+    type: object
+  CreateWorkflowDefinitionRequest:
+    properties:
+      definition:
+        type: object
+      lookup_key:
+        maxLength: 255
+        type: string
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - lookup_key
+    - name
     type: object
   CreditGrantApplicationResponse:
     properties:
@@ -12546,6 +12701,17 @@ definitions:
       name:
         type: string
     type: object
+  UpdateWorkflowDefinitionRequest:
+    properties:
+      definition:
+        type: object
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - name
+    type: object
   UsageAnalyticInstalment:
     properties:
       amount:
@@ -13214,6 +13380,94 @@ definitions:
       customer_id:
         type: string
       pob_id:
+        type: string
+    type: object
+  WorkflowActionResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      title:
+        type: string
+    type: object
+  WorkflowActionSchemaResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      input_schema:
+        type: object
+      kind:
+        type: string
+      name:
+        type: string
+      output_schema:
+        type: object
+      title:
+        type: string
+    type: object
+  WorkflowDefinitionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version:
+        type: integer
+      current_version_id:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  WorkflowDefinitionVersionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      id:
+        type: string
+      schema_version:
+        type: integer
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      trigger_type:
+        $ref: '#/definitions/types.WorkflowTriggerType'
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+      workflow_definition_id:
         type: string
     type: object
   WorkflowExecutionDTO:
@@ -14969,8 +15223,8 @@ definitions:
   types.Duration:
     enum:
     - 3600000000000
-    - 604800000000000
     - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14979,8 +15233,8 @@ definitions:
     type: object
     x-enum-varnames:
     - EntitlementGrantMinDuration
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -17392,6 +17646,7 @@ definitions:
     - feature
     - customer
     - plan
+    - addon
     - subscription
     - invoice
     - payment
@@ -17408,11 +17663,13 @@ definitions:
     - commitment
     - billing_term
     - billing_instalment
+    - workflow_run
     type: string
     x-enum-varnames:
     - SystemEntityTypeFeature
     - SystemEntityTypeCustomer
     - SystemEntityTypePlan
+    - SystemEntityTypeAddon
     - SystemEntityTypeSubscription
     - SystemEntityTypeInvoice
     - SystemEntityTypePayment
@@ -17429,6 +17686,7 @@ definitions:
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
+    - SystemEntityTypeWorkflowRun
   types.TaskStatus:
     enum:
     - PENDING
@@ -18055,6 +18313,8 @@ definitions:
     - marketplace.connection.auth_failed
     - marketplace.usage_flush.completed
     - marketplace.usage_flush.failed
+    - price_sync.completed
+    - price.product_changed
     type: string
     x-enum-varnames:
     - WebhookEventSubscriptionCreated
@@ -18142,6 +18402,8 @@ definitions:
     - WebhookEventMarketplaceConnectionAuthFailed
     - WebhookEventMarketplaceUsageFlushCompleted
     - WebhookEventMarketplaceUsageFlushFailed
+    - WebhookEventPriceSyncCompleted
+    - WebhookEventPriceProductChanged
   types.WindowSize:
     enum:
     - MINUTE
@@ -19110,6 +19372,62 @@ definitions:
       steps:
         type: integer
     type: object
+  types.ARRWaterfallClassifyBy:
+    enum:
+    - customer
+    - product
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallClassifyByCustomer
+    - ARRWaterfallClassifyByProduct
+  types.ARRWaterfallDiscounts:
+    enum:
+    - included
+    - excluded
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallDiscountsIncluded
+    - ARRWaterfallDiscountsExcluded
+  types.ARRWaterfallGranularity:
+    enum:
+    - month
+    - week
+    - day
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallGranularityMonth
+    - ARRWaterfallGranularityWeek
+    - ARRWaterfallGranularityDay
+  types.ARRWaterfallMetric:
+    enum:
+    - arr
+    - mrr
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMetricARR
+    - ARRWaterfallMetricMRR
+  types.ARRWaterfallMovement:
+    enum:
+    - new
+    - expansion
+    - contraction
+    - churn
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMovementNew
+    - ARRWaterfallMovementExpansion
+    - ARRWaterfallMovementContraction
+    - ARRWaterfallMovementChurn
+  types.ARRWaterfallStatus:
+    enum:
+    - disabled
+    - preparing
+    - ready
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallStatusDisabled
+    - ARRWaterfallStatusPreparing
+    - ARRWaterfallStatusReady
   types.BankAccountSource:
     enum:
     - statement
@@ -19712,6 +20030,78 @@ definitions:
       provider:
         type: string
     type: object
+  types.WorkflowActionCategory:
+    enum:
+    - customer
+    - subscription
+    type: string
+    x-enum-varnames:
+    - WorkflowActionCategoryCustomer
+    - WorkflowActionCategorySubscription
+  types.WorkflowActionFilter:
+    properties:
+      categories:
+        items:
+          $ref: '#/definitions/types.WorkflowActionCategory'
+        type: array
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      names:
+        items:
+          type: string
+        type: array
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+    type: object
+  types.WorkflowDefinitionFilter:
+    properties:
+      end_time:
+        type: string
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      lookup_keys:
+        items:
+          type: string
+        type: array
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+    type: object
+  types.WorkflowTriggerType:
+    enum:
+    - manual
+    type: string
+    x-enum-varnames:
+    - WorkflowTriggerTypeManual
   webhookDto.AlertWebhookPayload:
     properties:
       alert_status:
@@ -29737,6 +30127,41 @@ paths:
       tags:
       - Revenue Recognition
       x-scope: read
+  /revenue_reports/arr_waterfall:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when showing ARR or MRR movement across periods (month, week,
+        or day): opening, new, expansion, contraction, churn, closing, unit counts,
+        and NDR, with optional paged per-customer or per-customer-product items.'
+      operationId: getArrWaterfall
+      parameters:
+      - description: ARR waterfall request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/ArrWaterfallRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ArrWaterfallResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get ARR waterfall
+      tags:
+      - Revenue Reports
+      x-scope: read
   /revenue_reports/invoicing_schedule:
     post:
       consumes:
@@ -31589,7 +32014,7 @@ paths:
         Window = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.
         email_config recipients are allowed only for daily, weekly, monthly and manual exports; hourly rejects them.
         entity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config cannot be changed later. Clients should tolerate new entity_type values.
-        origin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage, usage_analytics, events and raw_events exports and for reports with a customer dimension; entity_type customers requires it. Until customer filtered exports are enabled for the deployment, customer_filter and entity_type customers return 400.
+        origin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage, usage_analytics, events and raw_events exports and for reports with a customer dimension; entity_type customers requires it.
         An empty customer_filter exports published customers only; add a status filter to include archived ones. Supported customer_filter fields are filters, metadata, email, billing_entity_id and status; unknown fields and customer id lists are rejected, and limit, offset and sort are ignored.
         A customers export is a snapshot of the customer list at run time and ignores the run window; it allows interval daily, weekly, monthly or manual.
         run_now (manual exports only) starts a run right after creation, optionally over run_window; the response then carries run.workflow_id. If the run cannot start, the request fails and the export is deleted best-effort; if that delete fails, the error names the export id.
@@ -34981,6 +35406,449 @@ paths:
       summary: wallet.updated
       tags:
       - Wallet
+  /workflows/actions:
+    get:
+      description: 'Use when building the workflow editor palette: the actions a workflow
+        can use, with their kind and category.'
+      operationId: listWorkflowActions
+      parameters:
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - customer
+          - subscription
+          type: string
+        name: categories
+        type: array
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: names
+        type: array
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowActionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List workflow actions
+      tags:
+      - Workflow Actions
+  /workflows/actions/{name}:
+    get:
+      description: 'Use when rendering a step''s form: the action''s input and output
+        JSON Schemas. x-entity marks a field filled from an entity list and x-format
+        currency marks a currency field.'
+      operationId: getWorkflowAction
+      parameters:
+      - description: Action name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowActionSchemaResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow action not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow action
+      tags:
+      - Workflow Actions
+  /workflows/actions/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when searching the action palette with filters in the request
+        body, for example by category.
+      operationId: queryWorkflowActions
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowActionFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowActionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow actions
+      tags:
+      - Workflow Actions
+      x-scope: read
+  /workflows/definitions:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when saving a new workflow: a named sequence of actions, such
+        as finding or creating a customer and changing its plan, that later runs through
+        POST /workflows/runs. The definition is validated step by step and saved as
+        version 1. A 400 lists every invalid field in details.errors.'
+      operationId: createWorkflowDefinition
+      parameters:
+      - description: Workflow
+        in: body
+        name: workflow
+        required: true
+        schema:
+          $ref: '#/definitions/CreateWorkflowDefinitionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A workflow with this lookup key already exists
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create workflow definition
+      tags:
+      - Workflow
+  /workflows/definitions/{id}:
+    delete:
+      description: 'Use when retiring a workflow. The workflow is archived: new runs
+        are refused, runs in flight finish, and its lookup key can be used by a new
+        workflow.'
+      operationId: deleteWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SuccessResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete workflow definition
+      tags:
+      - Workflow
+    get:
+      description: Use when you need a workflow and its current definition, for example
+        to open it in the builder.
+      operationId: getWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition
+      tags:
+      - Workflow
+    put:
+      consumes:
+      - application/json
+      description: Use when changing a workflow. Send the name and the whole definition;
+        they are validated and saved as a new version, which new runs use at once.
+        Runs already started keep their version.
+      operationId: updateWorkflowDefinition
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Workflow
+        in: body
+        name: workflow
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateWorkflowDefinitionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Another request saved this workflow at the same time
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update workflow definition
+      tags:
+      - Workflow
+  /workflows/definitions/{id}/version/{version}:
+    get:
+      description: Use when you need the definition of one saved version of a workflow,
+        for example the version a run executed.
+      operationId: getWorkflowDefinitionVersion
+      parameters:
+      - description: Workflow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version number
+        in: path
+        name: version
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionVersionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow or version not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition version
+      tags:
+      - Workflow
+  /workflows/definitions/lookup/{lookup_key}:
+    get:
+      description: Use when you know a workflow's lookup key (for example migrate-to-pro)
+        and need the workflow and its current definition. Archived workflows are not
+        found.
+      operationId: getWorkflowDefinitionByLookupKey
+      parameters:
+      - description: Workflow lookup key
+        in: path
+        name: lookup_key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowDefinitionResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow definition by lookup key
+      tags:
+      - Workflow
+  /workflows/definitions/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when listing or searching the environment's workflows, each
+        with its current version number. Definitions are not included; get a workflow
+        by id for its definition.
+      operationId: queryWorkflowDefinitions
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowDefinitionFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowDefinitionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow definitions
+      tags:
+      - Workflow
+      x-scope: read
   /workflows/search:
     post:
       consumes:

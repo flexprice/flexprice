@@ -3,6 +3,7 @@ package ent
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -63,6 +65,54 @@ func (r *SystemEventRepository) ListStaleUndeliveredWebhooks(ctx context.Context
 		Order(flexent.Desc(systemevent.FieldCreatedAt)).
 		Limit(params.Limit).
 		All(ctx)
+}
+
+// ListByWindow returns system_events rows for the ctx tenant and environment with created_at in [from, to)
+// and event_name in eventNames, ordered by id ascending after afterID.
+func (r *SystemEventRepository) ListByWindow(ctx context.Context, from, to time.Time, eventNames []types.WebhookEventName, afterID string, limit int) ([]*flexent.SystemEvent, error) {
+	if limit <= 0 || len(eventNames) == 0 || !to.After(from) {
+		return nil, nil
+	}
+
+	tenantID := types.GetTenantID(ctx)
+	environmentID := types.GetEnvironmentID(ctx)
+
+	span := StartRepositorySpan(ctx, "system_event", "list_by_window", map[string]interface{}{
+		"tenant_id":      tenantID,
+		"environment_id": environmentID,
+		"limit":          limit,
+	})
+	defer FinishSpan(span)
+
+	preds := []predicate.SystemEvent{
+		systemevent.TenantIDEQ(tenantID),
+		systemevent.EnvironmentIDEQ(environmentID),
+		systemevent.CreatedAtGTE(from),
+		systemevent.CreatedAtLT(to),
+		systemevent.EventNameIn(eventNames...),
+	}
+	if afterID != "" {
+		preds = append(preds, systemevent.IDGT(afterID))
+	}
+
+	rows, err := r.client.Reader(ctx).SystemEvent.Query().
+		Where(preds...).
+		Order(flexent.Asc(systemevent.FieldID)).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list system events").
+			WithReportableDetails(map[string]interface{}{
+				"tenant_id":      tenantID,
+				"environment_id": environmentID,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return rows, nil
 }
 
 // OnConsumed creates a full system_events row when the consumer reads the Kafka message.
