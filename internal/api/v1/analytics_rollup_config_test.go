@@ -22,7 +22,6 @@ func TestAnalyticsRollupConfigHTTP(t *testing.T) {
 	const path = "/analytics/rollup-config"
 	r.POST(path, h.Create)
 	r.GET(path, h.Get)
-	r.PUT(path, h.Update)
 	r.DELETE(path, h.Delete)
 	request := func(env, method, body string, want int) string {
 		t.Helper()
@@ -37,10 +36,8 @@ func TestAnalyticsRollupConfigHTTP(t *testing.T) {
 	request("prod", "POST", `{"tenant_id":"other","environment_id":"test","enabled":true,"property_slots":{"f1":"project"}}`, 201)
 	request("test", "GET", "", 404)
 	require.Contains(t, request("prod", "GET", "", 200), `"environment_id":"prod"`)
-	request("prod", "PUT", `{"enabled":false,"property_slots":{"f1":"project"}}`, 400)
-	const update = `{"version":1,"enabled":false,"property_slots":{"f1":"project"}}`
-	request("prod", "PUT", update, 200)
-	request("prod", "PUT", update, 409)
+	request("prod", "PUT", `{"version":1,"enabled":false,"property_slots":{"f1":"project"}}`, 404)
+	request("prod", "POST", `{"property_slots":{"f1":"project","f2":"team"}}`, 409)
 	request("prod", "DELETE", "", 204)
 	request("prod", "GET", "", 404)
 }

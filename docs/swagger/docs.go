@@ -1207,7 +1207,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+                "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
                 "produces": [
                     "application/json"
                 ],
@@ -1249,75 +1249,13 @@ const docTemplate = `{
                     }
                 }
             },
-            "put": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Analytics"
-                ],
-                "summary": "Update the environment's usage rollup configuration",
-                "operationId": "updateAnalyticsRollupConfig",
-                "parameters": [
-                    {
-                        "description": "Configuration",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/UpdateAnalyticsRollupConfig"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/usageanalytics.RollupConfig"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    }
-                }
-            },
             "post": {
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+                "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1379,7 +1317,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+                "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
                 "produces": [
                     "application/json"
                 ],
@@ -38370,28 +38308,6 @@ const docTemplate = `{
                 }
             }
         },
-        "UpdateAnalyticsRollupConfig": {
-            "type": "object",
-            "required": [
-                "property_slots",
-                "version"
-            ],
-            "properties": {
-                "enabled": {
-                    "type": "boolean"
-                },
-                "property_slots": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "version": {
-                    "type": "integer",
-                    "minimum": 1
-                }
-            }
-        },
         "UpdateBillingEntityRequest": {
             "type": "object",
             "properties": {
@@ -42947,9 +42863,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
+                604800000000000,
                 3600000000000,
-                604800000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -42960,9 +42876,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {

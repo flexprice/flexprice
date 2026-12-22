@@ -1315,7 +1315,7 @@
           "Analytics"
         ],
         "summary": "Get the environment's usage rollup configuration",
-        "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
         "operationId": "getAnalyticsRollupConfig",
         "responses": {
           "200": {
@@ -1375,89 +1375,12 @@
           }
         ]
       },
-      "put": {
-        "tags": [
-          "Analytics"
-        ],
-        "summary": "Update the environment's usage rollup configuration",
-        "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
-        "operationId": "updateAnalyticsRollupConfig",
-        "requestBody": {
-          "description": "Configuration",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateAnalyticsRollupConfig"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/usageanalytics.RollupConfig"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-codegen-request-body-name": "request"
-      },
       "post": {
         "tags": [
           "Analytics"
         ],
         "summary": "Create the environment's usage rollup configuration",
-        "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
         "operationId": "createAnalyticsRollupConfig",
         "requestBody": {
           "description": "Configuration",
@@ -1534,7 +1457,7 @@
           "Analytics"
         ],
         "summary": "Delete the environment's usage rollup configuration",
-        "description": "Slots f1 through f8 keep their property names across updates and archival. Updating requires the current version and complete mapping.",
+        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
         "operationId": "deleteAnalyticsRollupConfig",
         "responses": {
           "204": {
@@ -39988,28 +39911,6 @@
           }
         }
       },
-      "UpdateAnalyticsRollupConfig": {
-        "required": [
-          "property_slots",
-          "version"
-        ],
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "property_slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "version": {
-            "minimum": 1,
-            "type": "integer"
-          }
-        }
-      },
       "UpdateBillingEntityRequest": {
         "type": "object",
         "properties": {
@@ -44538,14 +44439,14 @@
           }
         },
         "enum": [
-          "7200000000000",
+          "604800000000000",
           "3600000000000",
-          "604800000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
+          "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },

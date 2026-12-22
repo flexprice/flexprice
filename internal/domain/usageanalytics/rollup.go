@@ -30,7 +30,7 @@ type RollupConfigRepository interface {
 	// Lookup includes the archived mapping so reactivation preserves historical dimensions.
 	Lookup(ctx context.Context) (*RollupConfig, error)
 	Create(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
-	Update(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
+	SetLifecycle(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 }
 
 type ExpandedUsage struct {

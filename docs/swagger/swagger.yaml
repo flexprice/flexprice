@@ -11865,21 +11865,6 @@ definitions:
     required:
     - config
     type: object
-  UpdateAnalyticsRollupConfig:
-    properties:
-      enabled:
-        type: boolean
-      property_slots:
-        additionalProperties:
-          type: string
-        type: object
-      version:
-        minimum: 1
-        type: integer
-    required:
-    - property_slots
-    - version
-    type: object
   UpdateBillingEntityRequest:
     properties:
       billing_details:
@@ -15126,9 +15111,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15136,9 +15121,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -21873,8 +21858,8 @@ paths:
       x-scope: read
   /analytics/rollup-config:
     delete:
-      description: Slots f1 through f8 keep their property names across updates and
-        archival. Updating requires the current version and complete mapping.
+      description: Property mappings are immutable. Restoring an archived configuration
+        requires the original mapping.
       operationId: deleteAnalyticsRollupConfig
       produces:
       - application/json
@@ -21903,8 +21888,8 @@ paths:
       tags:
       - Analytics
     get:
-      description: Slots f1 through f8 keep their property names across updates and
-        archival. Updating requires the current version and complete mapping.
+      description: Property mappings are immutable. Restoring an archived configuration
+        requires the original mapping.
       operationId: getAnalyticsRollupConfig
       produces:
       - application/json
@@ -21937,8 +21922,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Slots f1 through f8 keep their property names across updates and
-        archival. Updating requires the current version and complete mapping.
+      description: Property mappings are immutable. Restoring an archived configuration
+        requires the original mapping.
       operationId: createAnalyticsRollupConfig
       parameters:
       - description: Configuration
@@ -21973,47 +21958,6 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Create the environment's usage rollup configuration
-      tags:
-      - Analytics
-    put:
-      consumes:
-      - application/json
-      description: Slots f1 through f8 keep their property names across updates and
-        archival. Updating requires the current version and complete mapping.
-      operationId: updateAnalyticsRollupConfig
-      parameters:
-      - description: Configuration
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/UpdateAnalyticsRollupConfig'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/usageanalytics.RollupConfig'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Update the environment's usage rollup configuration
       tags:
       - Analytics
   /analytics/views:
