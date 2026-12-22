@@ -734,11 +734,10 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f3": "user"}}
 	_, err := cfg.Create(ctx, req)
 	s.Require().NoError(err)
+	s.Require().NoError(cfg.Delete(ctx))
 	source := func(r *dto.UsageAnalyticsRequest) { r.Sources = []string{"api"} }
 	_, err = s.query(source)
 	s.Require().NoError(err)
-	s.Require().NoError(cfg.Delete(ctx))
-	req.Enabled = true
 	_, err = cfg.Create(ctx, req)
 	s.Require().NoError(err)
 	result, err := s.query(nil)
