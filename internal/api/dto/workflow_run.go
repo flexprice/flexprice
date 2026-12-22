@@ -67,6 +67,14 @@ type WorkflowRunResponse struct {
 	StartedAt                   *time.Time              `json:"started_at"`
 	CompletedAt                 *time.Time              `json:"completed_at"`
 	CreatedAt                   time.Time               `json:"created_at"`
+	// WorkflowDefinition is returned only when expanded.
+	WorkflowDefinition *WorkflowRunDefinitionResponse `json:"workflow_definition,omitempty"`
+}
+
+// WorkflowRunDefinitionResponse is a run's workflow with the version the run executed.
+type WorkflowRunDefinitionResponse struct {
+	*workflow.WorkflowDefinition
+	Version *WorkflowDefinitionVersionResponse `json:"version"`
 }
 
 func ToWorkflowRunResponse(run *workflow.WorkflowRun, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {

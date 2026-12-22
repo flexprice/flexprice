@@ -13401,6 +13401,33 @@ definitions:
       workflow_type:
         type: string
     type: object
+  WorkflowRunDefinitionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version_id:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        $ref: '#/definitions/WorkflowDefinitionVersionResponse'
+    type: object
   WorkflowRunResponse:
     properties:
       completed_at:
@@ -13422,6 +13449,10 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.WorkflowRunStatus'
+      workflow_definition:
+        allOf:
+        - $ref: '#/definitions/WorkflowRunDefinitionResponse'
+        description: WorkflowDefinition is returned only when expanded.
       workflow_definition_id:
         type: string
       workflow_definition_lookup_key:
@@ -35881,6 +35912,10 @@ paths:
         name: id
         required: true
         type: string
+      - description: 'Comma-separated fields to expand: workflow_definition'
+        in: query
+        name: expand
+        type: string
       produces:
       - application/json
       responses:
@@ -35888,6 +35923,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "403":
           description: Workflows are disabled in this region
           schema:

@@ -30,7 +30,7 @@ const (
 type RunService interface {
 	// CreateRun triggers a run; replayed reports an earlier run returned for the same idempotency key.
 	CreateRun(ctx context.Context, req dto.CreateWorkflowRunRequest) (resp *dto.WorkflowRunResponse, replayed bool, err error)
-	GetRun(ctx context.Context, id string) (*dto.WorkflowRunResponse, error)
+	GetRun(ctx context.Context, id string, expand types.Expand) (*dto.WorkflowRunResponse, error)
 	ListRuns(ctx context.Context, filter *types.WorkflowRunFilter) (*dto.ListWorkflowRunsResponse, error)
 	// MarkStarted moves a queued run to running; final reports a run that already finished.
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
@@ -289,7 +289,7 @@ func (s *runService) markFailedWorkflowClosed(ctx context.Context, run *workflow
 	return s.WorkflowRunRepo.Get(ctx, run.ID)
 }
 
-func (s *runService) GetRun(ctx context.Context, id string) (*dto.WorkflowRunResponse, error) {
+func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand) (*dto.WorkflowRunResponse, error) {
 	if err := requireWorkflowsEnabled(s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -317,7 +317,21 @@ func (s *runService) GetRun(ctx context.Context, id string) (*dto.WorkflowRunRes
 		return nil, err
 	}
 
-	return dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version), nil
+	resp := dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version)
+	if !expand.Has(types.ExpandWorkflowDefinition) {
+		return resp, nil
+	}
+
+	def, err := engine.ParseDefinition(version.Definition)
+	if err != nil {
+		return nil, err
+	}
+
+	resp.WorkflowDefinition = &dto.WorkflowRunDefinitionResponse{
+		WorkflowDefinition: f,
+		Version:            &dto.WorkflowDefinitionVersionResponse{WorkflowDefinitionVersion: version, Definition: def},
+	}
+	return resp, nil
 }
 
 func (s *runService) ListRuns(ctx context.Context, filter *types.WorkflowRunFilter) (*dto.ListWorkflowRunsResponse, error) {
