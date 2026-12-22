@@ -87,7 +87,7 @@ func TestUsageRollupMixed_Integration(t *testing.T) {
 	} {
 		m := &events.MeterUsage{Event: events.Event{TenantID: p.TenantID, EnvironmentID: p.EnvironmentID, ExternalCustomerID: "cust_a", ID: uuid.NewString(), EventName: "usage", Timestamp: item.stamp, IngestedAt: item.stamp, Properties: map[string]any{"user": item.project, "app": item.app}}, MeterID: "meter", QtyTotal: decimal.NewFromInt(item.qty)}
 		records = append(records, m)
-		rows = append(rows, usageanalytics.ExpandedUsage{Record: m, Timezone: "UTC", LocalDayStart: item.stamp.Truncate(24 * time.Hour), Slots: [8]string{0: item.project, 7: item.app}})
+		rows = append(rows, usageanalytics.ExpandedUsage{Record: m, LocalDayStart: item.stamp.Truncate(24 * time.Hour), Slots: [8]string{0: item.project, 7: item.app}})
 	}
 	require.NoError(t, raw.BulkInsertMeterUsage(ctx, records))
 	require.NoError(t, NewExpandedUsageRepository(store).BulkInsert(ctx, rows))
