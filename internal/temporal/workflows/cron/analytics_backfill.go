@@ -17,10 +17,11 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, in models.AnalyticsBackfill
 		return err
 	}
 	// Allow in-flight canonical writes to drain before listing historical days.
-	if wait := scope.Cutover.Add(time.Hour).Sub(workflow.Now(ctx)); wait > 0 {
-		if err := workflow.Sleep(ctx, wait); err != nil {
-			return err
-		}
+	readyAt := scope.Cutover.Add(time.Hour)
+	if workflow.Now(ctx).Before(readyAt) {
+		return temporal.NewNonRetryableApplicationError(
+			"Backfill started too early. Run again at or after "+readyAt.UTC().Format(time.RFC3339Nano),
+			"BackfillTooEarly", nil)
 	}
 	var days []time.Time
 	if err := workflow.ExecuteActivity(ctx, "AnalyticsBackfillDays", scope).Get(ctx, &days); err != nil {

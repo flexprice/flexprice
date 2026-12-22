@@ -5,7 +5,7 @@ Deploy the PostgreSQL and ClickHouse migrations, Temporal cron worker and meter 
 ## Initial activation
 
 1. POST the immutable mapping to `/analytics/rollup-config`. Record the config ID, version and `live_ingestion_from`. The cutover is 15 minutes after creation or restoration. Consumers expand rows ingested at or after it, and the MV processes those inserts normally.
-2. Creation, restoration and repeated POSTs never start a workflow. When ready, use Temporal's Start Workflow action. Select workflow type `AnalyticsBackfillWorkflow`, task queue `cron` and workflow ID `analytics-backfill-<id>-<version>`. Supply only the tenant and environment. The worker reads the config ID, version and cutover from PostgreSQL.
+2. Creation, restoration and repeated POSTs never start a workflow. Start at or after `live_ingestion_from` plus one hour. An earlier run fails immediately with `BackfillTooEarly` and the earliest UTC retry time. Use Temporal's Start Workflow action. Select workflow type `AnalyticsBackfillWorkflow`, task queue `cron` and workflow ID `analytics-backfill-<id>-<version>`. Supply only the tenant and environment. The worker reads the config ID, version and cutover from PostgreSQL.
 
    ```json
    {
@@ -14,7 +14,7 @@ Deploy the PostgreSQL and ClickHouse migrations, Temporal cron worker and meter 
    }
    ```
 
-   Monitor the parent workflow and its child in Temporal. The workflow waits until one hour after the cutover, then processes each UTC event day in one activity. Each activity reads pre-cutover `meter_usage FINAL` in pages of 10,000. A retry starts that day again and skips existing expanded rows. It applies the current customer timezone and property mapping. Historical inserts carry `is_backfill=1` so the incremental MV skips them.
+   Monitor the parent workflow and its child in Temporal. The workflow processes each UTC event day in one activity. Each activity reads pre-cutover `meter_usage FINAL` in pages of 10,000. A retry starts that day again and skips existing expanded rows. It applies the current customer timezone and property mapping. Historical inserts carry `is_backfill=1` so the incremental MV skips them.
 3. The parent finds the UTC dates of historical `local_day_start` values and starts `AnalyticsRollupRebuildWorkflow`. Each replacement covers one tenant, environment and UTC bucket date across all customers. The child aggregates **all** matching expanded rows with FINAL, including live usage. It verifies the staging table, replaces the partition and checks the published sums, counts and maxima by customer, meter, bucket and property slots.
 4. After the rebuild succeeds, the parent marks the same config version complete. There is no separate check for missing live writes or missing expanded rows. GET the config to confirm `backfill_complete`. Until then, analytics reads canonical usage. Billing is unchanged.
 

@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 )
 
@@ -19,7 +20,7 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		var suite testsuite.WorkflowTestSuite
 		env := suite.NewTestWorkflowEnvironment()
-		env.SetStartTime(day)
+		env.SetStartTime(scope.Cutover.Add(time.Hour))
 		env.RegisterWorkflow(AnalyticsRollupRebuildWorkflow)
 		env.RegisterActivityWithOptions(func(_ context.Context, arg models.AnalyticsBackfill) (models.AnalyticsBackfillScope, error) {
 			if arg != in {
@@ -66,4 +67,22 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 		require.Equal(t, fail, env.GetWorkflowError() != nil)
 		require.Equal(t, !fail, published)
 	}
+}
+
+func TestAnalyticsBackfillWorkflowRejectsEarlyStart(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	cutover := time.Date(2026, 1, 1, 10, 15, 0, 0, time.UTC)
+	start := cutover.Add(time.Hour - time.Second)
+	env.SetStartTime(start)
+	env.RegisterActivityWithOptions(func(_ context.Context, in models.AnalyticsBackfill) (models.AnalyticsBackfillScope, error) {
+		return models.AnalyticsBackfillScope{AnalyticsBackfill: in, ConfigID: "config", Version: 1, Cutover: cutover}, nil
+	}, activity.RegisterOptions{Name: "LoadAnalyticsBackfillScope"})
+	env.ExecuteWorkflow(AnalyticsBackfillWorkflow, models.AnalyticsBackfill{TenantID: "tenant", EnvironmentID: "env"})
+	var err *temporal.ApplicationError
+	require.ErrorAs(t, env.GetWorkflowError(), &err)
+	require.True(t, err.NonRetryable())
+	require.Equal(t, "BackfillTooEarly", err.Type())
+	require.Contains(t, err.Message(), "2026-01-01T11:15:00Z")
+	require.True(t, env.Now().Before(cutover.Add(time.Hour)))
 }
