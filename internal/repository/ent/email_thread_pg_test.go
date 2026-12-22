@@ -218,3 +218,36 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 		})
 	}
 }
+
+// A customer message is newer than the answered one by when it was written, and only a same-second tie goes by
+// recording order; the mailbox's own messages never count.
+func TestEmailThreadInboundSinceOrdersByWhenWritten(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second)
+	tests := []struct {
+		name     string
+		sentAt   time.Time
+		answered string
+		want     bool
+	}{
+		{name: "written before the answered message, recorded after it", sentAt: base.Add(-time.Hour), answered: "msg-answered"},
+		{name: "written after the answered message", sentAt: base.Add(time.Minute), answered: "msg-answered", want: true},
+		{name: "same second, recorded after it", sentAt: base, answered: "msg-answered", want: true},
+		{name: "the answered message is not stored", sentAt: base.Add(-time.Hour), answered: "msg-unknown", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newEmailThreadFixture(t)
+			threadID := f.upsert(f.ctx, t, "pthread-4", base)
+			f.record(f.ctx, t, threadID, "msg-answered", emailthread.DirectionInbound, base)
+			f.record(f.ctx, t, threadID, "msg-other", emailthread.DirectionInbound, tt.sentAt)
+
+			got, err := f.repo.InboundSince(f.ctx, threadID, tt.answered, "ar@flex.test")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+
+			own, err := f.repo.InboundSince(f.ctx, threadID, tt.answered, "ap@acme.test")
+			require.NoError(t, err)
+			require.False(t, own, "messages from the mailbox itself never count")
+		})
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // InMemoryEmailThreadStore implements emailthread.Repository for tests. The methods that join connections or email
@@ -172,20 +173,30 @@ func (s *InMemoryEmailThreadStore) GetMessage(ctx context.Context, id string) (*
 func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, answered, mailbox string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	after := -1
+	var after *emailthread.EmailMessage
 	for _, m := range s.messages {
 		if threadInScope(ctx, m.TenantID, m.EnvironmentID) && m.ThreadID == threadID && m.ProviderMessageID == answered {
-			after = s.order[m.ID]
+			after = m
 			break
 		}
 	}
 	for _, m := range s.messages {
 		if threadInScope(ctx, m.TenantID, m.EnvironmentID) && m.ThreadID == threadID && m.Status == types.StatusPublished &&
-			m.Direction == emailthread.DirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) && s.order[m.ID] > after {
+			m.Direction == emailthread.DirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
+			(after == nil || s.writtenAfter(m, after)) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// writtenAfter orders messages by sent_at (unset first), then recording order, as the Postgres store does.
+func (s *InMemoryEmailThreadStore) writtenAfter(m, other *emailthread.EmailMessage) bool {
+	at, otherAt := lo.FromPtr(m.SentAt), lo.FromPtr(other.SentAt)
+	if !at.Equal(otherAt) {
+		return at.After(otherAt)
+	}
+	return s.order[m.ID] > s.order[other.ID]
 }
 
 func (s *InMemoryEmailThreadStore) MarkMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (bool, error) {

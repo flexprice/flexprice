@@ -332,15 +332,18 @@ func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answ
 	span := StartRepositorySpan(ctx, "email_thread", "inbound_since", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
+	// Ordered by when a message was written, as GetReplyTarget picks the answered one; a tie goes by recording order.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		WITH answered AS (
+			SELECT COALESCE(a.sent_at, '-infinity') AS sent_at, a.created_at FROM email_messages a
+			WHERE a.tenant_id = $1 AND a.environment_id = $2 AND a.thread_id = $3 AND a.provider_message_id = $4
+			LIMIT 1)
 		SELECT EXISTS (
 			SELECT 1 FROM email_messages n
 			WHERE n.tenant_id = $1 AND n.environment_id = $2 AND n.thread_id = $3 AND n.status = 'published'
 			  AND n.direction = 'inbound' AND lower(n.from_address) <> lower($5)
-			  AND n.created_at > COALESCE((
-				SELECT a.created_at FROM email_messages a
-				WHERE a.tenant_id = $1 AND a.environment_id = $2 AND a.thread_id = $3 AND a.provider_message_id = $4
-				LIMIT 1), '-infinity'))`,
+			  AND NOT EXISTS (SELECT 1 FROM answered a
+				WHERE (COALESCE(n.sent_at, '-infinity'), n.created_at) <= (a.sent_at, a.created_at)))`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, answered, mailbox)
 	if err != nil {
 		SetSpanError(span, err)

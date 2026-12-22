@@ -1139,6 +1139,31 @@ func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
 	require.False(t, replied(), "the mailbox answered the newer message")
 }
 
+// Messages arrive out of order: a reply to the customer's latest message, by when it was written, covers an earlier
+// message recorded after it.
+func TestReplyToTheLatestMessageCoversAnEarlierOneRecordedLater(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	latest := f.reply("pthread-lost")
+	latest.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, latest, false, false))
+	earlier := f.reply("pthread-lost")
+	earlier.Date = time.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, earlier, false, false))
+	threadID, awaiting := f.threadState(t)
+	require.True(t, awaiting())
+	log := f.consoleReplyLog(sctx, t, threadID, latest.ID)
+
+	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
+	require.NoError(t, err)
+	_, err = f.svc.recordSentReply(sctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: latest.ID},
+		conn, threadID, "On it.", "msg-console")
+	require.NoError(t, err)
+	require.False(t, awaiting(), "the reply answered the latest message, so the earlier one is covered")
+}
+
 // A failed console reply's settlement leaves alone a console reply already recorded: a late customer message that
 // reopened the thread after it stays in Replies.
 func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {

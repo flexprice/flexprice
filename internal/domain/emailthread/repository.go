@@ -35,8 +35,8 @@ type Repository interface {
 	// the thread's mailbox as sender; ErrNotFound when there is no such thread or message.
 	GetReplyTarget(ctx context.Context, invoiceID, threadID string) (*ReplyTarget, error)
 
-	// InboundSince reports whether a live inbound message not from mailbox was recorded in the thread after the
-	// message with the provider id answered (after any, when that message is not stored).
+	// InboundSince reports whether the thread has a live inbound message not from mailbox written after the message
+	// with the provider id answered (by sent_at, then recording order), or any such message when answered is not stored.
 	InboundSince(ctx context.Context, threadID, answered, mailbox string) (bool, error)
 
 	// MarkMessageSent turns the thread's stored inbound copy of a provider message from mailbox into an outbound one.
