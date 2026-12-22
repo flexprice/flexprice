@@ -9211,6 +9211,10 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 	}
 }
 
+// maxEarlyCyclesPerRun bounds the invoices one run raises, because the billing activity sends no heartbeat while
+// they are raised. The next run picks up the rest.
+const maxEarlyCyclesPerRun = 50
+
 // RaiseEarlyCycleInvoices bills the cycle invoice of eligible subscriptions within renewal_invoice_lead_days of
 // their period end. The period-end rollover reuses that invoice through the same idempotency key.
 func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error {
@@ -9220,6 +9224,7 @@ func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error
 	}
 
 	var failures []error
+	raisedCount := 0
 	for _, tenantEnvConfig := range settings {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -9242,7 +9247,9 @@ func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error
 
 		tenantCtx := types.SetTenantID(ctx, tenantEnvConfig.TenantID)
 		tenantCtx = types.SetEnvironmentID(tenantCtx, tenantEnvConfig.EnvironmentID)
-		if err := s.raiseEnvironmentEarlyCycles(tenantCtx, config.RenewalInvoiceLeadDays); err != nil {
+		environmentRaisedCount, err := s.raiseEnvironmentEarlyCycles(tenantCtx, config.RenewalInvoiceLeadDays, maxEarlyCyclesPerRun-raisedCount)
+		raisedCount += environmentRaisedCount
+		if err != nil {
 			s.Logger.Error(tenantCtx, "failed to raise early cycle invoices", "error", err)
 			failures = append(failures, err)
 		}
@@ -9250,7 +9257,9 @@ func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error
 	return errors.Join(failures...)
 }
 
-func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, leadDays int) error {
+// raiseEnvironmentEarlyCycles raises at most limit early cycle invoices in the environment on ctx and returns how
+// many it raised.
+func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, leadDays int, limit int) (int, error) {
 	const pageSize = 100
 	now := clock.Now()
 	filter := types.NewNoLimitSubscriptionFilter()
@@ -9260,42 +9269,65 @@ func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, l
 	filter.TimeRangeFilter = &types.TimeRangeFilter{EndTime: lo.ToPtr(now.AddDate(0, 0, leadDays))}
 	filter.Sort = []*types.SortCondition{{Field: "id", Direction: types.SortDirectionAsc}}
 
+	raisedCount := 0
 	for offset := 0; ; offset += pageSize {
 		filter.Offset = lo.ToPtr(offset)
 		subs, err := s.SubRepo.List(ctx, filter)
 		if err != nil {
-			return err
+			return raisedCount, err
 		}
 
 		for _, sub := range subs {
 			if err := ctx.Err(); err != nil {
-				return err
+				return raisedCount, err
 			}
+			if raisedCount >= limit {
+				s.Logger.Info(ctx, "early cycle invoice limit reached for this run, the next run continues",
+					"max_per_run", maxEarlyCyclesPerRun)
+				return raisedCount, nil
+			}
+
 			subCtx := types.SetUserID(ctx, sub.CreatedBy)
-			if err := s.raiseEarlyCycle(subCtx, sub.ID, leadDays, now); err != nil {
+			raised, err := s.raiseEarlyCycle(subCtx, sub.ID, leadDays, now)
+			if raised {
+				raisedCount++
+			}
+			if err != nil {
 				s.Logger.Error(subCtx, "failed to raise early cycle invoice", "error", err, "subscription_id", sub.ID)
 			}
 		}
 
 		if len(subs) < pageSize {
-			return nil
+			return raisedCount, nil
 		}
 	}
 }
 
-func (s *subscriptionService) raiseEarlyCycle(ctx context.Context, subscriptionID string, leadDays int, now time.Time) error {
+// raiseEarlyCycle bills the subscription's cycle invoice when it is eligible and has none for the current period yet,
+// and reports whether it tried to.
+func (s *subscriptionService) raiseEarlyCycle(ctx context.Context, subscriptionID string, leadDays int, now time.Time) (bool, error) {
 	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(ctx, subscriptionID)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	sub, err := s.SubRepo.Get(ctx, subscriptionID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	eligible, err := s.eligibleForEarlyCycle(ctx, sub, leadDays, now)
 	if err != nil || !eligible {
-		return err
+		return false, err
+	}
+
+	// A cycle invoice already there is left alone, so later runs spend their limit on subscriptions still waiting.
+	existing, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+		string(types.InvoiceBillingReasonSubscriptionCycle))
+	if err != nil && !ierr.IsNotFound(err) {
+		return false, err
+	}
+	if existing != nil {
+		return false, nil
 	}
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
@@ -9309,9 +9341,9 @@ func (s *subscriptionService) raiseEarlyCycle(ctx context.Context, subscriptionI
 	}, paymentParams, types.InvoiceFlowRenewal, false)
 	// An earlier run already finalized this period's cycle invoice.
 	if ierr.IsAlreadyExists(err) {
-		return nil
+		return true, nil
 	}
-	return err
+	return true, err
 }
 
 // eligibleForEarlyCycle reports whether sub is inside its lead window, renews into another period and bills no

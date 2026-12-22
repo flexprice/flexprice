@@ -117,7 +117,7 @@ type SubscriptionConfig struct {
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
 	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
 	// RenewalInvoiceLeadDays bills the cycle invoice this many days before the period ends, for standalone and parent
-	// subscriptions whose charges, including grouped children's, are all fixed. Zero bills at period end.
+	// subscriptions with no usage charges, including grouped children's. Zero bills at period end.
 	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days" validate:"min=0"`
 }
 

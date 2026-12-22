@@ -12167,6 +12167,40 @@ func (s *SubscriptionServiceSuite) TestRaiseEarlyCycleInvoices() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestRaiseEarlyCycleInvoicesLimit() {
+	s.SetupTest()
+	s.WithEnvironment("env_early_cycle")
+	ctx := s.GetContext()
+	settingsSvc := NewSettingsService(s.service.(*subscriptionService).ServiceParams).(*settingsService)
+	s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+		GracePeriodDays:        3,
+		RenewalInvoiceLeadDays: 5,
+	}))
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	s.Require().NoError(err)
+	invoiceConfig.AutoFinalize = false
+	s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, invoiceConfig))
+
+	renewsAt := clock.Now().Truncate(time.Second).Add(72 * time.Hour)
+	for range maxEarlyCyclesPerRun + 1 {
+		s.seedEarlyCycleSubscription(renewsAt, types.InvoiceCadenceAdvance)
+	}
+
+	cycleCount := func() int {
+		filter := types.NewNoLimitInvoiceFilter()
+		filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
+		cycles, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+		s.Require().NoError(err)
+		return len(cycles)
+	}
+
+	// The first run stops at the limit. The next one skips the drafts already raised and bills the one left.
+	s.Require().NoError(s.service.RaiseEarlyCycleInvoices(ctx))
+	s.Equal(maxEarlyCyclesPerRun, cycleCount())
+	s.Require().NoError(s.service.RaiseEarlyCycleInvoices(ctx))
+	s.Equal(maxEarlyCyclesPerRun+1, cycleCount())
+}
+
 // addEarlyCycleUsageItem attaches a usage line item active from start until end; a zero end leaves it open.
 func (s *SubscriptionServiceSuite) addEarlyCycleUsageItem(sub *subscription.Subscription, start, end time.Time) {
 	ctx := s.GetContext()
