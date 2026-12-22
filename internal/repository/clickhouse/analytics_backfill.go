@@ -2,19 +2,19 @@ package clickhouse
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strings"
 	"time"
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/ext"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/google/uuid"
 )
 
 // AnalyticsBackfillStore uses the same connection and insert layout as live ingestion.
@@ -42,6 +42,10 @@ func (r *AnalyticsBackfillStore) Days(ctx context.Context, before time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
+	return scanAnalyticsDays(rows)
+}
+
+func scanAnalyticsDays(rows driver.Rows) ([]time.Time, error) {
 	defer rows.Close()
 	var days []time.Time
 	for rows.Next() {
@@ -143,25 +147,47 @@ func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time,
 	return missing, nil
 }
 
-func (r *AnalyticsBackfillStore) Insert(ctx context.Context, configID string, version int64, rows []usageanalytics.ExpandedUsage) error {
-	if len(rows) == 0 {
-		return nil
+// RollupDays finds affected partitions even when an earlier run completed expansion.
+func (r *AnalyticsBackfillStore) RollupDays(ctx context.Context) ([]time.Time, error) {
+	rows, err := r.store.GetConn().Query(backfillQuery(ctx), `SELECT DISTINCT toStartOfDay(local_day_start,'UTC') AS day
+ FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1 ORDER BY day`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		return nil, err
 	}
-	// Include the ordered identities and versions: partial retries can have a smaller payload.
-	digest := sha256.New()
-	encoder := json.NewEncoder(digest)
-	if err := encoder.Encode([]string{types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}); err != nil {
+	return scanAnalyticsDays(rows)
+}
+
+// RebuildPartition replaces all customers in one physical partition. Each attempt
+// stages from scratch, including live rows that share the same bucket date.
+func (r *AnalyticsBackfillStore) RebuildPartition(ctx context.Context, day time.Time) error {
+	conn := r.store.GetConn()
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	end := day.Add(24 * time.Hour)
+	stage := "analytics_rollup_stage_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = conn.Exec(cleanup, "DROP TABLE IF EXISTS "+stage)
+	}()
+	if err := conn.Exec(ctx, "CREATE TABLE "+stage+" AS analytics_rollup_daily"); err != nil {
 		return err
 	}
-	for _, row := range rows {
-		m := row.Record
-		if err := encoder.Encode([]any{m.ExternalCustomerID, m.MeterID, m.Timestamp.Unix(), m.ID, m.IngestedAt.UnixMilli()}); err != nil {
-			return err
-		}
+	if err := conn.Exec(backfillQuery(ctx), `INSERT INTO `+stage+`
+ SELECT tenant_id,environment_id,external_customer_id,local_day_start AS bucket_start,meter_id,
+ f1,f2,f3,f4,f5,f6,f7,f8,sum(toDecimal128(qty_total,15)),toInt64(count()),max(qty_total)
+ FROM meter_usage_expanded FINAL WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<?
+ AND local_day_start>=? AND local_day_start<?
+ GROUP BY tenant_id,environment_id,external_customer_id,local_day_start,meter_id,f1,f2,f3,f4,f5,f6,f7,f8`,
+		tenant, env, day, end.Add(48*time.Hour), day, end); err != nil {
+		return err
 	}
-	token := fmt.Sprintf("analytics:%s:%d:%x", configID, version, digest.Sum(nil))
-	ctx = ch.Context(ctx, ch.WithSettings(ch.Settings{"insert_deduplicate": 1, "insert_deduplication_token": token, "deduplicate_blocks_in_dependent_materialized_views": 1, "async_insert": 0}))
-	return r.BulkInsert(ctx, rows)
+	if err := r.verifyBuckets(ctx, day, stage); err != nil {
+		return err
+	}
+	if err := conn.Exec(ctx, `ALTER TABLE analytics_rollup_daily REPLACE PARTITION (?,?,?) FROM `+stage, tenant, env, day.Year()*10000+int(day.Month())*100+day.Day()); err != nil {
+		return err
+	}
+	return r.VerifyBuckets(ctx, day)
 }
 
 // Check each canonical identity and version, including the live overlap up
@@ -179,10 +205,13 @@ func (r *AnalyticsBackfillStore) VerifyDay(ctx context.Context, day, before time
 	return r.check(ctx, query, append(args, args...)...)
 }
 
-// A UTC event day can contribute to two UTC bucket dates. Verify whole
-// buckets, including concurrent live events, at the exact MV grain.
+// VerifyBuckets checks the published table at the exact MV grain.
 func (r *AnalyticsBackfillStore) VerifyBuckets(ctx context.Context, day time.Time) error {
-	const query = `SELECT count() FROM (
+	return r.verifyBuckets(ctx, day, "analytics_rollup_daily")
+}
+
+func (r *AnalyticsBackfillStore) verifyBuckets(ctx context.Context, day time.Time, table string) error {
+	query := `SELECT count() FROM (
  SELECT external_customer_id,meter_id,bucket_start,f1,f2,f3,f4,f5,f6,f7,f8 FROM (
  SELECT external_customer_id,meter_id,local_day_start AS bucket_start,f1,f2,f3,f4,f5,f6,f7,f8,
  toDecimal128(qty_total,15) AS q,toInt64(1) AS n,qty_total AS peak,0 AS daily
@@ -191,7 +220,7 @@ func (r *AnalyticsBackfillStore) VerifyBuckets(ctx context.Context, day time.Tim
  UNION ALL
  SELECT external_customer_id,meter_id,bucket_start,f1,f2,f3,f4,f5,f6,f7,f8,
  -quantity AS q,-event_count AS n,max_qty AS peak,1 AS daily
- FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=? AND bucket_start>=? AND bucket_start<?)
+ FROM ` + table + ` WHERE tenant_id=? AND environment_id=? AND bucket_start>=? AND bucket_start<?)
  GROUP BY external_customer_id,meter_id,bucket_start,f1,f2,f3,f4,f5,f6,f7,f8
  HAVING sum(n)!=0 OR sum(q)!=0 OR maxIf(peak,daily=0)!=maxIf(peak,daily=1) LIMIT 1)`
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)

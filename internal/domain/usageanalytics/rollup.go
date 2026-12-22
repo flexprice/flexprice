@@ -39,6 +39,7 @@ type RollupConfigRepository interface {
 type ExpandedUsage struct {
 	Record        *events.MeterUsage
 	LocalDayStart time.Time
+	IsBackfill    bool
 	Slots         [8]string
 }
 

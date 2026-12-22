@@ -22,6 +22,13 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 	env.SetStartTime(day)
 	days := func(context.Context, models.AnalyticsBackfill) ([]time.Time, error) { return []time.Time{day}, nil }
 	env.RegisterActivityWithOptions(days, activity.RegisterOptions{Name: "AnalyticsBackfillDays"})
+	env.RegisterActivityWithOptions(days, activity.RegisterOptions{Name: "AnalyticsRollupDays"})
+	env.RegisterWorkflow(AnalyticsRollupRebuildWorkflow)
+	rebuilt := false
+	env.RegisterActivityWithOptions(func(_ context.Context, arg models.AnalyticsBackfill) error {
+		rebuilt = arg.Day.Equal(day) && !env.Now().Before(day.Add(50*time.Hour))
+		return nil
+	}, activity.RegisterOptions{Name: "RebuildAnalyticsPartition"})
 	attempts := 0
 	var checkpoints []string
 	env.RegisterActivityWithOptions(func(_ context.Context, arg models.AnalyticsBackfill) (*models.AnalyticsCursor, error) {
@@ -41,6 +48,7 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 	require.Equal(t, []string{"last", "last"}, checkpoints)
 	var verify models.AnalyticsBackfill
 	require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(continuation.Input, &verify))
+	require.True(t, rebuilt)
 	require.True(t, verify.Verifying)
 	require.True(t, verify.Watermark.After(in.Cutover))
 	require.Nil(t, verify.Cursor)

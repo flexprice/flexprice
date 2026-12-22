@@ -122,6 +122,7 @@ const (
 	TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow TemporalWorkflowType = "MarketplaceSubscriptionFinalUsageFlushWorkflow"
 	TemporalMarketplaceUsageSnapshotWorkflow               TemporalWorkflowType = "MarketplaceUsageSnapshotWorkflow"
 	TemporalMarketplaceUsageReportWorkflow                 TemporalWorkflowType = "MarketplaceUsageReportWorkflow"
+	TemporalAnalyticsRollupRebuildWorkflow                 TemporalWorkflowType = "AnalyticsRollupRebuildWorkflow"
 	TemporalAnalyticsBackfillWorkflow                      TemporalWorkflowType = "AnalyticsBackfillWorkflow"
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
@@ -144,6 +145,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalMarketplaceUsageSnapshotWorkflow,
 	TemporalMarketplaceUsageReportWorkflow,
 	TemporalAnalyticsBackfillWorkflow,
+	TemporalAnalyticsRollupRebuildWorkflow,
 	TemporalRevenueRecognitionBackfillWorkflow,
 	TemporalRevenueRecognitionWorkflow,
 }

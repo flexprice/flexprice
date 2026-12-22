@@ -36,10 +36,10 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	require.Len(t, after, 1)
 	require.Equal(t, "b", after[0].ID)
 	bucket := types.FloorToStartOfDay(day, "Asia/Kolkata").UTC()
-	row := usageanalytics.ExpandedUsage{Record: page[0], LocalDayStart: bucket, Slots: [8]string{"p"}}
-	require.NoError(t, repo.Insert(ctx, "fixture", 1, []usageanalytics.ExpandedUsage{row}))
+	row := usageanalytics.ExpandedUsage{IsBackfill: true, Record: page[0], LocalDayStart: bucket, Slots: [8]string{"p"}}
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
 	// Retry the identical block before verifying the partial write.
-	require.NoError(t, repo.Insert(ctx, "fixture", 1, []usageanalytics.ExpandedUsage{row}))
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
 	// Lost acknowledgement after a partial write. A new attempt sends only b.
 	page, _, err = repo.Page(ctx, day, cut, nil)
 	require.NoError(t, err)
@@ -47,16 +47,35 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	require.Equal(t, "b", page[0].ID)
 	require.ErrorContains(t, repo.VerifyDay(ctx, day, cut), "mismatch")
 	row.Record = page[0]
-	require.NoError(t, repo.Insert(ctx, "fixture", 1, []usageanalytics.ExpandedUsage{row}))
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
 	page, _, err = repo.Page(ctx, day, cut, nil)
 	require.NoError(t, err)
 	require.Empty(t, page)
 	require.NoError(t, repo.VerifyDay(ctx, day, cut))
-	require.NoError(t, repo.VerifyBuckets(ctx, day.Add(-24*time.Hour)))
+	partitions, err := repo.RollupDays(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []time.Time{day.Add(-24 * time.Hour)}, partitions)
+	var count int64
+	require.NoError(t, conn.QueryRow(ctx, `SELECT sum(event_count) FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=?`, tenant, "env").Scan(&count))
+	require.Zero(t, count)
 	require.ErrorContains(t, repo.VerifyDay(ctx, day, cut.Add(time.Second)), "mismatch")
+	// Live usage shares the partition and must survive every replacement.
+	live := *row.Record
+	live.ID = "live"
+	live.IngestedAt = cut
+	row.Record = &live
+	row.IsBackfill = false
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
+	require.NoError(t, repo.VerifyDay(ctx, day, cut.Add(time.Second)))
+	for range 2 {
+		require.NoError(t, repo.RebuildPartition(ctx, partitions[0]))
+		require.NoError(t, conn.QueryRow(ctx, `SELECT sum(event_count) FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=?`, tenant, "env").Scan(&count))
+		require.Equal(t, int64(3), count)
+	}
 	// A duplicate live delivery changes the additive MV even when FINAL collapses the source.
 	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
-	require.ErrorContains(t, repo.VerifyBuckets(ctx, day.Add(-24*time.Hour)), "mismatch")
+	require.ErrorContains(t, repo.VerifyBuckets(ctx, partitions[0]), "mismatch")
+	require.NoError(t, repo.RebuildPartition(ctx, partitions[0]))
 }
 
 func TestAnalyticsBackfillPage_Integration(t *testing.T) {
@@ -75,9 +94,9 @@ func TestAnalyticsBackfillPage_Integration(t *testing.T) {
 	require.NotNil(t, next)
 	rows := make([]usageanalytics.ExpandedUsage, len(page))
 	for i, m := range page {
-		rows[i] = usageanalytics.ExpandedUsage{Record: m, LocalDayStart: day}
+		rows[i] = usageanalytics.ExpandedUsage{IsBackfill: true, Record: m, LocalDayStart: day}
 	}
-	require.NoError(t, repo.Insert(ctx, "fixture", 1, rows))
+	require.NoError(t, repo.BulkInsert(ctx, rows))
 	page, next, err = repo.Page(ctx, day, cut, nil)
 	require.NoError(t, err)
 	require.Empty(t, page)
@@ -86,7 +105,7 @@ func TestAnalyticsBackfillPage_Integration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	require.Nil(t, next)
-	require.NoError(t, repo.Insert(ctx, "fixture", 1, []usageanalytics.ExpandedUsage{{Record: page[0], LocalDayStart: day}}))
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{{IsBackfill: true, Record: page[0], LocalDayStart: day}}))
 	require.NoError(t, repo.VerifyDay(ctx, day, cut))
-	require.NoError(t, repo.VerifyBuckets(ctx, day))
+	require.NoError(t, repo.RebuildPartition(ctx, day))
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -16,9 +17,11 @@ import (
 type AnalyticsBackfillStore interface {
 	Days(context.Context, time.Time) ([]time.Time, error)
 	Page(context.Context, time.Time, time.Time, *models.AnalyticsCursor) ([]*events.MeterUsage, *models.AnalyticsCursor, error)
-	Insert(context.Context, string, int64, []usageanalytics.ExpandedUsage) error
+	BulkInsert(context.Context, []usageanalytics.ExpandedUsage) error
 	VerifyDay(context.Context, time.Time, time.Time) error
 	VerifyBuckets(context.Context, time.Time) error
+	RollupDays(context.Context) ([]time.Time, error)
+	RebuildPartition(context.Context, time.Time) error
 }
 
 type AnalyticsBackfillActivities struct {
@@ -69,12 +72,13 @@ func (a *AnalyticsBackfillActivities) BackfillAnalyticsPage(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
+		row.IsBackfill = true
 		rows = append(rows, row)
 	}
 	if _, _, err := a.scope(ctx, in); err != nil {
 		return nil, err
 	}
-	if err := a.Store.Insert(ctx, cfg.ID, cfg.Version, rows); err != nil {
+	if err := a.Store.BulkInsert(ctx, rows); err != nil {
 		return nil, err
 	}
 	return next, nil
@@ -94,6 +98,25 @@ func (a *AnalyticsBackfillActivities) VerifyAnalyticsDay(ctx context.Context, in
 		}
 	}
 	return nil
+}
+
+func (a *AnalyticsBackfillActivities) AnalyticsRollupDays(ctx context.Context, in models.AnalyticsBackfill) ([]time.Time, error) {
+	ctx, _, err := a.scope(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return a.Store.RollupDays(ctx)
+}
+
+func (a *AnalyticsBackfillActivities) RebuildAnalyticsPartition(ctx context.Context, in models.AnalyticsBackfill) error {
+	ctx, _, err := a.scope(ctx, in)
+	if err != nil {
+		return err
+	}
+	if in.Day.IsZero() || !in.Day.Equal(in.Day.UTC().Truncate(24*time.Hour)) || clock.Now().Before(models.AnalyticsPartitionReadyAt(in.Day)) {
+		return temporal.NewNonRetryableApplicationError("rollup partition is open or misaligned", "InvalidPartition", nil)
+	}
+	return a.Store.RebuildPartition(ctx, in.Day.UTC())
 }
 
 func (a *AnalyticsBackfillActivities) PublishAnalyticsBackfill(ctx context.Context, in models.AnalyticsBackfill) error {
