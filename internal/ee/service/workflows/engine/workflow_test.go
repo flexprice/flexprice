@@ -155,7 +155,6 @@ const exampleWorkflowDefinition = `{
      "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"},
        "plan_id": "plan_pro",
-       "replace": "any",
        %s,
        "currency": "usd", "billing_cycle": "anniversary", "billing_period": %s
      }}
@@ -224,7 +223,7 @@ func TestValidate(t *testing.T) {
 		{name: "duplicate step id", def: strings.Replace(manyCustomers(2), `"c1"`, `"c0"`, 1), wantPaths: []string{"steps.c0"}},
 		{
 			name:      "unknown input name",
-			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"replace": "any"`, `"replaces": "any"`, 1),
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro",`, `"plan_id": "plan_pro", "replaces": "any",`, 1),
 			wantPaths: []string{"steps.plan.inputs.replaces"},
 		},
 		{

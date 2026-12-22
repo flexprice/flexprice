@@ -29,13 +29,10 @@ func subscriptionActions() []*Action {
 	}
 }
 
-const ReplaceAny = "any"
-
 // ChangePlanInput is flat: currency to payment terms apply only when the customer has no subscription.
 type ChangePlanInput struct {
 	CustomerID        string                  `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
 	PlanID            string                  `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
-	Replace           string                  `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
 	ChangeAt          types.ScheduleType      `json:"change_at,omitempty" jsonschema:"title=When,default=immediate"`
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior" validate:"required" jsonschema:"title=Proration"`
 
