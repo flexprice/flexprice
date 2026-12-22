@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // Nylas webhook types the dunning inbox handles; others are acknowledged and ignored.
@@ -94,8 +95,16 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 			return err
 		}
 	}
+	inv, err := s.InvoiceRepo.Get(ctx, match.EntityID)
+	if ierr.IsNotFound(err) {
+		s.Logger.Info(ctx, "dunning thread's invoice is gone, ignoring its message", "thread_id", match.ThreadID)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 
-	row := nylasMessageRow(match.ThreadID, msg)
+	row := nylasMessageRow(match, inv.CustomerID, msg)
 	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
 	// filed as sent is the merchant's: it is outbound and answers the customer. Until then it is stored inbound and leaves
 	// the reply state alone, so the console never shows a forged message as the merchant's.
@@ -106,13 +115,13 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 			return err
 		}
 		if sent {
-			row.Direction = emailthread.DirectionOutbound
+			asMailboxMessage(row, match.MailboxAddress)
 		}
 	}
-	if fromMailbox && row.Direction == emailthread.DirectionInbound {
+	if fromMailbox && row.Direction == types.EmailDirectionInbound {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	}
-	recorded, err := s.storeNylasMessage(ctx, row, match.MailboxAddress, !fromMailbox || row.Direction == emailthread.DirectionOutbound)
+	recorded, err := s.storeNylasMessage(ctx, row, match.MailboxAddress, !fromMailbox || row.Direction == types.EmailDirectionOutbound)
 	if err != nil {
 		return err
 	}
@@ -124,20 +133,31 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 
 // storeNylasMessage records the message in its thread and, when it may move the reply state, sets it.
 // It reports whether the message was new to the thread or newly known as sent.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row *emailthread.EmailMessage, mailbox string, updatesReplyState bool) (bool, error) {
+func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, mailbox string, updatesReplyState bool) (bool, error) {
 	recorded := false
-	outbound := row.Direction == emailthread.DirectionOutbound
+	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
+	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := lockThreadInvoice(txCtx, s.ServiceParams, row.ThreadID); err != nil {
+		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
-		var err error
-		if _, recorded, err = s.EmailThreadRepo.RecordMessage(txCtx, row); err != nil {
+		id, isNew, err := s.EmailLogRepo.RecordThreadMessage(txCtx, row)
+		if err != nil {
 			return err
+		}
+		recorded = isNew
+		if isNew {
+			if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
+				return err
+			}
+		}
+		if id == "" {
+			s.Logger.Info(txCtx, "provider message is already stored outside this thread, ignoring", "thread_id", threadID)
+			return nil
 		}
 		if !recorded && outbound {
 			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
-			if recorded, err = s.EmailThreadRepo.MarkMessageSent(txCtx, row.ThreadID, row.ProviderMessageID, mailbox); err != nil {
+			if recorded, err = s.EmailLogRepo.MarkMessageSent(txCtx, threadID, providerMessageID, mailbox); err != nil {
 				return err
 			}
 		}
@@ -147,27 +167,24 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emailthrea
 		if outbound {
 			// The echo of a reply sent from the console cannot say which message it answered; the console's own
 			// recording decides that under this lock (InboundSince), so the echo leaves the state alone meanwhile.
-			held, err := consoleAnswerHeld(txCtx, s.ServiceParams, row.ThreadID, mailbox)
+			held, err := consoleAnswerHeld(txCtx, s.ServiceParams, threadID, mailbox)
 			if err != nil || held {
 				return err
 			}
 		}
-		if err := s.EmailThreadRepo.SetReplyState(txCtx, row.ThreadID, !outbound, row.SentAt); err != nil {
+		if err := s.EmailThreadRepo.SetReplyState(txCtx, threadID, !outbound, sentAt); err != nil {
 			return err
 		}
 		if !outbound {
-			return s.EmailThreadRepo.ReopenAfterConsoleAnswer(txCtx, row.ThreadID, row.ProviderMessageID)
+			return s.EmailThreadRepo.ReopenAfterConsoleAnswer(txCtx, threadID, id)
 		}
 		return nil
 	})
 	return recorded, err
 }
 
-// emailMetaAnsweredMessage is the provider id of the customer message a console reply answered.
-const emailMetaAnsweredMessage = emaillog.MetaAnsweredMessage
-
-// nylasMessageRow is a provider message as a dunning thread stores it, inbound until shown otherwise.
-func nylasMessageRow(threadID string, msg *nylas.Message) *emailthread.EmailMessage {
+// nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
+func nylasMessageRow(match *emailthread.GrantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
 	from, fromName := "", ""
 	if len(msg.From) > 0 {
 		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
@@ -184,12 +201,36 @@ func nylasMessageRow(threadID string, msg *nylas.Message) *emailthread.EmailMess
 	}
 	// The quoted history is dropped so the thread shows only what the sender wrote.
 	reply, _ := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
-	return &emailthread.EmailMessage{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
-		Direction: emailthread.DirectionInbound, ProviderMessageID: msg.ID,
-		FromAddress: from, FromName: fromName, ToAddresses: to, Subject: msg.Subject,
-		BodyText: reply, SentAt: sentAt,
+	return &emaillog.EmailLog{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
+		EntityType:        match.EntityType,
+		EntityID:          match.EntityID,
+		CustomerID:        customerID,
+		TemplateKey:       types.EmailTemplateCustomerReply,
+		Trigger:           types.EmailTriggerInbound,
+		FromAddress:       from,
+		ReplyTo:           from,
+		ToAddresses:       to,
+		Subject:           msg.Subject,
+		Provider:          types.EmailProviderNylas,
+		ProviderMessageID: lo.ToPtr(msg.ID),
+		DeliveryStatus:    types.EmailDeliveryStatusReceived,
+		SentAt:            &sentAt,
+		Direction:         types.EmailDirectionInbound,
+		EmailThreadID:     lo.ToPtr(match.ThreadID),
+		ConnectionID:      lo.ToPtr(match.ConnectionID),
+		FromName:          lo.EmptyableToPtr(fromName),
+		BodyText:          lo.EmptyableToPtr(reply),
 	}
+}
+
+// asMailboxMessage turns a stored message into one the merchant sent from the mailbox itself.
+func asMailboxMessage(row *emaillog.EmailLog, mailbox string) {
+	row.Direction = types.EmailDirectionOutbound
+	row.TemplateKey = types.EmailTemplateMailboxMessage
+	row.Trigger = types.EmailTriggerExternal
+	row.DeliveryStatus = types.EmailDeliveryStatusSent
+	row.ReplyTo = strings.ToLower(mailbox)
 }
 
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
@@ -311,7 +352,7 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 		if err != nil {
 			return err
 		}
-		if latest == nil || latest.Direction != emailthread.DirectionOutbound || !latest.AfterChain {
+		if latest == nil || latest.Direction != types.EmailDirectionOutbound || !latest.AfterChain {
 			return nil
 		}
 		return p.EmailThreadRepo.SetReplyState(txCtx, threadID, false, latest.SentAt)

@@ -69,7 +69,7 @@ func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	p := ServiceParams{ConnectionRepo: testutil.NewInMemoryConnectionStore(), Config: &config.Configuration{}}
 	p.Config.Email.Nylas.APIKey = "key"
 	s := &emailNotificationService{ServiceParams: p}
-	e := &emaillog.EmailLog{Metadata: map[string]string{emailMetaNylasConnectionID: "conn_gone"}}
+	e := &emaillog.EmailLog{ConnectionID: lo.ToPtr("conn_gone")}
 
 	err := s.mailboxUsable(ctx, e)
 	require.True(t, ierr.IsInvalidOperation(err), "a queued mailbox email moves to the shared sender: %v", err)

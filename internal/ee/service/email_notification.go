@@ -91,6 +91,8 @@ type outgoingEmail struct {
 	skipReason string
 	// metadata is stored on the email log, for example the text a composer renders.
 	metadata types.Metadata
+	// bodyText is what the email says without its layout, when the sender wrote it.
+	bodyText string
 	// mailbox sends the email from a connected Nylas mailbox instead of the shared sending domain.
 	mailbox *connection.Connection
 }
@@ -344,10 +346,11 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	metadata := lo.Assign(types.Metadata{}, out.metadata)
 	from := senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name))
 	provider := s.EmailProvider.Name()
+	var connectionID *string
 	if out.mailbox != nil {
 		from = (&mail.Address{Name: lo.CoalesceOrEmpty(metadataString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
 		provider = types.EmailProviderNylas
-		metadata[emailMetaNylasConnectionID] = out.mailbox.ID
+		connectionID = lo.ToPtr(out.mailbox.ID)
 		// Kept so delivery can fall back to the shared sender if the mailbox disconnects before sending.
 		metadata[emailMetaSharedReplyTo] = sharedReplyTo
 	}
@@ -369,6 +372,9 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 		DeliveryStatus: types.EmailDeliveryStatusQueued,
 		IdempotencyKey: out.idempotencyKey,
 		Metadata:       metadata,
+		Direction:      types.EmailDirectionOutbound,
+		ConnectionID:   connectionID,
+		BodyText:       lo.EmptyableToPtr(out.bodyText),
 		BaseModel:      types.GetDefaultBaseModel(ctx),
 	}
 	if out.skipReason != "" {

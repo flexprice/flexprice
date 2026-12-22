@@ -264,7 +264,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	planPriceSyncStore := NewInMemoryPlanPriceSyncStore(priceStore, subStore, lineItemStore)
 	addonAssociationStore := NewInMemoryAddonAssociationStore()
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
-	couponStore := NewInMemoryCouponStore()
+	couponStore, emailLogStore := NewInMemoryCouponStore(), NewInMemoryEmailLogStore()
 	tenantStore := NewInMemoryTenantStore()
 	selfBillingStore := NewInMemorySelfBillingStore(tenantStore)
 	paymentStore := NewInMemoryPaymentStore()
@@ -303,8 +303,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 		TaxRateRepo:                  NewInMemoryTaxRateStore(),
 		FXRateRepo:                   NewInMemoryFXRateStore(),
 		HostedInvoiceTokenRepo:       NewInMemoryHostedInvoiceTokenStore(),
-		EmailLogRepo:                 NewInMemoryEmailLogStore(),
-		EmailThreadRepo:              NewInMemoryEmailThreadStore(),
+		EmailLogRepo:                 emailLogStore,
+		EmailThreadRepo:              NewInMemoryEmailThreadStore(emailLogStore),
 		TaxAppliedRepo:               NewInMemoryTaxAppliedStore(),
 		TaxAssociationRepo:           NewInMemoryTaxAssociationStore(),
 		CouponRepo:                   couponStore,

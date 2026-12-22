@@ -272,3 +272,61 @@ func TestNylasBaseURL(t *testing.T) {
 	_, err = nylasBaseURL("http://localhost:8091")
 	assert.NoError(t, err)
 }
+
+// directionLogs stores an outbound reminder and an inbound customer message of one invoice, both queued with an
+// idempotency key, so only direction tells them apart.
+func directionLogs(ctx context.Context, t *testing.T, logs emaillog.Repository) {
+	t.Helper()
+	for _, d := range []types.EmailDirection{types.EmailDirectionOutbound, types.EmailDirectionInbound} {
+		require.NoError(t, logs.Create(ctx, &emaillog.EmailLog{
+			ID: "elog_" + string(d), EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice,
+			EntityID: "inv_dir", CustomerID: "cust_1", TemplateKey: types.EmailTemplateInvoicePaymentReminder, Trigger: types.EmailTriggerManual,
+			FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test", ToAddresses: []string{"ap@acme.test"}, Subject: "Invoice",
+			Provider: types.EmailProviderLocal, DeliveryStatus: types.EmailDeliveryStatusQueued, Direction: d,
+			IdempotencyKey: lo.ToPtr("key_" + string(d)), Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+}
+
+// The email log API lists sent emails unless asked for the received ones, so customer messages stored with the
+// dunning threads never show up as emails Flexprice sent.
+func TestListEmailsShowsOneDirectionOutboundByDefault(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_dir"), "env_dir")
+	logs := testutil.NewInMemoryEmailLogStore()
+	directionLogs(ctx, t, logs)
+	svc := &emailNotificationService{ServiceParams: ServiceParams{EmailLogRepo: logs}}
+
+	for _, tc := range []struct {
+		direction types.EmailDirection
+		want      string
+	}{{"", "elog_outbound"}, {types.EmailDirectionOutbound, "elog_outbound"}, {types.EmailDirectionInbound, "elog_inbound"}} {
+		filter := types.NewEmailLogFilter()
+		filter.Direction = tc.direction
+		got, err := svc.ListEmails(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, got.Items, 1, "direction %q", tc.direction)
+		require.Equal(t, tc.want, got.Items[0].ID)
+		require.Equal(t, 1, got.Pagination.Total)
+	}
+
+	filter := types.NewEmailLogFilter()
+	filter.Direction = "sideways"
+	_, err := svc.ListEmails(ctx, filter)
+	require.True(t, ierr.IsValidation(err), "an unknown direction is refused: %v", err)
+}
+
+// The dispatcher and idempotent replays only ever see emails Flexprice sends, never a stored customer message.
+func TestDispatcherIgnoresInboundEmails(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_dir"), "env_dir")
+	logs := testutil.NewInMemoryEmailLogStore()
+	directionLogs(ctx, t, logs)
+
+	queued, err := logs.ListQueued(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"elog_outbound"}, lo.Map(queued, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
+	_, err = logs.GetByIdempotencyKey(ctx, "key_inbound")
+	require.True(t, ierr.IsNotFound(err), "an inbound row is never replayed: %v", err)
+	envs, err := logs.ListEnvironmentsWithQueuedEmails(ctx)
+	require.NoError(t, err)
+	require.Len(t, envs, 1)
+}

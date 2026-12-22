@@ -162,7 +162,8 @@ LEFT JOIN LATERAL (
          (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
             FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
   FROM email_threads t
-  LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
+  LEFT JOIN email_logs m
+    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
   WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
 ) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
@@ -236,7 +237,8 @@ LEFT JOIN LATERAL (
          (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
             FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
   FROM email_threads t
-  LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = $3
+  LEFT JOIN email_logs m
+    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
   WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
 ) cs ON TRUE
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
@@ -736,7 +738,7 @@ func (r *invoiceReminderRepository) AwaitingReplySince(ctx context.Context, invo
 		         LIMIT 1), false)
 		   AND EXISTS (
 		         SELECT 1 FROM email_threads t
-		         JOIN email_messages m ON m.thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
+		         JOIN email_logs m ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
 		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.entity_type = 'invoice' AND t.entity_id = $4
 		           AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5
 		           -- As at intake: a message claiming the mailbox as sender, not confirmed in Sent, is not a reply.

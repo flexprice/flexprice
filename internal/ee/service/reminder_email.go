@@ -81,6 +81,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
+		bodyText:       r.Body,
 		metadata: types.Metadata{
 			emailMetaReminderBody: r.Body,
 			emailMetaReminderID:   r.ReminderID,

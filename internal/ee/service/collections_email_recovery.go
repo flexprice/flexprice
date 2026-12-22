@@ -72,7 +72,7 @@ func (s *reminderService) reconcileMailboxThread(ctx context.Context, logID stri
 	if providerThreadID == "" {
 		return nil
 	}
-	connID := e.Metadata[emailMetaNylasConnectionID]
+	connID := lo.FromPtr(e.ConnectionID)
 	_, grantID, err := nylasGrant(ctx, s.ServiceParams, connID)
 	if err != nil {
 		return err
@@ -154,7 +154,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return nil // Another caller finished it first.
 		}
 		// The sent message was read with grantID; it is recorded only while the mailbox still holds that grant.
-		if err := s.mailboxStillHolds(txCtx, cur.Metadata[emailMetaNylasConnectionID], grantID); err != nil {
+		if err := s.mailboxStillHolds(txCtx, lo.FromPtr(cur.ConnectionID), grantID); err != nil {
 			return err
 		}
 		sentAt := lo.FromPtr(cur.SentAt)
@@ -165,7 +165,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         cur.EntityID,
-			ConnectionID:     lo.ToPtr(cur.Metadata[emailMetaNylasConnectionID]),
+			ConnectionID:     cur.ConnectionID,
 			ProviderThreadID: providerThreadID,
 			Subject:          lo.ToPtr(cur.Subject),
 			LastMessageAt:    &sentAt,
@@ -173,21 +173,21 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		if err != nil {
 			return err
 		}
-		row := nylasMessageRow(threadID, sent)
-		row.Direction, row.SentAt = emailthread.DirectionOutbound, sentAt
-		// As openMailboxThread records it: a reminder shows the text that was approved, not its rendered layout.
-		row.BodyText = lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], row.BodyText)
-		messageID, _, err := s.EmailThreadRepo.RecordMessage(txCtx, row)
-		if err != nil {
-			return err
-		}
-		if cur.Metadata["email_thread_id"] == threadID {
+		if lo.FromPtr(cur.EmailThreadID) == threadID {
 			return nil
 		}
-		next := emaillog.NewEmailLogBuilder(cur).
-			WithMetadata("email_thread_id", threadID).
-			WithMetadata("email_message_id", messageID).
-			Build()
+		// The log is the thread's first message. As recordMailboxSend places it: a reminder shows the text that was
+		// approved, not its rendered layout.
+		if err := s.EmailLogRepo.SupersedeMailboxCopy(txCtx, threadID, lo.FromPtr(cur.ProviderMessageID), bareAddress(cur.FromAddress)); err != nil {
+			return err
+		}
+		sentText, _ := nylas.SplitQuoted(nylas.HTMLToText(sent.Body))
+		bodyText := lo.CoalesceOrEmpty(lo.FromPtr(cur.BodyText), cur.Metadata[emailMetaReminderBody], sentText)
+		fromName := lo.FromPtr(cur.FromName)
+		if fromName == "" && len(sent.From) > 0 {
+			fromName = sent.From[0].Name
+		}
+		next := emaillog.NewEmailLogBuilder(cur).WithThreadMessage(threadID, fromName, bodyText, cur.Attachments).Build()
 		return s.EmailLogRepo.Update(txCtx, next)
 	})
 }
@@ -226,27 +226,19 @@ func (s *reminderService) clearReconcileMark(ctx context.Context, logID, provide
 // markedMailboxEmails lists sent mailbox emails whose threads still need reconciling, across tenants, from the small
 // partial index on the mark.
 func (s *reminderService) markedMailboxEmails(ctx context.Context, limit int) ([]unrecordedSend, error) {
-	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT id, tenant_id, environment_id FROM email_logs
-		WHERE (metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL AND provider = 'nylas' AND status = 'published'
-		ORDER BY updated_at
-		LIMIT $1`, limit)
+	logs, err := s.EmailLogRepo.ListUnrecordedThreads(ctx, limit)
 	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
+		return nil, err
 	}
-	defer rows.Close()
-	var out []unrecordedSend
-	for rows.Next() {
-		var u unrecordedSend
-		if err := rows.Scan(&u.logID, &u.tenantID, &u.environmentID); err != nil {
-			return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
-		}
-		out = append(out, u)
+	return unrecordedSends(logs), nil
+}
+
+func unrecordedSends(logs []*emaillog.EmailLog) []unrecordedSend {
+	out := make([]unrecordedSend, 0, len(logs))
+	for _, l := range logs {
+		out = append(out, unrecordedSend{logID: l.ID, tenantID: l.TenantID, environmentID: l.EnvironmentID})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
-	}
-	return out, nil
+	return out
 }
 
 // settleStalledConsoleReplies takes over console replies whose request stopped mid-send and is past the console
@@ -256,28 +248,12 @@ func (s *reminderService) settleStalledConsoleReplies(ctx context.Context) {
 	if s.Config.Email.Nylas.APIKey == "" {
 		return // console replies are sent through Nylas, so without it there are none
 	}
-	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT id, tenant_id, environment_id FROM email_logs
-		WHERE delivery_status = 'queued' AND template_key = 'dunning_reply' AND status = 'published'
-		  AND created_at < now() - make_interval(secs => $1)
-		  AND metadata->>'`+emailMetaSendUncertain+`' IS DISTINCT FROM 'true'
-		ORDER BY created_at LIMIT $2`, consoleReplyWindow.Seconds(), mailboxReconcileBatch)
+	logs, err := s.EmailLogRepo.ListStalledConsoleReplies(ctx, consoleReplyWindow, mailboxReconcileBatch)
 	if err != nil {
 		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
 		return
 	}
-	var stalled []unrecordedSend
-	for rows.Next() {
-		var u unrecordedSend
-		if err := rows.Scan(&u.logID, &u.tenantID, &u.environmentID); err == nil {
-			stalled = append(stalled, u)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		s.Logger.Error(ctx, "could not list stalled console replies", "error", err)
-	}
-	rows.Close()
-	for _, u := range stalled {
+	for _, u := range unrecordedSends(logs) {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, u.tenantID), u.environmentID)
 		if err := s.takeOverStalledReply(envCtx, u.logID); err != nil {
 			s.Logger.Error(envCtx, "could not settle a stalled console reply", "error", err, "email_log_id", u.logID)
@@ -294,7 +270,7 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 	if err != nil {
 		return err
 	}
-	threadID := log.Metadata["thread_id"]
+	threadID := lo.FromPtr(log.EmailThreadID)
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if threadID != "" {
 			if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
@@ -310,7 +286,7 @@ func (s *reminderService) takeOverStalledReply(ctx context.Context, logID string
 		if err := s.EmailLogRepo.Update(txCtx, &next); err != nil || threadID == "" {
 			return err
 		}
-		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, cur.Metadata[emailMetaAnsweredMessage], cur.FromAddress)
+		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, lo.FromPtr(cur.AnsweredEmailLogID), cur.FromAddress)
 		if err != nil || newer {
 			return err
 		}

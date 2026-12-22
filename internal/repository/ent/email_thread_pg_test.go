@@ -16,6 +16,7 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -31,6 +32,7 @@ type emailThreadFixture struct {
 	ctx, other context.Context
 	raw        *sql.DB
 	repo       emailthread.Repository
+	logs       emaillog.Repository
 	tenantID   string
 	connID     string
 }
@@ -48,7 +50,7 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 	t.Cleanup(func() { _ = entClient.Close() })
 	client := postgres.NewClient(&postgres.EntClients{Writer: entClient, Reader: entClient}, log, nil)
 
-	f := &emailThreadFixture{raw: raw, repo: entrepo.NewEmailThreadRepository(client, log),
+	f := &emailThreadFixture{raw: raw, repo: entrepo.NewEmailThreadRepository(client, log), logs: entrepo.NewEmailLogRepository(client, log),
 		tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
 	f.ctx = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread")
 	f.other = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread_other")
@@ -56,7 +58,7 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 		VALUES ($1, $2, 'env_thread', 'AR mailbox', 'nylas', now(), now())`, f.connID, f.tenantID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_messages", "email_threads", "email_logs", "connections"} {
+		for _, table := range []string{"email_threads", "email_logs", "connections"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
@@ -73,13 +75,28 @@ func (f *emailThreadFixture) upsert(ctx context.Context, t *testing.T, providerT
 	return id
 }
 
-func (f *emailThreadFixture) record(ctx context.Context, t *testing.T, threadID, providerID, direction string, sentAt time.Time) string {
+// message is a provider message of the thread as the webhook stores it: the customer's, or the mailbox's when outbound.
+func message(ctx context.Context, threadID, providerID string, direction types.EmailDirection, sentAt time.Time) *emaillog.EmailLog {
+	e := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_thread", CustomerID: "cust_1",
+		TemplateKey: types.EmailTemplateCustomerReply, Trigger: types.EmailTriggerInbound, Direction: types.EmailDirectionInbound,
+		FromAddress: "ap@acme.test", ReplyTo: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, Subject: "Re: Invoice INV-1",
+		Provider: types.EmailProviderNylas, ProviderMessageID: &providerID, DeliveryStatus: types.EmailDeliveryStatusReceived,
+		SentAt: &sentAt, EmailThreadID: &threadID, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	if direction == types.EmailDirectionOutbound {
+		e.TemplateKey, e.Trigger, e.Direction = types.EmailTemplateMailboxMessage, types.EmailTriggerExternal, types.EmailDirectionOutbound
+		e.DeliveryStatus, e.ReplyTo = types.EmailDeliveryStatusSent, "ar@flex.test"
+	}
+	return e
+}
+
+func (f *emailThreadFixture) record(ctx context.Context, t *testing.T, threadID, providerID string, direction types.EmailDirection, sentAt time.Time) string {
 	t.Helper()
-	id, _, err := f.repo.RecordMessage(ctx, &emailthread.EmailMessage{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID, Direction: direction,
-		ProviderMessageID: providerID, FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: sentAt,
-	})
+	id, _, err := f.logs.RecordThreadMessage(ctx, message(ctx, threadID, providerID, direction, sentAt))
 	require.NoError(t, err)
+	require.NoError(t, f.repo.TouchLastMessageAt(ctx, threadID, sentAt))
 	return id
 }
 
@@ -113,18 +130,13 @@ func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	replied, _ := f.replyState(t, first)
 	require.True(t, replied, "a send does not answer the customer")
 
-	msg, recorded, err := f.repo.RecordMessage(f.ctx, &emailthread.EmailMessage{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: first, Direction: emailthread.DirectionInbound,
-		ProviderMessageID: "msg-1", FromAddress: "ap@acme.test", FromName: "Acme AP", ToAddresses: []string{"ar@flex.test"},
-		Attachments: []string{"INV-1.pdf"}, SentAt: base,
-	})
+	row := message(f.ctx, first, "msg-1", types.EmailDirectionInbound, base)
+	row.FromName, row.Attachments = lo.ToPtr("Acme AP"), []string{"INV-1.pdf"}
+	msg, recorded, err := f.logs.RecordThreadMessage(f.ctx, row)
 	require.NoError(t, err)
 	require.True(t, recorded)
-	for _, direction := range []string{emailthread.DirectionInbound, emailthread.DirectionOutbound} {
-		dup, recorded, err := f.repo.RecordMessage(f.ctx, &emailthread.EmailMessage{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: first, Direction: direction,
-			ProviderMessageID: "msg-1", FromAddress: "ar@flex.test", SentAt: base,
-		})
+	for _, direction := range []types.EmailDirection{types.EmailDirectionInbound, types.EmailDirectionOutbound} {
+		dup, recorded, err := f.logs.RecordThreadMessage(f.ctx, message(f.ctx, first, "msg-1", direction, base))
 		require.NoError(t, err)
 		require.False(t, recorded, direction)
 		require.Equal(t, msg, dup, direction)
@@ -135,13 +147,14 @@ func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	require.Len(t, threads, 1)
 	require.Len(t, threads[0].Messages, 1, "the copies were not stored")
 	listed := threads[0].Messages[0]
-	require.Equal(t, emailthread.DirectionInbound, listed.Direction)
-	require.Equal(t, "Acme AP", listed.FromName)
+	require.Equal(t, msg, listed.ID, "listed by its email log id")
+	require.Equal(t, types.EmailDirectionInbound, listed.Direction)
+	require.Equal(t, "Acme AP", lo.FromPtr(listed.FromName))
 	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
-	require.True(t, listed.SentAt.Equal(base))
-	stored, err := f.repo.GetMessage(f.ctx, msg)
+	require.True(t, lo.FromPtr(listed.SentAt).Equal(base))
+	stored, err := f.logs.Get(f.ctx, msg)
 	require.NoError(t, err)
-	require.Equal(t, "Acme AP", stored.FromName)
+	require.Equal(t, types.EmailTemplateCustomerReply, stored.TemplateKey)
 	require.Equal(t, []string{"INV-1.pdf"}, stored.Attachments)
 
 	threads, err = f.repo.ListByInvoice(f.other, "inv_thread")
@@ -181,15 +194,14 @@ func TestEmailThreadReplyStateIgnoresOlderExchanges(t *testing.T) {
 	require.True(t, replied, "another environment cannot change the thread")
 }
 
-// consoleReplyLog stores a dunning_reply email log of the thread queued at createdAt.
-func (f *emailThreadFixture) consoleReplyLog(t *testing.T, threadID, status, messageID string, createdAt time.Time) {
+// consoleReplyLog stores a dunning_reply email log of the thread queued at createdAt and never sent.
+func (f *emailThreadFixture) consoleReplyLog(t *testing.T, threadID, status string, createdAt time.Time) {
 	t.Helper()
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key,
-		trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, 'env_thread', 'invoice', 'inv_thread', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', '',
-		        '["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', $3,
-		        jsonb_strip_nulls(jsonb_build_object('thread_id', $4::text, 'email_message_id', NULLIF($5, ''))), $6, $6)`,
-		types.GenerateUUIDWithPrefix("elog"), f.tenantID, status, threadID, messageID, createdAt)
+		        '["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', $3, $4, '{}'::jsonb, $5, $5)`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, status, threadID, createdAt)
 	require.NoError(t, err)
 }
 
@@ -202,13 +214,13 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 		// chainLog is how long before now an earlier console reply was queued; zero for none.
 		chainLog      time.Duration
 		recordReply   bool
-		wantDirection string
+		wantDirection types.EmailDirection
 		wantAfter     bool
 	}{
-		{name: "an answer recorded before the reply is not held by it", wantDirection: emailthread.DirectionOutbound},
-		{name: "an earlier reply in the chain extends the hold", chainLog: 5 * time.Minute, wantDirection: emailthread.DirectionOutbound, wantAfter: true},
-		{name: "a reply outside the window is not in the chain", chainLog: 15 * time.Minute, wantDirection: emailthread.DirectionOutbound},
-		{name: "the recorded console reply itself is skipped", recordReply: true, wantDirection: emailthread.DirectionInbound, wantAfter: true},
+		{name: "an answer recorded before the reply is not held by it", wantDirection: types.EmailDirectionOutbound},
+		{name: "an earlier reply in the chain extends the hold", chainLog: 5 * time.Minute, wantDirection: types.EmailDirectionOutbound, wantAfter: true},
+		{name: "a reply outside the window is not in the chain", chainLog: 15 * time.Minute, wantDirection: types.EmailDirectionOutbound},
+		{name: "the recorded console reply itself is skipped", recordReply: true, wantDirection: types.EmailDirectionInbound, wantAfter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,15 +229,18 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 			require.NoError(t, f.raw.QueryRow(`SELECT clock_timestamp()`).Scan(&now))
 			queuedAt := now.Add(-time.Minute)
 			threadID := f.upsert(f.ctx, t, "pthread-3", now)
-			f.record(f.ctx, t, threadID, "msg-in", emailthread.DirectionInbound, now.Add(-time.Hour))
+			f.record(f.ctx, t, threadID, "msg-in", types.EmailDirectionInbound, now.Add(-time.Hour))
 			if tt.chainLog > 0 {
-				f.consoleReplyLog(t, threadID, "failed", "", now.Add(-tt.chainLog))
+				f.consoleReplyLog(t, threadID, "failed", now.Add(-tt.chainLog))
 			}
-			latestID := f.record(f.ctx, t, threadID, "msg-latest", emailthread.DirectionOutbound, now)
-			_, err := f.raw.Exec(`UPDATE email_messages SET created_at = $2, updated_at = $2 WHERE id = $1`, latestID, now.Add(-3*time.Minute))
+			latestID := f.record(f.ctx, t, threadID, "msg-latest", types.EmailDirectionOutbound, now)
+			_, err := f.raw.Exec(`UPDATE email_logs SET created_at = $2, updated_at = $2 WHERE id = $1`, latestID, now.Add(-3*time.Minute))
 			require.NoError(t, err)
 			if tt.recordReply {
-				f.consoleReplyLog(t, threadID, "sent", latestID, queuedAt)
+				// The latest message is the console reply queued at queuedAt, recorded as its own log.
+				_, err = f.raw.Exec(`UPDATE email_logs SET template_key = 'dunning_reply', trigger = 'manual', created_at = $2, updated_at = $2
+					WHERE id = $1`, latestID, queuedAt)
+				require.NoError(t, err)
 			}
 
 			latest, err := f.repo.LatestUnrecordedMessage(f.ctx, threadID, queuedAt, window)
@@ -260,16 +275,73 @@ func TestEmailThreadInboundSinceOrdersByWhenWritten(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newEmailThreadFixture(t)
 			threadID := f.upsert(f.ctx, t, "pthread-4", base)
-			f.record(f.ctx, t, threadID, "msg-answered", emailthread.DirectionInbound, base)
-			f.record(f.ctx, t, threadID, "msg-other", emailthread.DirectionInbound, tt.sentAt)
+			answeredID := f.record(f.ctx, t, threadID, "msg-answered", types.EmailDirectionInbound, base)
+			f.record(f.ctx, t, threadID, "msg-other", types.EmailDirectionInbound, tt.sentAt)
+			if tt.answered != "msg-answered" {
+				answeredID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
+			}
 
-			got, err := f.repo.InboundSince(f.ctx, threadID, tt.answered, "ar@flex.test")
+			got, err := f.repo.InboundSince(f.ctx, threadID, answeredID, "ar@flex.test")
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 
-			own, err := f.repo.InboundSince(f.ctx, threadID, tt.answered, "ap@acme.test")
+			own, err := f.repo.InboundSince(f.ctx, threadID, answeredID, "ap@acme.test")
 			require.NoError(t, err)
 			require.False(t, own, "messages from the mailbox itself never count")
 		})
 	}
+}
+
+// The email log reads that serve the API, the dispatcher and idempotent replays see one direction: sent emails
+// unless the API asks for received ones.
+func TestEmailLogReadsKeepInboundRowsOut(t *testing.T) {
+	f := newEmailThreadFixture(t)
+	threadID := f.upsert(f.ctx, t, "pthread-dir", time.Now())
+	ids := map[types.EmailDirection]string{}
+	for _, d := range []types.EmailDirection{types.EmailDirectionOutbound, types.EmailDirectionInbound} {
+		e := message(f.ctx, threadID, "msg-dir-"+string(d), d, time.Now())
+		e.DeliveryStatus, e.IdempotencyKey = types.EmailDeliveryStatusQueued, lo.ToPtr(types.GenerateUUID())
+		require.NoError(t, f.logs.Create(f.ctx, e))
+		ids[d] = e.ID
+	}
+
+	for _, d := range []types.EmailDirection{"", types.EmailDirectionOutbound, types.EmailDirectionInbound} {
+		filter := types.NewEmailLogFilter()
+		filter.EntityType, filter.EntityIDs, filter.Direction = types.SystemEntityTypeInvoice, []string{"inv_thread"}, d
+		listed, err := f.logs.List(f.ctx, filter)
+		require.NoError(t, err)
+		want := ids[lo.Ternary(d == "", types.EmailDirectionOutbound, d)]
+		require.Equal(t, []string{want}, lo.Map(listed, func(e *emaillog.EmailLog, _ int) string { return e.ID }), "direction %q", d)
+		n, err := f.logs.Count(f.ctx, filter)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+	}
+
+	queued, err := f.logs.ListQueued(f.ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{ids[types.EmailDirectionOutbound]}, lo.Map(queued, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
+	inbound, err := f.logs.Get(f.ctx, ids[types.EmailDirectionInbound])
+	require.NoError(t, err)
+	_, err = f.logs.GetByIdempotencyKey(f.ctx, lo.FromPtr(inbound.IdempotencyKey))
+	require.Error(t, err, "an inbound row is never replayed")
+}
+
+// The database itself keeps one row per provider message in a thread, so two concurrent deliveries cannot both land.
+// The copies name different providers so only the thread index, not the per-provider one, can refuse the second.
+func TestEmailLogThreadMessageIsUniqueInTheDatabase(t *testing.T) {
+	f := newEmailThreadFixture(t)
+	threadID := f.upsert(f.ctx, t, "pthread-dedupe", time.Now())
+	insert := func(provider string) error {
+		_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key,
+			trigger, from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, direction, email_thread_id,
+			sent_at, metadata, created_at, updated_at)
+			VALUES ($1, $2, 'env_thread', 'invoice', 'inv_thread', 'cust_1', 'customer_reply', 'inbound', 'ap@acme.test', 'ap@acme.test',
+			        '["ar@flex.test"]', 'Re: Invoice INV-1', $4, 'msg-dedupe-' || $3, 'received', 'inbound', $3, now(), '{}', now(), now())`,
+			types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), f.tenantID, threadID, provider)
+		return err
+	}
+	require.NoError(t, insert("nylas"))
+	err := insert("nylas_copy")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "idx_email_log_thread_provider_message", "refused by the thread dedupe index")
 }

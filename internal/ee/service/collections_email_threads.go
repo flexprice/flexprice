@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/samber/lo"
 )
@@ -37,9 +38,11 @@ func threadResponse(t *emailthread.EmailThread) dto.EmailThreadResponse {
 	}
 }
 
-func messageResponse(m *emailthread.EmailMessage) dto.EmailMessageResponse {
+// messageResponse shows a thread message by its email log; a sent email's From may carry a display name, which the
+// thread shows apart.
+func messageResponse(m *emaillog.EmailLog) dto.EmailMessageResponse {
 	return dto.EmailMessageResponse{
-		ID: m.ID, Direction: m.Direction, FromAddress: m.FromAddress, FromName: m.FromName, ToAddresses: m.ToAddresses,
-		Subject: m.Subject, BodyText: m.BodyText, SentAt: lo.ToPtr(m.SentAt), Attachments: m.Attachments,
+		ID: m.ID, Direction: string(m.Direction), FromAddress: bareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
+		ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
 	}
 }

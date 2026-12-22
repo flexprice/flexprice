@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -115,9 +116,11 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		Metadata:            map[string]interface{}{"sender_status": "connected", "grant_hash": enc.Hash(recoveryGrant)},
 		BaseModel:           types.GetDefaultBaseModel(tenantCtx),
 	}))
+	invoices := testutil.NewInMemoryInvoiceStore()
+	require.NoError(t, invoices.Create(tenantCtx, &invoice.Invoice{ID: "inv_recover", CustomerID: "cust_1", BaseModel: types.GetDefaultBaseModel(tenantCtx)}))
 	f.svc = &reminderService{ServiceParams: ServiceParams{
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
-		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log),
+		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
@@ -125,7 +128,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', $4, now(), now())`, f.connID, f.tenantID, recoveryEnv, string(meta))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_messages", "email_threads", "email_logs", "connections"} {
+		for _, table := range []string{"email_threads", "email_logs", "connections"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
@@ -136,17 +139,19 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 func (f *recoveryFixture) emailLog(t *testing.T, status types.EmailDeliveryStatus, extra map[string]string) string {
 	t.Helper()
 	id := types.GenerateUUIDWithPrefix("elog")
-	meta := map[string]string{emailMetaNylasConnectionID: f.connID}
+	meta := map[string]string{}
 	for k, v := range extra {
 		meta[k] = v
 	}
 	raw, err := json.Marshal(meta)
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, sent_at, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, sent_at, metadata, connection_id,
+		created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'invoice_payment_reminder', 'manual',
-		'ar@flex.test', 'ar@flex.test', '["ap@acme.test"]', 'Invoice INV-1 is past due', 'nylas', 'msg-out', $4, now() - interval '1 hour', $5, now(), now())`,
-		id, f.tenantID, recoveryEnv, string(status), string(raw))
+		'ar@flex.test', 'ar@flex.test', '["ap@acme.test"]', 'Invoice INV-1 is past due', 'nylas', 'msg-out', $4, now() - interval '1 hour', $5, $6,
+		now(), now())`,
+		id, f.tenantID, recoveryEnv, string(status), string(raw), f.connID)
 	require.NoError(t, err)
 	return id
 }
@@ -170,8 +175,8 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
 
 	var directions []string
-	rows, err := f.raw.Query(`SELECT m.direction FROM email_messages m JOIN email_threads t ON t.id = m.thread_id
-		WHERE t.tenant_id = $1 AND t.provider_thread_id = 'pthread-lost' ORDER BY m.sent_at`, f.tenantID)
+	rows, err := f.raw.Query(`SELECT m.direction FROM email_logs m JOIN email_threads t ON t.id = m.email_thread_id
+		WHERE t.tenant_id = $1 AND t.provider_thread_id = 'pthread-lost' AND m.sent_at IS NOT NULL ORDER BY m.sent_at`, f.tenantID)
 	require.NoError(t, err)
 	for rows.Next() {
 		var d string
@@ -181,12 +186,12 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	require.NoError(t, rows.Err())
 	require.Equal(t, []string{"outbound", "inbound"}, directions, "the sent email, then the customer's reply")
 	var sentText string
-	require.NoError(t, f.raw.QueryRow(`SELECT m.body_text FROM email_messages m WHERE m.tenant_id = $1 AND m.direction = 'outbound'`,
+	require.NoError(t, f.raw.QueryRow(`SELECT m.body_text FROM email_logs m WHERE m.tenant_id = $1 AND m.direction = 'outbound'`,
 		f.tenantID).Scan(&sentText))
 	require.Equal(t, "Hi Acme, please pay INV-1.", sentText, "the approved text, as a normal send records it")
 
 	var mark, threadID sql.NullString
-	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', metadata->>'email_thread_id' FROM email_logs WHERE id = $1`,
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', email_thread_id FROM email_logs WHERE id = $1`,
 		logID).Scan(&mark, &threadID))
 	require.False(t, mark.Valid, "recovered once; later messages match the thread directly")
 	require.True(t, threadID.Valid)
@@ -275,7 +280,8 @@ func TestSentEmailWhoseThreadCannotBeRecordedIsRecoveredByTheReply(t *testing.T)
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
 	var n int
-	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1`, f.tenantID).Scan(&n))
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND email_thread_id IS NOT NULL AND sent_at IS NOT NULL`,
+		f.tenantID).Scan(&n))
 	require.Equal(t, 2, n, "the sent email and the reply are both in the recovered thread")
 }
 
@@ -316,7 +322,7 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	f.svc.reconcileMarkedMailboxEmails(ctx)
 	require.Empty(t, mark(), "cleared once the thread is read")
 	var inbound int
-	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
 	require.Equal(t, 1, inbound, "the reply in the mailbox is recorded")
 	var paused bool
 	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
@@ -331,15 +337,16 @@ func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
 	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
 	p := f.svc.ServiceParams
 	notify := NewEmailNotificationService(p).(*emailNotificationService)
-	e, err := p.EmailLogRepo.Get(ctx, logID)
-	require.NoError(t, err)
 	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{
 		content:     render.Content{Text: "Acme\n\nHi Acme,\n\nPlease pay INV-1.\n\nView invoice: https://pay.test/x", HTML: "<p>Hi Acme,</p>"},
 		attachments: []email.Attachment{{Filename: "INV-1.pdf", Content: []byte("%PDF")}},
 	}}
 	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
-		_, _, err := notify.openMailboxThread(txCtx, e, send, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"}, time.Now())
-		return err
+		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"})
 	}))
 
 	settings := testutil.NewInMemorySettingsStore()
@@ -374,7 +381,7 @@ func TestReconcileReadsALongThreadAcrossRuns(t *testing.T) {
 	}
 	inbound := func() int {
 		var n int
-		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_messages WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&n))
+		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&n))
 		return n
 	}
 
@@ -453,22 +460,24 @@ func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
 	first := f.reply("pthread-lost")
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), first, false, false))
-	var threadID string
+	var threadID, firstID string
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $2`, threadID, first.ID).
+		Scan(&firstID))
 
-	newer, err := f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
+	newer, err := f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "nothing after the message being answered")
 
 	forged := f.reply("pthread-lost")
 	forged.From = []nylas.Address{{Email: "ar@flex.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), forged, false, false))
-	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "a message claiming the mailbox is not the customer's")
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
-	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
 	require.NoError(t, err)
 	require.True(t, newer, "the customer wrote again before the answer was recorded")
 }
@@ -497,9 +506,9 @@ func TestSentEchoLeavesTheReplyStateToAConsoleReplyInFlight(t *testing.T) {
 
 	inFlight := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
 		inFlight, f.tenantID, recoveryEnv, threadID)
 	require.NoError(t, err)
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), echo("msg-echo-1"), false, false))
@@ -526,9 +535,9 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	}
 	logID := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
 		logID, f.tenantID, recoveryEnv, threadID)
 	require.NoError(t, err)
 	queuedAt := time.Now().Add(-time.Second)
@@ -544,9 +553,9 @@ func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	otherID := types.GenerateUUIDWithPrefix("elog")
 	var otherQueuedAt time.Time
 	require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
 		clock_timestamp(), clock_timestamp()) RETURNING created_at`,
 		otherID, f.tenantID, recoveryEnv, threadID).Scan(&otherQueuedAt))
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
@@ -576,9 +585,9 @@ func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
 	consoleReply := func(ago time.Duration) time.Time {
 		var at time.Time
 		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-			from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
 			now() - make_interval(secs => $5), now() - make_interval(secs => $5)) RETURNING created_at`,
 			types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, ago.Seconds()).Scan(&at))
 		return at
@@ -593,7 +602,7 @@ func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
 	// Shift the first reply and the answer back, then queue two more, each within the window of the one before.
 	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '18 minutes' WHERE template_key = 'dunning_reply' AND tenant_id = $1`, f.tenantID)
 	require.NoError(t, err)
-	_, err = f.raw.Exec(`UPDATE email_messages SET created_at = now() - interval '17 minutes', updated_at = now() - interval '17 minutes'
+	_, err = f.raw.Exec(`UPDATE email_logs SET created_at = now() - interval '17 minutes', updated_at = now() - interval '17 minutes'
 		WHERE provider_message_id = $1`, answer.ID)
 	require.NoError(t, err)
 	consoleReply(9 * time.Minute)
@@ -618,9 +627,9 @@ func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
 		id := types.GenerateUUIDWithPrefix("elog")
 		var at time.Time
 		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-			from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text),
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
 			clock_timestamp(), clock_timestamp()) RETURNING created_at`, id, f.tenantID, recoveryEnv, threadID).Scan(&at))
 		return id, at
 	}
@@ -642,27 +651,39 @@ func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
 }
 
 // consoleAnswered records a console reply to the thread as ReplyToThread leaves it when the mailbox echo was recorded
-// first: the message row carries the echo's provider date, the log and the thread the console's send time.
+// first: the echo's row, with its provider date, is archived, and the log carries the console's send time.
 func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProviderID string) time.Time {
 	t.Helper()
 	sentAt := time.Now()
-	outID := types.GenerateUUIDWithPrefix("emsg")
-	_, err := f.raw.Exec(`INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider_message_id,
-		from_address, to_addresses, sent_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, 'outbound', 'msg-console', 'ar@flex.test', '["ap@acme.test"]', $5, now(), now())`,
-		outID, f.tenantID, recoveryEnv, threadID, sentAt.Add(-3*time.Second).Truncate(time.Second))
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id, template_key,
+		trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, direction, email_thread_id, sent_at, metadata,
+		created_at, updated_at)
+		SELECT $1, $2, $3, 'archived', 'invoice', entity_id, 'cust_1', 'mailbox_message', 'external', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', 'outbound', id, $5, '{}'::jsonb, now(), now()
+		FROM email_threads WHERE id = $4`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, sentAt.Add(-3*time.Second).Truncate(time.Second))
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, sent_at, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, email_thread_id, answered_email_log_id,
+		sent_at, metadata, created_at, updated_at)
 		SELECT $1, $2, $3, 'invoice', entity_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', $7,
-		jsonb_build_object('thread_id', $4::text, 'email_message_id', $5::text, 'answered_message_id', $6::text), now(), now()
-		FROM email_threads WHERE id = $4`,
-		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, outID, answeredProviderID, sentAt)
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'msg-console', 'sent', t.id,
+		(SELECT l.id FROM email_logs l WHERE l.email_thread_id = t.id AND l.provider_message_id = $5), $6, '{}'::jsonb, now(), now()
+		FROM email_threads t WHERE t.id = $4`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, answeredProviderID, sentAt)
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`UPDATE email_threads SET awaiting_reply = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
 	require.NoError(t, err)
 	return sentAt
+}
+
+// messageID is the email log id of the provider message in the thread.
+func (f *recoveryFixture) messageID(t *testing.T, threadID, providerMessageID string) string {
+	t.Helper()
+	var id string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $2`,
+		threadID, providerMessageID).Scan(&id))
+	return id
 }
 
 func (f *recoveryFixture) threadState(t *testing.T) (string, func() bool) {
@@ -709,7 +730,7 @@ func TestConsoleReplyToOurOwnMessageReopensForASameSecondCustomerMessage(t *test
 	threadID, replied := f.threadState(t)
 	// Provider dates are whole seconds; the reminder's is made one too, so the two can tie.
 	reminderSentAt := time.Now().Add(-time.Hour).Truncate(time.Second)
-	res, err := f.raw.Exec(`UPDATE email_messages SET sent_at = $2 WHERE thread_id = $1 AND provider_message_id = 'msg-out'
+	res, err := f.raw.Exec(`UPDATE email_logs SET sent_at = $2 WHERE email_thread_id = $1 AND provider_message_id = 'msg-out'
 		AND direction = 'outbound'`, threadID, reminderSentAt)
 	require.NoError(t, err)
 	n, err := res.RowsAffected()
@@ -741,9 +762,9 @@ func TestAnswerFiledInSentWhileAConsoleReplyWasQueuedAppliesWhenItFails(t *testi
 	require.NoError(t, f.raw.QueryRow(`SELECT clock_timestamp()`).Scan(&queuedAt))
 	logID := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), $5, $5)`,
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, $5, $5)`,
 		logID, f.tenantID, recoveryEnv, threadID, queuedAt)
 	require.NoError(t, err)
 	answer.Folders = []string{"SENT"}
@@ -864,9 +885,9 @@ func TestQueuedConsoleReplyIsNotListedForDispatch(t *testing.T) {
 	reminderID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
 	replyID := types.GenerateUUIDWithPrefix("elog")
 	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', '{"thread_id":"thr_1","nylas_send_uncertain":"true"}', now(), now())`,
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', 'thr_1', '{"nylas_send_uncertain":"true"}', now(), now())`,
 		replyID, f.tenantID, recoveryEnv)
 	require.NoError(t, err)
 
@@ -942,7 +963,7 @@ func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
 				CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
 				ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
 				DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
-				Metadata:      types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: answered.ID},
+				EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answered.ID)), Metadata: types.Metadata{},
 				EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
 			}
 			require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
@@ -991,7 +1012,7 @@ func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
 		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
 		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
 		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
-		Metadata:      types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: answered.ID},
+		EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answered.ID)), Metadata: types.Metadata{},
 		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
 	}
 	require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
@@ -1076,19 +1097,18 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
-	require.NoError(t, err)
 	key := "reply:ethr_missing:k"
 	log := &emaillog.EmailLog{
 		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
 		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
 		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
-		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "ethr_missing"},
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key, Metadata: types.Metadata{},
+		EmailThreadID: lo.ToPtr("ethr_missing"),
 		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
 
-	_, err = f.svc.recordSentReply(ctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1"}, conn, "ethr_missing", "On it.", "msg-sent")
+	_, err := f.svc.recordSentReply(ctx, log, "ethr_missing", "msg-sent")
 	require.Error(t, err, "the thread is gone, so the reply cannot be stored")
 	require.Equal(t, "The reply was sent but could not be recorded. Check the conversation before sending it again.", ierr.Hint(err), "the hint shown to the caller")
 	got, err := f.svc.EmailLogRepo.Get(ctx, log.ID)
@@ -1105,7 +1125,7 @@ func (f *recoveryFixture) consoleReplyLog(ctx context.Context, t *testing.T, thr
 		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
 		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
 		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
-		Metadata:      types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: answeredID},
+		EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answeredID)), Metadata: types.Metadata{},
 		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
@@ -1131,10 +1151,7 @@ func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
 	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
 	require.True(t, replied(), "held while the console reply is sending")
 
-	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
-	require.NoError(t, err)
-	_, err = f.svc.recordSentReply(sctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: answered.ID},
-		conn, threadID, "On it.", "msg-console")
+	_, err := f.svc.recordSentReply(sctx, log, threadID, "msg-console")
 	require.NoError(t, err)
 	require.False(t, replied(), "the mailbox answered the newer message")
 }
@@ -1156,10 +1173,7 @@ func TestReplyToTheLatestMessageCoversAnEarlierOneRecordedLater(t *testing.T) {
 	require.True(t, awaiting())
 	log := f.consoleReplyLog(sctx, t, threadID, latest.ID)
 
-	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
-	require.NoError(t, err)
-	_, err = f.svc.recordSentReply(sctx, log, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: latest.ID},
-		conn, threadID, "On it.", "msg-console")
+	_, err := f.svc.recordSentReply(sctx, log, threadID, "msg-console")
 	require.NoError(t, err)
 	require.False(t, awaiting(), "the reply answered the latest message, so the earlier one is covered")
 }
@@ -1178,10 +1192,7 @@ func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {
 	failed := f.consoleReplyLog(sctx, t, threadID, answered.ID)
 	sent := f.consoleReplyLog(sctx, t, threadID, answered.ID)
 
-	conn, err := f.svc.ConnectionRepo.Get(sctx, f.connID)
-	require.NoError(t, err)
-	_, err = f.svc.recordSentReply(sctx, sent, &replyThread{recipient: "ap@acme.test", subject: "Re: Invoice INV-1", replyToMessageID: answered.ID},
-		conn, threadID, "On it.", "msg-console")
+	_, err := f.svc.recordSentReply(sctx, sent, threadID, "msg-console")
 	require.NoError(t, err)
 	require.False(t, replied(), "the console reply answered the customer")
 	late := f.reply("pthread-lost") // written after the answered message, before the console reply, recorded late
@@ -1228,10 +1239,11 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 
 			logID := types.GenerateUUIDWithPrefix("elog")
 			_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-				from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+				from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, answered_email_log_id, metadata,
+				created_at, updated_at)
 				VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-				'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued',
-				jsonb_build_object('thread_id', $4::text, 'answered_message_id', $5::text), now(), now())`,
+				'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4::text,
+				(SELECT id FROM email_logs WHERE email_thread_id = $4::text AND provider_message_id = $5), '{}'::jsonb, now(), now())`,
 				logID, f.tenantID, recoveryEnv, threadID, answered.ID)
 			require.NoError(t, err)
 			if customerWroteAgain {
@@ -1251,9 +1263,9 @@ func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
 			require.NoError(t, err)
 			if tc.anotherReplySending {
 				_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
-					from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+					from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
 					VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
-					'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', jsonb_build_object('thread_id', $4::text), now(), now())`,
+					'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
 					types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID)
 				require.NoError(t, err)
 			}

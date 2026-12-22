@@ -13,12 +13,12 @@ import (
 	"github.com/samber/lo"
 )
 
-// The dunning conversation lives in email_threads (one per provider conversation about an invoice) and email_messages,
-// stored through EmailThreadRepo. Every write runs in the caller's transaction, after lockInvoiceConversation.
+// The dunning conversation lives in email_threads (one per provider conversation about an invoice, EmailThreadRepo)
+// and the email logs placed in them, sent or received (EmailLogRepo). Every write runs in the caller's transaction,
+// after lockInvoiceConversation.
 
-// Metadata keys on an email log sent from a connected mailbox.
+// Metadata keys on an email log sent from a connected mailbox, which its connection_id names.
 const (
-	emailMetaNylasConnectionID = "nylas_connection_id"
 	// emailMetaSharedReplyTo is the reply-to the shared sender would use, for a fallback before sending.
 	emailMetaSharedReplyTo = "shared_reply_to"
 	// emailMetaMailboxFallback records why an email queued for a mailbox went from the shared domain instead.

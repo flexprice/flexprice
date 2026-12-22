@@ -1,19 +1,13 @@
-// Package emailthread holds the dunning conversations about invoices: one thread per provider conversation in a mailbox,
-// and the messages recorded in it.
+// Package emailthread holds the dunning conversations about invoices: one thread per provider conversation in a mailbox.
+// Its messages are email logs placed in the thread (emaillog.EmailLog.EmailThreadID).
 package emailthread
 
 import (
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
-)
-
-// Message directions.
-const (
-	DirectionInbound  = "inbound"
-	DirectionOutbound = "outbound"
 )
 
 // EmailThread is one provider conversation about an entity; Phase 1 threads are about invoices.
@@ -34,35 +28,16 @@ type EmailThread struct {
 	types.BaseModel
 }
 
-// EmailMessage is one message recorded in a thread. Subject and BodyText are stored as given, empty included;
-// an empty ProviderMessageID, FromName or Attachments is stored as NULL.
-type EmailMessage struct {
-	ID                string
-	EnvironmentID     string
-	ThreadID          string
-	Direction         string
-	ProviderMessageID string
-	FromAddress       string
-	FromName          string
-	ToAddresses       []string
-	Subject           string
-	BodyText          string
-	// Attachments names the files the message carried.
-	Attachments []string
-	SentAt      time.Time
-	types.BaseModel
-}
-
 // ThreadWithMessages is a thread and its live messages, oldest first.
 type ThreadWithMessages struct {
 	Thread   *EmailThread
-	Messages []*EmailMessage
+	Messages []*emaillog.EmailLog
 }
 
 // ReplyTarget is a thread and the latest message a reply from the console answers.
 type ReplyTarget struct {
 	Thread  *EmailThread
-	Message *EmailMessage
+	Message *emaillog.EmailLog
 }
 
 // GrantThreadMatch is a live thread of a grant's provider conversation, found across tenants.
@@ -70,6 +45,8 @@ type GrantThreadMatch struct {
 	ThreadID       string
 	TenantID       string
 	EnvironmentID  string
+	EntityType     types.SystemEntityType
+	EntityID       string
 	ConnectionID   string
 	MailboxAddress string
 }
@@ -94,7 +71,7 @@ type UnmatchedGrantThread struct {
 
 // LatestMessage is a thread's newest message, other than recorded console replies, for settling a held answer.
 type LatestMessage struct {
-	Direction string
+	Direction types.EmailDirection
 	SentAt    time.Time
 	// AfterChain is whether it was recorded, or last updated, once the chain of console replies began.
 	AfterChain bool
@@ -118,35 +95,6 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 		LastMessageAt:    e.LastMessageAt,
 		AwaitingReply:    e.AwaitingReply,
 		LastExchangeAt:   e.LastExchangeAt,
-		BaseModel: types.BaseModel{
-			TenantID:  e.TenantID,
-			Status:    types.Status(e.Status),
-			CreatedAt: e.CreatedAt,
-			UpdatedAt: e.UpdatedAt,
-			CreatedBy: e.CreatedBy,
-			UpdatedBy: e.UpdatedBy,
-		},
-	}
-}
-
-// MessageFromEnt converts an ent EmailMessage.
-func MessageFromEnt(e *ent.EmailMessage) *EmailMessage {
-	if e == nil {
-		return nil
-	}
-	return &EmailMessage{
-		ID:                e.ID,
-		EnvironmentID:     e.EnvironmentID,
-		ThreadID:          e.ThreadID,
-		Direction:         e.Direction,
-		ProviderMessageID: lo.FromPtr(e.ProviderMessageID),
-		FromAddress:       e.FromAddress,
-		FromName:          lo.FromPtr(e.FromName),
-		ToAddresses:       e.ToAddresses,
-		Subject:           lo.FromPtr(e.Subject),
-		BodyText:          lo.FromPtr(e.BodyText),
-		Attachments:       e.Attachments,
-		SentAt:            e.SentAt,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

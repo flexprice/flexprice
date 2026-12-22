@@ -136,7 +136,7 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 
 // sameMailbox reports whether the locked log is still routed to the mailbox a send was prepared for.
 func sameMailbox(e *emaillog.EmailLog, connectionID string) bool {
-	return e.Provider == types.EmailProviderNylas && e.Metadata[emailMetaNylasConnectionID] == connectionID
+	return e.Provider == types.EmailProviderNylas && lo.FromPtr(e.ConnectionID) == connectionID
 }
 
 // mailboxSendKey is the log id, numbered after each 429 because Nylas caches the rejection against the old key.
@@ -175,13 +175,20 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 	for k, v := range send.composed.metadata {
 		b = b.WithMetadata(k, v)
 	}
-	// Only invoice emails open a dunning conversation.
+	// Only invoice emails open a dunning conversation; the log is its first message.
 	if cur.EntityType == types.SystemEntityTypeInvoice {
-		threadID, messageID, err := s.openMailboxThread(ctx, cur, send, res, sentAt)
+		threadID, err := s.openMailboxThread(ctx, cur, send, res, sentAt)
 		if err != nil {
 			return err
 		}
-		b = b.WithMetadata("email_thread_id", threadID).WithMetadata("email_message_id", messageID)
+		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
+		if err := s.EmailLogRepo.SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, bareAddress(cur.FromAddress)); err != nil {
+			return err
+		}
+		attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
+		// The thread shows what the person wrote, not the layout around it.
+		bodyText := lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], send.composed.content.Text)
+		b = b.WithThreadMessage(threadID, metadataString(send.conn.Metadata, "display_name"), bodyText, attachments)
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 			// that succeeds (reconcileMailboxThread).
@@ -191,11 +198,12 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 	return s.EmailLogRepo.Update(ctx, b.Build())
 }
 
-func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, string, error) {
+// openMailboxThread records the dunning thread a mailbox email started, or moves on the one it was sent into.
+func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *emaillog.EmailLog, send *mailboxSend, res emailtypes.SendResult, sentAt time.Time) (string, error) {
 	if err := lockInvoiceConversation(ctx, s.ServiceParams, e.EntityID); err != nil {
-		return "", "", err
+		return "", err
 	}
-	threadID, err := s.EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
+	return s.EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,
@@ -204,24 +212,6 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		Subject:          lo.ToPtr(e.Subject),
 		LastMessageAt:    &sentAt,
 	})
-	if err != nil {
-		return "", "", err
-	}
-	messageID, _, err := s.EmailThreadRepo.RecordMessage(ctx, &emailthread.EmailMessage{
-		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE),
-		ThreadID:          threadID,
-		Direction:         emailthread.DirectionOutbound,
-		ProviderMessageID: res.ProviderMessageID,
-		FromAddress:       bareAddress(e.FromAddress),
-		FromName:          metadataString(send.conn.Metadata, "display_name"),
-		Attachments:       lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename }),
-		ToAddresses:       e.ToAddresses,
-		Subject:           e.Subject,
-		// The thread shows what the person wrote, not the layout around it.
-		BodyText: lo.CoalesceOrEmpty(e.Metadata[emailMetaReminderBody], send.composed.content.Text),
-		SentAt:   sentAt,
-	})
-	return threadID, messageID, err
 }
 
 // recordAfterFailedRecording handles a send Nylas accepted whose recording failed. It tries the recording once more,
@@ -368,7 +358,7 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		next.FromAddress = senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, cur.TenantID, name)
 		next.ReplyTo = sharedReplyTo
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaMailboxFallback: reason})
-		delete(next.Metadata, emailMetaNylasConnectionID)
+		next.ConnectionID = nil
 		moved, switched = &next, true
 		return s.EmailLogRepo.SwitchSender(txCtx, &next)
 	})
@@ -400,7 +390,7 @@ func (s *emailNotificationService) mailboxUsable(ctx context.Context, e *emaillo
 
 // usableMailbox loads the queued mailbox, its grant id and the Nylas client, or says why the mailbox cannot send.
 func (s *emailNotificationService) usableMailbox(ctx context.Context, e *emaillog.EmailLog) (*connection.Connection, string, *nylas.Client, error) {
-	connectionID := e.Metadata[emailMetaNylasConnectionID]
+	connectionID := lo.FromPtr(e.ConnectionID)
 	if connectionID == "" {
 		return nil, "", nil, ierr.NewError("email has no mailbox").
 			WithHint("The mailbox this email was queued for is unknown").

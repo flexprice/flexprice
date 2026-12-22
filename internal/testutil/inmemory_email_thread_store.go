@@ -8,35 +8,32 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// InMemoryEmailThreadStore implements emailthread.Repository for tests. The methods that join connections or email
-// logs, or walk the console reply chain, are not emulated: they return ErrNotImplemented and are covered by the
-// real-Postgres tests in internal/repository/ent and internal/ee/service.
+// InMemoryEmailThreadStore implements emailthread.Repository for tests, reading thread messages from logs. The methods
+// that join connections or console reply logs, or walk the console reply chain, are not emulated: they return
+// ErrNotImplemented and are covered by the real-Postgres tests in internal/repository/ent and internal/ee/service.
 type InMemoryEmailThreadStore struct {
-	mu       sync.Mutex
-	threads  map[string]*emailthread.EmailThread
-	messages map[string]*emailthread.EmailMessage
-	// order records the sequence in which messages were recorded, standing in for created_at ties.
-	order map[string]int
+	mu      sync.Mutex
+	threads map[string]*emailthread.EmailThread
+	logs    *InMemoryEmailLogStore
 }
 
-func NewInMemoryEmailThreadStore() *InMemoryEmailThreadStore {
-	s := &InMemoryEmailThreadStore{}
+func NewInMemoryEmailThreadStore(logs *InMemoryEmailLogStore) *InMemoryEmailThreadStore {
+	s := &InMemoryEmailThreadStore{logs: logs}
 	s.Clear()
 	return s
 }
 
-// Clear removes every thread and message.
+// Clear removes every thread; the email log store clears its own logs.
 func (s *InMemoryEmailThreadStore) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.threads = map[string]*emailthread.EmailThread{}
-	s.messages = map[string]*emailthread.EmailMessage{}
-	s.order = map[string]int{}
 }
 
 func threadInScope(ctx context.Context, tenantID, environmentID string) bool {
@@ -63,27 +60,14 @@ func (s *InMemoryEmailThreadStore) UpsertForProviderThread(ctx context.Context, 
 	return next.ID, nil
 }
 
-func (s *InMemoryEmailThreadStore) RecordMessage(ctx context.Context, m *emailthread.EmailMessage) (string, bool, error) {
+func (s *InMemoryEmailThreadStore) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m.ProviderMessageID != "" {
-		for _, cur := range s.messages {
-			if threadInScope(ctx, cur.TenantID, cur.EnvironmentID) && cur.ThreadID == m.ThreadID && cur.ProviderMessageID == m.ProviderMessageID {
-				return cur.ID, false, nil
-			}
-		}
-	}
-	next := *m
-	next.EnvironmentID = types.GetEnvironmentID(ctx)
-	next.FromAddress = strings.ToLower(m.FromAddress)
-	next.BaseModel = types.GetDefaultBaseModel(ctx)
-	s.messages[next.ID] = &next
-	s.order[next.ID] = len(s.order)
-	if t, ok := s.threads[m.ThreadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		t.LastMessageAt = laterOf(t.LastMessageAt, &next.SentAt)
+	if t, ok := s.threads[threadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+		t.LastMessageAt = laterOf(t.LastMessageAt, &at)
 		t.UpdatedAt = clock.Now()
 	}
-	return next.ID, true, nil
+	return nil
 }
 
 func (s *InMemoryEmailThreadStore) GetInvoiceID(ctx context.Context, threadID string) (string, error) {
@@ -123,7 +107,7 @@ func (s *InMemoryEmailThreadStore) ListByInvoice(ctx context.Context, invoiceID 
 			continue
 		}
 		copied := *t
-		out = append(out, &emailthread.ThreadWithMessages{Thread: &copied, Messages: s.liveMessages(t.ID)})
+		out = append(out, &emailthread.ThreadWithMessages{Thread: &copied, Messages: s.logs.threadMessages(ctx, t.ID)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Thread.LastMessageAt, out[j].Thread.LastMessageAt
@@ -135,75 +119,21 @@ func (s *InMemoryEmailThreadStore) ListByInvoice(ctx context.Context, invoiceID 
 	return out, nil
 }
 
-// liveMessages returns the thread's live messages oldest first, as the repository orders them.
-func (s *InMemoryEmailThreadStore) liveMessages(threadID string) []*emailthread.EmailMessage {
-	messages := []*emailthread.EmailMessage{}
-	for _, m := range s.messages {
-		if m.ThreadID == threadID && m.Status == types.StatusPublished {
-			copied := *m
-			messages = append(messages, &copied)
+func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
+	messages := s.logs.threadMessages(ctx, threadID)
+	var answered *emaillog.EmailLog
+	for _, m := range messages {
+		if m.ID == answeredID {
+			answered = m
 		}
 	}
-	sort.SliceStable(messages, func(i, j int) bool {
-		a, b := messages[i].SentAt, messages[j].SentAt
-		if !a.Equal(b) {
-			return a.Before(b)
-		}
-		return s.order[messages[i].ID] < s.order[messages[j].ID]
-	})
-	return messages
-}
-
-func (s *InMemoryEmailThreadStore) GetMessage(ctx context.Context, id string) (*emailthread.EmailMessage, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m, ok := s.messages[id]
-	if !ok || !threadInScope(ctx, m.TenantID, m.EnvironmentID) {
-		return nil, ierr.NewError("email message not found").Mark(ierr.ErrNotFound)
-	}
-	copied := *m
-	return &copied, nil
-}
-
-func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, answered, mailbox string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var after *emailthread.EmailMessage
-	for _, m := range s.messages {
-		if threadInScope(ctx, m.TenantID, m.EnvironmentID) && m.ThreadID == threadID && m.ProviderMessageID == answered {
-			after = m
-			break
-		}
-	}
-	for _, m := range s.messages {
-		if threadInScope(ctx, m.TenantID, m.EnvironmentID) && m.ThreadID == threadID && m.Status == types.StatusPublished &&
-			m.Direction == emailthread.DirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
-			(after == nil || s.writtenAfter(m, after)) {
+	for _, m := range messages {
+		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
+			(answered == nil || s.logs.writtenBefore(answered, m)) {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-// writtenAfter orders messages by sent_at, then recording order, as the Postgres store does.
-func (s *InMemoryEmailThreadStore) writtenAfter(m, other *emailthread.EmailMessage) bool {
-	if !m.SentAt.Equal(other.SentAt) {
-		return m.SentAt.After(other.SentAt)
-	}
-	return s.order[m.ID] > s.order[other.ID]
-}
-
-func (s *InMemoryEmailThreadStore) MarkMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	changed := false
-	for _, m := range s.messages {
-		if threadInScope(ctx, m.TenantID, m.EnvironmentID) && m.ThreadID == threadID && m.ProviderMessageID == providerMessageID &&
-			m.Direction == emailthread.DirectionInbound && strings.EqualFold(m.FromAddress, mailbox) {
-			m.Direction, m.UpdatedAt, changed = emailthread.DirectionOutbound, clock.Now(), true
-		}
-	}
-	return changed, nil
 }
 
 // GetReplyTarget needs the thread's mailbox from connections; it is covered by the real-Postgres tests.

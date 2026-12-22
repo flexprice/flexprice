@@ -9,9 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -72,8 +70,10 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		TemplateKey: types.EmailTemplateDunningReply, Trigger: types.EmailTriggerManual,
 		FromAddress: metadataString(conn.Metadata, "email_address"), ReplyTo: metadataString(conn.Metadata, "email_address"),
 		ToAddresses: []string{thread.recipient}, Subject: thread.subject, Provider: types.EmailProviderNylas,
-		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey,
-		Metadata: types.Metadata{"thread_id": threadID, emailMetaAnsweredMessage: thread.replyToMessageID}, BaseModel: types.GetDefaultBaseModel(ctx),
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &idempotencyKey, Metadata: types.Metadata{},
+		Direction: types.EmailDirectionOutbound, EmailThreadID: &threadID, ConnectionID: &conn.ID,
+		FromName: lo.EmptyableToPtr(metadataString(conn.Metadata, "display_name")), BodyText: &bodyText,
+		AnsweredEmailLogID: lo.EmptyableToPtr(thread.answeredID), BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	if replayed, err := s.reserveThreadReply(ctx, invoiceID, log); replayed != nil || err != nil {
 		return replayed, err
@@ -86,50 +86,41 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 		s.abandonThreadReply(ctx, log, threadID, reached, sendErr)
 		return nil, sendErr
 	}
-	return s.recordSentReply(ctx, log, thread, conn, threadID, bodyText, result.ProviderMessageID)
+	return s.recordSentReply(ctx, log, threadID, result.ProviderMessageID)
 }
 
-// recordSentReply stores a reply Nylas accepted and marks its log sent, taking the invoice out of Replies unless the
-// customer wrote again after the message it answered.
-func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, thread *replyThread, conn *connection.Connection, threadID, bodyText, providerMessageID string) (*dto.EmailMessageResponse, error) {
+// recordSentReply marks a reply Nylas accepted sent, which makes its log a message of the thread, and takes the
+// invoice out of Replies unless the customer wrote again after the message it answered.
+func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
 	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
 	sentAt := clock.Now()
 	log.ProviderMessageID = &providerMessageID
 	log.SentAt = &sentAt
 	log.DeliveryStatus = types.EmailDeliveryStatusSent
-	var messageID string
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
-		var err error
-		messageID, _, err = s.EmailThreadRepo.RecordMessage(txCtx, &emailthread.EmailMessage{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
-			Direction: emailthread.DirectionOutbound, ProviderMessageID: providerMessageID,
-			FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"),
-			ToAddresses: []string{thread.recipient}, Subject: thread.subject,
-			BodyText: bodyText, SentAt: sentAt,
-		})
-		if err != nil {
+		// Its copy from the mailbox may have been recorded first; this log is the message now.
+		if err := s.EmailLogRepo.SupersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
+			return err
+		}
+		if err := s.EmailLogRepo.Update(txCtx, log); err != nil {
+			return err
+		}
+		if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
 			return err
 		}
 		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered;
 		// then a mailbox answer to that newer message, held while this reply was sending, applies instead.
-		mailbox := metadataString(conn.Metadata, "email_address")
-		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, thread.replyToMessageID, mailbox)
+		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
 		if err != nil {
 			return err
 		}
 		if !newer {
-			if err := s.EmailThreadRepo.SetReplyState(txCtx, threadID, false, sentAt); err != nil {
-				return err
-			}
+			return s.EmailThreadRepo.SetReplyState(txCtx, threadID, false, sentAt)
 		}
-		log.Metadata["email_message_id"] = messageID
-		if err := s.EmailLogRepo.Update(txCtx, log); err != nil || !newer {
-			return err
-		}
-		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, mailbox, log.CreatedAt)
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
 	})
 	if err != nil {
 		// The log stays queued, so a retry with the same key also says to check the conversation. The cause is
@@ -139,7 +130,15 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			WithHint("The reply was sent but could not be recorded. Check the conversation before sending it again.").
 			Mark(ierr.ErrInternal)
 	}
-	return &dto.EmailMessageResponse{ID: messageID, Direction: "outbound", FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"), ToAddresses: []string{thread.recipient}, Subject: thread.subject, BodyText: bodyText, SentAt: &sentAt}, nil
+	return replyResponse(log), nil
+}
+
+// replyResponse shows a sent console reply as the thread lists it.
+func replyResponse(log *emaillog.EmailLog) *dto.EmailMessageResponse {
+	return &dto.EmailMessageResponse{
+		ID: log.ID, Direction: string(types.EmailDirectionOutbound), FromAddress: log.FromAddress, FromName: lo.FromPtr(log.FromName),
+		ToAddresses: log.ToAddresses, Subject: log.Subject, BodyText: lo.FromPtr(log.BodyText), SentAt: log.SentAt,
+	}
 }
 
 // reserveThreadReply creates the reply's log before it is sent. When a concurrent request with the same key created
@@ -172,32 +171,24 @@ func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key 
 	if existing.EntityID != invoiceID {
 		return nil, ierr.NewError("email thread not found").WithHint("The conversation was not found for this invoice").Mark(ierr.ErrNotFound)
 	}
-	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.Metadata["email_message_id"] == "" {
+	if existing.DeliveryStatus != types.EmailDeliveryStatusSent || existing.SentAt == nil {
 		hint := "This reply was already attempted and did not go through. Send it again as a new reply."
 		if existing.DeliveryStatus == types.EmailDeliveryStatusQueued {
 			hint = "This reply may already have been sent. Check the conversation before sending it again."
 		}
 		return nil, ierr.NewError("reply already attempted").WithHint(hint).Mark(ierr.ErrVersionConflict)
 	}
-	// Describe the message the first attempt sent, even if the retry carried a different body.
-	messageID := existing.Metadata["email_message_id"]
-	stored, err := s.EmailThreadRepo.GetMessage(ctx, messageID)
-	if ierr.IsNotFound(err) {
-		return nil, ierr.NewError("sent reply not found").WithHint("The reply sent with this key could not be found").Mark(ierr.ErrNotFound)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &dto.EmailMessageResponse{
-		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: stored.FromName,
-		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: stored.BodyText, SentAt: existing.SentAt,
-	}, nil
+	// The sent reply's log is its thread message: it describes what the first attempt sent, even if the retry carried
+	// a different body.
+	return replyResponse(existing), nil
 }
 
 type replyThread struct {
 	connectionID     string
 	providerThreadID string
 	subject          string
+	// answeredID is the thread message the reply answers, and replyToMessageID its provider id.
+	answeredID       string
 	replyToMessageID string
 	recipient        string
 }
@@ -212,13 +203,14 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 		connectionID:     lo.FromPtr(target.Thread.ConnectionID),
 		providerThreadID: target.Thread.ProviderThreadID,
 		subject:          lo.FromPtr(target.Thread.Subject),
-		replyToMessageID: latest.ProviderMessageID,
+		answeredID:       latest.ID,
+		replyToMessageID: lo.FromPtr(latest.ProviderMessageID),
 		recipient:        latest.FromAddress,
 	}
 	if result.subject != "" && !strings.HasPrefix(strings.ToLower(result.subject), "re:") {
 		result.subject = "Re: " + result.subject
 	}
-	if latest.Direction == emailthread.DirectionOutbound && len(latest.ToAddresses) > 0 {
+	if latest.Direction == types.EmailDirectionOutbound && len(latest.ToAddresses) > 0 {
 		result.recipient = latest.ToAddresses[0]
 	}
 	return &result, nil
@@ -260,7 +252,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 		// Its echo, if it arrived while an uncertain send was running, was held for it and applies now, unless the
 		// customer wrote after the message it answered.
 		if uncertain {
-			newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, log.Metadata[emailMetaAnsweredMessage], log.FromAddress)
+			newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
 			if err != nil || newer {
 				return err
 			}

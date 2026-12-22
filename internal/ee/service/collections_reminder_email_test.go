@@ -509,7 +509,7 @@ func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture, shar
 	e.Provider = types.EmailProviderNylas
 	e.FromAddress = "Flex AR <ar@flex.test>"
 	e.ReplyTo = "ar@flex.test"
-	e.Metadata[emailMetaNylasConnectionID] = "conn_gone"
+	e.ConnectionID = lo.ToPtr("conn_gone")
 	if sharedReplyTo != "" {
 		e.Metadata[emailMetaSharedReplyTo] = sharedReplyTo
 	}
@@ -531,7 +531,7 @@ func TestReminderEmail_DisconnectedMailboxFallsBackToTheSharedSender(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, types.EmailDeliveryStatusSent, got.DeliveryStatus)
 	require.Equal(t, types.EmailProviderLocal, got.Provider)
-	require.Empty(t, got.Metadata[emailMetaNylasConnectionID])
+	require.Nil(t, got.ConnectionID)
 	require.NotEmpty(t, got.Metadata[emailMetaMailboxFallback])
 }
 
@@ -842,7 +842,8 @@ func TestReplyToThread_ReplyThatMayHaveGoneOutIsNotOfferedAgain(t *testing.T) {
 	log := &emaillog.EmailLog{
 		ID: "elog_reply", EnvironmentID: types.GetEnvironmentID(ctx), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_1",
 		TemplateKey: types.EmailTemplateDunningReply, Provider: types.EmailProviderNylas, DeliveryStatus: types.EmailDeliveryStatusQueued,
-		IdempotencyKey: &key, Metadata: types.Metadata{"thread_id": "thr_1", emailMetaSendUncertain: "true"}, BaseModel: types.GetDefaultBaseModel(ctx),
+		IdempotencyKey: &key, Metadata: types.Metadata{emailMetaSendUncertain: "true"}, EmailThreadID: lo.ToPtr("thr_1"),
+		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	require.NoError(t, f.logs.Create(ctx, log)) // as abandonThreadReply leaves it (TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer)
 
@@ -879,7 +880,7 @@ func TestEmailIdempotencyKeysAreNotSharedAcrossEmailKinds(t *testing.T) {
 	held("elog_invoice", types.EmailTemplateInvoiceFinalized, "reply:thr_1:taken", types.EmailDeliveryStatusSent)
 	invoiceEmail, err := f.logs.Get(ctx, "elog_invoice")
 	require.NoError(t, err)
-	invoiceEmail.Metadata["email_message_id"] = "emsg_other" // as complete as a sent reply's log
+	invoiceEmail.SentAt = lo.ToPtr(time.Now()) // as complete as a sent reply's log
 	require.NoError(t, f.logs.Update(ctx, invoiceEmail))
 	_, err = replies.replayThreadReply(ctx, "inv_1", "reply:thr_1:taken")
 	require.True(t, ierr.IsVersionConflict(err), "an invoice email is not replayed as a reply: %v", err)
