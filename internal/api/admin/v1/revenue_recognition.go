@@ -47,12 +47,3 @@ func (h *RevenueRecognitionHandler) StartRun(c *gin.Context) {
 	}
 	c.JSON(http.StatusAccepted, run)
 }
-
-func (h *RevenueRecognitionHandler) GetRun(c *gin.Context) {
-	run, err := h.service.GetRun(c.Request.Context(), c.Param("workflow_id"), c.Query("run_id"))
-	if err != nil {
-		c.Error(err)
-		return
-	}
-	c.JSON(http.StatusOK, run)
-}

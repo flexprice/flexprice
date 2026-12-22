@@ -87,6 +87,18 @@ func recordARRBackfillResult(resp *admindto.StartARRBackfillResponse, tenantID, 
 	})
 }
 
+// GetWorkflowStatus reports a background admin job's run; an empty runID reads the latest run.
 func (s *arrService) GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowRun, error) {
-	return describeRun(ctx, s.runs, workflowID, runID)
+	state, err := s.runs.describe(ctx, workflowID, runID)
+	if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
+		return nil, ierr.WithError(err).WithHint("No run found with this workflow ID").Mark(ierr.ErrNotFound)
+	}
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Could not read the workflow").Mark(ierr.ErrInternal)
+	}
+
+	return &admindto.WorkflowRun{
+		WorkflowID: workflowID, RunID: state.runID, Status: runStatus(state),
+		Attempt: state.attempt, LastError: state.lastFailure, StartedAt: state.startedAt, ClosedAt: state.closedAt,
+	}, nil
 }

@@ -18,6 +18,7 @@ import (
 	arractivities "github.com/flexprice/flexprice/internal/temporal/activities/arr"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 )
 
@@ -183,4 +184,20 @@ func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {
 		require.ErrorContains(t, arractivities.NewARRActivities(nil, nil, fakeARR, logger.NewNoopLogger()).StartARRBackfills(context.Background()), "boom")
 		require.ElementsMatch(t, []string{"env_1", "env_2"}, fakeARR.calls)
 	})
+}
+
+func TestAdminARRGetWorkflowStatus(t *testing.T) {
+	svc, _, _ := newARRAdminTestService(t)
+	runs := &fakeBackfillRuns{}
+	svc.runs = runs
+
+	_, err := svc.GetWorkflowStatus(context.Background(), "missing", "")
+	require.True(t, ierr.IsNotFound(err))
+
+	runs.state = &replayRunState{runID: "run-1", status: enums.WORKFLOW_EXECUTION_STATUS_RUNNING, activityStarted: true, attempt: 2, lastFailure: "db down"}
+	run, err := svc.GetWorkflowStatus(context.Background(), "revenue-recognition-backfill-env_1", "")
+	require.NoError(t, err)
+	require.Equal(t, admindto.ReplayStatusRunning, run.Status)
+	require.Equal(t, int32(2), run.Attempt)
+	require.Equal(t, "db down", run.LastError)
 }

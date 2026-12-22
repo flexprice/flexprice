@@ -19,8 +19,6 @@ type RevenueRecognitionService interface {
 	StartBackfill(ctx context.Context, req admindto.StartRevenueRecognitionBackfillRequest) (*admindto.WorkflowRun, error)
 	// StartRun starts a recognition run, limited to a tenant or environment when given; one runs at a time per scope.
 	StartRun(ctx context.Context, req admindto.StartRevenueRecognitionRunRequest) (*admindto.WorkflowRun, error)
-	// GetRun reports a backfill's or recognition run's state.
-	GetRun(ctx context.Context, workflowID, runID string) (*admindto.WorkflowRun, error)
 }
 
 // backfillRuns is the slice of Temporal the revenue recognition jobs need; like the DLQ replay it uses the raw client.
@@ -82,10 +80,6 @@ func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.S
 
 	return s.startRun(ctx, "revenue-recognition-run-"+scope, types.TemporalRevenueRecognitionWorkflow,
 		tmodels.RevenueRecognitionInput{Since: req.Since, TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
-}
-
-func (s *revenueRecognitionService) GetRun(ctx context.Context, workflowID, runID string) (*admindto.WorkflowRun, error) {
-	return describeRun(ctx, s.runs, workflowID, runID)
 }
 
 // startRun starts workflow under workflowID; while a run is open there, another is refused.
