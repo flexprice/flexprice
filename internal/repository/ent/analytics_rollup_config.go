@@ -33,7 +33,7 @@ func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usage
 	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
 	cacheCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if value, found := r.cache.ForceCacheGet(cacheCtx, key); found {
+	if value, found := r.cache.Get(cacheCtx, key); found {
 		if config, ok := cache.UnmarshalCacheValue[rollupCacheEntry](value); ok {
 			return config.Config, nil
 		}
@@ -44,7 +44,7 @@ func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usage
 	}
 	// The envelope also represents a cached miss when serialized by Redis.
 	if cacheCtx.Err() == nil {
-		r.cache.ForceCacheSet(cacheCtx, key, rollupCacheEntry{Config: config}, rollupConfigTTL)
+		r.cache.Set(cacheCtx, key, rollupCacheEntry{Config: config}, rollupConfigTTL)
 	}
 	return config, nil
 }
@@ -57,7 +57,7 @@ func (r *rollupConfigRepository) invalidateAfterCommit(ctx context.Context) {
 	afterCommit(ctx, func() {
 		purge, cancel := context.WithTimeout(context.WithoutCancel(ctx), 200*time.Millisecond)
 		defer cancel()
-		r.cache.ForceCacheDelete(purge, key)
+		r.cache.Delete(purge, key)
 	})
 }
 

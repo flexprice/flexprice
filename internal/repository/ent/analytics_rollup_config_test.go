@@ -14,16 +14,15 @@ import (
 
 func TestRollupConfigIngestionCache(t *testing.T) {
 	client := newRealPostgresTestClient(t)
-	memory := cache.NewInMemoryCache()
-	repo := NewRollupConfigRepository(client, memory)
+	shared := newFakeRedisCache()
+	repo := NewRollupConfigRepository(client, shared)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), uuid.NewString()), "prod")
 	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
-	t.Cleanup(func() { memory.ForceCacheDelete(ctx, key) })
 
 	missing, err := repo.LookupForIngestion(ctx)
 	require.NoError(t, err)
 	require.Nil(t, missing)
-	_, found := memory.ForceCacheGet(ctx, key)
+	_, found := shared.Get(ctx, key)
 	require.True(t, found)
 
 	created, err := repo.Create(ctx, &usageanalytics.RollupConfig{
@@ -39,7 +38,8 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 	require.Equal(t, types.StatusPublished, active.Status)
 	hit, err := repo.LookupForIngestion(ctx)
 	require.NoError(t, err)
-	require.Same(t, active, hit)
+	require.Equal(t, active.ID, hit.ID)
+	require.Equal(t, active.PropertySlots, hit.PropertySlots)
 
 	// Lifecycle writes must not mutate or evict the cached row until commit.
 	require.NoError(t, client.WithTx(ctx, func(tx context.Context) error {
@@ -52,9 +52,12 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 			return err
 		}
 		require.Equal(t, types.StatusArchived, archived.Status)
-		cached, ok := memory.ForceCacheGet(ctx, key)
+		cached, ok := shared.Get(ctx, key)
 		require.True(t, ok)
-		require.Same(t, active, cached.(rollupCacheEntry).Config)
+		entry, ok := cache.UnmarshalCacheValue[rollupCacheEntry](cached)
+		require.True(t, ok)
+		require.Equal(t, active.ID, entry.Config.ID)
+		require.Equal(t, types.StatusPublished, entry.Config.Status)
 		return nil
 	}))
 	archived, err := repo.LookupForIngestion(ctx)
@@ -63,19 +66,9 @@ func TestRollupConfigIngestionCache(t *testing.T) {
 }
 
 // Exercise the serialized Redis path as two independent repository instances.
-type sharedRollupCache struct{ *fakeRedisCache }
-
-func (c sharedRollupCache) ForceCacheGet(ctx context.Context, key string) (any, bool) {
-	return c.Get(ctx, key)
-}
-func (c sharedRollupCache) ForceCacheSet(ctx context.Context, key string, v any, ttl time.Duration) {
-	c.Set(ctx, key, v, ttl)
-}
-func (c sharedRollupCache) ForceCacheDelete(ctx context.Context, key string) { c.Delete(ctx, key) }
-
 func TestRollupConfigSharedCache(t *testing.T) {
 	client := newRealPostgresTestClient(t)
-	shared := sharedRollupCache{newFakeRedisCache()}
+	shared := newFakeRedisCache()
 	api := NewRollupConfigRepository(client, shared)
 	consumer := NewRollupConfigRepository(client, shared)
 	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), uuid.NewString()), "env")
@@ -104,7 +97,7 @@ func TestRollupConfigSharedCache(t *testing.T) {
 	_, err = api.SetLifecycle(ctx, created)
 	require.NoError(t, err)
 	require.Error(t, api.MarkBackfilled(ctx, created.ID, created.Version))
-	for _, r := range []usageanalytics.RollupConfigRepository{consumer, NewRollupConfigRepository(client, nil)} {
+	for _, r := range []usageanalytics.RollupConfigRepository{consumer, NewRollupConfigRepository(client, noopRedisCache{}), NewRollupConfigRepository(client, nil)} {
 		archived, err := r.LookupForIngestion(ctx)
 		require.NoError(t, err)
 		require.Equal(t, types.StatusArchived, archived.Status)
