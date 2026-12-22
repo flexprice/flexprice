@@ -92,7 +92,6 @@ func NewRouter(handlers Handlers, log *logger.Logger, secret string) *Server {
 		{
 			revenueRecognition.POST("/backfill", handlers.RevenueRecognition.StartBackfill)
 			revenueRecognition.POST("/run", handlers.RevenueRecognition.StartRun)
-			revenueRecognition.GET("/runs/:workflow_id", handlers.RevenueRecognition.GetRun)
 		}
 
 		group.POST("/arr/backfill", handlers.ARR.StartBackfill)
