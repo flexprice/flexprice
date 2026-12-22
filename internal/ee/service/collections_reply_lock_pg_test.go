@@ -83,7 +83,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if _, _, err := p.EmailThreadRepo.RecordMessage(txCtx, &emailthread.EmailMessage{
 			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
 			Direction: emailthread.DirectionInbound, ProviderMessageID: "msg-" + threadID,
-			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: &approvedAt,
+			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: approvedAt,
 		}); err != nil {
 			return err
 		}
@@ -120,7 +120,7 @@ func TestCustomerMessageIsUniquePerThreadNotAcrossTenants(t *testing.T) {
 		row := func() *emailthread.EmailMessage {
 			return &emailthread.EmailMessage{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
 				Direction: emailthread.DirectionInbound, ProviderMessageID: providerMessageID,
-				FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: &sentAt}
+				FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: sentAt}
 		}
 		_, first, err := p.EmailThreadRepo.RecordMessage(ctx, row())
 		require.NoError(t, err)

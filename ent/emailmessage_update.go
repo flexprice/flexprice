@@ -139,14 +139,8 @@ func (_u *EmailMessageUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.ProviderMessageIDCleared() {
 		_spec.ClearField(emailmessage.FieldProviderMessageID, field.TypeString)
 	}
-	if _u.mutation.MessageIDCleared() {
-		_spec.ClearField(emailmessage.FieldMessageID, field.TypeString)
-	}
-	if _u.mutation.InReplyToCleared() {
-		_spec.ClearField(emailmessage.FieldInReplyTo, field.TypeString)
-	}
-	if _u.mutation.ReferencesIdsCleared() {
-		_spec.ClearField(emailmessage.FieldReferencesIds, field.TypeJSON)
+	if _u.mutation.FromNameCleared() {
+		_spec.ClearField(emailmessage.FieldFromName, field.TypeString)
 	}
 	if _u.mutation.SubjectCleared() {
 		_spec.ClearField(emailmessage.FieldSubject, field.TypeString)
@@ -154,17 +148,8 @@ func (_u *EmailMessageUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.BodyTextCleared() {
 		_spec.ClearField(emailmessage.FieldBodyText, field.TypeString)
 	}
-	if _u.mutation.BodyHTMLCleared() {
-		_spec.ClearField(emailmessage.FieldBodyHTML, field.TypeString)
-	}
-	if _u.mutation.QuotedTextCleared() {
-		_spec.ClearField(emailmessage.FieldQuotedText, field.TypeString)
-	}
-	if _u.mutation.HeadersCleared() {
-		_spec.ClearField(emailmessage.FieldHeaders, field.TypeJSON)
-	}
-	if _u.mutation.SentAtCleared() {
-		_spec.ClearField(emailmessage.FieldSentAt, field.TypeTime)
+	if _u.mutation.AttachmentsCleared() {
+		_spec.ClearField(emailmessage.FieldAttachments, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -327,14 +312,8 @@ func (_u *EmailMessageUpdateOne) sqlSave(ctx context.Context) (_node *EmailMessa
 	if _u.mutation.ProviderMessageIDCleared() {
 		_spec.ClearField(emailmessage.FieldProviderMessageID, field.TypeString)
 	}
-	if _u.mutation.MessageIDCleared() {
-		_spec.ClearField(emailmessage.FieldMessageID, field.TypeString)
-	}
-	if _u.mutation.InReplyToCleared() {
-		_spec.ClearField(emailmessage.FieldInReplyTo, field.TypeString)
-	}
-	if _u.mutation.ReferencesIdsCleared() {
-		_spec.ClearField(emailmessage.FieldReferencesIds, field.TypeJSON)
+	if _u.mutation.FromNameCleared() {
+		_spec.ClearField(emailmessage.FieldFromName, field.TypeString)
 	}
 	if _u.mutation.SubjectCleared() {
 		_spec.ClearField(emailmessage.FieldSubject, field.TypeString)
@@ -342,17 +321,8 @@ func (_u *EmailMessageUpdateOne) sqlSave(ctx context.Context) (_node *EmailMessa
 	if _u.mutation.BodyTextCleared() {
 		_spec.ClearField(emailmessage.FieldBodyText, field.TypeString)
 	}
-	if _u.mutation.BodyHTMLCleared() {
-		_spec.ClearField(emailmessage.FieldBodyHTML, field.TypeString)
-	}
-	if _u.mutation.QuotedTextCleared() {
-		_spec.ClearField(emailmessage.FieldQuotedText, field.TypeString)
-	}
-	if _u.mutation.HeadersCleared() {
-		_spec.ClearField(emailmessage.FieldHeaders, field.TypeJSON)
-	}
-	if _u.mutation.SentAtCleared() {
-		_spec.ClearField(emailmessage.FieldSentAt, field.TypeTime)
+	if _u.mutation.AttachmentsCleared() {
+		_spec.ClearField(emailmessage.FieldAttachments, field.TypeJSON)
 	}
 	_node = &EmailMessage{config: _u.config}
 	_spec.Assign = _node.assignValues

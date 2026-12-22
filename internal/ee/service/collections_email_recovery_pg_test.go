@@ -647,9 +647,9 @@ func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProvid
 	t.Helper()
 	sentAt := time.Now()
 	outID := types.GenerateUUIDWithPrefix("emsg")
-	_, err := f.raw.Exec(`INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
+	_, err := f.raw.Exec(`INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider_message_id,
 		from_address, to_addresses, sent_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, 'outbound', 'nylas', 'msg-console', 'ar@flex.test', '["ap@acme.test"]', $5, now(), now())`,
+		VALUES ($1, $2, $3, $4, 'outbound', 'msg-console', 'ar@flex.test', '["ap@acme.test"]', $5, now(), now())`,
 		outID, f.tenantID, recoveryEnv, threadID, sentAt.Add(-3*time.Second).Truncate(time.Second))
 	require.NoError(t, err)
 	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,

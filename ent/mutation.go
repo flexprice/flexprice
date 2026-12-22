@@ -43908,37 +43908,32 @@ func (m *EmailLogMutation) ResetEdge(name string) error {
 // EmailMessageMutation represents an operation that mutates the EmailMessage nodes in the graph.
 type EmailMessageMutation struct {
 	config
-	op                   Op
-	typ                  string
-	id                   *string
-	tenant_id            *string
-	status               *string
-	created_at           *time.Time
-	updated_at           *time.Time
-	created_by           *string
-	updated_by           *string
-	environment_id       *string
-	thread_id            *string
-	direction            *string
-	provider             *string
-	provider_message_id  *string
-	message_id           *string
-	in_reply_to          *string
-	references_ids       *[]string
-	appendreferences_ids []string
-	from_address         *string
-	to_addresses         *[]string
-	appendto_addresses   []string
-	subject              *string
-	body_text            *string
-	body_html            *string
-	quoted_text          *string
-	headers              *map[string]interface{}
-	sent_at              *time.Time
-	clearedFields        map[string]struct{}
-	done                 bool
-	oldValue             func(context.Context) (*EmailMessage, error)
-	predicates           []predicate.EmailMessage
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	thread_id           *string
+	direction           *string
+	provider_message_id *string
+	from_address        *string
+	from_name           *string
+	to_addresses        *[]string
+	appendto_addresses  []string
+	subject             *string
+	body_text           *string
+	attachments         *[]string
+	appendattachments   []string
+	sent_at             *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*EmailMessage, error)
+	predicates          []predicate.EmailMessage
 }
 
 var _ ent.Mutation = (*EmailMessageMutation)(nil)
@@ -44408,42 +44403,6 @@ func (m *EmailMessageMutation) ResetDirection() {
 	m.direction = nil
 }
 
-// SetProvider sets the "provider" field.
-func (m *EmailMessageMutation) SetProvider(s string) {
-	m.provider = &s
-}
-
-// Provider returns the value of the "provider" field in the mutation.
-func (m *EmailMessageMutation) Provider() (r string, exists bool) {
-	v := m.provider
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldProvider returns the old "provider" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldProvider(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldProvider is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldProvider requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldProvider: %w", err)
-	}
-	return oldValue.Provider, nil
-}
-
-// ResetProvider resets all changes to the "provider" field.
-func (m *EmailMessageMutation) ResetProvider() {
-	m.provider = nil
-}
-
 // SetProviderMessageID sets the "provider_message_id" field.
 func (m *EmailMessageMutation) SetProviderMessageID(s string) {
 	m.provider_message_id = &s
@@ -44493,169 +44452,6 @@ func (m *EmailMessageMutation) ResetProviderMessageID() {
 	delete(m.clearedFields, emailmessage.FieldProviderMessageID)
 }
 
-// SetMessageID sets the "message_id" field.
-func (m *EmailMessageMutation) SetMessageID(s string) {
-	m.message_id = &s
-}
-
-// MessageID returns the value of the "message_id" field in the mutation.
-func (m *EmailMessageMutation) MessageID() (r string, exists bool) {
-	v := m.message_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMessageID returns the old "message_id" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldMessageID(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMessageID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMessageID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMessageID: %w", err)
-	}
-	return oldValue.MessageID, nil
-}
-
-// ClearMessageID clears the value of the "message_id" field.
-func (m *EmailMessageMutation) ClearMessageID() {
-	m.message_id = nil
-	m.clearedFields[emailmessage.FieldMessageID] = struct{}{}
-}
-
-// MessageIDCleared returns if the "message_id" field was cleared in this mutation.
-func (m *EmailMessageMutation) MessageIDCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldMessageID]
-	return ok
-}
-
-// ResetMessageID resets all changes to the "message_id" field.
-func (m *EmailMessageMutation) ResetMessageID() {
-	m.message_id = nil
-	delete(m.clearedFields, emailmessage.FieldMessageID)
-}
-
-// SetInReplyTo sets the "in_reply_to" field.
-func (m *EmailMessageMutation) SetInReplyTo(s string) {
-	m.in_reply_to = &s
-}
-
-// InReplyTo returns the value of the "in_reply_to" field in the mutation.
-func (m *EmailMessageMutation) InReplyTo() (r string, exists bool) {
-	v := m.in_reply_to
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInReplyTo returns the old "in_reply_to" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldInReplyTo(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInReplyTo is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInReplyTo requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInReplyTo: %w", err)
-	}
-	return oldValue.InReplyTo, nil
-}
-
-// ClearInReplyTo clears the value of the "in_reply_to" field.
-func (m *EmailMessageMutation) ClearInReplyTo() {
-	m.in_reply_to = nil
-	m.clearedFields[emailmessage.FieldInReplyTo] = struct{}{}
-}
-
-// InReplyToCleared returns if the "in_reply_to" field was cleared in this mutation.
-func (m *EmailMessageMutation) InReplyToCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldInReplyTo]
-	return ok
-}
-
-// ResetInReplyTo resets all changes to the "in_reply_to" field.
-func (m *EmailMessageMutation) ResetInReplyTo() {
-	m.in_reply_to = nil
-	delete(m.clearedFields, emailmessage.FieldInReplyTo)
-}
-
-// SetReferencesIds sets the "references_ids" field.
-func (m *EmailMessageMutation) SetReferencesIds(s []string) {
-	m.references_ids = &s
-	m.appendreferences_ids = nil
-}
-
-// ReferencesIds returns the value of the "references_ids" field in the mutation.
-func (m *EmailMessageMutation) ReferencesIds() (r []string, exists bool) {
-	v := m.references_ids
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldReferencesIds returns the old "references_ids" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldReferencesIds(ctx context.Context) (v []string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldReferencesIds is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldReferencesIds requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldReferencesIds: %w", err)
-	}
-	return oldValue.ReferencesIds, nil
-}
-
-// AppendReferencesIds adds s to the "references_ids" field.
-func (m *EmailMessageMutation) AppendReferencesIds(s []string) {
-	m.appendreferences_ids = append(m.appendreferences_ids, s...)
-}
-
-// AppendedReferencesIds returns the list of values that were appended to the "references_ids" field in this mutation.
-func (m *EmailMessageMutation) AppendedReferencesIds() ([]string, bool) {
-	if len(m.appendreferences_ids) == 0 {
-		return nil, false
-	}
-	return m.appendreferences_ids, true
-}
-
-// ClearReferencesIds clears the value of the "references_ids" field.
-func (m *EmailMessageMutation) ClearReferencesIds() {
-	m.references_ids = nil
-	m.appendreferences_ids = nil
-	m.clearedFields[emailmessage.FieldReferencesIds] = struct{}{}
-}
-
-// ReferencesIdsCleared returns if the "references_ids" field was cleared in this mutation.
-func (m *EmailMessageMutation) ReferencesIdsCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldReferencesIds]
-	return ok
-}
-
-// ResetReferencesIds resets all changes to the "references_ids" field.
-func (m *EmailMessageMutation) ResetReferencesIds() {
-	m.references_ids = nil
-	m.appendreferences_ids = nil
-	delete(m.clearedFields, emailmessage.FieldReferencesIds)
-}
-
 // SetFromAddress sets the "from_address" field.
 func (m *EmailMessageMutation) SetFromAddress(s string) {
 	m.from_address = &s
@@ -44690,6 +44486,55 @@ func (m *EmailMessageMutation) OldFromAddress(ctx context.Context) (v string, er
 // ResetFromAddress resets all changes to the "from_address" field.
 func (m *EmailMessageMutation) ResetFromAddress() {
 	m.from_address = nil
+}
+
+// SetFromName sets the "from_name" field.
+func (m *EmailMessageMutation) SetFromName(s string) {
+	m.from_name = &s
+}
+
+// FromName returns the value of the "from_name" field in the mutation.
+func (m *EmailMessageMutation) FromName() (r string, exists bool) {
+	v := m.from_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFromName returns the old "from_name" field's value of the EmailMessage entity.
+// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailMessageMutation) OldFromName(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFromName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFromName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFromName: %w", err)
+	}
+	return oldValue.FromName, nil
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (m *EmailMessageMutation) ClearFromName() {
+	m.from_name = nil
+	m.clearedFields[emailmessage.FieldFromName] = struct{}{}
+}
+
+// FromNameCleared returns if the "from_name" field was cleared in this mutation.
+func (m *EmailMessageMutation) FromNameCleared() bool {
+	_, ok := m.clearedFields[emailmessage.FieldFromName]
+	return ok
+}
+
+// ResetFromName resets all changes to the "from_name" field.
+func (m *EmailMessageMutation) ResetFromName() {
+	m.from_name = nil
+	delete(m.clearedFields, emailmessage.FieldFromName)
 }
 
 // SetToAddresses sets the "to_addresses" field.
@@ -44841,151 +44686,69 @@ func (m *EmailMessageMutation) ResetBodyText() {
 	delete(m.clearedFields, emailmessage.FieldBodyText)
 }
 
-// SetBodyHTML sets the "body_html" field.
-func (m *EmailMessageMutation) SetBodyHTML(s string) {
-	m.body_html = &s
+// SetAttachments sets the "attachments" field.
+func (m *EmailMessageMutation) SetAttachments(s []string) {
+	m.attachments = &s
+	m.appendattachments = nil
 }
 
-// BodyHTML returns the value of the "body_html" field in the mutation.
-func (m *EmailMessageMutation) BodyHTML() (r string, exists bool) {
-	v := m.body_html
+// Attachments returns the value of the "attachments" field in the mutation.
+func (m *EmailMessageMutation) Attachments() (r []string, exists bool) {
+	v := m.attachments
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldBodyHTML returns the old "body_html" field's value of the EmailMessage entity.
+// OldAttachments returns the old "attachments" field's value of the EmailMessage entity.
 // If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldBodyHTML(ctx context.Context) (v *string, err error) {
+func (m *EmailMessageMutation) OldAttachments(ctx context.Context) (v []string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBodyHTML is only allowed on UpdateOne operations")
+		return v, errors.New("OldAttachments is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBodyHTML requires an ID field in the mutation")
+		return v, errors.New("OldAttachments requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBodyHTML: %w", err)
+		return v, fmt.Errorf("querying old value for OldAttachments: %w", err)
 	}
-	return oldValue.BodyHTML, nil
+	return oldValue.Attachments, nil
 }
 
-// ClearBodyHTML clears the value of the "body_html" field.
-func (m *EmailMessageMutation) ClearBodyHTML() {
-	m.body_html = nil
-	m.clearedFields[emailmessage.FieldBodyHTML] = struct{}{}
+// AppendAttachments adds s to the "attachments" field.
+func (m *EmailMessageMutation) AppendAttachments(s []string) {
+	m.appendattachments = append(m.appendattachments, s...)
 }
 
-// BodyHTMLCleared returns if the "body_html" field was cleared in this mutation.
-func (m *EmailMessageMutation) BodyHTMLCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldBodyHTML]
+// AppendedAttachments returns the list of values that were appended to the "attachments" field in this mutation.
+func (m *EmailMessageMutation) AppendedAttachments() ([]string, bool) {
+	if len(m.appendattachments) == 0 {
+		return nil, false
+	}
+	return m.appendattachments, true
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (m *EmailMessageMutation) ClearAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	m.clearedFields[emailmessage.FieldAttachments] = struct{}{}
+}
+
+// AttachmentsCleared returns if the "attachments" field was cleared in this mutation.
+func (m *EmailMessageMutation) AttachmentsCleared() bool {
+	_, ok := m.clearedFields[emailmessage.FieldAttachments]
 	return ok
 }
 
-// ResetBodyHTML resets all changes to the "body_html" field.
-func (m *EmailMessageMutation) ResetBodyHTML() {
-	m.body_html = nil
-	delete(m.clearedFields, emailmessage.FieldBodyHTML)
-}
-
-// SetQuotedText sets the "quoted_text" field.
-func (m *EmailMessageMutation) SetQuotedText(s string) {
-	m.quoted_text = &s
-}
-
-// QuotedText returns the value of the "quoted_text" field in the mutation.
-func (m *EmailMessageMutation) QuotedText() (r string, exists bool) {
-	v := m.quoted_text
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldQuotedText returns the old "quoted_text" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldQuotedText(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldQuotedText is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldQuotedText requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldQuotedText: %w", err)
-	}
-	return oldValue.QuotedText, nil
-}
-
-// ClearQuotedText clears the value of the "quoted_text" field.
-func (m *EmailMessageMutation) ClearQuotedText() {
-	m.quoted_text = nil
-	m.clearedFields[emailmessage.FieldQuotedText] = struct{}{}
-}
-
-// QuotedTextCleared returns if the "quoted_text" field was cleared in this mutation.
-func (m *EmailMessageMutation) QuotedTextCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldQuotedText]
-	return ok
-}
-
-// ResetQuotedText resets all changes to the "quoted_text" field.
-func (m *EmailMessageMutation) ResetQuotedText() {
-	m.quoted_text = nil
-	delete(m.clearedFields, emailmessage.FieldQuotedText)
-}
-
-// SetHeaders sets the "headers" field.
-func (m *EmailMessageMutation) SetHeaders(value map[string]interface{}) {
-	m.headers = &value
-}
-
-// Headers returns the value of the "headers" field in the mutation.
-func (m *EmailMessageMutation) Headers() (r map[string]interface{}, exists bool) {
-	v := m.headers
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldHeaders returns the old "headers" field's value of the EmailMessage entity.
-// If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldHeaders(ctx context.Context) (v map[string]interface{}, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldHeaders is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldHeaders requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldHeaders: %w", err)
-	}
-	return oldValue.Headers, nil
-}
-
-// ClearHeaders clears the value of the "headers" field.
-func (m *EmailMessageMutation) ClearHeaders() {
-	m.headers = nil
-	m.clearedFields[emailmessage.FieldHeaders] = struct{}{}
-}
-
-// HeadersCleared returns if the "headers" field was cleared in this mutation.
-func (m *EmailMessageMutation) HeadersCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldHeaders]
-	return ok
-}
-
-// ResetHeaders resets all changes to the "headers" field.
-func (m *EmailMessageMutation) ResetHeaders() {
-	m.headers = nil
-	delete(m.clearedFields, emailmessage.FieldHeaders)
+// ResetAttachments resets all changes to the "attachments" field.
+func (m *EmailMessageMutation) ResetAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	delete(m.clearedFields, emailmessage.FieldAttachments)
 }
 
 // SetSentAt sets the "sent_at" field.
@@ -45005,7 +44768,7 @@ func (m *EmailMessageMutation) SentAt() (r time.Time, exists bool) {
 // OldSentAt returns the old "sent_at" field's value of the EmailMessage entity.
 // If the EmailMessage object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailMessageMutation) OldSentAt(ctx context.Context) (v *time.Time, err error) {
+func (m *EmailMessageMutation) OldSentAt(ctx context.Context) (v time.Time, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldSentAt is only allowed on UpdateOne operations")
 	}
@@ -45019,22 +44782,9 @@ func (m *EmailMessageMutation) OldSentAt(ctx context.Context) (v *time.Time, err
 	return oldValue.SentAt, nil
 }
 
-// ClearSentAt clears the value of the "sent_at" field.
-func (m *EmailMessageMutation) ClearSentAt() {
-	m.sent_at = nil
-	m.clearedFields[emailmessage.FieldSentAt] = struct{}{}
-}
-
-// SentAtCleared returns if the "sent_at" field was cleared in this mutation.
-func (m *EmailMessageMutation) SentAtCleared() bool {
-	_, ok := m.clearedFields[emailmessage.FieldSentAt]
-	return ok
-}
-
 // ResetSentAt resets all changes to the "sent_at" field.
 func (m *EmailMessageMutation) ResetSentAt() {
 	m.sent_at = nil
-	delete(m.clearedFields, emailmessage.FieldSentAt)
 }
 
 // Where appends a list predicates to the EmailMessageMutation builder.
@@ -45071,7 +44821,7 @@ func (m *EmailMessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailMessageMutation) Fields() []string {
-	fields := make([]string, 0, 22)
+	fields := make([]string, 0, 17)
 	if m.tenant_id != nil {
 		fields = append(fields, emailmessage.FieldTenantID)
 	}
@@ -45099,23 +44849,14 @@ func (m *EmailMessageMutation) Fields() []string {
 	if m.direction != nil {
 		fields = append(fields, emailmessage.FieldDirection)
 	}
-	if m.provider != nil {
-		fields = append(fields, emailmessage.FieldProvider)
-	}
 	if m.provider_message_id != nil {
 		fields = append(fields, emailmessage.FieldProviderMessageID)
 	}
-	if m.message_id != nil {
-		fields = append(fields, emailmessage.FieldMessageID)
-	}
-	if m.in_reply_to != nil {
-		fields = append(fields, emailmessage.FieldInReplyTo)
-	}
-	if m.references_ids != nil {
-		fields = append(fields, emailmessage.FieldReferencesIds)
-	}
 	if m.from_address != nil {
 		fields = append(fields, emailmessage.FieldFromAddress)
+	}
+	if m.from_name != nil {
+		fields = append(fields, emailmessage.FieldFromName)
 	}
 	if m.to_addresses != nil {
 		fields = append(fields, emailmessage.FieldToAddresses)
@@ -45126,14 +44867,8 @@ func (m *EmailMessageMutation) Fields() []string {
 	if m.body_text != nil {
 		fields = append(fields, emailmessage.FieldBodyText)
 	}
-	if m.body_html != nil {
-		fields = append(fields, emailmessage.FieldBodyHTML)
-	}
-	if m.quoted_text != nil {
-		fields = append(fields, emailmessage.FieldQuotedText)
-	}
-	if m.headers != nil {
-		fields = append(fields, emailmessage.FieldHeaders)
+	if m.attachments != nil {
+		fields = append(fields, emailmessage.FieldAttachments)
 	}
 	if m.sent_at != nil {
 		fields = append(fields, emailmessage.FieldSentAt)
@@ -45164,30 +44899,20 @@ func (m *EmailMessageMutation) Field(name string) (ent.Value, bool) {
 		return m.ThreadID()
 	case emailmessage.FieldDirection:
 		return m.Direction()
-	case emailmessage.FieldProvider:
-		return m.Provider()
 	case emailmessage.FieldProviderMessageID:
 		return m.ProviderMessageID()
-	case emailmessage.FieldMessageID:
-		return m.MessageID()
-	case emailmessage.FieldInReplyTo:
-		return m.InReplyTo()
-	case emailmessage.FieldReferencesIds:
-		return m.ReferencesIds()
 	case emailmessage.FieldFromAddress:
 		return m.FromAddress()
+	case emailmessage.FieldFromName:
+		return m.FromName()
 	case emailmessage.FieldToAddresses:
 		return m.ToAddresses()
 	case emailmessage.FieldSubject:
 		return m.Subject()
 	case emailmessage.FieldBodyText:
 		return m.BodyText()
-	case emailmessage.FieldBodyHTML:
-		return m.BodyHTML()
-	case emailmessage.FieldQuotedText:
-		return m.QuotedText()
-	case emailmessage.FieldHeaders:
-		return m.Headers()
+	case emailmessage.FieldAttachments:
+		return m.Attachments()
 	case emailmessage.FieldSentAt:
 		return m.SentAt()
 	}
@@ -45217,30 +44942,20 @@ func (m *EmailMessageMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldThreadID(ctx)
 	case emailmessage.FieldDirection:
 		return m.OldDirection(ctx)
-	case emailmessage.FieldProvider:
-		return m.OldProvider(ctx)
 	case emailmessage.FieldProviderMessageID:
 		return m.OldProviderMessageID(ctx)
-	case emailmessage.FieldMessageID:
-		return m.OldMessageID(ctx)
-	case emailmessage.FieldInReplyTo:
-		return m.OldInReplyTo(ctx)
-	case emailmessage.FieldReferencesIds:
-		return m.OldReferencesIds(ctx)
 	case emailmessage.FieldFromAddress:
 		return m.OldFromAddress(ctx)
+	case emailmessage.FieldFromName:
+		return m.OldFromName(ctx)
 	case emailmessage.FieldToAddresses:
 		return m.OldToAddresses(ctx)
 	case emailmessage.FieldSubject:
 		return m.OldSubject(ctx)
 	case emailmessage.FieldBodyText:
 		return m.OldBodyText(ctx)
-	case emailmessage.FieldBodyHTML:
-		return m.OldBodyHTML(ctx)
-	case emailmessage.FieldQuotedText:
-		return m.OldQuotedText(ctx)
-	case emailmessage.FieldHeaders:
-		return m.OldHeaders(ctx)
+	case emailmessage.FieldAttachments:
+		return m.OldAttachments(ctx)
 	case emailmessage.FieldSentAt:
 		return m.OldSentAt(ctx)
 	}
@@ -45315,13 +45030,6 @@ func (m *EmailMessageMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetDirection(v)
 		return nil
-	case emailmessage.FieldProvider:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetProvider(v)
-		return nil
 	case emailmessage.FieldProviderMessageID:
 		v, ok := value.(string)
 		if !ok {
@@ -45329,33 +45037,19 @@ func (m *EmailMessageMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetProviderMessageID(v)
 		return nil
-	case emailmessage.FieldMessageID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMessageID(v)
-		return nil
-	case emailmessage.FieldInReplyTo:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInReplyTo(v)
-		return nil
-	case emailmessage.FieldReferencesIds:
-		v, ok := value.([]string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetReferencesIds(v)
-		return nil
 	case emailmessage.FieldFromAddress:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetFromAddress(v)
+		return nil
+	case emailmessage.FieldFromName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFromName(v)
 		return nil
 	case emailmessage.FieldToAddresses:
 		v, ok := value.([]string)
@@ -45378,26 +45072,12 @@ func (m *EmailMessageMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBodyText(v)
 		return nil
-	case emailmessage.FieldBodyHTML:
-		v, ok := value.(string)
+	case emailmessage.FieldAttachments:
+		v, ok := value.([]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetBodyHTML(v)
-		return nil
-	case emailmessage.FieldQuotedText:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetQuotedText(v)
-		return nil
-	case emailmessage.FieldHeaders:
-		v, ok := value.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetHeaders(v)
+		m.SetAttachments(v)
 		return nil
 	case emailmessage.FieldSentAt:
 		v, ok := value.(time.Time)
@@ -45448,14 +45128,8 @@ func (m *EmailMessageMutation) ClearedFields() []string {
 	if m.FieldCleared(emailmessage.FieldProviderMessageID) {
 		fields = append(fields, emailmessage.FieldProviderMessageID)
 	}
-	if m.FieldCleared(emailmessage.FieldMessageID) {
-		fields = append(fields, emailmessage.FieldMessageID)
-	}
-	if m.FieldCleared(emailmessage.FieldInReplyTo) {
-		fields = append(fields, emailmessage.FieldInReplyTo)
-	}
-	if m.FieldCleared(emailmessage.FieldReferencesIds) {
-		fields = append(fields, emailmessage.FieldReferencesIds)
+	if m.FieldCleared(emailmessage.FieldFromName) {
+		fields = append(fields, emailmessage.FieldFromName)
 	}
 	if m.FieldCleared(emailmessage.FieldSubject) {
 		fields = append(fields, emailmessage.FieldSubject)
@@ -45463,17 +45137,8 @@ func (m *EmailMessageMutation) ClearedFields() []string {
 	if m.FieldCleared(emailmessage.FieldBodyText) {
 		fields = append(fields, emailmessage.FieldBodyText)
 	}
-	if m.FieldCleared(emailmessage.FieldBodyHTML) {
-		fields = append(fields, emailmessage.FieldBodyHTML)
-	}
-	if m.FieldCleared(emailmessage.FieldQuotedText) {
-		fields = append(fields, emailmessage.FieldQuotedText)
-	}
-	if m.FieldCleared(emailmessage.FieldHeaders) {
-		fields = append(fields, emailmessage.FieldHeaders)
-	}
-	if m.FieldCleared(emailmessage.FieldSentAt) {
-		fields = append(fields, emailmessage.FieldSentAt)
+	if m.FieldCleared(emailmessage.FieldAttachments) {
+		fields = append(fields, emailmessage.FieldAttachments)
 	}
 	return fields
 }
@@ -45501,14 +45166,8 @@ func (m *EmailMessageMutation) ClearField(name string) error {
 	case emailmessage.FieldProviderMessageID:
 		m.ClearProviderMessageID()
 		return nil
-	case emailmessage.FieldMessageID:
-		m.ClearMessageID()
-		return nil
-	case emailmessage.FieldInReplyTo:
-		m.ClearInReplyTo()
-		return nil
-	case emailmessage.FieldReferencesIds:
-		m.ClearReferencesIds()
+	case emailmessage.FieldFromName:
+		m.ClearFromName()
 		return nil
 	case emailmessage.FieldSubject:
 		m.ClearSubject()
@@ -45516,17 +45175,8 @@ func (m *EmailMessageMutation) ClearField(name string) error {
 	case emailmessage.FieldBodyText:
 		m.ClearBodyText()
 		return nil
-	case emailmessage.FieldBodyHTML:
-		m.ClearBodyHTML()
-		return nil
-	case emailmessage.FieldQuotedText:
-		m.ClearQuotedText()
-		return nil
-	case emailmessage.FieldHeaders:
-		m.ClearHeaders()
-		return nil
-	case emailmessage.FieldSentAt:
-		m.ClearSentAt()
+	case emailmessage.FieldAttachments:
+		m.ClearAttachments()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailMessage nullable field %s", name)
@@ -45563,23 +45213,14 @@ func (m *EmailMessageMutation) ResetField(name string) error {
 	case emailmessage.FieldDirection:
 		m.ResetDirection()
 		return nil
-	case emailmessage.FieldProvider:
-		m.ResetProvider()
-		return nil
 	case emailmessage.FieldProviderMessageID:
 		m.ResetProviderMessageID()
 		return nil
-	case emailmessage.FieldMessageID:
-		m.ResetMessageID()
-		return nil
-	case emailmessage.FieldInReplyTo:
-		m.ResetInReplyTo()
-		return nil
-	case emailmessage.FieldReferencesIds:
-		m.ResetReferencesIds()
-		return nil
 	case emailmessage.FieldFromAddress:
 		m.ResetFromAddress()
+		return nil
+	case emailmessage.FieldFromName:
+		m.ResetFromName()
 		return nil
 	case emailmessage.FieldToAddresses:
 		m.ResetToAddresses()
@@ -45590,14 +45231,8 @@ func (m *EmailMessageMutation) ResetField(name string) error {
 	case emailmessage.FieldBodyText:
 		m.ResetBodyText()
 		return nil
-	case emailmessage.FieldBodyHTML:
-		m.ResetBodyHTML()
-		return nil
-	case emailmessage.FieldQuotedText:
-		m.ResetQuotedText()
-		return nil
-	case emailmessage.FieldHeaders:
-		m.ResetHeaders()
+	case emailmessage.FieldAttachments:
+		m.ResetAttachments()
 		return nil
 	case emailmessage.FieldSentAt:
 		m.ResetSentAt()

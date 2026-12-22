@@ -1578,12 +1578,8 @@ func init() {
 	emailmessageDescDirection := emailmessageFields[2].Descriptor()
 	// emailmessage.DirectionValidator is a validator for the "direction" field. It is called by the builders before save.
 	emailmessage.DirectionValidator = emailmessageDescDirection.Validators[0].(func(string) error)
-	// emailmessageDescProvider is the schema descriptor for provider field.
-	emailmessageDescProvider := emailmessageFields[3].Descriptor()
-	// emailmessage.ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
-	emailmessage.ProviderValidator = emailmessageDescProvider.Validators[0].(func(string) error)
 	// emailmessageDescFromAddress is the schema descriptor for from_address field.
-	emailmessageDescFromAddress := emailmessageFields[8].Descriptor()
+	emailmessageDescFromAddress := emailmessageFields[4].Descriptor()
 	// emailmessage.FromAddressValidator is a validator for the "from_address" field. It is called by the builders before save.
 	emailmessage.FromAddressValidator = emailmessageDescFromAddress.Validators[0].(func(string) error)
 	emailthreadMixin := schema.EmailThread{}.Mixin()

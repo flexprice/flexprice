@@ -207,21 +207,19 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 	if err != nil {
 		return "", "", err
 	}
-	fromName := metadataString(send.conn.Metadata, "display_name")
-	attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
 	messageID, _, err := s.EmailThreadRepo.RecordMessage(ctx, &emailthread.EmailMessage{
 		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE),
 		ThreadID:          threadID,
 		Direction:         emailthread.DirectionOutbound,
 		ProviderMessageID: res.ProviderMessageID,
 		FromAddress:       bareAddress(e.FromAddress),
-		Headers:           emailthread.MessageHeaders(fromName, attachments),
+		FromName:          metadataString(send.conn.Metadata, "display_name"),
+		Attachments:       lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename }),
 		ToAddresses:       e.ToAddresses,
 		Subject:           e.Subject,
-		// The thread shows what the person wrote; the layout around it stays in the HTML as sent.
+		// The thread shows what the person wrote, not the layout around it.
 		BodyText: lo.CoalesceOrEmpty(e.Metadata[emailMetaReminderBody], send.composed.content.Text),
-		BodyHTML: send.composed.content.HTML,
-		SentAt:   &sentAt,
+		SentAt:   sentAt,
 	})
 	return threadID, messageID, err
 }

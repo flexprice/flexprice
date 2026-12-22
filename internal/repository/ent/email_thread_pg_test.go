@@ -77,7 +77,7 @@ func (f *emailThreadFixture) record(ctx context.Context, t *testing.T, threadID,
 	t.Helper()
 	id, _, err := f.repo.RecordMessage(ctx, &emailthread.EmailMessage{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID, Direction: direction,
-		ProviderMessageID: providerID, FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: &sentAt,
+		ProviderMessageID: providerID, FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: sentAt,
 	})
 	require.NoError(t, err)
 	return id
@@ -95,7 +95,7 @@ func (f *emailThreadFixture) replyState(t *testing.T, threadID string) (bool, *t
 }
 
 // A second send into the same provider thread reuses its thread and only moves its activity forward, leaving the
-// reply state alone; the same provider message is stored once.
+// reply state alone; the same provider message is stored once, whatever direction a later copy claims.
 func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	base := time.Now().UTC().Truncate(time.Second)
@@ -113,16 +113,38 @@ func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	replied, _ := f.replyState(t, first)
 	require.True(t, replied, "a send does not answer the customer")
 
-	msg := f.record(f.ctx, t, first, "msg-1", emailthread.DirectionInbound, base)
-	dup, recorded, err := f.repo.RecordMessage(f.ctx, &emailthread.EmailMessage{
+	msg, recorded, err := f.repo.RecordMessage(f.ctx, &emailthread.EmailMessage{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: first, Direction: emailthread.DirectionInbound,
-		ProviderMessageID: "msg-1", FromAddress: "ap@acme.test", SentAt: &base,
+		ProviderMessageID: "msg-1", FromAddress: "ap@acme.test", FromName: "Acme AP", ToAddresses: []string{"ar@flex.test"},
+		Attachments: []string{"INV-1.pdf"}, SentAt: base,
 	})
 	require.NoError(t, err)
-	require.False(t, recorded)
-	require.Equal(t, msg, dup)
+	require.True(t, recorded)
+	for _, direction := range []string{emailthread.DirectionInbound, emailthread.DirectionOutbound} {
+		dup, recorded, err := f.repo.RecordMessage(f.ctx, &emailthread.EmailMessage{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: first, Direction: direction,
+			ProviderMessageID: "msg-1", FromAddress: "ar@flex.test", SentAt: base,
+		})
+		require.NoError(t, err)
+		require.False(t, recorded, direction)
+		require.Equal(t, msg, dup, direction)
+	}
 
-	threads, err := f.repo.ListByInvoice(f.other, "inv_thread")
+	threads, err := f.repo.ListByInvoice(f.ctx, "inv_thread")
+	require.NoError(t, err)
+	require.Len(t, threads, 1)
+	require.Len(t, threads[0].Messages, 1, "the copies were not stored")
+	listed := threads[0].Messages[0]
+	require.Equal(t, emailthread.DirectionInbound, listed.Direction)
+	require.Equal(t, "Acme AP", listed.FromName)
+	require.Equal(t, []string{"INV-1.pdf"}, listed.Attachments)
+	require.True(t, listed.SentAt.Equal(base))
+	stored, err := f.repo.GetMessage(f.ctx, msg)
+	require.NoError(t, err)
+	require.Equal(t, "Acme AP", stored.FromName)
+	require.Equal(t, []string{"INV-1.pdf"}, stored.Attachments)
+
+	threads, err = f.repo.ListByInvoice(f.other, "inv_thread")
 	require.NoError(t, err)
 	require.Empty(t, threads, "another environment sees none of the tenant's threads")
 }

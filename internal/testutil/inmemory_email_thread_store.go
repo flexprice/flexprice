@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // InMemoryEmailThreadStore implements emailthread.Repository for tests. The methods that join connections or email
@@ -76,13 +75,12 @@ func (s *InMemoryEmailThreadStore) RecordMessage(ctx context.Context, m *emailth
 	}
 	next := *m
 	next.EnvironmentID = types.GetEnvironmentID(ctx)
-	next.Provider = "nylas"
 	next.FromAddress = strings.ToLower(m.FromAddress)
 	next.BaseModel = types.GetDefaultBaseModel(ctx)
 	s.messages[next.ID] = &next
 	s.order[next.ID] = len(s.order)
 	if t, ok := s.threads[m.ThreadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		t.LastMessageAt = laterOf(t.LastMessageAt, m.SentAt)
+		t.LastMessageAt = laterOf(t.LastMessageAt, &next.SentAt)
 		t.UpdatedAt = clock.Now()
 	}
 	return next.ID, true, nil
@@ -148,11 +146,8 @@ func (s *InMemoryEmailThreadStore) liveMessages(threadID string) []*emailthread.
 	}
 	sort.SliceStable(messages, func(i, j int) bool {
 		a, b := messages[i].SentAt, messages[j].SentAt
-		if a != nil && b != nil && !a.Equal(*b) {
-			return a.Before(*b)
-		}
-		if (a == nil) != (b == nil) {
-			return a != nil
+		if !a.Equal(b) {
+			return a.Before(b)
 		}
 		return s.order[messages[i].ID] < s.order[messages[j].ID]
 	})
@@ -190,11 +185,10 @@ func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, a
 	return false, nil
 }
 
-// writtenAfter orders messages by sent_at (unset first), then recording order, as the Postgres store does.
+// writtenAfter orders messages by sent_at, then recording order, as the Postgres store does.
 func (s *InMemoryEmailThreadStore) writtenAfter(m, other *emailthread.EmailMessage) bool {
-	at, otherAt := lo.FromPtr(m.SentAt), lo.FromPtr(other.SentAt)
-	if !at.Equal(otherAt) {
-		return at.After(otherAt)
+	if !m.SentAt.Equal(other.SentAt) {
+		return m.SentAt.After(other.SentAt)
 	}
 	return s.order[m.ID] > s.order[other.ID]
 }

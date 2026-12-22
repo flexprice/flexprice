@@ -3,7 +3,6 @@
 package emailthread
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
@@ -36,62 +35,22 @@ type EmailThread struct {
 }
 
 // EmailMessage is one message recorded in a thread. Subject and BodyText are stored as given, empty included;
-// an empty ProviderMessageID, BodyHTML or QuotedText is stored as NULL.
+// an empty ProviderMessageID, FromName or Attachments is stored as NULL.
 type EmailMessage struct {
 	ID                string
 	EnvironmentID     string
 	ThreadID          string
 	Direction         string
-	Provider          string
 	ProviderMessageID string
 	FromAddress       string
+	FromName          string
 	ToAddresses       []string
 	Subject           string
 	BodyText          string
-	BodyHTML          string
-	QuotedText        string
-	// Headers carries from_name and attachments, the file names the message carried.
-	Headers map[string]interface{}
-	SentAt  *time.Time
+	// Attachments names the files the message carried.
+	Attachments []string
+	SentAt      time.Time
 	types.BaseModel
-}
-
-// FromName is the sender's display name, or "" when none was recorded.
-func (m *EmailMessage) FromName() string {
-	name, _ := m.Headers["from_name"].(string)
-	return name
-}
-
-// Attachments returns the file names the message carried.
-func (m *EmailMessage) Attachments() ([]string, error) {
-	raw, ok := m.Headers["attachments"]
-	if !ok || raw == nil {
-		return nil, nil
-	}
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	if err := json.Unmarshal(b, &names); err != nil {
-		return nil, err
-	}
-	return names, nil
-}
-
-// MessageHeaders builds the headers of a new message, nil when it has neither a sender name nor attachments.
-func MessageHeaders(fromName string, attachments []string) map[string]interface{} {
-	if fromName == "" && len(attachments) == 0 {
-		return nil
-	}
-	h := map[string]interface{}{}
-	if fromName != "" {
-		h["from_name"] = fromName
-	}
-	if len(attachments) > 0 {
-		h["attachments"] = attachments
-	}
-	return h
 }
 
 // ThreadWithMessages is a thread and its live messages, oldest first.
@@ -180,15 +139,13 @@ func MessageFromEnt(e *ent.EmailMessage) *EmailMessage {
 		EnvironmentID:     e.EnvironmentID,
 		ThreadID:          e.ThreadID,
 		Direction:         e.Direction,
-		Provider:          e.Provider,
 		ProviderMessageID: lo.FromPtr(e.ProviderMessageID),
 		FromAddress:       e.FromAddress,
+		FromName:          lo.FromPtr(e.FromName),
 		ToAddresses:       e.ToAddresses,
 		Subject:           lo.FromPtr(e.Subject),
 		BodyText:          lo.FromPtr(e.BodyText),
-		BodyHTML:          lo.FromPtr(e.BodyHTML),
-		QuotedText:        lo.FromPtr(e.QuotedText),
-		Headers:           e.Headers,
+		Attachments:       e.Attachments,
 		SentAt:            e.SentAt,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,

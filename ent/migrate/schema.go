@@ -1541,19 +1541,14 @@ var (
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "thread_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "direction", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
-		{Name: "provider", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "provider_message_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
-		{Name: "message_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(998)"}},
-		{Name: "in_reply_to", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(998)"}},
-		{Name: "references_ids", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "from_address", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(320)"}},
+		{Name: "from_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(320)"}},
 		{Name: "to_addresses", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "subject", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "body_text", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "body_html", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "quoted_text", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "headers", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "sent_at", Type: field.TypeTime, Nullable: true},
+		{Name: "attachments", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "sent_at", Type: field.TypeTime},
 	}
 	// EmailMessagesTable holds the schema information for the "email_messages" table.
 	EmailMessagesTable = &schema.Table{
@@ -1564,28 +1559,15 @@ var (
 			{
 				Name:    "idx_email_messages_thread_sent_at",
 				Unique:  false,
-				Columns: []*schema.Column{EmailMessagesColumns[1], EmailMessagesColumns[7], EmailMessagesColumns[8], EmailMessagesColumns[22]},
+				Columns: []*schema.Column{EmailMessagesColumns[1], EmailMessagesColumns[7], EmailMessagesColumns[8], EmailMessagesColumns[17]},
 			},
 			{
-				Name:    "idx_email_messages_provider_message",
+				Name:    "idx_email_messages_thread_provider_message",
 				Unique:  true,
-				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[10], EmailMessagesColumns[11]},
+				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[10]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "provider_message_id IS NOT NULL AND ((direction)::text = 'inbound'::text)",
+					Where: "provider_message_id IS NOT NULL",
 				},
-			},
-			{
-				Name:    "idx_email_messages_thread_outbound",
-				Unique:  true,
-				Columns: []*schema.Column{EmailMessagesColumns[8], EmailMessagesColumns[11]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "provider_message_id IS NOT NULL AND ((direction)::text = 'outbound'::text)",
-				},
-			},
-			{
-				Name:    "idx_email_messages_message_id",
-				Unique:  false,
-				Columns: []*schema.Column{EmailMessagesColumns[12]},
 			},
 		},
 	}

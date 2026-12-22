@@ -5,7 +5,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
 
@@ -23,11 +22,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 	for _, t := range threads {
 		thread := threadResponse(t.Thread)
 		for _, m := range t.Messages {
-			message, err := messageResponse(m)
-			if err != nil {
-				return nil, err
-			}
-			thread.Messages = append(thread.Messages, message)
+			thread.Messages = append(thread.Messages, messageResponse(m))
 		}
 		resp.Threads = append(resp.Threads, thread)
 	}
@@ -42,13 +37,9 @@ func threadResponse(t *emailthread.EmailThread) dto.EmailThreadResponse {
 	}
 }
 
-func messageResponse(m *emailthread.EmailMessage) (dto.EmailMessageResponse, error) {
-	attachments, err := m.Attachments()
-	if err != nil {
-		return dto.EmailMessageResponse{}, ierr.WithError(err).WithHint("Failed to read email message attachments").Mark(ierr.ErrDatabase)
-	}
+func messageResponse(m *emailthread.EmailMessage) dto.EmailMessageResponse {
 	return dto.EmailMessageResponse{
-		ID: m.ID, Direction: m.Direction, FromAddress: m.FromAddress, FromName: m.FromName(), ToAddresses: m.ToAddresses,
-		Subject: m.Subject, BodyText: m.BodyText, QuotedText: m.QuotedText, SentAt: m.SentAt, Attachments: attachments,
-	}, nil
+		ID: m.ID, Direction: m.Direction, FromAddress: m.FromAddress, FromName: m.FromName, ToAddresses: m.ToAddresses,
+		Subject: m.Subject, BodyText: m.BodyText, SentAt: lo.ToPtr(m.SentAt), Attachments: m.Attachments,
+	}
 }

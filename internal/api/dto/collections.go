@@ -332,7 +332,6 @@ type EmailMessageResponse struct {
 	ToAddresses []string   `json:"to_addresses"`
 	Subject     string     `json:"subject,omitempty"`
 	BodyText    string     `json:"body_text,omitempty"`
-	QuotedText  string     `json:"quoted_text,omitempty"`
 	SentAt      *time.Time `json:"sent_at,omitempty"`
 	// Attachments names the files the email carried, such as the invoice PDF.
 	Attachments []string `json:"attachments,omitempty"`

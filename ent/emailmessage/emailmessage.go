@@ -31,30 +31,20 @@ const (
 	FieldThreadID = "thread_id"
 	// FieldDirection holds the string denoting the direction field in the database.
 	FieldDirection = "direction"
-	// FieldProvider holds the string denoting the provider field in the database.
-	FieldProvider = "provider"
 	// FieldProviderMessageID holds the string denoting the provider_message_id field in the database.
 	FieldProviderMessageID = "provider_message_id"
-	// FieldMessageID holds the string denoting the message_id field in the database.
-	FieldMessageID = "message_id"
-	// FieldInReplyTo holds the string denoting the in_reply_to field in the database.
-	FieldInReplyTo = "in_reply_to"
-	// FieldReferencesIds holds the string denoting the references_ids field in the database.
-	FieldReferencesIds = "references_ids"
 	// FieldFromAddress holds the string denoting the from_address field in the database.
 	FieldFromAddress = "from_address"
+	// FieldFromName holds the string denoting the from_name field in the database.
+	FieldFromName = "from_name"
 	// FieldToAddresses holds the string denoting the to_addresses field in the database.
 	FieldToAddresses = "to_addresses"
 	// FieldSubject holds the string denoting the subject field in the database.
 	FieldSubject = "subject"
 	// FieldBodyText holds the string denoting the body_text field in the database.
 	FieldBodyText = "body_text"
-	// FieldBodyHTML holds the string denoting the body_html field in the database.
-	FieldBodyHTML = "body_html"
-	// FieldQuotedText holds the string denoting the quoted_text field in the database.
-	FieldQuotedText = "quoted_text"
-	// FieldHeaders holds the string denoting the headers field in the database.
-	FieldHeaders = "headers"
+	// FieldAttachments holds the string denoting the attachments field in the database.
+	FieldAttachments = "attachments"
 	// FieldSentAt holds the string denoting the sent_at field in the database.
 	FieldSentAt = "sent_at"
 	// Table holds the table name of the emailmessage in the database.
@@ -73,18 +63,13 @@ var Columns = []string{
 	FieldEnvironmentID,
 	FieldThreadID,
 	FieldDirection,
-	FieldProvider,
 	FieldProviderMessageID,
-	FieldMessageID,
-	FieldInReplyTo,
-	FieldReferencesIds,
 	FieldFromAddress,
+	FieldFromName,
 	FieldToAddresses,
 	FieldSubject,
 	FieldBodyText,
-	FieldBodyHTML,
-	FieldQuotedText,
-	FieldHeaders,
+	FieldAttachments,
 	FieldSentAt,
 }
 
@@ -115,8 +100,6 @@ var (
 	ThreadIDValidator func(string) error
 	// DirectionValidator is a validator for the "direction" field. It is called by the builders before save.
 	DirectionValidator func(string) error
-	// ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
-	ProviderValidator func(string) error
 	// FromAddressValidator is a validator for the "from_address" field. It is called by the builders before save.
 	FromAddressValidator func(string) error
 )
@@ -174,29 +157,19 @@ func ByDirection(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDirection, opts...).ToFunc()
 }
 
-// ByProvider orders the results by the provider field.
-func ByProvider(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldProvider, opts...).ToFunc()
-}
-
 // ByProviderMessageID orders the results by the provider_message_id field.
 func ByProviderMessageID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProviderMessageID, opts...).ToFunc()
 }
 
-// ByMessageID orders the results by the message_id field.
-func ByMessageID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldMessageID, opts...).ToFunc()
-}
-
-// ByInReplyTo orders the results by the in_reply_to field.
-func ByInReplyTo(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldInReplyTo, opts...).ToFunc()
-}
-
 // ByFromAddress orders the results by the from_address field.
 func ByFromAddress(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFromAddress, opts...).ToFunc()
+}
+
+// ByFromName orders the results by the from_name field.
+func ByFromName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFromName, opts...).ToFunc()
 }
 
 // BySubject orders the results by the subject field.
@@ -207,16 +180,6 @@ func BySubject(opts ...sql.OrderTermOption) OrderOption {
 // ByBodyText orders the results by the body_text field.
 func ByBodyText(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBodyText, opts...).ToFunc()
-}
-
-// ByBodyHTML orders the results by the body_html field.
-func ByBodyHTML(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBodyHTML, opts...).ToFunc()
-}
-
-// ByQuotedText orders the results by the quoted_text field.
-func ByQuotedText(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldQuotedText, opts...).ToFunc()
 }
 
 // BySentAt orders the results by the sent_at field.

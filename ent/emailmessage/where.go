@@ -109,29 +109,19 @@ func Direction(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldDirection, v))
 }
 
-// Provider applies equality check predicate on the "provider" field. It's identical to ProviderEQ.
-func Provider(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldProvider, v))
-}
-
 // ProviderMessageID applies equality check predicate on the "provider_message_id" field. It's identical to ProviderMessageIDEQ.
 func ProviderMessageID(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldProviderMessageID, v))
 }
 
-// MessageID applies equality check predicate on the "message_id" field. It's identical to MessageIDEQ.
-func MessageID(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldMessageID, v))
-}
-
-// InReplyTo applies equality check predicate on the "in_reply_to" field. It's identical to InReplyToEQ.
-func InReplyTo(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldInReplyTo, v))
-}
-
 // FromAddress applies equality check predicate on the "from_address" field. It's identical to FromAddressEQ.
 func FromAddress(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldFromAddress, v))
+}
+
+// FromName applies equality check predicate on the "from_name" field. It's identical to FromNameEQ.
+func FromName(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldEQ(FieldFromName, v))
 }
 
 // Subject applies equality check predicate on the "subject" field. It's identical to SubjectEQ.
@@ -142,16 +132,6 @@ func Subject(v string) predicate.EmailMessage {
 // BodyText applies equality check predicate on the "body_text" field. It's identical to BodyTextEQ.
 func BodyText(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldBodyText, v))
-}
-
-// BodyHTML applies equality check predicate on the "body_html" field. It's identical to BodyHTMLEQ.
-func BodyHTML(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldBodyHTML, v))
-}
-
-// QuotedText applies equality check predicate on the "quoted_text" field. It's identical to QuotedTextEQ.
-func QuotedText(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldQuotedText, v))
 }
 
 // SentAt applies equality check predicate on the "sent_at" field. It's identical to SentAtEQ.
@@ -724,71 +704,6 @@ func DirectionContainsFold(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldContainsFold(FieldDirection, v))
 }
 
-// ProviderEQ applies the EQ predicate on the "provider" field.
-func ProviderEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldProvider, v))
-}
-
-// ProviderNEQ applies the NEQ predicate on the "provider" field.
-func ProviderNEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNEQ(FieldProvider, v))
-}
-
-// ProviderIn applies the In predicate on the "provider" field.
-func ProviderIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIn(FieldProvider, vs...))
-}
-
-// ProviderNotIn applies the NotIn predicate on the "provider" field.
-func ProviderNotIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotIn(FieldProvider, vs...))
-}
-
-// ProviderGT applies the GT predicate on the "provider" field.
-func ProviderGT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGT(FieldProvider, v))
-}
-
-// ProviderGTE applies the GTE predicate on the "provider" field.
-func ProviderGTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGTE(FieldProvider, v))
-}
-
-// ProviderLT applies the LT predicate on the "provider" field.
-func ProviderLT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLT(FieldProvider, v))
-}
-
-// ProviderLTE applies the LTE predicate on the "provider" field.
-func ProviderLTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLTE(FieldProvider, v))
-}
-
-// ProviderContains applies the Contains predicate on the "provider" field.
-func ProviderContains(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContains(FieldProvider, v))
-}
-
-// ProviderHasPrefix applies the HasPrefix predicate on the "provider" field.
-func ProviderHasPrefix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasPrefix(FieldProvider, v))
-}
-
-// ProviderHasSuffix applies the HasSuffix predicate on the "provider" field.
-func ProviderHasSuffix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasSuffix(FieldProvider, v))
-}
-
-// ProviderEqualFold applies the EqualFold predicate on the "provider" field.
-func ProviderEqualFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEqualFold(FieldProvider, v))
-}
-
-// ProviderContainsFold applies the ContainsFold predicate on the "provider" field.
-func ProviderContainsFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContainsFold(FieldProvider, v))
-}
-
 // ProviderMessageIDEQ applies the EQ predicate on the "provider_message_id" field.
 func ProviderMessageIDEQ(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldProviderMessageID, v))
@@ -864,166 +779,6 @@ func ProviderMessageIDContainsFold(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldContainsFold(FieldProviderMessageID, v))
 }
 
-// MessageIDEQ applies the EQ predicate on the "message_id" field.
-func MessageIDEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldMessageID, v))
-}
-
-// MessageIDNEQ applies the NEQ predicate on the "message_id" field.
-func MessageIDNEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNEQ(FieldMessageID, v))
-}
-
-// MessageIDIn applies the In predicate on the "message_id" field.
-func MessageIDIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIn(FieldMessageID, vs...))
-}
-
-// MessageIDNotIn applies the NotIn predicate on the "message_id" field.
-func MessageIDNotIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotIn(FieldMessageID, vs...))
-}
-
-// MessageIDGT applies the GT predicate on the "message_id" field.
-func MessageIDGT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGT(FieldMessageID, v))
-}
-
-// MessageIDGTE applies the GTE predicate on the "message_id" field.
-func MessageIDGTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGTE(FieldMessageID, v))
-}
-
-// MessageIDLT applies the LT predicate on the "message_id" field.
-func MessageIDLT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLT(FieldMessageID, v))
-}
-
-// MessageIDLTE applies the LTE predicate on the "message_id" field.
-func MessageIDLTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLTE(FieldMessageID, v))
-}
-
-// MessageIDContains applies the Contains predicate on the "message_id" field.
-func MessageIDContains(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContains(FieldMessageID, v))
-}
-
-// MessageIDHasPrefix applies the HasPrefix predicate on the "message_id" field.
-func MessageIDHasPrefix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasPrefix(FieldMessageID, v))
-}
-
-// MessageIDHasSuffix applies the HasSuffix predicate on the "message_id" field.
-func MessageIDHasSuffix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasSuffix(FieldMessageID, v))
-}
-
-// MessageIDIsNil applies the IsNil predicate on the "message_id" field.
-func MessageIDIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldMessageID))
-}
-
-// MessageIDNotNil applies the NotNil predicate on the "message_id" field.
-func MessageIDNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldMessageID))
-}
-
-// MessageIDEqualFold applies the EqualFold predicate on the "message_id" field.
-func MessageIDEqualFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEqualFold(FieldMessageID, v))
-}
-
-// MessageIDContainsFold applies the ContainsFold predicate on the "message_id" field.
-func MessageIDContainsFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContainsFold(FieldMessageID, v))
-}
-
-// InReplyToEQ applies the EQ predicate on the "in_reply_to" field.
-func InReplyToEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldInReplyTo, v))
-}
-
-// InReplyToNEQ applies the NEQ predicate on the "in_reply_to" field.
-func InReplyToNEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNEQ(FieldInReplyTo, v))
-}
-
-// InReplyToIn applies the In predicate on the "in_reply_to" field.
-func InReplyToIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIn(FieldInReplyTo, vs...))
-}
-
-// InReplyToNotIn applies the NotIn predicate on the "in_reply_to" field.
-func InReplyToNotIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotIn(FieldInReplyTo, vs...))
-}
-
-// InReplyToGT applies the GT predicate on the "in_reply_to" field.
-func InReplyToGT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGT(FieldInReplyTo, v))
-}
-
-// InReplyToGTE applies the GTE predicate on the "in_reply_to" field.
-func InReplyToGTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGTE(FieldInReplyTo, v))
-}
-
-// InReplyToLT applies the LT predicate on the "in_reply_to" field.
-func InReplyToLT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLT(FieldInReplyTo, v))
-}
-
-// InReplyToLTE applies the LTE predicate on the "in_reply_to" field.
-func InReplyToLTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLTE(FieldInReplyTo, v))
-}
-
-// InReplyToContains applies the Contains predicate on the "in_reply_to" field.
-func InReplyToContains(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContains(FieldInReplyTo, v))
-}
-
-// InReplyToHasPrefix applies the HasPrefix predicate on the "in_reply_to" field.
-func InReplyToHasPrefix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasPrefix(FieldInReplyTo, v))
-}
-
-// InReplyToHasSuffix applies the HasSuffix predicate on the "in_reply_to" field.
-func InReplyToHasSuffix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasSuffix(FieldInReplyTo, v))
-}
-
-// InReplyToIsNil applies the IsNil predicate on the "in_reply_to" field.
-func InReplyToIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldInReplyTo))
-}
-
-// InReplyToNotNil applies the NotNil predicate on the "in_reply_to" field.
-func InReplyToNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldInReplyTo))
-}
-
-// InReplyToEqualFold applies the EqualFold predicate on the "in_reply_to" field.
-func InReplyToEqualFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEqualFold(FieldInReplyTo, v))
-}
-
-// InReplyToContainsFold applies the ContainsFold predicate on the "in_reply_to" field.
-func InReplyToContainsFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContainsFold(FieldInReplyTo, v))
-}
-
-// ReferencesIdsIsNil applies the IsNil predicate on the "references_ids" field.
-func ReferencesIdsIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldReferencesIds))
-}
-
-// ReferencesIdsNotNil applies the NotNil predicate on the "references_ids" field.
-func ReferencesIdsNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldReferencesIds))
-}
-
 // FromAddressEQ applies the EQ predicate on the "from_address" field.
 func FromAddressEQ(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldEQ(FieldFromAddress, v))
@@ -1087,6 +842,81 @@ func FromAddressEqualFold(v string) predicate.EmailMessage {
 // FromAddressContainsFold applies the ContainsFold predicate on the "from_address" field.
 func FromAddressContainsFold(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldContainsFold(FieldFromAddress, v))
+}
+
+// FromNameEQ applies the EQ predicate on the "from_name" field.
+func FromNameEQ(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldEQ(FieldFromName, v))
+}
+
+// FromNameNEQ applies the NEQ predicate on the "from_name" field.
+func FromNameNEQ(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldNEQ(FieldFromName, v))
+}
+
+// FromNameIn applies the In predicate on the "from_name" field.
+func FromNameIn(vs ...string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldIn(FieldFromName, vs...))
+}
+
+// FromNameNotIn applies the NotIn predicate on the "from_name" field.
+func FromNameNotIn(vs ...string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldNotIn(FieldFromName, vs...))
+}
+
+// FromNameGT applies the GT predicate on the "from_name" field.
+func FromNameGT(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldGT(FieldFromName, v))
+}
+
+// FromNameGTE applies the GTE predicate on the "from_name" field.
+func FromNameGTE(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldGTE(FieldFromName, v))
+}
+
+// FromNameLT applies the LT predicate on the "from_name" field.
+func FromNameLT(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldLT(FieldFromName, v))
+}
+
+// FromNameLTE applies the LTE predicate on the "from_name" field.
+func FromNameLTE(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldLTE(FieldFromName, v))
+}
+
+// FromNameContains applies the Contains predicate on the "from_name" field.
+func FromNameContains(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldContains(FieldFromName, v))
+}
+
+// FromNameHasPrefix applies the HasPrefix predicate on the "from_name" field.
+func FromNameHasPrefix(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldHasPrefix(FieldFromName, v))
+}
+
+// FromNameHasSuffix applies the HasSuffix predicate on the "from_name" field.
+func FromNameHasSuffix(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldHasSuffix(FieldFromName, v))
+}
+
+// FromNameIsNil applies the IsNil predicate on the "from_name" field.
+func FromNameIsNil() predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldIsNull(FieldFromName))
+}
+
+// FromNameNotNil applies the NotNil predicate on the "from_name" field.
+func FromNameNotNil() predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldNotNull(FieldFromName))
+}
+
+// FromNameEqualFold applies the EqualFold predicate on the "from_name" field.
+func FromNameEqualFold(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldEqualFold(FieldFromName, v))
+}
+
+// FromNameContainsFold applies the ContainsFold predicate on the "from_name" field.
+func FromNameContainsFold(v string) predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldContainsFold(FieldFromName, v))
 }
 
 // SubjectEQ applies the EQ predicate on the "subject" field.
@@ -1239,164 +1069,14 @@ func BodyTextContainsFold(v string) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldContainsFold(FieldBodyText, v))
 }
 
-// BodyHTMLEQ applies the EQ predicate on the "body_html" field.
-func BodyHTMLEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldBodyHTML, v))
+// AttachmentsIsNil applies the IsNil predicate on the "attachments" field.
+func AttachmentsIsNil() predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldIsNull(FieldAttachments))
 }
 
-// BodyHTMLNEQ applies the NEQ predicate on the "body_html" field.
-func BodyHTMLNEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNEQ(FieldBodyHTML, v))
-}
-
-// BodyHTMLIn applies the In predicate on the "body_html" field.
-func BodyHTMLIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIn(FieldBodyHTML, vs...))
-}
-
-// BodyHTMLNotIn applies the NotIn predicate on the "body_html" field.
-func BodyHTMLNotIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotIn(FieldBodyHTML, vs...))
-}
-
-// BodyHTMLGT applies the GT predicate on the "body_html" field.
-func BodyHTMLGT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGT(FieldBodyHTML, v))
-}
-
-// BodyHTMLGTE applies the GTE predicate on the "body_html" field.
-func BodyHTMLGTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGTE(FieldBodyHTML, v))
-}
-
-// BodyHTMLLT applies the LT predicate on the "body_html" field.
-func BodyHTMLLT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLT(FieldBodyHTML, v))
-}
-
-// BodyHTMLLTE applies the LTE predicate on the "body_html" field.
-func BodyHTMLLTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLTE(FieldBodyHTML, v))
-}
-
-// BodyHTMLContains applies the Contains predicate on the "body_html" field.
-func BodyHTMLContains(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContains(FieldBodyHTML, v))
-}
-
-// BodyHTMLHasPrefix applies the HasPrefix predicate on the "body_html" field.
-func BodyHTMLHasPrefix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasPrefix(FieldBodyHTML, v))
-}
-
-// BodyHTMLHasSuffix applies the HasSuffix predicate on the "body_html" field.
-func BodyHTMLHasSuffix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasSuffix(FieldBodyHTML, v))
-}
-
-// BodyHTMLIsNil applies the IsNil predicate on the "body_html" field.
-func BodyHTMLIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldBodyHTML))
-}
-
-// BodyHTMLNotNil applies the NotNil predicate on the "body_html" field.
-func BodyHTMLNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldBodyHTML))
-}
-
-// BodyHTMLEqualFold applies the EqualFold predicate on the "body_html" field.
-func BodyHTMLEqualFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEqualFold(FieldBodyHTML, v))
-}
-
-// BodyHTMLContainsFold applies the ContainsFold predicate on the "body_html" field.
-func BodyHTMLContainsFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContainsFold(FieldBodyHTML, v))
-}
-
-// QuotedTextEQ applies the EQ predicate on the "quoted_text" field.
-func QuotedTextEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEQ(FieldQuotedText, v))
-}
-
-// QuotedTextNEQ applies the NEQ predicate on the "quoted_text" field.
-func QuotedTextNEQ(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNEQ(FieldQuotedText, v))
-}
-
-// QuotedTextIn applies the In predicate on the "quoted_text" field.
-func QuotedTextIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIn(FieldQuotedText, vs...))
-}
-
-// QuotedTextNotIn applies the NotIn predicate on the "quoted_text" field.
-func QuotedTextNotIn(vs ...string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotIn(FieldQuotedText, vs...))
-}
-
-// QuotedTextGT applies the GT predicate on the "quoted_text" field.
-func QuotedTextGT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGT(FieldQuotedText, v))
-}
-
-// QuotedTextGTE applies the GTE predicate on the "quoted_text" field.
-func QuotedTextGTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldGTE(FieldQuotedText, v))
-}
-
-// QuotedTextLT applies the LT predicate on the "quoted_text" field.
-func QuotedTextLT(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLT(FieldQuotedText, v))
-}
-
-// QuotedTextLTE applies the LTE predicate on the "quoted_text" field.
-func QuotedTextLTE(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldLTE(FieldQuotedText, v))
-}
-
-// QuotedTextContains applies the Contains predicate on the "quoted_text" field.
-func QuotedTextContains(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContains(FieldQuotedText, v))
-}
-
-// QuotedTextHasPrefix applies the HasPrefix predicate on the "quoted_text" field.
-func QuotedTextHasPrefix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasPrefix(FieldQuotedText, v))
-}
-
-// QuotedTextHasSuffix applies the HasSuffix predicate on the "quoted_text" field.
-func QuotedTextHasSuffix(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldHasSuffix(FieldQuotedText, v))
-}
-
-// QuotedTextIsNil applies the IsNil predicate on the "quoted_text" field.
-func QuotedTextIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldQuotedText))
-}
-
-// QuotedTextNotNil applies the NotNil predicate on the "quoted_text" field.
-func QuotedTextNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldQuotedText))
-}
-
-// QuotedTextEqualFold applies the EqualFold predicate on the "quoted_text" field.
-func QuotedTextEqualFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldEqualFold(FieldQuotedText, v))
-}
-
-// QuotedTextContainsFold applies the ContainsFold predicate on the "quoted_text" field.
-func QuotedTextContainsFold(v string) predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldContainsFold(FieldQuotedText, v))
-}
-
-// HeadersIsNil applies the IsNil predicate on the "headers" field.
-func HeadersIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldHeaders))
-}
-
-// HeadersNotNil applies the NotNil predicate on the "headers" field.
-func HeadersNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldHeaders))
+// AttachmentsNotNil applies the NotNil predicate on the "attachments" field.
+func AttachmentsNotNil() predicate.EmailMessage {
+	return predicate.EmailMessage(sql.FieldNotNull(FieldAttachments))
 }
 
 // SentAtEQ applies the EQ predicate on the "sent_at" field.
@@ -1437,16 +1117,6 @@ func SentAtLT(v time.Time) predicate.EmailMessage {
 // SentAtLTE applies the LTE predicate on the "sent_at" field.
 func SentAtLTE(v time.Time) predicate.EmailMessage {
 	return predicate.EmailMessage(sql.FieldLTE(FieldSentAt, v))
-}
-
-// SentAtIsNil applies the IsNil predicate on the "sent_at" field.
-func SentAtIsNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldIsNull(FieldSentAt))
-}
-
-// SentAtNotNil applies the NotNil predicate on the "sent_at" field.
-func SentAtNotNil() predicate.EmailMessage {
-	return predicate.EmailMessage(sql.FieldNotNull(FieldSentAt))
 }
 
 // And groups predicates with the AND operator between them.

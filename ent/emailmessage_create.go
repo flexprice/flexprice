@@ -125,12 +125,6 @@ func (_c *EmailMessageCreate) SetDirection(v string) *EmailMessageCreate {
 	return _c
 }
 
-// SetProvider sets the "provider" field.
-func (_c *EmailMessageCreate) SetProvider(v string) *EmailMessageCreate {
-	_c.mutation.SetProvider(v)
-	return _c
-}
-
 // SetProviderMessageID sets the "provider_message_id" field.
 func (_c *EmailMessageCreate) SetProviderMessageID(v string) *EmailMessageCreate {
 	_c.mutation.SetProviderMessageID(v)
@@ -145,43 +139,23 @@ func (_c *EmailMessageCreate) SetNillableProviderMessageID(v *string) *EmailMess
 	return _c
 }
 
-// SetMessageID sets the "message_id" field.
-func (_c *EmailMessageCreate) SetMessageID(v string) *EmailMessageCreate {
-	_c.mutation.SetMessageID(v)
-	return _c
-}
-
-// SetNillableMessageID sets the "message_id" field if the given value is not nil.
-func (_c *EmailMessageCreate) SetNillableMessageID(v *string) *EmailMessageCreate {
-	if v != nil {
-		_c.SetMessageID(*v)
-	}
-	return _c
-}
-
-// SetInReplyTo sets the "in_reply_to" field.
-func (_c *EmailMessageCreate) SetInReplyTo(v string) *EmailMessageCreate {
-	_c.mutation.SetInReplyTo(v)
-	return _c
-}
-
-// SetNillableInReplyTo sets the "in_reply_to" field if the given value is not nil.
-func (_c *EmailMessageCreate) SetNillableInReplyTo(v *string) *EmailMessageCreate {
-	if v != nil {
-		_c.SetInReplyTo(*v)
-	}
-	return _c
-}
-
-// SetReferencesIds sets the "references_ids" field.
-func (_c *EmailMessageCreate) SetReferencesIds(v []string) *EmailMessageCreate {
-	_c.mutation.SetReferencesIds(v)
-	return _c
-}
-
 // SetFromAddress sets the "from_address" field.
 func (_c *EmailMessageCreate) SetFromAddress(v string) *EmailMessageCreate {
 	_c.mutation.SetFromAddress(v)
+	return _c
+}
+
+// SetFromName sets the "from_name" field.
+func (_c *EmailMessageCreate) SetFromName(v string) *EmailMessageCreate {
+	_c.mutation.SetFromName(v)
+	return _c
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_c *EmailMessageCreate) SetNillableFromName(v *string) *EmailMessageCreate {
+	if v != nil {
+		_c.SetFromName(*v)
+	}
 	return _c
 }
 
@@ -219,51 +193,15 @@ func (_c *EmailMessageCreate) SetNillableBodyText(v *string) *EmailMessageCreate
 	return _c
 }
 
-// SetBodyHTML sets the "body_html" field.
-func (_c *EmailMessageCreate) SetBodyHTML(v string) *EmailMessageCreate {
-	_c.mutation.SetBodyHTML(v)
-	return _c
-}
-
-// SetNillableBodyHTML sets the "body_html" field if the given value is not nil.
-func (_c *EmailMessageCreate) SetNillableBodyHTML(v *string) *EmailMessageCreate {
-	if v != nil {
-		_c.SetBodyHTML(*v)
-	}
-	return _c
-}
-
-// SetQuotedText sets the "quoted_text" field.
-func (_c *EmailMessageCreate) SetQuotedText(v string) *EmailMessageCreate {
-	_c.mutation.SetQuotedText(v)
-	return _c
-}
-
-// SetNillableQuotedText sets the "quoted_text" field if the given value is not nil.
-func (_c *EmailMessageCreate) SetNillableQuotedText(v *string) *EmailMessageCreate {
-	if v != nil {
-		_c.SetQuotedText(*v)
-	}
-	return _c
-}
-
-// SetHeaders sets the "headers" field.
-func (_c *EmailMessageCreate) SetHeaders(v map[string]interface{}) *EmailMessageCreate {
-	_c.mutation.SetHeaders(v)
+// SetAttachments sets the "attachments" field.
+func (_c *EmailMessageCreate) SetAttachments(v []string) *EmailMessageCreate {
+	_c.mutation.SetAttachments(v)
 	return _c
 }
 
 // SetSentAt sets the "sent_at" field.
 func (_c *EmailMessageCreate) SetSentAt(v time.Time) *EmailMessageCreate {
 	_c.mutation.SetSentAt(v)
-	return _c
-}
-
-// SetNillableSentAt sets the "sent_at" field if the given value is not nil.
-func (_c *EmailMessageCreate) SetNillableSentAt(v *time.Time) *EmailMessageCreate {
-	if v != nil {
-		_c.SetSentAt(*v)
-	}
 	return _c
 }
 
@@ -361,14 +299,6 @@ func (_c *EmailMessageCreate) check() error {
 			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "EmailMessage.direction": %w`, err)}
 		}
 	}
-	if _, ok := _c.mutation.Provider(); !ok {
-		return &ValidationError{Name: "provider", err: errors.New(`ent: missing required field "EmailMessage.provider"`)}
-	}
-	if v, ok := _c.mutation.Provider(); ok {
-		if err := emailmessage.ProviderValidator(v); err != nil {
-			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailMessage.provider": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.FromAddress(); !ok {
 		return &ValidationError{Name: "from_address", err: errors.New(`ent: missing required field "EmailMessage.from_address"`)}
 	}
@@ -379,6 +309,9 @@ func (_c *EmailMessageCreate) check() error {
 	}
 	if _, ok := _c.mutation.ToAddresses(); !ok {
 		return &ValidationError{Name: "to_addresses", err: errors.New(`ent: missing required field "EmailMessage.to_addresses"`)}
+	}
+	if _, ok := _c.mutation.SentAt(); !ok {
+		return &ValidationError{Name: "sent_at", err: errors.New(`ent: missing required field "EmailMessage.sent_at"`)}
 	}
 	return nil
 }
@@ -452,29 +385,17 @@ func (_c *EmailMessageCreate) createSpec() (*EmailMessage, *sqlgraph.CreateSpec)
 		_spec.SetField(emailmessage.FieldDirection, field.TypeString, value)
 		_node.Direction = value
 	}
-	if value, ok := _c.mutation.Provider(); ok {
-		_spec.SetField(emailmessage.FieldProvider, field.TypeString, value)
-		_node.Provider = value
-	}
 	if value, ok := _c.mutation.ProviderMessageID(); ok {
 		_spec.SetField(emailmessage.FieldProviderMessageID, field.TypeString, value)
 		_node.ProviderMessageID = &value
 	}
-	if value, ok := _c.mutation.MessageID(); ok {
-		_spec.SetField(emailmessage.FieldMessageID, field.TypeString, value)
-		_node.MessageID = &value
-	}
-	if value, ok := _c.mutation.InReplyTo(); ok {
-		_spec.SetField(emailmessage.FieldInReplyTo, field.TypeString, value)
-		_node.InReplyTo = &value
-	}
-	if value, ok := _c.mutation.ReferencesIds(); ok {
-		_spec.SetField(emailmessage.FieldReferencesIds, field.TypeJSON, value)
-		_node.ReferencesIds = value
-	}
 	if value, ok := _c.mutation.FromAddress(); ok {
 		_spec.SetField(emailmessage.FieldFromAddress, field.TypeString, value)
 		_node.FromAddress = value
+	}
+	if value, ok := _c.mutation.FromName(); ok {
+		_spec.SetField(emailmessage.FieldFromName, field.TypeString, value)
+		_node.FromName = &value
 	}
 	if value, ok := _c.mutation.ToAddresses(); ok {
 		_spec.SetField(emailmessage.FieldToAddresses, field.TypeJSON, value)
@@ -488,21 +409,13 @@ func (_c *EmailMessageCreate) createSpec() (*EmailMessage, *sqlgraph.CreateSpec)
 		_spec.SetField(emailmessage.FieldBodyText, field.TypeString, value)
 		_node.BodyText = &value
 	}
-	if value, ok := _c.mutation.BodyHTML(); ok {
-		_spec.SetField(emailmessage.FieldBodyHTML, field.TypeString, value)
-		_node.BodyHTML = &value
-	}
-	if value, ok := _c.mutation.QuotedText(); ok {
-		_spec.SetField(emailmessage.FieldQuotedText, field.TypeString, value)
-		_node.QuotedText = &value
-	}
-	if value, ok := _c.mutation.Headers(); ok {
-		_spec.SetField(emailmessage.FieldHeaders, field.TypeJSON, value)
-		_node.Headers = value
+	if value, ok := _c.mutation.Attachments(); ok {
+		_spec.SetField(emailmessage.FieldAttachments, field.TypeJSON, value)
+		_node.Attachments = value
 	}
 	if value, ok := _c.mutation.SentAt(); ok {
 		_spec.SetField(emailmessage.FieldSentAt, field.TypeTime, value)
-		_node.SentAt = &value
+		_node.SentAt = value
 	}
 	return _node, _spec
 }
@@ -633,23 +546,14 @@ func (u *EmailMessageUpsertOne) UpdateNewValues() *EmailMessageUpsertOne {
 		if _, exists := u.create.mutation.Direction(); exists {
 			s.SetIgnore(emailmessage.FieldDirection)
 		}
-		if _, exists := u.create.mutation.Provider(); exists {
-			s.SetIgnore(emailmessage.FieldProvider)
-		}
 		if _, exists := u.create.mutation.ProviderMessageID(); exists {
 			s.SetIgnore(emailmessage.FieldProviderMessageID)
 		}
-		if _, exists := u.create.mutation.MessageID(); exists {
-			s.SetIgnore(emailmessage.FieldMessageID)
-		}
-		if _, exists := u.create.mutation.InReplyTo(); exists {
-			s.SetIgnore(emailmessage.FieldInReplyTo)
-		}
-		if _, exists := u.create.mutation.ReferencesIds(); exists {
-			s.SetIgnore(emailmessage.FieldReferencesIds)
-		}
 		if _, exists := u.create.mutation.FromAddress(); exists {
 			s.SetIgnore(emailmessage.FieldFromAddress)
+		}
+		if _, exists := u.create.mutation.FromName(); exists {
+			s.SetIgnore(emailmessage.FieldFromName)
 		}
 		if _, exists := u.create.mutation.ToAddresses(); exists {
 			s.SetIgnore(emailmessage.FieldToAddresses)
@@ -660,14 +564,8 @@ func (u *EmailMessageUpsertOne) UpdateNewValues() *EmailMessageUpsertOne {
 		if _, exists := u.create.mutation.BodyText(); exists {
 			s.SetIgnore(emailmessage.FieldBodyText)
 		}
-		if _, exists := u.create.mutation.BodyHTML(); exists {
-			s.SetIgnore(emailmessage.FieldBodyHTML)
-		}
-		if _, exists := u.create.mutation.QuotedText(); exists {
-			s.SetIgnore(emailmessage.FieldQuotedText)
-		}
-		if _, exists := u.create.mutation.Headers(); exists {
-			s.SetIgnore(emailmessage.FieldHeaders)
+		if _, exists := u.create.mutation.Attachments(); exists {
+			s.SetIgnore(emailmessage.FieldAttachments)
 		}
 		if _, exists := u.create.mutation.SentAt(); exists {
 			s.SetIgnore(emailmessage.FieldSentAt)
@@ -953,23 +851,14 @@ func (u *EmailMessageUpsertBulk) UpdateNewValues() *EmailMessageUpsertBulk {
 			if _, exists := b.mutation.Direction(); exists {
 				s.SetIgnore(emailmessage.FieldDirection)
 			}
-			if _, exists := b.mutation.Provider(); exists {
-				s.SetIgnore(emailmessage.FieldProvider)
-			}
 			if _, exists := b.mutation.ProviderMessageID(); exists {
 				s.SetIgnore(emailmessage.FieldProviderMessageID)
 			}
-			if _, exists := b.mutation.MessageID(); exists {
-				s.SetIgnore(emailmessage.FieldMessageID)
-			}
-			if _, exists := b.mutation.InReplyTo(); exists {
-				s.SetIgnore(emailmessage.FieldInReplyTo)
-			}
-			if _, exists := b.mutation.ReferencesIds(); exists {
-				s.SetIgnore(emailmessage.FieldReferencesIds)
-			}
 			if _, exists := b.mutation.FromAddress(); exists {
 				s.SetIgnore(emailmessage.FieldFromAddress)
+			}
+			if _, exists := b.mutation.FromName(); exists {
+				s.SetIgnore(emailmessage.FieldFromName)
 			}
 			if _, exists := b.mutation.ToAddresses(); exists {
 				s.SetIgnore(emailmessage.FieldToAddresses)
@@ -980,14 +869,8 @@ func (u *EmailMessageUpsertBulk) UpdateNewValues() *EmailMessageUpsertBulk {
 			if _, exists := b.mutation.BodyText(); exists {
 				s.SetIgnore(emailmessage.FieldBodyText)
 			}
-			if _, exists := b.mutation.BodyHTML(); exists {
-				s.SetIgnore(emailmessage.FieldBodyHTML)
-			}
-			if _, exists := b.mutation.QuotedText(); exists {
-				s.SetIgnore(emailmessage.FieldQuotedText)
-			}
-			if _, exists := b.mutation.Headers(); exists {
-				s.SetIgnore(emailmessage.FieldHeaders)
+			if _, exists := b.mutation.Attachments(); exists {
+				s.SetIgnore(emailmessage.FieldAttachments)
 			}
 			if _, exists := b.mutation.SentAt(); exists {
 				s.SetIgnore(emailmessage.FieldSentAt)

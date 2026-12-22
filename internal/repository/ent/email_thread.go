@@ -83,23 +83,22 @@ func (r *emailThreadRepository) recordMessage(ctx context.Context, m *emailthrea
 	if err != nil {
 		return "", false, ierr.WithError(err).WithHint("Failed to record the email message").Mark(ierr.ErrValidation)
 	}
-	var headers []byte
-	if len(m.Headers) > 0 {
-		if headers, err = json.Marshal(m.Headers); err != nil {
+	var attachments []byte
+	if len(m.Attachments) > 0 {
+		if attachments, err = json.Marshal(m.Attachments); err != nil {
 			return "", false, ierr.WithError(err).WithHint("Failed to record the email message").Mark(ierr.ErrValidation)
 		}
 	}
 	db := r.client.Writer(ctx)
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	res, err := db.ExecContext(ctx, `
-		INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider, provider_message_id,
-		                            from_address, to_addresses, subject, body_text, body_html, quoted_text, sent_at, headers,
-		                            created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, 'nylas', NULLIF($6, ''), $7, $8, $9, $10, NULLIF($11, ''), NULLIF($12, ''), $13,
-		        $14::jsonb, clock_timestamp(), clock_timestamp())
-		ON CONFLICT DO NOTHING`,
-		m.ID, tenantID, envID, m.ThreadID, m.Direction, m.ProviderMessageID,
-		strings.ToLower(m.FromAddress), to, m.Subject, m.BodyText, m.BodyHTML, m.QuotedText, lo.FromPtr(m.SentAt), nullableJSON(headers))
+		INSERT INTO email_messages (id, tenant_id, environment_id, thread_id, direction, provider_message_id, from_address,
+		                            from_name, to_addresses, subject, body_text, attachments, sent_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), $9, $10, $11, $12::jsonb, $13,
+		        clock_timestamp(), clock_timestamp())
+		ON CONFLICT (thread_id, provider_message_id) WHERE provider_message_id IS NOT NULL DO NOTHING`,
+		m.ID, tenantID, envID, m.ThreadID, m.Direction, m.ProviderMessageID, strings.ToLower(m.FromAddress),
+		m.FromName, to, m.Subject, m.BodyText, nullableJSON(attachments), m.SentAt)
 	if err != nil {
 		return "", false, dbError(err, "Failed to record the email message")
 	}
@@ -114,7 +113,7 @@ func (r *emailThreadRepository) recordMessage(ctx context.Context, m *emailthrea
 	if _, err := db.ExecContext(ctx, `
 		UPDATE email_threads SET last_message_at = GREATEST(last_message_at, $1), updated_at = now()
 		WHERE id = $2 AND tenant_id = $3 AND environment_id = $4`,
-		lo.FromPtr(m.SentAt), m.ThreadID, tenantID, envID); err != nil {
+		m.SentAt, m.ThreadID, tenantID, envID); err != nil {
 		return "", false, dbError(err, "Failed to update the email thread")
 	}
 	return m.ID, true, nil
@@ -176,7 +175,7 @@ func (r *emailThreadRepository) ListByInvoice(ctx context.Context, invoiceID str
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, `
 		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at,
-		       m.id, m.direction, m.from_address, m.headers, m.to_addresses, m.subject, m.body_text, m.quoted_text, m.sent_at
+		       m.id, m.direction, m.from_address, m.from_name, m.to_addresses, m.subject, m.body_text, m.attachments, m.sent_at
 		FROM email_threads t
 	LEFT JOIN email_messages m ON m.thread_id = t.id AND m.status = 'published'
 	WHERE t.entity_type = $4 AND t.entity_id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
@@ -202,11 +201,11 @@ func scanThreadsWithMessages(rows *sql.Rows) ([]*emailthread.ThreadWithMessages,
 	byID := map[string]*emailthread.ThreadWithMessages{}
 	err := scanRows(rows, func() error {
 		var t emailthread.EmailThread
-		var subject, messageID, direction, fromAddress, messageSubject, bodyText, quotedText sql.NullString
+		var subject, messageID, direction, fromAddress, fromName, messageSubject, bodyText sql.NullString
 		var lastMessageAt, sentAt sql.NullTime
-		var headers, toAddresses []byte
+		var toAddresses, attachments []byte
 		if err := rows.Scan(&t.ID, &t.Provider, &subject, &t.ThreadStatus, &lastMessageAt,
-			&messageID, &direction, &fromAddress, &headers, &toAddresses, &messageSubject, &bodyText, &quotedText, &sentAt); err != nil {
+			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &attachments, &sentAt); err != nil {
 			return dbError(err, "Failed to read email threads")
 		}
 		entry, ok := byID[t.ID]
@@ -221,15 +220,15 @@ func scanThreadsWithMessages(rows *sql.Rows) ([]*emailthread.ThreadWithMessages,
 		}
 		m := &emailthread.EmailMessage{
 			ID: messageID.String, ThreadID: t.ID, Direction: direction.String, FromAddress: fromAddress.String,
-			Subject: messageSubject.String, BodyText: bodyText.String, QuotedText: quotedText.String, SentAt: nullTime(sentAt),
+			FromName: fromName.String, Subject: messageSubject.String, BodyText: bodyText.String, SentAt: sentAt.Time,
 		}
 		if len(toAddresses) > 0 {
 			if err := json.Unmarshal(toAddresses, &m.ToAddresses); err != nil {
 				return dbError(err, "Failed to read email message recipients")
 			}
 		}
-		if len(headers) > 0 {
-			if err := json.Unmarshal(headers, &m.Headers); err != nil {
+		if len(attachments) > 0 {
+			if err := json.Unmarshal(attachments, &m.Attachments); err != nil {
 				return dbError(err, "Failed to read email message attachments")
 			}
 		}
@@ -286,7 +285,7 @@ func (r *emailThreadRepository) GetReplyTarget(ctx context.Context, invoiceID, t
 		JOIN LATERAL (SELECT provider_message_id, direction, from_address, to_addresses FROM email_messages
 		             WHERE thread_id = t.id AND status = 'published'
 		               AND NOT (direction = 'inbound' AND lower(from_address) = lower(coalesce(mb.metadata->>'email_address', '')))
-		             ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
+		             ORDER BY sent_at DESC, created_at DESC LIMIT 1) m ON TRUE
 		WHERE t.entity_type = $5 AND t.entity_id = $1 AND t.id = $2 AND t.tenant_id = $3 AND t.environment_id = $4
 		  AND t.status = 'published'`,
 		invoiceID, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.SystemEntityTypeInvoice)
@@ -335,7 +334,7 @@ func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answ
 	// Ordered by when a message was written, as GetReplyTarget picks the answered one; a tie goes by recording order.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 		WITH answered AS (
-			SELECT COALESCE(a.sent_at, '-infinity') AS sent_at, a.created_at FROM email_messages a
+			SELECT a.sent_at, a.created_at FROM email_messages a
 			WHERE a.tenant_id = $1 AND a.environment_id = $2 AND a.thread_id = $3 AND a.provider_message_id = $4
 			LIMIT 1)
 		SELECT EXISTS (
@@ -343,7 +342,7 @@ func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answ
 			WHERE n.tenant_id = $1 AND n.environment_id = $2 AND n.thread_id = $3 AND n.status = 'published'
 			  AND n.direction = 'inbound' AND lower(n.from_address) <> lower($5)
 			  AND NOT EXISTS (SELECT 1 FROM answered a
-				WHERE (COALESCE(n.sent_at, '-infinity'), n.created_at) <= (a.sent_at, a.created_at)))`,
+				WHERE (n.sent_at, n.created_at) <= (a.sent_at, a.created_at)))`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, answered, mailbox)
 	if err != nil {
 		SetSpanError(span, err)
@@ -517,7 +516,7 @@ func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, thr
 				  AND l.delivery_status IN ('queued', 'sent', 'failed') AND l.metadata->>'thread_id' = $3)
 			SELECT m.direction, m.sent_at, GREATEST(m.created_at, m.updated_at) >= (SELECT MIN(at) FROM holders)
 			FROM email_messages m
-			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.thread_id = $3 AND m.status = 'published' AND m.sent_at IS NOT NULL
+			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.thread_id = $3 AND m.status = 'published'
 			  AND NOT EXISTS (
 				SELECT 1 FROM email_logs r
 				WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.template_key = 'dunning_reply' AND r.status = 'published'

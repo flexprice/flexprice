@@ -36,32 +36,22 @@ type EmailMessage struct {
 	ThreadID string `json:"thread_id,omitempty"`
 	// Direction holds the value of the "direction" field.
 	Direction string `json:"direction,omitempty"`
-	// Provider holds the value of the "provider" field.
-	Provider string `json:"provider,omitempty"`
 	// ProviderMessageID holds the value of the "provider_message_id" field.
 	ProviderMessageID *string `json:"provider_message_id,omitempty"`
-	// MessageID holds the value of the "message_id" field.
-	MessageID *string `json:"message_id,omitempty"`
-	// InReplyTo holds the value of the "in_reply_to" field.
-	InReplyTo *string `json:"in_reply_to,omitempty"`
-	// ReferencesIds holds the value of the "references_ids" field.
-	ReferencesIds []string `json:"references_ids,omitempty"`
 	// FromAddress holds the value of the "from_address" field.
 	FromAddress string `json:"from_address,omitempty"`
+	// FromName holds the value of the "from_name" field.
+	FromName *string `json:"from_name,omitempty"`
 	// ToAddresses holds the value of the "to_addresses" field.
 	ToAddresses []string `json:"to_addresses,omitempty"`
 	// Subject holds the value of the "subject" field.
 	Subject *string `json:"subject,omitempty"`
 	// BodyText holds the value of the "body_text" field.
 	BodyText *string `json:"body_text,omitempty"`
-	// BodyHTML holds the value of the "body_html" field.
-	BodyHTML *string `json:"body_html,omitempty"`
-	// QuotedText holds the value of the "quoted_text" field.
-	QuotedText *string `json:"quoted_text,omitempty"`
-	// Headers holds the value of the "headers" field.
-	Headers map[string]interface{} `json:"headers,omitempty"`
+	// Attachments holds the value of the "attachments" field.
+	Attachments []string `json:"attachments,omitempty"`
 	// SentAt holds the value of the "sent_at" field.
-	SentAt       *time.Time `json:"sent_at,omitempty"`
+	SentAt       time.Time `json:"sent_at,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -70,9 +60,9 @@ func (*EmailMessage) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case emailmessage.FieldReferencesIds, emailmessage.FieldToAddresses, emailmessage.FieldHeaders:
+		case emailmessage.FieldToAddresses, emailmessage.FieldAttachments:
 			values[i] = new([]byte)
-		case emailmessage.FieldID, emailmessage.FieldTenantID, emailmessage.FieldStatus, emailmessage.FieldCreatedBy, emailmessage.FieldUpdatedBy, emailmessage.FieldEnvironmentID, emailmessage.FieldThreadID, emailmessage.FieldDirection, emailmessage.FieldProvider, emailmessage.FieldProviderMessageID, emailmessage.FieldMessageID, emailmessage.FieldInReplyTo, emailmessage.FieldFromAddress, emailmessage.FieldSubject, emailmessage.FieldBodyText, emailmessage.FieldBodyHTML, emailmessage.FieldQuotedText:
+		case emailmessage.FieldID, emailmessage.FieldTenantID, emailmessage.FieldStatus, emailmessage.FieldCreatedBy, emailmessage.FieldUpdatedBy, emailmessage.FieldEnvironmentID, emailmessage.FieldThreadID, emailmessage.FieldDirection, emailmessage.FieldProviderMessageID, emailmessage.FieldFromAddress, emailmessage.FieldFromName, emailmessage.FieldSubject, emailmessage.FieldBodyText:
 			values[i] = new(sql.NullString)
 		case emailmessage.FieldCreatedAt, emailmessage.FieldUpdatedAt, emailmessage.FieldSentAt:
 			values[i] = new(sql.NullTime)
@@ -151,12 +141,6 @@ func (_m *EmailMessage) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Direction = value.String
 			}
-		case emailmessage.FieldProvider:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field provider", values[i])
-			} else if value.Valid {
-				_m.Provider = value.String
-			}
 		case emailmessage.FieldProviderMessageID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field provider_message_id", values[i])
@@ -164,33 +148,18 @@ func (_m *EmailMessage) assignValues(columns []string, values []any) error {
 				_m.ProviderMessageID = new(string)
 				*_m.ProviderMessageID = value.String
 			}
-		case emailmessage.FieldMessageID:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field message_id", values[i])
-			} else if value.Valid {
-				_m.MessageID = new(string)
-				*_m.MessageID = value.String
-			}
-		case emailmessage.FieldInReplyTo:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field in_reply_to", values[i])
-			} else if value.Valid {
-				_m.InReplyTo = new(string)
-				*_m.InReplyTo = value.String
-			}
-		case emailmessage.FieldReferencesIds:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field references_ids", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.ReferencesIds); err != nil {
-					return fmt.Errorf("unmarshal field references_ids: %w", err)
-				}
-			}
 		case emailmessage.FieldFromAddress:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field from_address", values[i])
 			} else if value.Valid {
 				_m.FromAddress = value.String
+			}
+		case emailmessage.FieldFromName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field from_name", values[i])
+			} else if value.Valid {
+				_m.FromName = new(string)
+				*_m.FromName = value.String
 			}
 		case emailmessage.FieldToAddresses:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -214,34 +183,19 @@ func (_m *EmailMessage) assignValues(columns []string, values []any) error {
 				_m.BodyText = new(string)
 				*_m.BodyText = value.String
 			}
-		case emailmessage.FieldBodyHTML:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field body_html", values[i])
-			} else if value.Valid {
-				_m.BodyHTML = new(string)
-				*_m.BodyHTML = value.String
-			}
-		case emailmessage.FieldQuotedText:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field quoted_text", values[i])
-			} else if value.Valid {
-				_m.QuotedText = new(string)
-				*_m.QuotedText = value.String
-			}
-		case emailmessage.FieldHeaders:
+		case emailmessage.FieldAttachments:
 			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field headers", values[i])
+				return fmt.Errorf("unexpected type %T for field attachments", values[i])
 			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.Headers); err != nil {
-					return fmt.Errorf("unmarshal field headers: %w", err)
+				if err := json.Unmarshal(*value, &_m.Attachments); err != nil {
+					return fmt.Errorf("unmarshal field attachments: %w", err)
 				}
 			}
 		case emailmessage.FieldSentAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field sent_at", values[i])
 			} else if value.Valid {
-				_m.SentAt = new(time.Time)
-				*_m.SentAt = value.Time
+				_m.SentAt = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -306,29 +260,18 @@ func (_m *EmailMessage) String() string {
 	builder.WriteString("direction=")
 	builder.WriteString(_m.Direction)
 	builder.WriteString(", ")
-	builder.WriteString("provider=")
-	builder.WriteString(_m.Provider)
-	builder.WriteString(", ")
 	if v := _m.ProviderMessageID; v != nil {
 		builder.WriteString("provider_message_id=")
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
-	if v := _m.MessageID; v != nil {
-		builder.WriteString("message_id=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.InReplyTo; v != nil {
-		builder.WriteString("in_reply_to=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	builder.WriteString("references_ids=")
-	builder.WriteString(fmt.Sprintf("%v", _m.ReferencesIds))
-	builder.WriteString(", ")
 	builder.WriteString("from_address=")
 	builder.WriteString(_m.FromAddress)
+	builder.WriteString(", ")
+	if v := _m.FromName; v != nil {
+		builder.WriteString("from_name=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("to_addresses=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ToAddresses))
@@ -343,23 +286,11 @@ func (_m *EmailMessage) String() string {
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
-	if v := _m.BodyHTML; v != nil {
-		builder.WriteString("body_html=")
-		builder.WriteString(*v)
-	}
+	builder.WriteString("attachments=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Attachments))
 	builder.WriteString(", ")
-	if v := _m.QuotedText; v != nil {
-		builder.WriteString("quoted_text=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	builder.WriteString("headers=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Headers))
-	builder.WriteString(", ")
-	if v := _m.SentAt; v != nil {
-		builder.WriteString("sent_at=")
-		builder.WriteString(v.Format(time.ANSIC))
-	}
+	builder.WriteString("sent_at=")
+	builder.WriteString(_m.SentAt.Format(time.ANSIC))
 	builder.WriteByte(')')
 	return builder.String()
 }

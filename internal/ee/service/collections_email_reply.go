@@ -106,9 +106,9 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		messageID, _, err = s.EmailThreadRepo.RecordMessage(txCtx, &emailthread.EmailMessage{
 			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
 			Direction: emailthread.DirectionOutbound, ProviderMessageID: providerMessageID,
-			FromAddress: log.FromAddress, Headers: emailthread.MessageHeaders(metadataString(conn.Metadata, "display_name"), nil),
+			FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"),
 			ToAddresses: []string{thread.recipient}, Subject: thread.subject,
-			BodyText: bodyText, SentAt: &sentAt,
+			BodyText: bodyText, SentAt: sentAt,
 		})
 		if err != nil {
 			return err
@@ -189,7 +189,7 @@ func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key 
 		return nil, err
 	}
 	return &dto.EmailMessageResponse{
-		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: stored.FromName(),
+		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: stored.FromName,
 		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: stored.BodyText, SentAt: existing.SentAt,
 	}, nil
 }

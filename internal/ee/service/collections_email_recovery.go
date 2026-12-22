@@ -174,7 +174,7 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			return err
 		}
 		row := nylasMessageRow(threadID, sent)
-		row.Direction, row.SentAt = emailthread.DirectionOutbound, &sentAt
+		row.Direction, row.SentAt = emailthread.DirectionOutbound, sentAt
 		// As openMailboxThread records it: a reminder shows the text that was approved, not its rendered layout.
 		row.BodyText = lo.CoalesceOrEmpty(cur.Metadata[emailMetaReminderBody], row.BodyText)
 		messageID, _, err := s.EmailThreadRepo.RecordMessage(txCtx, row)

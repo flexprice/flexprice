@@ -13,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // Nylas webhook types the dunning inbox handles; others are acknowledged and ignored.
@@ -153,7 +152,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emailthrea
 				return err
 			}
 		}
-		if err := s.EmailThreadRepo.SetReplyState(txCtx, row.ThreadID, !outbound, lo.FromPtr(row.SentAt)); err != nil {
+		if err := s.EmailThreadRepo.SetReplyState(txCtx, row.ThreadID, !outbound, row.SentAt); err != nil {
 			return err
 		}
 		if !outbound {
@@ -183,12 +182,13 @@ func nylasMessageRow(threadID string, msg *nylas.Message) *emailthread.EmailMess
 	if sent := time.Unix(msg.Date, 0).UTC(); msg.Date > 0 && sent.Before(sentAt) {
 		sentAt = sent
 	}
-	reply, quoted := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
+	// The quoted history is dropped so the thread shows only what the sender wrote.
+	reply, _ := nylas.SplitQuoted(nylas.HTMLToText(msg.Body))
 	return &emailthread.EmailMessage{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
 		Direction: emailthread.DirectionInbound, ProviderMessageID: msg.ID,
-		FromAddress: from, Headers: emailthread.MessageHeaders(fromName, nil), ToAddresses: to, Subject: msg.Subject,
-		BodyText: reply, BodyHTML: msg.Body, QuotedText: quoted, SentAt: &sentAt,
+		FromAddress: from, FromName: fromName, ToAddresses: to, Subject: msg.Subject,
+		BodyText: reply, SentAt: sentAt,
 	}
 }
 
