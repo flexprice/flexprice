@@ -146,60 +146,28 @@ func (s *subscriptionModificationService) executeInheritance(
 
 	sp := s.serviceParams
 
-	// 1. Get subscription
-	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	// 2. Validate: not inherited, is active
-	if sub.SubscriptionType == types.SubscriptionTypeInherited {
-		return nil, ierr.NewError("cannot modify inherited subscription").
-			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
-		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can be modified for inheritance").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID, "status": sub.SubscriptionStatus}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.HasPositiveAutoInvoiceThreshold() {
-		return nil, ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
-			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-
-	// 3. Resolve external customers for inheritance
-	childCustomerIDs, err := s.resolveExternalCustomersForInheritance(ctx, sub.CustomerID, params.ExternalCustomerIDsToInheritSubscription)
-	if err != nil {
-		return nil, err
-	}
-
-	// 4. Check for duplicate inherited subscriptions
-	existingInherited, err := s.getInheritedSubscriptions(ctx, subscriptionID)
-	if err != nil {
-		return nil, err
-	}
-	existingChildIDs := make(map[string]bool, len(existingInherited))
-	for _, inh := range existingInherited {
-		existingChildIDs[inh.CustomerID] = true
-	}
-	for _, childID := range childCustomerIDs {
-		if existingChildIDs[childID] {
-			return nil, ierr.NewError("duplicate inherited subscription").
-				WithHint("A child customer already has an inherited subscription for this parent").
-				WithReportableDetails(map[string]interface{}{"child_customer_id": childID, "subscription_id": subscriptionID}).
-				Mark(ierr.ErrValidation)
-		}
-	}
-
-	// 5. Transaction: update parent type and create inherited subscriptions
+	// The parent subscription row is locked before the hierarchy locks, the order a plan change
+	// takes them in, so the two serialise instead of deadlocking.
 	changedSubs := make([]dto.ChangedSubscription, 0)
-	err = sp.DB.WithTx(ctx, func(txCtx context.Context) error {
+	err := sp.DB.WithTx(ctx, func(txCtx context.Context) error {
 		changedSubs = nil // reset for safety in case of retry
+
+		sub, err := sp.SubRepo.GetForUpdate(txCtx, subscriptionID)
+		if err != nil {
+			return err
+		}
+		if err := validateInheritanceParentSubscription(sub); err != nil {
+			return err
+		}
+
+		childCustomerIDs, err := s.subscriptionService.resolveAndLockInheritanceChildren(txCtx, sub.CustomerID, params.ExternalCustomerIDsToInheritSubscription)
+		if err != nil {
+			return err
+		}
+		if err := s.rejectExistingInheritedChildren(txCtx, subscriptionID, childCustomerIDs); err != nil {
+			return err
+		}
+
 		// If standalone, promote to parent
 		if sub.SubscriptionType == types.SubscriptionTypeStandalone {
 			sub.SubscriptionType = types.SubscriptionTypeParent
@@ -233,10 +201,10 @@ func (s *subscriptionModificationService) executeInheritance(
 		return nil, err
 	}
 
-	// 6. Publish webhook event
+	// 4. Publish webhook event
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
 
-	// 7. Return response with updated subscription
+	// 5. Return response with updated subscription
 	subSvc := NewSubscriptionService(sp)
 	subResp, err := subSvc.GetSubscription(ctx, subscriptionID)
 	if err != nil {
@@ -249,6 +217,29 @@ func (s *subscriptionModificationService) executeInheritance(
 			Subscriptions: changedSubs,
 		},
 	}, nil
+}
+
+// validateInheritanceParentSubscription rejects subscriptions that cannot take inherited children.
+func validateInheritanceParentSubscription(sub *subscription.Subscription) error {
+	if sub.SubscriptionType == types.SubscriptionTypeInherited {
+		return ierr.NewError("cannot modify inherited subscription").
+			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+		return ierr.NewError("subscription is not active").
+			WithHint("Only active subscriptions can be modified for inheritance").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID, "status": sub.SubscriptionStatus}).
+			Mark(ierr.ErrValidation)
+	}
+	if sub.HasPositiveAutoInvoiceThreshold() {
+		return ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
+			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 func (s *subscriptionModificationService) previewInheritance(
@@ -268,48 +259,18 @@ func (s *subscriptionModificationService) previewInheritance(
 		return nil, err
 	}
 
-	// Validate
-	if sub.SubscriptionType == types.SubscriptionTypeInherited {
-		return nil, ierr.NewError("cannot modify inherited subscription").
-			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
-		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can be modified for inheritance").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID, "status": sub.SubscriptionStatus}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.HasPositiveAutoInvoiceThreshold() {
-		return nil, ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
-			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
+	if err := validateInheritanceParentSubscription(sub); err != nil {
+		return nil, err
 	}
 
 	// Resolve external customers
-	childCustomerIDs, err := s.resolveExternalCustomersForInheritance(ctx, sub.CustomerID, params.ExternalCustomerIDsToInheritSubscription)
+	childCustomerIDs, err := s.subscriptionService.resolveExternalCustomersForInheritance(ctx, sub.CustomerID, params.ExternalCustomerIDsToInheritSubscription)
 	if err != nil {
 		return nil, err
 	}
 
-	// Check for duplicates
-	existingInherited, err := s.getInheritedSubscriptions(ctx, subscriptionID)
-	if err != nil {
+	if err := s.rejectExistingInheritedChildren(ctx, subscriptionID, childCustomerIDs); err != nil {
 		return nil, err
-	}
-	existingChildIDs := make(map[string]bool, len(existingInherited))
-	for _, inh := range existingInherited {
-		existingChildIDs[inh.CustomerID] = true
-	}
-	for _, childID := range childCustomerIDs {
-		if existingChildIDs[childID] {
-			return nil, ierr.NewError("duplicate inherited subscription").
-				WithHint("A child customer already has an inherited subscription for this parent").
-				WithReportableDetails(map[string]interface{}{"child_customer_id": childID, "subscription_id": subscriptionID}).
-				Mark(ierr.ErrValidation)
-		}
 	}
 
 	// Build preview response (no DB mutations)
@@ -717,113 +678,26 @@ func (s *subscriptionModificationService) previewProrationWalletTransactionRespo
 // Helper methods
 // ─────────────────────────────────────────────
 
-// resolveExternalCustomersForInheritance resolves published customers by external ID and validates
-// they may receive an inherited subscription.
-func (s *subscriptionModificationService) resolveExternalCustomersForInheritance(ctx context.Context, parentCustomerID string, externalIDs []string) ([]string, error) {
-	// Drop empty strings and short-circuit on empty input. Without this, the customer
-	// repo's `if len(ExternalIDs) > 0` guard treats an empty slice as "no filter" and,
-	// combined with NewNoLimitCustomerFilter, loads every customer in the tenant/env.
-	externalIDs = lo.Compact(externalIDs)
-	if len(externalIDs) == 0 {
-		return nil, nil
-	}
-
-	// Step 1: fetch all subscription IDs belonging to the parent customer.
-	// These are used to distinguish "already under this parent" (allowed) from
-	// "under a different parent" (blocked).
-	parentSubFilter := types.NewNoLimitSubscriptionFilter()
-	parentSubFilter.CustomerID = parentCustomerID
-	parentSubFilter.Status = lo.ToPtr(types.StatusPublished)
-	parentSubFilter.SubscriptionStatus = []types.SubscriptionStatus{
-		types.SubscriptionStatusActive,
-		types.SubscriptionStatusDraft,
-		types.SubscriptionStatusTrialing,
-	}
-	parentSubFilter.WithLineItems = false
-	parentSubs, err := s.serviceParams.SubRepo.List(ctx, parentSubFilter)
+// rejectExistingInheritedChildren fails when any of the children already holds an inherited
+// subscription under this parent subscription.
+func (s *subscriptionModificationService) rejectExistingInheritedChildren(ctx context.Context, parentSubID string, childCustomerIDs []string) error {
+	existingInherited, err := s.getInheritedSubscriptions(ctx, parentSubID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	parentSubIDs := make(map[string]bool, len(parentSubs))
-	for _, sub := range parentSubs {
-		parentSubIDs[sub.ID] = true
+	existingChildIDs := make(map[string]bool, len(existingInherited))
+	for _, inh := range existingInherited {
+		existingChildIDs[inh.CustomerID] = true
 	}
-
-	// Step 2: resolve child customers by external ID.
-	childFilter := types.NewNoLimitCustomerFilter()
-	childFilter.ExternalIDs = externalIDs
-	childFilter.Status = lo.ToPtr(types.StatusPublished)
-	customers, err := s.serviceParams.CustomerRepo.ListAll(ctx, childFilter)
-	if err != nil {
-		return nil, err
-	}
-
-	byExternalID := make(map[string]*customer.Customer, len(customers))
-	for _, cust := range customers {
-		byExternalID[cust.ExternalID] = cust
-	}
-
-	childCustomerIDs := make([]string, 0, len(externalIDs))
-	for _, extID := range externalIDs {
-		cust, ok := byExternalID[extID]
-		if !ok {
-			return nil, ierr.NewError("customer not found").
-				WithHint("No customer exists for the given external id in this environment").
-				WithReportableDetails(map[string]interface{}{"external_id": extID}).
-				Mark(ierr.ErrNotFound)
-		}
-		if cust.ID == parentCustomerID {
-			return nil, ierr.NewError("cannot inherit onto itself").
-				WithHint("The subscriber cannot appear in external_customer_ids_to_inherit_subscription").
-				WithReportableDetails(map[string]interface{}{"external_id": extID, "customer_id": cust.ID}).
+	for _, childID := range childCustomerIDs {
+		if existingChildIDs[childID] {
+			return ierr.NewError("duplicate inherited subscription").
+				WithHint("A child customer already has an inherited subscription for this parent").
+				WithReportableDetails(map[string]interface{}{"child_customer_id": childID, "subscription_id": parentSubID}).
 				Mark(ierr.ErrValidation)
 		}
-		if cust.Status != types.StatusPublished {
-			return nil, ierr.NewError("customer is not active").
-				WithHint("Only active/published customers can receive inherited subscriptions").
-				WithReportableDetails(map[string]interface{}{"external_id": extID, "customer_id": cust.ID}).
-				Mark(ierr.ErrValidation)
-		}
-
-		// Step 3: fetch all active/draft/trialing published subscriptions for the child.
-		childSubFilter := types.NewNoLimitSubscriptionFilter()
-		childSubFilter.CustomerID = cust.ID
-		childSubFilter.Status = lo.ToPtr(types.StatusPublished)
-		childSubFilter.SubscriptionStatus = []types.SubscriptionStatus{
-			types.SubscriptionStatusActive,
-			types.SubscriptionStatusDraft,
-			types.SubscriptionStatusTrialing,
-		}
-		childSubFilter.WithLineItems = false
-		childSubs, err := s.serviceParams.SubRepo.List(ctx, childSubFilter)
-		if err != nil {
-			return nil, err
-		}
-
-		// Step 4: check each subscription of the child.
-		// Block if:
-		//   - subscription has no parent (child has their own standalone/parent subscription), OR
-		//   - subscription's parent belongs to a different parent customer (not parentSubIDs)
-		for _, childSub := range childSubs {
-			if childSub.ParentSubscriptionID == nil {
-				// Child has a standalone or parent subscription of their own
-				return nil, ierr.NewError("child customer has standalone or parent subscriptions").
-					WithHint("The child customer cannot have standalone or parent subscriptions").
-					WithReportableDetails(map[string]interface{}{"external_id": extID, "customer_id": cust.ID}).
-					Mark(ierr.ErrValidation)
-			}
-			if !parentSubIDs[*childSub.ParentSubscriptionID] {
-				// Child is already inherited under a different parent
-				return nil, ierr.NewError("child customer already has a parent subscription").
-					WithHint("A customer can only be inherited under one parent").
-					WithReportableDetails(map[string]interface{}{"external_id": extID, "customer_id": cust.ID}).
-					Mark(ierr.ErrValidation)
-			}
-		}
-
-		childCustomerIDs = append(childCustomerIDs, cust.ID)
 	}
-	return childCustomerIDs, nil
+	return nil
 }
 
 // getInheritedSubscriptions retrieves all INHERITED child subscriptions for a parent subscription.
@@ -924,7 +798,7 @@ func (s *subscriptionModificationService) publishSystemEvent(ctx context.Context
 // since we are removing (not adding) children.
 func (s *subscriptionModificationService) resolveCustomersByExternalIDs(ctx context.Context, externalIDs []string) ([]string, error) {
 	// Drop empty strings and short-circuit on empty input — see the note on
-	// resolveExternalCustomersForInheritance above.
+	// subscriptionService.resolveExternalCustomersForInheritance.
 	externalIDs = lo.Compact(externalIDs)
 	if len(externalIDs) == 0 {
 		return nil, nil
