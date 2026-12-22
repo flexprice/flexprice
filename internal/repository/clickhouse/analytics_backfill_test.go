@@ -32,25 +32,21 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	require.Nil(t, next)
 	require.Len(t, page, 2)
 	require.Equal(t, "p", page[0].Properties["project"])
-	after, _, err := usageRepo.ReadMeterUsagePage(ctx, day, cut, &events.BackfillCursor{Customer: "cust", Meter: "meter", Timestamp: day, ID: "a"})
+	after, _, err := usageRepo.ReadMeterUsagePage(ctx, day, cut, &events.BackfillCursor{Customer: "cust", Meter: "meter", Timestamp: day, ID: "a", IngestedAt: page[0].IngestedAt})
 	require.NoError(t, err)
 	require.Len(t, after, 1)
 	require.Equal(t, "b", after[0].ID)
 	bucket := types.FloorToStartOfDay(day, "Asia/Kolkata").UTC()
 	row := usageanalytics.ExpandedUsage{IsBackfill: true, Record: page[0], LocalDayStart: bucket, Slots: [8]string{"p"}}
 	require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
-	// Retry the identical block before verifying the partial write.
-	require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
-	// Lost acknowledgement after a partial write. A new attempt sends only b.
+	// A retry after a partial insert replays both rows, including a.
 	page, _, err = usageRepo.ReadMeterUsagePage(ctx, day, cut, nil)
 	require.NoError(t, err)
-	require.Len(t, page, 1)
-	require.Equal(t, "b", page[0].ID)
-	row.Record = page[0]
-	require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
-	page, _, err = usageRepo.ReadMeterUsagePage(ctx, day, cut, nil)
-	require.NoError(t, err)
-	require.Empty(t, page)
+	require.Len(t, page, 2)
+	for _, record := range page {
+		row.Record = record
+		require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
+	}
 	partitions, err := expandedRepo.ListDailyRollupPartitionsToRebuild(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []time.Time{day.Add(-24 * time.Hour)}, partitions)
@@ -87,26 +83,41 @@ func TestAnalyticsBackfillPage_Integration(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), tenant), "env")
 	day := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	cut := day.Add(time.Hour)
-	err := store.GetConn().Exec(ctx, `INSERT INTO meter_usage (tenant_id,environment_id,external_customer_id,meter_id,timestamp,id,ingested_at,event_name,qty_total,properties)
- SELECT ?, 'env','cust','meter',?,concat('evt_',toString(generateUUIDv4()),toString(generateUUIDv4())),?,'api',1,'' FROM numbers(10001)`, tenant, day, day)
+	// The last row on page one and first row on page two share the same
+	// replacement key. Disable insert-time merging in the fixture so both
+	// versions remain visible to the paginated query.
+	conn := store.GetConn()
+	err := conn.Exec(ctx, `INSERT INTO meter_usage (tenant_id,environment_id,external_customer_id,meter_id,timestamp,id,ingested_at,event_name,qty_total,properties)
+ SELECT ?, 'env','cust','meter',?,if(number<9999,toString(number),'versioned'),
+ fromUnixTimestamp64Milli(? + toInt64(number)), 'api',if(number=9999,99,if(number=10000,7,1)),''
+ FROM numbers(10001) SETTINGS optimize_on_insert=0`, tenant, day, day.UnixMilli())
 	require.NoError(t, err)
 	page, next, err := usageRepo.ReadMeterUsagePage(ctx, day, cut, nil)
 	require.NoError(t, err)
 	require.Len(t, page, backfillPageSize)
 	require.NotNil(t, next)
+	require.Equal(t, "versioned", next.ID)
+	require.Equal(t, "99", page[len(page)-1].QtyTotal.String())
 	rows := make([]usageanalytics.ExpandedUsage, len(page))
 	for i, m := range page {
 		rows[i] = usageanalytics.ExpandedUsage{IsBackfill: true, Record: m, LocalDayStart: day}
 	}
 	require.NoError(t, expandedRepo.BulkInsert(ctx, rows))
-	page, next, err = usageRepo.ReadMeterUsagePage(ctx, day, cut, nil)
-	require.NoError(t, err)
-	require.Empty(t, page)
-	require.NotNil(t, next)
 	page, next, err = usageRepo.ReadMeterUsagePage(ctx, day, cut, next)
 	require.NoError(t, err)
-	require.Len(t, page, 1)
 	require.Nil(t, next)
+	require.Len(t, page, 1)
+	require.Equal(t, "versioned", page[0].ID)
+	require.Equal(t, "7", page[0].QtyTotal.String())
 	require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{{IsBackfill: true, Record: page[0], LocalDayStart: day}}))
+	// Replaying the older page last must not overwrite the newer quantity.
+	require.NoError(t, expandedRepo.BulkInsert(ctx, rows))
 	require.NoError(t, expandedRepo.RebuildDailyRollupPartition(ctx, day))
+	var count int64
+	var quantity, peak string
+	require.NoError(t, conn.QueryRow(ctx, `SELECT sum(event_count), toString(sum(quantity)), toString(max(max_qty))
+ FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=? AND bucket_start=?`, tenant, "env", day).Scan(&count, &quantity, &peak))
+	require.Equal(t, int64(10000), count)
+	require.Equal(t, "10006", quantity)
+	require.Equal(t, "7", peak)
 }

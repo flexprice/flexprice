@@ -9,7 +9,6 @@ import (
 	"time"
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/ClickHouse/clickhouse-go/v2/ext"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -1723,19 +1722,19 @@ func (r *MeterUsageRepository) ListMeterUsageDaysToBackfill(ctx context.Context,
 
 const backfillPageSize = 10000
 
-// ReadMeterUsagePage advances by the complete replacement key. A retry after an uncertain
-// acknowledgement checks durable expanded rows before sending anything again.
+// ReadMeterUsagePage includes the version in the cursor so a newer version
+// on the next page survives. The rollup rebuild deduplicates expanded rows.
 func (r *MeterUsageRepository) ReadMeterUsagePage(ctx context.Context, day, cutover time.Time, cursor *events.BackfillCursor) ([]*events.MeterUsage, *events.BackfillCursor, error) {
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	end := day.Add(24 * time.Hour)
 	query := `SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,properties
- FROM meter_usage FINAL WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?`
+ FROM meter_usage WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?`
 	args := []any{tenant, env, day, end, cutover}
 	if cursor != nil {
-		query += ` AND (external_customer_id,meter_id,timestamp,id) > (?,?,?,?)`
-		args = append(args, cursor.Customer, cursor.Meter, cursor.Timestamp, cursor.ID)
+		query += ` AND (external_customer_id,meter_id,timestamp,id,ingested_at) > (?,?,?,?,fromUnixTimestamp64Milli(?))`
+		args = append(args, cursor.Customer, cursor.Meter, cursor.Timestamp, cursor.ID, cursor.IngestedAt.UnixMilli())
 	}
-	query += ` ORDER BY external_customer_id,meter_id,timestamp,id LIMIT ?`
+	query += ` ORDER BY external_customer_id,meter_id,timestamp,id,ingested_at LIMIT ?`
 	rows, err := r.store.GetConn().Query(backfillQuery(ctx), query, append(args, backfillPageSize)...)
 	if err != nil {
 		return nil, nil, err
@@ -1758,54 +1757,12 @@ func (r *MeterUsageRepository) ReadMeterUsagePage(ctx context.Context, day, cuto
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	if len(records) == 0 {
-		return nil, nil, nil
+	if len(records) < backfillPageSize {
+		return records, nil, nil
 	}
-	var next *events.BackfillCursor
-	if len(records) == backfillPageSize {
-		last := records[len(records)-1]
-		next = &events.BackfillCursor{Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(), ID: last.ID}
-	}
-	missing, err := r.missingRows(ctx, day, records)
-	return missing, next, err
-}
-
-// Send the replacement keys as native data. Inlining 10k event IDs can exceed max_query_size.
-func (r *MeterUsageRepository) missingRows(ctx context.Context, day time.Time, records []*events.MeterUsage) ([]*events.MeterUsage, error) {
-	keys, err := ext.NewTable("backfill_keys", ext.Column("customer", "String"), ext.Column("stamp", "DateTime('UTC')"), ext.Column("meter", "String"), ext.Column("event_id", "String"))
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range records {
-		if err := keys.Append(m.ExternalCustomerID, m.Timestamp, m.MeterID, m.ID); err != nil {
-			return nil, err
-		}
-	}
-	queryCtx := ch.Context(backfillQuery(ctx), ch.WithExternalTable(keys))
-	existing, err := r.store.GetConn().Query(queryCtx, `SELECT external_customer_id,meter_id,timestamp,id
- FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<?
- AND (external_customer_id,timestamp,meter_id,id) IN (SELECT customer,stamp,meter,event_id FROM backfill_keys)`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), day, day.Add(24*time.Hour))
-	if err != nil {
-		return nil, err
-	}
-	defer existing.Close()
-	seen := make(map[events.BackfillCursor]bool)
-	for existing.Next() {
-		var k events.BackfillCursor
-		if err := existing.Scan(&k.Customer, &k.Meter, &k.Timestamp, &k.ID); err != nil {
-			return nil, err
-		}
-		k.Timestamp = k.Timestamp.UTC()
-		seen[k] = true
-	}
-	if err := existing.Err(); err != nil {
-		return nil, err
-	}
-	missing := records[:0]
-	for _, m := range records {
-		if !seen[events.BackfillCursor{Customer: m.ExternalCustomerID, Meter: m.MeterID, Timestamp: m.Timestamp.UTC(), ID: m.ID}] {
-			missing = append(missing, m)
-		}
-	}
-	return missing, nil
+	last := records[len(records)-1]
+	return records, &events.BackfillCursor{
+		Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(),
+		ID: last.ID, IngestedAt: last.IngestedAt.UTC(),
+	}, nil
 }

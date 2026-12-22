@@ -68,8 +68,8 @@ func (a *AnalyticsBackfillActivities) ListMeterUsageDaysToBackfill(ctx context.C
 }
 
 // BackfillExpandedMeterUsageForDay writes flattened rows with is_backfill=true
-// so the incremental MV skips them. A retry skips previously expanded rows
-// and advances even when every row on the page was previously written.
+// so the incremental MV skips them. Retries replay the day with the original
+// ingested_at versions. The rebuild reads meter_usage_expanded FINAL.
 func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig, eventDay time.Time) error {
 	ctx, rollupConfig, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {

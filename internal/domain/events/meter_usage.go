@@ -252,8 +252,9 @@ type MeterRangeTotal struct {
 	Quantity decimal.Decimal
 }
 
-// BackfillCursor identifies the last canonical row read within one UTC event day.
+// BackfillCursor identifies the last event version read within one UTC event day.
 type BackfillCursor struct {
+	IngestedAt          time.Time
 	Customer, Meter, ID string
 	Timestamp           time.Time
 }

@@ -1446,7 +1446,7 @@ func sortedByCount(counts map[string]uint64) []string {
 // Ensure interface compliance
 var _ events.MeterUsageRepository = (*InMemoryMeterUsageStore)(nil)
 
-// Backfill pagination depends on ClickHouse FINAL and the expanded table.
+// Backfill pagination is covered by ClickHouse integration tests.
 func (*InMemoryMeterUsageStore) ListMeterUsageDaysToBackfill(context.Context, time.Time) ([]time.Time, error) {
 	return nil, errors.ErrUnsupported
 }
