@@ -90,8 +90,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if err != nil {
 		return err
 	}
+	grantID := msg.GrantID
 	if truncated || msg.Body == "" {
-		if msg, err = client.GetMessage(ctx, msg.GrantID, msg.ID); err != nil {
+		if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
 			return err
 		}
 	}
@@ -121,7 +122,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if fromMailbox && row.Direction == types.EmailDirectionInbound {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	}
-	recorded, err := s.storeNylasMessage(ctx, row, match.MailboxAddress, !fromMailbox || row.Direction == types.EmailDirectionOutbound)
+	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress, !fromMailbox || row.Direction == types.EmailDirectionOutbound)
 	if err != nil {
 		return err
 	}
@@ -131,13 +132,22 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	return nil
 }
 
-// storeNylasMessage records the message in its thread and, when it may move the reply state, sets it.
-// It reports whether the message was new to the thread or newly known as sent.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, mailbox string, updatesReplyState bool) (bool, error) {
+// storeNylasMessage records the message, read with grantID, in its thread and, when it may move the reply state, sets
+// it. It reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox
+// no longer holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
+func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string, updatesReplyState bool) (bool, error) {
 	recorded := false
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		live, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, lo.FromPtr(row.ConnectionID), s.EncryptionService.Hash(grantID))
+		if err != nil {
+			return err
+		}
+		if !live {
+			s.Logger.Info(txCtx, "mailbox no longer holds the message's grant, ignoring it", "thread_id", threadID)
+			return nil
+		}
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
