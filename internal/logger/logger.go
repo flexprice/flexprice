@@ -300,6 +300,7 @@ func newOtelLogProvider(ctx context.Context, cfg *config.Configuration, logsCfg 
 
 	res, err := resource.New(ctx,
 		resource.WithAttributes(logResourceAttrs(cfg)...),
+		resource.WithFromEnv(), // same OTEL_* env overrides as the trace and metric resources
 	)
 	if err != nil {
 		return nil, err

@@ -10,7 +10,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
-// Every span started from a tenant-scoped context carries tenant_id, the same key logs use.
+// Every span started from a tenant-scoped context carries tenant_id, the same key logs use,
+// and the context tenant wins over a tenant_id passed in params.
 func TestSpansCarryTenantID(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	s := &Service{
@@ -22,14 +23,18 @@ func TestSpansCarryTenantID(t *testing.T) {
 	}
 	ctx := types.SetTenantID(context.Background(), "tenant_1")
 
-	sp, _ := s.StartRepositorySpan(ctx, "postgresql", "price", "list", nil)
+	params := map[string]interface{}{"tenant_id": "stale"}
+
+	sp, _ := s.StartRepositorySpan(ctx, "postgresql", "price", "list", params)
 	sp.Finish()
-	sp, _ = s.StartMonitoringSpan(ctx, "check", nil)
+	sp, _ = s.StartMonitoringSpan(ctx, "check", params)
+	sp.Finish()
+	sp, _ = s.StartSvixSpan(ctx, "send", params)
 	sp.Finish()
 
 	ended := rec.Ended()
-	if len(ended) != 2 {
-		t.Fatalf("got %d spans, want 2", len(ended))
+	if len(ended) != 3 {
+		t.Fatalf("got %d spans, want 3", len(ended))
 	}
 	for _, span := range ended {
 		found := false

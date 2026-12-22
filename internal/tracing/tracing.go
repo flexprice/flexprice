@@ -874,13 +874,13 @@ func (s *Service) startSpan(ctx context.Context, name, op string, params map[str
 		return nil, ctx
 	}
 	newCtx, sp := s.tracer.Start(ctx, name)
-	setTenantID(ctx, sp)
 	if op != "" {
 		sp.SetAttributes(attribute.String("span.op", op))
 	}
 	for k, v := range params {
 		sp.SetAttributes(toAttr(k, v))
 	}
+	setTenantID(ctx, sp) // after params: the context tenant wins over a params tenant_id
 	return &Span{span: sp, ctx: newCtx}, newCtx
 }
 
@@ -914,7 +914,6 @@ func (s *Service) startStorageSpanGated(ctx context.Context, name, op, dbSystem 
 	if spanOn {
 		var sp trace.Span
 		newCtx, sp = s.tracer.Start(ctx, name, trace.WithSpanKind(trace.SpanKindClient))
-		setTenantID(ctx, sp)
 		sp.SetAttributes(
 			attribute.String("span.op", op),
 			attribute.String("db.system", dbSystem),
@@ -922,6 +921,7 @@ func (s *Service) startStorageSpanGated(ctx context.Context, name, op, dbSystem 
 		for k, v := range params {
 			sp.SetAttributes(toAttr(k, v))
 		}
+		setTenantID(ctx, sp)
 		out.span = sp
 		out.ctx = newCtx
 	}
@@ -1114,13 +1114,5 @@ func (s *Service) StartSvixSpan(ctx context.Context, operation string, params ma
 		return nil, ctx
 	}
 
-	operationName := fmt.Sprintf("svix.%s", operation)
-	span, newCtx := s.startSpan(ctx, operationName, operation, params)
-	if span != nil {
-		for k, v := range params {
-			span.SetData(k, v)
-		}
-	}
-
-	return span, newCtx
+	return s.startSpan(ctx, fmt.Sprintf("svix.%s", operation), operation, params)
 }

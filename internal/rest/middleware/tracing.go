@@ -55,24 +55,10 @@ const (
 	ginKeySpanCtx = "_otel_span_ctx" // full context.Context with active span
 )
 
-// SpanEnrichmentMiddleware runs after otelgin (which creates the span) and
-// before the handler chain. It:
-//  1. Pre-request: stamps request_id on the span for cross-signal searching.
-//  2. Post-request: stashes trace_id/span_id and the full span-carrying context
-//     into gin's key-value store while the span is still present, before
-//     otelgin's deferred context-restore fires. LoggingMiddleware (post-phase
-//     runs after otelgin fully returns) reads these to inject trace_id/span_id
-//     into log fields and the OTLP log record — enabling SigNoz trace-log
-//     correlation in the Span Details "Logs" tab.
-//
-// Note: otelgin v0.69.0 already handles 5xx span status marking and gin error
-// recording. This middleware intentionally does NOT duplicate those operations.
-//
-// Middleware execution order:
-//
-//	Registration: [LoggingMW, otelgin, SpanEnrichmentMW, ...]
-//	Pre-phase:    LoggingMW.pre → otelgin.pre (span created) → SpanEnrichment.pre
-//	Post-phase:   SpanEnrichment.post → otelgin.post+defer (span ended, ctx restored) → LoggingMW.post
+// SpanEnrichmentMiddleware runs after otelgin (registered LoggingMW, otelgin, this).
+// Pre: stamps request_id on the span. Post: stashes trace/span IDs and the span
+// context in gin keys before otelgin restores the context, so LoggingMiddleware
+// can link logs to the trace. otelgin already sets 5xx status and records errors.
 func SpanEnrichmentMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
@@ -97,25 +83,15 @@ func SpanEnrichmentMiddleware() gin.HandlerFunc {
 		// function returns, which is after our post-phase completes).
 		sc := trace.SpanFromContext(c.Request.Context()).SpanContext()
 		if sc.IsValid() {
-			// Stash IDs and the full span-carrying context in gin's key-value store.
-			// After otelgin's deferred restore fires (which removes the span from
-			// c.Request.Context()), LoggingMiddleware reads these to:
-			//   1. Inject trace_id/span_id as string log fields (stdout + OTLP attributes).
-			//   2. Pass ginKeySpanCtx to logger.WithContext so the otelzap bridge can set
-			//      the OTLP log record's record-level TraceId/SpanId — the fields SigNoz
-			//      uses to link logs to their trace in the Span Details "Logs" tab.
+			// otelgin's restore drops the span from the request context; LoggingMiddleware
+			// reads these keys to set trace_id/span_id on the log record.
 			c.Set(ginKeyTraceID, sc.TraceID().String())
 			c.Set(ginKeySpanID, sc.SpanID().String())
 			c.Set(ginKeySpanCtx, c.Request.Context()) // save ctx BEFORE otelgin restores it
 		}
 
-		// Note: otelgin v0.69.0 already:
-		//   - calls span.SetStatus(sc.Status(status)) which marks 5xx as codes.Error
-		//   - iterates c.Errors and calls span.RecordError for each
-		// We intentionally do NOT duplicate those here to avoid double span events.
-		// SpanEnrichmentMiddleware's sole additional responsibility is:
-		//   1. request_id attribute (set in the pre-phase above)
-		//   2. Stashing the span context for LoggingMiddleware (done above)
+		// No SetStatus/RecordError here: otelgin already does both, and repeating
+		// them would double the span events.
 	}
 }
 
