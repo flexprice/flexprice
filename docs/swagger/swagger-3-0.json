@@ -6559,6 +6559,425 @@
         ]
       }
     },
+    "/customer/portal/subscriptions/{id}/change/execute": {
+      "post": {
+        "tags": [
+          "Customer Portal"
+        ],
+        "summary": "Change customer portal subscription plan",
+        "description": "Apply or schedule a plan change for the session customer's subscription, returning a checkout session when payment is required.",
+        "operationId": "changeCustomerPortalPlan",
+        "parameters": [
+          {
+            "name": "X-Session-Token",
+            "in": "header",
+            "description": "Customer portal session token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Plan change request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalPlanChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPlanChangeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plan change is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Subscription or plan not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A plan change or checkout session is already pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/customer/portal/subscriptions/{id}/change/preview": {
+      "post": {
+        "tags": [
+          "Customer Portal"
+        ],
+        "summary": "Preview customer portal plan change",
+        "description": "Preview a plan change for the session customer's subscription without applying it.",
+        "operationId": "previewCustomerPortalPlanChange",
+        "parameters": [
+          {
+            "name": "X-Session-Token",
+            "in": "header",
+            "description": "Customer portal session token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Plan change preview request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalPlanChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPlanChangeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plan change is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Subscription or plan not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A plan change is already scheduled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/customer/portal/subscriptions/{id}/change/scheduled": {
+      "delete": {
+        "tags": [
+          "Customer Portal"
+        ],
+        "summary": "Cancel customer portal scheduled plan change",
+        "description": "Cancel the scheduled plan change for the session customer's subscription.",
+        "operationId": "cancelCustomerPortalScheduledPlanChange",
+        "parameters": [
+          {
+            "name": "X-Session-Token",
+            "in": "header",
+            "description": "Customer portal session token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Scheduled plan change cancelled",
+            "content": {}
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cancellation is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Subscription or scheduled plan change not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/customer/portal/subscriptions/{id}/plan-options": {
+      "get": {
+        "tags": [
+          "Customer Portal"
+        ],
+        "summary": "List customer portal plan options",
+        "description": "List available plans and any scheduled plan change for the session customer's subscription.",
+        "operationId": "listCustomerPortalPlanOptions",
+        "parameters": [
+          {
+            "name": "X-Session-Token",
+            "in": "header",
+            "description": "Customer portal session token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPlanOptionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plan changes are not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Subscription not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/customers": {
       "put": {
         "tags": [
@@ -35772,6 +36191,225 @@
           }
         }
       },
+      "PortalCheckoutParams": {
+        "type": "object",
+        "properties": {
+          "cancel_url": {
+            "type": "string"
+          },
+          "entity_creation_options": {
+            "$ref": "#/components/schemas/EntityCreationOptions"
+          },
+          "failure_url": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "payment_provider": {
+            "$ref": "#/components/schemas/types.PaymentGatewayType"
+          },
+          "success_url": {
+            "type": "string"
+          },
+          "use_saved_method": {
+            "type": "boolean",
+            "description": "Authorisation for this one payment, given while the customer is present.\nDeliberately not persisted. When false, checkout uses a payment link\n(send_invoice). When true, the customer must already have a chargeable\nsaved method; a declined charge still surfaces a link via payment_action."
+          }
+        }
+      },
+      "PortalCheckoutSessionResponse": {
+        "type": "object",
+        "properties": {
+          "cancelled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkout_invoice_id": {
+            "type": "string"
+          },
+          "checkout_payment_id": {
+            "type": "string"
+          },
+          "checkout_status": {
+            "$ref": "#/components/schemas/types.CheckoutStatus"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "entity_creation_result": {
+            "$ref": "#/components/schemas/EntityCreationResult"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failure_reason": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "next_poll_after_ms": {
+            "type": "integer",
+            "description": "NextPollAfterMs is how long to wait before reading again. Zero means stop."
+          },
+          "payment_action": {
+            "$ref": "#/components/schemas/types.PaymentAction"
+          },
+          "payment_provider": {
+            "$ref": "#/components/schemas/types.PaymentGatewayType"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Stale reports that this response is stored state that was not checked against\nthe payment provider on this request \u2014 the read was debounced, or the gateway\ndid not answer. Show \"still checking\" rather than presenting it as final."
+          },
+          "terminal": {
+            "type": "boolean",
+            "description": "Terminal reports whether the session has finished. Poll until it is true\nrather than hardcoding the status set."
+          }
+        }
+      },
+      "PortalPlanChangeRequest": {
+        "required": [
+          "target_plan_id"
+        ],
+        "type": "object",
+        "properties": {
+          "checkout": {
+            "$ref": "#/components/schemas/PortalCheckoutParams"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "target_plan_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PortalPlanChangeResponse": {
+        "type": "object",
+        "properties": {
+          "change_type": {
+            "$ref": "#/components/schemas/types.SubscriptionChangeType"
+          },
+          "changed_resources": {
+            "$ref": "#/components/schemas/ChangedResources"
+          },
+          "checkout_session": {
+            "$ref": "#/components/schemas/PortalCheckoutSessionResponse"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_plan": {
+            "$ref": "#/components/schemas/PlanSummary"
+          },
+          "is_scheduled": {
+            "type": "boolean"
+          },
+          "schedule_id": {
+            "type": "string"
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "superseded_schedules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timing": {
+            "$ref": "#/components/schemas/types.PlanChangeTiming"
+          },
+          "to_plan": {
+            "$ref": "#/components/schemas/PlanSummary"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PortalPlanOption": {
+        "type": "object",
+        "properties": {
+          "blocked_reason": {
+            "$ref": "#/components/schemas/types.PlanChangeBlockedReason"
+          },
+          "change_type": {
+            "$ref": "#/components/schemas/types.SubscriptionChangeType"
+          },
+          "is_current": {
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanSummary"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceResponse"
+            }
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/types.PlanChangeTiming"
+          }
+        }
+      },
+      "PortalPlanOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "current_plan_id": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalPlanOption"
+            }
+          },
+          "scheduled_change": {
+            "$ref": "#/components/schemas/PortalScheduledPlanChange"
+          },
+          "subscription_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PortalScheduledPlanChange": {
+        "type": "object",
+        "properties": {
+          "cancellable": {
+            "type": "boolean"
+          },
+          "schedule_id": {
+            "type": "string"
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "target_plan_id": {
+            "type": "string"
+          }
+        }
+      },
       "PortalSessionResponse": {
         "type": "object",
         "properties": {
@@ -51236,6 +51874,38 @@
           "PaymentViewExcluded"
         ],
         "x-speakeasy-name-override": "PaymentView"
+      },
+      "types.PlanChangeBlockedReason": {
+        "type": "string",
+        "enum": [
+          "not_allowed",
+          "change_scheduled",
+          "subscription_not_eligible"
+        ],
+        "x-enum-varnames": [
+          "PlanChangeBlockedReasonNotAllowed",
+          "PlanChangeBlockedReasonChangeScheduled",
+          "PlanChangeBlockedReasonNotEligible"
+        ],
+        "x-speakeasy-name-override": "PlanChangeBlockedReason"
+      },
+      "types.PlanChangeTiming": {
+        "type": "string",
+        "enum": [
+          "now_prorated",
+          "now",
+          "now_with_credit",
+          "at_renewal",
+          "not_allowed"
+        ],
+        "x-enum-varnames": [
+          "PlanChangeTimingNowProrated",
+          "PlanChangeTimingNow",
+          "PlanChangeTimingNowWithCredit",
+          "PlanChangeTimingAtRenewal",
+          "PlanChangeTimingNotAllowed"
+        ],
+        "x-speakeasy-name-override": "PlanChangeTiming"
       },
       "types.PriceOverrideSource": {
         "type": "string",

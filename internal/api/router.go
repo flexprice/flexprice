@@ -957,6 +957,11 @@ func NewRouter(
 		// Subscriptions
 		customerPortalAPI.POST("/subscriptions", handlers.CustomerPortal.GetSubscriptions)
 		customerPortalAPI.GET("/subscriptions/:id", handlers.CustomerPortal.GetSubscription)
+		customerPortalAPI.GET("/subscriptions/:id/plan-options", handlers.CustomerPortal.ListPlanOptions)
+		customerPortalAPI.POST("/subscriptions/:id/change/preview", handlers.CustomerPortal.PreviewPlanChange)
+		customerPortalAPI.POST("/subscriptions/:id/change/execute", blockSuspended, handlers.CustomerPortal.ChangePlan)
+		customerPortalAPI.POST("/subscriptions/:id/change", blockSuspended, handlers.CustomerPortal.ChangePlan)
+		customerPortalAPI.DELETE("/subscriptions/:id/change/scheduled", blockSuspended, handlers.CustomerPortal.CancelScheduledPlanChange)
 
 		// Invoices
 		customerPortalAPI.POST("/invoices", handlers.CustomerPortal.GetInvoices)

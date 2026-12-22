@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 func (s *customerPortalService) GetCheckoutSession(ctx context.Context, sessionID string) (*dto.PortalCheckoutSessionResponse, error) {
@@ -67,4 +69,51 @@ func toPortalCheckoutSession(resp *dto.CheckoutSessionResponse) *dto.PortalCheck
 		FailureReason:        resp.FailureReason,
 		EntityCreationResult: resp.EntityCreationResult,
 	}
+}
+
+func (s *customerPortalService) portalCheckoutParams(
+	ctx context.Context,
+	customerID string,
+	checkout *dto.PortalCheckoutParams,
+	fallbackIdempotencyKey *string,
+) (*dto.CheckoutParams, error) {
+	provider, err := s.resolveCheckoutProvider(ctx, customerID, checkout.PaymentProvider)
+	if err != nil {
+		return nil, err
+	}
+
+	collectionMethod := types.CollectionMethodSendInvoice
+	if checkout.UseSavedMethod {
+		gateway, ok := provider.ToPaymentGateway()
+		if !ok {
+			return nil, ierr.NewError("unsupported payment provider for checkout").
+				WithHint("No gateway mapping exists for this provider").
+				WithReportableDetails(map[string]any{"provider": provider}).
+				Mark(ierr.ErrValidation)
+		}
+
+		if err := s.validateSavedMethodForTopUp(ctx, customerID, gateway); err != nil {
+			return nil, err
+		}
+
+		collectionMethod = types.CollectionMethodChargeAutomatically
+	}
+
+	idempotencyKey := checkout.IdempotencyKey
+	if idempotencyKey == nil {
+		idempotencyKey = fallbackIdempotencyKey
+	}
+
+	return &dto.CheckoutParams{
+		PaymentParams: dto.PaymentParams{
+			PaymentProvider: provider,
+			PaymentProviderConfig: &types.CheckoutPaymentProviderConfig{
+				CollectionMethod: collectionMethod,
+			},
+		},
+		RedirectionParams:     checkout.RedirectionParams,
+		IdempotencyKey:        idempotencyKey,
+		Metadata:              checkout.Metadata,
+		EntityCreationOptions: checkout.EntityCreationOptions,
+	}, nil
 }
