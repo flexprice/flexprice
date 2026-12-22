@@ -253,15 +253,17 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 	tests := []struct {
 		name string
 		// chainLog is how long before now an earlier console reply was queued; zero for none.
-		chainLog      time.Duration
-		recordReply   bool
+		chainLog time.Duration
+		// latestAs relabels the latest message as a log Flexprice sent with this template.
+		latestAs      types.EmailTemplateKey
 		wantDirection types.EmailDirection
 		wantAfter     bool
 	}{
 		{name: "an answer recorded before the reply is not held by it", wantDirection: types.EmailDirectionOutbound},
 		{name: "an earlier reply in the chain extends the hold", chainLog: 5 * time.Minute, wantDirection: types.EmailDirectionOutbound, wantAfter: true},
 		{name: "a reply outside the window is not in the chain", chainLog: 15 * time.Minute, wantDirection: types.EmailDirectionOutbound},
-		{name: "the recorded console reply itself is skipped", recordReply: true, wantDirection: types.EmailDirectionInbound, wantAfter: true},
+		{name: "the recorded console reply itself is skipped", latestAs: types.EmailTemplateDunningReply, wantDirection: types.EmailDirectionInbound, wantAfter: true},
+		{name: "a reminder sent during the chain is not an answer", latestAs: types.EmailTemplateInvoicePaymentReminder, wantDirection: types.EmailDirectionInbound, wantAfter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -277,10 +279,10 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 			latestID := f.record(f.ctx, t, threadID, "msg-latest", types.EmailDirectionOutbound, now)
 			_, err := f.raw.Exec(`UPDATE email_logs SET created_at = $2, updated_at = $2 WHERE id = $1`, latestID, now.Add(-3*time.Minute))
 			require.NoError(t, err)
-			if tt.recordReply {
-				// The latest message is the console reply queued at queuedAt, recorded as its own log.
-				_, err = f.raw.Exec(`UPDATE email_logs SET template_key = 'dunning_reply', trigger = 'manual', created_at = $2, updated_at = $2
-					WHERE id = $1`, latestID, queuedAt)
+			if tt.latestAs != "" {
+				// The latest message is a log Flexprice sent from the mailbox, queued at queuedAt.
+				_, err = f.raw.Exec(`UPDATE email_logs SET template_key = $3, trigger = 'manual', created_at = $2, updated_at = $2
+					WHERE id = $1`, latestID, queuedAt, tt.latestAs)
 				require.NoError(t, err)
 			}
 
