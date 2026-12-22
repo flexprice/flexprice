@@ -587,7 +587,7 @@ func (s *PriceServiceSuite) TestUpdatePrice() {
 	s.Equal(req.Metadata, map[string]string(resp.Price.Metadata)) // Convert Metadata for comparison
 }
 
-func (s *PriceServiceSuite) TestUpdatePrice_ProductAssignedEvent() {
+func (s *PriceServiceSuite) TestUpdatePrice_ProductChangedEvent() {
 	s.Require().NoError(s.productRepo.Create(s.ctx, product.NewBuilder(nil).
 		WithID("prod-1").
 		WithName("Product 1").
@@ -613,12 +613,12 @@ func (s *PriceServiceSuite) TestUpdatePrice_ProductAssignedEvent() {
 	s.Require().NoError(err)
 	emitted := s.webhookPublisher.Events()
 	s.Require().Len(emitted, 1)
-	s.Equal(types.WebhookEventPriceProductAssigned, emitted[0].EventName)
+	s.Equal(types.WebhookEventPriceProductChanged, emitted[0].EventName)
 	s.Equal(types.SystemEntityTypePrice, emitted[0].EntityType)
 	s.Equal("price-assign", emitted[0].EntityID)
-	var payload webhookDto.InternalPriceProductAssignedEvent
+	var payload webhookDto.InternalPriceProductChangedEvent
 	s.Require().NoError(json.Unmarshal(emitted[0].Payload, &payload))
-	s.Equal(webhookDto.InternalPriceProductAssignedEvent{
+	s.Equal(webhookDto.InternalPriceProductChangedEvent{
 		PriceID:    "price-assign",
 		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
 		EntityID:   "plan-1",

@@ -481,6 +481,48 @@ func (s *ARRServiceSuite) TestComputeSubscription_LoadsCommittedUsageLine() {
 	s.True(facts[0].GrossAmount().Equal(decimal.NewFromInt(1200)), facts[0].GrossAmount().String())
 }
 
+func (s *ARRServiceSuite) TestComputeSubscription_LoadsLineWithoutPriceType() {
+	ctx := s.GetContext()
+	p := s.mustCreateFixedPrice("price_untyped", "prod_untyped", 100)
+	jan1 := arrDate(2026, 1, 1)
+	sub := activeMonthlySub("sub_untyped", "cus_untyped", "plan_untyped", jan1)
+	li := fixedLine("li_untyped", p.ID, 1, jan1)
+	li.PriceType = ""
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{li})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 1)
+	s.True(facts[0].GrossAmount().Equal(decimal.NewFromInt(1200)), facts[0].GrossAmount().String())
+}
+
+func (s *ARRServiceSuite) TestComputeSubscription_AddonKeepsPlanIDAcrossUsageOnlyPlanChange() {
+	ctx := s.GetContext()
+	usagePrice := s.mustCreatePrice(&price.Price{ID: "price_hist_usage", ProductID: "prod_hist_usage", Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY, Amount: decimal.NewFromInt(1), Currency: "usd"})
+	addonPrice := s.mustCreateFixedPrice("price_hist_addon", "prod_hist_addon", 100)
+
+	jan1, mar1 := arrDate(2026, 1, 1), arrDate(2026, 3, 1)
+	sub := activeMonthlySub("sub_hist", "cus_hist", "plan_hist_b", jan1)
+	addon := fixedLine("li_hist_addon", addonPrice.ID, 1, jan1)
+	addon.EntityType = types.SubscriptionLineItemEntityTypeAddon
+	addon.EntityID = "addon_hist"
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{
+		{ID: "li_hist_a", PriceID: usagePrice.ID, PriceType: types.PRICE_TYPE_USAGE, EntityType: types.SubscriptionLineItemEntityTypePlan, EntityID: "plan_hist_a", BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: jan1, EndDate: mar1},
+		{ID: "li_hist_b", PriceID: usagePrice.ID, PriceType: types.PRICE_TYPE_USAGE, EntityType: types.SubscriptionLineItemEntityTypePlan, EntityID: "plan_hist_b", BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: mar1},
+		addon,
+	})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 2)
+	s.Equal(jan1, facts[0].SegmentStart())
+	s.Equal("plan_hist_a", lo.FromPtr(facts[0].PlanID()))
+	s.Equal(mar1, facts[1].SegmentStart())
+	s.Equal("plan_hist_b", lo.FromPtr(facts[1].PlanID()))
+}
+
 func (s *ARRServiceSuite) TestComputeSubscription_WindowCommitmentKeepsPlainUsageLines() {
 	ctx := s.GetContext()
 	mtr := &meter.Meter{

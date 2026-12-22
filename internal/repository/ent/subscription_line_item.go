@@ -993,6 +993,8 @@ func (o *SubscriptionLineItemQueryOptions) applyEntityQueryOptions(_ context.Con
 	if len(f.PriceTypes) > 0 && f.IncludeCommitted {
 		query = query.Where(subscriptionlineitem.Or(
 			subscriptionlineitem.PriceTypeIn(f.PriceTypes...),
+			subscriptionlineitem.PriceTypeIsNil(),
+			subscriptionlineitem.PriceTypeEQ(""),
 			subscriptionlineitem.CommitmentAmountNotNil(),
 			subscriptionlineitem.CommitmentQuantityNotNil(),
 			func(s *sql.Selector) {

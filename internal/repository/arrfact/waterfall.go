@@ -2,6 +2,7 @@ package arrfact
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -131,6 +132,14 @@ func (r *repository) QueryWaterfall(ctx context.Context, q *analytics.ARRWaterfa
 
 func (r *repository) queryWaterfall(ctx context.Context, q *analytics.ARRWaterfallQuery, periods, bucket, tenantID, environmentID string) (*analytics.ARRWaterfallResult, error) {
 	db := r.client.Reader(ctx)
+	if r.client.TxFromContext(ctx) == nil {
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		db = tx.Client()
+	}
 	rangeStart := q.Granularity.PeriodStart(q.StartDate).AddDate(0, 0, -1)
 	rangeEnd := q.Granularity.PeriodEnd(q.EndDate)
 	if q.EndDate.Before(rangeEnd) {

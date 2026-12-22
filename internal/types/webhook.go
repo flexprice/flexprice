@@ -284,14 +284,14 @@ const (
 
 // internal-only event names (consumed by internal workers, skipped by customer webhook delivery)
 const (
-	WebhookEventPriceSyncCompleted   WebhookEventName = "price_sync.completed"
-	WebhookEventPriceProductAssigned WebhookEventName = "price.product_assigned"
+	WebhookEventPriceSyncCompleted  WebhookEventName = "price_sync.completed"
+	WebhookEventPriceProductChanged WebhookEventName = "price.product_changed"
 )
 
 // InternalWebhookEvents lists events consumed only by internal workers and skipped by customer webhook delivery.
 var InternalWebhookEvents = []WebhookEventName{
 	WebhookEventPriceSyncCompleted,
-	WebhookEventPriceProductAssigned,
+	WebhookEventPriceProductChanged,
 }
 
 // ARRTriggerWebhookEvents lists the events that trigger ARR recomputation in both the live consumer and replay.
@@ -310,7 +310,7 @@ var ARRTriggerWebhookEvents = []WebhookEventName{
 	WebhookEventCommitmentUpdated,
 	WebhookEventCommitmentTerminated,
 	WebhookEventPriceSyncCompleted,
-	WebhookEventPriceProductAssigned,
+	WebhookEventPriceProductChanged,
 }
 
 // RejectedEventReason explains why an event matched no meter.

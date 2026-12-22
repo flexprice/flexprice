@@ -84,10 +84,10 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	return workflowID, true, nil
 }
 
-// StartReplay starts a replay-scoped ARRCompute covering [windowStart, windowEnd) for the ctx environment.
-// windowStart is the latest completed replay's metadata["window_end"], falling back to the latest completed
-// environment backfill's StartTime. Returns ("", false, nil) if no backfill has completed yet or if windowEnd
-// is not strictly after windowStart. AlreadyStarted is treated as a no-op.
+// StartReplay replays [windowStart, windowEnd) for the ctx environment, where windowStart is the latest
+// completed replay's window_end or else the completed backfill's StartTime. It first starts the current
+// version's backfill if none is running or completed, and returns ("", false, nil) until one completes
+// or when the window is empty.
 func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (string, bool, error) {
 	if err := requireTenantAndEnvironment(ctx); err != nil {
 		return "", false, err
@@ -100,6 +100,9 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 	}
 	if !enabled || s.WorkflowExecutionRepo == nil {
 		return "", false, nil
+	}
+	if _, _, err := s.StartBackfill(ctx, false); err != nil {
+		return "", false, err
 	}
 
 	hasBackfill, backfillStart, _, latestReplayEnd, err := s.latestCompletedARRRuns(ctx, envID)

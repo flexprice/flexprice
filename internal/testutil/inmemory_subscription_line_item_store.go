@@ -93,7 +93,7 @@ func lineItemFilterFn(ctx context.Context, item *subscription.SubscriptionLineIt
 		return false
 	}
 
-	committed := item.CommitmentAmount != nil || item.CommitmentQuantity != nil || item.HasCommitmentTimeBuckets()
+	committed := item.PriceType == "" || item.CommitmentAmount != nil || item.CommitmentQuantity != nil || item.HasCommitmentTimeBuckets()
 	if len(f.PriceTypes) > 0 && !lo.Contains(f.PriceTypes, item.PriceType) && !(f.IncludeCommitted && committed) {
 		return false
 	}

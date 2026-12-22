@@ -226,8 +226,8 @@ func TestSkipsInternalEvents(t *testing.T) {
 	}{
 		{name: "price_sync native", eventName: types.WebhookEventPriceSyncCompleted, svixEnabled: false},
 		{name: "price_sync svix", eventName: types.WebhookEventPriceSyncCompleted, svixEnabled: true},
-		{name: "product_assigned native", eventName: types.WebhookEventPriceProductAssigned, svixEnabled: false},
-		{name: "product_assigned svix", eventName: types.WebhookEventPriceProductAssigned, svixEnabled: true},
+		{name: "product_changed native", eventName: types.WebhookEventPriceProductChanged, svixEnabled: false},
+		{name: "product_changed svix", eventName: types.WebhookEventPriceProductChanged, svixEnabled: true},
 		{name: "external native still builds", eventName: types.WebhookEventCustomerCreated, svixEnabled: false, wantCalled: true, wantErr: true},
 	}
 

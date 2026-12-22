@@ -25,7 +25,7 @@ type SubscriptionLineItemFilter struct {
 	CurrentPeriodStart      *time.Time                      `json:"current_period_start,omitempty" form:"current_period_start"`
 	PriceTypes              []PriceType                     `json:"-" form:"-"`
 
-	// IncludeCommitted ORs lines carrying a commitment into PriceTypes.
+	// IncludeCommitted ORs lines carrying a commitment or no price type into PriceTypes.
 	IncludeCommitted bool `json:"-" form:"-"`
 
 	// IDAfter keeps line items whose ID sorts after it. With Sort "id" it pages by key.

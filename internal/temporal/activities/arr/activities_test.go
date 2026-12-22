@@ -230,7 +230,7 @@ func TestResolveARRReplayTargets(t *testing.T) {
 		&flexent.SystemEvent{ID: "ev_3", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(2 * time.Minute), Payload: map[string]interface{}{"entity_type": "plan", "entity_id": "plan_1"}},
 		&flexent.SystemEvent{ID: "ev_4", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(3 * time.Minute), Payload: nil},
 		&flexent.SystemEvent{ID: "ev_5", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(4 * time.Minute), Payload: map[string]interface{}{"entity_type": "plan", "entity_id": "plan_1"}},
-		&flexent.SystemEvent{ID: "ev_6", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceProductAssigned, CreatedAt: base.Add(5 * time.Minute), Payload: map[string]interface{}{"entity_type": "ADDON", "entity_id": "addon_1"}},
+		&flexent.SystemEvent{ID: "ev_6", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceProductChanged, CreatedAt: base.Add(5 * time.Minute), Payload: map[string]interface{}{"entity_type": "ADDON", "entity_id": "addon_1"}},
 	)
 
 	svc := &stubARRService{

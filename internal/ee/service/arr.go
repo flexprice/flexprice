@@ -147,20 +147,7 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 			return err
 		}
 
-		// Load all published line items (including historical ones ended before CurrentPeriodStart)
-		// so renewals never erase prior ARR segments. Plain usage lines carry no ARR, so they are
-		// skipped unless a binding window commitment needs their bucket size.
-		lineFilter := types.NewNoLimitSubscriptionLineItemFilter()
-		lineFilter.SubscriptionIDs = []string{subscriptionID}
-		lineFilter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
-		needsUsageLines := lo.ContainsBy(commitments, func(c *commitment.Commitment) bool {
-			return c != nil && c.Binding && c.Measurement == types.CommitmentMeasurementWindow
-		})
-		if !needsUsageLines {
-			lineFilter.PriceTypes = []types.PriceType{types.PRICE_TYPE_FIXED}
-			lineFilter.IncludeCommitted = true
-		}
-		lineItems, err := s.SubscriptionLineItemRepo.List(txCtx, lineFilter)
+		lineItems, err := s.listARRLineItems(txCtx, sub, commitments)
 		if err != nil {
 			return err
 		}
@@ -199,6 +186,37 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 
 		return s.applyARRDiff(txCtx, existing, desired)
 	})
+}
+
+func (s *arrService) listARRLineItems(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	commitments []*commitment.Commitment,
+) ([]*subscription.SubscriptionLineItem, error) {
+	lineFilter := types.NewNoLimitSubscriptionLineItemFilter()
+	lineFilter.SubscriptionIDs = []string{sub.ID}
+	lineFilter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+	// Usage-only lines carry no ARR but give ARR from commitments, addons and subscription lines
+	// the plan active that day, and window commitments need their bucket size.
+	_, hasLegacySub := legacySubCommitmentGrossARR(sub)
+	if hasLegacySub || lo.ContainsBy(commitments, func(c *commitment.Commitment) bool { return c != nil && c.Binding }) {
+		return s.SubscriptionLineItemRepo.List(ctx, lineFilter)
+	}
+
+	lineFilter.PriceTypes = []types.PriceType{types.PRICE_TYPE_FIXED}
+	lineFilter.IncludeCommitted = true
+	lineItems, err := s.SubscriptionLineItemRepo.List(ctx, lineFilter)
+	if err != nil {
+		return nil, err
+	}
+	if !lo.ContainsBy(lineItems, func(li *subscription.SubscriptionLineItem) bool {
+		return li.EntityType != types.SubscriptionLineItemEntityTypePlan
+	}) {
+		return lineItems, nil
+	}
+	lineFilter.PriceTypes = nil
+	lineFilter.IncludeCommitted = false
+	return s.SubscriptionLineItemRepo.List(ctx, lineFilter)
 }
 
 func (s *arrService) loadPricingContext(

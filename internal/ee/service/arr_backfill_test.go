@@ -363,13 +363,14 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 	}
 
 	tests := []struct {
-		name        string
-		disabled    bool
-		rows        []*workflowexecution.WorkflowExecution
-		windowEnd   time.Time
-		startErr    error
-		wantStarted bool
-		wantStart   *time.Time
+		name         string
+		disabled     bool
+		rows         []*workflowexecution.WorkflowExecution
+		windowEnd    time.Time
+		startErr     error
+		wantStarted  bool
+		wantStart    *time.Time
+		wantBackfill bool
 	}{
 		{
 			name:        "skips when ARR feature flag is disabled",
@@ -383,6 +384,19 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusRunning, types.ARRComputeScopeEnvironment, t0, nil)},
 			windowEnd:   t2,
 			wantStarted: false,
+		},
+		{
+			name:         "starts the missing backfill instead of a replay",
+			windowEnd:    t2,
+			wantStarted:  false,
+			wantBackfill: true,
+		},
+		{
+			name:         "restarts a failed backfill instead of a replay",
+			rows:         []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusFailed, types.ARRComputeScopeEnvironment, t0, nil)},
+			windowEnd:    t2,
+			wantStarted:  false,
+			wantBackfill: true,
 		},
 		{
 			name:        "uses latest completed backfill StartTime for first replay",
@@ -405,6 +419,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 		{
 			name: "skips empty window when windowEnd equals windowStart",
 			rows: []*workflowexecution.WorkflowExecution{
+				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t0, nil),
 				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeReplay, t0, map[string]interface{}{"window_end": t2}),
 			},
 			windowEnd:   t2,
@@ -431,6 +446,15 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 			wfID, started, err := s.arrService.StartReplay(ctx, tc.windowEnd)
 			s.Require().NoError(err)
 			s.Require().Equal(tc.wantStarted, started)
+			if tc.wantBackfill {
+				s.Require().Empty(wfID)
+				s.Require().Len(s.temporalSvc.calls, 1)
+				s.Require().Equal(arrBackfillWorkflowID(envID, 1), s.temporalSvc.calls[0].opts.ID)
+				s.Require().Equal(types.ARRComputeScopeEnvironment, s.temporalSvc.calls[0].input.Scope)
+			}
+			if !tc.wantStarted && !tc.wantBackfill && !tc.disabled && tc.startErr == nil {
+				s.Require().Empty(s.temporalSvc.calls)
+			}
 			if tc.wantStarted {
 				s.Require().Equal("arr-replay-"+envID+"-20261217T123045Z", wfID)
 				s.Require().Len(s.temporalSvc.calls, 1)

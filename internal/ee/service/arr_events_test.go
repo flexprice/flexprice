@@ -210,8 +210,8 @@ func (s *ARREventsSuite) TestInlineTriggerEventsComputeSubscription() {
 		{name: "commitment.created", event: types.WebhookEventCommitmentCreated, payload: func(subID, _ string) any { return webhookDto.InternalCommitmentEvent{SubscriptionID: subID} }},
 		{name: "commitment.updated", event: types.WebhookEventCommitmentUpdated, payload: func(subID, _ string) any { return webhookDto.InternalCommitmentEvent{SubscriptionID: subID} }},
 		{name: "commitment.terminated", event: types.WebhookEventCommitmentTerminated, payload: func(subID, _ string) any { return webhookDto.InternalCommitmentEvent{SubscriptionID: subID} }},
-		{name: "price.product_assigned sub", event: types.WebhookEventPriceProductAssigned, payload: func(subID, _ string) any {
-			return webhookDto.InternalPriceProductAssignedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: subID, ProductID: "prod_1"}
+		{name: "price.product_changed sub", event: types.WebhookEventPriceProductChanged, payload: func(subID, _ string) any {
+			return webhookDto.InternalPriceProductChangedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: subID, ProductID: "prod_1"}
 		}},
 	}
 
@@ -268,18 +268,18 @@ func (s *ARREventsSuite) TestBulkEventsStartWorkflow() {
 			wantID:    "addon_1",
 		},
 		{
-			name:      "product_assigned plan",
+			name:      "product_changed plan",
 			eventID:   "sev_3",
-			eventName: types.WebhookEventPriceProductAssigned,
-			payload:   webhookDto.InternalPriceProductAssignedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_2", ProductID: "prod_1"},
+			eventName: types.WebhookEventPriceProductChanged,
+			payload:   webhookDto.InternalPriceProductChangedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_2", ProductID: "prod_1"},
 			wantScope: types.ARRComputeScopePrice,
 			wantID:    "p1",
 		},
 		{
-			name:      "product_assigned addon",
+			name:      "product_changed addon",
 			eventID:   "sev_4",
-			eventName: types.WebhookEventPriceProductAssigned,
-			payload:   webhookDto.InternalPriceProductAssignedEvent{PriceID: "p2", EntityType: types.PRICE_ENTITY_TYPE_ADDON, EntityID: "addon_2", ProductID: "prod_1"},
+			eventName: types.WebhookEventPriceProductChanged,
+			payload:   webhookDto.InternalPriceProductChangedEvent{PriceID: "p2", EntityType: types.PRICE_ENTITY_TYPE_ADDON, EntityID: "addon_2", ProductID: "prod_1"},
 			wantScope: types.ARRComputeScopePrice,
 			wantID:    "p2",
 		},
@@ -315,7 +315,7 @@ func (s *ARREventsSuite) TestErrorHandlingAndIdempotency() {
 	s.NoError(s.svc.processARREvent(context.Background(), s.buildMsg("sev_nf_phase", types.WebhookEventSubscriptionPhaseDeleted, webhookDto.InternalSubscriptionPhaseEvent{PhaseID: "missing"})))
 
 	// Unrelated price entity type (costsheet) is ignored.
-	s.NoError(s.svc.processARREvent(context.Background(), s.buildMsg("sev_cs", types.WebhookEventPriceProductAssigned, webhookDto.InternalPriceProductAssignedEvent{PriceID: "p", EntityType: types.PRICE_ENTITY_TYPE_COSTSHEET, EntityID: "cs_1", ProductID: "prod_1"})))
+	s.NoError(s.svc.processARREvent(context.Background(), s.buildMsg("sev_cs", types.WebhookEventPriceProductChanged, webhookDto.InternalPriceProductChangedEvent{PriceID: "p", EntityType: types.PRICE_ENTITY_TYPE_COSTSHEET, EntityID: "cs_1", ProductID: "prod_1"})))
 	s.Empty(s.temporalSvc.calls)
 
 	// AlreadyStarted and ErrAlreadyExists are idempotent no-ops.

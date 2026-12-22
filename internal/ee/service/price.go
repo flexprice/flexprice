@@ -934,7 +934,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		return nil, err
 	}
 
-	productAssigned := req.ProductID != "" && existingPrice.ProductID == ""
+	productChanged := req.ProductID != "" && existingPrice.ProductID == ""
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
@@ -1053,8 +1053,8 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			if err != nil {
 				return err
 			}
-			if productAssigned {
-				s.publishPriceProductAssigned(ctx, existingPrice)
+			if productChanged {
+				s.publishPriceProductChanged(ctx, existingPrice)
 			}
 			return nil
 
@@ -1116,12 +1116,12 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if productAssigned {
+		if productChanged {
 			if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 				if err := s.PriceRepo.Update(txCtx, existingPrice, bumpSequence); err != nil {
 					return err
 				}
-				s.publishPriceProductAssigned(txCtx, existingPrice)
+				s.publishPriceProductChanged(txCtx, existingPrice)
 				return nil
 			}); err != nil {
 				return nil, err
@@ -1217,14 +1217,14 @@ func publishPriceSyncCompleted(ctx context.Context, params ServiceParams, entity
 	publishAfterCommit(ctx, params, event)
 }
 
-func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price.Price) {
+func (s *priceService) publishPriceProductChanged(ctx context.Context, p *price.Price) {
 	if s.WebhookPublisher == nil {
 		return
 	}
-	event, err := types.NewWebhookEvent(types.WebhookEventPriceProductAssigned).
+	event, err := types.NewWebhookEvent(types.WebhookEventPriceProductChanged).
 		WithIdentityFromContext(ctx).
 		WithEntity(types.SystemEntityTypePrice, p.ID).
-		WithPayload(webhookDto.InternalPriceProductAssignedEvent{
+		WithPayload(webhookDto.InternalPriceProductChangedEvent{
 			PriceID:    p.ID,
 			EntityType: p.EntityType,
 			EntityID:   p.EntityID,
@@ -1232,12 +1232,12 @@ func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price
 		}).
 		Build()
 	if err != nil {
-		s.Logger.Error(ctx, "failed to build price product assigned event", "error", err, "price_id", p.ID)
+		s.Logger.Error(ctx, "failed to build price product changed event", "error", err, "price_id", p.ID)
 		return
 	}
 	// PublishWebhook writes system_events inside the caller's tx and defers only the Kafka send until commit.
 	if err := s.WebhookPublisher.PublishWebhook(ctx, event); err != nil {
-		s.Logger.Error(ctx, "failed to publish price product assigned event", "error", err, "price_id", p.ID)
+		s.Logger.Error(ctx, "failed to publish price product changed event", "error", err, "price_id", p.ID)
 	}
 }
 

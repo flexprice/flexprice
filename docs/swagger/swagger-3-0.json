@@ -15692,6 +15692,66 @@
         "x-scope": "read"
       }
     },
+    "/revenue_reports/arr_waterfall": {
+      "post": {
+        "tags": [
+          "Revenue Reports"
+        ],
+        "summary": "Get ARR waterfall",
+        "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.",
+        "operationId": "getArrWaterfall",
+        "requestBody": {
+          "description": "ARR waterfall request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrWaterfallRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrWaterfallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/revenue_reports/invoicing_schedule": {
       "post": {
         "tags": [
@@ -26259,6 +26319,194 @@
               "items": {
                 "type": "string"
               }
+            }
+          }
+        }
+      },
+      "ArrWaterfallCustomerCounts": {
+        "type": "object",
+        "properties": {
+          "churned": {
+            "type": "integer"
+          },
+          "closing": {
+            "type": "integer"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "opening": {
+            "type": "integer"
+          }
+        }
+      },
+      "ArrWaterfallItem": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "closing": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallMovements": {
+        "type": "object",
+        "properties": {
+          "churn": {
+            "type": "string"
+          },
+          "contraction": {
+            "type": "string"
+          },
+          "expansion": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallPeriodTotal": {
+        "type": "object",
+        "properties": {
+          "closing": {
+            "type": "string"
+          },
+          "customers": {
+            "$ref": "#/components/schemas/ArrWaterfallCustomerCounts"
+          },
+          "movements": {
+            "$ref": "#/components/schemas/ArrWaterfallMovements"
+          },
+          "ndr": {
+            "type": "string"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArrWaterfallRequest": {
+        "type": "object",
+        "properties": {
+          "classify_by": {
+            "$ref": "#/components/schemas/types.ARRWaterfallClassifyBy"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "discounts": {
+            "$ref": "#/components/schemas/types.ARRWaterfallDiscounts"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to current period end"
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/types.ARRWaterfallGranularity"
+          },
+          "include_items": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMetric"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "plan_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "start_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to 12 months back"
+          }
+        }
+      },
+      "ArrWaterfallResponse": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.ARRWaterfallStatus"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallPeriodTotal"
             }
           }
         }
@@ -44219,13 +44467,13 @@
           }
         },
         "enum": [
-          "7200000000000",
           "3600000000000",
+          "7200000000000",
           "604800000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
+          "ExportWorkflowTimeout",
           "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
@@ -47480,6 +47728,7 @@
           "feature",
           "customer",
           "plan",
+          "addon",
           "subscription",
           "invoice",
           "payment",
@@ -47502,6 +47751,7 @@
           "SystemEntityTypeFeature",
           "SystemEntityTypeCustomer",
           "SystemEntityTypePlan",
+          "SystemEntityTypeAddon",
           "SystemEntityTypeSubscription",
           "SystemEntityTypeInvoice",
           "SystemEntityTypePayment",
@@ -48385,7 +48635,9 @@
           "marketplace.usage_report.succeeded",
           "marketplace.connection.auth_failed",
           "marketplace.usage_flush.completed",
-          "marketplace.usage_flush.failed"
+          "marketplace.usage_flush.failed",
+          "price_sync.completed",
+          "price.product_changed"
         ],
         "x-enum-varnames": [
           "WebhookEventSubscriptionCreated",
@@ -48472,7 +48724,9 @@
           "WebhookEventMarketplaceUsageReportSucceeded",
           "WebhookEventMarketplaceConnectionAuthFailed",
           "WebhookEventMarketplaceUsageFlushCompleted",
-          "WebhookEventMarketplaceUsageFlushFailed"
+          "WebhookEventMarketplaceUsageFlushFailed",
+          "WebhookEventPriceSyncCompleted",
+          "WebhookEventPriceProductChanged"
         ],
         "x-speakeasy-name-override": "WebhookEventName",
         "x-speakeasy-unknown-values": "allow"
@@ -49749,6 +50003,86 @@
             "type": "integer"
           }
         }
+      },
+      "types.ARRWaterfallClassifyBy": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "product"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallClassifyByCustomer",
+          "ARRWaterfallClassifyByProduct"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallClassifyBy"
+      },
+      "types.ARRWaterfallDiscounts": {
+        "type": "string",
+        "enum": [
+          "included",
+          "excluded"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallDiscountsIncluded",
+          "ARRWaterfallDiscountsExcluded"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallDiscounts"
+      },
+      "types.ARRWaterfallGranularity": {
+        "type": "string",
+        "enum": [
+          "month",
+          "week",
+          "day"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallGranularityMonth",
+          "ARRWaterfallGranularityWeek",
+          "ARRWaterfallGranularityDay"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallGranularity"
+      },
+      "types.ARRWaterfallMetric": {
+        "type": "string",
+        "enum": [
+          "arr",
+          "mrr"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMetricARR",
+          "ARRWaterfallMetricMRR"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMetric"
+      },
+      "types.ARRWaterfallMovement": {
+        "type": "string",
+        "enum": [
+          "new",
+          "expansion",
+          "contraction",
+          "churn"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMovementNew",
+          "ARRWaterfallMovementExpansion",
+          "ARRWaterfallMovementContraction",
+          "ARRWaterfallMovementChurn"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMovement"
+      },
+      "types.ARRWaterfallStatus": {
+        "type": "string",
+        "enum": [
+          "disabled",
+          "preparing",
+          "ready"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallStatusDisabled",
+          "ARRWaterfallStatusPreparing",
+          "ARRWaterfallStatusReady"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallStatus"
       },
       "types.BankAccountSource": {
         "type": "string",

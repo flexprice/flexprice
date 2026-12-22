@@ -170,10 +170,10 @@ func (s *arrService) ResolveEventTarget(ctx context.Context, eventName types.Web
 			return "", "", "", nil
 		}
 
-	case types.WebhookEventPriceProductAssigned:
-		var payload webhookDto.InternalPriceProductAssignedEvent
+	case types.WebhookEventPriceProductChanged:
+		var payload webhookDto.InternalPriceProductChangedEvent
 		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.EntityID == "" {
-			s.Logger.Error(ctx, "invalid price product assigned payload, dropping arr event", "error", errOrMissing(err, "entity_id"), "event_name", eventName)
+			s.Logger.Error(ctx, "invalid price product changed payload, dropping arr event", "error", errOrMissing(err, "entity_id"), "event_name", eventName)
 			return "", "", "", nil
 		}
 		switch payload.EntityType {
