@@ -261,10 +261,12 @@ func (s *playbookService) previewInvoices(ctx context.Context) ([]*invoice.Invoi
 		return nil, nil, nil, err
 	}
 	byID := lo.KeyBy(list, func(inv *invoice.Invoice) string { return inv.ID })
-	invoices := lo.FilterMap(rows, func(r collections.InvoiceWithReminder, _ int) (*invoice.Invoice, bool) {
-		inv, ok := byID[r.InvoiceID]
-		return inv, ok
-	})
+	invoices := make([]*invoice.Invoice, 0, len(rows))
+	for _, r := range rows {
+		if inv, ok := byID[r.InvoiceID]; ok {
+			invoices = append(invoices, inv)
+		}
+	}
 
 	customers, err := lookupCustomers(ctx, s.CustomerRepo, customerIDs(rows))
 	if err != nil {

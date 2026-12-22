@@ -19,6 +19,19 @@ const (
 	PlaybookConditionOpNotContains PlaybookConditionOp = "not_contains"
 )
 
+// PlaybookCompareOps are the ops of an ordered field such as an amount.
+var PlaybookCompareOps = []PlaybookConditionOp{
+	PlaybookConditionOpEq, PlaybookConditionOpNeq,
+	PlaybookConditionOpGt, PlaybookConditionOpGte,
+	PlaybookConditionOpLt, PlaybookConditionOpLte,
+}
+
+// PlaybookEqualityOps are the ops of a field matched by value.
+var PlaybookEqualityOps = []PlaybookConditionOp{PlaybookConditionOpEq, PlaybookConditionOpNeq}
+
+// PlaybookContainsOps are the ops of a list field such as tags.
+var PlaybookContainsOps = []PlaybookConditionOp{PlaybookConditionOpContains, PlaybookConditionOpNotContains}
+
 var PlaybookConditionOpValues = []PlaybookConditionOp{
 	PlaybookConditionOpEq,
 	PlaybookConditionOpNeq,

@@ -177,7 +177,7 @@ func withPromiseMissedLine(body string, promised time.Time) string {
 // output until the promises table lands with the Dunning replies work.
 // TODO(dunning-replies): set promises.state = 'broken' for the promise's row once the promises table is on develop.
 func (s *dunningService) MarkPromiseMissed(ctx context.Context, in models.DunningPromiseInput) error {
-	s.Logger.Infow("dunning promise missed", "invoice_id", in.InvoiceID, "promised_date", in.Promise.PromisedDate, "source", in.Promise.Source)
+	s.Logger.Info(ctx, "dunning promise missed", "invoice_id", in.InvoiceID, "promised_date", in.Promise.PromisedDate, "source", in.Promise.Source)
 	return nil
 }
 
@@ -186,7 +186,7 @@ func (s *dunningService) MarkPromiseMissed(ctx context.Context, in models.Dunnin
 // subscription after its grace period, which is not what non-payment should do, so nothing is paused yet; the
 // approval is recorded on the run.
 func (s *dunningService) PauseServices(ctx context.Context, in models.DunningStepInput) error {
-	s.Logger.Warnw("dunning pause services approved but not executed: no service-pause primitive", "invoice_id", in.InvoiceID, "step_id", in.Step.StepID)
+	s.Logger.Info(ctx, "dunning pause services approved but not executed: no service-pause primitive", "invoice_id", in.InvoiceID, "step_id", in.Step.StepID)
 	return nil
 }
 

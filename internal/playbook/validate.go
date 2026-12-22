@@ -34,22 +34,15 @@ const (
 var (
 	stepIDPattern      = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 	metadataKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
-	compareOps         = []types.PlaybookConditionOp{
-		types.PlaybookConditionOpEq, types.PlaybookConditionOpNeq,
-		types.PlaybookConditionOpGt, types.PlaybookConditionOpGte,
-		types.PlaybookConditionOpLt, types.PlaybookConditionOpLte,
-	}
-	equalityOps = []types.PlaybookConditionOp{types.PlaybookConditionOpEq, types.PlaybookConditionOpNeq}
-	containsOps = []types.PlaybookConditionOp{types.PlaybookConditionOpContains, types.PlaybookConditionOpNotContains}
 )
 
-// fieldOps is the ops each condition field accepts; customer.metadata.<key> uses equalityOps.
+// fieldOps is the ops each condition field accepts; customer.metadata.<key> uses types.PlaybookEqualityOps.
 var fieldOps = map[string][]types.PlaybookConditionOp{
-	FieldInvoiceAmountDue:         compareOps,
-	FieldInvoiceCurrency:          equalityOps,
-	FieldInvoicePaymentMethodType: equalityOps,
-	FieldCustomerTags:             containsOps,
-	FieldCustomerBillingEntityID:  equalityOps,
+	FieldInvoiceAmountDue:         types.PlaybookCompareOps,
+	FieldInvoiceCurrency:          types.PlaybookEqualityOps,
+	FieldInvoicePaymentMethodType: types.PlaybookEqualityOps,
+	FieldCustomerTags:             types.PlaybookContainsOps,
+	FieldCustomerBillingEntityID:  types.PlaybookEqualityOps,
 }
 
 // Validate checks every setting and returns all invalid fields as ierr.FieldErrors under "config".
@@ -110,7 +103,7 @@ func (c Config) Validate() error {
 func validateCondition(c Condition, path string, add func(string, string)) {
 	ops, ok := fieldOps[c.Field]
 	if key, isMetadata := strings.CutPrefix(c.Field, FieldCustomerMetadataPrefix); isMetadata {
-		ops, ok = equalityOps, metadataKeyPattern.MatchString(key)
+		ops, ok = types.PlaybookEqualityOps, metadataKeyPattern.MatchString(key)
 	}
 	if !ok {
 		add(path+".field", "must be invoice.amount_due, invoice.currency, invoice.payment_method_type, customer.tags, customer.billing_entity_id or customer.metadata.<key>.")

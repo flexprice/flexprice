@@ -43,8 +43,8 @@ func (s *reminderService) tellDunningRun(ctx context.Context, invoiceID string, 
 	switch {
 	case err == nil:
 	case ierr.IsNotFound(err) || ierr.IsValidation(err):
-		s.Logger.Infow("Dunning run did not take the reminder decision", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "reason", err.Error())
+		s.Logger.Info(ctx, "Dunning run did not take the reminder decision", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "reason", err.Error())
 	default:
-		s.Logger.Errorw("failed to pass the reminder decision to the Dunning run", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "error", err)
+		s.Logger.Error(ctx, "failed to pass the reminder decision to the Dunning run", "invoice_id", invoiceID, "reminder_id", next.ID, "action", action, "error", err)
 	}
 }

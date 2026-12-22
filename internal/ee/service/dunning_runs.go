@@ -58,7 +58,7 @@ func (s *dunningService) StartRun(ctx context.Context, invoiceID string) error {
 		return err
 	}
 	if !ok {
-		s.Logger.Infow("no Playbook matches the overdue invoice", "invoice_id", inv.ID)
+		s.Logger.Info(ctx, "no Playbook matches the overdue invoice", "invoice_id", inv.ID)
 		return nil
 	}
 
@@ -75,7 +75,7 @@ func (s *dunningService) dunningSubject(ctx context.Context, inv *invoice.Invoic
 	if inv.SubscriptionID != nil {
 		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
 		if err != nil {
-			s.Logger.Warnw("Playbook match without the subscription's collection method", "invoice_id", inv.ID, "error", err)
+			s.Logger.Info(ctx, "Playbook match without the subscription's collection method", "invoice_id", inv.ID, "error", err)
 		} else {
 			paymentMethod = string(sub.CollectionMethod)
 		}
@@ -161,10 +161,10 @@ func (s *dunningService) startDunningWorkflow(ctx context.Context, run *workflow
 		return nil
 	}
 	if err != nil {
-		s.Logger.Errorw("failed to start the Dunning run", "invoice_id", inv.ID, "workflow_run_id", run.ID, "error", err)
+		s.Logger.Error(ctx, "failed to start the Dunning run", "invoice_id", inv.ID, "workflow_run_id", run.ID, "error", err)
 		return ierr.WithError(err).WithHint("Failed to start the Dunning run").Mark(ierr.ErrInternal)
 	}
-	s.Logger.Infow("started Dunning run", "invoice_id", inv.ID, "playbook_id", match.PlaybookID, "workflow_run_id", run.ID)
+	s.Logger.Info(ctx, "started Dunning run", "invoice_id", inv.ID, "playbook_id", match.PlaybookID, "workflow_run_id", run.ID)
 	return nil
 }
 
