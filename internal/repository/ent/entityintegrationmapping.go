@@ -2,10 +2,12 @@ package ent
 
 import (
 	"context"
+	stdsql "database/sql"
 	"errors"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"entgo.io/ent/dialect/sql"
 	"github.com/lib/pq"
 
 	"github.com/flexprice/flexprice/ent"
@@ -119,6 +121,59 @@ func (r *entityIntegrationMappingRepository) Create(ctx context.Context, mapping
 	// Set cache
 	r.SetCache(ctx, mapping)
 
+	return nil
+}
+
+func (r *entityIntegrationMappingRepository) CreateIfAbsent(ctx context.Context, mapping *domainEntityIntegrationMapping.EntityIntegrationMapping) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "entity_integration_mapping", "create_entity_integration_mapping_if_absent", map[string]any{
+		"entity_id":     mapping.EntityID,
+		"entity_type":   mapping.EntityType,
+		"provider_type": mapping.ProviderType,
+	})
+	defer FinishSpan(span)
+
+	err := r.client.Writer(ctx).EntityIntegrationMapping.Create().
+		SetID(mapping.ID).
+		SetTenantID(types.GetTenantID(ctx)).
+		SetEnvironmentID(types.GetEnvironmentID(ctx)).
+		SetEntityID(mapping.EntityID).
+		SetEntityType(string(mapping.EntityType)).
+		SetProviderType(mapping.ProviderType).
+		SetProviderEntityID(mapping.ProviderEntityID).
+		SetMetadata(mapping.Metadata).
+		SetStatus(string(mapping.Status)).
+		SetCreatedAt(mapping.CreatedAt).
+		SetUpdatedAt(mapping.UpdatedAt).
+		SetCreatedBy(mapping.CreatedBy).
+		SetUpdatedBy(mapping.UpdatedBy).
+		SetNillableConnectionID(mapping.ConnectionID).
+		OnConflict(
+			sql.ConflictColumns(
+				entityintegrationmapping.FieldTenantID,
+				entityintegrationmapping.FieldEnvironmentID,
+				entityintegrationmapping.FieldEntityType,
+				entityintegrationmapping.FieldEntityID,
+				entityintegrationmapping.FieldProviderType,
+				entityintegrationmapping.FieldConnectionID,
+			),
+			// A literal, so Postgres can match the partial index's predicate when it infers the arbiter.
+			sql.ConflictWhere(sql.ExprP("((status)::text = 'published'::text)")),
+		).
+		DoNothing().
+		Exec(ctx)
+	// DO NOTHING returns no row for a duplicate, which ent reports as sql.ErrNoRows.
+	if err != nil && !errors.Is(err, stdsql.ErrNoRows) {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to create entity integration mapping").
+			WithReportableDetails(map[string]any{
+				"entity_id":     mapping.EntityID,
+				"entity_type":   mapping.EntityType,
+				"provider_type": mapping.ProviderType,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
 	return nil
 }
 

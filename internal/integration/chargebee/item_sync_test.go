@@ -264,6 +264,10 @@ func (m *memMappingRepo) Create(_ context.Context, mapping *entityintegrationmap
 	return nil
 }
 
+func (m *memMappingRepo) CreateIfAbsent(ctx context.Context, mapping *entityintegrationmapping.EntityIntegrationMapping) error {
+	return m.Create(ctx, mapping)
+}
+
 func (m *memMappingRepo) Get(_ context.Context, id string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
 	return m.byID[id], nil
 }

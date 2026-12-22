@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -63,9 +64,9 @@ func lockThreadInvoice(ctx context.Context, p ServiceParams, threadID string) er
 	return lockInvoiceConversation(ctx, p, invoiceID)
 }
 
-// recordInvoiceThread records the invoice's dunning thread t, or moves on the live one of its provider thread. A
-// thread first recorded once the invoice is paid starts closed. It runs in the caller's transaction, after
-// lockInvoiceConversation.
+// recordInvoiceThread records the invoice's dunning thread t, or moves on the live one of its provider thread, and
+// maps the provider thread to it in entity_integration_mappings. A thread first recorded once the invoice is paid
+// starts closed. It runs in the caller's transaction, after lockInvoiceConversation.
 func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.EmailThread) (string, error) {
 	inv, err := p.InvoiceRepo.GetWithoutLineItems(ctx, t.EntityID)
 	if err != nil {
@@ -75,7 +76,29 @@ func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.Em
 	if inv.PaymentStatus.SettlesInvoice() {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
-	return p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
+	threadID, err := p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	// Without a connection the mapping's unique index cannot hold it to one row.
+	if lo.FromPtr(t.ConnectionID) == "" {
+		return threadID, nil
+	}
+	mapping := &entityintegrationmapping.EntityIntegrationMapping{
+		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ENTITY_INTEGRATION_MAPPING),
+		EntityID:         threadID,
+		EntityType:       types.IntegrationEntityTypeEmailThread,
+		ProviderType:     string(t.Provider),
+		ProviderEntityID: t.ProviderThreadID,
+		ConnectionID:     t.ConnectionID,
+		Metadata:         map[string]interface{}{},
+		EnvironmentID:    types.GetEnvironmentID(ctx),
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}
+	if err := p.EntityIntegrationMappingRepo.CreateIfAbsent(ctx, mapping); err != nil {
+		return "", err
+	}
+	return threadID, nil
 }
 
 // closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it. Every path that
