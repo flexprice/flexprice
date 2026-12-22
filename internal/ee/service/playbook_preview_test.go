@@ -15,11 +15,11 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/playbook"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/domain/workflow"
 )
 
 const matchAllConfig = `{"steps":[{"name":"Friendly","wait_days":3,"action":"send_email","tone":"friendly"},{"name":"Final","wait_days":7,"action":"send_email","tone":"final"}]}`
