@@ -3,9 +3,7 @@ package service
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -13,10 +11,12 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID, idempotencyKey string, req *dto.SendEmailThreadReplyRequest) (*dto.EmailMessageResponse, error) {
@@ -103,11 +103,12 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			return err
 		}
 		var err error
-		messageID, _, err = insertEmailMessage(txCtx, s.ServiceParams, emailMessageRow{
-			ThreadID: threadID, Direction: "outbound", ProviderMessageID: providerMessageID,
-			FromAddress: log.FromAddress, FromName: metadataString(conn.Metadata, "display_name"),
+		messageID, _, err = s.EmailThreadRepo.RecordMessage(txCtx, &emailthread.EmailMessage{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
+			Direction: emailthread.DirectionOutbound, ProviderMessageID: providerMessageID,
+			FromAddress: log.FromAddress, Headers: emailthread.MessageHeaders(metadataString(conn.Metadata, "display_name"), nil),
 			ToAddresses: []string{thread.recipient}, Subject: thread.subject,
-			BodyText: bodyText, SentAt: sentAt,
+			BodyText: bodyText, SentAt: &sentAt,
 		})
 		if err != nil {
 			return err
@@ -115,12 +116,12 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered;
 		// then a mailbox answer to that newer message, held while this reply was sending, applies instead.
 		mailbox := metadataString(conn.Metadata, "email_address")
-		newer, err := inboundSince(txCtx, s.ServiceParams, threadID, thread.replyToMessageID, mailbox)
+		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, thread.replyToMessageID, mailbox)
 		if err != nil {
 			return err
 		}
 		if !newer {
-			if err := setThreadReplyState(txCtx, s.ServiceParams, threadID, false, sentAt); err != nil {
+			if err := s.EmailThreadRepo.SetReplyState(txCtx, threadID, false, sentAt); err != nil {
 				return err
 			}
 		}
@@ -180,27 +181,16 @@ func (s *reminderService) replayThreadReply(ctx context.Context, invoiceID, key 
 	}
 	// Describe the message the first attempt sent, even if the retry carried a different body.
 	messageID := existing.Metadata["email_message_id"]
-	rows, err := s.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT body_text, COALESCE(headers->>'from_name', '') FROM email_messages
-		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3`,
-		messageID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
-	}
-	defer rows.Close()
-	var storedBody, fromName string
-	if rows.Next() {
-		if err := rows.Scan(&storedBody, &fromName); err != nil {
-			return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
-		}
-	} else if err := rows.Err(); err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to read the sent reply").Mark(ierr.ErrDatabase)
-	} else {
+	stored, err := s.EmailThreadRepo.GetMessage(ctx, messageID)
+	if ierr.IsNotFound(err) {
 		return nil, ierr.NewError("sent reply not found").WithHint("The reply sent with this key could not be found").Mark(ierr.ErrNotFound)
 	}
+	if err != nil {
+		return nil, err
+	}
 	return &dto.EmailMessageResponse{
-		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: fromName,
-		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: storedBody, SentAt: existing.SentAt,
+		ID: messageID, Direction: "outbound", FromAddress: existing.FromAddress, FromName: stored.FromName(),
+		ToAddresses: existing.ToAddresses, Subject: existing.Subject, BodyText: stored.BodyText, SentAt: existing.SentAt,
 	}, nil
 }
 
@@ -213,82 +203,25 @@ type replyThread struct {
 }
 
 func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
-	var result replyThread
-	var subject sql.NullString
-	var connectionID sql.NullString
-	var providerMessageID, direction, fromAddress sql.NullString
-	var toRaw []byte
-	rows, err := s.DB.Reader(ctx).QueryContext(ctx, `
-		SELECT t.connection_id, t.provider_thread_id, t.subject, m.provider_message_id, m.direction, m.from_address, m.to_addresses
-		FROM email_threads t
-		LEFT JOIN connections mb ON mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
-		-- The reply answers the latest message, skipping one that claims the mailbox as sender without having been
-		-- sent by it: its recipients were chosen by whoever forged it.
-		JOIN LATERAL (SELECT provider_message_id, direction, from_address, to_addresses FROM email_messages
-		             WHERE thread_id = t.id AND status = 'published'
-		               AND NOT (direction = 'inbound' AND lower(from_address) = lower(coalesce(mb.metadata->>'email_address', '')))
-		             ORDER BY sent_at DESC NULLS LAST, created_at DESC LIMIT 1) m ON TRUE
-		WHERE t.invoice_id = $1 AND t.id = $2 AND t.tenant_id = $3 AND t.environment_id = $4
-		  AND t.status = 'published'`,
-		invoiceID, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	if err == nil {
-		defer rows.Close()
-		if rows.Next() {
-			err = rows.Scan(&connectionID, &result.providerThreadID, &subject, &providerMessageID, &direction, &fromAddress, &toRaw)
-		} else if rows.Err() != nil {
-			err = rows.Err()
-		} else {
-			err = sql.ErrNoRows
-		}
-	}
+	target, err := s.EmailThreadRepo.GetReplyTarget(ctx, invoiceID, threadID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
-		}
-		return nil, ierr.WithError(err).WithHint("Could not load the email thread").Mark(ierr.ErrDatabase)
+		return nil, err
 	}
-	result.connectionID = connectionID.String
-	result.subject = subject.String
+	latest := target.Message
+	result := replyThread{
+		connectionID:     lo.FromPtr(target.Thread.ConnectionID),
+		providerThreadID: target.Thread.ProviderThreadID,
+		subject:          lo.FromPtr(target.Thread.Subject),
+		replyToMessageID: latest.ProviderMessageID,
+		recipient:        latest.FromAddress,
+	}
 	if result.subject != "" && !strings.HasPrefix(strings.ToLower(result.subject), "re:") {
 		result.subject = "Re: " + result.subject
 	}
-	result.replyToMessageID = providerMessageID.String
-	var recipients []string
-	if json.Unmarshal(toRaw, &recipients) == nil && direction.String == "outbound" && len(recipients) > 0 {
-		result.recipient = recipients[0]
-	} else {
-		result.recipient = fromAddress.String
+	if latest.Direction == emailthread.DirectionOutbound && len(latest.ToAddresses) > 0 {
+		result.recipient = latest.ToAddresses[0]
 	}
 	return &result, nil
-}
-
-// inboundSince reports whether the customer's message was recorded in the thread after the answered one. Messages
-// claiming the mailbox as sender are not the customer's. Run under the invoice's lock, which recording also takes.
-func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredProviderID, mailbox string) (bool, error) {
-	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM email_messages n
-			WHERE n.tenant_id = $1 AND n.environment_id = $2 AND n.thread_id = $3 AND n.status = 'published'
-			  AND n.direction = 'inbound' AND lower(n.from_address) <> lower($5)
-			  AND n.created_at > COALESCE((
-				SELECT a.created_at FROM email_messages a
-				WHERE a.tenant_id = $1 AND a.environment_id = $2 AND a.thread_id = $3 AND a.provider_message_id = $4
-				LIMIT 1), '-infinity'))`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, answeredProviderID, mailbox)
-	if err != nil {
-		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
-	}
-	defer rows.Close()
-	var newer bool
-	if rows.Next() {
-		if err := rows.Scan(&newer); err != nil {
-			return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return false, ierr.WithError(err).WithHint("Failed to check the email thread for newer replies").Mark(ierr.ErrDatabase)
-	}
-	return newer, nil
 }
 
 // validateThreadReply returns the trimmed reply text and the stored idempotency key: scoped to the thread so a
@@ -327,7 +260,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 		// Its echo, if it arrived while an uncertain send was running, was held for it and applies now, unless the
 		// customer wrote after the message it answered.
 		if uncertain {
-			newer, err := inboundSince(txCtx, s.ServiceParams, threadID, log.Metadata[emailMetaAnsweredMessage], log.FromAddress)
+			newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, log.Metadata[emailMetaAnsweredMessage], log.FromAddress)
 			if err != nil || newer {
 				return err
 			}

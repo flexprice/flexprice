@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"entgo.io/ent/dialect/sql"
 
@@ -337,6 +338,65 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 
 	SetSpanSuccess(span)
 	return domainEmailLog.FromEntList(rows), nil
+}
+
+// The console reply queries join email_threads only to tie a log to its thread's invoice; they answer a question about
+// email logs, so they live here.
+
+func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
+	span := StartRepositorySpan(ctx, "email_log", "console_reply_in_flight", map[string]interface{}{"thread_id": threadID})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM email_logs l JOIN email_threads t
+			  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+			  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
+			  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
+			  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' IS DISTINCT FROM 'true')`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, window.Seconds())
+	if err != nil {
+		SetSpanError(span, err)
+		return false, dbError(err, "Failed to check for a reply being sent")
+	}
+	inFlight, err := scanOneBool(rows, "Failed to check for a reply being sent")
+	if err != nil {
+		SetSpanError(span, err)
+		return false, err
+	}
+	SetSpanSuccess(span)
+	return inFlight, nil
+}
+
+func (r *emailLogRepository) UncertainConsoleAnswer(ctx context.Context, threadID string, window time.Duration) (string, bool, error) {
+	span := StartRepositorySpan(ctx, "email_log", "uncertain_console_answer", map[string]interface{}{"thread_id": threadID})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT COALESCE(l.metadata->>'`+domainEmailLog.MetaAnsweredMessage+`', '') FROM email_logs l JOIN email_threads t
+		  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+		WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND l.entity_id = t.invoice_id
+		  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
+		  AND l.metadata->>'thread_id' = $3 AND l.created_at > now() - make_interval(secs => $4)
+		  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' = 'true'
+		ORDER BY l.created_at DESC LIMIT 1`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, window.Seconds())
+	if err != nil {
+		SetSpanError(span, err)
+		return "", false, dbError(err, "Failed to check for an uncertain reply")
+	}
+	answered, found := "", false
+	err = scanRows(rows, func() error {
+		found = true
+		return rows.Scan(&answered)
+	})
+	if err != nil {
+		SetSpanError(span, err)
+		return "", false, dbError(err, "Failed to check for an uncertain reply")
+	}
+	SetSpanSuccess(span)
+	return answered, found, nil
 }
 
 func (r *emailLogRepository) notFoundOrDatabase(err error, hint string, details map[string]any) error {

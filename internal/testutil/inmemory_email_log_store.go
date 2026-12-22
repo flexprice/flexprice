@@ -3,7 +3,9 @@ package testutil
 import (
 	"context"
 	"sort"
+	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -136,6 +138,35 @@ func (s *InMemoryEmailLogStore) ListQueued(ctx context.Context, limit int) ([]*e
 		queued = queued[:limit]
 	}
 	return queued, nil
+}
+
+// ConsoleReplyInFlight matches the thread's console replies by their thread_id; the store holds no threads, so the
+// repository's check that the log belongs to the thread's invoice is not made here.
+func (s *InMemoryEmailLogStore) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
+	recent := s.recentConsoleReplies(ctx, threadID, window, false)
+	return len(recent) > 0, nil
+}
+
+func (s *InMemoryEmailLogStore) UncertainConsoleAnswer(ctx context.Context, threadID string, window time.Duration) (string, bool, error) {
+	recent := s.recentConsoleReplies(ctx, threadID, window, true)
+	if len(recent) == 0 {
+		return "", false, nil
+	}
+	latest := lo.MaxBy(recent, func(a, b *emaillog.EmailLog) bool { return a.CreatedAt.After(b.CreatedAt) })
+	return latest.Metadata[emaillog.MetaAnsweredMessage], true, nil
+}
+
+// recentConsoleReplies returns the thread's live dunning_reply logs queued within window, marked uncertain or not.
+func (s *InMemoryEmailLogStore) recentConsoleReplies(ctx context.Context, threadID string, window time.Duration, uncertain bool) []*emaillog.EmailLog {
+	all, _ := s.InMemoryStore.List(ctx, nil, nil, nil)
+	since := clock.Now().Add(-window)
+	return lo.Filter(all, func(e *emaillog.EmailLog, _ int) bool {
+		return e.TenantID == types.GetTenantID(ctx) && e.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			e.Status == types.StatusPublished && e.EntityType == types.SystemEntityTypeInvoice &&
+			e.TemplateKey == types.EmailTemplateDunningReply && e.DeliveryStatus == types.EmailDeliveryStatusQueued &&
+			e.Metadata["thread_id"] == threadID && e.CreatedAt.After(since) &&
+			(e.Metadata[emaillog.MetaSendUncertain] == "true") == uncertain
+	})
 }
 
 func emailLogFilterFn(ctx context.Context, e *emaillog.EmailLog, filter interface{}) bool {

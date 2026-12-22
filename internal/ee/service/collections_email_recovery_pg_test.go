@@ -117,6 +117,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	}))
 	f.svc = &reminderService{ServiceParams: ServiceParams{
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
+		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log),
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
@@ -247,7 +248,7 @@ func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
 	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
 	require.NoError(t, err)
 	require.NotNil(t, match, "the snapshot sees the thread the send just recorded")
-	require.Equal(t, f.connID, match.connectionID)
+	require.Equal(t, f.connID, match.ConnectionID)
 }
 
 // A mailbox email Nylas accepted whose thread cannot be recorded, even on the retry, is marked sent with its provider
@@ -455,19 +456,19 @@ func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
 	var threadID string
 	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
 
-	newer, err := inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	newer, err := f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "nothing after the message being answered")
 
 	forged := f.reply("pthread-lost")
 	forged.From = []nylas.Address{{Email: "ar@flex.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), forged, false, false))
-	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
 	require.NoError(t, err)
 	require.False(t, newer, "a message claiming the mailbox is not the customer's")
 
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
-	newer, err = inboundSince(ctx, f.svc.ServiceParams, threadID, first.ID, "ar@flex.test")
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, first.ID, "ar@flex.test")
 	require.NoError(t, err)
 	require.True(t, newer, "the customer wrote again before the answer was recorded")
 }

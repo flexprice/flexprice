@@ -11,6 +11,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -54,7 +55,7 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 // after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
 func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := ServiceParams{DB: db, Logger: log}
+	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}
 	tenantID := types.GenerateUUIDWithPrefix("tenant")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
 	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
@@ -79,13 +80,14 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
-		if _, _, err := insertEmailMessage(txCtx, p, emailMessageRow{
-			ThreadID: threadID, Direction: "inbound", ProviderMessageID: "msg-" + threadID,
-			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: approvedAt,
+		if _, _, err := p.EmailThreadRepo.RecordMessage(txCtx, &emailthread.EmailMessage{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
+			Direction: emailthread.DirectionInbound, ProviderMessageID: "msg-" + threadID,
+			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: &approvedAt,
 		}); err != nil {
 			return err
 		}
-		return setThreadReplyState(txCtx, p, threadID, true, approvedAt)
+		return p.EmailThreadRepo.SetReplyState(txCtx, threadID, true, approvedAt)
 	}))
 
 	repo := entrepo.NewInvoiceReminderRepository(db, log)
@@ -101,7 +103,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 // the first, while a second delivery to the same thread is still dropped.
 func TestCustomerMessageIsUniquePerThreadNotAcrossTenants(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	p := ServiceParams{DB: db, Logger: log}
+	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log)}
 	providerMessageID := types.GenerateUUIDWithPrefix("msg")
 	record := func(tenantID string) (bool, bool) {
 		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
@@ -114,11 +116,15 @@ func TestCustomerMessageIsUniquePerThreadNotAcrossTenants(t *testing.T) {
 				_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
 			}
 		})
-		row := emailMessageRow{ThreadID: threadID, Direction: "inbound", ProviderMessageID: providerMessageID,
-			FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: time.Now()}
-		_, first, err := insertEmailMessage(ctx, p, row)
+		sentAt := time.Now()
+		row := func() *emailthread.EmailMessage {
+			return &emailthread.EmailMessage{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE), ThreadID: threadID,
+				Direction: emailthread.DirectionInbound, ProviderMessageID: providerMessageID,
+				FromAddress: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, SentAt: &sentAt}
+		}
+		_, first, err := p.EmailThreadRepo.RecordMessage(ctx, row())
 		require.NoError(t, err)
-		_, again, err := insertEmailMessage(ctx, p, row)
+		_, again, err := p.EmailThreadRepo.RecordMessage(ctx, row())
 		require.NoError(t, err)
 		return first, again
 	}

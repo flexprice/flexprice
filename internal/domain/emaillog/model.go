@@ -8,6 +8,14 @@ import (
 	"github.com/samber/lo"
 )
 
+// Metadata keys the console reply queries read on dunning_reply logs.
+const (
+	// MetaAnsweredMessage is the provider id of the customer message a console reply answered.
+	MetaAnsweredMessage = "answered_message_id"
+	// MetaSendUncertain marks a mailbox send an earlier attempt may have completed.
+	MetaSendUncertain = "nylas_send_uncertain"
+)
+
 // EmailLog records one email sent to a customer and its delivery status.
 type EmailLog struct {
 	ID                string                    `json:"id"`

@@ -2,6 +2,7 @@ package emaillog
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -34,4 +35,12 @@ type Repository interface {
 
 	// ListQueued returns up to limit queued emails of the environment in ctx, manual sends first, then oldest first.
 	ListQueued(ctx context.Context, limit int) ([]*EmailLog, error)
+
+	// ConsoleReplyInFlight reports a dunning_reply log of the invoice thread queued within window and not marked
+	// uncertain.
+	ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error)
+
+	// UncertainConsoleAnswer returns the message answered by the invoice thread's latest dunning_reply log queued
+	// within window and marked uncertain, and whether there is one.
+	UncertainConsoleAnswer(ctx context.Context, threadID string, window time.Duration) (string, bool, error)
 }

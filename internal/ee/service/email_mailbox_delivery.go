@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -194,23 +195,32 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 	if err := lockInvoiceConversation(ctx, s.ServiceParams, e.EntityID); err != nil {
 		return "", "", err
 	}
-	threadID, err := upsertEmailThread(ctx, s.ServiceParams, e.EntityID, send.conn.ID, res.ProviderThreadID, e.Subject, sentAt)
+	threadID, err := s.EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
+		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
+		InvoiceID:        e.EntityID,
+		ConnectionID:     lo.ToPtr(send.conn.ID),
+		ProviderThreadID: res.ProviderThreadID,
+		Subject:          lo.ToPtr(e.Subject),
+		LastMessageAt:    &sentAt,
+	})
 	if err != nil {
 		return "", "", err
 	}
-	messageID, _, err := insertEmailMessage(ctx, s.ServiceParams, emailMessageRow{
+	fromName := metadataString(send.conn.Metadata, "display_name")
+	attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
+	messageID, _, err := s.EmailThreadRepo.RecordMessage(ctx, &emailthread.EmailMessage{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_MESSAGE),
 		ThreadID:          threadID,
-		Direction:         "outbound",
+		Direction:         emailthread.DirectionOutbound,
 		ProviderMessageID: res.ProviderMessageID,
 		FromAddress:       bareAddress(e.FromAddress),
-		FromName:          metadataString(send.conn.Metadata, "display_name"),
+		Headers:           emailthread.MessageHeaders(fromName, attachments),
 		ToAddresses:       e.ToAddresses,
 		Subject:           e.Subject,
 		// The thread shows what the person wrote; the layout around it stays in the HTML as sent.
-		BodyText:    lo.CoalesceOrEmpty(e.Metadata[emailMetaReminderBody], send.composed.content.Text),
-		BodyHTML:    send.composed.content.HTML,
-		SentAt:      sentAt,
-		Attachments: lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename }),
+		BodyText: lo.CoalesceOrEmpty(e.Metadata[emailMetaReminderBody], send.composed.content.Text),
+		BodyHTML: send.composed.content.HTML,
+		SentAt:   &sentAt,
 	})
 	return threadID, messageID, err
 }
