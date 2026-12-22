@@ -547,6 +547,18 @@ func (h *Handler) findFlexPriceInvoiceID(ctx context.Context, moyasarInvoiceID s
 	}
 
 	if len(mappings) == 0 {
+		// A mapping on another connection means this environment synced the invoice through a
+		// connection that has since been removed, so the payment is not applied here.
+		filter.ConnectionID = ""
+		removedConnectionMappings, err := h.entityIntegrationMappingRepo.List(ctx, filter)
+		if err == nil && len(removedConnectionMappings) > 0 {
+			h.logger.Error(ctx, "Moyasar invoice was synced through a removed connection, payment not applied",
+				"error", ierr.NewError("moyasar invoice not mapped to current connection").Mark(ierr.ErrNotFound),
+				"flexprice_invoice_id", removedConnectionMappings[0].EntityID,
+				"moyasar_invoice_id", moyasarInvoiceID)
+			return "", nil
+		}
+
 		h.logger.Info(ctx, "no FlexPrice invoice found for Moyasar invoice, skipping",
 			"moyasar_invoice_id", moyasarInvoiceID)
 		return "", nil

@@ -439,7 +439,7 @@ func (r *priceRepository) Delete(ctx context.Context, id string) error {
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, id)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
 	return nil
 }
 
@@ -727,6 +727,10 @@ func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {
 }
 
 func (r *priceRepository) SetCache(ctx context.Context, price *domainPrice.Price) {
+	// Uncommitted rows must not become visible through the shared cache.
+	if r.client.TxFromContext(ctx) != nil {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "set", map[string]interface{}{
 		"price_id": price.ID,
 	})

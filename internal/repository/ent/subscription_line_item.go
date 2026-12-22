@@ -8,6 +8,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
@@ -1097,6 +1099,22 @@ func (o *SubscriptionLineItemQueryOptions) applyEntityQueryOptions(_ context.Con
 			periods[i] = types.BillingPeriod(p)
 		}
 		query = query.Where(subscriptionlineitem.BillingPeriodIn(periods...))
+	}
+
+	if len(f.PriceTypes) > 0 && f.IncludeCommitted {
+		query = query.Where(subscriptionlineitem.Or(
+			subscriptionlineitem.PriceTypeIn(f.PriceTypes...),
+			subscriptionlineitem.PriceTypeIsNil(),
+			subscriptionlineitem.PriceTypeEQ(""),
+			subscriptionlineitem.CommitmentAmountNotNil(),
+			subscriptionlineitem.CommitmentQuantityNotNil(),
+			func(s *sql.Selector) {
+				// Most rows hold the JSON literal null rather than SQL NULL, so NotNil alone would keep them.
+				s.Where(sqljson.ValueIsNotNull(subscriptionlineitem.FieldCommitmentTimeBuckets))
+			},
+		))
+	} else if len(f.PriceTypes) > 0 {
+		query = query.Where(subscriptionlineitem.PriceTypeIn(f.PriceTypes...))
 	}
 
 	if f.ActiveFilter {

@@ -60,6 +60,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/pdf"
@@ -139,6 +140,10 @@ type Stores struct {
 	BillingTermRepo              billingterm.TermRepository
 	BillingInstalmentRepo        billingterm.InstalmentRepository
 	BillingEntityRepo            billingentity.Repository
+
+	WorkflowDefinitionRepo workflow.Repository
+	WorkflowVersionRepo    workflow.VersionRepository
+	WorkflowRunRepo        workflow.RunRepository
 }
 
 // BaseServiceTestSuite provides common functionality for all service test suites
@@ -329,6 +334,9 @@ func (s *BaseServiceTestSuite) setupStores() {
 		BillingTermRepo:              NewInMemoryBillingTermStore(),
 		BillingInstalmentRepo:        NewInMemoryBillingInstalmentStore(),
 		BillingEntityRepo:            NewInMemoryBillingEntityStore(),
+		WorkflowDefinitionRepo:       NewInMemoryWorkflowDefinitionStore(),
+		WorkflowVersionRepo:          NewInMemoryWorkflowDefinitionVersionStore(),
+		WorkflowRunRepo:              NewInMemoryWorkflowRunStore(),
 	}
 
 	// Cache stores
@@ -407,6 +415,9 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.BillingTermRepo.(*InMemoryBillingTermStore).Clear()
 	s.stores.BillingInstalmentRepo.(*InMemoryBillingInstalmentStore).Clear()
 	s.stores.BillingEntityRepo.(*InMemoryBillingEntityStore).Clear()
+	s.stores.WorkflowDefinitionRepo.(*InMemoryWorkflowDefinitionStore).Clear()
+	s.stores.WorkflowVersionRepo.(*InMemoryWorkflowDefinitionVersionStore).Clear()
+	s.stores.WorkflowRunRepo.(*InMemoryWorkflowRunStore).Clear()
 }
 
 func (s *BaseServiceTestSuite) ClearStores() {

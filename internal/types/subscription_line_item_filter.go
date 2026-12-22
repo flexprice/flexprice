@@ -28,6 +28,10 @@ type SubscriptionLineItemFilter struct {
 	AddonAssociationIDs     []string                        `json:"addon_association_ids,omitempty" form:"addon_association_ids"`
 	ActiveFilter            bool                            `json:"active_filter,omitempty" form:"active_filter" default:"true"`
 	CurrentPeriodStart      *time.Time                      `json:"current_period_start,omitempty" form:"current_period_start"`
+	PriceTypes              []PriceType                     `json:"-" form:"-"`
+
+	// IncludeCommitted ORs lines carrying a commitment or no price type into PriceTypes.
+	IncludeCommitted bool `json:"-" form:"-"`
 
 	// IDAfter keeps line items whose ID sorts after it. With Sort "id" it pages by key.
 	IDAfter string `json:"-" form:"-"`

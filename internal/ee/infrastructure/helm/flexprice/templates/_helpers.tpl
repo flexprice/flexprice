@@ -398,6 +398,45 @@ in "flexprice.env".
 {{- end }}
 
 {{/*
+Env for migration containers. Identical to flexprice.env unless
+migration.postgres.user / migration.clickhouse.user is set AND the container
+needs that database (dict keys "pg" / "ch"). Overrides replace the app's
+credential entries in place, so $(VAR) references keep their ordering, and take
+the password from the same chart secret.
+Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
+*/}}
+{{- define "flexprice.migrationEnv" -}}
+{{- $ctx := .ctx -}}
+{{- $pg := dict -}}
+{{- if .pg }}{{- $pg = ($ctx.Values.migration.postgres | default dict) }}{{- end -}}
+{{- $ch := dict -}}
+{{- if .ch }}{{- $ch = ($ctx.Values.migration.clickhouse | default dict) }}{{- end -}}
+{{- if or $pg.user $ch.user -}}
+{{- if not $ctx.Values.secrets.existingSecret }}{{- fail "migration.postgres/clickhouse credentials need secrets.existingSecret: the chart-managed Secret only has fixed keys" }}{{- end -}}
+{{- $repl := dict -}}
+{{- if $pg.user -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_USER" (dict "name" "FLEXPRICE_POSTGRES_USER" "value" $pg.user) -}}
+{{- $_ := set $repl "FLEXPRICE_POSTGRES_PASSWORD" (dict "name" "FLEXPRICE_POSTGRES_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.postgres.passwordSecretKey is required when migration.postgres.user is set" $pg.passwordSecretKey)))) -}}
+{{- end -}}
+{{- if $ch.user -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_USERNAME" (dict "name" "FLEXPRICE_CLICKHOUSE_USERNAME" "value" $ch.user) -}}
+{{- $_ := set $repl "FLEXPRICE_CLICKHOUSE_PASSWORD" (dict "name" "FLEXPRICE_CLICKHOUSE_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" (include "flexprice.secretName" $ctx) "key" (required "migration.clickhouse.passwordSecretKey is required when migration.clickhouse.user is set" $ch.passwordSecretKey)))) -}}
+{{- end -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- range (include "flexprice.env" $ctx | fromYamlArray) -}}
+{{- if hasKey $repl .name }}{{- $out = append $out (get $repl .name) }}{{- $_ := set $seen .name true }}{{- else }}{{- $out = append $out . }}{{- end -}}
+{{- end -}}
+{{- range $name, $e := $repl -}}
+{{- if not (hasKey $seen $name) }}{{- $out = append $out $e }}{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- else -}}
+{{- include "flexprice.env" $ctx -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Create environment variables from configuration.
 All service addresses are resolved via named templates above so this block stays clean.
 */}}

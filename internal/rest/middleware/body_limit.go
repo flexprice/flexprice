@@ -27,6 +27,9 @@ const MaxBankTransactionActionBodyBytes = 64 << 10
 // MaxBrandingUploadBodyBytes caps a logo or icon upload request body.
 const MaxBrandingUploadBodyBytes = 1 << 20 // 1 MiB
 
+// MaxARRWaterfallBodyBytes caps an ARR waterfall query body (at most 500 IDs per filter slice).
+const MaxARRWaterfallBodyBytes = 256 << 10 // 256 KiB
+
 // BodyLimitMiddleware caps the request body at limitBytes.
 //
 // MaxBytesReader enforces the limit while the body is read rather than

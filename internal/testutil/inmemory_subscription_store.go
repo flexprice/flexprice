@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -872,6 +873,112 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		ids = append(ids, sub.ID)
 	}
 	return ids, nil
+}
+
+func (s *InMemorySubscriptionStore) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	all, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []string
+	for _, sub := range all {
+		if sub == nil || sub.TenantID != tenantID || sub.EnvironmentID != envID {
+			continue
+		}
+		if sub.Status != types.StatusPublished {
+			continue
+		}
+		if cursor != "" && sub.ID <= cursor {
+			continue
+		}
+		if !s.matchesARRScope(ctx, sub, scope, scopeID) {
+			continue
+		}
+		ids = append(ids, sub.ID)
+	}
+
+	switch scope {
+	case types.ARRComputeScopeCustomer, types.ARRComputeScopePlan, types.ARRComputeScopeAddon, types.ARRComputeScopePrice, types.ARRComputeScopeEnvironment:
+	default:
+		return nil, ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
+			WithHint("Scope must be customer, plan, addon, price, or environment").
+			Mark(ierr.ErrValidation)
+	}
+
+	sort.Strings(ids)
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
+}
+
+func (s *InMemorySubscriptionStore) matchesARRScope(ctx context.Context, sub *subscription.Subscription, scope types.ARRComputeScope, scopeID string) bool {
+	switch scope {
+	case types.ARRComputeScopeCustomer:
+		return sub.CustomerID == scopeID && sub.SubscriptionStatus != types.SubscriptionStatusDraft
+	case types.ARRComputeScopePlan:
+		return sub.PlanID == scopeID &&
+			sub.SubscriptionStatus != types.SubscriptionStatusDraft &&
+			sub.SubscriptionStatus != types.SubscriptionStatusCancelled
+	case types.ARRComputeScopeAddon:
+		if sub.SubscriptionStatus == types.SubscriptionStatusDraft || sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+			return false
+		}
+		return s.hasAddonLineItem(ctx, sub.ID, scopeID)
+	case types.ARRComputeScopePrice:
+		if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+			return false
+		}
+		return s.hasPriceLineItem(ctx, sub.ID, scopeID)
+	case types.ARRComputeScopeEnvironment:
+		return sub.SubscriptionStatus != types.SubscriptionStatusDraft
+	default:
+		return false
+	}
+}
+
+func (s *InMemorySubscriptionStore) hasAddonLineItem(ctx context.Context, subID, addonID string) bool {
+	items := s.lineItems[subID]
+	if s.lineItemStore != nil {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{subID}
+		if loaded, err := s.lineItemStore.List(ctx, filter); err == nil {
+			items = loaded
+		}
+	}
+	for _, li := range items {
+		if li == nil || li.Status != types.StatusPublished {
+			continue
+		}
+		if li.EntityType == types.SubscriptionLineItemEntityTypeAddon && li.EntityID == addonID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *InMemorySubscriptionStore) hasPriceLineItem(ctx context.Context, subID, priceID string) bool {
+	items := s.lineItems[subID]
+	if s.lineItemStore != nil {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{subID}
+		if loaded, err := s.lineItemStore.List(ctx, filter); err == nil {
+			items = loaded
+		}
+	}
+	for _, li := range items {
+		if li == nil || li.Status != types.StatusPublished {
+			continue
+		}
+		if li.PriceID == priceID {
+			return true
+		}
+	}
+	return false
 }
 
 // graceDays mirrors the ent query's COALESCE: subscription override, then customer override, then the environment value.

@@ -12,6 +12,7 @@ const (
 	SystemEntityTypeFeature         SystemEntityType = "feature"
 	SystemEntityTypeCustomer        SystemEntityType = "customer"
 	SystemEntityTypePlan            SystemEntityType = "plan"
+	SystemEntityTypeAddon           SystemEntityType = "addon"
 	SystemEntityTypeSubscription    SystemEntityType = "subscription"
 	SystemEntityTypeInvoice         SystemEntityType = "invoice"
 	SystemEntityTypePayment         SystemEntityType = "payment"
@@ -29,6 +30,8 @@ const (
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+
+	SystemEntityTypeWorkflowRun SystemEntityType = "workflow_run"
 )
 
 type EntityCreationStatus string

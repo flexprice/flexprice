@@ -66,6 +66,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflow"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -375,6 +376,18 @@ func NewSystemEventDomainRepository(repo *entRepo.SystemEventRepository) domains
 
 func NewGroupRepository(p RepositoryParams) group.Repository {
 	return entRepo.NewGroupRepository(p.EntClient, p.Logger, p.InMemoryCache)
+}
+
+func NewWorkflowDefinitionRepository(p RepositoryParams) workflow.Repository {
+	return entRepo.NewWorkflowDefinitionRepository(p.EntClient)
+}
+
+func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflow.VersionRepository {
+	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
+}
+
+func NewWorkflowRunRepository(p RepositoryParams) workflow.RunRepository {
+	return entRepo.NewWorkflowRunRepository(p.EntClient)
 }
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {

@@ -13,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/logger"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // Scenario is one check. Requires lists the traits the bound persona must
@@ -33,7 +32,6 @@ type Deps struct {
 	Inbox     *inbox.Inbox
 	Suite     *suite.Suite
 	Logger    *logger.Logger
-	Tracer    trace.Tracer
 	RunID     string
 	Tick      time.Duration
 	Now       func() time.Time

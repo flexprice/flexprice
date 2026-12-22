@@ -60,7 +60,6 @@ def main():
             "E2EPROBE_API_HOST": f"http://{HOST}:{PORT}/v1",
             "E2EPROBE_API_KEY": key["api_key"],
             "E2EPROBE_ENVIRONMENT_ID": session["X-Environment-ID"],
-            "E2EPROBE_OTEL_ENABLED": "false",
         }
         if suite in {"all", "auth"}:
             probe_env.update(

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/spanerr"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.opentelemetry.io/contrib/bridges/otelzap"
@@ -455,8 +456,40 @@ func (l *Logger) Warn(ctx context.Context, msg string, fields ...any) {
 // recorded as an "exception" span event so it appears in SigNoz's Exceptions tab
 // (Sentry-parity auto-capture, near-zero call-site churn).
 func (l *Logger) Error(ctx context.Context, msg string, fields ...any) {
+	fields = withErrorContext(fields)
 	l.WithContext(ctx).SugaredLogger.Errorw(msg, fields...)
 	l.logErrorToSpan(ctx, msg, fields...)
+}
+
+// withErrorContext appends the hint of a raw "error" field value, which names
+// the ids a failure is about. Reportable details are not logged: they may hold
+// personal data such as a signup email.
+func withErrorContext(fields []any) []any {
+	for i := 0; i+1 < len(fields); i += 2 {
+		if key, ok := fields[i].(string); !ok || key != "error" {
+			continue
+		}
+		err, ok := fields[i+1].(error)
+		if !ok || err == nil {
+			return fields
+		}
+
+		extra := errorContext(err)
+		if len(extra) == 0 {
+			return fields
+		}
+		return append(fields[:len(fields):len(fields)], extra...)
+	}
+	return fields
+}
+
+// errorContext returns the error's hint as a log field.
+func errorContext(err error) []any {
+	hint := ierr.Hint(err)
+	if hint == "" {
+		return nil
+	}
+	return []any{"error_hint", hint}
 }
 
 // logErrorToSpan records an error-level log as an OTel exception span event.
@@ -536,7 +569,8 @@ func Err(err error) []any {
 	if err == nil {
 		return []any{"error", "<nil>", "error_type", "<nil>"}
 	}
-	return []any{"error", err.Error(), "error_type", fmt.Sprintf("%T", err)}
+	fields := []any{"error", err.Error(), "error_type", fmt.Sprintf("%T", err)}
+	return append(fields, errorContext(err)...)
 }
 
 // Op produces a structured "operation" field. Value should be "<entity>.<verb_past>".

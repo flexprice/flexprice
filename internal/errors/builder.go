@@ -2,9 +2,12 @@ package errors
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/cockroachdb/errors"
 )
+
+const reportableDetailsPrefix = "__json__:"
 
 // ErrorBuilder provides a fluent interface for building errors
 // but does not implement the error interface. This is intentional.
@@ -61,7 +64,7 @@ func (b *ErrorBuilder) WithReportableDetails(details map[string]any) *ErrorBuild
 	if err != nil {
 		return b
 	}
-	b.err = errors.WithSafeDetails(b.err, "__json__:%s", errors.Safe(string(marshaled)))
+	b.err = errors.WithSafeDetails(b.err, reportableDetailsPrefix+"%s", errors.Safe(string(marshaled)))
 	return b
 }
 
@@ -75,4 +78,37 @@ func (b *ErrorBuilder) Mark(reference error) error {
 // Err returns the error string
 func (b *ErrorBuilder) Error() error {
 	return b.err
+}
+
+// Hint returns the first non-empty hint set with WithHint, or "" when there is none.
+func Hint(err error) string {
+	// GetAllHints is a post-order traversal.
+	for _, hint := range errors.GetAllHints(err) {
+		if hint = strings.TrimSpace(hint); hint != "" {
+			return hint
+		}
+	}
+	return ""
+}
+
+// ReportableDetails returns the details set with WithReportableDetails, merged across the chain.
+func ReportableDetails(err error) map[string]any {
+	details := make(map[string]any)
+	for _, safeDetails := range errors.GetAllSafeDetails(err) {
+		for _, payload := range safeDetails.SafeDetails {
+			encoded, ok := strings.CutPrefix(payload, reportableDetailsPrefix)
+			if !ok || encoded == "" {
+				continue
+			}
+
+			var parsed map[string]any
+			if err := json.Unmarshal([]byte(encoded), &parsed); err != nil {
+				continue
+			}
+			for k, v := range parsed {
+				details[k] = v
+			}
+		}
+	}
+	return details
 }
