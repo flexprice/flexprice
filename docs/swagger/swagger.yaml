@@ -4941,6 +4941,11 @@ definitions:
         type: array
       plan_id:
         type: string
+      pricing_mode:
+        allOf:
+        - $ref: '#/definitions/types.SubscriptionPricingMode'
+        description: PricingMode defaults to manual. Latest derives read-only charges
+          from plan prices.
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
@@ -11109,6 +11114,8 @@ definitions:
       plan_id:
         description: PlanID is the identifier for the plan in our system
         type: string
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -11344,6 +11351,8 @@ definitions:
           is behind the plan's current max prices.sequence — i.e. plan-price
           changes have not yet been reconciled into this subscription's line items.
         type: boolean
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -20091,6 +20100,14 @@ definitions:
     - StatementRowStatusAlreadyImported
     - StatementRowStatusDebitIgnored
     - StatementRowStatusUnparseable
+  types.SubscriptionPricingMode:
+    enum:
+    - manual
+    - latest
+    type: string
+    x-enum-varnames:
+    - SubscriptionPricingManual
+    - SubscriptionPricingLatest
   types.SuggestionSource:
     enum:
     - ai

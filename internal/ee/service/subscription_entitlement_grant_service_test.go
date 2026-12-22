@@ -2,8 +2,10 @@ package service
 
 import (
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/addonassociation"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -71,18 +73,18 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrant_RefusesPlanChan
 			EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: fx.sub.PlanID,
 		}
 	}
-	guard := &entitlementGrantService{ServiceParams: s.buildServiceParams()}
+	guard := &priceService{ServiceParams: s.buildServiceParams()}
 
 	// A tiered usage price on the plan lands on the subscription.
 	tiered := planPrice("price-api-plan-tiered", types.BILLING_MODEL_TIERED, fx.sub.BillingPeriod)
-	err = guard.validateCatalogChange(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, fx.sub.PlanID, changeForNewPrice(tiered))
+	err = guard.validateNewPriceSubscriptionEntitlementGrant(ctx, tiered)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "tiered")
 
 	// A price on another billing period never lands on this subscription.
 	other := lo.Ternary(fx.sub.BillingPeriod == types.BILLING_PERIOD_ANNUAL, types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_ANNUAL)
-	s.NoError(guard.validateCatalogChange(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, fx.sub.PlanID,
-		changeForNewPrice(planPrice("price-api-plan-other", types.BILLING_MODEL_TIERED, other))))
+	s.NoError(guard.validateNewPriceSubscriptionEntitlementGrant(ctx,
+		planPrice("price-api-plan-other", types.BILLING_MODEL_TIERED, other)))
 }
 
 // Bulk price create runs the same guard as a single create.
@@ -114,8 +116,7 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantGuard_BulkPriceC
 	s.Contains(err.Error(), "tiered")
 }
 
-// The test DB has no real transactions, so this checks the refusal; Postgres rolls the subscription back.
-func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSubscriptionEntitlementGrant() {
+func (s *SubscriptionServiceSuite) enableSubscriptionGrants() {
 	ctx := s.GetContext()
 	cfg := s.GetConfig()
 	prev := cfg.UsageAlerts
@@ -130,6 +131,12 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSub
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}))
 
+}
+
+// The test DB has no real transactions, so this checks the refusal; Postgres rolls the subscription back.
+func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesIncompatibleSubscriptionEntitlementGrant() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
 	// The test plan carries a tiered usage price, which a subscription entitlement grant cannot cover.
 	_, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:         s.testData.customer.ID,
@@ -167,4 +174,43 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_RefusesGrantsWithCommi
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "cannot be combined with commitments")
+}
+
+func (s *EntitlementGrantSuite) TestGrantEligibilityOnlyLoadsAffectedSubscriptions() {
+	s.enableEntitlementAlerts()
+	ctx := s.GetContext()
+	target := s.newSubGrantSubscription("target").sub
+	other := s.newSubGrantSubscription("other").sub
+	for _, sub := range []*subscription.Subscription{target, other} {
+		_, err := s.entService.CreateEntitlement(ctx, subscriptionEntitlementGrantRequest(sub.ID, 50, ""))
+		s.Require().NoError(err)
+	}
+
+	assoc := &addonassociation.AddonAssociation{
+		ID:            "assoc-target",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityID:      target.ID,
+		EntityType:    types.AddonAssociationEntityTypeSubscription,
+		AddonID:       "addon-target",
+		StartDate:     &target.StartDate,
+		AddonStatus:   types.AddonStatusActive,
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(ctx, assoc))
+
+	grants := &entitlementGrantService{ServiceParams: s.buildServiceParams()}
+	for _, tc := range []struct {
+		owner types.EntitlementEntityType
+		id    string
+	}{
+		{types.ENTITLEMENT_ENTITY_TYPE_PLAN, target.PlanID},
+		{types.ENTITLEMENT_ENTITY_TYPE_ADDON, assoc.AddonID},
+	} {
+		s.Run(string(tc.owner), func() {
+			subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, tc.owner, tc.id)
+			s.Require().NoError(err)
+			s.Require().Len(subs, 1)
+			s.Equal(target.ID, subs[0].ID)
+		})
+	}
 }
