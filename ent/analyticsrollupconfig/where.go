@@ -99,11 +99,6 @@ func EnvironmentID(v string) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldEnvironmentID, v))
 }
 
-// Enabled applies equality check predicate on the "enabled" field. It's identical to EnabledEQ.
-func Enabled(v bool) predicate.AnalyticsRollupConfig {
-	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldEnabled, v))
-}
-
 // Version applies equality check predicate on the "version" field. It's identical to VersionEQ.
 func Version(v int64) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldVersion, v))
@@ -542,16 +537,6 @@ func EnvironmentIDEqualFold(v string) predicate.AnalyticsRollupConfig {
 // EnvironmentIDContainsFold applies the ContainsFold predicate on the "environment_id" field.
 func EnvironmentIDContainsFold(v string) predicate.AnalyticsRollupConfig {
 	return predicate.AnalyticsRollupConfig(sql.FieldContainsFold(FieldEnvironmentID, v))
-}
-
-// EnabledEQ applies the EQ predicate on the "enabled" field.
-func EnabledEQ(v bool) predicate.AnalyticsRollupConfig {
-	return predicate.AnalyticsRollupConfig(sql.FieldEQ(FieldEnabled, v))
-}
-
-// EnabledNEQ applies the NEQ predicate on the "enabled" field.
-func EnabledNEQ(v bool) predicate.AnalyticsRollupConfig {
-	return predicate.AnalyticsRollupConfig(sql.FieldNEQ(FieldEnabled, v))
 }
 
 // VersionEQ applies the EQ predicate on the "version" field.

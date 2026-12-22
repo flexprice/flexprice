@@ -58,7 +58,7 @@ func (s *InMemoryRollupConfigStore) SetLifecycle(ctx context.Context, c *usagean
 		return nil, ierr.ErrVersionConflict
 	}
 	next := cloneRollup(old)
-	next.Status, next.Enabled = c.Status, c.Enabled
+	next.Status = c.Status
 	next.UpdatedAt, next.UpdatedBy = c.UpdatedAt, c.UpdatedBy
 	next.Version++
 	s.configs[key] = next

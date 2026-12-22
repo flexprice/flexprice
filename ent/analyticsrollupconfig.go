@@ -32,8 +32,6 @@ type AnalyticsRollupConfig struct {
 	UpdatedBy string `json:"updated_by,omitempty"`
 	// EnvironmentID holds the value of the "environment_id" field.
 	EnvironmentID string `json:"environment_id,omitempty"`
-	// Enabled holds the value of the "enabled" field.
-	Enabled bool `json:"enabled,omitempty"`
 	// PropertySlots holds the value of the "property_slots" field.
 	PropertySlots map[string]string `json:"property_slots,omitempty"`
 	// SlotActivatedAt holds the value of the "slot_activated_at" field.
@@ -50,8 +48,6 @@ func (*AnalyticsRollupConfig) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case analyticsrollupconfig.FieldPropertySlots, analyticsrollupconfig.FieldSlotActivatedAt:
 			values[i] = new([]byte)
-		case analyticsrollupconfig.FieldEnabled:
-			values[i] = new(sql.NullBool)
 		case analyticsrollupconfig.FieldVersion:
 			values[i] = new(sql.NullInt64)
 		case analyticsrollupconfig.FieldID, analyticsrollupconfig.FieldTenantID, analyticsrollupconfig.FieldStatus, analyticsrollupconfig.FieldCreatedBy, analyticsrollupconfig.FieldUpdatedBy, analyticsrollupconfig.FieldEnvironmentID:
@@ -120,12 +116,6 @@ func (_m *AnalyticsRollupConfig) assignValues(columns []string, values []any) er
 				return fmt.Errorf("unexpected type %T for field environment_id", values[i])
 			} else if value.Valid {
 				_m.EnvironmentID = value.String
-			}
-		case analyticsrollupconfig.FieldEnabled:
-			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field enabled", values[i])
-			} else if value.Valid {
-				_m.Enabled = value.Bool
 			}
 		case analyticsrollupconfig.FieldPropertySlots:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -205,9 +195,6 @@ func (_m *AnalyticsRollupConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("environment_id=")
 	builder.WriteString(_m.EnvironmentID)
-	builder.WriteString(", ")
-	builder.WriteString("enabled=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Enabled))
 	builder.WriteString(", ")
 	builder.WriteString("property_slots=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PropertySlots))

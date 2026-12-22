@@ -95,12 +95,11 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 			return nil, ierr.Validationf("restoring a rollup configuration requires the original property slots")
 		}
 		prev.Status = types.StatusPublished
-		prev.Enabled = req.Enabled
 		return s.saveLifecycle(ctx, prev)
 	}
 	c, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel: types.GetDefaultBaseModel(ctx), Enabled: req.Enabled, Version: 1,
+		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
 		PropertySlots: maps.Clone(req.PropertySlots), SlotActivatedAt: map[string]time.Time{},
 	})
 	if err == nil {
@@ -125,7 +124,6 @@ func (s *analyticsRollupConfigService) Delete(ctx context.Context) error {
 		return err
 	}
 	c.Status = types.StatusArchived
-	c.Enabled = false
 	_, err = s.saveLifecycle(ctx, c)
 	return err
 }

@@ -3322,8 +3322,6 @@ definitions:
     type: object
   CreateAnalyticsRollupConfig:
     properties:
-      enabled:
-        type: boolean
       property_slots:
         additionalProperties:
           type: string
@@ -19935,8 +19933,6 @@ definitions:
         type: string
       created_by:
         type: string
-      enabled:
-        type: boolean
       environment_id:
         type: string
       id:

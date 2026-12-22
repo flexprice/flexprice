@@ -14,14 +14,13 @@ type RollupConfig struct {
 	types.BaseModel
 	ID              string               `json:"id"`
 	EnvironmentID   string               `json:"environment_id"`
-	Enabled         bool                 `json:"enabled"`
 	Version         int64                `json:"version"`
 	PropertySlots   map[string]string    `json:"property_slots"`
 	SlotActivatedAt map[string]time.Time `json:"slot_activated_at"`
 }
 
 func RollupConfigFromEnt(c *ent.AnalyticsRollupConfig) *RollupConfig {
-	return &RollupConfig{ID: c.ID, EnvironmentID: c.EnvironmentID, Enabled: c.Enabled, Version: c.Version,
+	return &RollupConfig{ID: c.ID, EnvironmentID: c.EnvironmentID, Version: c.Version,
 		PropertySlots: c.PropertySlots, SlotActivatedAt: c.SlotActivatedAt,
 		BaseModel: types.BaseModel{TenantID: c.TenantID, Status: types.Status(c.Status), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, CreatedBy: c.CreatedBy, UpdatedBy: c.UpdatedBy}}
 }

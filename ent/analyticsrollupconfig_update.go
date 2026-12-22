@@ -68,20 +68,6 @@ func (_u *AnalyticsRollupConfigUpdate) ClearUpdatedBy() *AnalyticsRollupConfigUp
 	return _u
 }
 
-// SetEnabled sets the "enabled" field.
-func (_u *AnalyticsRollupConfigUpdate) SetEnabled(v bool) *AnalyticsRollupConfigUpdate {
-	_u.mutation.SetEnabled(v)
-	return _u
-}
-
-// SetNillableEnabled sets the "enabled" field if the given value is not nil.
-func (_u *AnalyticsRollupConfigUpdate) SetNillableEnabled(v *bool) *AnalyticsRollupConfigUpdate {
-	if v != nil {
-		_u.SetEnabled(*v)
-	}
-	return _u
-}
-
 // SetPropertySlots sets the "property_slots" field.
 func (_u *AnalyticsRollupConfigUpdate) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpdate {
 	_u.mutation.SetPropertySlots(v)
@@ -183,9 +169,6 @@ func (_u *AnalyticsRollupConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString)
 	}
-	if value, ok := _u.mutation.Enabled(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldEnabled, field.TypeBool, value)
-	}
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
 	}
@@ -255,20 +238,6 @@ func (_u *AnalyticsRollupConfigUpdateOne) SetNillableUpdatedBy(v *string) *Analy
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *AnalyticsRollupConfigUpdateOne) ClearUpdatedBy() *AnalyticsRollupConfigUpdateOne {
 	_u.mutation.ClearUpdatedBy()
-	return _u
-}
-
-// SetEnabled sets the "enabled" field.
-func (_u *AnalyticsRollupConfigUpdateOne) SetEnabled(v bool) *AnalyticsRollupConfigUpdateOne {
-	_u.mutation.SetEnabled(v)
-	return _u
-}
-
-// SetNillableEnabled sets the "enabled" field if the given value is not nil.
-func (_u *AnalyticsRollupConfigUpdateOne) SetNillableEnabled(v *bool) *AnalyticsRollupConfigUpdateOne {
-	if v != nil {
-		_u.SetEnabled(*v)
-	}
 	return _u
 }
 
@@ -402,9 +371,6 @@ func (_u *AnalyticsRollupConfigUpdateOne) sqlSave(ctx context.Context) (_node *A
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString)
-	}
-	if value, ok := _u.mutation.Enabled(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldEnabled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
