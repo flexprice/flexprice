@@ -239,7 +239,6 @@ var (
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "property_slots", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "slot_activated_at", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "version", Type: field.TypeInt64, Default: 1},
 	}
 	// AnalyticsRollupConfigsTable holds the schema information for the "analytics_rollup_configs" table.

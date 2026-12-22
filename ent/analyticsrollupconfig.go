@@ -34,8 +34,6 @@ type AnalyticsRollupConfig struct {
 	EnvironmentID string `json:"environment_id,omitempty"`
 	// PropertySlots holds the value of the "property_slots" field.
 	PropertySlots map[string]string `json:"property_slots,omitempty"`
-	// SlotActivatedAt holds the value of the "slot_activated_at" field.
-	SlotActivatedAt map[string]time.Time `json:"slot_activated_at,omitempty"`
 	// Version holds the value of the "version" field.
 	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
@@ -46,7 +44,7 @@ func (*AnalyticsRollupConfig) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case analyticsrollupconfig.FieldPropertySlots, analyticsrollupconfig.FieldSlotActivatedAt:
+		case analyticsrollupconfig.FieldPropertySlots:
 			values[i] = new([]byte)
 		case analyticsrollupconfig.FieldVersion:
 			values[i] = new(sql.NullInt64)
@@ -125,14 +123,6 @@ func (_m *AnalyticsRollupConfig) assignValues(columns []string, values []any) er
 					return fmt.Errorf("unmarshal field property_slots: %w", err)
 				}
 			}
-		case analyticsrollupconfig.FieldSlotActivatedAt:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field slot_activated_at", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.SlotActivatedAt); err != nil {
-					return fmt.Errorf("unmarshal field slot_activated_at: %w", err)
-				}
-			}
 		case analyticsrollupconfig.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field version", values[i])
@@ -198,9 +188,6 @@ func (_m *AnalyticsRollupConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("property_slots=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PropertySlots))
-	builder.WriteString(", ")
-	builder.WriteString("slot_activated_at=")
-	builder.WriteString(fmt.Sprintf("%v", _m.SlotActivatedAt))
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

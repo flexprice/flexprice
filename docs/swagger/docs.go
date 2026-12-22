@@ -49231,12 +49231,6 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
-                "slot_activated_at": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
                 },

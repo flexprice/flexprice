@@ -119,12 +119,6 @@ func (_c *AnalyticsRollupConfigCreate) SetPropertySlots(v map[string]string) *An
 	return _c
 }
 
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (_c *AnalyticsRollupConfigCreate) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigCreate {
-	_c.mutation.SetSlotActivatedAt(v)
-	return _c
-}
-
 // SetVersion sets the "version" field.
 func (_c *AnalyticsRollupConfigCreate) SetVersion(v int64) *AnalyticsRollupConfigCreate {
 	_c.mutation.SetVersion(v)
@@ -224,9 +218,6 @@ func (_c *AnalyticsRollupConfigCreate) check() error {
 	if _, ok := _c.mutation.PropertySlots(); !ok {
 		return &ValidationError{Name: "property_slots", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.property_slots"`)}
 	}
-	if _, ok := _c.mutation.SlotActivatedAt(); !ok {
-		return &ValidationError{Name: "slot_activated_at", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.slot_activated_at"`)}
-	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.version"`)}
 	}
@@ -297,10 +288,6 @@ func (_c *AnalyticsRollupConfigCreate) createSpec() (*AnalyticsRollupConfig, *sq
 	if value, ok := _c.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
 		_node.PropertySlots = value
-	}
-	if value, ok := _c.mutation.SlotActivatedAt(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldSlotActivatedAt, field.TypeJSON, value)
-		_node.SlotActivatedAt = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)
@@ -409,18 +396,6 @@ func (u *AnalyticsRollupConfigUpsert) SetPropertySlots(v map[string]string) *Ana
 // UpdatePropertySlots sets the "property_slots" field to the value that was provided on create.
 func (u *AnalyticsRollupConfigUpsert) UpdatePropertySlots() *AnalyticsRollupConfigUpsert {
 	u.SetExcluded(analyticsrollupconfig.FieldPropertySlots)
-	return u
-}
-
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (u *AnalyticsRollupConfigUpsert) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigUpsert {
-	u.Set(analyticsrollupconfig.FieldSlotActivatedAt, v)
-	return u
-}
-
-// UpdateSlotActivatedAt sets the "slot_activated_at" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsert) UpdateSlotActivatedAt() *AnalyticsRollupConfigUpsert {
-	u.SetExcluded(analyticsrollupconfig.FieldSlotActivatedAt)
 	return u
 }
 
@@ -562,20 +537,6 @@ func (u *AnalyticsRollupConfigUpsertOne) SetPropertySlots(v map[string]string) *
 func (u *AnalyticsRollupConfigUpsertOne) UpdatePropertySlots() *AnalyticsRollupConfigUpsertOne {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.UpdatePropertySlots()
-	})
-}
-
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (u *AnalyticsRollupConfigUpsertOne) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigUpsertOne {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetSlotActivatedAt(v)
-	})
-}
-
-// UpdateSlotActivatedAt sets the "slot_activated_at" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertOne) UpdateSlotActivatedAt() *AnalyticsRollupConfigUpsertOne {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdateSlotActivatedAt()
 	})
 }
 
@@ -887,20 +848,6 @@ func (u *AnalyticsRollupConfigUpsertBulk) SetPropertySlots(v map[string]string) 
 func (u *AnalyticsRollupConfigUpsertBulk) UpdatePropertySlots() *AnalyticsRollupConfigUpsertBulk {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.UpdatePropertySlots()
-	})
-}
-
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (u *AnalyticsRollupConfigUpsertBulk) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigUpsertBulk {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetSlotActivatedAt(v)
-	})
-}
-
-// UpdateSlotActivatedAt sets the "slot_activated_at" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertBulk) UpdateSlotActivatedAt() *AnalyticsRollupConfigUpsertBulk {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdateSlotActivatedAt()
 	})
 }
 

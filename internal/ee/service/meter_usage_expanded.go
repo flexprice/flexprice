@@ -114,7 +114,7 @@ func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]st
 	var slots [8]string
 	for slot, name := range cfg.PropertySlots {
 		v, present := m.Properties[name]
-		if !present || m.Timestamp.Before(cfg.SlotActivatedAt[slot]) {
+		if !present {
 			continue
 		}
 		value, ok := v.(string)

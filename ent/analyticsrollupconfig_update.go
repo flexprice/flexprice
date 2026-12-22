@@ -74,12 +74,6 @@ func (_u *AnalyticsRollupConfigUpdate) SetPropertySlots(v map[string]string) *An
 	return _u
 }
 
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (_u *AnalyticsRollupConfigUpdate) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigUpdate {
-	_u.mutation.SetSlotActivatedAt(v)
-	return _u
-}
-
 // SetVersion sets the "version" field.
 func (_u *AnalyticsRollupConfigUpdate) SetVersion(v int64) *AnalyticsRollupConfigUpdate {
 	_u.mutation.ResetVersion()
@@ -172,9 +166,6 @@ func (_u *AnalyticsRollupConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
 	}
-	if value, ok := _u.mutation.SlotActivatedAt(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldSlotActivatedAt, field.TypeJSON, value)
-	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)
 	}
@@ -244,12 +235,6 @@ func (_u *AnalyticsRollupConfigUpdateOne) ClearUpdatedBy() *AnalyticsRollupConfi
 // SetPropertySlots sets the "property_slots" field.
 func (_u *AnalyticsRollupConfigUpdateOne) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpdateOne {
 	_u.mutation.SetPropertySlots(v)
-	return _u
-}
-
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (_u *AnalyticsRollupConfigUpdateOne) SetSlotActivatedAt(v map[string]time.Time) *AnalyticsRollupConfigUpdateOne {
-	_u.mutation.SetSlotActivatedAt(v)
 	return _u
 }
 
@@ -374,9 +359,6 @@ func (_u *AnalyticsRollupConfigUpdateOne) sqlSave(ctx context.Context) (_node *A
 	}
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.SlotActivatedAt(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldSlotActivatedAt, field.TypeJSON, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)

@@ -6901,24 +6901,23 @@ func (m *AliasMutation) ResetEdge(name string) error {
 // AnalyticsRollupConfigMutation represents an operation that mutates the AnalyticsRollupConfig nodes in the graph.
 type AnalyticsRollupConfigMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *string
-	tenant_id         *string
-	status            *string
-	created_at        *time.Time
-	updated_at        *time.Time
-	created_by        *string
-	updated_by        *string
-	environment_id    *string
-	property_slots    *map[string]string
-	slot_activated_at *map[string]time.Time
-	version           *int64
-	addversion        *int64
-	clearedFields     map[string]struct{}
-	done              bool
-	oldValue          func(context.Context) (*AnalyticsRollupConfig, error)
-	predicates        []predicate.AnalyticsRollupConfig
+	op             Op
+	typ            string
+	id             *string
+	tenant_id      *string
+	status         *string
+	created_at     *time.Time
+	updated_at     *time.Time
+	created_by     *string
+	updated_by     *string
+	environment_id *string
+	property_slots *map[string]string
+	version        *int64
+	addversion     *int64
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*AnalyticsRollupConfig, error)
+	predicates     []predicate.AnalyticsRollupConfig
 }
 
 var _ ent.Mutation = (*AnalyticsRollupConfigMutation)(nil)
@@ -7352,42 +7351,6 @@ func (m *AnalyticsRollupConfigMutation) ResetPropertySlots() {
 	m.property_slots = nil
 }
 
-// SetSlotActivatedAt sets the "slot_activated_at" field.
-func (m *AnalyticsRollupConfigMutation) SetSlotActivatedAt(value map[string]time.Time) {
-	m.slot_activated_at = &value
-}
-
-// SlotActivatedAt returns the value of the "slot_activated_at" field in the mutation.
-func (m *AnalyticsRollupConfigMutation) SlotActivatedAt() (r map[string]time.Time, exists bool) {
-	v := m.slot_activated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSlotActivatedAt returns the old "slot_activated_at" field's value of the AnalyticsRollupConfig entity.
-// If the AnalyticsRollupConfig object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AnalyticsRollupConfigMutation) OldSlotActivatedAt(ctx context.Context) (v map[string]time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSlotActivatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSlotActivatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSlotActivatedAt: %w", err)
-	}
-	return oldValue.SlotActivatedAt, nil
-}
-
-// ResetSlotActivatedAt resets all changes to the "slot_activated_at" field.
-func (m *AnalyticsRollupConfigMutation) ResetSlotActivatedAt() {
-	m.slot_activated_at = nil
-}
-
 // SetVersion sets the "version" field.
 func (m *AnalyticsRollupConfigMutation) SetVersion(i int64) {
 	m.version = &i
@@ -7478,7 +7441,7 @@ func (m *AnalyticsRollupConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnalyticsRollupConfigMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 9)
 	if m.tenant_id != nil {
 		fields = append(fields, analyticsrollupconfig.FieldTenantID)
 	}
@@ -7502,9 +7465,6 @@ func (m *AnalyticsRollupConfigMutation) Fields() []string {
 	}
 	if m.property_slots != nil {
 		fields = append(fields, analyticsrollupconfig.FieldPropertySlots)
-	}
-	if m.slot_activated_at != nil {
-		fields = append(fields, analyticsrollupconfig.FieldSlotActivatedAt)
 	}
 	if m.version != nil {
 		fields = append(fields, analyticsrollupconfig.FieldVersion)
@@ -7533,8 +7493,6 @@ func (m *AnalyticsRollupConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.EnvironmentID()
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.PropertySlots()
-	case analyticsrollupconfig.FieldSlotActivatedAt:
-		return m.SlotActivatedAt()
 	case analyticsrollupconfig.FieldVersion:
 		return m.Version()
 	}
@@ -7562,8 +7520,6 @@ func (m *AnalyticsRollupConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldEnvironmentID(ctx)
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.OldPropertySlots(ctx)
-	case analyticsrollupconfig.FieldSlotActivatedAt:
-		return m.OldSlotActivatedAt(ctx)
 	case analyticsrollupconfig.FieldVersion:
 		return m.OldVersion(ctx)
 	}
@@ -7630,13 +7586,6 @@ func (m *AnalyticsRollupConfigMutation) SetField(name string, value ent.Value) e
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPropertySlots(v)
-		return nil
-	case analyticsrollupconfig.FieldSlotActivatedAt:
-		v, ok := value.(map[string]time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSlotActivatedAt(v)
 		return nil
 	case analyticsrollupconfig.FieldVersion:
 		v, ok := value.(int64)
@@ -7753,9 +7702,6 @@ func (m *AnalyticsRollupConfigMutation) ResetField(name string) error {
 		return nil
 	case analyticsrollupconfig.FieldPropertySlots:
 		m.ResetPropertySlots()
-		return nil
-	case analyticsrollupconfig.FieldSlotActivatedAt:
-		m.ResetSlotActivatedAt()
 		return nil
 	case analyticsrollupconfig.FieldVersion:
 		m.ResetVersion()

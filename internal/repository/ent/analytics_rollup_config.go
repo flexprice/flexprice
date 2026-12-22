@@ -40,7 +40,7 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 	defer FinishSpan(span)
 	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.Create().
 		SetID(c.ID).SetTenantID(types.GetTenantID(ctx)).SetEnvironmentID(types.GetEnvironmentID(ctx)).
-		SetPropertySlots(c.PropertySlots).SetSlotActivatedAt(c.SlotActivatedAt).
+		SetPropertySlots(c.PropertySlots).
 		SetCreatedBy(c.CreatedBy).SetUpdatedBy(c.UpdatedBy).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)

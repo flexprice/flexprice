@@ -29,8 +29,6 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldPropertySlots holds the string denoting the property_slots field in the database.
 	FieldPropertySlots = "property_slots"
-	// FieldSlotActivatedAt holds the string denoting the slot_activated_at field in the database.
-	FieldSlotActivatedAt = "slot_activated_at"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the analyticsrollupconfig in the database.
@@ -48,7 +46,6 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldPropertySlots,
-	FieldSlotActivatedAt,
 	FieldVersion,
 }
 

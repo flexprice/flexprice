@@ -25,7 +25,6 @@ func cloneRollup(c *usageanalytics.RollupConfig) *usageanalytics.RollupConfig {
 	}
 	out := *c
 	out.PropertySlots = maps.Clone(c.PropertySlots)
-	out.SlotActivatedAt = maps.Clone(c.SlotActivatedAt)
 	return &out
 }
 

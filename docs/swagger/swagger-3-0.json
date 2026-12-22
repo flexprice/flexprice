@@ -50963,12 +50963,6 @@
               "type": "string"
             }
           },
-          "slot_activated_at": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
           "status": {
             "$ref": "#/components/schemas/types.Status"
           },
