@@ -33,7 +33,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
 			continue
 		}
-		row := usageanalytics.ExpandedUsage{Record: m, Timezone: zone, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC()}
+		row := usageanalytics.ExpandedUsage{Record: m, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC()}
 		slots, err := flattenUsage(m, cfg)
 		if err != nil {
 			s.Logger.Error(ctx, "expanded usage invalid properties", "event_id", m.ID, "error", err)

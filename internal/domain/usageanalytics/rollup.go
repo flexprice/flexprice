@@ -34,7 +34,6 @@ type RollupConfigRepository interface {
 
 type ExpandedUsage struct {
 	Record        *events.MeterUsage
-	Timezone      string
 	LocalDayStart time.Time
 	Slots         [8]string
 }

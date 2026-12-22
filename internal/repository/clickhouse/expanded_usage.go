@@ -24,7 +24,7 @@ func (r *expandedUsageRepository) BulkInsert(ctx context.Context, rows []usagean
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	batch, err := r.store.GetConn().PrepareBatch(ctx, `INSERT INTO meter_usage_expanded
  (tenant_id,environment_id,external_customer_id,timestamp,meter_id,id,ingested_at,
- customer_tz,local_day_start,qty_total,is_backfill,f1,f2,f3,f4,f5,f6,f7,f8)`)
+ local_day_start,qty_total,is_backfill,f1,f2,f3,f4,f5,f6,f7,f8)`)
 	if err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to prepare expanded usage").Mark(ierr.ErrDatabase)
@@ -43,7 +43,7 @@ func (r *expandedUsageRepository) BulkInsert(ctx context.Context, rows []usagean
 		}
 		f := row.Slots
 		err = batch.Append(tenant, env, m.ExternalCustomerID, m.Timestamp, m.MeterID, m.ID, m.IngestedAt,
-			row.Timezone, row.LocalDayStart, m.QtyTotal, uint8(0), f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7])
+			row.LocalDayStart, m.QtyTotal, uint8(0), f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7])
 		if err != nil {
 			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to append expanded usage").Mark(ierr.ErrDatabase)
