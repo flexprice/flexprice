@@ -1581,6 +1581,128 @@ definitions:
           type: array
         type: array
     type: object
+  ArrWaterfallCustomerCounts:
+    properties:
+      churned:
+        type: integer
+      closing:
+        type: integer
+      new:
+        type: integer
+      opening:
+        type: integer
+    type: object
+  ArrWaterfallItem:
+    properties:
+      change:
+        type: string
+      closing:
+        type: string
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      opening:
+        type: string
+      period_start:
+        type: string
+      product_id:
+        type: string
+      product_name:
+        type: string
+    type: object
+  ArrWaterfallMovements:
+    properties:
+      churn:
+        type: string
+      contraction:
+        type: string
+      expansion:
+        type: string
+      new:
+        type: string
+    type: object
+  ArrWaterfallPeriodTotal:
+    properties:
+      closing:
+        type: string
+      customers:
+        $ref: '#/definitions/ArrWaterfallCustomerCounts'
+      movements:
+        $ref: '#/definitions/ArrWaterfallMovements'
+      ndr:
+        type: string
+      opening:
+        type: string
+      period_end:
+        type: string
+      period_start:
+        type: string
+    type: object
+  ArrWaterfallRequest:
+    properties:
+      classify_by:
+        $ref: '#/definitions/types.ARRWaterfallClassifyBy'
+      currency:
+        type: string
+      customer_ids:
+        items:
+          type: string
+        type: array
+      discounts:
+        $ref: '#/definitions/types.ARRWaterfallDiscounts'
+      end_date:
+        description: YYYY-MM-DD; defaults to current period end
+        type: string
+      granularity:
+        $ref: '#/definitions/types.ARRWaterfallGranularity'
+      include_items:
+        type: boolean
+      limit:
+        type: integer
+      metric:
+        $ref: '#/definitions/types.ARRWaterfallMetric'
+      movement:
+        $ref: '#/definitions/types.ARRWaterfallMovement'
+      offset:
+        type: integer
+      plan_ids:
+        items:
+          type: string
+        type: array
+      product_ids:
+        items:
+          type: string
+        type: array
+      start_date:
+        description: YYYY-MM-DD; defaults to 12 months back
+        type: string
+    type: object
+  ArrWaterfallResponse:
+    properties:
+      as_of:
+        type: string
+      currencies:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/ArrWaterfallItem'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+      status:
+        $ref: '#/definitions/types.ARRWaterfallStatus'
+      totals:
+        items:
+          $ref: '#/definitions/ArrWaterfallPeriodTotal'
+        type: array
+    type: object
   AttributedToCustomerResult:
     properties:
       error:
@@ -15100,8 +15222,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     - 604800000000000
     properties:
       unit:
@@ -15110,8 +15232,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
     - CollectionsPaidWindow
   types.DurationUnit:
     enum:
@@ -17524,6 +17646,7 @@ definitions:
     - feature
     - customer
     - plan
+    - addon
     - subscription
     - invoice
     - payment
@@ -17546,6 +17669,7 @@ definitions:
     - SystemEntityTypeFeature
     - SystemEntityTypeCustomer
     - SystemEntityTypePlan
+    - SystemEntityTypeAddon
     - SystemEntityTypeSubscription
     - SystemEntityTypeInvoice
     - SystemEntityTypePayment
@@ -18189,6 +18313,8 @@ definitions:
     - marketplace.connection.auth_failed
     - marketplace.usage_flush.completed
     - marketplace.usage_flush.failed
+    - price_sync.completed
+    - price.product_changed
     type: string
     x-enum-varnames:
     - WebhookEventSubscriptionCreated
@@ -18276,6 +18402,8 @@ definitions:
     - WebhookEventMarketplaceConnectionAuthFailed
     - WebhookEventMarketplaceUsageFlushCompleted
     - WebhookEventMarketplaceUsageFlushFailed
+    - WebhookEventPriceSyncCompleted
+    - WebhookEventPriceProductChanged
   types.WindowSize:
     enum:
     - MINUTE
@@ -19244,6 +19372,62 @@ definitions:
       steps:
         type: integer
     type: object
+  types.ARRWaterfallClassifyBy:
+    enum:
+    - customer
+    - product
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallClassifyByCustomer
+    - ARRWaterfallClassifyByProduct
+  types.ARRWaterfallDiscounts:
+    enum:
+    - included
+    - excluded
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallDiscountsIncluded
+    - ARRWaterfallDiscountsExcluded
+  types.ARRWaterfallGranularity:
+    enum:
+    - month
+    - week
+    - day
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallGranularityMonth
+    - ARRWaterfallGranularityWeek
+    - ARRWaterfallGranularityDay
+  types.ARRWaterfallMetric:
+    enum:
+    - arr
+    - mrr
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMetricARR
+    - ARRWaterfallMetricMRR
+  types.ARRWaterfallMovement:
+    enum:
+    - new
+    - expansion
+    - contraction
+    - churn
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallMovementNew
+    - ARRWaterfallMovementExpansion
+    - ARRWaterfallMovementContraction
+    - ARRWaterfallMovementChurn
+  types.ARRWaterfallStatus:
+    enum:
+    - disabled
+    - preparing
+    - ready
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallStatusDisabled
+    - ARRWaterfallStatusPreparing
+    - ARRWaterfallStatusReady
   types.BankAccountSource:
     enum:
     - statement
@@ -29942,6 +30126,41 @@ paths:
       summary: Get revenue recognition run
       tags:
       - Revenue Recognition
+      x-scope: read
+  /revenue_reports/arr_waterfall:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when showing ARR or MRR movement across periods (month, week,
+        or day): opening, new, expansion, contraction, churn, closing, unit counts,
+        and NDR, with optional paged per-customer or per-customer-product items.'
+      operationId: getArrWaterfall
+      parameters:
+      - description: ARR waterfall request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/ArrWaterfallRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ArrWaterfallResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get ARR waterfall
+      tags:
+      - Revenue Reports
       x-scope: read
   /revenue_reports/invoicing_schedule:
     post:

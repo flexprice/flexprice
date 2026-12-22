@@ -52,6 +52,8 @@ const (
 	ScheduleIDMeterUsageOptimize ScheduleID = "meter-usage-optimize"
 	// ScheduleIDStaleExportSweep drives StaleExportSweepWorkflow.
 	ScheduleIDStaleExportSweep ScheduleID = "stale-export-sweep"
+	// ScheduleIDARRReplay drives ARRReplayCron; a no-op unless an environment has ARR enabled and a completed backfill.
+	ScheduleIDARRReplay ScheduleID = "arr-replay-daily"
 )
 
 // String returns the raw schedule id.
@@ -87,6 +89,7 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDMeterUsageOptimize,
 		ScheduleIDEventDeletion,
 		ScheduleIDStaleExportSweep,
+		ScheduleIDARRReplay,
 	}
 }
 

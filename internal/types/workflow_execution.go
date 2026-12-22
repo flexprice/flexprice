@@ -19,6 +19,8 @@ type WorkflowExecutionFilter struct {
 	WorkflowStatus string `json:"workflow_status,omitempty" form:"workflow_status"` // e.g. Running, Completed, Failed
 	Entity         string `json:"entity,omitempty" form:"entity"`                   // e.g. plan, invoice, subscription
 	EntityID       string `json:"entity_id,omitempty" form:"entity_id"`             // e.g. plan_01ABC123
+
+	WorkflowIDPrefix string `json:"-" form:"-"`
 }
 
 // NewDefaultWorkflowExecutionFilter returns a filter with default query options (default sort: start_time desc).

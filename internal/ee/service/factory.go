@@ -217,6 +217,7 @@ type ServiceParams struct {
 	WalletBalanceAlertPubSub types.WalletBalanceAlertPubSub
 	WebhookPubSub            pubsub.PubSub
 	EmailEventsPubSub        types.EmailEventsPubSub
+	ARREventsPubSub          types.ARREventsPubSub
 	UsageBenchmarkPubSub     types.UsageBenchmarkPubSub
 
 	// RevenueFacts is the revenue_facts service the invoice hooks call after
@@ -307,6 +308,7 @@ func NewServiceParams(
 	walletBalanceAlertPubSub types.WalletBalanceAlertPubSub,
 	webhookPubSub pubsub.PubSub,
 	emailEventsPubSub types.EmailEventsPubSub,
+	arrEventsPubSub types.ARREventsPubSub,
 	usageBenchmarkPubSub types.UsageBenchmarkPubSub,
 	planPriceSyncRepo planpricesync.Repository,
 	addonPriceSyncRepo addonpricesync.Repository,
@@ -416,6 +418,7 @@ func NewServiceParams(
 		WalletBalanceAlertPubSub:     walletBalanceAlertPubSub,
 		WebhookPubSub:                webhookPubSub,
 		EmailEventsPubSub:            emailEventsPubSub,
+		ARREventsPubSub:              arrEventsPubSub,
 		UsageBenchmarkPubSub:         usageBenchmarkPubSub,
 		PlanPriceSyncRepo:            planPriceSyncRepo,
 		AddonPriceSyncRepo:           addonPriceSyncRepo,

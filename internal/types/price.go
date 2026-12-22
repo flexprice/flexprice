@@ -207,6 +207,12 @@ const (
 
 	// DEFAULT_BATCH_SIZE is the default batch size for fetching subscriptions
 	DEFAULT_BATCH_SIZE = 100
+
+	daysPerYear      = 365
+	weeksPerYear     = 52
+	monthsPerYear    = 12
+	quartersPerYear  = 4
+	halfYearsPerYear = 2
 )
 
 func (b BillingModel) Validate() error {
@@ -278,6 +284,41 @@ func (b BillingPeriod) Validate() error {
 
 func (b BillingPeriod) String() string {
 	return string(b)
+}
+
+// PeriodsPerYear returns the number of billing periods in a year, or 0 for one-time/unknown periods.
+// e.g. MONTHLY → 12, QUARTERLY → 4, DAILY → 365, ONETIME → 0.
+func (b BillingPeriod) PeriodsPerYear() decimal.Decimal {
+	switch b {
+	case BILLING_PERIOD_DAILY:
+		return decimal.NewFromInt(daysPerYear)
+	case BILLING_PERIOD_WEEKLY:
+		return decimal.NewFromInt(weeksPerYear)
+	case BILLING_PERIOD_MONTHLY:
+		return decimal.NewFromInt(monthsPerYear)
+	case BILLING_PERIOD_QUARTER:
+		return decimal.NewFromInt(quartersPerYear)
+	case BILLING_PERIOD_HALF_YEAR:
+		return decimal.NewFromInt(halfYearsPerYear)
+	case BILLING_PERIOD_ANNUAL:
+		return decimal.NewFromInt(1)
+	default:
+		return decimal.Zero
+	}
+}
+
+// Annualize converts a per-cadence amount into an annualized rate using period and count.
+// e.g. Annualize(100, MONTHLY, 1) → 1200; Annualize(300, MONTHLY, 3) → 1200.
+func Annualize(amount decimal.Decimal, period BillingPeriod, count int) decimal.Decimal {
+	periods := period.PeriodsPerYear()
+	if periods.IsZero() || amount.IsZero() {
+		return decimal.Zero
+	}
+	annual := amount.Mul(periods)
+	if count > 1 {
+		return annual.Div(decimal.NewFromInt(int64(count)))
+	}
+	return annual
 }
 
 // BillingPeriodOrder returns a numeric ordering for BillingPeriod (smaller = shorter cadence).
