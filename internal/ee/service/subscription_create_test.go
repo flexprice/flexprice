@@ -1946,7 +1946,7 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	s.Require().Len(lines, 3)
 	for _, line := range lines {
 		s.NotEqual(quarterly.ID, line.PriceID)
-		s.Equal(resp.ID, subscription.PlanLineOwner(line.ID))
+		s.Equal(resp.ID, subscription.ProjectedLineItemOwnerID(line.ID))
 		loaded, err := stored.SubscriptionLineItemRepo.Get(ctx, line.ID)
 		s.Require().NoError(err)
 		s.Equal(line.PriceID, loaded.PriceID)
@@ -1976,7 +1976,7 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	s.True(bills[0].AmountDue.Equal(decimal.NewFromInt(125)), "got %s", bills[0].AmountDue)
 	s.Require().Len(bills[0].LineItems, 2)
 	for _, line := range bills[0].LineItems {
-		s.Equal(resp.ID, subscription.PlanLineOwner(lo.FromPtr(line.SubscriptionLineItemID)))
+		s.Equal(resp.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(line.SubscriptionLineItemID)))
 	}
 	_, err = s.service.AddSubscriptionLineItem(ctx, sub.ID, dto.CreateSubscriptionLineItemRequest{PriceID: fixed.ID})
 	s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
@@ -2160,10 +2160,10 @@ func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
 		size     int
 	}{
 		{match.ID, "USD", types.BILLING_PERIOD_MONTHLY, 0, 1},
-		{other.ID, "usd", types.BILLING_PERIOD_MONTHLY, 1, types.PlanLineOwnerLimit},
-		{match.ID, "eur", types.BILLING_PERIOD_MONTHLY, 1, types.PlanLineOwnerLimit},
-		{match.ID, "usd", types.BILLING_PERIOD_QUARTER, 1, types.PlanLineOwnerLimit},
-		{match.ID, "usd", types.BILLING_PERIOD_MONTHLY, 2, types.PlanLineOwnerLimit},
+		{other.ID, "usd", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "eur", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "usd", types.BILLING_PERIOD_QUARTER, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "usd", types.BILLING_PERIOD_MONTHLY, 2, types.MaxSubscriptionsPerProjection},
 	} {
 		for range group.size {
 			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
@@ -2220,7 +2220,7 @@ func (s *SubscriptionServiceSuite) TestLatestStatusChangesRespectCheckoutAndPric
 	s.Require().NotNil(sub.LatestInvoice)
 	s.True(sub.LatestInvoice.AmountDue.Equal(decimal.NewFromInt(100)))
 	s.Require().Len(sub.LatestInvoice.LineItems, 1)
-	s.Equal(sub.ID, subscription.PlanLineOwner(lo.FromPtr(sub.LatestInvoice.LineItems[0].SubscriptionLineItemID)))
+	s.Equal(sub.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(sub.LatestInvoice.LineItems[0].SubscriptionLineItemID)))
 
 	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusActive})
 	s.True(ierr.IsValidation(err), "generic update bypassed checkout: %v", err)

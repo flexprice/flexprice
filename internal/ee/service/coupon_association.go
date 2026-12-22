@@ -46,7 +46,7 @@ func (s *couponAssociationService) createCouponAssociation(ctx context.Context, 
 		return nil, err
 	}
 
-	if subscription.PlanLineOwner(lo.FromPtr(req.SubscriptionLineItemID)) != "" {
+	if subscription.ProjectedLineItemOwnerID(lo.FromPtr(req.SubscriptionLineItemID)) != "" {
 		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineCoupons)
 	}
 

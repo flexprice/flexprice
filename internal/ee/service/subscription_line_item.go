@@ -375,7 +375,7 @@ func validateLineItemEndDateChange(lineItem *subscription.SubscriptionLineItem, 
 }
 
 func (s *subscriptionService) editableLineItem(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
-	if subscription.PlanLineOwner(id) != "" {
+	if subscription.ProjectedLineItemOwnerID(id) != "" {
 		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
 	}
 	return s.SubscriptionLineItemRepo.Get(ctx, id)

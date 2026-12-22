@@ -798,7 +798,7 @@ func (s *UsageAnalyticsSuite) TestLatestUsageBilledByEventTime() {
 			s.Require().Len(inv.LineItems, 2)
 			amounts := map[string]string{}
 			for _, line := range inv.LineItems {
-				s.Equal(sub.ID, subscription.PlanLineOwner(lo.FromPtr(line.SubscriptionLineItemID)))
+				s.Equal(sub.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(line.SubscriptionLineItemID)))
 				amounts[lo.FromPtr(line.PriceID)] = line.Amount.StringFixed(2)
 			}
 			s.Equal(map[string]string{a.ID: tc.oldAmount, b.ID: tc.newAmount}, amounts)

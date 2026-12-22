@@ -1614,7 +1614,7 @@ func (s *billingService) attachPricesToLineItems(ctx context.Context, lineItems 
 
 	var priceIDs []string
 	for _, li := range lineItems {
-		if li.Price != nil && subscription.PlanLineOwner(li.ID) != "" {
+		if li.Price != nil && subscription.ProjectedLineItemOwnerID(li.ID) != "" {
 			continue
 		}
 		priceIDs = append(priceIDs, li.PriceID)

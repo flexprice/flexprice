@@ -86,7 +86,7 @@ func (li *SubscriptionLineItem) IsActive(t time.Time) bool {
 		return false
 	}
 
-	if !li.EndDate.IsZero() && li.EndDate.Equal(t) && PlanLineOwner(li.ID) != "" {
+	if !li.EndDate.IsZero() && li.EndDate.Equal(t) && ProjectedLineItemOwnerID(li.ID) != "" {
 		return false
 	}
 	if !li.EndDate.IsZero() && li.EndDate.Before(t) {

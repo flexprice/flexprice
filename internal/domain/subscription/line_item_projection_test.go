@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlanLinesUseServiceTime(t *testing.T) {
+func TestLineItemsFromPlanPricesUseServiceTime(t *testing.T) {
 	start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	mid, end := start.AddDate(0, 0, 15), start.AddDate(0, 1, 0)
 	sub := Subscription{BaseModel: types.BaseModel{Status: types.StatusPublished}, ID: types.GenerateUUIDWithPrefix("subs"), PlanID: "plan", Currency: "usd", StartDate: start, BillingAnchor: start, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, Timezone: "UTC", ProrationBehavior: types.ProrationBehaviorCreateProrations}
@@ -36,7 +36,7 @@ func TestPlanLinesUseServiceTime(t *testing.T) {
 			b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
 			decoy := b
 			decoy.EnvironmentID = "another"
-			lines, err := sub.ResolvePlanLines([]*price.Price{&b, &decoy, &a}, "Growth", nil)
+			lines, err := sub.LineItemsFromPlanPrices([]*price.Price{&b, &decoy, &a}, "Growth", nil)
 			require.NoError(t, err)
 			require.Len(t, lines, 2)
 			require.Equal(t, tc.switchAt, lines[0].EndDate)
@@ -46,15 +46,15 @@ func TestPlanLinesUseServiceTime(t *testing.T) {
 			require.True(t, lines[0].Quantity.Equal(decimal.NewFromInt(tc.qty)))
 			require.Equal(t, lines[0].ID, *lines[1].PredecessorLineItemID)
 			require.Len(t, lines[0].ID, 48)
-			require.Equal(t, sub.ID, PlanLineOwner(lines[0].ID))
+			require.Equal(t, sub.ID, ProjectedLineItemOwnerID(lines[0].ID))
 			require.NotEqual(t, lines[1].ID, lines[0].ID)
-			replay, err := sub.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+			replay, err := sub.LineItemsFromPlanPrices([]*price.Price{&a, &b}, "Growth", nil)
 			require.NoError(t, err)
 			require.Equal(t, lines[0].ID, replay[0].ID)
 			other := sub
 			other.ID = types.GenerateUUIDWithPrefix("subs")
 			other.BillingAnchor, other.StartDate = mid, mid
-			newSignup, err := other.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+			newSignup, err := other.LineItemsFromPlanPrices([]*price.Price{&a, &b}, "Growth", nil)
 			require.NoError(t, err)
 			require.Len(t, newSignup, 1)
 			require.Equal(t, b.ID, newSignup[0].PriceID)
@@ -72,7 +72,7 @@ func TestPlanSetupFeeIsFixedAtSignup(t *testing.T) {
 	b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
 	extra := b
 	extra.ID, extra.ParentPriceID = types.GenerateUUIDWithPrefix("price"), ""
-	lines, err := sub.ResolvePlanLines([]*price.Price{&a, &b, &extra}, "Growth", nil)
+	lines, err := sub.LineItemsFromPlanPrices([]*price.Price{&a, &b, &extra}, "Growth", nil)
 	require.NoError(t, err)
 	require.Len(t, lines, 1)
 	require.Equal(t, a.ID, lines[0].PriceID)
@@ -82,7 +82,7 @@ func TestPlanSetupFeeIsFixedAtSignup(t *testing.T) {
 	require.Equal(t, types.InvoiceCadenceAdvance, lines[0].InvoiceCadence)
 }
 
-func TestPlanLineHistorySkipsUnbilledAdvanceVersions(t *testing.T) {
+func TestProjectedLineItemHistorySkipsUnbilledAdvanceVersions(t *testing.T) {
 	start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	earlier, later := start.AddDate(0, 0, 5), start.AddDate(0, 0, 20)
 	owner := Subscription{
@@ -104,7 +104,7 @@ func TestPlanLineHistorySkipsUnbilledAdvanceVersions(t *testing.T) {
 	third.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
 	third.StartDate, third.EndDate = &later, nil
 	catalogue := []*price.Price{&third, &root, &second}
-	lines, err := owner.ResolvePlanLines(catalogue, "Growth", nil)
+	lines, err := owner.LineItemsFromPlanPrices(catalogue, "Growth", nil)
 	require.NoError(t, err)
 	require.Len(t, lines, 2)
 	require.Equal(t, root.ID, lines[0].PriceID)
@@ -114,7 +114,7 @@ func TestPlanLineHistorySkipsUnbilledAdvanceVersions(t *testing.T) {
 	require.Equal(t, start.AddDate(0, 1, 0), lines[1].StartDate)
 	owner.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
 	owner.StartDate, owner.BillingAnchor = earlier, earlier
-	lines, err = owner.ResolvePlanLines(catalogue, "Growth", nil)
+	lines, err = owner.LineItemsFromPlanPrices(catalogue, "Growth", nil)
 	require.NoError(t, err)
 	require.Len(t, lines, 2)
 	require.Equal(t, second.ID, lines[0].PriceID)
@@ -186,7 +186,7 @@ func TestPlanAdvancePriceWaitsForActualMultiDayRenewal(t *testing.T) {
 				StartDate: &publication, BaseModel: types.BaseModel{Status: types.StatusPublished},
 			}
 
-			lines, err := sub.ResolvePlanLines([]*price.Price{charge}, "Growth", nil)
+			lines, err := sub.LineItemsFromPlanPrices([]*price.Price{charge}, "Growth", nil)
 			require.NoError(t, err)
 			require.Len(t, lines, 1)
 			require.Equal(t, tc.renewal.UTC(), lines[0].StartDate)

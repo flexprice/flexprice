@@ -124,31 +124,31 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 	return f.QueryFilter.IsUnlimited()
 }
 
-// IncludesPlanLines reports whether the search can match a projected plan charge.
-func (f *SubscriptionLineItemFilter) IncludesPlanLines() bool {
+// IncludesProjectedLineItems reports whether the search can match a projected plan charge.
+func (f *SubscriptionLineItemFilter) IncludesProjectedLineItems() bool {
 	status := f.GetStatus()
 	return len(f.AddonAssociationIDs) == 0 &&
 		(f.EntityType == nil || *f.EntityType == SubscriptionLineItemEntityTypePlan) &&
 		(status == "" || status == string(StatusPublished))
 }
 
-// FiltersPlanOwnersByPrice skips the price subquery when explicit IDs already bound the search.
-func (f *SubscriptionLineItemFilter) FiltersPlanOwnersByPrice() bool {
-	if len(f.SubscriptionIDs) > 0 && len(f.SubscriptionIDs) <= PlanLineOwnerLimit {
+// FiltersSubscriptionsByPrice reports whether prices should narrow the subscription query.
+func (f *SubscriptionLineItemFilter) FiltersSubscriptionsByPrice() bool {
+	if len(f.SubscriptionIDs) > 0 && len(f.SubscriptionIDs) <= MaxSubscriptionsPerProjection {
 		return false
 	}
-	if len(f.SubscriptionLineItemIDs) > 0 && len(f.SubscriptionLineItemIDs) <= PlanLineOwnerLimit {
+	if len(f.SubscriptionLineItemIDs) > 0 && len(f.SubscriptionLineItemIDs) <= MaxSubscriptionsPerProjection {
 		return false
 	}
 	return len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0
 }
 
-// PlanLineOwnerLimit bounds the subscriptions whose price schedules one search can load.
-const PlanLineOwnerLimit = 500
+// MaxSubscriptionsPerProjection bounds the subscriptions whose price schedules one search can load.
+const MaxSubscriptionsPerProjection = 500
 
-// ValidatePlanLineScope prevents a partial page or count when a search is too broad.
-func ValidatePlanLineScope(owners int) error {
-	if owners <= PlanLineOwnerLimit {
+// ValidateLineItemProjectionScope prevents a partial page or count when a search is too broad.
+func ValidateLineItemProjectionScope(owners int) error {
+	if owners <= MaxSubscriptionsPerProjection {
 		return nil
 	}
 	return ierr.NewError("too many subscriptions for plan charge search").
@@ -156,9 +156,9 @@ func ValidatePlanLineScope(owners int) error {
 		Mark(ierr.ErrValidation)
 }
 
-// PlanLineOwnerPeriods restricts recurring charges to the subscription cadence.
+// SubscriptionBillingPeriods narrows the subscription query for recurring charges.
 // Setup fees can belong to a subscription of any cadence.
-func (f *SubscriptionLineItemFilter) PlanLineOwnerPeriods() []BillingPeriod {
+func (f *SubscriptionLineItemFilter) SubscriptionBillingPeriods() []BillingPeriod {
 	if slices.Contains(f.BillingPeriods, string(BILLING_PERIOD_ONETIME)) {
 		return nil
 	}

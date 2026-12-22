@@ -6361,7 +6361,7 @@ func (s *BillingServiceSuite) TestLatestFixedReplacementBilling() {
 			b := a
 			b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
 			b.Amount = decimal.NewFromInt(160)
-			lines, err := sub.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+			lines, err := sub.LineItemsFromPlanPrices([]*price.Price{&a, &b}, "Growth", nil)
 			s.Require().NoError(err)
 			s.Require().Len(lines, 2)
 			sub.LineItems = lines

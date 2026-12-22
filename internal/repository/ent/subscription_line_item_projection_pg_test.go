@@ -107,7 +107,7 @@ func (p *planPricingFixture) projection(t *testing.T, ctx context.Context) {
 	_, lines, err := p.sr.GetWithLineItems(ctx, p.latest)
 	require.NoError(t, err)
 	require.Len(t, lines, 2)
-	require.Equal(t, p.latest, subscription.PlanLineOwner(lines[0].ID))
+	require.Equal(t, p.latest, subscription.ProjectedLineItemOwnerID(lines[0].ID))
 	require.Equal(t, p.old, lines[0].PriceID)
 	require.True(t, lines[0].EndDate.Equal(p.end))
 	require.True(t, lines[1].StartDate.Equal(p.end))

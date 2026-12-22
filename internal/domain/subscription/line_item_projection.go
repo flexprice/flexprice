@@ -14,12 +14,12 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-const planLinePrefix = "slp1_"
+const projectedLineItemIDPrefix = "slp1_"
 
-// PlanLineOwner extracts the subscription ID for a scoped lookup. Callers must
+// ProjectedLineItemOwnerID extracts the subscription ID for a scoped lookup. Callers must
 // match the entire ID against a resolved line before returning it.
-func PlanLineOwner(id string) string {
-	token, ok := strings.CutPrefix(id, planLinePrefix)
+func ProjectedLineItemOwnerID(id string) string {
+	token, ok := strings.CutPrefix(id, projectedLineItemIDPrefix)
 	if !ok || len(token) != 43 {
 		return ""
 	}
@@ -32,8 +32,8 @@ func PlanLineOwner(id string) string {
 	return types.UUID_PREFIX_SUBSCRIPTION + "_" + ulid.ULID(pair[:16]).String()
 }
 
-// PlanLineID identifies a specific rate version, even after it leaves the current schedule.
-func PlanLineID(subID, priceID string) (string, error) {
+// ProjectedLineItemID identifies a specific rate version, even after it leaves the current schedule.
+func ProjectedLineItemID(subID, priceID string) (string, error) {
 	var pair [32]byte
 	for i, part := range []struct{ id, prefix string }{{subID, types.UUID_PREFIX_SUBSCRIPTION}, {priceID, types.UUID_PREFIX_PRICE}} {
 		id, err := ulid.ParseStrict(strings.TrimPrefix(part.id, part.prefix+"_"))
@@ -43,13 +43,13 @@ func PlanLineID(subID, priceID string) (string, error) {
 		copy(pair[16*i:], id[:])
 	}
 
-	return planLinePrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
+	return projectedLineItemIDPrefix + base64.RawURLEncoding.EncodeToString(pair[:]), nil
 }
 
-// PlanBillingAnchor aligns Latest prices and usage reports with renewals.
+// BillingPeriodAnchor aligns Latest prices and usage reports with renewals.
 // For multi-day and multi-week cycles, the calendar anchor gives the clock
 // and weekday. The first renewal sets the phase of the repeating cycle.
-func (s *Subscription) PlanBillingAnchor() (time.Time, error) {
+func (s *Subscription) BillingPeriodAnchor() (time.Time, error) {
 	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
 		return s.BillingAnchor, nil
 	}
@@ -80,10 +80,10 @@ func (s *Subscription) PlanBillingAnchor() (time.Time, error) {
 	return first, nil
 }
 
-// ResolvePlanLines projects the eligible catalogue versions onto this subscription's
+// LineItemsFromPlanPrices projects the eligible catalogue versions onto this subscription's
 // billing calendar. A pending replacement cannot shorten a prepaid period.
-func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, meters map[string]string) ([]*SubscriptionLineItem, error) {
-	anchor, err := s.PlanBillingAnchor()
+func (s *Subscription) LineItemsFromPlanPrices(prices []*price.Price, planName string, meters map[string]string) ([]*SubscriptionLineItem, error) {
+	anchor, err := s.BillingPeriodAnchor()
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 			continue
 		}
 
-		item, err := s.projectPlanPrice(p, planName, meters[p.MeterID], opening)
+		item, err := s.lineItemFromPlanPrice(p, planName, meters[p.MeterID], opening)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +145,7 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 	return lines, nil
 }
 
-// MatchesPlanPrice selects the catalogue rates that can land on a latest subscription.
+// MatchesPlanPrice checks whether a published plan price applies to this subscription.
 func (s *Subscription) MatchesPlanPrice(p *price.Price) bool {
 	return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN && p.EntityID == s.PlanID && p.Status == types.StatusPublished &&
 		p.TenantID == s.TenantID && p.EnvironmentID == s.EnvironmentID && types.IsMatchingCurrency(p.Currency, s.Currency) &&
@@ -154,7 +154,7 @@ func (s *Subscription) MatchesPlanPrice(p *price.Price) bool {
 
 // Signup dates are whole seconds. A publication earlier in the signup second
 // belongs to the first period, but a later publication must not reopen it.
-func (s *Subscription) signupBoundary(t *time.Time) time.Time {
+func (s *Subscription) alignPriceDateToSignup(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
@@ -201,10 +201,10 @@ func ValidateLatestPlanPrice(p *price.Price) error {
 	}
 }
 
-func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName string, opening func(time.Time) time.Time) (*SubscriptionLineItem, error) {
+func (s *Subscription) lineItemFromPlanPrice(p *price.Price, planName, meterName string, opening func(time.Time) time.Time) (*SubscriptionLineItem, error) {
 	once := p.BillingPeriod == types.BILLING_PERIOD_ONETIME
-	start := s.signupBoundary(p.StartDate)
-	end := s.signupBoundary(p.EndDate)
+	start := s.alignPriceDateToSignup(p.StartDate)
+	end := s.alignPriceDateToSignup(p.EndDate)
 	if !end.IsZero() && !end.After(s.StartDate) || once && start.After(s.StartDate) {
 		return nil, nil
 	}
@@ -238,7 +238,7 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 		return nil, nil
 	}
 
-	id, err := PlanLineID(s.ID, p.ID)
+	id, err := ProjectedLineItemID(s.ID, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -283,16 +283,17 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 	return item, nil
 }
 
-// CurrentPlanLines removes charges whose service ended by the current period.
+// LineItemsSincePeriodStart drops charges that ended by the current period start, in place.
 // Scheduled rates remain visible. A setup fee can expire while its price is still on sale.
-func (s *Subscription) CurrentPlanLines(lines []*SubscriptionLineItem) []*SubscriptionLineItem {
+func (s *Subscription) LineItemsSincePeriodStart(lines []*SubscriptionLineItem) []*SubscriptionLineItem {
 	return slices.DeleteFunc(lines, func(line *SubscriptionLineItem) bool {
 		return !line.EndDate.IsZero() && !line.EndDate.After(s.CurrentPeriodStart)
 	})
 }
 
-// MatchesPlanFilter applies charge-specific predicates after owner selection.
-func (li *SubscriptionLineItem) MatchesPlanFilter(f *types.SubscriptionLineItemFilter) bool {
+// MatchesProjectionFilter applies charge filters after subscription selection.
+// Projected line items have a price type and cannot carry commitments.
+func (li *SubscriptionLineItem) MatchesProjectionFilter(f *types.SubscriptionLineItemFilter) bool {
 	return (f.IDAfter == "" || li.ID > f.IDAfter) &&
 		(len(f.SubscriptionLineItemIDs) == 0 || slices.Contains(f.SubscriptionLineItemIDs, li.ID)) &&
 		(len(f.PriceIDs) == 0 || slices.Contains(f.PriceIDs, li.PriceID)) &&
@@ -302,8 +303,8 @@ func (li *SubscriptionLineItem) MatchesPlanFilter(f *types.SubscriptionLineItemF
 		(!f.ActiveFilter || f.CurrentPeriodStart == nil || li.EndDate.IsZero() || li.EndDate.After(*f.CurrentPeriodStart))
 }
 
-// SortPlanLines orders a combined page before cutting the requested offset.
-func SortPlanLines(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemFilter) {
+// sortLineItems orders a combined page before cutting the requested offset.
+func sortLineItems(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemFilter) {
 	slices.SortFunc(lines, func(a, b *SubscriptionLineItem) int {
 		var cmp int
 		switch f.GetSort() {
@@ -333,9 +334,9 @@ func SortPlanLines(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemF
 	})
 }
 
-// PagePlanLines sorts an already filtered schedule and returns the requested window.
-func PagePlanLines(items []*SubscriptionLineItem, filter *types.SubscriptionLineItemFilter) []*SubscriptionLineItem {
-	SortPlanLines(items, filter)
+// PaginateLineItems sorts an already filtered schedule and returns the requested window.
+func PaginateLineItems(items []*SubscriptionLineItem, filter *types.SubscriptionLineItemFilter) []*SubscriptionLineItem {
+	sortLineItems(items, filter)
 	start := min(len(items), max(filter.GetOffset(), 0))
 	end := len(items)
 	if !filter.IsUnlimited() {

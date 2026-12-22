@@ -584,7 +584,7 @@ func (r *subscriptionRepository) loadSubscriptionLines(ctx context.Context, subs
 	}
 
 	if len(manual) < len(subs) {
-		if err := loadPlanLines(ctx, client, subs, nil); err != nil {
+		if err := loadLineItemsFromPlanPrices(ctx, client, subs, nil); err != nil {
 			SetSpanError(span, err)
 			return err
 		}

@@ -205,8 +205,8 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 	})
 	defer FinishSpan(span)
 
-	if owner := subscription.PlanLineOwner(id); owner != "" {
-		item, _, err := r.lookupPlanLine(ctx, owner, id)
+	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" {
+		item, _, err := r.lookupProjectedLineItem(ctx, owner, id)
 		if err != nil {
 			SetSpanError(span, err)
 			return nil, err
@@ -232,7 +232,7 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 
 	item, err := client.SubscriptionLineItem.Query().
 		Where(
-			visibleStoredLine(ctx),
+			visibleStoredLineItem(ctx),
 			subscriptionlineitem.ID(id),
 			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
 			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -271,7 +271,7 @@ func (r *subscriptionLineItemRepository) GetForUpdate(ctx context.Context, id st
 	})
 	defer FinishSpan(span)
 
-	if subscription.PlanLineOwner(id) != "" {
+	if subscription.ProjectedLineItemOwnerID(id) != "" {
 		err := types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
 		SetSpanError(span, err)
 		return nil, err
@@ -319,7 +319,7 @@ func (r *subscriptionLineItemRepository) GetForUpdate(ctx context.Context, id st
 	// Read on the same connection, so this sees the locked row.
 	item, err := client.SubscriptionLineItem.Query().
 		Where(
-			visibleStoredLine(ctx),
+			visibleStoredLineItem(ctx),
 			subscriptionlineitem.ID(id),
 			subscriptionlineitem.TenantID(tenantID),
 			subscriptionlineitem.EnvironmentID(environmentID),
@@ -609,13 +609,13 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		owners := []*subscription.Subscription{sub}
-		if err := loadPlanLines(ctx, r.client.Reader(ctx), owners, &sub.CurrentPeriodStart); err != nil {
+		if err := loadLineItemsFromPlanPrices(ctx, r.client.Reader(ctx), owners, &sub.CurrentPeriodStart); err != nil {
 			SetSpanError(span, err)
 			return nil, err
 		}
 
 		SetSpanSuccess(span)
-		return sub.CurrentPlanLines(owners[0].LineItems), nil
+		return sub.LineItemsSincePeriodStart(owners[0].LineItems), nil
 	}
 
 	r.log.Debug(ctx, "listing subscription line items by subscription",
@@ -656,8 +656,8 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 	})
 	defer FinishSpan(span)
 
-	if owner := subscription.PlanLineOwner(id); owner != "" {
-		item, lines, err := r.lookupPlanLine(ctx, owner, id)
+	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" {
+		item, lines, err := r.lookupProjectedLineItem(ctx, owner, id)
 		if err != nil {
 			SetSpanError(span, err)
 			return nil, err
@@ -718,7 +718,7 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 	items, err := client.SubscriptionLineItem.Query().
 		Where(
-			visibleStoredLine(ctx),
+			visibleStoredLineItem(ctx),
 			subscriptionlineitem.IDIn(ids...),
 			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
 			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -831,7 +831,7 @@ type lineItemSearch struct {
 }
 
 func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *types.SubscriptionLineItemFilter) (*lineItemSearch, error) {
-	owners, err := r.findPlanSubscriptions(ctx, filter)
+	owners, err := r.listLatestSubscriptionsWithLineItems(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -839,7 +839,7 @@ func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *
 	var lines []*subscription.SubscriptionLineItem
 	for _, owner := range owners {
 		for _, item := range owner.LineItems {
-			if item.MatchesPlanFilter(filter) {
+			if item.MatchesProjectionFilter(filter) {
 				lines = append(lines, item)
 			}
 		}
@@ -861,7 +861,7 @@ func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *
 	}
 
 	query = r.queryOpts.ApplySortFilter(query, subscriptionlineitem.FieldID, filter.GetOrder())
-	query, err = withPlanLines(ctx, query, lines)
+	query, err = withProjectedLineItems(ctx, query, lines)
 	if err != nil {
 		return nil, err
 	}
@@ -884,7 +884,7 @@ func (s *lineItemSearch) count(ctx context.Context) (int, error) {
 
 func (s *lineItemSearch) page(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
 	if s.query == nil {
-		return subscription.PagePlanLines(s.projected, filter), nil
+		return subscription.PaginateLineItems(s.projected, filter), nil
 	}
 
 	rows, err := ApplyPagination(s.query, filter, SubscriptionLineItemQueryOptions{}).All(ctx)

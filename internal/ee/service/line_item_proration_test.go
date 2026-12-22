@@ -1381,7 +1381,7 @@ func (s *LineItemProrationServiceSuite) TestLatestCancellationAfterPlanRateRepla
 	b.Amount = decimal.NewFromInt(160)
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &a))
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &b))
-	lines, err := sub.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+	lines, err := sub.LineItemsFromPlanPrices([]*price.Price{&a, &b}, "Growth", nil)
 	s.Require().NoError(err)
 	s.Require().Len(lines, 2)
 	s.recordBilledPeriod(lines[0].ID, a.Amount, start, end)
@@ -1409,7 +1409,7 @@ func (s *LineItemProrationServiceSuite) TestLatestCancellationCreditsPrepaidRene
 	next.ParentPriceID, next.StartDate, next.EndDate = paid.ID, &start, nil
 	next.Amount = decimal.NewFromInt(160)
 	s.Require().NoError(s.GetStores().PriceRepo.CreateBulk(ctx, []*price.Price{paid, next}))
-	lines, err := sub.ResolvePlanLines([]*price.Price{paid, next}, "Growth", nil)
+	lines, err := sub.LineItemsFromPlanPrices([]*price.Price{paid, next}, "Growth", nil)
 	s.Require().NoError(err)
 	s.Require().Len(lines, 2)
 	s.recordBilledPeriod(lines[0].ID, paid.Amount, sub.StartDate, start)
