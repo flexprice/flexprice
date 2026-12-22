@@ -5834,14 +5834,16 @@
           "modify_subscription",
           "wallet_topup",
           "add_addon",
-          "pay_invoice"
+          "pay_invoice",
+          "change_plan"
         ],
         "x-enum-varnames": [
           "CheckoutActionCreateSubscription",
           "CheckoutActionModifySubscription",
           "CheckoutActionWalletTopup",
           "CheckoutActionAddAddon",
-          "CheckoutActionPayInvoice"
+          "CheckoutActionPayInvoice",
+          "CheckoutActionChangePlan"
         ],
         "x-speakeasy-name-override": "CheckoutAction"
       },

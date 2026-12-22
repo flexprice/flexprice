@@ -598,7 +598,8 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 				target = s.td.pro.ID
 			}
 
-			_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(target, types.ProrationBehaviorCreateProrations), time.Now().UTC())
+			req := s.changeRequest(target, types.ProrationBehaviorCreateProrations)
+			_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
 			s.Error(err, tt.because)
 
 			after, getErr := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)

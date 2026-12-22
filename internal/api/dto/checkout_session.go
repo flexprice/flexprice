@@ -131,6 +131,12 @@ func (r *CreateCheckoutSessionRequest) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
+	if r.Action == types.CheckoutActionChangePlan {
+		return ierr.NewError("change_plan is not supported via create checkout session").
+			WithHint("Plan-change checkout sessions are created by the plan-change flow").
+			Mark(ierr.ErrValidation)
+	}
+
 	if cfg := r.Configuration.CreateSubscriptionParams; cfg != nil && cfg.SubscriptionID != "" {
 		return ierr.NewError("subscription_id is not supported via create checkout session").
 			WithHint("Use POST /subscriptions with a checkout object to gate an existing draft subscription").

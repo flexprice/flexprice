@@ -12,7 +12,7 @@
 2. **Entitlement derivation** aligns feature access snapshots against plan + addon overlays (`EntitlementService` synergy).
 3. **Trial / paused / resumed** nuances encoded in specialized types (`types/pause_mode.go`, subscription schema mixins).
 4. **Renewal ticks** orchestrated primarily through Temporal workflows & schedules — HTTP cron endpoints exist but are secondary helpers.
-5. **Amendments** route through layered services (change vs modification vs schedules) emphasizing non-breaking migration of billing anchors.
+5. **Amendments** route through layered services (change vs modification vs schedules) emphasizing non-breaking migration of billing anchors. A plan change may execute pay-first: a positive net charge creates a checkout session holding the frozen change before the plan swap applies. The applied checkpoint, quoted line-item identities and transition events persist with the plan swap; settlement retries remain recoverable after checkout expiry. Callers that resolve policies from a subscription read earlier than execution (for example a portal transition rule) pass the observed source plan to the pay-first path; a subscription that moved off that plan before the execution lock is rejected rather than applying rules resolved for a different source plan, and paid completion independently refuses any quote whose frozen `from_plan_id`, period or target prices no longer match. Scheduled plan-change execution and cancellation serialize on the subscription lock and re-read the schedule before changing it.
 6. **Cancellation & dunning semantics** interplay with alerting (`alert_logs`) and wallets where credits applied.
 
 Dominant hotspot: **`internal/ee/service/subscription.go`** (multi-thousand-line orchestrator—see hotspots doc).
