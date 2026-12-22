@@ -36,8 +36,8 @@ type RunService interface {
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error
 	CheckRunNotFinal(ctx context.Context, runID, stepID string) error
-	// GetRunForDelivery reads a run and its workflow without the workflows gate, so webhooks still go out after a switch-off.
-	GetRunForDelivery(ctx context.Context, id string) (*workflow.WorkflowRun, *workflow.WorkflowDefinition, error)
+	// GetRunForDelivery reads a run without the workflows gate, so webhooks still go out after a switch-off.
+	GetRunForDelivery(ctx context.Context, id string) (*workflow.WorkflowRun, error)
 }
 
 type runService struct {
@@ -113,7 +113,7 @@ func (s *runService) CreateRun(ctx context.Context, req dto.CreateWorkflowRunReq
 		return s.replay(ctx, f, raced)
 	}
 
-	return s.start(ctx, f, run, version.Version, def)
+	return s.start(ctx, run, def)
 }
 
 // insertRun inserts the run, or returns the row another request with the same key inserted first.
@@ -135,7 +135,7 @@ func (s *runService) insertRun(ctx context.Context, run *workflow.WorkflowRun, k
 
 // replay returns the run an idempotency key already created, or starts it if its start never went through.
 func (s *runService) replay(ctx context.Context, f *workflow.WorkflowDefinition, run *workflow.WorkflowRun) (*dto.WorkflowRunResponse, bool, error) {
-	version, def, err := s.loadVersion(ctx, run.WorkflowDefinitionVersionID)
+	_, def, err := s.loadVersion(ctx, run.WorkflowDefinitionVersionID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -147,14 +147,14 @@ func (s *runService) replay(ctx context.Context, f *workflow.WorkflowDefinition,
 				return nil, false, err
 			}
 		}
-		return dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version), true, nil
+		return dto.ToWorkflowRunResponse(run), true, nil
 	}
 
 	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), def.Entities(s.catalog), "run", f.LookupKey); err != nil {
 		return nil, false, err
 	}
 
-	resp, _, err := s.start(ctx, f, run, version.Version, def)
+	resp, _, err := s.start(ctx, run, def)
 	if err != nil {
 		return nil, false, err
 	}
@@ -176,7 +176,7 @@ func (s *runService) loadVersion(ctx context.Context, versionID string) (*workfl
 }
 
 // start starts the run's workflow; a start that already went through, from a same-key retry, is recorded as is.
-func (s *runService) start(ctx context.Context, f *workflow.WorkflowDefinition, run *workflow.WorkflowRun, version int, def *engine.Definition) (*dto.WorkflowRunResponse, bool, error) {
+func (s *runService) start(ctx context.Context, run *workflow.WorkflowRun, def *engine.Definition) (*dto.WorkflowRunResponse, bool, error) {
 	temporal := temporalservice.GetGlobalTemporalService()
 	if temporal == nil {
 		return nil, false, ierr.NewError("temporal service not initialized").
@@ -196,7 +196,7 @@ func (s *runService) start(ctx context.Context, f *workflow.WorkflowDefinition, 
 
 	started, err := temporal.StartUniqueWorkflow(ctx, options, types.TemporalRunWorkflow, input)
 	if err == nil {
-		return s.recordStart(ctx, f, run, version, started.GetRunID()), false, nil
+		return s.recordStart(ctx, run, started.GetRunID()), false, nil
 	}
 
 	if !ierr.IsAlreadyExists(err) {
@@ -213,7 +213,7 @@ func (s *runService) start(ctx context.Context, f *workflow.WorkflowDefinition, 
 			WithHint(workflowRunStartFailedHint).
 			Mark(ierr.ErrInternal)
 	}
-	return s.recordStart(ctx, f, run, version, state.RunID), false, nil
+	return s.recordStart(ctx, run, state.RunID), false, nil
 }
 
 func (s *runService) workflowInput(ctx context.Context, run *workflow.WorkflowRun, def *engine.Definition) (runner.RunWorkflowInput, error) {
@@ -243,12 +243,12 @@ func (s *runService) workflowInput(ctx context.Context, run *workflow.WorkflowRu
 }
 
 // recordStart stores the Temporal run id after a start; the run already started, so a failure is only logged.
-func (s *runService) recordStart(ctx context.Context, f *workflow.WorkflowDefinition, run *workflow.WorkflowRun, version int, temporalRunID string) *dto.WorkflowRunResponse {
+func (s *runService) recordStart(ctx context.Context, run *workflow.WorkflowRun, temporalRunID string) *dto.WorkflowRunResponse {
 	if err := s.WorkflowRunRepo.SetTemporalRunID(ctx, run.ID, temporalRunID); err != nil {
 		s.Logger.Error(ctx, "failed to record workflow run start", "error", err, "workflow_run_id", run.ID)
 	}
 	run.TemporalRunID = lo.ToPtr(temporalRunID)
-	return dto.ToWorkflowRunResponse(run, f.LookupKey, version)
+	return dto.ToWorkflowRunResponse(run)
 }
 
 // workflowClosed reports whether a started run's workflow is no longer running; unknown is not closed.
@@ -307,6 +307,11 @@ func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand)
 		run = updated
 	}
 
+	resp := dto.ToWorkflowRunResponse(run)
+	if !expand.Has(types.ExpandWorkflowDefinition) {
+		return resp, nil
+	}
+
 	f, err := s.WorkflowDefinitionRepo.Get(ctx, run.WorkflowDefinitionID)
 	if err != nil {
 		return nil, err
@@ -315,11 +320,6 @@ func (s *runService) GetRun(ctx context.Context, id string, expand types.Expand)
 	version, err := s.WorkflowVersionRepo.Get(ctx, run.WorkflowDefinitionVersionID)
 	if err != nil {
 		return nil, err
-	}
-
-	resp := dto.ToWorkflowRunResponse(run, f.LookupKey, version.Version)
-	if !expand.Has(types.ExpandWorkflowDefinition) {
-		return resp, nil
 	}
 
 	def, err := engine.ParseDefinition(version.Definition)
@@ -357,29 +357,9 @@ func (s *runService) ListRuns(ctx context.Context, filter *types.WorkflowRunFilt
 		return nil, err
 	}
 
-	workflowDefinitionIDs := make([]string, 0, len(runs))
-	versionIDs := make([]string, 0, len(runs))
-	for _, run := range runs {
-		workflowDefinitionIDs = append(workflowDefinitionIDs, run.WorkflowDefinitionID)
-		versionIDs = append(versionIDs, run.WorkflowDefinitionVersionID)
-	}
-	definitions, err := s.WorkflowDefinitionRepo.ListByIDs(ctx, lo.Uniq(workflowDefinitionIDs))
-	if err != nil {
-		return nil, err
-	}
-	lookupKeys := make(map[string]string, len(definitions))
-	for _, f := range definitions {
-		lookupKeys[f.ID] = f.LookupKey
-	}
-
-	versionNumbers, err := s.WorkflowVersionRepo.ListNumbersByIDs(ctx, lo.Uniq(versionIDs))
-	if err != nil {
-		return nil, err
-	}
-
 	items := make([]*dto.WorkflowRunResponse, 0, len(runs))
 	for _, run := range runs {
-		items = append(items, dto.ToWorkflowRunResponse(run, lookupKeys[run.WorkflowDefinitionID], versionNumbers[run.WorkflowDefinitionVersionID]))
+		items = append(items, dto.ToWorkflowRunResponse(run))
 	}
 
 	return &dto.ListWorkflowRunsResponse{
@@ -477,16 +457,6 @@ func (s *runService) publishRunEvent(ctx context.Context, run *workflow.Workflow
 	})
 }
 
-func (s *runService) GetRunForDelivery(ctx context.Context, id string) (*workflow.WorkflowRun, *workflow.WorkflowDefinition, error) {
-	run, err := s.WorkflowRunRepo.Get(ctx, id)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	f, err := s.WorkflowDefinitionRepo.Get(ctx, run.WorkflowDefinitionID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return run, f, nil
+func (s *runService) GetRunForDelivery(ctx context.Context, id string) (*workflow.WorkflowRun, error) {
+	return s.WorkflowRunRepo.Get(ctx, id)
 }

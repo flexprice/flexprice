@@ -56,9 +56,7 @@ func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinition
 type WorkflowRunResponse struct {
 	ID                          string                  `json:"id"`
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`
-	WorkflowDefinitionLookupKey string                  `json:"workflow_definition_lookup_key"`
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
-	WorkflowDefinitionVersion   int                     `json:"workflow_definition_version"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
 	Input                       map[string]interface{}  `json:"input"`
 	Status                      types.WorkflowRunStatus `json:"status"`
@@ -67,6 +65,7 @@ type WorkflowRunResponse struct {
 	StartedAt                   *time.Time              `json:"started_at"`
 	CompletedAt                 *time.Time              `json:"completed_at"`
 	CreatedAt                   time.Time               `json:"created_at"`
+	UpdatedAt                   time.Time               `json:"updated_at"`
 	// WorkflowDefinition is returned only when expanded.
 	WorkflowDefinition *WorkflowRunDefinitionResponse `json:"workflow_definition,omitempty"`
 }
@@ -77,13 +76,11 @@ type WorkflowRunDefinitionResponse struct {
 	Version *WorkflowDefinitionVersionResponse `json:"version"`
 }
 
-func ToWorkflowRunResponse(run *workflow.WorkflowRun, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
+func ToWorkflowRunResponse(run *workflow.WorkflowRun) *WorkflowRunResponse {
 	return &WorkflowRunResponse{
 		ID:                          run.ID,
 		WorkflowDefinitionID:        run.WorkflowDefinitionID,
-		WorkflowDefinitionLookupKey: workflowDefinitionLookupKey,
 		WorkflowDefinitionVersionID: run.WorkflowDefinitionVersionID,
-		WorkflowDefinitionVersion:   workflowDefinitionVersion,
 		IdempotencyKey:              run.IdempotencyKey,
 		Input:                       run.Input,
 		Status:                      run.RunStatus,
@@ -92,6 +89,7 @@ func ToWorkflowRunResponse(run *workflow.WorkflowRun, workflowDefinitionLookupKe
 		StartedAt:                   run.StartedAt,
 		CompletedAt:                 run.CompletedAt,
 		CreatedAt:                   run.CreatedAt,
+		UpdatedAt:                   run.UpdatedAt,
 	}
 }
 

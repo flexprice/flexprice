@@ -8452,9 +8452,6 @@
           "workflow_definition_id": {
             "type": "string"
           },
-          "workflow_definition_lookup_key": {
-            "type": "string"
-          },
           "workflow_definition_version_id": {
             "type": "string"
           }

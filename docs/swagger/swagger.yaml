@@ -13571,16 +13571,14 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.WorkflowRunStatus'
+      updated_at:
+        type: string
       workflow_definition:
         allOf:
         - $ref: '#/definitions/WorkflowRunDefinitionResponse'
         description: WorkflowDefinition is returned only when expanded.
       workflow_definition_id:
         type: string
-      workflow_definition_lookup_key:
-        type: string
-      workflow_definition_version:
-        type: integer
       workflow_definition_version_id:
         type: string
     type: object
@@ -21384,8 +21382,6 @@ definitions:
       status:
         $ref: '#/definitions/types.WorkflowRunStatus'
       workflow_definition_id:
-        type: string
-      workflow_definition_lookup_key:
         type: string
       workflow_definition_version_id:
         type: string
