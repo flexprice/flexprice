@@ -65,7 +65,6 @@ type meterUsageTrackingService struct {
 	lazyPubSub          pubsub.PubSub
 	bulkPubSub          pubsub.PubSub
 	rollupConfigs       usageanalytics.RollupConfigRepository
-	expandedUsage       usageanalytics.ExpandedUsageRepository
 	meterUsageRepo      events.MeterUsageRepository
 	expressionEvaluator expression.Evaluator
 	analyticsPublisher  analytics.MeterUsageSinkPublisher
@@ -77,14 +76,12 @@ func NewMeterUsageTrackingService(
 	params ServiceParams,
 	meterUsageRepo events.MeterUsageRepository,
 	rollupConfigs usageanalytics.RollupConfigRepository,
-	expandedUsage usageanalytics.ExpandedUsageRepository,
 	analyticsPublisher analytics.MeterUsageSinkPublisher,
 	deletionWindow EventDeletionWindowService,
 ) MeterUsageTrackingService {
 	svc := &meterUsageTrackingService{
 		ServiceParams:       params,
 		rollupConfigs:       rollupConfigs,
-		expandedUsage:       expandedUsage,
 		meterUsageRepo:      meterUsageRepo,
 		expressionEvaluator: expression.NewCELEvaluator(),
 		analyticsPublisher:  analyticsPublisher,

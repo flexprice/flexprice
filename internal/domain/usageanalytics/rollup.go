@@ -36,12 +36,6 @@ type RollupConfigRepository interface {
 	SetLifecycle(ctx context.Context, c *RollupConfig) (*RollupConfig, error)
 }
 
-// BackfillCursor identifies the last canonical row read within one UTC event day.
-type BackfillCursor struct {
-	Customer, Meter, ID string
-	Timestamp           time.Time
-}
-
 type ExpandedUsage struct {
 	Record        *events.MeterUsage
 	LocalDayStart time.Time
@@ -49,6 +43,8 @@ type ExpandedUsage struct {
 	Slots         [8]string
 }
 
-type ExpandedUsageRepository interface {
+type MeterUsageExpandedRepository interface {
 	BulkInsert(ctx context.Context, rows []ExpandedUsage) error
+	ListDailyRollupPartitionsToRebuild(ctx context.Context) ([]time.Time, error)
+	RebuildDailyRollupPartition(ctx context.Context, partitionDate time.Time) error
 }

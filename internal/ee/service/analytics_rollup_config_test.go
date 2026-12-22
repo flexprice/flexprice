@@ -54,7 +54,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	svc.InMemoryCache = cache.NewInMemoryCache()
 	svc.rollupConfigs = &testutil.InMemoryRollupConfigStore{}
 	sink := &testutil.InMemoryExpandedUsageStore{}
-	svc.expandedUsage = sink
+	svc.MeterUsageExpandedRepo = sink
 	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs)
 	t.Cleanup(func() {
 		svc.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", "cust_1"))

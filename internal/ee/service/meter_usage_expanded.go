@@ -64,7 +64,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	if len(rows) == 0 {
 		return
 	}
-	if err := s.expandedUsage.BulkInsert(ctx, rows); err != nil {
+	if err := s.MeterUsageExpandedRepo.BulkInsert(ctx, rows); err != nil {
 		s.Logger.Error(ctx, "expanded usage insert requires repair", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
 	}
 }

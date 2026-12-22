@@ -15,7 +15,7 @@ import (
 
 func TestExpandedUsageDaily_Integration(t *testing.T) {
 	store := newRealClickHouseTestStore(t)
-	repo := NewExpandedUsageRepository(store)
+	repo := NewMeterUsageExpandedRepository(store)
 	tenant := uuid.NewString()
 	ctx := types.SetEnvironmentID(context.WithValue(context.Background(), types.CtxTenantID, tenant), "env")
 	stamp := time.Now().UTC()

@@ -12,7 +12,6 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
-	chrepo "github.com/flexprice/flexprice/internal/repository/clickhouse"
 	addonActivities "github.com/flexprice/flexprice/internal/temporal/activities/addon"
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
 	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
@@ -371,7 +370,7 @@ func RegisterWorkflowsAndActivities(
 	marketplaceFlushActivities := marketplaceActivities.NewFlushActivities(params, mktplaceReporter, entityScope, params.Logger)
 
 	cronBundle := &cronActivityBundle{
-		analyticsBackfill:            &service.AnalyticsBackfillActivities{Params: params, Store: chrepo.NewAnalyticsBackfillStore(chStore)},
+		analyticsBackfill:            &service.AnalyticsBackfillActivities{Params: params},
 		creditGrant:                  cronActivities.NewCreditGrantActivities(creditGrantService, params.Logger),
 		subscription:                 cronActivities.NewSubscriptionCronActivities(subscriptionService, params.Logger),
 		walletCreditExpiry:           cronActivities.NewWalletCreditExpiryActivities(walletService, tenantService, environmentService, params.Logger),
@@ -754,12 +753,12 @@ func buildWorkerConfig(
 			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
-			cron.analyticsBackfill.AnalyticsBackfillDays,
-			cron.analyticsBackfill.AnalyticsRollupDays,
-			cron.analyticsBackfill.RebuildAnalyticsPartition,
-			cron.analyticsBackfill.BackfillAnalyticsDay,
-			cron.analyticsBackfill.LoadAnalyticsBackfillScope,
-			cron.analyticsBackfill.PublishAnalyticsBackfill,
+			cron.analyticsBackfill.ListMeterUsageDaysToBackfill,
+			cron.analyticsBackfill.ListDailyRollupPartitionsToRebuild,
+			cron.analyticsBackfill.RebuildDailyRollupPartition,
+			cron.analyticsBackfill.BackfillExpandedMeterUsageForDay,
+			cron.analyticsBackfill.LoadAnalyticsBackfillConfig,
+			cron.analyticsBackfill.MarkAnalyticsBackfillComplete,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
 			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,

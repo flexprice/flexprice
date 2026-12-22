@@ -2,8 +2,10 @@ package testutil
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -88,4 +90,12 @@ type InMemoryExpandedUsageStore struct {
 func (s *InMemoryExpandedUsageStore) BulkInsert(_ context.Context, rows []usageanalytics.ExpandedUsage) error {
 	s.Batches = append(s.Batches, rows)
 	return s.Err
+}
+
+// The ingestion test store has no ClickHouse rollup partitions.
+func (*InMemoryExpandedUsageStore) ListDailyRollupPartitionsToRebuild(context.Context) ([]time.Time, error) {
+	return nil, errors.ErrUnsupported
+}
+func (*InMemoryExpandedUsageStore) RebuildDailyRollupPartition(context.Context, time.Time) error {
+	return errors.ErrUnsupported
 }

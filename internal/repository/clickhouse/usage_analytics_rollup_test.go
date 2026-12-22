@@ -90,7 +90,7 @@ func TestUsageRollupMixed_Integration(t *testing.T) {
 		rows = append(rows, usageanalytics.ExpandedUsage{Record: m, LocalDayStart: item.stamp.Truncate(24 * time.Hour), Slots: [8]string{0: item.project, 7: item.app}})
 	}
 	require.NoError(t, raw.BulkInsertMeterUsage(ctx, records))
-	require.NoError(t, NewExpandedUsageRepository(store).BulkInsert(ctx, rows))
+	require.NoError(t, NewMeterUsageExpandedRepository(store).BulkInsert(ctx, rows))
 	compare := func() *usageanalytics.Result {
 		t.Helper()
 		rawParams := *p

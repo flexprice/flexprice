@@ -9,20 +9,10 @@ import (
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/ext"
-	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
 )
-
-// AnalyticsBackfillStore uses the same connection and insert layout as live ingestion.
-type AnalyticsBackfillStore struct{ expandedUsageRepository }
-
-func NewAnalyticsBackfillStore(store *clickhouse.ClickHouseStore) *AnalyticsBackfillStore {
-	return &AnalyticsBackfillStore{expandedUsageRepository{store: store}}
-}
 
 func backfillQuery(ctx context.Context) context.Context {
 	return ch.Context(ctx, ch.WithSettings(ch.Settings{
@@ -36,33 +26,19 @@ func backfillQuery(ctx context.Context) context.Context {
 }
 
 // Only scan days present in canonical usage, including future-dated events.
-func (r *AnalyticsBackfillStore) Days(ctx context.Context, before time.Time) ([]time.Time, error) {
-	rows, err := r.store.GetConn().Query(backfillQuery(ctx), `SELECT DISTINCT toStartOfDay(timestamp,'UTC') AS day
- FROM meter_usage WHERE tenant_id=? AND environment_id=? AND ingested_at < ? ORDER BY day`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), before)
-	if err != nil {
-		return nil, err
-	}
-	return scanAnalyticsDays(rows)
-}
-
-func scanAnalyticsDays(rows driver.Rows) ([]time.Time, error) {
-	defer rows.Close()
-	var days []time.Time
-	for rows.Next() {
-		var day time.Time
-		if err := rows.Scan(&day); err != nil {
-			return nil, err
-		}
-		days = append(days, day.UTC())
-	}
-	return days, rows.Err()
+func (r *MeterUsageRepository) ListMeterUsageDaysToBackfill(ctx context.Context, liveIngestionFrom time.Time) ([]time.Time, error) {
+	const query = `SELECT arraySort(groupUniqArray(toStartOfDay(timestamp, 'UTC')))
+ FROM meter_usage WHERE tenant_id=? AND environment_id=? AND ingested_at < ?`
+	var eventDays []time.Time
+	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), liveIngestionFrom).Scan(&eventDays)
+	return eventDays, err
 }
 
 const backfillPageSize = 10000
 
-// Page advances by the complete replacement key. A retry after an uncertain
+// ReadMeterUsagePage advances by the complete replacement key. A retry after an uncertain
 // acknowledgement checks durable expanded rows before sending anything again.
-func (r *AnalyticsBackfillStore) Page(ctx context.Context, day, cutover time.Time, cursor *usageanalytics.BackfillCursor) ([]*events.MeterUsage, *usageanalytics.BackfillCursor, error) {
+func (r *MeterUsageRepository) ReadMeterUsagePage(ctx context.Context, day, cutover time.Time, cursor *events.BackfillCursor) ([]*events.MeterUsage, *events.BackfillCursor, error) {
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	end := day.Add(24 * time.Hour)
 	query := `SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,properties
@@ -98,17 +74,17 @@ func (r *AnalyticsBackfillStore) Page(ctx context.Context, day, cutover time.Tim
 	if len(records) == 0 {
 		return nil, nil, nil
 	}
-	var next *usageanalytics.BackfillCursor
+	var next *events.BackfillCursor
 	if len(records) == backfillPageSize {
 		last := records[len(records)-1]
-		next = &usageanalytics.BackfillCursor{Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(), ID: last.ID}
+		next = &events.BackfillCursor{Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(), ID: last.ID}
 	}
 	missing, err := r.missingRows(ctx, day, records)
 	return missing, next, err
 }
 
 // Send the replacement keys as native data. Inlining 10k event IDs can exceed max_query_size.
-func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time, records []*events.MeterUsage) ([]*events.MeterUsage, error) {
+func (r *MeterUsageRepository) missingRows(ctx context.Context, day time.Time, records []*events.MeterUsage) ([]*events.MeterUsage, error) {
 	keys, err := ext.NewTable("backfill_keys", ext.Column("customer", "String"), ext.Column("stamp", "DateTime('UTC')"), ext.Column("meter", "String"), ext.Column("event_id", "String"))
 	if err != nil {
 		return nil, err
@@ -126,9 +102,9 @@ func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time,
 		return nil, err
 	}
 	defer existing.Close()
-	seen := make(map[usageanalytics.BackfillCursor]bool)
+	seen := make(map[events.BackfillCursor]bool)
 	for existing.Next() {
-		var k usageanalytics.BackfillCursor
+		var k events.BackfillCursor
 		if err := existing.Scan(&k.Customer, &k.Meter, &k.Timestamp, &k.ID); err != nil {
 			return nil, err
 		}
@@ -140,26 +116,25 @@ func (r *AnalyticsBackfillStore) missingRows(ctx context.Context, day time.Time,
 	}
 	missing := records[:0]
 	for _, m := range records {
-		if !seen[usageanalytics.BackfillCursor{Customer: m.ExternalCustomerID, Meter: m.MeterID, Timestamp: m.Timestamp.UTC(), ID: m.ID}] {
+		if !seen[events.BackfillCursor{Customer: m.ExternalCustomerID, Meter: m.MeterID, Timestamp: m.Timestamp.UTC(), ID: m.ID}] {
 			missing = append(missing, m)
 		}
 	}
 	return missing, nil
 }
 
-// RollupDays finds affected partitions even when an earlier run completed expansion.
-func (r *AnalyticsBackfillStore) RollupDays(ctx context.Context) ([]time.Time, error) {
-	rows, err := r.store.GetConn().Query(backfillQuery(ctx), `SELECT DISTINCT toStartOfDay(local_day_start,'UTC') AS day
- FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1 ORDER BY day`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	if err != nil {
-		return nil, err
-	}
-	return scanAnalyticsDays(rows)
+// ListDailyRollupPartitionsToRebuild finds affected partitions even when an earlier run completed expansion.
+func (r *meterUsageExpandedRepository) ListDailyRollupPartitionsToRebuild(ctx context.Context) ([]time.Time, error) {
+	const query = `SELECT arraySort(groupUniqArray(toStartOfDay(local_day_start, 'UTC')))
+ FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1`
+	var partitionDates []time.Time
+	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)).Scan(&partitionDates)
+	return partitionDates, err
 }
 
-// RebuildPartition replaces all customers in one physical partition. Each attempt
+// RebuildDailyRollupPartition replaces all customers in one physical partition. Each attempt
 // stages from scratch, including live rows that share the same bucket date.
-func (r *AnalyticsBackfillStore) RebuildPartition(ctx context.Context, day time.Time) error {
+func (r *meterUsageExpandedRepository) RebuildDailyRollupPartition(ctx context.Context, day time.Time) error {
 	conn := r.store.GetConn()
 	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	end := day.Add(24 * time.Hour)
@@ -187,15 +162,10 @@ func (r *AnalyticsBackfillStore) RebuildPartition(ctx context.Context, day time.
 	if err := conn.Exec(ctx, `ALTER TABLE analytics_rollup_daily REPLACE PARTITION (?,?,?) FROM `+stage, tenant, env, day.Year()*10000+int(day.Month())*100+day.Day()); err != nil {
 		return err
 	}
-	return r.VerifyBuckets(ctx, day)
-}
-
-// VerifyBuckets checks the published table at the exact MV grain.
-func (r *AnalyticsBackfillStore) VerifyBuckets(ctx context.Context, day time.Time) error {
 	return r.verifyBuckets(ctx, day, "analytics_rollup_daily")
 }
 
-func (r *AnalyticsBackfillStore) verifyBuckets(ctx context.Context, day time.Time, table string) error {
+func (r *meterUsageExpandedRepository) verifyBuckets(ctx context.Context, day time.Time, table string) error {
 	query := `SELECT count() FROM (
  SELECT external_customer_id,meter_id,bucket_start,f1,f2,f3,f4,f5,f6,f7,f8 FROM (
  SELECT external_customer_id,meter_id,local_day_start AS bucket_start,f1,f2,f3,f4,f5,f6,f7,f8,
@@ -213,7 +183,7 @@ func (r *AnalyticsBackfillStore) verifyBuckets(ctx context.Context, day time.Tim
 	return r.check(ctx, query, tenant, env, day, end.Add(48*time.Hour), day, end, tenant, env, day, end)
 }
 
-func (r *AnalyticsBackfillStore) check(ctx context.Context, query string, args ...any) error {
+func (r *meterUsageExpandedRepository) check(ctx context.Context, query string, args ...any) error {
 	var unmatched uint64
 	if err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, args...).Scan(&unmatched); err != nil {
 		return err

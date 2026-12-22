@@ -171,7 +171,7 @@ func main() {
 			repository.NewProcessedEventRepository,
 			repository.NewMeterUsageRepository,
 			repository.NewRollupConfigRepository,
-			repository.NewExpandedUsageRepository,
+			repository.NewMeterUsageExpandedRepository,
 			repository.NewUsageAnalyticsRepository,
 			repository.NewActivityRepository,
 			repository.NewMeterRepository,

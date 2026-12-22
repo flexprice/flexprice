@@ -9,13 +9,13 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-type expandedUsageRepository struct{ store *clickhouse.ClickHouseStore }
+type meterUsageExpandedRepository struct{ store *clickhouse.ClickHouseStore }
 
-func NewExpandedUsageRepository(store *clickhouse.ClickHouseStore) usageanalytics.ExpandedUsageRepository {
-	return &expandedUsageRepository{store: store}
+func NewMeterUsageExpandedRepository(store *clickhouse.ClickHouseStore) usageanalytics.MeterUsageExpandedRepository {
+	return &meterUsageExpandedRepository{store: store}
 }
 
-func (r *expandedUsageRepository) BulkInsert(ctx context.Context, rows []usageanalytics.ExpandedUsage) error {
+func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []usageanalytics.ExpandedUsage) error {
 	if len(rows) == 0 {
 		return nil
 	}

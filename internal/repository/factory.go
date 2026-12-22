@@ -455,6 +455,6 @@ func NewRollupConfigRepository(p RepositoryParams) usageanalytics.RollupConfigRe
 	return entRepo.NewRollupConfigRepository(p.EntClient, p.RedisCache)
 }
 
-func NewExpandedUsageRepository(p RepositoryParams) usageanalytics.ExpandedUsageRepository {
-	return clickhouseRepo.NewExpandedUsageRepository(p.ClickHouseDB)
+func NewMeterUsageExpandedRepository(p RepositoryParams) usageanalytics.MeterUsageExpandedRepository {
+	return clickhouseRepo.NewMeterUsageExpandedRepository(p.ClickHouseDB)
 }

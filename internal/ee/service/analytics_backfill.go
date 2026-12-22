@@ -14,134 +14,134 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-type AnalyticsBackfillStore interface {
-	Days(context.Context, time.Time) ([]time.Time, error)
-	Page(context.Context, time.Time, time.Time, *usageanalytics.BackfillCursor) ([]*events.MeterUsage, *usageanalytics.BackfillCursor, error)
-	BulkInsert(context.Context, []usageanalytics.ExpandedUsage) error
-	RollupDays(context.Context) ([]time.Time, error)
-	RebuildPartition(context.Context, time.Time) error
-}
-
 type AnalyticsBackfillActivities struct {
 	Params ServiceParams
-	Store  AnalyticsBackfillStore
 }
 
-func (a *AnalyticsBackfillActivities) lookup(ctx context.Context, in models.AnalyticsBackfill) (context.Context, *usageanalytics.RollupConfig, error) {
-	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
+func (a *AnalyticsBackfillActivities) loadPublishedRollupConfig(ctx context.Context, input models.AnalyticsBackfillConfig) (context.Context, *usageanalytics.RollupConfig, error) {
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, input.TenantID), input.EnvironmentID)
 	if err := validateRollupScope(ctx); err != nil {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("missing tenant or environment", "InvalidBackfill", err)
 	}
-	cfg, err := a.Params.RollupConfigs.Lookup(ctx)
+	rollupConfig, err := a.Params.RollupConfigs.Lookup(ctx)
 	if err != nil {
 		return ctx, nil, err
 	}
-	if cfg == nil || cfg.Status != types.StatusPublished || cfg.LiveIngestionFrom == nil || cfg.LiveIngestionFrom.IsZero() {
+	if rollupConfig == nil || rollupConfig.Status != types.StatusPublished || rollupConfig.LiveIngestionFrom == nil || rollupConfig.LiveIngestionFrom.IsZero() {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("published rollup configuration with an ingestion cutover required", "InvalidBackfill", nil)
 	}
-	return ctx, cfg, validateRollupSlots(cfg.PropertySlots)
+	return ctx, rollupConfig, validateRollupSlots(rollupConfig.PropertySlots)
 }
 
-func (a *AnalyticsBackfillActivities) LoadAnalyticsBackfillScope(ctx context.Context, in models.AnalyticsBackfill) (models.AnalyticsBackfillScope, error) {
-	_, cfg, err := a.lookup(ctx, in)
+func (a *AnalyticsBackfillActivities) LoadAnalyticsBackfillConfig(ctx context.Context, input models.AnalyticsBackfillConfig) (models.AnalyticsBackfillConfig, error) {
+	_, rollupConfig, err := a.loadPublishedRollupConfig(ctx, input)
 	if err != nil {
-		return models.AnalyticsBackfillScope{}, err
+		return models.AnalyticsBackfillConfig{}, err
 	}
-	return models.AnalyticsBackfillScope{AnalyticsBackfill: in, ConfigID: cfg.ID, Version: cfg.Version, Cutover: cfg.LiveIngestionFrom.UTC()}, nil
+	return models.AnalyticsBackfillConfig{
+		TenantID:          input.TenantID,
+		EnvironmentID:     input.EnvironmentID,
+		ConfigID:          rollupConfig.ID,
+		ConfigVersion:     rollupConfig.Version,
+		LiveIngestionFrom: rollupConfig.LiveIngestionFrom.UTC(),
+	}, nil
 }
 
-func (a *AnalyticsBackfillActivities) scope(ctx context.Context, in models.AnalyticsBackfillScope) (context.Context, *usageanalytics.RollupConfig, error) {
-	ctx, cfg, err := a.lookup(ctx, in.AnalyticsBackfill)
+func (a *AnalyticsBackfillActivities) validateBackfillConfig(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig) (context.Context, *usageanalytics.RollupConfig, error) {
+	ctx, rollupConfig, err := a.loadPublishedRollupConfig(ctx, backfillConfig)
 	if err != nil {
 		return ctx, nil, err
 	}
-	if cfg.ID != in.ConfigID || cfg.Version != in.Version || !cfg.LiveIngestionFrom.Equal(in.Cutover) {
+	if rollupConfig.ID != backfillConfig.ConfigID || rollupConfig.Version != backfillConfig.ConfigVersion || !rollupConfig.LiveIngestionFrom.Equal(backfillConfig.LiveIngestionFrom) {
 		return ctx, nil, temporal.NewNonRetryableApplicationError("rollup configuration changed", "StaleBackfill", nil)
 	}
-	return ctx, cfg, nil
+	return ctx, rollupConfig, nil
 }
 
-func (a *AnalyticsBackfillActivities) AnalyticsBackfillDays(ctx context.Context, in models.AnalyticsBackfillScope) ([]time.Time, error) {
-	ctx, _, err := a.scope(ctx, in)
+// ListMeterUsageDaysToBackfill lists UTC event dates in meter_usage with pre-cutover inserts.
+func (a *AnalyticsBackfillActivities) ListMeterUsageDaysToBackfill(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig) ([]time.Time, error) {
+	ctx, _, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {
 		return nil, err
 	}
-	return a.Store.Days(ctx, in.Cutover)
+	return a.Params.MeterUsageRepo.ListMeterUsageDaysToBackfill(ctx, backfillConfig.LiveIngestionFrom)
 }
 
-// Retrying a day starts at the first page. Page skips already expanded rows
+// BackfillExpandedMeterUsageForDay writes flattened rows with is_backfill=true
+// so the incremental MV skips them. A retry skips previously expanded rows
 // and advances even when every row on the page was previously written.
-func (a *AnalyticsBackfillActivities) BackfillAnalyticsDay(ctx context.Context, in models.AnalyticsBackfillScope, day time.Time) error {
-	ctx, cfg, err := a.scope(ctx, in)
+func (a *AnalyticsBackfillActivities) BackfillExpandedMeterUsageForDay(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig, eventDay time.Time) error {
+	ctx, rollupConfig, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {
 		return err
 	}
-	var cursor *usageanalytics.BackfillCursor
+	var cursor *events.BackfillCursor
 	for {
 		activity.RecordHeartbeat(ctx)
-		records, next, err := a.Store.Page(ctx, day, in.Cutover, cursor)
+		records, nextCursor, err := a.Params.MeterUsageRepo.ReadMeterUsagePage(ctx, eventDay, backfillConfig.LiveIngestionFrom, cursor)
 		if err != nil {
 			return err
 		}
 		if len(records) > 0 {
-			if err := a.insertBackfillPage(ctx, in, cfg, records); err != nil {
+			if err := a.insertExpandedUsagePage(ctx, backfillConfig, rollupConfig, records); err != nil {
 				return err
 			}
 		}
-		if next == nil {
+		if nextCursor == nil {
 			return nil
 		}
-		cursor = next
+		cursor = nextCursor
 	}
 }
 
-func (a *AnalyticsBackfillActivities) insertBackfillPage(ctx context.Context, in models.AnalyticsBackfillScope, cfg *usageanalytics.RollupConfig, records []*events.MeterUsage) error {
-	zones := expandedUsageTimezones(ctx, a.Params, records)
+func (a *AnalyticsBackfillActivities) insertExpandedUsagePage(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig, rollupConfig *usageanalytics.RollupConfig, records []*events.MeterUsage) error {
+	customerTimezones := expandedUsageTimezones(ctx, a.Params, records)
 	rows := make([]usageanalytics.ExpandedUsage, 0, len(records))
 	for _, m := range records {
-		zone := zones[m.ExternalCustomerID]
+		zone := customerTimezones[m.ExternalCustomerID]
 		if zone == "" {
 			return ierr.Validationf("cannot backfill usage without customer timezone")
 		}
-		row, err := expandUsage(m, cfg, zone)
+		row, err := expandUsage(m, rollupConfig, zone)
 		if err != nil {
 			return err
 		}
 		row.IsBackfill = true
 		rows = append(rows, row)
 	}
-	if _, _, err := a.scope(ctx, in); err != nil {
+	if _, _, err := a.validateBackfillConfig(ctx, backfillConfig); err != nil {
 		return err
 	}
-	return a.Store.BulkInsert(ctx, rows)
+	return a.Params.MeterUsageExpandedRepo.BulkInsert(ctx, rows)
 }
 
-func (a *AnalyticsBackfillActivities) AnalyticsRollupDays(ctx context.Context, in models.AnalyticsBackfillScope) ([]time.Time, error) {
-	ctx, _, err := a.scope(ctx, in)
+// ListDailyRollupPartitionsToRebuild includes partitions from earlier backfill attempts.
+func (a *AnalyticsBackfillActivities) ListDailyRollupPartitionsToRebuild(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig) ([]time.Time, error) {
+	ctx, _, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {
 		return nil, err
 	}
-	return a.Store.RollupDays(ctx)
+	return a.Params.MeterUsageExpandedRepo.ListDailyRollupPartitionsToRebuild(ctx)
 }
 
-func (a *AnalyticsBackfillActivities) RebuildAnalyticsPartition(ctx context.Context, in models.AnalyticsBackfillScope, day time.Time) error {
-	ctx, _, err := a.scope(ctx, in)
+func (a *AnalyticsBackfillActivities) RebuildDailyRollupPartition(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig, partitionDate time.Time) error {
+	ctx, _, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {
 		return err
 	}
-	if day.IsZero() || !day.Equal(day.UTC().Truncate(24*time.Hour)) || clock.Now().Before(models.AnalyticsPartitionReadyAt(day)) {
+	if partitionDate.IsZero() || !partitionDate.Equal(partitionDate.UTC().Truncate(24*time.Hour)) || clock.Now().Before(models.AnalyticsPartitionReadyAt(partitionDate)) {
 		return temporal.NewNonRetryableApplicationError("rollup partition is open or misaligned", "InvalidPartition", nil)
 	}
-	return a.Store.RebuildPartition(ctx, day.UTC())
+	return a.Params.MeterUsageExpandedRepo.RebuildDailyRollupPartition(ctx, partitionDate.UTC())
 }
 
-func (a *AnalyticsBackfillActivities) PublishAnalyticsBackfill(ctx context.Context, in models.AnalyticsBackfillScope) error {
-	ctx, cfg, err := a.scope(ctx, in)
+func (a *AnalyticsBackfillActivities) MarkAnalyticsBackfillComplete(ctx context.Context, backfillConfig models.AnalyticsBackfillConfig) error {
+	ctx, rollupConfig, err := a.validateBackfillConfig(ctx, backfillConfig)
 	if err != nil {
 		return err
 	}
-	if cfg.BackfillComplete {
+	if rollupConfig.BackfillComplete {
 		return nil
 	}
-	return a.Params.RollupConfigs.MarkBackfilled(ctx, cfg.ID, cfg.Version)
+	return a.Params.RollupConfigs.MarkBackfilled(ctx, rollupConfig.ID, rollupConfig.Version)
 }
