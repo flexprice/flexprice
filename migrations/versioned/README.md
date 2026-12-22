@@ -136,18 +136,15 @@ make migrate-up                      # or: ./scripts/migrations/apply.sh <dir>
 It sets `lock_timeout=3s` so a blocked `ALTER` gives up instead of queueing every
 query behind it, and `statement_timeout=0` because a `CREATE INDEX CONCURRENTLY`
 killed by a timeout leaves an **INVALID** index — one that costs write overhead
-forever while inspection reports it as present, so nothing retries it.
-
-In a transactional file use `SET LOCAL`, never plain `SET`: a plain `SET` stays on
-the connection and applies to every later file in the same run.
-
-`migrate postgres up` drops an INVALID index itself when a pending migration will
-rebuild it and no build is running. It refuses to start on any other; find and drop
-those by hand:
+forever while inspection reports it as present, so nothing retries it. Drop it
+before retrying:
 
 ```bash
 psql "$URL" -c "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;"
 ```
+
+In a transactional file use `SET LOCAL`, never plain `SET`: a plain `SET` stays on
+the connection and applies to every later file in the same run.
 
 **ClickHouse takes one statement per file** — the protocol rejects multi-statement
 bodies outright. Enforced by `make migrate-check-clickhouse`.

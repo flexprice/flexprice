@@ -7,17 +7,14 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql/schema"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/lib/pq"
+	_ "github.com/lib/pq"
 	"github.com/spf13/cobra"
 )
 
@@ -348,99 +345,6 @@ func assertNoInvalidIndexes(ctx context.Context, db *sql.DB) error {
 	return fmt.Errorf("%s", msg)
 }
 
-var concurrentIndexPattern = regexp.MustCompile(
-	`(?im)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?`)
-
-// pendingConcurrentIndexes names the indexes that unapplied migrations will build.
-func pendingConcurrentIndexes(dir string, applied map[string]bool) (map[string]bool, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
-	if err != nil {
-		return nil, fmt.Errorf("list migrations in %s: %w", dir, err)
-	}
-
-	pending := make(map[string]bool)
-	for _, file := range files {
-		version, _, _ := strings.Cut(filepath.Base(file), "_")
-		if applied[version] {
-			continue
-		}
-		body, err := os.ReadFile(file) // #nosec G304 -- file comes from the migrations directory
-		if err != nil {
-			return nil, fmt.Errorf("read migration %s: %w", file, err)
-		}
-		up, _, _ := strings.Cut(string(body), "-- migrate:down")
-		for _, match := range concurrentIndexPattern.FindAllStringSubmatch(up, -1) {
-			pending[match[1]] = true
-		}
-	}
-	return pending, nil
-}
-
-// dropInterruptedIndexes drops invalid indexes that a pending migration will
-// rebuild, so a retry recovers by itself. Any other invalid index, or one still
-// being built, is left for assertNoInvalidIndexes to report.
-func dropInterruptedIndexes(ctx context.Context, db *sql.DB, dir string) error {
-	invalid, err := queryStrings(ctx, db, `
-		SELECT c.relname
-		FROM pg_index i
-		JOIN pg_class c ON c.oid = i.indexrelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE (NOT i.indisvalid OR NOT i.indisready)
-		  AND n.nspname = 'public'
-		  AND NOT EXISTS (
-		    SELECT 1 FROM pg_stat_progress_create_index p
-		    WHERE p.index_relid = i.indexrelid OR p.index_relid IS NULL)
-		ORDER BY 1`)
-	if err != nil {
-		return fmt.Errorf("find interrupted indexes: %w", err)
-	}
-	if len(invalid) == 0 {
-		return nil
-	}
-
-	versions, err := queryStrings(ctx, db, `SELECT version FROM public.schema_migrations`)
-	if err != nil {
-		return fmt.Errorf("read applied migrations: %w", err)
-	}
-	applied := make(map[string]bool, len(versions))
-	for _, version := range versions {
-		applied[version] = true
-	}
-	pending, err := pendingConcurrentIndexes(dir, applied)
-	if err != nil {
-		return err
-	}
-
-	for _, index := range invalid {
-		if !pending[index] {
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "dropping invalid index %s: a pending migration rebuilds it\n", index)
-		if _, err := db.ExecContext(ctx, "DROP INDEX CONCURRENTLY IF EXISTS public."+pq.QuoteIdentifier(index)); err != nil {
-			return fmt.Errorf("drop invalid index %s: %w", index, err)
-		}
-	}
-	return nil
-}
-
-func queryStrings(ctx context.Context, db *sql.DB, query string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var values []string
-	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
-			return nil, err
-		}
-		values = append(values, value)
-	}
-	return values, rows.Err()
-}
-
 func resolveDbmate() (string, error) {
 	for _, candidate := range dbmateSearchPath {
 		if path, err := exec.LookPath(candidate); err == nil {
@@ -485,14 +389,8 @@ func runVersionedMigrations(dir string, statusOnly bool) error {
 	if err := assertAdopted(checkCtx, db); err != nil {
 		return err
 	}
-	// --status applies nothing, so an invalid index must not stop it reporting.
-	if !statusOnly {
-		if err := dropInterruptedIndexes(context.Background(), db, dir); err != nil {
-			return err
-		}
-		if err := assertNoInvalidIndexes(checkCtx, db); err != nil {
-			return err
-		}
+	if err := assertNoInvalidIndexes(checkCtx, db); err != nil {
+		return err
 	}
 
 	action := "up"
