@@ -161,14 +161,13 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 		if err := lockInvoiceConversation(txCtx, s.ServiceParams, cur.EntityID); err != nil {
 			return err
 		}
-		threadID, err := s.EmailThreadRepo.UpsertForProviderThread(txCtx, &emailthread.EmailThread{
+		threadID, err := recordInvoiceThread(txCtx, s.ServiceParams, &emailthread.EmailThread{
 			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         cur.EntityID,
 			ConnectionID:     cur.ConnectionID,
 			Provider:         types.EmailProviderNylas,
 			ProviderThreadID: providerThreadID,
-			ThreadStatus:     types.EmailThreadStatusOpen,
 			Subject:          lo.ToPtr(cur.Subject),
 			LastMessageAt:    &sentAt,
 		})

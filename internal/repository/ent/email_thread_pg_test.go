@@ -67,13 +67,25 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 
 func (f *emailThreadFixture) upsert(ctx context.Context, t *testing.T, providerThreadID string, at time.Time) string {
 	t.Helper()
+	return f.upsertFor(ctx, t, "inv_thread", providerThreadID, at)
+}
+
+func (f *emailThreadFixture) upsertFor(ctx context.Context, t *testing.T, invoiceID, providerThreadID string, at time.Time) string {
+	t.Helper()
 	id, err := f.repo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_thread",
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID,
 		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
 		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
 	})
 	require.NoError(t, err)
 	return id
+}
+
+func (f *emailThreadFixture) threadStatus(t *testing.T, threadID string) types.EmailThreadStatus {
+	t.Helper()
+	var status types.EmailThreadStatus
+	require.NoError(t, f.raw.QueryRow(`SELECT thread_status FROM email_threads WHERE id = $1`, threadID).Scan(&status))
+	return status
 }
 
 // message is a provider message of the thread as the webhook stores it: the customer's, or the mailbox's when outbound.
@@ -161,6 +173,28 @@ func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	threads, err = f.repo.ListByInvoice(f.other, "inv_thread")
 	require.NoError(t, err)
 	require.Empty(t, threads, "another environment sees none of the tenant's threads")
+}
+
+// Closing an invoice's threads closes each of them in its environment only; a later message in a closed thread does not
+// reopen it.
+func TestEmailThreadCloseForEntityClosesOnlyThatInvoice(t *testing.T) {
+	f := newEmailThreadFixture(t)
+	base := time.Now().UTC().Truncate(time.Second)
+	first := f.upsertFor(f.ctx, t, "inv_paid", "pthread-paid-1", base)
+	second := f.upsertFor(f.ctx, t, "inv_paid", "pthread-paid-2", base)
+	other := f.upsertFor(f.ctx, t, "inv_owed", "pthread-owed", base)
+	otherEnv := f.upsertFor(f.other, t, "inv_paid", "pthread-paid-1", base)
+
+	require.NoError(t, f.repo.CloseForEntity(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"))
+	require.NoError(t, f.repo.CloseForEntity(f.ctx, types.SystemEntityTypeInvoice, "inv_paid"), "closing again is a no-op")
+
+	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first))
+	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, second))
+	require.Equal(t, types.EmailThreadStatusOpen, f.threadStatus(t, other), "another invoice's thread stays open")
+	require.Equal(t, types.EmailThreadStatusOpen, f.threadStatus(t, otherEnv), "another environment's thread stays open")
+
+	require.Equal(t, first, f.upsertFor(f.ctx, t, "inv_paid", "pthread-paid-1", base.Add(time.Hour)))
+	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first), "a later message does not reopen it")
 }
 
 // The reply state follows the newest exchange: an older one arriving late is ignored, and of two at the same instant

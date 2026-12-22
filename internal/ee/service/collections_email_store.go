@@ -6,6 +6,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -59,6 +61,31 @@ func lockThreadInvoice(ctx context.Context, p ServiceParams, threadID string) er
 		return err
 	}
 	return lockInvoiceConversation(ctx, p, invoiceID)
+}
+
+// recordInvoiceThread records the invoice's dunning thread t, or moves on the live one of its provider thread. A
+// thread first recorded once the invoice is paid starts closed. It runs in the caller's transaction, after
+// lockInvoiceConversation.
+func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.EmailThread) (string, error) {
+	inv, err := p.InvoiceRepo.GetWithoutLineItems(ctx, t.EntityID)
+	if err != nil {
+		return "", err
+	}
+	t.ThreadStatus = types.EmailThreadStatusOpen
+	if inv.PaymentStatus.SettlesInvoice() {
+		t.ThreadStatus = types.EmailThreadStatusClosed
+	}
+	return p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
+}
+
+// closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it. Every path that
+// settles an owed invoice calls it in the transaction of its invoice update, without the conversation lock
+// (emailthread.Repository.CloseForEntity).
+func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
+	if !inv.PaymentStatus.SettlesInvoice() {
+		return nil
+	}
+	return p.EmailThreadRepo.CloseForEntity(ctx, types.SystemEntityTypeInvoice, inv.ID)
 }
 
 func scanReturnedID(rows interface {

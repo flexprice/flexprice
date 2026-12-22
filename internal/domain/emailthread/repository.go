@@ -3,6 +3,8 @@ package emailthread
 import (
 	"context"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // Repository writes dunning threads and reads them with their messages, the email logs placed in them; writes to those
@@ -10,9 +12,14 @@ import (
 // conversation lock (collections.ConversationLockKey); the repository never takes it.
 type Repository interface {
 	// UpsertForProviderThread returns the id of the live thread for t's connection and provider thread, creating it
-	// from t when new. An existing thread only moves its last_message_at forward; its reply state is left alone, so a
-	// reminder never clears awaiting_reply.
+	// from t when new. An existing thread only moves its last_message_at forward; its reply and thread status are left
+	// alone, so a reminder never clears awaiting_reply and a closed thread stays closed.
 	UpsertForProviderThread(ctx context.Context, t *EmailThread) (string, error)
+
+	// CloseForEntity closes the entity's live threads; closing a closed thread does nothing. Unlike the other writes it
+	// runs without the conversation lock: thread_status is read by no conversation write, and the invoice payment
+	// paths that call it must not wait on a send.
+	CloseForEntity(ctx context.Context, entityType types.SystemEntityType, entityID string) error
 
 	// TouchLastMessageAt moves the thread's activity time forward to at, for a message newly placed in it.
 	TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error

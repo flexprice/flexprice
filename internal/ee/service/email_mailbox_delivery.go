@@ -203,14 +203,13 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 	if err := lockInvoiceConversation(ctx, s.ServiceParams, e.EntityID); err != nil {
 		return "", err
 	}
-	return s.EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
+	return recordInvoiceThread(ctx, s.ServiceParams, &emailthread.EmailThread{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD),
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,
 		ConnectionID:     lo.ToPtr(send.conn.ID),
 		Provider:         types.EmailProviderNylas,
 		ProviderThreadID: res.ProviderThreadID,
-		ThreadStatus:     types.EmailThreadStatusOpen,
 		Subject:          lo.ToPtr(e.Subject),
 		LastMessageAt:    &sentAt,
 	})

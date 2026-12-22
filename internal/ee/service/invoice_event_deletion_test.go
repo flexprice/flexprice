@@ -44,6 +44,7 @@ func (s *InvoiceEventDeletionGateSuite) SetupTest() {
 		Locker:                   s.GetLocker(),
 		CustomerRepo:             s.GetStores().CustomerRepo,
 		InvoiceRepo:              s.GetStores().InvoiceRepo,
+		EmailThreadRepo:          s.GetStores().EmailThreadRepo,
 		InvoiceLineItemRepo:      s.GetStores().InvoiceLineItemRepo,
 		SubRepo:                  s.GetStores().SubscriptionRepo,
 		SubscriptionLineItemRepo: s.GetStores().SubscriptionLineItemRepo,

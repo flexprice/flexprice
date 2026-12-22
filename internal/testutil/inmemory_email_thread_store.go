@@ -59,6 +59,19 @@ func (s *InMemoryEmailThreadStore) UpsertForProviderThread(ctx context.Context, 
 	return next.ID, nil
 }
 
+func (s *InMemoryEmailThreadStore) CloseForEntity(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.threads {
+		if !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.Status != types.StatusPublished ||
+			t.EntityType != entityType || t.EntityID != entityID || t.ThreadStatus == types.EmailThreadStatusClosed {
+			continue
+		}
+		t.ThreadStatus, t.UpdatedAt = types.EmailThreadStatusClosed, clock.Now()
+	}
+	return nil
+}
+
 func (s *InMemoryEmailThreadStore) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

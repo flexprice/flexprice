@@ -57,6 +57,22 @@ func (r *emailThreadRepository) UpsertForProviderThread(ctx context.Context, t *
 	return id, nil
 }
 
+func (r *emailThreadRepository) CloseForEntity(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "close_email_threads_for_entity", map[string]any{"entity_type": entityType, "entity_id": entityID})
+	defer FinishSpan(span)
+
+	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
+		UPDATE email_threads SET thread_status = $1, updated_at = now()
+		WHERE tenant_id = $2 AND environment_id = $3 AND entity_type = $4 AND entity_id = $5
+		  AND status = 'published' AND thread_status <> $1`,
+		types.EmailThreadStatusClosed, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), entityType, entityID); err != nil {
+		SetSpanError(span, err)
+		return dbError(err, "Failed to close the email threads")
+	}
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *emailThreadRepository) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
 	span := StartRepositorySpan(ctx, "email_thread", "touch_email_thread_last_message_at", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
