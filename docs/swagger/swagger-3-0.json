@@ -42333,17 +42333,15 @@
           "status": {
             "$ref": "#/components/schemas/types.WorkflowRunStatus"
           },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "workflow_definition": {
             "$ref": "#/components/schemas/WorkflowRunDefinitionResponse"
           },
           "workflow_definition_id": {
             "type": "string"
-          },
-          "workflow_definition_lookup_key": {
-            "type": "string"
-          },
-          "workflow_definition_version": {
-            "type": "integer"
           },
           "workflow_definition_version_id": {
             "type": "string"
@@ -53291,9 +53289,6 @@
             "$ref": "#/components/schemas/types.WorkflowRunStatus"
           },
           "workflow_definition_id": {
-            "type": "string"
-          },
-          "workflow_definition_lookup_key": {
             "type": "string"
           },
           "workflow_definition_version_id": {

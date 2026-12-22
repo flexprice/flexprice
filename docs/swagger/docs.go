@@ -40870,6 +40870,9 @@ const docTemplate = `{
                 "status": {
                     "$ref": "#/definitions/types.WorkflowRunStatus"
                 },
+                "updated_at": {
+                    "type": "string"
+                },
                 "workflow_definition": {
                     "description": "WorkflowDefinition is returned only when expanded.",
                     "allOf": [
@@ -40880,12 +40883,6 @@ const docTemplate = `{
                 },
                 "workflow_definition_id": {
                     "type": "string"
-                },
-                "workflow_definition_lookup_key": {
-                    "type": "string"
-                },
-                "workflow_definition_version": {
-                    "type": "integer"
                 },
                 "workflow_definition_version_id": {
                     "type": "string"
@@ -51533,9 +51530,6 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.WorkflowRunStatus"
                 },
                 "workflow_definition_id": {
-                    "type": "string"
-                },
-                "workflow_definition_lookup_key": {
                     "type": "string"
                 },
                 "workflow_definition_version_id": {
