@@ -15,6 +15,8 @@ const (
 	EmailDeliveryStatusFailed          EmailDeliveryStatus = "failed"
 	EmailDeliveryStatusSuppressed      EmailDeliveryStatus = "suppressed"
 	EmailDeliveryStatusSkipped         EmailDeliveryStatus = "skipped"
+	// EmailDeliveryStatusReceived is a customer's email recorded in a dunning thread.
+	EmailDeliveryStatusReceived EmailDeliveryStatus = "received"
 )
 
 func (s EmailDeliveryStatus) Validate() error {
@@ -28,6 +30,7 @@ func (s EmailDeliveryStatus) Validate() error {
 		EmailDeliveryStatusFailed,
 		EmailDeliveryStatusSuppressed,
 		EmailDeliveryStatusSkipped,
+		EmailDeliveryStatusReceived,
 	})
 }
 
@@ -43,7 +46,7 @@ var emailDeliveryProgress = []EmailDeliveryStatus{
 // IsFinal reports a status that never changes again.
 func (s EmailDeliveryStatus) IsFinal() bool {
 	return s == EmailDeliveryStatusBounced || s == EmailDeliveryStatusFailed ||
-		s == EmailDeliveryStatusSuppressed || s == EmailDeliveryStatusSkipped
+		s == EmailDeliveryStatusSuppressed || s == EmailDeliveryStatusSkipped || s == EmailDeliveryStatusReceived
 }
 
 // CanMoveTo reports whether next may replace s: statuses only move forward, any non-final status
@@ -61,16 +64,21 @@ func (s EmailDeliveryStatus) CanMoveTo(next EmailDeliveryStatus) bool {
 	return lo.IndexOf(emailDeliveryProgress, next) > lo.IndexOf(emailDeliveryProgress, s)
 }
 
-// EmailTrigger says whether an email was sent automatically or by a user.
+// EmailTrigger says whether an email was sent automatically or by a user, or reached a dunning thread from outside
+// Flexprice.
 type EmailTrigger string
 
 const (
 	EmailTriggerAuto   EmailTrigger = "auto"
 	EmailTriggerManual EmailTrigger = "manual"
+	// EmailTriggerInbound is a customer's email received in a dunning thread.
+	EmailTriggerInbound EmailTrigger = "inbound"
+	// EmailTriggerExternal is an email the merchant sent from the connected mailbox itself.
+	EmailTriggerExternal EmailTrigger = "external"
 )
 
 func (t EmailTrigger) Validate() error {
-	return validateEnum("trigger", t, []EmailTrigger{EmailTriggerAuto, EmailTriggerManual})
+	return validateEnum("trigger", t, []EmailTrigger{EmailTriggerAuto, EmailTriggerManual, EmailTriggerInbound, EmailTriggerExternal})
 }
 
 // EmailTemplateKey names the template an email was rendered from.
@@ -80,10 +88,32 @@ const (
 	EmailTemplateInvoiceFinalized       EmailTemplateKey = "invoice_finalized"
 	EmailTemplateInvoicePaymentReminder EmailTemplateKey = "invoice_payment_reminder"
 	EmailTemplateDunningReply           EmailTemplateKey = "dunning_reply"
+	// EmailTemplateCustomerReply is a customer's email received in a dunning thread; it has no template.
+	EmailTemplateCustomerReply EmailTemplateKey = "customer_reply"
+	// EmailTemplateMailboxMessage is an email the merchant sent from the connected mailbox itself; it has no template.
+	EmailTemplateMailboxMessage EmailTemplateKey = "mailbox_message"
 )
 
 func (k EmailTemplateKey) Validate() error {
-	return validateEnum("template_key", k, []EmailTemplateKey{EmailTemplateInvoiceFinalized, EmailTemplateInvoicePaymentReminder, EmailTemplateDunningReply})
+	return validateEnum("template_key", k, []EmailTemplateKey{
+		EmailTemplateInvoiceFinalized,
+		EmailTemplateInvoicePaymentReminder,
+		EmailTemplateDunningReply,
+		EmailTemplateCustomerReply,
+		EmailTemplateMailboxMessage,
+	})
+}
+
+// EmailDirection says whether an email went to the customer or came from them.
+type EmailDirection string
+
+const (
+	EmailDirectionOutbound EmailDirection = "outbound"
+	EmailDirectionInbound  EmailDirection = "inbound"
+)
+
+func (d EmailDirection) Validate() error {
+	return validateEnum("direction", d, []EmailDirection{EmailDirectionOutbound, EmailDirectionInbound})
 }
 
 // EmailProvider names the service that delivers an email.
@@ -109,6 +139,8 @@ type EmailLogFilter struct {
 	CustomerIDs      []string              `json:"customer_ids,omitempty" form:"customer_ids" validate:"omitempty"`
 	DeliveryStatuses []EmailDeliveryStatus `json:"delivery_statuses,omitempty" form:"delivery_statuses" validate:"omitempty"`
 	Triggers         []EmailTrigger        `json:"triggers,omitempty" form:"triggers" validate:"omitempty"`
+	// Direction selects emails sent to customers (outbound, the default) or received from them (inbound).
+	Direction EmailDirection `json:"direction,omitempty" form:"direction" validate:"omitempty"`
 }
 
 func NewEmailLogFilter() *EmailLogFilter {
@@ -136,7 +168,19 @@ func (f *EmailLogFilter) Validate() error {
 			return err
 		}
 	}
+	if f.Direction != "" {
+		return f.Direction.Validate()
+	}
 	return nil
+}
+
+// GetDirection is the direction the filter selects; outbound when unset, so a customer's replies stay out of the
+// email history unless asked for.
+func (f *EmailLogFilter) GetDirection() EmailDirection {
+	if f.Direction == "" {
+		return EmailDirectionOutbound
+	}
+	return f.Direction
 }
 
 // GetLimit implements BaseFilter interface

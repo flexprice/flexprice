@@ -1541,6 +1541,10 @@ func init() {
 	emaillogDescMetadata := emaillogFields[18].Descriptor()
 	// emaillog.DefaultMetadata holds the default value on creation for the metadata field.
 	emaillog.DefaultMetadata = emaillogDescMetadata.Default.(types.Metadata)
+	// emaillogDescDirection is the schema descriptor for direction field.
+	emaillogDescDirection := emaillogFields[19].Descriptor()
+	// emaillog.DefaultDirection holds the default value on creation for the direction field.
+	emaillog.DefaultDirection = types.EmailDirection(emaillogDescDirection.Default.(string))
 	emailmessageMixin := schema.EmailMessage{}.Mixin()
 	emailmessageMixinFields0 := emailmessageMixin[0].Fields()
 	_ = emailmessageMixinFields0

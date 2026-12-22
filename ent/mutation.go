@@ -42054,40 +42054,48 @@ func (m *CustomerDeletionRequestMutation) ResetEdge(name string) error {
 // EmailLogMutation represents an operation that mutates the EmailLog nodes in the graph.
 type EmailLogMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *string
-	tenant_id           *string
-	status              *string
-	created_at          *time.Time
-	updated_at          *time.Time
-	created_by          *string
-	updated_by          *string
-	environment_id      *string
-	entity_type         *types.SystemEntityType
-	entity_id           *string
-	customer_id         *string
-	template_key        *types.EmailTemplateKey
-	trigger             *types.EmailTrigger
-	from_address        *string
-	reply_to            *string
-	to_addresses        *[]string
-	appendto_addresses  []string
-	cc_addresses        *[]string
-	appendcc_addresses  []string
-	subject             *string
-	provider            *types.EmailProvider
-	provider_message_id *string
-	delivery_status     *types.EmailDeliveryStatus
-	status_reason       *string
-	sent_at             *time.Time
-	delivered_at        *time.Time
-	idempotency_key     *string
-	metadata            *types.Metadata
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*EmailLog, error)
-	predicates          []predicate.EmailLog
+	op                    Op
+	typ                   string
+	id                    *string
+	tenant_id             *string
+	status                *string
+	created_at            *time.Time
+	updated_at            *time.Time
+	created_by            *string
+	updated_by            *string
+	environment_id        *string
+	entity_type           *types.SystemEntityType
+	entity_id             *string
+	customer_id           *string
+	template_key          *types.EmailTemplateKey
+	trigger               *types.EmailTrigger
+	from_address          *string
+	reply_to              *string
+	to_addresses          *[]string
+	appendto_addresses    []string
+	cc_addresses          *[]string
+	appendcc_addresses    []string
+	subject               *string
+	provider              *types.EmailProvider
+	provider_message_id   *string
+	delivery_status       *types.EmailDeliveryStatus
+	status_reason         *string
+	sent_at               *time.Time
+	delivered_at          *time.Time
+	idempotency_key       *string
+	metadata              *types.Metadata
+	direction             *types.EmailDirection
+	email_thread_id       *string
+	connection_id         *string
+	from_name             *string
+	body_text             *string
+	attachments           *[]string
+	appendattachments     []string
+	answered_email_log_id *string
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*EmailLog, error)
+	predicates            []predicate.EmailLog
 }
 
 var _ ent.Mutation = (*EmailLogMutation)(nil)
@@ -43255,6 +43263,352 @@ func (m *EmailLogMutation) ResetMetadata() {
 	delete(m.clearedFields, emaillog.FieldMetadata)
 }
 
+// SetDirection sets the "direction" field.
+func (m *EmailLogMutation) SetDirection(td types.EmailDirection) {
+	m.direction = &td
+}
+
+// Direction returns the value of the "direction" field in the mutation.
+func (m *EmailLogMutation) Direction() (r types.EmailDirection, exists bool) {
+	v := m.direction
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirection returns the old "direction" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldDirection(ctx context.Context) (v types.EmailDirection, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirection is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirection requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirection: %w", err)
+	}
+	return oldValue.Direction, nil
+}
+
+// ResetDirection resets all changes to the "direction" field.
+func (m *EmailLogMutation) ResetDirection() {
+	m.direction = nil
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (m *EmailLogMutation) SetEmailThreadID(s string) {
+	m.email_thread_id = &s
+}
+
+// EmailThreadID returns the value of the "email_thread_id" field in the mutation.
+func (m *EmailLogMutation) EmailThreadID() (r string, exists bool) {
+	v := m.email_thread_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEmailThreadID returns the old "email_thread_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldEmailThreadID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEmailThreadID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEmailThreadID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEmailThreadID: %w", err)
+	}
+	return oldValue.EmailThreadID, nil
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (m *EmailLogMutation) ClearEmailThreadID() {
+	m.email_thread_id = nil
+	m.clearedFields[emaillog.FieldEmailThreadID] = struct{}{}
+}
+
+// EmailThreadIDCleared returns if the "email_thread_id" field was cleared in this mutation.
+func (m *EmailLogMutation) EmailThreadIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldEmailThreadID]
+	return ok
+}
+
+// ResetEmailThreadID resets all changes to the "email_thread_id" field.
+func (m *EmailLogMutation) ResetEmailThreadID() {
+	m.email_thread_id = nil
+	delete(m.clearedFields, emaillog.FieldEmailThreadID)
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (m *EmailLogMutation) SetConnectionID(s string) {
+	m.connection_id = &s
+}
+
+// ConnectionID returns the value of the "connection_id" field in the mutation.
+func (m *EmailLogMutation) ConnectionID() (r string, exists bool) {
+	v := m.connection_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConnectionID returns the old "connection_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldConnectionID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConnectionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConnectionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConnectionID: %w", err)
+	}
+	return oldValue.ConnectionID, nil
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (m *EmailLogMutation) ClearConnectionID() {
+	m.connection_id = nil
+	m.clearedFields[emaillog.FieldConnectionID] = struct{}{}
+}
+
+// ConnectionIDCleared returns if the "connection_id" field was cleared in this mutation.
+func (m *EmailLogMutation) ConnectionIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldConnectionID]
+	return ok
+}
+
+// ResetConnectionID resets all changes to the "connection_id" field.
+func (m *EmailLogMutation) ResetConnectionID() {
+	m.connection_id = nil
+	delete(m.clearedFields, emaillog.FieldConnectionID)
+}
+
+// SetFromName sets the "from_name" field.
+func (m *EmailLogMutation) SetFromName(s string) {
+	m.from_name = &s
+}
+
+// FromName returns the value of the "from_name" field in the mutation.
+func (m *EmailLogMutation) FromName() (r string, exists bool) {
+	v := m.from_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFromName returns the old "from_name" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldFromName(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFromName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFromName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFromName: %w", err)
+	}
+	return oldValue.FromName, nil
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (m *EmailLogMutation) ClearFromName() {
+	m.from_name = nil
+	m.clearedFields[emaillog.FieldFromName] = struct{}{}
+}
+
+// FromNameCleared returns if the "from_name" field was cleared in this mutation.
+func (m *EmailLogMutation) FromNameCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldFromName]
+	return ok
+}
+
+// ResetFromName resets all changes to the "from_name" field.
+func (m *EmailLogMutation) ResetFromName() {
+	m.from_name = nil
+	delete(m.clearedFields, emaillog.FieldFromName)
+}
+
+// SetBodyText sets the "body_text" field.
+func (m *EmailLogMutation) SetBodyText(s string) {
+	m.body_text = &s
+}
+
+// BodyText returns the value of the "body_text" field in the mutation.
+func (m *EmailLogMutation) BodyText() (r string, exists bool) {
+	v := m.body_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBodyText returns the old "body_text" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldBodyText(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBodyText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBodyText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBodyText: %w", err)
+	}
+	return oldValue.BodyText, nil
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (m *EmailLogMutation) ClearBodyText() {
+	m.body_text = nil
+	m.clearedFields[emaillog.FieldBodyText] = struct{}{}
+}
+
+// BodyTextCleared returns if the "body_text" field was cleared in this mutation.
+func (m *EmailLogMutation) BodyTextCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldBodyText]
+	return ok
+}
+
+// ResetBodyText resets all changes to the "body_text" field.
+func (m *EmailLogMutation) ResetBodyText() {
+	m.body_text = nil
+	delete(m.clearedFields, emaillog.FieldBodyText)
+}
+
+// SetAttachments sets the "attachments" field.
+func (m *EmailLogMutation) SetAttachments(s []string) {
+	m.attachments = &s
+	m.appendattachments = nil
+}
+
+// Attachments returns the value of the "attachments" field in the mutation.
+func (m *EmailLogMutation) Attachments() (r []string, exists bool) {
+	v := m.attachments
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachments returns the old "attachments" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldAttachments(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachments is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachments requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachments: %w", err)
+	}
+	return oldValue.Attachments, nil
+}
+
+// AppendAttachments adds s to the "attachments" field.
+func (m *EmailLogMutation) AppendAttachments(s []string) {
+	m.appendattachments = append(m.appendattachments, s...)
+}
+
+// AppendedAttachments returns the list of values that were appended to the "attachments" field in this mutation.
+func (m *EmailLogMutation) AppendedAttachments() ([]string, bool) {
+	if len(m.appendattachments) == 0 {
+		return nil, false
+	}
+	return m.appendattachments, true
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (m *EmailLogMutation) ClearAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	m.clearedFields[emaillog.FieldAttachments] = struct{}{}
+}
+
+// AttachmentsCleared returns if the "attachments" field was cleared in this mutation.
+func (m *EmailLogMutation) AttachmentsCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldAttachments]
+	return ok
+}
+
+// ResetAttachments resets all changes to the "attachments" field.
+func (m *EmailLogMutation) ResetAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	delete(m.clearedFields, emaillog.FieldAttachments)
+}
+
+// SetAnsweredEmailLogID sets the "answered_email_log_id" field.
+func (m *EmailLogMutation) SetAnsweredEmailLogID(s string) {
+	m.answered_email_log_id = &s
+}
+
+// AnsweredEmailLogID returns the value of the "answered_email_log_id" field in the mutation.
+func (m *EmailLogMutation) AnsweredEmailLogID() (r string, exists bool) {
+	v := m.answered_email_log_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnsweredEmailLogID returns the old "answered_email_log_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldAnsweredEmailLogID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnsweredEmailLogID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnsweredEmailLogID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnsweredEmailLogID: %w", err)
+	}
+	return oldValue.AnsweredEmailLogID, nil
+}
+
+// ClearAnsweredEmailLogID clears the value of the "answered_email_log_id" field.
+func (m *EmailLogMutation) ClearAnsweredEmailLogID() {
+	m.answered_email_log_id = nil
+	m.clearedFields[emaillog.FieldAnsweredEmailLogID] = struct{}{}
+}
+
+// AnsweredEmailLogIDCleared returns if the "answered_email_log_id" field was cleared in this mutation.
+func (m *EmailLogMutation) AnsweredEmailLogIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldAnsweredEmailLogID]
+	return ok
+}
+
+// ResetAnsweredEmailLogID resets all changes to the "answered_email_log_id" field.
+func (m *EmailLogMutation) ResetAnsweredEmailLogID() {
+	m.answered_email_log_id = nil
+	delete(m.clearedFields, emaillog.FieldAnsweredEmailLogID)
+}
+
 // Where appends a list predicates to the EmailLogMutation builder.
 func (m *EmailLogMutation) Where(ps ...predicate.EmailLog) {
 	m.predicates = append(m.predicates, ps...)
@@ -43289,7 +43643,7 @@ func (m *EmailLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailLogMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 32)
 	if m.tenant_id != nil {
 		fields = append(fields, emaillog.FieldTenantID)
 	}
@@ -43365,6 +43719,27 @@ func (m *EmailLogMutation) Fields() []string {
 	if m.metadata != nil {
 		fields = append(fields, emaillog.FieldMetadata)
 	}
+	if m.direction != nil {
+		fields = append(fields, emaillog.FieldDirection)
+	}
+	if m.email_thread_id != nil {
+		fields = append(fields, emaillog.FieldEmailThreadID)
+	}
+	if m.connection_id != nil {
+		fields = append(fields, emaillog.FieldConnectionID)
+	}
+	if m.from_name != nil {
+		fields = append(fields, emaillog.FieldFromName)
+	}
+	if m.body_text != nil {
+		fields = append(fields, emaillog.FieldBodyText)
+	}
+	if m.attachments != nil {
+		fields = append(fields, emaillog.FieldAttachments)
+	}
+	if m.answered_email_log_id != nil {
+		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
+	}
 	return fields
 }
 
@@ -43423,6 +43798,20 @@ func (m *EmailLogMutation) Field(name string) (ent.Value, bool) {
 		return m.IdempotencyKey()
 	case emaillog.FieldMetadata:
 		return m.Metadata()
+	case emaillog.FieldDirection:
+		return m.Direction()
+	case emaillog.FieldEmailThreadID:
+		return m.EmailThreadID()
+	case emaillog.FieldConnectionID:
+		return m.ConnectionID()
+	case emaillog.FieldFromName:
+		return m.FromName()
+	case emaillog.FieldBodyText:
+		return m.BodyText()
+	case emaillog.FieldAttachments:
+		return m.Attachments()
+	case emaillog.FieldAnsweredEmailLogID:
+		return m.AnsweredEmailLogID()
 	}
 	return nil, false
 }
@@ -43482,6 +43871,20 @@ func (m *EmailLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldIdempotencyKey(ctx)
 	case emaillog.FieldMetadata:
 		return m.OldMetadata(ctx)
+	case emaillog.FieldDirection:
+		return m.OldDirection(ctx)
+	case emaillog.FieldEmailThreadID:
+		return m.OldEmailThreadID(ctx)
+	case emaillog.FieldConnectionID:
+		return m.OldConnectionID(ctx)
+	case emaillog.FieldFromName:
+		return m.OldFromName(ctx)
+	case emaillog.FieldBodyText:
+		return m.OldBodyText(ctx)
+	case emaillog.FieldAttachments:
+		return m.OldAttachments(ctx)
+	case emaillog.FieldAnsweredEmailLogID:
+		return m.OldAnsweredEmailLogID(ctx)
 	}
 	return nil, fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -43666,6 +44069,55 @@ func (m *EmailLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMetadata(v)
 		return nil
+	case emaillog.FieldDirection:
+		v, ok := value.(types.EmailDirection)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirection(v)
+		return nil
+	case emaillog.FieldEmailThreadID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEmailThreadID(v)
+		return nil
+	case emaillog.FieldConnectionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConnectionID(v)
+		return nil
+	case emaillog.FieldFromName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFromName(v)
+		return nil
+	case emaillog.FieldBodyText:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBodyText(v)
+		return nil
+	case emaillog.FieldAttachments:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachments(v)
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnsweredEmailLogID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -43726,6 +44178,24 @@ func (m *EmailLogMutation) ClearedFields() []string {
 	if m.FieldCleared(emaillog.FieldMetadata) {
 		fields = append(fields, emaillog.FieldMetadata)
 	}
+	if m.FieldCleared(emaillog.FieldEmailThreadID) {
+		fields = append(fields, emaillog.FieldEmailThreadID)
+	}
+	if m.FieldCleared(emaillog.FieldConnectionID) {
+		fields = append(fields, emaillog.FieldConnectionID)
+	}
+	if m.FieldCleared(emaillog.FieldFromName) {
+		fields = append(fields, emaillog.FieldFromName)
+	}
+	if m.FieldCleared(emaillog.FieldBodyText) {
+		fields = append(fields, emaillog.FieldBodyText)
+	}
+	if m.FieldCleared(emaillog.FieldAttachments) {
+		fields = append(fields, emaillog.FieldAttachments)
+	}
+	if m.FieldCleared(emaillog.FieldAnsweredEmailLogID) {
+		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
+	}
 	return fields
 }
 
@@ -43769,6 +44239,24 @@ func (m *EmailLogMutation) ClearField(name string) error {
 		return nil
 	case emaillog.FieldMetadata:
 		m.ClearMetadata()
+		return nil
+	case emaillog.FieldEmailThreadID:
+		m.ClearEmailThreadID()
+		return nil
+	case emaillog.FieldConnectionID:
+		m.ClearConnectionID()
+		return nil
+	case emaillog.FieldFromName:
+		m.ClearFromName()
+		return nil
+	case emaillog.FieldBodyText:
+		m.ClearBodyText()
+		return nil
+	case emaillog.FieldAttachments:
+		m.ClearAttachments()
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		m.ClearAnsweredEmailLogID()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog nullable field %s", name)
@@ -43852,6 +44340,27 @@ func (m *EmailLogMutation) ResetField(name string) error {
 		return nil
 	case emaillog.FieldMetadata:
 		m.ResetMetadata()
+		return nil
+	case emaillog.FieldDirection:
+		m.ResetDirection()
+		return nil
+	case emaillog.FieldEmailThreadID:
+		m.ResetEmailThreadID()
+		return nil
+	case emaillog.FieldConnectionID:
+		m.ResetConnectionID()
+		return nil
+	case emaillog.FieldFromName:
+		m.ResetFromName()
+		return nil
+	case emaillog.FieldBodyText:
+		m.ResetBodyText()
+		return nil
+	case emaillog.FieldAttachments:
+		m.ResetAttachments()
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		m.ResetAnsweredEmailLogID()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)

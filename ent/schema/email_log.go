@@ -17,7 +17,11 @@ const Idx_email_log_auto_once = "idx_email_log_auto_once"
 // when a manual send repeats an idempotency key.
 const Idx_email_log_idempotency_key = "idx_email_log_idempotency_key"
 
-// EmailLog holds the schema definition for one email sent to a customer.
+// Idx_email_log_thread_provider_message is exported so the repository can name the conflict that drops a provider
+// message already recorded in a dunning thread.
+const Idx_email_log_thread_provider_message = "idx_email_log_thread_provider_message"
+
+// EmailLog holds the schema definition for one email sent to a customer, or received from one in a dunning thread.
 type EmailLog struct {
 	ent.Schema
 }
@@ -94,8 +98,9 @@ func (EmailLog) Fields() []ent.Field {
 			NotEmpty().
 			GoType(types.EmailProvider("")),
 
+		// Microsoft Graph message ids run past 100 characters.
 		field.String("provider_message_id").
-			SchemaType(varchar("100")).
+			SchemaType(varchar("255")).
 			Optional().
 			Nillable(),
 
@@ -128,6 +133,45 @@ func (EmailLog) Fields() []ent.Field {
 			SchemaType(map[string]string{"postgres": "jsonb"}).
 			Optional().
 			Default(types.Metadata{}),
+
+		field.String("direction").
+			SchemaType(varchar("20")).
+			Default(string(types.EmailDirectionOutbound)).
+			GoType(types.EmailDirection("")),
+
+		// email_thread_id places the email in a dunning thread; only a sent or received one is a message of it.
+		field.String("email_thread_id").
+			SchemaType(varchar("50")).
+			Optional().
+			Nillable(),
+
+		// connection_id is the connected mailbox that sent or received the email.
+		field.String("connection_id").
+			SchemaType(varchar("50")).
+			Optional().
+			Nillable(),
+
+		field.String("from_name").
+			SchemaType(varchar("320")).
+			Optional().
+			Nillable(),
+
+		// body_text is what the sender wrote, without the quoted history.
+		field.Text("body_text").
+			Optional().
+			Nillable(),
+
+		// attachments names the files the email carried.
+		field.Strings("attachments").
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Optional(),
+
+		// answered_email_log_id is the thread message a console reply answers.
+		field.String("answered_email_log_id").
+			SchemaType(varchar("50")).
+			Optional().
+			Nillable().
+			Immutable(),
 	}
 }
 
@@ -160,5 +204,14 @@ func (EmailLog) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id").
 			StorageKey("idx_email_log_nylas_unrecorded_thread").
 			Annotations(entsql.IndexWhere("((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)")),
+		// A provider message is recorded once per dunning thread, whichever path sees it first.
+		index.Fields("email_thread_id", "provider_message_id").
+			Unique().
+			StorageKey(Idx_email_log_thread_provider_message).
+			Annotations(entsql.IndexWhere("((email_thread_id IS NOT NULL) AND (provider_message_id IS NOT NULL))")),
+		// A dunning thread's messages in order.
+		index.Fields("tenant_id", "environment_id", "email_thread_id", "sent_at").
+			StorageKey("idx_email_log_thread_sent_at").
+			Annotations(entsql.IndexWhere("(email_thread_id IS NOT NULL)")),
 	}
 }

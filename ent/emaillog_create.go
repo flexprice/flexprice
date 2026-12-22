@@ -262,6 +262,96 @@ func (_c *EmailLogCreate) SetMetadata(v types.Metadata) *EmailLogCreate {
 	return _c
 }
 
+// SetDirection sets the "direction" field.
+func (_c *EmailLogCreate) SetDirection(v types.EmailDirection) *EmailLogCreate {
+	_c.mutation.SetDirection(v)
+	return _c
+}
+
+// SetNillableDirection sets the "direction" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableDirection(v *types.EmailDirection) *EmailLogCreate {
+	if v != nil {
+		_c.SetDirection(*v)
+	}
+	return _c
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (_c *EmailLogCreate) SetEmailThreadID(v string) *EmailLogCreate {
+	_c.mutation.SetEmailThreadID(v)
+	return _c
+}
+
+// SetNillableEmailThreadID sets the "email_thread_id" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableEmailThreadID(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetEmailThreadID(*v)
+	}
+	return _c
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (_c *EmailLogCreate) SetConnectionID(v string) *EmailLogCreate {
+	_c.mutation.SetConnectionID(v)
+	return _c
+}
+
+// SetNillableConnectionID sets the "connection_id" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableConnectionID(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetConnectionID(*v)
+	}
+	return _c
+}
+
+// SetFromName sets the "from_name" field.
+func (_c *EmailLogCreate) SetFromName(v string) *EmailLogCreate {
+	_c.mutation.SetFromName(v)
+	return _c
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableFromName(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetFromName(*v)
+	}
+	return _c
+}
+
+// SetBodyText sets the "body_text" field.
+func (_c *EmailLogCreate) SetBodyText(v string) *EmailLogCreate {
+	_c.mutation.SetBodyText(v)
+	return _c
+}
+
+// SetNillableBodyText sets the "body_text" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableBodyText(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetBodyText(*v)
+	}
+	return _c
+}
+
+// SetAttachments sets the "attachments" field.
+func (_c *EmailLogCreate) SetAttachments(v []string) *EmailLogCreate {
+	_c.mutation.SetAttachments(v)
+	return _c
+}
+
+// SetAnsweredEmailLogID sets the "answered_email_log_id" field.
+func (_c *EmailLogCreate) SetAnsweredEmailLogID(v string) *EmailLogCreate {
+	_c.mutation.SetAnsweredEmailLogID(v)
+	return _c
+}
+
+// SetNillableAnsweredEmailLogID sets the "answered_email_log_id" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableAnsweredEmailLogID(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetAnsweredEmailLogID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *EmailLogCreate) SetID(v string) *EmailLogCreate {
 	_c.mutation.SetID(v)
@@ -326,6 +416,10 @@ func (_c *EmailLogCreate) defaults() {
 	if _, ok := _c.mutation.Metadata(); !ok {
 		v := emaillog.DefaultMetadata
 		_c.mutation.SetMetadata(v)
+	}
+	if _, ok := _c.mutation.Direction(); !ok {
+		v := emaillog.DefaultDirection
+		_c.mutation.SetDirection(v)
 	}
 }
 
@@ -424,6 +518,14 @@ func (_c *EmailLogCreate) check() error {
 	if v, ok := _c.mutation.DeliveryStatus(); ok {
 		if err := emaillog.DeliveryStatusValidator(string(v)); err != nil {
 			return &ValidationError{Name: "delivery_status", err: fmt.Errorf(`ent: validator failed for field "EmailLog.delivery_status": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Direction(); !ok {
+		return &ValidationError{Name: "direction", err: errors.New(`ent: missing required field "EmailLog.direction"`)}
+	}
+	if v, ok := _c.mutation.Direction(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "EmailLog.direction": %w`, err)}
 		}
 	}
 	return nil
@@ -561,6 +663,34 @@ func (_c *EmailLogCreate) createSpec() (*EmailLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Metadata(); ok {
 		_spec.SetField(emaillog.FieldMetadata, field.TypeOther, value)
 		_node.Metadata = value
+	}
+	if value, ok := _c.mutation.Direction(); ok {
+		_spec.SetField(emaillog.FieldDirection, field.TypeString, value)
+		_node.Direction = value
+	}
+	if value, ok := _c.mutation.EmailThreadID(); ok {
+		_spec.SetField(emaillog.FieldEmailThreadID, field.TypeString, value)
+		_node.EmailThreadID = &value
+	}
+	if value, ok := _c.mutation.ConnectionID(); ok {
+		_spec.SetField(emaillog.FieldConnectionID, field.TypeString, value)
+		_node.ConnectionID = &value
+	}
+	if value, ok := _c.mutation.FromName(); ok {
+		_spec.SetField(emaillog.FieldFromName, field.TypeString, value)
+		_node.FromName = &value
+	}
+	if value, ok := _c.mutation.BodyText(); ok {
+		_spec.SetField(emaillog.FieldBodyText, field.TypeString, value)
+		_node.BodyText = &value
+	}
+	if value, ok := _c.mutation.Attachments(); ok {
+		_spec.SetField(emaillog.FieldAttachments, field.TypeJSON, value)
+		_node.Attachments = value
+	}
+	if value, ok := _c.mutation.AnsweredEmailLogID(); ok {
+		_spec.SetField(emaillog.FieldAnsweredEmailLogID, field.TypeString, value)
+		_node.AnsweredEmailLogID = &value
 	}
 	return _node, _spec
 }
@@ -794,6 +924,108 @@ func (u *EmailLogUpsert) ClearMetadata() *EmailLogUpsert {
 	return u
 }
 
+// SetDirection sets the "direction" field.
+func (u *EmailLogUpsert) SetDirection(v types.EmailDirection) *EmailLogUpsert {
+	u.Set(emaillog.FieldDirection, v)
+	return u
+}
+
+// UpdateDirection sets the "direction" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateDirection() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldDirection)
+	return u
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (u *EmailLogUpsert) SetEmailThreadID(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldEmailThreadID, v)
+	return u
+}
+
+// UpdateEmailThreadID sets the "email_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateEmailThreadID() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldEmailThreadID)
+	return u
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (u *EmailLogUpsert) ClearEmailThreadID() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldEmailThreadID)
+	return u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EmailLogUpsert) SetConnectionID(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldConnectionID, v)
+	return u
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateConnectionID() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldConnectionID)
+	return u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EmailLogUpsert) ClearConnectionID() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldConnectionID)
+	return u
+}
+
+// SetFromName sets the "from_name" field.
+func (u *EmailLogUpsert) SetFromName(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldFromName, v)
+	return u
+}
+
+// UpdateFromName sets the "from_name" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateFromName() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldFromName)
+	return u
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (u *EmailLogUpsert) ClearFromName() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldFromName)
+	return u
+}
+
+// SetBodyText sets the "body_text" field.
+func (u *EmailLogUpsert) SetBodyText(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldBodyText, v)
+	return u
+}
+
+// UpdateBodyText sets the "body_text" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateBodyText() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldBodyText)
+	return u
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (u *EmailLogUpsert) ClearBodyText() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldBodyText)
+	return u
+}
+
+// SetAttachments sets the "attachments" field.
+func (u *EmailLogUpsert) SetAttachments(v []string) *EmailLogUpsert {
+	u.Set(emaillog.FieldAttachments, v)
+	return u
+}
+
+// UpdateAttachments sets the "attachments" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateAttachments() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldAttachments)
+	return u
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (u *EmailLogUpsert) ClearAttachments() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldAttachments)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
 // Using this option is equivalent to using:
 //
@@ -849,6 +1081,9 @@ func (u *EmailLogUpsertOne) UpdateNewValues() *EmailLogUpsertOne {
 		}
 		if _, exists := u.create.mutation.IdempotencyKey(); exists {
 			s.SetIgnore(emaillog.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.AnsweredEmailLogID(); exists {
+			s.SetIgnore(emaillog.FieldAnsweredEmailLogID)
 		}
 	}))
 	return u
@@ -1091,6 +1326,125 @@ func (u *EmailLogUpsertOne) ClearMetadata() *EmailLogUpsertOne {
 	})
 }
 
+// SetDirection sets the "direction" field.
+func (u *EmailLogUpsertOne) SetDirection(v types.EmailDirection) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDirection(v)
+	})
+}
+
+// UpdateDirection sets the "direction" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateDirection() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDirection()
+	})
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (u *EmailLogUpsertOne) SetEmailThreadID(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetEmailThreadID(v)
+	})
+}
+
+// UpdateEmailThreadID sets the "email_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateEmailThreadID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateEmailThreadID()
+	})
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (u *EmailLogUpsertOne) ClearEmailThreadID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearEmailThreadID()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EmailLogUpsertOne) SetConnectionID(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateConnectionID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EmailLogUpsertOne) ClearConnectionID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetFromName sets the "from_name" field.
+func (u *EmailLogUpsertOne) SetFromName(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetFromName(v)
+	})
+}
+
+// UpdateFromName sets the "from_name" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateFromName() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateFromName()
+	})
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (u *EmailLogUpsertOne) ClearFromName() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearFromName()
+	})
+}
+
+// SetBodyText sets the "body_text" field.
+func (u *EmailLogUpsertOne) SetBodyText(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetBodyText(v)
+	})
+}
+
+// UpdateBodyText sets the "body_text" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateBodyText() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateBodyText()
+	})
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (u *EmailLogUpsertOne) ClearBodyText() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearBodyText()
+	})
+}
+
+// SetAttachments sets the "attachments" field.
+func (u *EmailLogUpsertOne) SetAttachments(v []string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetAttachments(v)
+	})
+}
+
+// UpdateAttachments sets the "attachments" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateAttachments() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateAttachments()
+	})
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (u *EmailLogUpsertOne) ClearAttachments() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearAttachments()
+	})
+}
+
 // Exec executes the query.
 func (u *EmailLogUpsertOne) Exec(ctx context.Context) error {
 	if len(u.create.conflict) == 0 {
@@ -1312,6 +1666,9 @@ func (u *EmailLogUpsertBulk) UpdateNewValues() *EmailLogUpsertBulk {
 			}
 			if _, exists := b.mutation.IdempotencyKey(); exists {
 				s.SetIgnore(emaillog.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.AnsweredEmailLogID(); exists {
+				s.SetIgnore(emaillog.FieldAnsweredEmailLogID)
 			}
 		}
 	}))
@@ -1552,6 +1909,125 @@ func (u *EmailLogUpsertBulk) UpdateMetadata() *EmailLogUpsertBulk {
 func (u *EmailLogUpsertBulk) ClearMetadata() *EmailLogUpsertBulk {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearMetadata()
+	})
+}
+
+// SetDirection sets the "direction" field.
+func (u *EmailLogUpsertBulk) SetDirection(v types.EmailDirection) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDirection(v)
+	})
+}
+
+// UpdateDirection sets the "direction" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateDirection() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDirection()
+	})
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (u *EmailLogUpsertBulk) SetEmailThreadID(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetEmailThreadID(v)
+	})
+}
+
+// UpdateEmailThreadID sets the "email_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateEmailThreadID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateEmailThreadID()
+	})
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (u *EmailLogUpsertBulk) ClearEmailThreadID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearEmailThreadID()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EmailLogUpsertBulk) SetConnectionID(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateConnectionID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EmailLogUpsertBulk) ClearConnectionID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetFromName sets the "from_name" field.
+func (u *EmailLogUpsertBulk) SetFromName(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetFromName(v)
+	})
+}
+
+// UpdateFromName sets the "from_name" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateFromName() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateFromName()
+	})
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (u *EmailLogUpsertBulk) ClearFromName() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearFromName()
+	})
+}
+
+// SetBodyText sets the "body_text" field.
+func (u *EmailLogUpsertBulk) SetBodyText(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetBodyText(v)
+	})
+}
+
+// UpdateBodyText sets the "body_text" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateBodyText() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateBodyText()
+	})
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (u *EmailLogUpsertBulk) ClearBodyText() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearBodyText()
+	})
+}
+
+// SetAttachments sets the "attachments" field.
+func (u *EmailLogUpsertBulk) SetAttachments(v []string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetAttachments(v)
+	})
+}
+
+// UpdateAttachments sets the "attachments" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateAttachments() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateAttachments()
+	})
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (u *EmailLogUpsertBulk) ClearAttachments() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearAttachments()
 	})
 }
 

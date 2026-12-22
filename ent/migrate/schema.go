@@ -1458,13 +1458,20 @@ var (
 		{Name: "cc_addresses", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "subject", Type: field.TypeString, Size: 2147483647},
 		{Name: "provider", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
-		{Name: "provider_message_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "provider_message_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "delivery_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "status_reason", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "sent_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "delivered_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "idempotency_key", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(128)"}},
 		{Name: "metadata", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "direction", Type: field.TypeString, Default: "outbound", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "email_thread_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "connection_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "from_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(320)"}},
+		{Name: "body_text", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "attachments", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "answered_email_log_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 	}
 	// EmailLogsTable holds the schema information for the "email_logs" table.
 	EmailLogsTable = &schema.Table{
@@ -1525,6 +1532,22 @@ var (
 				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)",
+				},
+			},
+			{
+				Name:    "idx_email_log_thread_provider_message",
+				Unique:  true,
+				Columns: []*schema.Column{EmailLogsColumns[27], EmailLogsColumns[19]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((email_thread_id IS NOT NULL) AND (provider_message_id IS NOT NULL))",
+				},
+			},
+			{
+				Name:    "idx_email_log_thread_sent_at",
+				Unique:  false,
+				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7], EmailLogsColumns[27], EmailLogsColumns[22]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(email_thread_id IS NOT NULL)",
 				},
 			},
 		},
