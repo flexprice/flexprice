@@ -174,23 +174,30 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if !recorded || !updatesReplyState {
 			return nil
 		}
-		if outbound {
-			// The echo of a reply sent from the console cannot say which message it answered; the console's own
-			// recording decides that under this lock (InboundSince), so the echo leaves the state alone meanwhile.
-			held, err := consoleAnswerHeld(txCtx, s.ServiceParams, threadID, mailbox)
-			if err != nil || held {
-				return err
-			}
-		}
-		if err := s.EmailThreadRepo.SetReplyState(txCtx, threadID, !outbound, sentAt); err != nil {
-			return err
-		}
-		if !outbound {
-			return s.EmailThreadRepo.ReopenAfterConsoleAnswer(txCtx, threadID, id)
-		}
-		return nil
+		return s.applyMessageReplyState(txCtx, row, id, mailbox)
 	})
 	return recorded, err
+}
+
+// applyMessageReplyState moves the thread's reply state for a message newly recorded as id, under the invoice's lock.
+func (s *reminderService) applyMessageReplyState(ctx context.Context, row *emaillog.EmailLog, id, mailbox string) error {
+	threadID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.SentAt)
+	outbound := row.Direction == types.EmailDirectionOutbound
+	if outbound {
+		// The echo of a reply sent from the console cannot say which message it answered; the console's own
+		// recording decides that under this lock (InboundSince), so the echo leaves the state alone meanwhile.
+		held, err := consoleAnswerHeld(ctx, s.ServiceParams, threadID, mailbox)
+		if err != nil || held {
+			return err
+		}
+	}
+	if err := s.EmailThreadRepo.SetReplyState(ctx, threadID, !outbound, sentAt); err != nil {
+		return err
+	}
+	if !outbound {
+		return s.EmailThreadRepo.ReopenAfterConsoleAnswer(ctx, threadID, id)
+	}
+	return nil
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
