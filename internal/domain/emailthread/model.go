@@ -17,11 +17,12 @@ type EmailThread struct {
 	EntityType       types.SystemEntityType
 	EntityID         string
 	ConnectionID     *string
-	Provider         string
+	Provider         types.EmailProvider
 	ProviderThreadID string
 	Subject          *string
-	ThreadStatus     string
-	LastMessageAt    *time.Time
+	// ThreadStatus is closed once the invoice is paid; it never reopens, and messages are still recorded.
+	ThreadStatus  types.EmailThreadStatus
+	LastMessageAt *time.Time
 	// AwaitingReply is true while the customer waits for an answer from the merchant; a reminder does not clear it.
 	AwaitingReply  bool
 	LastExchangeAt *time.Time

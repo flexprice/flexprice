@@ -46,7 +46,8 @@ func (EmailThread) Fields() []ent.Field {
 
 		field.String("provider").
 			SchemaType(varchar("30")).
-			NotEmpty(),
+			NotEmpty().
+			GoType(types.EmailProvider("")),
 
 		// provider_thread_id is the email provider's own ID for the conversation.
 		field.String("provider_thread_id").
@@ -58,9 +59,11 @@ func (EmailThread) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
+		// thread_status is closed once the invoice is paid; messages are still recorded on a closed thread.
 		field.String("thread_status").
 			SchemaType(varchar("30")).
-			Default("open"),
+			Default(string(types.EmailThreadStatusOpen)).
+			GoType(types.EmailThreadStatus("")),
 
 		field.Time("last_message_at").
 			Optional().

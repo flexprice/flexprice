@@ -42,11 +42,13 @@ CREATE TABLE IF NOT EXISTS "email_threads" (
 
   -- Where it lives: the connected mailbox and the provider's own thread id
   "connection_id"      varchar(50)  NULL,
+  -- The email provider (types.EmailProvider); today always 'nylas'
   "provider"           varchar(30)  NOT NULL,
   "provider_thread_id" varchar(255) NOT NULL,
   "subject"            text         NULL,
 
   -- Conversation state
+  -- 'open', or 'closed' once the invoice is paid (types.EmailThreadStatus); a closed thread still records messages
   "thread_status"      varchar(30)  NOT NULL DEFAULT 'open',
   "last_message_at"    timestamptz  NULL,
   "awaiting_reply"     boolean      NOT NULL DEFAULT false,

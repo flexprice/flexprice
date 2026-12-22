@@ -33,7 +33,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 // threadResponse builds a thread without its messages.
 func threadResponse(t *emailthread.EmailThread) dto.EmailThreadResponse {
 	return dto.EmailThreadResponse{
-		ID: t.ID, Provider: t.Provider, Status: t.ThreadStatus, Subject: lo.FromPtr(t.Subject), LastMessageAt: t.LastMessageAt,
+		ID: t.ID, Provider: string(t.Provider), Status: string(t.ThreadStatus), Subject: lo.FromPtr(t.Subject), LastMessageAt: t.LastMessageAt,
 		Messages: []dto.EmailMessageResponse{},
 	}
 }

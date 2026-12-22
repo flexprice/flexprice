@@ -39,13 +39,13 @@ type EmailThread struct {
 	// ConnectionID holds the value of the "connection_id" field.
 	ConnectionID *string `json:"connection_id,omitempty"`
 	// Provider holds the value of the "provider" field.
-	Provider string `json:"provider,omitempty"`
+	Provider types.EmailProvider `json:"provider,omitempty"`
 	// ProviderThreadID holds the value of the "provider_thread_id" field.
 	ProviderThreadID string `json:"provider_thread_id,omitempty"`
 	// Subject holds the value of the "subject" field.
 	Subject *string `json:"subject,omitempty"`
 	// ThreadStatus holds the value of the "thread_status" field.
-	ThreadStatus string `json:"thread_status,omitempty"`
+	ThreadStatus types.EmailThreadStatus `json:"thread_status,omitempty"`
 	// LastMessageAt holds the value of the "last_message_at" field.
 	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
 	// AwaitingReply holds the value of the "awaiting_reply" field.
@@ -152,7 +152,7 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field provider", values[i])
 			} else if value.Valid {
-				_m.Provider = value.String
+				_m.Provider = types.EmailProvider(value.String)
 			}
 		case emailthread.FieldProviderThreadID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -171,7 +171,7 @@ func (_m *EmailThread) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field thread_status", values[i])
 			} else if value.Valid {
-				_m.ThreadStatus = value.String
+				_m.ThreadStatus = types.EmailThreadStatus(value.String)
 			}
 		case emailthread.FieldLastMessageAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -262,7 +262,7 @@ func (_m *EmailThread) String() string {
 	}
 	builder.WriteString(", ")
 	builder.WriteString("provider=")
-	builder.WriteString(_m.Provider)
+	builder.WriteString(fmt.Sprintf("%v", _m.Provider))
 	builder.WriteString(", ")
 	builder.WriteString("provider_thread_id=")
 	builder.WriteString(_m.ProviderThreadID)
@@ -273,7 +273,7 @@ func (_m *EmailThread) String() string {
 	}
 	builder.WriteString(", ")
 	builder.WriteString("thread_status=")
-	builder.WriteString(_m.ThreadStatus)
+	builder.WriteString(fmt.Sprintf("%v", _m.ThreadStatus))
 	builder.WriteString(", ")
 	if v := _m.LastMessageAt; v != nil {
 		builder.WriteString("last_message_at=")

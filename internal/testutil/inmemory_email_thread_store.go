@@ -54,7 +54,6 @@ func (s *InMemoryEmailThreadStore) UpsertForProviderThread(ctx context.Context, 
 	}
 	next := *t
 	next.EnvironmentID = types.GetEnvironmentID(ctx)
-	next.Provider = "nylas"
 	next.BaseModel = types.GetDefaultBaseModel(ctx)
 	s.threads[next.ID] = &next
 	return next.ID, nil

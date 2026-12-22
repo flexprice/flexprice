@@ -117,8 +117,9 @@ func ConnectionID(v string) predicate.EmailThread {
 }
 
 // Provider applies equality check predicate on the "provider" field. It's identical to ProviderEQ.
-func Provider(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldProvider, v))
+func Provider(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldProvider, vc))
 }
 
 // ProviderThreadID applies equality check predicate on the "provider_thread_id" field. It's identical to ProviderThreadIDEQ.
@@ -132,8 +133,9 @@ func Subject(v string) predicate.EmailThread {
 }
 
 // ThreadStatus applies equality check predicate on the "thread_status" field. It's identical to ThreadStatusEQ.
-func ThreadStatus(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldThreadStatus, v))
+func ThreadStatus(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldThreadStatus, vc))
 }
 
 // LastMessageAt applies equality check predicate on the "last_message_at" field. It's identical to LastMessageAtEQ.
@@ -811,68 +813,87 @@ func ConnectionIDContainsFold(v string) predicate.EmailThread {
 }
 
 // ProviderEQ applies the EQ predicate on the "provider" field.
-func ProviderEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldProvider, v))
+func ProviderEQ(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldProvider, vc))
 }
 
 // ProviderNEQ applies the NEQ predicate on the "provider" field.
-func ProviderNEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNEQ(FieldProvider, v))
+func ProviderNEQ(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldNEQ(FieldProvider, vc))
 }
 
 // ProviderIn applies the In predicate on the "provider" field.
-func ProviderIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldIn(FieldProvider, vs...))
+func ProviderIn(vs ...types.EmailProvider) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldIn(FieldProvider, v...))
 }
 
 // ProviderNotIn applies the NotIn predicate on the "provider" field.
-func ProviderNotIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNotIn(FieldProvider, vs...))
+func ProviderNotIn(vs ...types.EmailProvider) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldNotIn(FieldProvider, v...))
 }
 
 // ProviderGT applies the GT predicate on the "provider" field.
-func ProviderGT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGT(FieldProvider, v))
+func ProviderGT(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGT(FieldProvider, vc))
 }
 
 // ProviderGTE applies the GTE predicate on the "provider" field.
-func ProviderGTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGTE(FieldProvider, v))
+func ProviderGTE(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGTE(FieldProvider, vc))
 }
 
 // ProviderLT applies the LT predicate on the "provider" field.
-func ProviderLT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLT(FieldProvider, v))
+func ProviderLT(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLT(FieldProvider, vc))
 }
 
 // ProviderLTE applies the LTE predicate on the "provider" field.
-func ProviderLTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLTE(FieldProvider, v))
+func ProviderLTE(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLTE(FieldProvider, vc))
 }
 
 // ProviderContains applies the Contains predicate on the "provider" field.
-func ProviderContains(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContains(FieldProvider, v))
+func ProviderContains(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContains(FieldProvider, vc))
 }
 
 // ProviderHasPrefix applies the HasPrefix predicate on the "provider" field.
-func ProviderHasPrefix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasPrefix(FieldProvider, v))
+func ProviderHasPrefix(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasPrefix(FieldProvider, vc))
 }
 
 // ProviderHasSuffix applies the HasSuffix predicate on the "provider" field.
-func ProviderHasSuffix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasSuffix(FieldProvider, v))
+func ProviderHasSuffix(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasSuffix(FieldProvider, vc))
 }
 
 // ProviderEqualFold applies the EqualFold predicate on the "provider" field.
-func ProviderEqualFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEqualFold(FieldProvider, v))
+func ProviderEqualFold(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEqualFold(FieldProvider, vc))
 }
 
 // ProviderContainsFold applies the ContainsFold predicate on the "provider" field.
-func ProviderContainsFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContainsFold(FieldProvider, v))
+func ProviderContainsFold(v types.EmailProvider) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContainsFold(FieldProvider, vc))
 }
 
 // ProviderThreadIDEQ applies the EQ predicate on the "provider_thread_id" field.
@@ -1016,68 +1037,87 @@ func SubjectContainsFold(v string) predicate.EmailThread {
 }
 
 // ThreadStatusEQ applies the EQ predicate on the "thread_status" field.
-func ThreadStatusEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEQ(FieldThreadStatus, v))
+func ThreadStatusEQ(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEQ(FieldThreadStatus, vc))
 }
 
 // ThreadStatusNEQ applies the NEQ predicate on the "thread_status" field.
-func ThreadStatusNEQ(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNEQ(FieldThreadStatus, v))
+func ThreadStatusNEQ(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldNEQ(FieldThreadStatus, vc))
 }
 
 // ThreadStatusIn applies the In predicate on the "thread_status" field.
-func ThreadStatusIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldIn(FieldThreadStatus, vs...))
+func ThreadStatusIn(vs ...types.EmailThreadStatus) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldIn(FieldThreadStatus, v...))
 }
 
 // ThreadStatusNotIn applies the NotIn predicate on the "thread_status" field.
-func ThreadStatusNotIn(vs ...string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldNotIn(FieldThreadStatus, vs...))
+func ThreadStatusNotIn(vs ...types.EmailThreadStatus) predicate.EmailThread {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EmailThread(sql.FieldNotIn(FieldThreadStatus, v...))
 }
 
 // ThreadStatusGT applies the GT predicate on the "thread_status" field.
-func ThreadStatusGT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGT(FieldThreadStatus, v))
+func ThreadStatusGT(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGT(FieldThreadStatus, vc))
 }
 
 // ThreadStatusGTE applies the GTE predicate on the "thread_status" field.
-func ThreadStatusGTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldGTE(FieldThreadStatus, v))
+func ThreadStatusGTE(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldGTE(FieldThreadStatus, vc))
 }
 
 // ThreadStatusLT applies the LT predicate on the "thread_status" field.
-func ThreadStatusLT(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLT(FieldThreadStatus, v))
+func ThreadStatusLT(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLT(FieldThreadStatus, vc))
 }
 
 // ThreadStatusLTE applies the LTE predicate on the "thread_status" field.
-func ThreadStatusLTE(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldLTE(FieldThreadStatus, v))
+func ThreadStatusLTE(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldLTE(FieldThreadStatus, vc))
 }
 
 // ThreadStatusContains applies the Contains predicate on the "thread_status" field.
-func ThreadStatusContains(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContains(FieldThreadStatus, v))
+func ThreadStatusContains(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContains(FieldThreadStatus, vc))
 }
 
 // ThreadStatusHasPrefix applies the HasPrefix predicate on the "thread_status" field.
-func ThreadStatusHasPrefix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasPrefix(FieldThreadStatus, v))
+func ThreadStatusHasPrefix(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasPrefix(FieldThreadStatus, vc))
 }
 
 // ThreadStatusHasSuffix applies the HasSuffix predicate on the "thread_status" field.
-func ThreadStatusHasSuffix(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldHasSuffix(FieldThreadStatus, v))
+func ThreadStatusHasSuffix(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldHasSuffix(FieldThreadStatus, vc))
 }
 
 // ThreadStatusEqualFold applies the EqualFold predicate on the "thread_status" field.
-func ThreadStatusEqualFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldEqualFold(FieldThreadStatus, v))
+func ThreadStatusEqualFold(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldEqualFold(FieldThreadStatus, vc))
 }
 
 // ThreadStatusContainsFold applies the ContainsFold predicate on the "thread_status" field.
-func ThreadStatusContainsFold(v string) predicate.EmailThread {
-	return predicate.EmailThread(sql.FieldContainsFold(FieldThreadStatus, v))
+func ThreadStatusContainsFold(v types.EmailThreadStatus) predicate.EmailThread {
+	vc := string(v)
+	return predicate.EmailThread(sql.FieldContainsFold(FieldThreadStatus, vc))
 }
 
 // LastMessageAtEQ applies the EQ predicate on the "last_message_at" field.

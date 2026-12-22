@@ -36,14 +36,14 @@ func (r *emailThreadRepository) UpsertForProviderThread(ctx context.Context, t *
 	at := lo.FromPtr(t.LastMessageAt)
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 		INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, connection_id, provider,
-		                           provider_thread_id, subject, last_message_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'nylas', $7, $8, $9, $9, $9)
+		                           provider_thread_id, subject, thread_status, last_message_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $11)
 		ON CONFLICT (tenant_id, environment_id, connection_id, provider_thread_id)
 		  WHERE connection_id IS NOT NULL AND ((status)::text = 'published'::text)
 		DO UPDATE SET last_message_at = GREATEST(email_threads.last_message_at, EXCLUDED.last_message_at), updated_at = EXCLUDED.updated_at
 		RETURNING id`,
-		t.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx),
-		t.EntityType, t.EntityID, lo.FromPtr(t.ConnectionID), t.ProviderThreadID, lo.FromPtr(t.Subject), at)
+		t.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), t.EntityType, t.EntityID, lo.FromPtr(t.ConnectionID),
+		t.Provider, t.ProviderThreadID, lo.FromPtr(t.Subject), t.ThreadStatus, at)
 	if err != nil {
 		SetSpanError(span, err)
 		return "", dbError(err, "Failed to record the email thread")

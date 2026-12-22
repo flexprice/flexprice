@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // EmailThreadUpdate is the builder for updating EmailThread entities.
@@ -89,13 +90,13 @@ func (_u *EmailThreadUpdate) ClearConnectionID() *EmailThreadUpdate {
 }
 
 // SetProvider sets the "provider" field.
-func (_u *EmailThreadUpdate) SetProvider(v string) *EmailThreadUpdate {
+func (_u *EmailThreadUpdate) SetProvider(v types.EmailProvider) *EmailThreadUpdate {
 	_u.mutation.SetProvider(v)
 	return _u
 }
 
 // SetNillableProvider sets the "provider" field if the given value is not nil.
-func (_u *EmailThreadUpdate) SetNillableProvider(v *string) *EmailThreadUpdate {
+func (_u *EmailThreadUpdate) SetNillableProvider(v *types.EmailProvider) *EmailThreadUpdate {
 	if v != nil {
 		_u.SetProvider(*v)
 	}
@@ -137,13 +138,13 @@ func (_u *EmailThreadUpdate) ClearSubject() *EmailThreadUpdate {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (_u *EmailThreadUpdate) SetThreadStatus(v string) *EmailThreadUpdate {
+func (_u *EmailThreadUpdate) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadUpdate {
 	_u.mutation.SetThreadStatus(v)
 	return _u
 }
 
 // SetNillableThreadStatus sets the "thread_status" field if the given value is not nil.
-func (_u *EmailThreadUpdate) SetNillableThreadStatus(v *string) *EmailThreadUpdate {
+func (_u *EmailThreadUpdate) SetNillableThreadStatus(v *types.EmailThreadStatus) *EmailThreadUpdate {
 	if v != nil {
 		_u.SetThreadStatus(*v)
 	}
@@ -248,13 +249,18 @@ func (_u *EmailThreadUpdate) defaults() {
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailThreadUpdate) check() error {
 	if v, ok := _u.mutation.Provider(); ok {
-		if err := emailthread.ProviderValidator(v); err != nil {
+		if err := emailthread.ProviderValidator(string(v)); err != nil {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailThread.provider": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.ProviderThreadID(); ok {
 		if err := emailthread.ProviderThreadIDValidator(v); err != nil {
 			return &ValidationError{Name: "provider_thread_id", err: fmt.Errorf(`ent: validator failed for field "EmailThread.provider_thread_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ThreadStatus(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "thread_status", err: fmt.Errorf(`ent: validator failed for field "EmailThread.thread_status": %w`, err)}
 		}
 	}
 	return nil
@@ -407,13 +413,13 @@ func (_u *EmailThreadUpdateOne) ClearConnectionID() *EmailThreadUpdateOne {
 }
 
 // SetProvider sets the "provider" field.
-func (_u *EmailThreadUpdateOne) SetProvider(v string) *EmailThreadUpdateOne {
+func (_u *EmailThreadUpdateOne) SetProvider(v types.EmailProvider) *EmailThreadUpdateOne {
 	_u.mutation.SetProvider(v)
 	return _u
 }
 
 // SetNillableProvider sets the "provider" field if the given value is not nil.
-func (_u *EmailThreadUpdateOne) SetNillableProvider(v *string) *EmailThreadUpdateOne {
+func (_u *EmailThreadUpdateOne) SetNillableProvider(v *types.EmailProvider) *EmailThreadUpdateOne {
 	if v != nil {
 		_u.SetProvider(*v)
 	}
@@ -455,13 +461,13 @@ func (_u *EmailThreadUpdateOne) ClearSubject() *EmailThreadUpdateOne {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (_u *EmailThreadUpdateOne) SetThreadStatus(v string) *EmailThreadUpdateOne {
+func (_u *EmailThreadUpdateOne) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadUpdateOne {
 	_u.mutation.SetThreadStatus(v)
 	return _u
 }
 
 // SetNillableThreadStatus sets the "thread_status" field if the given value is not nil.
-func (_u *EmailThreadUpdateOne) SetNillableThreadStatus(v *string) *EmailThreadUpdateOne {
+func (_u *EmailThreadUpdateOne) SetNillableThreadStatus(v *types.EmailThreadStatus) *EmailThreadUpdateOne {
 	if v != nil {
 		_u.SetThreadStatus(*v)
 	}
@@ -579,13 +585,18 @@ func (_u *EmailThreadUpdateOne) defaults() {
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailThreadUpdateOne) check() error {
 	if v, ok := _u.mutation.Provider(); ok {
-		if err := emailthread.ProviderValidator(v); err != nil {
+		if err := emailthread.ProviderValidator(string(v)); err != nil {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailThread.provider": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.ProviderThreadID(); ok {
 		if err := emailthread.ProviderThreadIDValidator(v); err != nil {
 			return &ValidationError{Name: "provider_thread_id", err: fmt.Errorf(`ent: validator failed for field "EmailThread.provider_thread_id": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ThreadStatus(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "thread_status", err: fmt.Errorf(`ent: validator failed for field "EmailThread.thread_status": %w`, err)}
 		}
 	}
 	return nil

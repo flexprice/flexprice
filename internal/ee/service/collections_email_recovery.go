@@ -166,7 +166,9 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			EntityType:       types.SystemEntityTypeInvoice,
 			EntityID:         cur.EntityID,
 			ConnectionID:     cur.ConnectionID,
+			Provider:         types.EmailProviderNylas,
 			ProviderThreadID: providerThreadID,
+			ThreadStatus:     types.EmailThreadStatusOpen,
 			Subject:          lo.ToPtr(cur.Subject),
 			LastMessageAt:    &sentAt,
 		})

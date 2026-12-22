@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
@@ -105,7 +106,7 @@ var (
 	// ProviderThreadIDValidator is a validator for the "provider_thread_id" field. It is called by the builders before save.
 	ProviderThreadIDValidator func(string) error
 	// DefaultThreadStatus holds the default value on creation for the "thread_status" field.
-	DefaultThreadStatus string
+	DefaultThreadStatus types.EmailThreadStatus
 	// DefaultAwaitingReply holds the default value on creation for the "awaiting_reply" field.
 	DefaultAwaitingReply bool
 )

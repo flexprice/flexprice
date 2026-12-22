@@ -44430,10 +44430,10 @@ type EmailThreadMutation struct {
 	entity_type        *types.SystemEntityType
 	entity_id          *string
 	connection_id      *string
-	provider           *string
+	provider           *types.EmailProvider
 	provider_thread_id *string
 	subject            *string
-	thread_status      *string
+	thread_status      *types.EmailThreadStatus
 	last_message_at    *time.Time
 	awaiting_reply     *bool
 	last_exchange_at   *time.Time
@@ -44960,12 +44960,12 @@ func (m *EmailThreadMutation) ResetConnectionID() {
 }
 
 // SetProvider sets the "provider" field.
-func (m *EmailThreadMutation) SetProvider(s string) {
-	m.provider = &s
+func (m *EmailThreadMutation) SetProvider(tp types.EmailProvider) {
+	m.provider = &tp
 }
 
 // Provider returns the value of the "provider" field in the mutation.
-func (m *EmailThreadMutation) Provider() (r string, exists bool) {
+func (m *EmailThreadMutation) Provider() (r types.EmailProvider, exists bool) {
 	v := m.provider
 	if v == nil {
 		return
@@ -44976,7 +44976,7 @@ func (m *EmailThreadMutation) Provider() (r string, exists bool) {
 // OldProvider returns the old "provider" field's value of the EmailThread entity.
 // If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldProvider(ctx context.Context) (v string, err error) {
+func (m *EmailThreadMutation) OldProvider(ctx context.Context) (v types.EmailProvider, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProvider is only allowed on UpdateOne operations")
 	}
@@ -45081,12 +45081,12 @@ func (m *EmailThreadMutation) ResetSubject() {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (m *EmailThreadMutation) SetThreadStatus(s string) {
-	m.thread_status = &s
+func (m *EmailThreadMutation) SetThreadStatus(tts types.EmailThreadStatus) {
+	m.thread_status = &tts
 }
 
 // ThreadStatus returns the value of the "thread_status" field in the mutation.
-func (m *EmailThreadMutation) ThreadStatus() (r string, exists bool) {
+func (m *EmailThreadMutation) ThreadStatus() (r types.EmailThreadStatus, exists bool) {
 	v := m.thread_status
 	if v == nil {
 		return
@@ -45097,7 +45097,7 @@ func (m *EmailThreadMutation) ThreadStatus() (r string, exists bool) {
 // OldThreadStatus returns the old "thread_status" field's value of the EmailThread entity.
 // If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EmailThreadMutation) OldThreadStatus(ctx context.Context) (v string, err error) {
+func (m *EmailThreadMutation) OldThreadStatus(ctx context.Context) (v types.EmailThreadStatus, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldThreadStatus is only allowed on UpdateOne operations")
 	}
@@ -45501,7 +45501,7 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 		m.SetConnectionID(v)
 		return nil
 	case emailthread.FieldProvider:
-		v, ok := value.(string)
+		v, ok := value.(types.EmailProvider)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -45522,7 +45522,7 @@ func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
 		m.SetSubject(v)
 		return nil
 	case emailthread.FieldThreadStatus:
-		v, ok := value.(string)
+		v, ok := value.(types.EmailThreadStatus)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

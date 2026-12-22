@@ -129,6 +129,18 @@ func (p EmailProvider) Validate() error {
 	return validateEnum("provider", p, []EmailProvider{EmailProviderResend, EmailProviderLocal, EmailProviderNylas})
 }
 
+// EmailThreadStatus says whether a dunning thread's invoice is still owed; a closed thread still records new messages.
+type EmailThreadStatus string
+
+const (
+	EmailThreadStatusOpen   EmailThreadStatus = "open"
+	EmailThreadStatusClosed EmailThreadStatus = "closed"
+)
+
+func (s EmailThreadStatus) Validate() error {
+	return validateEnum("thread_status", s, []EmailThreadStatus{EmailThreadStatusOpen, EmailThreadStatusClosed})
+}
+
 // EmailLogFilter selects email logs, newest first by default.
 type EmailLogFilter struct {
 	*QueryFilter

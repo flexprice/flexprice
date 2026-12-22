@@ -69,7 +69,8 @@ func (f *emailThreadFixture) upsert(ctx context.Context, t *testing.T, providerT
 	t.Helper()
 	id, err := f.repo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_thread",
-		ConnectionID: lo.ToPtr(f.connID), ProviderThreadID: providerThreadID, Subject: lo.ToPtr("Invoice INV-1"), LastMessageAt: &at,
+		ConnectionID: lo.ToPtr(f.connID), Provider: types.EmailProviderNylas, ProviderThreadID: providerThreadID,
+		Subject: lo.ToPtr("Invoice INV-1"), ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: &at,
 	})
 	require.NoError(t, err)
 	return id

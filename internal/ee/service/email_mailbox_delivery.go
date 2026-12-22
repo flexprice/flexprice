@@ -208,7 +208,9 @@ func (s *emailNotificationService) openMailboxThread(ctx context.Context, e *ema
 		EntityType:       types.SystemEntityTypeInvoice,
 		EntityID:         e.EntityID,
 		ConnectionID:     lo.ToPtr(send.conn.ID),
+		Provider:         types.EmailProviderNylas,
 		ProviderThreadID: res.ProviderThreadID,
+		ThreadStatus:     types.EmailThreadStatusOpen,
 		Subject:          lo.ToPtr(e.Subject),
 		LastMessageAt:    &sentAt,
 	})

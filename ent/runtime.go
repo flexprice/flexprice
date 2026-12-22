@@ -1593,7 +1593,7 @@ func init() {
 	// emailthreadDescThreadStatus is the schema descriptor for thread_status field.
 	emailthreadDescThreadStatus := emailthreadFields[7].Descriptor()
 	// emailthread.DefaultThreadStatus holds the default value on creation for the thread_status field.
-	emailthread.DefaultThreadStatus = emailthreadDescThreadStatus.Default.(string)
+	emailthread.DefaultThreadStatus = types.EmailThreadStatus(emailthreadDescThreadStatus.Default.(string))
 	// emailthreadDescAwaitingReply is the schema descriptor for awaiting_reply field.
 	emailthreadDescAwaitingReply := emailthreadFields[9].Descriptor()
 	// emailthread.DefaultAwaitingReply holds the default value on creation for the awaiting_reply field.

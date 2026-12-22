@@ -141,7 +141,7 @@ func (_c *EmailThreadCreate) SetNillableConnectionID(v *string) *EmailThreadCrea
 }
 
 // SetProvider sets the "provider" field.
-func (_c *EmailThreadCreate) SetProvider(v string) *EmailThreadCreate {
+func (_c *EmailThreadCreate) SetProvider(v types.EmailProvider) *EmailThreadCreate {
 	_c.mutation.SetProvider(v)
 	return _c
 }
@@ -167,13 +167,13 @@ func (_c *EmailThreadCreate) SetNillableSubject(v *string) *EmailThreadCreate {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (_c *EmailThreadCreate) SetThreadStatus(v string) *EmailThreadCreate {
+func (_c *EmailThreadCreate) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadCreate {
 	_c.mutation.SetThreadStatus(v)
 	return _c
 }
 
 // SetNillableThreadStatus sets the "thread_status" field if the given value is not nil.
-func (_c *EmailThreadCreate) SetNillableThreadStatus(v *string) *EmailThreadCreate {
+func (_c *EmailThreadCreate) SetNillableThreadStatus(v *types.EmailThreadStatus) *EmailThreadCreate {
 	if v != nil {
 		_c.SetThreadStatus(*v)
 	}
@@ -328,7 +328,7 @@ func (_c *EmailThreadCreate) check() error {
 		return &ValidationError{Name: "provider", err: errors.New(`ent: missing required field "EmailThread.provider"`)}
 	}
 	if v, ok := _c.mutation.Provider(); ok {
-		if err := emailthread.ProviderValidator(v); err != nil {
+		if err := emailthread.ProviderValidator(string(v)); err != nil {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailThread.provider": %w`, err)}
 		}
 	}
@@ -342,6 +342,11 @@ func (_c *EmailThreadCreate) check() error {
 	}
 	if _, ok := _c.mutation.ThreadStatus(); !ok {
 		return &ValidationError{Name: "thread_status", err: errors.New(`ent: missing required field "EmailThread.thread_status"`)}
+	}
+	if v, ok := _c.mutation.ThreadStatus(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "thread_status", err: fmt.Errorf(`ent: validator failed for field "EmailThread.thread_status": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.AwaitingReply(); !ok {
 		return &ValidationError{Name: "awaiting_reply", err: errors.New(`ent: missing required field "EmailThread.awaiting_reply"`)}
@@ -563,7 +568,7 @@ func (u *EmailThreadUpsert) ClearConnectionID() *EmailThreadUpsert {
 }
 
 // SetProvider sets the "provider" field.
-func (u *EmailThreadUpsert) SetProvider(v string) *EmailThreadUpsert {
+func (u *EmailThreadUpsert) SetProvider(v types.EmailProvider) *EmailThreadUpsert {
 	u.Set(emailthread.FieldProvider, v)
 	return u
 }
@@ -605,7 +610,7 @@ func (u *EmailThreadUpsert) ClearSubject() *EmailThreadUpsert {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (u *EmailThreadUpsert) SetThreadStatus(v string) *EmailThreadUpsert {
+func (u *EmailThreadUpsert) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadUpsert {
 	u.Set(emailthread.FieldThreadStatus, v)
 	return u
 }
@@ -801,7 +806,7 @@ func (u *EmailThreadUpsertOne) ClearConnectionID() *EmailThreadUpsertOne {
 }
 
 // SetProvider sets the "provider" field.
-func (u *EmailThreadUpsertOne) SetProvider(v string) *EmailThreadUpsertOne {
+func (u *EmailThreadUpsertOne) SetProvider(v types.EmailProvider) *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.SetProvider(v)
 	})
@@ -850,7 +855,7 @@ func (u *EmailThreadUpsertOne) ClearSubject() *EmailThreadUpsertOne {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (u *EmailThreadUpsertOne) SetThreadStatus(v string) *EmailThreadUpsertOne {
+func (u *EmailThreadUpsertOne) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadUpsertOne {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.SetThreadStatus(v)
 	})
@@ -1223,7 +1228,7 @@ func (u *EmailThreadUpsertBulk) ClearConnectionID() *EmailThreadUpsertBulk {
 }
 
 // SetProvider sets the "provider" field.
-func (u *EmailThreadUpsertBulk) SetProvider(v string) *EmailThreadUpsertBulk {
+func (u *EmailThreadUpsertBulk) SetProvider(v types.EmailProvider) *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.SetProvider(v)
 	})
@@ -1272,7 +1277,7 @@ func (u *EmailThreadUpsertBulk) ClearSubject() *EmailThreadUpsertBulk {
 }
 
 // SetThreadStatus sets the "thread_status" field.
-func (u *EmailThreadUpsertBulk) SetThreadStatus(v string) *EmailThreadUpsertBulk {
+func (u *EmailThreadUpsertBulk) SetThreadStatus(v types.EmailThreadStatus) *EmailThreadUpsertBulk {
 	return u.Update(func(s *EmailThreadUpsert) {
 		s.SetThreadStatus(v)
 	})
