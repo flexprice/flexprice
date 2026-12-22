@@ -10,6 +10,10 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
+	workflowsvc "github.com/flexprice/flexprice/internal/ee/service/workflows"
+	workflowCustomerActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/customer"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/ee/service/workflows/activities/workflowrun"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
@@ -341,6 +345,15 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	workflowRunService := workflowsvc.NewRunService(params)
+	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
+	customerActions := workflowsvc.NewCustomerActions(service.NewCustomerService(params), workflowRunService)
+	customerWorkflowActs := workflowCustomerActivities.NewCustomerActivities(customerActions)
+	workflowRunActivityFuncs := []interface{}{
+		lifecycle.MarkWorkflowRunStartedActivity,
+		lifecycle.FinishWorkflowRunActivity,
+		customerWorkflowActs.FindOrCreateCustomerActivity,
+	}
 
 	// Reprocess raw events activities
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
@@ -443,6 +456,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			workflowRunActivityFuncs,
 			cronBundle,
 			alertActs,
 			marketplaceFlushActivities,
@@ -501,6 +515,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	workflowRunActivityFuncs []interface{},
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
@@ -715,6 +730,12 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			eventDeletionActivities,
 		)
+
+	case types.TemporalTaskQueueWorkflowRuns:
+		workflowsList = append(workflowsList,
+			runner.RunWorkflow,
+		)
+		activitiesList = append(activitiesList, workflowRunActivityFuncs...)
 
 	case types.TemporalTaskQueueCron:
 		workflowsList = append(workflowsList,

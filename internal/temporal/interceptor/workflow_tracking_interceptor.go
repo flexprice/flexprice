@@ -220,7 +220,7 @@ func extractWorkflowContext(args []interface{}) (tenantID, environmentID, userID
 		field := typ.Field(i)
 		fieldVal := val.Field(i)
 
-		if !fieldVal.CanInterface() {
+		if !fieldVal.CanInterface() || field.Tag.Get("tracking") == "-" {
 			continue
 		}
 
@@ -272,6 +272,9 @@ func extractWorkflowContext(args []interface{}) (tenantID, environmentID, userID
 				continue
 			case "TaskID":
 				entity, entityID = "task", idVal
+				continue
+			case "WorkflowRunID":
+				entity, entityID = "workflow_run", idVal
 				continue
 			}
 		}

@@ -191,6 +191,7 @@ type ServiceParams struct {
 	CustomerDeletionRepo         customerdeletion.Repository
 	WorkflowDefinitionRepo       workflow.Repository
 	WorkflowVersionRepo          workflow.VersionRepository
+	WorkflowRunRepo              workflow.RunRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -341,6 +342,7 @@ func NewServiceParams(
 	arrFactRepo arrfactRepo.Repository,
 	workflowDefinitionRepo workflow.Repository,
 	workflowDefinitionVersionRepo workflow.VersionRepository,
+	workflowRunRepo workflow.RunRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -449,5 +451,6 @@ func NewServiceParams(
 		CustomerDeletionRepo:         customerDeletionRepo,
 		WorkflowDefinitionRepo:       workflowDefinitionRepo,
 		WorkflowVersionRepo:          workflowDefinitionVersionRepo,
+		WorkflowRunRepo:              workflowRunRepo,
 	}
 }
