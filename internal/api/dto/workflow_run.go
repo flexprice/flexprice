@@ -12,10 +12,10 @@ import (
 
 // CreateWorkflowRunRequest triggers a run of a workflow's current version.
 type CreateWorkflowRunRequest struct {
-	WorkflowDefinitionID        string                 `json:"workflow_definition_id"`
-	WorkflowDefinitionLookupKey string                 `json:"workflow_definition_lookup_key"`
-	IdempotencyKey              string                 `json:"idempotency_key" validate:"required,max=255"`
-	Input                       map[string]interface{} `json:"input"`
+	WorkflowDefinitionID        string         `json:"workflow_definition_id"`
+	WorkflowDefinitionLookupKey string         `json:"workflow_definition_lookup_key"`
+	IdempotencyKey              string         `json:"idempotency_key" validate:"required,max=255"`
+	Input                       map[string]any `json:"input"`
 }
 
 func (r *CreateWorkflowRunRequest) Validate() error {
@@ -39,13 +39,12 @@ func (r *CreateWorkflowRunRequest) Validate() error {
 }
 
 // ToRun builds the queued run row for a workflow definition version.
-func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *workflow.WorkflowRun {
+func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID string) *workflow.WorkflowRun {
 	return &workflow.WorkflowRun{
 		ID:                          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN),
 		WorkflowDefinitionID:        workflowDefinitionID,
 		WorkflowDefinitionVersionID: versionID,
 		IdempotencyKey:              r.IdempotencyKey,
-		RequestHash:                 requestHash,
 		Input:                       r.Input,
 		RunStatus:                   types.WorkflowRunStatusQueued,
 		EnvironmentID:               types.GetEnvironmentID(ctx),
@@ -61,7 +60,7 @@ type WorkflowRunResponse struct {
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
 	WorkflowDefinitionVersion   int                     `json:"workflow_definition_version"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
-	Input                       map[string]interface{}  `json:"input"`
+	Input                       map[string]any          `json:"input"`
 	Status                      types.WorkflowRunStatus `json:"status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
 	Error                       *types.WorkflowRunError `json:"error"`

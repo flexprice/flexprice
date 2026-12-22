@@ -23893,150 +23893,12 @@
       }
     },
     "/workflows/runs": {
-      "get": {
-        "tags": [
-          "Workflow Runs"
-        ],
-        "summary": "List workflow runs",
-        "description": "Use when listing runs, newest first, filtered by workflow, status or creation time.",
-        "operationId": "listWorkflowRuns",
-        "parameters": [
-          {
-            "name": "end_time",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "expand",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "maximum": 1000,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "schema": {
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ]
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "start_time",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "queued",
-                  "running",
-                  "completed",
-                  "failed"
-                ]
-              }
-            }
-          },
-          {
-            "name": "workflow_definition_id",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListWorkflowRunsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Workflows are disabled in this region",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "Workflow Runs"
         ],
         "summary": "Trigger workflow run",
-        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
+        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key again returns the run it created, with 200.",
         "operationId": "createWorkflowRun",
         "requestBody": {
           "description": "Workflow run",
@@ -24100,16 +23962,6 @@
               }
             }
           },
-          "409": {
-            "description": "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Server error",
             "content": {
@@ -24135,7 +23987,7 @@
           "Workflow Runs"
         ],
         "summary": "Query workflow runs",
-        "description": "Use when searching runs with filters in the request body. Returns the same page as listing runs.",
+        "description": "Use when listing or searching runs, newest first, filtered by workflow, status or creation time.",
         "operationId": "queryWorkflowRuns",
         "requestBody": {
           "description": "Filter",
@@ -31136,7 +30988,9 @@
           },
           "input": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": {
+              "type": "object"
+            }
           },
           "workflow_definition_id": {
             "type": "string"
@@ -42160,7 +42014,9 @@
           },
           "input": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": {
+              "type": "object"
+            }
           },
           "output": {
             "$ref": "#/components/schemas/types.WorkflowRunOutput"

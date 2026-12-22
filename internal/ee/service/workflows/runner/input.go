@@ -12,8 +12,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// WorkflowRunWorkflowInput is the input of the workflow run workflow. Steps, input and actions stay out of workflow tracking.
-type WorkflowRunWorkflowInput struct {
+// RunWorkflowInput is the input of the workflow run workflow. Steps, input and actions stay out of workflow tracking.
+type RunWorkflowInput struct {
 	TenantID             string                           `json:"tenant_id"`
 	EnvironmentID        string                           `json:"environment_id"`
 	UserID               string                           `json:"user_id"`
@@ -24,7 +24,7 @@ type WorkflowRunWorkflowInput struct {
 	Actions              map[string]WorkflowActionOptions `json:"actions" tracking:"-"`
 }
 
-func (i *WorkflowRunWorkflowInput) Validate() error {
+func (i *RunWorkflowInput) Validate() error {
 	if i.TenantID == "" || i.EnvironmentID == "" || i.WorkflowRunID == "" {
 		return ierr.NewError("tenant, environment and workflow run IDs are required").
 			WithHint("Tenant, environment and workflow run IDs are required").

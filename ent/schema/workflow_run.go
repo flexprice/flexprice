@@ -56,13 +56,6 @@ func (WorkflowRun) Fields() []ent.Field {
 			Immutable().
 			NotEmpty(),
 
-		field.String("request_hash").
-			SchemaType(map[string]string{
-				"postgres": "varchar(64)",
-			}).
-			Immutable().
-			NotEmpty(),
-
 		field.JSON("input", map[string]interface{}{}).
 			Optional().
 			SchemaType(map[string]string{

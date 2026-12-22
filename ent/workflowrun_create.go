@@ -132,12 +132,6 @@ func (_c *WorkflowRunCreate) SetIdempotencyKey(v string) *WorkflowRunCreate {
 	return _c
 }
 
-// SetRequestHash sets the "request_hash" field.
-func (_c *WorkflowRunCreate) SetRequestHash(v string) *WorkflowRunCreate {
-	_c.mutation.SetRequestHash(v)
-	return _c
-}
-
 // SetInput sets the "input" field.
 func (_c *WorkflowRunCreate) SetInput(v map[string]interface{}) *WorkflowRunCreate {
 	_c.mutation.SetInput(v)
@@ -346,14 +340,6 @@ func (_c *WorkflowRunCreate) check() error {
 			return &ValidationError{Name: "idempotency_key", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.idempotency_key": %w`, err)}
 		}
 	}
-	if _, ok := _c.mutation.RequestHash(); !ok {
-		return &ValidationError{Name: "request_hash", err: errors.New(`ent: missing required field "WorkflowRun.request_hash"`)}
-	}
-	if v, ok := _c.mutation.RequestHash(); ok {
-		if err := workflowrun.RequestHashValidator(v); err != nil {
-			return &ValidationError{Name: "request_hash", err: fmt.Errorf(`ent: validator failed for field "WorkflowRun.request_hash": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.RunStatus(); !ok {
 		return &ValidationError{Name: "run_status", err: errors.New(`ent: missing required field "WorkflowRun.run_status"`)}
 	}
@@ -445,10 +431,6 @@ func (_c *WorkflowRunCreate) createSpec() (*WorkflowRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.IdempotencyKey(); ok {
 		_spec.SetField(workflowrun.FieldIdempotencyKey, field.TypeString, value)
 		_node.IdempotencyKey = value
-	}
-	if value, ok := _c.mutation.RequestHash(); ok {
-		_spec.SetField(workflowrun.FieldRequestHash, field.TypeString, value)
-		_node.RequestHash = value
 	}
 	if value, ok := _c.mutation.Input(); ok {
 		_spec.SetField(workflowrun.FieldInput, field.TypeJSON, value)
@@ -767,9 +749,6 @@ func (u *WorkflowRunUpsertOne) UpdateNewValues() *WorkflowRunUpsertOne {
 		}
 		if _, exists := u.create.mutation.IdempotencyKey(); exists {
 			s.SetIgnore(workflowrun.FieldIdempotencyKey)
-		}
-		if _, exists := u.create.mutation.RequestHash(); exists {
-			s.SetIgnore(workflowrun.FieldRequestHash)
 		}
 	}))
 	return u
@@ -1229,9 +1208,6 @@ func (u *WorkflowRunUpsertBulk) UpdateNewValues() *WorkflowRunUpsertBulk {
 			}
 			if _, exists := b.mutation.IdempotencyKey(); exists {
 				s.SetIgnore(workflowrun.FieldIdempotencyKey)
-			}
-			if _, exists := b.mutation.RequestHash(); exists {
-				s.SetIgnore(workflowrun.FieldRequestHash)
 			}
 		}
 	}))

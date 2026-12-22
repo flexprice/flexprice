@@ -22,8 +22,8 @@ const (
 	workflowStartFailedMessage = "The run could not be started. Run the workflow again."
 )
 
-// WorkflowRunWorkflow walks a workflow definition version's steps, one activity per action, and records the outcome. It stops at the first failed step.
-func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) error {
+// RunWorkflow walks a workflow definition version's steps, one activity per action, and records the outcome. It stops at the first failed step.
+func RunWorkflow(ctx workflow.Context, in RunWorkflowInput) error {
 	if err := in.Validate(); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func WorkflowRunWorkflow(ctx workflow.Context, in WorkflowRunWorkflowInput) erro
 }
 
 type workflowRunWalk struct {
-	in     WorkflowRunWorkflowInput
+	in     RunWorkflowInput
 	state  engine.RunState
 	output types.WorkflowRunOutput
 }
