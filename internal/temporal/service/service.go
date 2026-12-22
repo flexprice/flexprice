@@ -442,9 +442,30 @@ func (s *temporalService) GetWorkflowExecutionState(ctx context.Context, workflo
 
 	info := resp.GetWorkflowExecutionInfo()
 	return &models.WorkflowExecutionState{
-		RunID:   info.GetExecution().GetRunId(),
-		Running: info.GetStatus() == enums.WORKFLOW_EXECUTION_STATUS_RUNNING,
+		RunID:  info.GetExecution().GetRunId(),
+		Status: workflowExecutionStatus(info.GetStatus()),
 	}, nil
+}
+
+func workflowExecutionStatus(status enums.WorkflowExecutionStatus) types.WorkflowExecutionStatus {
+	switch status {
+	case enums.WORKFLOW_EXECUTION_STATUS_RUNNING:
+		return types.WorkflowExecutionStatusRunning
+	case enums.WORKFLOW_EXECUTION_STATUS_COMPLETED:
+		return types.WorkflowExecutionStatusCompleted
+	case enums.WORKFLOW_EXECUTION_STATUS_FAILED:
+		return types.WorkflowExecutionStatusFailed
+	case enums.WORKFLOW_EXECUTION_STATUS_CANCELED:
+		return types.WorkflowExecutionStatusCanceled
+	case enums.WORKFLOW_EXECUTION_STATUS_TERMINATED:
+		return types.WorkflowExecutionStatusTerminated
+	case enums.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW:
+		return types.WorkflowExecutionStatusContinuedAsNew
+	case enums.WORKFLOW_EXECUTION_STATUS_TIMED_OUT:
+		return types.WorkflowExecutionStatusTimedOut
+	default:
+		return types.WorkflowExecutionStatusUnknown
+	}
 }
 
 // ExecuteWorkflow implements the unified workflow execution method

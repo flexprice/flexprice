@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/types"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 )
@@ -45,10 +46,10 @@ func (w *workflowRun) Get(ctx context.Context, valuePtr interface{}) error {
 	return w.run.Get(ctx, valuePtr)
 }
 
-// WorkflowExecutionState is an execution's run ID and whether it is still running.
+// WorkflowExecutionState is an execution's run ID and status.
 type WorkflowExecutionState struct {
-	RunID   string
-	Running bool
+	RunID  string
+	Status types.WorkflowExecutionStatus
 }
 
 // StartWorkflowOptions represents options for starting a workflow

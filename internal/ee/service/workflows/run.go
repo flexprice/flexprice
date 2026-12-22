@@ -267,7 +267,7 @@ func (s *runService) workflowClosed(ctx context.Context, run *workflow.WorkflowR
 		return false
 	}
 
-	return !state.Running
+	return !state.Status.IsRunning()
 }
 
 func (s *runService) markFailedWorkflowClosed(ctx context.Context, run *workflow.WorkflowRun) (*workflow.WorkflowRun, error) {

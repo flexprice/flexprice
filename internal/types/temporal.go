@@ -434,3 +434,7 @@ const (
 	// WorkflowExecutionStatusUnknown is used when we have a DB record but haven't synced status from Temporal yet
 	WorkflowExecutionStatusUnknown WorkflowExecutionStatus = "Unknown"
 )
+
+func (s WorkflowExecutionStatus) IsRunning() bool {
+	return s == WorkflowExecutionStatusRunning
+}

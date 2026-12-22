@@ -37,7 +37,7 @@ type TemporalService interface {
 	// Utility operations
 	GetWorkflowHistory(ctx context.Context, workflowID, runID string) (interface{}, error)
 	DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error)
-	// GetWorkflowExecutionState returns an execution's run ID and whether it is still running; a missing execution returns ErrNotFound.
+	// GetWorkflowExecutionState returns an execution's run ID and status; a missing execution returns ErrNotFound.
 	GetWorkflowExecutionState(ctx context.Context, workflowID, runID string) (*models.WorkflowExecutionState, error)
 
 	// Unified workflow execution - handles everything internally
