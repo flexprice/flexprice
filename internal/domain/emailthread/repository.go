@@ -48,8 +48,9 @@ type Repository interface {
 	// grant's mailboxes for a provider thread, in one statement.
 	UnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*UnmatchedGrantThread, error)
 
-	// LatestUnrecordedMessage returns the thread's newest live message that is not a recorded console reply, with
-	// whether it was recorded after the chain of console replies ending at queuedAt began: each reply queued within
-	// window of the next. It returns (nil, nil) when the thread has no such message.
+	// LatestUnrecordedMessage returns the thread's newest live message from outside Flexprice (the customer's, or one
+	// sent from the mailbox itself; never a console reply or reminder), with whether it was recorded after the chain of
+	// console replies ending at queuedAt began: each reply queued within window of the next. It returns (nil, nil) when
+	// the thread has no such message.
 	LatestUnrecordedMessage(ctx context.Context, threadID string, queuedAt time.Time, window time.Duration) (*LatestMessage, error)
 }

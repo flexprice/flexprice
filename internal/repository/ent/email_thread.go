@@ -401,8 +401,9 @@ func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, thr
 	span := StartRepositorySpan(ctx, "email_thread", "latest_unrecorded_email_message", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
-	// holders walks back from queuedAt through the thread's console replies, each queued within window of the next. A
-	// message is recorded when sent by Flexprice (sent_at), or when stored or filed in Sent if it came from outside.
+	// holders walks back from queuedAt through the thread's console replies, each queued within window of the next.
+	// Only messages from outside Flexprice count: a reminder never answers the customer. One is recorded when stored,
+	// or when filed in Sent.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 			WITH RECURSIVE holders(at) AS (
 				SELECT $4::timestamptz
@@ -411,12 +412,10 @@ func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, thr
 				  ON l.created_at >= h.at - make_interval(secs => $5) AND l.created_at < h.at
 				WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.template_key = 'dunning_reply' AND l.status = 'published'
 				  AND l.delivery_status IN ('queued', 'sent', 'failed') AND l.email_thread_id = $3)
-			SELECT m.direction, m.sent_at,
-			       CASE WHEN m.trigger IN ('inbound', 'external') THEN GREATEST(m.created_at, m.updated_at) ELSE m.sent_at END
-			         >= (SELECT MIN(at) FROM holders)
+			SELECT m.direction, m.sent_at, GREATEST(m.created_at, m.updated_at) >= (SELECT MIN(at) FROM holders)
 			FROM email_logs m
 			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.email_thread_id = $3 AND m.sent_at IS NOT NULL
-			  AND m.status = 'published' AND m.template_key <> 'dunning_reply'
+			  AND m.status = 'published' AND m.trigger IN ('inbound', 'external')
 			ORDER BY m.sent_at DESC, m.created_at DESC LIMIT 1`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, queuedAt, window.Seconds())
 	if err != nil {
