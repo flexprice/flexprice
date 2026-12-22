@@ -24327,7 +24327,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ARRWaterfallDiscounts"
                 },
                 "end_date": {
-                    "description": "YYYY-MM-DD; defaults to current period end",
+                    "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today",
                     "type": "string"
                 },
                 "granularity": {

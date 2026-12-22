@@ -10,7 +10,7 @@ import (
 // ArrWaterfallRequest specifies filters and options for the ARR waterfall report.
 type ArrWaterfallRequest struct {
 	StartDate    string                        `json:"start_date,omitempty"` // YYYY-MM-DD; defaults to 12 months back
-	EndDate      string                        `json:"end_date,omitempty"`   // YYYY-MM-DD; defaults to current period end
+	EndDate      string                        `json:"end_date,omitempty"`   // YYYY-MM-DD; defaults to today, and a later date reads up to today
 	Granularity  types.ARRWaterfallGranularity `json:"granularity,omitempty"`
 	Currency     string                        `json:"currency,omitempty"`
 	Metric       types.ARRWaterfallMetric      `json:"metric,omitempty"`

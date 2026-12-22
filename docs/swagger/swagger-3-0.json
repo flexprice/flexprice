@@ -26697,7 +26697,7 @@
           },
           "end_date": {
             "type": "string",
-            "description": "YYYY-MM-DD; defaults to current period end"
+            "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today"
           },
           "granularity": {
             "$ref": "#/components/schemas/types.ARRWaterfallGranularity"
