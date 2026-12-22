@@ -9,6 +9,27 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [2.0.0] - 2026-12-21
+
+### Changed (breaking)
+- **The e2eprobe always runs from the main app image.** The pod takes
+  `image.*` (repository, `tag` or `digest`, `pullPolicy`) and runs `./e2eprobe`
+  from `/app`, so it deploys and rolls back with the app. The dedicated
+  `ghcr.io/flexprice/e2eprobe` image is retired and no longer built.
+- **Removed `e2eprobe.image.*`, `e2eprobe.command` and `e2eprobe.fromApp`.**
+  Helm ignores values the chart does not use, so old overrides do nothing and
+  can be deleted. Regions that set `fromApp: true` need no change.
+- **The chart fails to render when the probe is enabled without `image.tag` or
+  `image.digest`**, because the default `appVersion` tag does not contain
+  `/app/e2eprobe`. Pin a build that does; check with
+  `docker run --rm --entrypoint ls <image> /app/e2eprobe`.
+- Upgrade order: move every region to `fromApp: true` on chart 1.15.0 first,
+  then take this version. A region still on `e2eprobe.image.*` switches to the
+  app image on upgrade, and crash-loops if that image lacks `/app/e2eprobe`.
+- Consequences of the shared lifecycle are unchanged from 1.15.0: every app
+  release restarts the probe, so enable `e2eprobe.state.persistence.enabled`
+  while no incident is open; the usage ledger is in memory.
+
 ## [1.15.0] - 2026-12-21
 
 ### Added
