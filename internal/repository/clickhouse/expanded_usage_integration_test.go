@@ -23,8 +23,8 @@ func TestExpandedUsageDaily_Integration(t *testing.T) {
 	var rows []usageanalytics.ExpandedUsage
 	for _, value := range []string{"4.125", "-1.25", "8.5"} {
 		rows = append(rows, usageanalytics.ExpandedUsage{
-			Record:   &events.MeterUsage{Event: events.Event{Timestamp: stamp, IngestedAt: stamp, ExternalCustomerID: "cust", TenantID: tenant, EnvironmentID: "env", ID: uuid.NewString()}, MeterID: "meter", QtyTotal: decimal.RequireFromString(value)},
-			Timezone: "Asia/Kolkata", LocalDayStart: day, Slots: [8]string{"project"},
+			Record:        &events.MeterUsage{Event: events.Event{Timestamp: stamp, IngestedAt: stamp, ExternalCustomerID: "cust", TenantID: tenant, EnvironmentID: "env", ID: uuid.NewString()}, MeterID: "meter", QtyTotal: decimal.RequireFromString(value)},
+			LocalDayStart: day, Slots: [8]string{"project"},
 		})
 	}
 	require.Error(t, repo.BulkInsert(types.SetEnvironmentID(ctx, "other"), rows))

@@ -6,7 +6,6 @@ CREATE TABLE IF NOT EXISTS flexprice.analytics_rollup_daily
     external_customer_id LowCardinality(String),
     bucket_start DateTime('UTC'),
     meter_id LowCardinality(String),
-    customer_tz LowCardinality(String),
     f1 LowCardinality(String) DEFAULT '',
     f2 LowCardinality(String) DEFAULT '',
     f3 LowCardinality(String) DEFAULT '',
@@ -23,7 +22,7 @@ ENGINE = AggregatingMergeTree()
 PARTITION BY (tenant_id, environment_id, toYYYYMMDD(bucket_start))
 PRIMARY KEY (tenant_id, environment_id, external_customer_id, meter_id, bucket_start)
 ORDER BY (tenant_id, environment_id, external_customer_id, meter_id, bucket_start,
-          customer_tz, f1, f2, f3, f4, f5, f6, f7, f8)
+          f1, f2, f3, f4, f5, f6, f7, f8)
 SETTINGS index_granularity = 8192;
 
 -- migrate:down

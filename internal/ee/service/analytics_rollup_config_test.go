@@ -67,7 +67,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.Len(t, sink.Batches, 1)
 	require.Len(t, sink.Batches[0], 1)
 	require.True(t, sink.Batches[0][0].Record.ForceReprocess)
-	require.Equal(t, "America/New_York", sink.Batches[0][0].Timezone)
+	require.Equal(t, types.FloorToStartOfDay(sink.Batches[0][0].Record.Timestamp, "America/New_York").UTC(), sink.Batches[0][0].LocalDayStart)
 
 	evt := usageRollupEvent("e1", 2, false)
 	evt.Timestamp = time.Date(2026, 3, 8, 19, 0, 0, 0, time.UTC)
