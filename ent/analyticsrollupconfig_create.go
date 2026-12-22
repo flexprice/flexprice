@@ -113,20 +113,6 @@ func (_c *AnalyticsRollupConfigCreate) SetNillableEnvironmentID(v *string) *Anal
 	return _c
 }
 
-// SetEnabled sets the "enabled" field.
-func (_c *AnalyticsRollupConfigCreate) SetEnabled(v bool) *AnalyticsRollupConfigCreate {
-	_c.mutation.SetEnabled(v)
-	return _c
-}
-
-// SetNillableEnabled sets the "enabled" field if the given value is not nil.
-func (_c *AnalyticsRollupConfigCreate) SetNillableEnabled(v *bool) *AnalyticsRollupConfigCreate {
-	if v != nil {
-		_c.SetEnabled(*v)
-	}
-	return _c
-}
-
 // SetPropertySlots sets the "property_slots" field.
 func (_c *AnalyticsRollupConfigCreate) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigCreate {
 	_c.mutation.SetPropertySlots(v)
@@ -210,10 +196,6 @@ func (_c *AnalyticsRollupConfigCreate) defaults() {
 		v := analyticsrollupconfig.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
-	if _, ok := _c.mutation.Enabled(); !ok {
-		v := analyticsrollupconfig.DefaultEnabled
-		_c.mutation.SetEnabled(v)
-	}
 	if _, ok := _c.mutation.Version(); !ok {
 		v := analyticsrollupconfig.DefaultVersion
 		_c.mutation.SetVersion(v)
@@ -238,9 +220,6 @@ func (_c *AnalyticsRollupConfigCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.updated_at"`)}
-	}
-	if _, ok := _c.mutation.Enabled(); !ok {
-		return &ValidationError{Name: "enabled", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.enabled"`)}
 	}
 	if _, ok := _c.mutation.PropertySlots(); !ok {
 		return &ValidationError{Name: "property_slots", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.property_slots"`)}
@@ -314,10 +293,6 @@ func (_c *AnalyticsRollupConfigCreate) createSpec() (*AnalyticsRollupConfig, *sq
 	if value, ok := _c.mutation.EnvironmentID(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldEnvironmentID, field.TypeString, value)
 		_node.EnvironmentID = value
-	}
-	if value, ok := _c.mutation.Enabled(); ok {
-		_spec.SetField(analyticsrollupconfig.FieldEnabled, field.TypeBool, value)
-		_node.Enabled = value
 	}
 	if value, ok := _c.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
@@ -422,18 +397,6 @@ func (u *AnalyticsRollupConfigUpsert) UpdateUpdatedBy() *AnalyticsRollupConfigUp
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (u *AnalyticsRollupConfigUpsert) ClearUpdatedBy() *AnalyticsRollupConfigUpsert {
 	u.SetNull(analyticsrollupconfig.FieldUpdatedBy)
-	return u
-}
-
-// SetEnabled sets the "enabled" field.
-func (u *AnalyticsRollupConfigUpsert) SetEnabled(v bool) *AnalyticsRollupConfigUpsert {
-	u.Set(analyticsrollupconfig.FieldEnabled, v)
-	return u
-}
-
-// UpdateEnabled sets the "enabled" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsert) UpdateEnabled() *AnalyticsRollupConfigUpsert {
-	u.SetExcluded(analyticsrollupconfig.FieldEnabled)
 	return u
 }
 
@@ -585,20 +548,6 @@ func (u *AnalyticsRollupConfigUpsertOne) UpdateUpdatedBy() *AnalyticsRollupConfi
 func (u *AnalyticsRollupConfigUpsertOne) ClearUpdatedBy() *AnalyticsRollupConfigUpsertOne {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.ClearUpdatedBy()
-	})
-}
-
-// SetEnabled sets the "enabled" field.
-func (u *AnalyticsRollupConfigUpsertOne) SetEnabled(v bool) *AnalyticsRollupConfigUpsertOne {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetEnabled(v)
-	})
-}
-
-// UpdateEnabled sets the "enabled" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertOne) UpdateEnabled() *AnalyticsRollupConfigUpsertOne {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdateEnabled()
 	})
 }
 
@@ -924,20 +873,6 @@ func (u *AnalyticsRollupConfigUpsertBulk) UpdateUpdatedBy() *AnalyticsRollupConf
 func (u *AnalyticsRollupConfigUpsertBulk) ClearUpdatedBy() *AnalyticsRollupConfigUpsertBulk {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.ClearUpdatedBy()
-	})
-}
-
-// SetEnabled sets the "enabled" field.
-func (u *AnalyticsRollupConfigUpsertBulk) SetEnabled(v bool) *AnalyticsRollupConfigUpsertBulk {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.SetEnabled(v)
-	})
-}
-
-// UpdateEnabled sets the "enabled" field to the value that was provided on create.
-func (u *AnalyticsRollupConfigUpsertBulk) UpdateEnabled() *AnalyticsRollupConfigUpsertBulk {
-	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
-		s.UpdateEnabled()
 	})
 }
 

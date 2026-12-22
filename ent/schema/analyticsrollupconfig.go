@@ -19,7 +19,6 @@ func (AnalyticsRollupConfig) Mixin() []ent.Mixin {
 func (AnalyticsRollupConfig) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("id").SchemaType(map[string]string{"postgres": "varchar(50)"}).Unique().Immutable(),
-		field.Bool("enabled").Default(false),
 		field.JSON("property_slots", map[string]string{}).SchemaType(map[string]string{"postgres": "jsonb"}),
 		field.JSON("slot_activated_at", map[string]time.Time{}).SchemaType(map[string]string{"postgres": "jsonb"}),
 		field.Int64("version").Default(1),

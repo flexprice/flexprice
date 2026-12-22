@@ -6911,7 +6911,6 @@ type AnalyticsRollupConfigMutation struct {
 	created_by        *string
 	updated_by        *string
 	environment_id    *string
-	enabled           *bool
 	property_slots    *map[string]string
 	slot_activated_at *map[string]time.Time
 	version           *int64
@@ -7317,42 +7316,6 @@ func (m *AnalyticsRollupConfigMutation) ResetEnvironmentID() {
 	delete(m.clearedFields, analyticsrollupconfig.FieldEnvironmentID)
 }
 
-// SetEnabled sets the "enabled" field.
-func (m *AnalyticsRollupConfigMutation) SetEnabled(b bool) {
-	m.enabled = &b
-}
-
-// Enabled returns the value of the "enabled" field in the mutation.
-func (m *AnalyticsRollupConfigMutation) Enabled() (r bool, exists bool) {
-	v := m.enabled
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldEnabled returns the old "enabled" field's value of the AnalyticsRollupConfig entity.
-// If the AnalyticsRollupConfig object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AnalyticsRollupConfigMutation) OldEnabled(ctx context.Context) (v bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEnabled requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
-	}
-	return oldValue.Enabled, nil
-}
-
-// ResetEnabled resets all changes to the "enabled" field.
-func (m *AnalyticsRollupConfigMutation) ResetEnabled() {
-	m.enabled = nil
-}
-
 // SetPropertySlots sets the "property_slots" field.
 func (m *AnalyticsRollupConfigMutation) SetPropertySlots(value map[string]string) {
 	m.property_slots = &value
@@ -7515,7 +7478,7 @@ func (m *AnalyticsRollupConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnalyticsRollupConfigMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 10)
 	if m.tenant_id != nil {
 		fields = append(fields, analyticsrollupconfig.FieldTenantID)
 	}
@@ -7536,9 +7499,6 @@ func (m *AnalyticsRollupConfigMutation) Fields() []string {
 	}
 	if m.environment_id != nil {
 		fields = append(fields, analyticsrollupconfig.FieldEnvironmentID)
-	}
-	if m.enabled != nil {
-		fields = append(fields, analyticsrollupconfig.FieldEnabled)
 	}
 	if m.property_slots != nil {
 		fields = append(fields, analyticsrollupconfig.FieldPropertySlots)
@@ -7571,8 +7531,6 @@ func (m *AnalyticsRollupConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedBy()
 	case analyticsrollupconfig.FieldEnvironmentID:
 		return m.EnvironmentID()
-	case analyticsrollupconfig.FieldEnabled:
-		return m.Enabled()
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.PropertySlots()
 	case analyticsrollupconfig.FieldSlotActivatedAt:
@@ -7602,8 +7560,6 @@ func (m *AnalyticsRollupConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldUpdatedBy(ctx)
 	case analyticsrollupconfig.FieldEnvironmentID:
 		return m.OldEnvironmentID(ctx)
-	case analyticsrollupconfig.FieldEnabled:
-		return m.OldEnabled(ctx)
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.OldPropertySlots(ctx)
 	case analyticsrollupconfig.FieldSlotActivatedAt:
@@ -7667,13 +7623,6 @@ func (m *AnalyticsRollupConfigMutation) SetField(name string, value ent.Value) e
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetEnvironmentID(v)
-		return nil
-	case analyticsrollupconfig.FieldEnabled:
-		v, ok := value.(bool)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetEnabled(v)
 		return nil
 	case analyticsrollupconfig.FieldPropertySlots:
 		v, ok := value.(map[string]string)
@@ -7801,9 +7750,6 @@ func (m *AnalyticsRollupConfigMutation) ResetField(name string) error {
 		return nil
 	case analyticsrollupconfig.FieldEnvironmentID:
 		m.ResetEnvironmentID()
-		return nil
-	case analyticsrollupconfig.FieldEnabled:
-		m.ResetEnabled()
 		return nil
 	case analyticsrollupconfig.FieldPropertySlots:
 		m.ResetPropertySlots()

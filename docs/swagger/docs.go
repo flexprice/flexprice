@@ -26562,9 +26562,6 @@ const docTemplate = `{
                 "property_slots"
             ],
             "properties": {
-                "enabled": {
-                    "type": "boolean"
-                },
                 "property_slots": {
                     "type": "object",
                     "additionalProperties": {
@@ -49221,9 +49218,6 @@ const docTemplate = `{
                 },
                 "created_by": {
                     "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
                 },
                 "environment_id": {
                     "type": "string"

@@ -23,7 +23,7 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 		_, err := svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: slots})
 		require.Error(t, err)
 	}
-	req := dto.CreateAnalyticsRollupConfig{Enabled: true, PropertySlots: map[string]string{"f1": "user"}}
+	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "user"}}
 	c, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	_, err = svc.Create(ctx, req)
@@ -61,7 +61,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, svc.CustomerRepo.Create(ctx, &customer.Customer{ID: "c", ExternalID: "cust_1", Timezone: "America/New_York", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("absent", 2, false)))
 	require.Empty(t, sink.Batches)
-	_, err := cfg.Create(ctx, dto.CreateAnalyticsRollupConfig{Enabled: true, PropertySlots: map[string]string{"f1": "tokens", "f3": "flag", "f8": "absent"}})
+	_, err := cfg.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "tokens", "f3": "flag", "f8": "absent"}})
 	require.NoError(t, err)
 	evt := usageRollupEvent("e1", 2, false)
 	evt.Timestamp = time.Date(2026, 3, 8, 19, 0, 0, 0, time.UTC)

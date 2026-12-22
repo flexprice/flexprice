@@ -26362,9 +26362,6 @@
                 "property_slots"
             ],
             "properties": {
-                "enabled": {
-                    "type": "boolean"
-                },
                 "property_slots": {
                     "type": "object",
                     "additionalProperties": {
@@ -47989,9 +47986,6 @@
                 },
                 "created_by": {
                     "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
                 },
                 "environment_id": {
                     "type": "string"

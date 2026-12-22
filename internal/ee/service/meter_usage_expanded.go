@@ -21,7 +21,7 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cfg := s.expandedUsageConfig(ctx, len(records))
-	if cfg == nil || !cfg.Enabled || cfg.Status != types.StatusPublished {
+	if cfg == nil || cfg.Status != types.StatusPublished {
 		return
 	}
 
