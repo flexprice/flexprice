@@ -194,6 +194,47 @@ func TestEmailThreadReplyStateIgnoresOlderExchanges(t *testing.T) {
 	require.True(t, replied, "another environment cannot change the thread")
 }
 
+// sentConsoleReply stores a dunning_reply email log of the thread, sent at sentAt in answer to answeredID.
+func (f *emailThreadFixture) sentConsoleReply(t *testing.T, threadID, answeredID string, sentAt time.Time) {
+	t.Helper()
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key,
+		trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, answered_email_log_id,
+		sent_at, metadata, created_at, updated_at)
+		VALUES ($1, $2, 'env_thread', 'invoice', 'inv_thread', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', '',
+		        '["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', $3, $4, $5, '{}'::jsonb, $5, $5)`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, threadID, answeredID, sentAt)
+	require.NoError(t, err)
+}
+
+// A customer message written before a console reply but delivered after it reopens the thread, and a mailbox answer
+// written after that message, still before the console reply, answers it.
+func TestEmailThreadReopenedThreadTakesALaterMailboxAnswer(t *testing.T) {
+	f := newEmailThreadFixture(t)
+	noon := time.Now().UTC().Truncate(time.Hour)
+	threadID := f.upsert(f.ctx, t, "pthread-reopen", noon)
+
+	first := f.record(f.ctx, t, threadID, "msg-first", types.EmailDirectionInbound, noon)
+	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon))
+	f.sentConsoleReply(t, threadID, first, noon.Add(3*time.Minute))
+	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, false, noon.Add(3*time.Minute)))
+
+	late := f.record(f.ctx, t, threadID, "msg-late", types.EmailDirectionInbound, noon.Add(time.Minute))
+	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon.Add(time.Minute)))
+	require.NoError(t, f.repo.ReopenAfterConsoleAnswer(f.ctx, threadID, late))
+	awaiting, at := f.replyState(t, threadID)
+	require.True(t, awaiting, "the console reply did not answer the later customer message")
+	require.True(t, lo.FromPtr(at).Equal(noon.Add(time.Minute)), "the reopening message is the latest exchange")
+
+	f.record(f.ctx, t, threadID, "msg-answer", types.EmailDirectionOutbound, noon.Add(2*time.Minute))
+	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, false, noon.Add(2*time.Minute)))
+	awaiting, _ = f.replyState(t, threadID)
+	require.False(t, awaiting, "the mailbox answer was written after the reopening message")
+
+	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon.Add(30*time.Second)))
+	awaiting, _ = f.replyState(t, threadID)
+	require.False(t, awaiting, "a message written before the answer stays ignored")
+}
+
 // consoleReplyLog stores a dunning_reply email log of the thread queued at createdAt and never sent.
 func (f *emailThreadFixture) consoleReplyLog(t *testing.T, threadID, status string, createdAt time.Time) {
 	t.Helper()
