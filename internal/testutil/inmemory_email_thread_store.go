@@ -12,11 +12,12 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // InMemoryEmailThreadStore implements emailthread.Repository for tests, reading thread messages from logs. The methods
-// that join connections or console reply logs, or walk the console reply chain, are not emulated: they return
-// ErrNotImplemented and are covered by the real-Postgres tests in internal/repository/ent and internal/ee/service.
+// that join connections or walk the console reply chain are not emulated: they return ErrNotImplemented and are
+// covered by the real-Postgres tests in internal/repository/ent and internal/ee/service.
 type InMemoryEmailThreadStore struct {
 	mu      sync.Mutex
 	threads map[string]*emailthread.EmailThread
@@ -141,9 +142,27 @@ func (s *InMemoryEmailThreadStore) GetReplyTarget(context.Context, string, strin
 	return nil, notEmulated()
 }
 
-// ReopenAfterConsoleAnswer needs the console reply logs; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) ReopenAfterConsoleAnswer(context.Context, string, string) error {
-	return notEmulated()
+func (s *InMemoryEmailThreadStore) ReopenAfterConsoleAnswer(ctx context.Context, threadID, inboundID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.threads[threadID]
+	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.AwaitingReply || t.LastExchangeAt == nil ||
+		t.EntityType != types.SystemEntityTypeInvoice {
+		return nil
+	}
+	inbound := s.logs.threadLog(ctx, threadID, inboundID)
+	if inbound == nil || inbound.Direction != types.EmailDirectionInbound || inbound.SentAt == nil {
+		return nil
+	}
+	for _, reply := range s.logs.consoleRepliesSentAt(ctx, threadID, t.EntityID, *t.LastExchangeAt) {
+		answered := s.logs.threadLog(ctx, threadID, lo.FromPtr(reply.AnsweredEmailLogID))
+		if answered != nil && answered.SentAt != nil && s.logs.writtenBefore(answered, inbound) {
+			at := *inbound.SentAt
+			t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = true, &at, clock.Now()
+			return nil
+		}
+	}
+	return nil
 }
 
 // FindByGrant needs the grant's connections; it is covered by the real-Postgres tests.

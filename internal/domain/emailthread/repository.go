@@ -36,8 +36,8 @@ type Repository interface {
 	// answeredID (by sent_at, then recording order), or any such message when answeredID is not in the thread.
 	InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error)
 
-	// ReopenAfterConsoleAnswer marks the customer as awaiting an answer when the thread's latest exchange is a console
-	// reply and the inbound message inboundID was written after the message that reply answered.
+	// ReopenAfterConsoleAnswer marks the customer as awaiting an answer, as of inboundID's sent_at, when the thread's
+	// latest exchange is a console reply and the inbound message inboundID was written after the message it answered.
 	ReopenAfterConsoleAnswer(ctx context.Context, threadID, inboundID string) error
 
 	// FindByGrant returns, across tenants, up to two live threads of the provider thread whose mailbox holds the grant

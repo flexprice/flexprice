@@ -298,6 +298,25 @@ func (s *InMemoryEmailLogStore) threadMessages(ctx context.Context, threadID str
 	return messages
 }
 
+// threadLog returns the thread's log with the id, archived or not, or nil.
+func (s *InMemoryEmailLogStore) threadLog(ctx context.Context, threadID, id string) *emaillog.EmailLog {
+	e, err := s.InMemoryStore.Get(ctx, id)
+	if err != nil || !emailLogInScope(ctx, e) || threadID == "" || lo.FromPtr(e.EmailThreadID) != threadID {
+		return nil
+	}
+	return e
+}
+
+// consoleRepliesSentAt returns the thread's console replies to the invoice sent at the instant, archived or not.
+func (s *InMemoryEmailLogStore) consoleRepliesSentAt(ctx context.Context, threadID, invoiceID string, at time.Time) []*emaillog.EmailLog {
+	all, _ := s.InMemoryStore.List(ctx, nil, nil, nil)
+	return lo.Filter(all, func(e *emaillog.EmailLog, _ int) bool {
+		return emailLogInScope(ctx, e) && e.EntityType == types.SystemEntityTypeInvoice && e.EntityID == invoiceID &&
+			e.TemplateKey == types.EmailTemplateDunningReply && lo.FromPtr(e.EmailThreadID) == threadID &&
+			e.SentAt != nil && e.SentAt.Equal(at)
+	})
+}
+
 // writtenBefore orders thread messages by sent_at, then recording order, as the Postgres store does.
 func (s *InMemoryEmailLogStore) writtenBefore(a, b *emaillog.EmailLog) bool {
 	if !a.SentAt.Equal(*b.SentAt) {

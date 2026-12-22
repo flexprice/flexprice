@@ -277,15 +277,17 @@ func (r *emailThreadRepository) ReopenAfterConsoleAnswer(ctx context.Context, th
 	defer FinishSpan(span)
 
 	// The latest exchange is a console reply when its log's sent_at matches; a same-second tie goes by recording order.
+	// The reopening message becomes the latest exchange, so a mailbox answer written after it still applies.
 	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
-		UPDATE email_threads t SET awaiting_reply = true, updated_at = now()
+		UPDATE email_threads t SET awaiting_reply = true, last_exchange_at = n.sent_at, updated_at = now()
+		FROM email_logs n
 		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3 AND NOT t.awaiting_reply
+		  AND n.id = $4 AND n.email_thread_id = t.id AND n.direction = 'inbound'
+		  AND n.tenant_id = t.tenant_id AND n.environment_id = t.environment_id
 		  AND EXISTS (
 			SELECT 1 FROM email_logs l
 			JOIN email_logs a ON a.id = l.answered_email_log_id AND a.email_thread_id = t.id
 			  AND a.tenant_id = t.tenant_id AND a.environment_id = t.environment_id
-			JOIN email_logs n ON n.id = $4 AND n.email_thread_id = t.id AND n.direction = 'inbound'
-			  AND n.tenant_id = t.tenant_id AND n.environment_id = t.environment_id
 			WHERE l.tenant_id = t.tenant_id AND l.environment_id = t.environment_id AND l.entity_type = 'invoice'
 			  AND t.entity_type = 'invoice' AND l.entity_id = t.entity_id AND l.template_key = 'dunning_reply'
 			  AND l.email_thread_id = t.id AND l.sent_at = t.last_exchange_at
