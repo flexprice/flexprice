@@ -1126,6 +1126,30 @@ func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
 	require.Zero(t, threads, "the sent message read with the old grant is not recorded either")
 }
 
+// A message matched by a grant the mailbox gave up before the message was stored is not recorded: the grant is
+// re-checked under the mailbox's lock in the transaction that stores it.
+func TestMessageOfAGrantTheMailboxNoLongerHoldsIsNotStored(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, _ := f.threadState(t)
+	countMessages := func() int {
+		var n int
+		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE email_thread_id = $1`, threadID).Scan(&n))
+		return n
+	}
+	before := countMessages()
+
+	// The match reads the connections table; the lock reads the mailbox as the services see it, reconnected.
+	tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	conn, err := f.svc.ConnectionRepo.Get(tenantCtx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ConnectionRepo.PatchMetadata(tenantCtx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	require.Equal(t, before, countMessages(), "the message read with the old grant was skipped")
+}
+
 // A reply Nylas accepted but that could not be recorded tells the caller it went out, and its log stays queued, so
 // a retry with the same key also says to check the conversation rather than send again.
 func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
