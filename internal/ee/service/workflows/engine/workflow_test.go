@@ -425,7 +425,7 @@ func TestCheckRunInput(t *testing.T) {
 	}
 }
 
-func TestDecideSubscription(t *testing.T) {
+func TestDecideChangePlan(t *testing.T) {
 	active := func(id, plan string) actions.SubscriptionFact {
 		return actions.SubscriptionFact{ID: id, PlanID: plan, Status: types.SubscriptionStatusActive}
 	}
@@ -489,14 +489,11 @@ func TestDecideSubscription(t *testing.T) {
 				s.PendingPlanChangeTo = "plan_pro"
 			}),
 		}, wantKind: actions.OutcomeFail, wantMessage: "scheduled change or cancellation"},
-		{name: "phases", subs: []actions.SubscriptionFact{
-			with(active("sub_1", "plan_basic"), func(s *actions.SubscriptionFact) { s.HasPhases = true }),
-		}, wantKind: actions.OutcomeFail, wantMessage: "has phases"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := actions.DecideSubscription(actions.SubscriptionFacts{
+			got := actions.DecideChangePlan(actions.ChangePlanFacts{
 				CustomerID:    "cust_1",
 				Subscriptions: tt.subs,
 				PlanID:        "plan_pro",

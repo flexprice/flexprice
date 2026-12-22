@@ -72,12 +72,12 @@ func (s *subscriptionActions) ChangePlan(ctx context.Context, runID, stepID stri
 }
 
 func (s *subscriptionActions) decideAndApplySubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
-	facts, err := s.subscriptionFacts(ctx, in)
+	facts, err := s.changePlanFacts(ctx, in)
 	if err != nil {
 		return nil, err
 	}
 
-	outcome := actions.DecideSubscription(facts)
+	outcome := actions.DecideChangePlan(facts)
 	switch outcome.Kind {
 	case actions.OutcomeFail:
 		return nil, outcome.Err
@@ -96,12 +96,12 @@ func (s *subscriptionActions) decideAndApplySubscription(ctx context.Context, ru
 
 // decideAfterRefusal decides once more after plan change v2 refused, for a state the facts didn't show.
 func (s *subscriptionActions) decideAfterRefusal(ctx context.Context, in actions.ChangePlanInput, refusal error) (*actions.ChangePlanOutput, error) {
-	facts, err := s.subscriptionFacts(ctx, in)
+	facts, err := s.changePlanFacts(ctx, in)
 	if err != nil {
 		return nil, err
 	}
 
-	outcome := actions.DecideSubscription(facts)
+	outcome := actions.DecideChangePlan(facts)
 	switch outcome.Kind {
 	case actions.OutcomeFail:
 		return nil, outcome.Err
@@ -112,8 +112,8 @@ func (s *subscriptionActions) decideAfterRefusal(ctx context.Context, in actions
 	}
 }
 
-func (s *subscriptionActions) subscriptionFacts(ctx context.Context, in actions.ChangePlanInput) (actions.SubscriptionFacts, error) {
-	facts := actions.SubscriptionFacts{
+func (s *subscriptionActions) changePlanFacts(ctx context.Context, in actions.ChangePlanInput) (actions.ChangePlanFacts, error) {
+	facts := actions.ChangePlanFacts{
 		CustomerID: in.CustomerID,
 		PlanID:     in.PlanID,
 		ChangeAt:   in.ChangeAt,
@@ -123,7 +123,6 @@ func (s *subscriptionActions) subscriptionFacts(ctx context.Context, in actions.
 	filter.CustomerID = in.CustomerID
 	filter.Limit = lo.ToPtr(2)
 	filter.SubscriptionStatus = types.BillableSubscriptionStatuses()
-	filter.WithLineItems = true
 	subs, err := s.SubRepo.List(ctx, filter)
 	if err != nil {
 		return facts, err
@@ -151,12 +150,6 @@ func (s *subscriptionActions) subscriptionFact(ctx context.Context, sub *subscri
 		Status:              sub.SubscriptionStatus,
 		PauseStatus:         sub.PauseStatus,
 		PendingCancellation: sub.CancelAtPeriodEnd || sub.CancelAt != nil,
-	}
-	for _, item := range sub.LineItems {
-		if item.SubscriptionPhaseID != nil {
-			fact.HasPhases = true
-			break
-		}
 	}
 
 	cancellation, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypeCancellation)
@@ -204,7 +197,7 @@ func (s *subscriptionActions) createWorkflowDefinitionSubscription(ctx context.C
 	return &actions.ChangePlanOutput{SubscriptionID: created.ID}, nil
 }
 
-func (s *subscriptionActions) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.SubscriptionOutcome) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionActions) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.ChangePlanOutcome) (*actions.ChangePlanOutput, error) {
 	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}

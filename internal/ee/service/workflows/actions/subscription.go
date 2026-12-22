@@ -111,8 +111,8 @@ const (
 	OutcomeFail      OutcomeKind = "fail"
 )
 
-// SubscriptionFacts is what change_plan decides from.
-type SubscriptionFacts struct {
+// ChangePlanFacts is what change_plan decides from.
+type ChangePlanFacts struct {
 	CustomerID    string
 	Subscriptions []SubscriptionFact
 	PlanID        string
@@ -125,14 +125,13 @@ type SubscriptionFact struct {
 	PlanID              string
 	Status              types.SubscriptionStatus
 	PauseStatus         types.PauseStatus
-	HasPhases           bool
 	PendingCancellation bool
 	// PendingPlanChangeTo is the target plan of a pending plan change, "" when none.
 	PendingPlanChangeTo string
 }
 
-// SubscriptionOutcome is the decision of change_plan.
-type SubscriptionOutcome struct {
+// ChangePlanOutcome is the decision of change_plan.
+type ChangePlanOutcome struct {
 	Kind           OutcomeKind
 	SubscriptionID string
 	// Supersede cancels a pending change to the same plan so the change applies now.
@@ -140,8 +139,8 @@ type SubscriptionOutcome struct {
 	Err       *StepError
 }
 
-// DecideSubscription decides what change_plan does; a retry decides again from the current subscriptions.
-func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
+// DecideChangePlan decides what change_plan does; a retry decides again from the current subscriptions.
+func DecideChangePlan(f ChangePlanFacts) ChangePlanOutcome {
 	var subs []SubscriptionFact
 	for _, sub := range f.Subscriptions {
 		if lo.Contains(types.BillableSubscriptionStatuses(), sub.Status) {
@@ -150,17 +149,17 @@ func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	}
 
 	if len(subs) == 0 {
-		return SubscriptionOutcome{Kind: OutcomeCreate}
+		return ChangePlanOutcome{Kind: OutcomeCreate}
 	}
 
 	if len(subs) > 1 {
 		return failOutcome(fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription. Cancel all but one, then run the workflow again.", f.CustomerID))
 	}
 
-	return decideOne(f, subs[0])
+	return decideExistingSubscription(f, subs[0])
 }
 
-func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
+func decideExistingSubscription(f ChangePlanFacts, sub SubscriptionFact) ChangePlanOutcome {
 	if sub.Status == types.SubscriptionStatusPaused || sub.PauseStatus == types.PauseStatusActive {
 		return failOutcome(fmt.Sprintf("Subscription %s is paused. Resume it, then run the workflow again.", sub.ID))
 	}
@@ -174,7 +173,7 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 
 	pending := sub.PendingCancellation || sub.PendingPlanChangeTo != ""
 	if sub.PlanID == f.PlanID && !pending {
-		return SubscriptionOutcome{Kind: OutcomeUnchanged, SubscriptionID: sub.ID}
+		return ChangePlanOutcome{Kind: OutcomeUnchanged, SubscriptionID: sub.ID}
 	}
 
 	supersede := false
@@ -184,18 +183,14 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 		}
 
 		if f.ChangeAt == types.ScheduleTypePeriodEnd {
-			return SubscriptionOutcome{Kind: OutcomeScheduled, SubscriptionID: sub.ID}
+			return ChangePlanOutcome{Kind: OutcomeScheduled, SubscriptionID: sub.ID}
 		}
 		supersede = true
 	}
 
-	if sub.HasPhases {
-		return failOutcome(fmt.Sprintf("Subscription %s has phases and can't change plan in a workflow.", sub.ID))
-	}
-
-	return SubscriptionOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, Supersede: supersede}
+	return ChangePlanOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, Supersede: supersede}
 }
 
-func failOutcome(message string) SubscriptionOutcome {
-	return SubscriptionOutcome{Kind: OutcomeFail, Err: &StepError{Message: message}}
+func failOutcome(message string) ChangePlanOutcome {
+	return ChangePlanOutcome{Kind: OutcomeFail, Err: &StepError{Message: message}}
 }
