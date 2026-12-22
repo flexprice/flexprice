@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/runner"
+
 	"github.com/cenkalti/backoff/v4"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/errors"
@@ -20,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/worker"
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
+	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/interceptor"
 	"google.golang.org/grpc/codes"
@@ -33,30 +36,32 @@ var (
 
 // TemporalService provides a centralized interface for all Temporal operations
 type temporalService struct {
-	client        client.TemporalClient
-	workerManager worker.TemporalWorkerManager
-	logger        *logger.Logger
-	tracing       *tracing.Service
-	workerConfig  config.TemporalWorkerConfig
+	client          client.TemporalClient
+	workerManager   worker.TemporalWorkerManager
+	logger          *logger.Logger
+	tracing         *tracing.Service
+	workerConfig    config.TemporalWorkerConfig
+	workflowsConfig config.WorkflowsConfig
 }
 
 const temporalStartTimeout = 2 * time.Minute
 
 // NewTemporalService creates a new temporal service instance
-func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) TemporalService {
+func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, workflowsConfig config.WorkflowsConfig) TemporalService {
 	return &temporalService{
-		client:        client,
-		workerManager: workerManager,
-		logger:        logger,
-		tracing:       tracingSvc,
-		workerConfig:  cfg.Worker,
+		client:          client,
+		workerManager:   workerManager,
+		logger:          logger,
+		tracing:         tracingSvc,
+		workerConfig:    cfg.Worker,
+		workflowsConfig: workflowsConfig,
 	}
 }
 
 // InitializeGlobalTemporalService initializes the global Temporal service instance
-func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) {
+func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, workflowsConfig config.WorkflowsConfig) {
 	globalTemporalOnce.Do(func() {
-		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg)
+		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg, workflowsConfig)
 	})
 }
 
@@ -369,6 +374,10 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 		temporalInterceptor.NewTimePrecisionInterceptor(),
 	}
 
+	if taskQueue == types.TemporalTaskQueueWorkflowRuns {
+		options.Interceptors = append(options.Interceptors, runner.NewWorkflowRunActivityInterceptor(s.workflowsConfig.Enabled))
+	}
+
 	// Tracing goes first so its span wraps every other interceptor.
 	if s.tracing != nil && s.tracing.IsEnabled() {
 		options.Interceptors = append(
@@ -415,6 +424,50 @@ func (s *temporalService) DescribeWorkflowExecution(ctx context.Context, workflo
 	return s.client.DescribeWorkflowExecution(ctx, workflowID, runID)
 }
 
+// GetWorkflowExecutionState implements TemporalService
+func (s *temporalService) GetWorkflowExecutionState(ctx context.Context, workflowID, runID string) (*models.WorkflowExecutionState, error) {
+	if err := s.validateTenantContext(ctx); err != nil {
+		return nil, err
+	}
+
+	resp, err := s.client.DescribeWorkflowExecution(ctx, workflowID, runID)
+	if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
+		return nil, errors.WithError(err).
+			WithHintf("Workflow %s was not found.", workflowID).
+			Mark(errors.ErrNotFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	info := resp.GetWorkflowExecutionInfo()
+	return &models.WorkflowExecutionState{
+		RunID:  info.GetExecution().GetRunId(),
+		Status: workflowExecutionStatus(info.GetStatus()),
+	}, nil
+}
+
+func workflowExecutionStatus(status enums.WorkflowExecutionStatus) types.WorkflowExecutionStatus {
+	switch status {
+	case enums.WORKFLOW_EXECUTION_STATUS_RUNNING:
+		return types.WorkflowExecutionStatusRunning
+	case enums.WORKFLOW_EXECUTION_STATUS_COMPLETED:
+		return types.WorkflowExecutionStatusCompleted
+	case enums.WORKFLOW_EXECUTION_STATUS_FAILED:
+		return types.WorkflowExecutionStatusFailed
+	case enums.WORKFLOW_EXECUTION_STATUS_CANCELED:
+		return types.WorkflowExecutionStatusCanceled
+	case enums.WORKFLOW_EXECUTION_STATUS_TERMINATED:
+		return types.WorkflowExecutionStatusTerminated
+	case enums.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW:
+		return types.WorkflowExecutionStatusContinuedAsNew
+	case enums.WORKFLOW_EXECUTION_STATUS_TIMED_OUT:
+		return types.WorkflowExecutionStatusTimedOut
+	default:
+		return types.WorkflowExecutionStatusUnknown
+	}
+}
+
 // ExecuteWorkflow implements the unified workflow execution method
 func (s *temporalService) ExecuteWorkflow(ctx context.Context, workflowType types.TemporalWorkflowType, params interface{}) (models.WorkflowRun, error) {
 	// Check if service is initialized
@@ -437,11 +490,11 @@ func (s *temporalService) ExecuteWorkflow(ctx context.Context, workflowType type
 	}
 
 	// Execute workflow using existing StartWorkflow method
-	return s.startUnique(ctx, options, workflowType, input)
+	return s.StartUniqueWorkflow(ctx, options, workflowType, input)
 }
 
-// startUnique maps an already-started rejection to ErrAlreadyExists.
-func (s *temporalService) startUnique(ctx context.Context, options models.StartWorkflowOptions, workflowType types.TemporalWorkflowType, input interface{}) (models.WorkflowRun, error) {
+// StartUniqueWorkflow maps an already-started rejection to ErrAlreadyExists.
+func (s *temporalService) StartUniqueWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflowType types.TemporalWorkflowType, input interface{}) (models.WorkflowRun, error) {
 	options.WorkflowExecutionErrorWhenAlreadyStarted = true
 	run, err := s.StartWorkflow(ctx, options, workflowType, input)
 	if _, ok := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); ok {
@@ -474,7 +527,7 @@ func (s *temporalService) ExecuteWorkflowWithDelay(ctx context.Context, workflow
 		StartDelay: time.Duration(delaySeconds) * time.Second,
 	}
 
-	return s.startUnique(ctx, options, workflowType, input)
+	return s.StartUniqueWorkflow(ctx, options, workflowType, input)
 }
 
 // exclusiveWorkflowIDKeys lists workflow types that allow one open run per entity. Their ID is fixed
