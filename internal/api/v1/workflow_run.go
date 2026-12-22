@@ -103,13 +103,21 @@ func (h *WorkflowRunHandler) QueryWorkflowRuns(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow run ID"
+// @Param expand query string false "Comma-separated fields to expand: workflow_definition"
 // @Success 200 {object} dto.WorkflowRunResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are disabled in this region"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow run not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflows/runs/{id} [get]
 func (h *WorkflowRunHandler) GetWorkflowRun(c *gin.Context) {
-	resp, err := h.service.GetRun(c.Request.Context(), c.Param("id"))
+	expand := types.NewExpand(c.Query("expand"))
+	if err := expand.Validate(types.WorkflowRunExpandConfig); err != nil {
+		c.Error(err)
+		return
+	}
+
+	resp, err := h.service.GetRun(c.Request.Context(), c.Param("id"), expand)
 	if err != nil {
 		c.Error(err)
 		return

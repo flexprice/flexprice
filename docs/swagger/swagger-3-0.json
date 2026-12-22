@@ -24068,6 +24068,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated fields to expand: workflow_definition",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -24077,6 +24085,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
                 }
               }
             }
@@ -41992,6 +42010,49 @@
           }
         }
       },
+      "WorkflowRunDefinitionResponse": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "current_version_id": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lookup_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/WorkflowDefinitionVersionResponse"
+          }
+        }
+      },
       "WorkflowRunResponse": {
         "type": "object",
         "properties": {
@@ -42027,6 +42088,9 @@
           },
           "status": {
             "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition": {
+            "$ref": "#/components/schemas/WorkflowRunDefinitionResponse"
           },
           "workflow_definition_id": {
             "type": "string"
