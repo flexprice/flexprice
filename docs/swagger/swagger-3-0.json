@@ -1380,7 +1380,7 @@
           "Analytics"
         ],
         "summary": "Create the environment's usage rollup configuration",
-        "description": "Starts historical backfill. Repeat the same mapping to resume a pending activation. Reads stay on canonical usage until verification passes. Restoring requires the original mapping.",
+        "description": "Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.",
         "operationId": "createAnalyticsRollupConfig",
         "requestBody": {
           "description": "Configuration",

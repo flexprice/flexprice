@@ -18,7 +18,7 @@ func NewAnalyticsRollupConfigHandler(svc service.AnalyticsRollupConfigService) *
 }
 
 // @Summary Create the environment's usage rollup configuration
-// @Description Starts historical backfill. Repeat the same mapping to resume a pending activation. Reads stay on canonical usage until verification passes. Restoring requires the original mapping.
+// @Description Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.
 // @ID createAnalyticsRollupConfig
 // @Tags Analytics
 // @Security ApiKeyAuth

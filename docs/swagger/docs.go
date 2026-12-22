@@ -1255,7 +1255,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Starts historical backfill. Repeat the same mapping to resume a pending activation. Reads stay on canonical usage until verification passes. Restoring requires the original mapping.",
+                "description": "Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.",
                 "consumes": [
                     "application/json"
                 ],

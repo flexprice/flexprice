@@ -18,7 +18,7 @@ import (
 
 func TestAnalyticsRollupConfig(t *testing.T) {
 	ctx := usageRollupCtx()
-	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}, &testutil.RollupWorkflowClient{})
+	svc := NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{})
 	for _, slots := range []map[string]string{nil, {"f0": "user"}, {"f9": "user"}, {"f1": " "}, {"f1": "user", "f2": "user"}, {"f1": "bad'key"}} {
 		_, err := svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: slots})
 		require.Error(t, err)
@@ -55,7 +55,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	svc.rollupConfigs = &testutil.InMemoryRollupConfigStore{}
 	sink := &testutil.InMemoryExpandedUsageStore{}
 	svc.expandedUsage = sink
-	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs, &testutil.RollupWorkflowClient{})
+	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs)
 	t.Cleanup(func() {
 		svc.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", "cust_1"))
 	})
@@ -98,25 +98,26 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.Len(t, sink.Batches, 3)
 }
 
-func TestAnalyticsRollupConfigStartRecovery(t *testing.T) {
+func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
 	ctx := usageRollupCtx()
 	repo := &testutil.InMemoryRollupConfigStore{}
-	client := &testutil.RollupWorkflowClient{Err: errors.New("Temporal unavailable")}
-	svc := NewAnalyticsRollupConfigService(repo, client)
+	svc := NewAnalyticsRollupConfigService(repo)
 	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "project"}}
-	_, err := svc.Create(ctx, req)
-	require.Error(t, err)
-	pending, err := svc.Get(ctx)
+	pending, err := svc.Create(ctx, req)
 	require.NoError(t, err)
 	require.False(t, pending.BackfillComplete)
 	require.NotNil(t, pending.LiveIngestionFrom)
-	id := client.Options.ID
-	require.NotEmpty(t, id)
-	client.Err = nil
+	retry, err := svc.Create(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, pending.LiveIngestionFrom, retry.LiveIngestionFrom)
+	require.NoError(t, repo.MarkBackfilled(ctx, pending.ID, pending.Version))
+	ready, err := svc.Get(ctx)
+	require.NoError(t, err)
+	require.True(t, ready.BackfillComplete)
+	require.NoError(t, svc.Delete(ctx))
 	restored, err := svc.Create(ctx, req)
 	require.NoError(t, err)
-	require.Equal(t, id, client.Options.ID)
-	require.Equal(t, pending.LiveIngestionFrom, restored.LiveIngestionFrom)
+	require.False(t, restored.BackfillComplete)
 	require.NoError(t, svc.Delete(ctx))
 	require.Error(t, repo.MarkBackfilled(ctx, restored.ID, restored.Version))
 }

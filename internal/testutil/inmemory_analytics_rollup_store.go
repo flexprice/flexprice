@@ -7,8 +7,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
-	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -90,15 +88,4 @@ type InMemoryExpandedUsageStore struct {
 func (s *InMemoryExpandedUsageStore) BulkInsert(_ context.Context, rows []usageanalytics.ExpandedUsage) error {
 	s.Batches = append(s.Batches, rows)
 	return s.Err
-}
-
-type RollupWorkflowClient struct {
-	temporalclient.TemporalClient
-	Options models.StartWorkflowOptions
-	Err     error
-}
-
-func (c *RollupWorkflowClient) StartWorkflow(_ context.Context, opts models.StartWorkflowOptions, _ any, _ ...any) (models.WorkflowRun, error) {
-	c.Options = opts
-	return nil, c.Err
 }

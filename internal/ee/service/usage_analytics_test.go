@@ -729,7 +729,7 @@ func TestSplitByBillingPeriod(t *testing.T) {
 func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	ctx := s.GetContext()
 	repo := &testutil.InMemoryRollupConfigStore{}
-	cfg := NewAnalyticsRollupConfigService(repo, &testutil.RollupWorkflowClient{})
+	cfg := NewAnalyticsRollupConfigService(repo)
 	s.svc = NewUsageAnalyticsService(s.params, repo)
 	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f3": "user"}}
 	_, err := cfg.Create(ctx, req)

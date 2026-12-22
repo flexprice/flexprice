@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -11,10 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
-	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	enumspb "go.temporal.io/api/enums/v1"
 )
 
 type AnalyticsRollupConfigService interface {
@@ -24,12 +20,11 @@ type AnalyticsRollupConfigService interface {
 }
 
 type analyticsRollupConfigService struct {
-	repo     usageanalytics.RollupConfigRepository
-	temporal temporalclient.TemporalClient
+	repo usageanalytics.RollupConfigRepository
 }
 
-func NewAnalyticsRollupConfigService(repo usageanalytics.RollupConfigRepository, temporal temporalclient.TemporalClient) AnalyticsRollupConfigService {
-	return &analyticsRollupConfigService{repo: repo, temporal: temporal}
+func NewAnalyticsRollupConfigService(repo usageanalytics.RollupConfigRepository) AnalyticsRollupConfigService {
+	return &analyticsRollupConfigService{repo: repo}
 }
 
 func validateRollupScope(ctx context.Context) error {
@@ -86,9 +81,9 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	}
 	cutover := clock.Now().Add(15 * time.Minute).Truncate(time.Second)
 	if prev != nil {
-		// Retrying the same POST recovers a committed configuration if Temporal was unavailable.
+		// Repeated requests preserve the original ingestion cutover.
 		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, req.PropertySlots) {
-			return s.startBackfill(ctx, prev)
+			return prev, nil
 		}
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
@@ -98,37 +93,13 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 		}
 		prev.Status = types.StatusPublished
 		prev.LiveIngestionFrom = &cutover
-		restored, err := s.saveLifecycle(ctx, prev)
-		if err != nil {
-			return nil, err
-		}
-		return s.startBackfill(ctx, restored)
+		return s.saveLifecycle(ctx, prev)
 	}
-	created, err := s.repo.Create(ctx, &usageanalytics.RollupConfig{
+	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
 		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(req.PropertySlots),
 	})
-	if err != nil {
-		return nil, err
-	}
-	return s.startBackfill(ctx, created)
-}
-
-func (s *analyticsRollupConfigService) startBackfill(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
-	if c.LiveIngestionFrom == nil {
-		return nil, ierr.Validationf("Restore the mapping to establish an ingestion cutover")
-	}
-	in := models.AnalyticsBackfill{TenantID: c.TenantID, EnvironmentID: c.EnvironmentID, ConfigID: c.ID, Version: c.Version, Cutover: c.LiveIngestionFrom.UTC()}
-	_, err := s.temporal.StartWorkflow(ctx, models.StartWorkflowOptions{
-		ID:                    fmt.Sprintf("analytics-backfill-%s-%d", c.ID, c.Version),
-		TaskQueue:             string(types.TemporalTaskQueueCron),
-		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
-	}, string(types.TemporalAnalyticsBackfillWorkflow), in)
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Configuration saved. Retry the same request to start analytics backfill.").Mark(ierr.ErrInternal)
-	}
-	return c, nil
 }
 
 func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {
