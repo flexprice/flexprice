@@ -452,7 +452,7 @@ func NewEventDeletionLogRepository(p RepositoryParams) events.DeletedEventsLogRe
 }
 
 func NewRollupConfigRepository(p RepositoryParams) usageanalytics.RollupConfigRepository {
-	return entRepo.NewRollupConfigRepository(p.EntClient, p.InMemoryCache)
+	return entRepo.NewRollupConfigRepository(p.EntClient, p.RedisCache)
 }
 
 func NewExpandedUsageRepository(p RepositoryParams) usageanalytics.ExpandedUsageRepository {

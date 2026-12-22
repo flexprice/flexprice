@@ -15,7 +15,7 @@ import (
 )
 
 func TestAnalyticsRollupConfigHTTP(t *testing.T) {
-	h := NewAnalyticsRollupConfigHandler(service.NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}))
+	h := NewAnalyticsRollupConfigHandler(service.NewAnalyticsRollupConfigService(&testutil.InMemoryRollupConfigStore{}, &testutil.RollupWorkflowClient{}))
 	r := gin.New()
 	r.Use(middleware.ErrorHandler())
 	const path = "/analytics/rollup-config"

@@ -34,6 +34,10 @@ type AnalyticsRollupConfig struct {
 	EnvironmentID string `json:"environment_id,omitempty"`
 	// PropertySlots holds the value of the "property_slots" field.
 	PropertySlots map[string]string `json:"property_slots,omitempty"`
+	// LiveIngestionFrom holds the value of the "live_ingestion_from" field.
+	LiveIngestionFrom *time.Time `json:"live_ingestion_from,omitempty"`
+	// BackfillComplete holds the value of the "backfill_complete" field.
+	BackfillComplete bool `json:"backfill_complete,omitempty"`
 	// Version holds the value of the "version" field.
 	Version      int64 `json:"version,omitempty"`
 	selectValues sql.SelectValues
@@ -46,11 +50,13 @@ func (*AnalyticsRollupConfig) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case analyticsrollupconfig.FieldPropertySlots:
 			values[i] = new([]byte)
+		case analyticsrollupconfig.FieldBackfillComplete:
+			values[i] = new(sql.NullBool)
 		case analyticsrollupconfig.FieldVersion:
 			values[i] = new(sql.NullInt64)
 		case analyticsrollupconfig.FieldID, analyticsrollupconfig.FieldTenantID, analyticsrollupconfig.FieldStatus, analyticsrollupconfig.FieldCreatedBy, analyticsrollupconfig.FieldUpdatedBy, analyticsrollupconfig.FieldEnvironmentID:
 			values[i] = new(sql.NullString)
-		case analyticsrollupconfig.FieldCreatedAt, analyticsrollupconfig.FieldUpdatedAt:
+		case analyticsrollupconfig.FieldCreatedAt, analyticsrollupconfig.FieldUpdatedAt, analyticsrollupconfig.FieldLiveIngestionFrom:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -123,6 +129,19 @@ func (_m *AnalyticsRollupConfig) assignValues(columns []string, values []any) er
 					return fmt.Errorf("unmarshal field property_slots: %w", err)
 				}
 			}
+		case analyticsrollupconfig.FieldLiveIngestionFrom:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field live_ingestion_from", values[i])
+			} else if value.Valid {
+				_m.LiveIngestionFrom = new(time.Time)
+				*_m.LiveIngestionFrom = value.Time
+			}
+		case analyticsrollupconfig.FieldBackfillComplete:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field backfill_complete", values[i])
+			} else if value.Valid {
+				_m.BackfillComplete = value.Bool
+			}
 		case analyticsrollupconfig.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field version", values[i])
@@ -188,6 +207,14 @@ func (_m *AnalyticsRollupConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("property_slots=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PropertySlots))
+	builder.WriteString(", ")
+	if v := _m.LiveIngestionFrom; v != nil {
+		builder.WriteString("live_ingestion_from=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("backfill_complete=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BackfillComplete))
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

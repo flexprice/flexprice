@@ -6901,23 +6901,25 @@ func (m *AliasMutation) ResetEdge(name string) error {
 // AnalyticsRollupConfigMutation represents an operation that mutates the AnalyticsRollupConfig nodes in the graph.
 type AnalyticsRollupConfigMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *string
-	tenant_id      *string
-	status         *string
-	created_at     *time.Time
-	updated_at     *time.Time
-	created_by     *string
-	updated_by     *string
-	environment_id *string
-	property_slots *map[string]string
-	version        *int64
-	addversion     *int64
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*AnalyticsRollupConfig, error)
-	predicates     []predicate.AnalyticsRollupConfig
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	property_slots      *map[string]string
+	live_ingestion_from *time.Time
+	backfill_complete   *bool
+	version             *int64
+	addversion          *int64
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*AnalyticsRollupConfig, error)
+	predicates          []predicate.AnalyticsRollupConfig
 }
 
 var _ ent.Mutation = (*AnalyticsRollupConfigMutation)(nil)
@@ -7351,6 +7353,91 @@ func (m *AnalyticsRollupConfigMutation) ResetPropertySlots() {
 	m.property_slots = nil
 }
 
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (m *AnalyticsRollupConfigMutation) SetLiveIngestionFrom(t time.Time) {
+	m.live_ingestion_from = &t
+}
+
+// LiveIngestionFrom returns the value of the "live_ingestion_from" field in the mutation.
+func (m *AnalyticsRollupConfigMutation) LiveIngestionFrom() (r time.Time, exists bool) {
+	v := m.live_ingestion_from
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLiveIngestionFrom returns the old "live_ingestion_from" field's value of the AnalyticsRollupConfig entity.
+// If the AnalyticsRollupConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnalyticsRollupConfigMutation) OldLiveIngestionFrom(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLiveIngestionFrom is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLiveIngestionFrom requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLiveIngestionFrom: %w", err)
+	}
+	return oldValue.LiveIngestionFrom, nil
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (m *AnalyticsRollupConfigMutation) ClearLiveIngestionFrom() {
+	m.live_ingestion_from = nil
+	m.clearedFields[analyticsrollupconfig.FieldLiveIngestionFrom] = struct{}{}
+}
+
+// LiveIngestionFromCleared returns if the "live_ingestion_from" field was cleared in this mutation.
+func (m *AnalyticsRollupConfigMutation) LiveIngestionFromCleared() bool {
+	_, ok := m.clearedFields[analyticsrollupconfig.FieldLiveIngestionFrom]
+	return ok
+}
+
+// ResetLiveIngestionFrom resets all changes to the "live_ingestion_from" field.
+func (m *AnalyticsRollupConfigMutation) ResetLiveIngestionFrom() {
+	m.live_ingestion_from = nil
+	delete(m.clearedFields, analyticsrollupconfig.FieldLiveIngestionFrom)
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (m *AnalyticsRollupConfigMutation) SetBackfillComplete(b bool) {
+	m.backfill_complete = &b
+}
+
+// BackfillComplete returns the value of the "backfill_complete" field in the mutation.
+func (m *AnalyticsRollupConfigMutation) BackfillComplete() (r bool, exists bool) {
+	v := m.backfill_complete
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBackfillComplete returns the old "backfill_complete" field's value of the AnalyticsRollupConfig entity.
+// If the AnalyticsRollupConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnalyticsRollupConfigMutation) OldBackfillComplete(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBackfillComplete is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBackfillComplete requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBackfillComplete: %w", err)
+	}
+	return oldValue.BackfillComplete, nil
+}
+
+// ResetBackfillComplete resets all changes to the "backfill_complete" field.
+func (m *AnalyticsRollupConfigMutation) ResetBackfillComplete() {
+	m.backfill_complete = nil
+}
+
 // SetVersion sets the "version" field.
 func (m *AnalyticsRollupConfigMutation) SetVersion(i int64) {
 	m.version = &i
@@ -7441,7 +7528,7 @@ func (m *AnalyticsRollupConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnalyticsRollupConfigMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 11)
 	if m.tenant_id != nil {
 		fields = append(fields, analyticsrollupconfig.FieldTenantID)
 	}
@@ -7465,6 +7552,12 @@ func (m *AnalyticsRollupConfigMutation) Fields() []string {
 	}
 	if m.property_slots != nil {
 		fields = append(fields, analyticsrollupconfig.FieldPropertySlots)
+	}
+	if m.live_ingestion_from != nil {
+		fields = append(fields, analyticsrollupconfig.FieldLiveIngestionFrom)
+	}
+	if m.backfill_complete != nil {
+		fields = append(fields, analyticsrollupconfig.FieldBackfillComplete)
 	}
 	if m.version != nil {
 		fields = append(fields, analyticsrollupconfig.FieldVersion)
@@ -7493,6 +7586,10 @@ func (m *AnalyticsRollupConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.EnvironmentID()
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.PropertySlots()
+	case analyticsrollupconfig.FieldLiveIngestionFrom:
+		return m.LiveIngestionFrom()
+	case analyticsrollupconfig.FieldBackfillComplete:
+		return m.BackfillComplete()
 	case analyticsrollupconfig.FieldVersion:
 		return m.Version()
 	}
@@ -7520,6 +7617,10 @@ func (m *AnalyticsRollupConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldEnvironmentID(ctx)
 	case analyticsrollupconfig.FieldPropertySlots:
 		return m.OldPropertySlots(ctx)
+	case analyticsrollupconfig.FieldLiveIngestionFrom:
+		return m.OldLiveIngestionFrom(ctx)
+	case analyticsrollupconfig.FieldBackfillComplete:
+		return m.OldBackfillComplete(ctx)
 	case analyticsrollupconfig.FieldVersion:
 		return m.OldVersion(ctx)
 	}
@@ -7587,6 +7688,20 @@ func (m *AnalyticsRollupConfigMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetPropertySlots(v)
 		return nil
+	case analyticsrollupconfig.FieldLiveIngestionFrom:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLiveIngestionFrom(v)
+		return nil
+	case analyticsrollupconfig.FieldBackfillComplete:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBackfillComplete(v)
+		return nil
 	case analyticsrollupconfig.FieldVersion:
 		v, ok := value.(int64)
 		if !ok {
@@ -7648,6 +7763,9 @@ func (m *AnalyticsRollupConfigMutation) ClearedFields() []string {
 	if m.FieldCleared(analyticsrollupconfig.FieldEnvironmentID) {
 		fields = append(fields, analyticsrollupconfig.FieldEnvironmentID)
 	}
+	if m.FieldCleared(analyticsrollupconfig.FieldLiveIngestionFrom) {
+		fields = append(fields, analyticsrollupconfig.FieldLiveIngestionFrom)
+	}
 	return fields
 }
 
@@ -7670,6 +7788,9 @@ func (m *AnalyticsRollupConfigMutation) ClearField(name string) error {
 		return nil
 	case analyticsrollupconfig.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case analyticsrollupconfig.FieldLiveIngestionFrom:
+		m.ClearLiveIngestionFrom()
 		return nil
 	}
 	return fmt.Errorf("unknown AnalyticsRollupConfig nullable field %s", name)
@@ -7702,6 +7823,12 @@ func (m *AnalyticsRollupConfigMutation) ResetField(name string) error {
 		return nil
 	case analyticsrollupconfig.FieldPropertySlots:
 		m.ResetPropertySlots()
+		return nil
+	case analyticsrollupconfig.FieldLiveIngestionFrom:
+		m.ResetLiveIngestionFrom()
+		return nil
+	case analyticsrollupconfig.FieldBackfillComplete:
+		m.ResetBackfillComplete()
 		return nil
 	case analyticsrollupconfig.FieldVersion:
 		m.ResetVersion()

@@ -15,7 +15,7 @@ func (s *usageAnalyticsService) planRollup(ctx context.Context, q *usageanalytic
 	if err != nil {
 		return nil, err
 	}
-	if cfg == nil || cfg.Status != types.StatusPublished {
+	if cfg == nil || cfg.Status != types.StatusPublished || !cfg.BackfillComplete {
 		return nil, nil
 	}
 	if err := validateRollupSlots(cfg.PropertySlots); err != nil {

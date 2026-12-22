@@ -729,7 +729,7 @@ func TestSplitByBillingPeriod(t *testing.T) {
 func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	ctx := s.GetContext()
 	repo := &testutil.InMemoryRollupConfigStore{}
-	cfg := NewAnalyticsRollupConfigService(repo)
+	cfg := NewAnalyticsRollupConfigService(repo, &testutil.RollupWorkflowClient{})
 	s.svc = NewUsageAnalyticsService(s.params, repo)
 	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f3": "user"}}
 	_, err := cfg.Create(ctx, req)
@@ -738,8 +738,11 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	source := func(r *dto.UsageAnalyticsRequest) { r.Sources = []string{"api"} }
 	_, err = s.query(source)
 	s.Require().NoError(err)
-	_, err = cfg.Create(ctx, req)
+	restored, err := cfg.Create(ctx, req)
 	s.Require().NoError(err)
+	_, err = s.query(source)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.MarkBackfilled(ctx, restored.ID, restored.Version))
 	result, err := s.query(nil)
 	s.Require().NoError(err)
 	s.Equal("13020.04", result.Totals.Amount)

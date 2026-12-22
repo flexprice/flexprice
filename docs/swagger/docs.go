@@ -1255,7 +1255,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
+                "description": "Starts historical backfill. Repeat the same mapping to resume a pending activation. Reads stay on canonical usage until verification passes. Restoring requires the original mapping.",
                 "consumes": [
                     "application/json"
                 ],
@@ -49213,6 +49213,9 @@ const docTemplate = `{
         "usageanalytics.RollupConfig": {
             "type": "object",
             "properties": {
+                "backfill_complete": {
+                    "type": "boolean"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -49223,6 +49226,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "live_ingestion_from": {
                     "type": "string"
                 },
                 "property_slots": {

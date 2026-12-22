@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
+	chrepo "github.com/flexprice/flexprice/internal/repository/clickhouse"
 	addonActivities "github.com/flexprice/flexprice/internal/temporal/activities/addon"
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
 	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
@@ -75,6 +76,7 @@ type cronActivityBundle struct {
 	dailyDraftAndCompute         *cronActivities.DailyDraftAndComputeActivities
 	revenueRollup                *cronActivities.RevenueRollupActivities
 	meterUsageOptimize           *cronActivities.MeterUsageOptimizeActivities
+	analyticsBackfill            *service.AnalyticsBackfillActivities
 	revenueRecognition           *cronActivities.RevenueRecognitionActivities
 	selfBillingHourly            *cronActivities.SelfBillingHourlyActivities
 	usageCheckpoint              *cronActivities.UsageCheckpointActivities
@@ -369,6 +371,7 @@ func RegisterWorkflowsAndActivities(
 	marketplaceFlushActivities := marketplaceActivities.NewFlushActivities(params, mktplaceReporter, entityScope, params.Logger)
 
 	cronBundle := &cronActivityBundle{
+		analyticsBackfill:            &service.AnalyticsBackfillActivities{Params: params, Store: chrepo.NewAnalyticsBackfillStore(chStore)},
 		creditGrant:                  cronActivities.NewCreditGrantActivities(creditGrantService, params.Logger),
 		subscription:                 cronActivities.NewSubscriptionCronActivities(subscriptionService, params.Logger),
 		walletCreditExpiry:           cronActivities.NewWalletCreditExpiryActivities(walletService, tenantService, environmentService, params.Logger),
@@ -719,6 +722,7 @@ func buildWorkerConfig(
 			cronWorkflows.MeterUsageOptimizeWorkflow,
 			cronWorkflows.RevenueRecognitionWorkflow,
 			cronWorkflows.RevenueRecognitionBackfillWorkflow,
+			cronWorkflows.AnalyticsBackfillWorkflow,
 			cronWorkflows.SelfBillingHourlyWorkflow,
 			cronWorkflows.UsageCheckpointWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
@@ -749,6 +753,10 @@ func buildWorkerConfig(
 			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
+			cron.analyticsBackfill.AnalyticsBackfillDays,
+			cron.analyticsBackfill.BackfillAnalyticsPage,
+			cron.analyticsBackfill.VerifyAnalyticsDay,
+			cron.analyticsBackfill.PublishAnalyticsBackfill,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
 			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,
