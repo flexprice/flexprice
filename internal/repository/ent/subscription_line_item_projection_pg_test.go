@@ -310,6 +310,16 @@ func (p *planPricingFixture) rateOwners(t *testing.T, ctx context.Context) {
 		})
 	}
 
+	t.Run("ARR product assignment includes stored and projected prices", func(t *testing.T) {
+		ids, err := p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopePrice, p.old, "", 10)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{p.manual, p.latest}, ids)
+
+		ids, err = p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopePrice, p.newID, "", 10)
+		require.NoError(t, err)
+		require.Equal(t, []string{p.latest}, ids)
+	})
+
 	t.Run("ARR excludes uncommitted usage from a Latest subscription", func(t *testing.T) {
 		filter := types.NewNoLimitSubscriptionLineItemFilter()
 		filter.SubscriptionIDs = []string{p.latest}
