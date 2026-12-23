@@ -312,9 +312,8 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 	return earned, nil
 }
 
-// subtractCredits takes the credit notes dated before asOfDay off each POB's earned, floored at zero. The open month's
-// preview ends at today but counts billing up to now, so today's credits count too. On a month's first day no preview
-// ends today: that day ends the month before, and its credits belong to the new month.
+// subtractCredits takes the credit notes dated before asOfDay off each POB's earned, floored at zero, and asOfDay's own
+// when it is today and not a month's first day.
 func subtractCredits(earned map[string]decimal.Decimal, cnEntries []*domainJournal.Entry, asOfDay, today time.Time) {
 	countsAsOfDay := asOfDay.Equal(today) && asOfDay.Day() != 1
 	// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
