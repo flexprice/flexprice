@@ -257,6 +257,7 @@ type LineItemMeterUsage struct {
 // SubscriptionMeterUsage holds all meter usage for a single subscription,
 // including the resolved lookup maps needed by downstream consumers.
 type SubscriptionMeterUsage struct {
+	fromRollup          bool
 	Subscription        *subscription.Subscription
 	ExternalCustomerIDs []string
 	LineItemUsages      []*LineItemMeterUsage
@@ -505,19 +506,20 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 // rollup failure is logged and the caller reads ClickHouse instead.
 func (s *meterUsageService) lineItemUsagesFromRollup(
 	ctx context.Context,
-	sub *subscription.Subscription,
-	lineItems []*subscription.SubscriptionLineItem,
-	prices map[string]*price.Price,
-	meters map[string]*meter.Meter,
+	usage *SubscriptionMeterUsage,
 ) ([]*LineItemMeterUsage, bool) {
 	if !readsUsageRollup(ctx, s.Config) {
 		return nil, false
 	}
 	usageRollup := NewUsageRollupService(s.ServiceParams)
-	if !usageRollup.IsUsageRollupEligible(ctx, sub, types.UsageSourceWallet) {
+	if !usageRollup.IsUsageRollupEligible(ctx, usage, types.UsageSourceWallet) {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
+
+	sub := usage.Subscription
+	lineItems := sub.LineItems
+	prices, meters := usage.PriceMap, usage.MeterMap
 	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
 	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
@@ -636,7 +638,8 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
 		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
 		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
-		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
+		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, result); served {
+			result.fromRollup = true
 			result.LineItemUsages = lineItemUsages
 			return result, nil
 		}

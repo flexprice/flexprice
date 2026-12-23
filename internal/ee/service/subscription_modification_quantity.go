@@ -77,6 +77,9 @@ func (s *subscriptionModificationService) requestFromModifySubscriptionParams(
 	if err != nil {
 		return nil, err
 	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+		return nil, err
+	}
 
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return nil, ierr.NewError("subscription is not active").
@@ -301,16 +304,9 @@ func (s *subscriptionModificationService) buildQuantityChangeRequest(
 			Mark(ierr.ErrValidation)
 	}
 
-	sub, _, err := sp.SubRepo.GetWithLineItems(ctx, subscriptionID)
+	sub, err := loadSubscriptionForLineChange(ctx, sp, subscriptionID)
 	if err != nil {
 		return nil, err
-	}
-
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
-		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can have quantity changes applied").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID, "status": sub.SubscriptionStatus}).
-			Mark(ierr.ErrValidation)
 	}
 
 	// This path invoices on the subscription itself, so a grouped child's charge would be skipped.

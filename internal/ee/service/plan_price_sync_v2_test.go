@@ -310,3 +310,45 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 	s.Equal(0, resp.Summary.LineItemsCreated)
 	s.Len(copiesOfV2(), 1)
 }
+
+func (s *PlanPriceSyncV2Suite) TestSyncLatestKeepsStoredCopiesOutOfReads() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	s.Require().NoError(stores.PlanRepo.Create(ctx, &plan.Plan{
+		ID: "plan_sync", Name: "Plan",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	priceID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	s.createPrice(priceID, types.PRICE_TYPE_USAGE, 1, nil)
+	for _, tc := range []struct {
+		name string
+		sync func(context.Context, string) (*dto.SyncPlanPricesResponse, error)
+	}{
+		{"v1", s.svc.SyncPlanPrices},
+		{"v2", s.svc.SyncPlanPricesV2},
+	} {
+		s.Run(tc.name, func() {
+			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+			sub := &subscription.Subscription{
+				ID: id, CustomerID: "cust_" + id, PlanID: "plan_sync",
+				SubscriptionStatus: types.SubscriptionStatusActive, SubscriptionType: types.SubscriptionTypeStandalone,
+				PricingMode: types.SubscriptionPricingLatest, Currency: "usd", Timezone: "UTC",
+				BillingAnchor: syncStart, StartDate: syncStart, CurrentPeriodStart: syncStart, CurrentPeriodEnd: oldPriceEnd,
+				BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(stores.SubscriptionRepo.Create(ctx, sub))
+			wantID, err := subscription.ProjectedLineItemID(id, priceID)
+			s.Require().NoError(err)
+			for _, wantCreated := range []int{1, 0} {
+				result, err := tc.sync(ctx, "plan_sync")
+				s.Require().NoError(err)
+				s.Equal(wantCreated, result.Summary.LineItemsCreated)
+				_, lines, err := stores.SubscriptionRepo.GetWithLineItems(ctx, id)
+				s.Require().NoError(err)
+				s.Require().Len(lines, 1)
+				s.Equal(wantID, lines[0].ID)
+			}
+		})
+	}
+}

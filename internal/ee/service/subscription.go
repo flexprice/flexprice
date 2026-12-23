@@ -178,20 +178,27 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	// Read the plan sequence before the prices: a change landing in between gets a higher
-	// sequence, so synced_price_sequence never claims a change its line items missed.
-	currentPlanSeq, err := s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, plan.ID)
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to read current plan price sequence").
-			WithReportableDetails(map[string]any{"plan_id": plan.ID}).
-			Mark(ierr.ErrDatabase)
-	}
+	var currentPlanSeq int64
+	var validPrices []*dto.PriceResponse
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, plan.ID)); err != nil {
+			return nil, err
+		}
+		sub = subscription.NewSubscriptionBuilder(sub).WithCreatedAt(clock.Now()).Build()
+	} else {
+		// Read the sequence first so a change landing during the price read cannot be marked synced.
+		currentPlanSeq, err = s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, plan.ID)
+		if err != nil {
+			return nil, ierr.WithError(err).
+				WithHint("Failed to read current plan price sequence").
+				WithReportableDetails(map[string]any{"plan_id": plan.ID}).
+				Mark(ierr.ErrDatabase)
+		}
 
-	// Validate and filter prices
-	validPrices, err := s.ValidateAndFilterPricesForSubscription(ctx, plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, req.Workflow, req.IncludePriceIDs)
-	if err != nil {
-		return nil, err
+		validPrices, err = s.ValidateAndFilterPricesForSubscription(ctx, plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, req.Workflow, req.IncludePriceIDs)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Create price map for line item creation
@@ -257,15 +264,26 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	// Create line items using DTO method
-	subscriptionResponse := &dto.SubscriptionResponse{Subscription: sub}
-	planResponse := &dto.PlanResponse{Plan: plan}
 	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(validPrices))
 	// Bucket configs keyed by line item ID — captured here (while PriceID is the
 	// plan price the commitment map is keyed by) because price overrides mutate
 	// PriceID before bucket prices are created inside the transaction.
 	lineItemBucketCfgs := make(map[string]*dto.LineItemCommitmentConfig)
 
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		sub, err = s.resolveLatestLines(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
+			return nil, err
+		}
+
+		lineItems = sub.LineItems
+	}
+
+	subscriptionResponse := &dto.SubscriptionResponse{Subscription: sub}
+	planResponse := &dto.PlanResponse{Plan: plan}
 	for _, priceResponse := range validPrices {
 		lineItemReq := &dto.CreateSubscriptionLineItemRequest{PriceID: priceResponse.Price.ID}
 		// Validate with price for MinQuantity checks and sub for date bounds
@@ -381,7 +399,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	s.Logger.Info(ctx, "creating subscription",
 		"customer_id", sub.CustomerID, "plan_id", sub.PlanID, "start_date", sub.StartDate,
 		"billing_anchor", sub.BillingAnchor, "current_period_start", sub.CurrentPeriodStart,
-		"current_period_end", sub.CurrentPeriodEnd, "valid_prices", len(validPrices),
+		"current_period_end", sub.CurrentPeriodEnd, "valid_prices", len(lineItems),
 		"num_line_items", len(sub.LineItems))
 
 	// Process subscription creation in transaction
@@ -411,8 +429,16 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	if err := s.SubRepo.CreateWithLineItems(ctx, sub, sub.LineItems); err != nil {
+	storedLines := sub.LineItems
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		storedLines = nil
+	}
+
+	if err := s.SubRepo.CreateWithLineItems(ctx, sub, storedLines); err != nil {
 		return nil, err
+	}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		sub = subscription.NewSubscriptionBuilder(sub).WithLineItems(lineItems).Build()
 	}
 	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
@@ -668,6 +694,38 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	}, nil
 }
 
+func (s *subscriptionService) resolveLatestLines(ctx context.Context, sub *subscription.Subscription) (*subscription.Subscription, error) {
+	items, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, ierr.NewError("no eligible plan prices").
+			WithHint("Add a matching plan price before choosing latest pricing.").
+			Mark(ierr.ErrValidation)
+	}
+
+	return subscription.NewSubscriptionBuilder(sub).WithLineItems(items).Build(), nil
+}
+
+// Before the service starts, a publication can replace even the first price.
+// A prepaid invoice would then refer to a rate outside the service interval.
+func validateLatestOpening(start time.Time, lines []*subscription.SubscriptionLineItem) error {
+	if !start.After(clock.Now()) {
+		return nil
+	}
+
+	for _, line := range lines {
+		if line.InvoiceCadence == types.InvoiceCadenceAdvance && line.IsActive(start) {
+			return ierr.NewError("cannot prepay a future start with latest pricing").
+				WithHint("Create the subscription when service starts, or use manual pricing to invoice in advance.").
+				Mark(ierr.ErrValidation)
+		}
+	}
+
+	return nil
+}
+
 // CreateSubscription creates a subscription and its opening invoice, then runs post-commit side effects.
 func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	var result *subscriptionCoreResult
@@ -832,6 +890,10 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 				"current_status":  sub.SubscriptionStatus,
 			}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := sub.PricingMode.RequireManual(types.ManualDrafts); err != nil {
+		return nil, err
 	}
 
 	// Recalculate all dates with new start date, on a whole second like every billing period edge
@@ -1785,11 +1847,12 @@ func (s *subscriptionService) handleEntitlementProration(
 	return nil
 }
 
-// loadActiveSubscription loads a subscription with its line items and rejects it
-// unless it is active.
-func loadActiveSubscription(ctx context.Context, sp ServiceParams, subscriptionID string) (*subscription.Subscription, error) {
+func loadSubscriptionForLineChange(ctx context.Context, sp ServiceParams, subscriptionID string) (*subscription.Subscription, error) {
 	sub, lineItems, err := sp.SubRepo.GetWithLineItems(ctx, subscriptionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 		return nil, err
 	}
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
@@ -1936,7 +1999,7 @@ func (s *subscriptionService) GetSubscriptionV2(ctx context.Context, id string, 
 	// Compare sub.SyncedPriceSequence against the plan's current max
 	// prices.sequence — when the sub is behind, plan-price changes have not
 	// yet been reconciled into this sub's line items.
-	if sub.PlanID != "" {
+	if sub.PlanID != "" && sub.PricingMode != types.SubscriptionPricingLatest {
 		currentPlanSeq, seqErr := s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, sub.PlanID)
 		if seqErr != nil {
 			s.Logger.Error(ctx, "failed to fetch current plan sequence for out-of-sync flag",
@@ -2077,6 +2140,29 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			WithHint("Failed to retrieve subscription").
 			Mark(ierr.ErrDatabase)
 	}
+
+	if err := subscription.PricingMode.ValidateRequestedStatus(req.Status); err != nil {
+		return nil, err
+	}
+
+	if subscription.SubscriptionStatus == types.SubscriptionStatusDraft {
+		if err := subscription.PricingMode.RequireManual(types.ManualDrafts); err != nil {
+			return nil, err
+		}
+	}
+
+	if req.ParentSubscriptionID != nil {
+		if err := subscription.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+			return nil, err
+		}
+	}
+
+	if req.ProrationBehavior != nil && *req.ProrationBehavior != subscription.ProrationBehavior {
+		if err := subscription.PricingMode.RequireManual(types.ManualProration); err != nil {
+			return nil, err
+		}
+	}
+
 	// parent_subscription_id can only be changed on standalone subscriptions.
 	if req.ParentSubscriptionID != nil && lo.FromPtr(req.ParentSubscriptionID) != "" &&
 		subscription.SubscriptionType != types.SubscriptionTypeStandalone {
@@ -2102,6 +2188,9 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			}
 			parentSub, err := s.SubRepo.Get(ctx, lo.FromPtr(req.ParentSubscriptionID))
 			if err != nil {
+				return nil, err
+			}
+			if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 				return nil, err
 			}
 			if parentSub.SubscriptionStatus != types.SubscriptionStatusActive {
@@ -4614,6 +4703,10 @@ func (s *subscriptionService) PauseSubscription(
 			return err
 		}
 
+		if err := lockedSub.PricingMode.RequireManual(types.ManualPause); err != nil {
+			return err
+		}
+
 		pauseAt := clock.Now()
 		if err := s.validatePause(txCtx, lockedSub, pauseAt); err != nil {
 			return err
@@ -5412,8 +5505,14 @@ func (s *subscriptionService) TerminateSubscriptionResources(
 		return err
 	}
 
-	if err := s.cancelAllLineItemsForSubscription(ctx, req.SubscriptionID, req.EffectiveDate); err != nil {
+	sub, err := s.SubRepo.Get(ctx, req.SubscriptionID)
+	if err != nil {
 		return err
+	}
+	if sub.PricingMode != types.SubscriptionPricingLatest {
+		if err := s.cancelAllLineItemsForSubscription(ctx, req.SubscriptionID, req.EffectiveDate); err != nil {
+			return err
+		}
 	}
 
 	creditGrantService := NewCreditGrantService(s.ServiceParams)
@@ -6779,7 +6878,7 @@ func toSubscriptionMeterUsageRequest(req *dto.GetUsageBySubscriptionRequest) *Ge
 // buildMeterUsageResponse converts the centralized usage result into the
 // billing response, applying commitment/overage splitting.
 func (s *subscriptionService) buildMeterUsageResponse(ctx context.Context, subMeterUsage *SubscriptionMeterUsage, req *dto.GetUsageBySubscriptionRequest) (*dto.GetUsageBySubscriptionResponse, error) {
-	response := &dto.GetUsageBySubscriptionResponse{}
+	response := &dto.GetUsageBySubscriptionResponse{FromUsageRollup: subMeterUsage.fromRollup}
 	sub := subMeterUsage.Subscription
 
 	// Resolve effective time range for response
@@ -8377,6 +8476,11 @@ func (s *subscriptionService) validateAutoInvoiceThresholdForCreate(sub *subscri
 		return nil
 	}
 
+	// A future publication could add a recurring fee to a usage-only plan.
+	if err := sub.PricingMode.RequireManual(types.ManualThresholds); err != nil {
+		return err
+	}
+
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone {
 		return ierr.NewError("auto_invoice_threshold is only allowed for standalone subscriptions").
 			WithHint("Remove auto_invoice_threshold or create the subscription without parent/inheritance, delegated invoicing, or grouped invoicing").
@@ -8420,6 +8524,9 @@ func (s *subscriptionService) prepareSubscriptionInheritanceForCreate(ctx contex
 	if inh.ParentSubscriptionID != "" {
 		parentSub, err := s.SubRepo.Get(ctx, inh.ParentSubscriptionID)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 			return nil, nil, err
 		}
 

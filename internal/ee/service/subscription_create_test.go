@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -1910,4 +1911,391 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemInheritsPriceE
 		s.True(ending[1].StartDate.Equal(phase2Start))
 		s.True(ending[1].EndDate.Equal(cutover), "phase 2 spans the cutover, so its line item ends at the price's end date")
 	})
+}
+
+func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() {
+	ctx := s.GetContext()
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	stored := s.GetStores()
+	fixed, err := stored.PriceRepo.Get(ctx, "price_"+p.ID)
+	s.Require().NoError(err)
+	setup := fixed.CopyWith(ctx, nil)
+	setup.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	setup.Amount = decimal.NewFromInt(25)
+	setup.BillingPeriod = types.BILLING_PERIOD_ONETIME
+	s.Require().NoError(stored.PriceRepo.Create(ctx, setup))
+	usage := fixed.CopyWith(ctx, nil)
+	usage.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	usage.Type = types.PRICE_TYPE_USAGE
+	usage.InvoiceCadence = types.InvoiceCadenceArrear
+	usage.Amount = decimal.RequireFromString("0.1")
+	usage.MeterID = s.testData.meters.apiCalls.ID
+	s.Require().NoError(stored.PriceRepo.Create(ctx, usage))
+	quarterly := fixed.CopyWith(ctx, nil)
+	quarterly.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	quarterly.BillingPeriod = types.BILLING_PERIOD_QUARTER
+	s.Require().NoError(stored.PriceRepo.Create(ctx, quarterly))
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	sub, lines, err := stored.SubscriptionRepo.GetWithLineItems(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionPricingLatest, sub.PricingMode)
+	s.Require().Len(lines, 3)
+	for _, line := range lines {
+		s.NotEqual(quarterly.ID, line.PriceID)
+		s.Equal(resp.ID, subscription.ProjectedLineItemOwnerID(line.ID))
+		loaded, err := stored.SubscriptionLineItemRepo.Get(ctx, line.ID)
+		s.Require().NoError(err)
+		s.Equal(line.PriceID, loaded.PriceID)
+	}
+	repo := stored.SubscriptionLineItemRepo.(*testutil.InMemorySubscriptionLineItemStore)
+	rows, err := repo.InMemoryStore.List(ctx, nil, nil, nil)
+	s.Require().NoError(err)
+	for _, row := range rows {
+		s.NotEqual(resp.ID, row.SubscriptionID)
+	}
+	archived := &subscription.SubscriptionLineItem{
+		ID: types.GenerateUUIDWithPrefix("subsli"), SubscriptionID: "subs_archived",
+		PriceID: fixed.ID, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	archived = subscription.NewSubscriptionLineItemBuilder(archived).WithStatus(types.StatusArchived).Build()
+	s.Require().NoError(repo.Create(ctx, archived))
+	search := types.NewNoLimitSubscriptionLineItemFilter()
+	search.Status = lo.ToPtr(types.StatusPublished)
+	search.SubscriptionIDs = []string{sub.ID, archived.SubscriptionID}
+	page, total, err := repo.ListWithCount(ctx, search)
+	s.Require().NoError(err)
+	s.Len(page, 3)
+	s.Equal(len(page), total)
+
+	bills := s.invoicesForSubscription(resp.ID)
+	s.Require().Len(bills, 1)
+	s.True(bills[0].AmountDue.Equal(decimal.NewFromInt(125)), "got %s", bills[0].AmountDue)
+	s.Require().Len(bills[0].LineItems, 2)
+	for _, line := range bills[0].LineItems {
+		s.Equal(resp.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(line.SubscriptionLineItemID)))
+	}
+	_, err = s.service.AddSubscriptionLineItem(ctx, sub.ID, dto.CreateSubscriptionLineItemRequest{PriceID: fixed.ID})
+	s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+
+	renewed := *sub
+	renewed.CurrentPeriodStart = sub.CurrentPeriodEnd
+	active, err := repo.ListBySubscription(ctx, &renewed)
+	s.Require().NoError(err)
+	s.Len(active, 2)
+	for _, line := range active {
+		s.NotEqual(setup.ID, line.PriceID)
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestCannotBecomeParentThroughTheChild() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	parent, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusActive, parent.SubscriptionStatus)
+
+	req.PricingMode = types.SubscriptionPricingManual
+	child, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	req.Inheritance = &dto.SubscriptionInheritanceConfig{ParentSubscriptionID: parent.ID}
+	_, _, err = s.service.(*subscriptionService).prepareSubscriptionInheritanceForCreate(ctx, &req, child.Subscription)
+	s.ErrorContains(err, "subscription follows plan prices")
+
+	_, err = s.service.UpdateSubscription(ctx, child.ID, dto.UpdateSubscriptionRequest{ParentSubscriptionID: &parent.ID})
+	s.ErrorContains(err, "subscription follows plan prices")
+	persisted, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
+	s.Require().NoError(err)
+	s.Nil(persisted.ParentSubscriptionID)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsCommitmentWritesButAllowsBillingReads() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	params := s.service.(*subscriptionService).ServiceParams
+	commitments := newCommitmentService(params)
+	cc, err := commitments.loadCommitmentContext(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(cc.Lines, 1)
+	term := validReq(sub.ID, cc.Lines[0].PriceID)
+	term.StartDate = sub.StartDate
+	term.EndDate = lo.ToPtr(sub.StartDate.AddDate(1, 0, 0))
+	_, err = commitments.Preview(ctx, term)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	_, err = commitments.Create(ctx, term)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsSeatChangeInPreviewAndExecution() {
+	ctx := s.GetContext()
+	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	modify := NewSubscriptionModificationService(s.service.(*subscriptionService).ServiceParams)
+	s.Require().Len(sub.LineItems, 1)
+	lineID := sub.LineItems[0].ID
+	change := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeQuantityChange,
+		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
+			LineItems: []dto.LineItemQuantityChange{{ID: lineID, Quantity: decimal.NewFromInt(3)}},
+		},
+	}
+	_, err = modify.Preview(ctx, sub.ID, change)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	_, err = modify.Execute(ctx, sub.ID, change)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	line, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, lineID)
+	s.Require().NoError(err)
+	s.True(line.Quantity.Equal(decimal.NewFromInt(1)))
+	s.Require().Len(s.invoicesForSubscription(sub.ID), 1)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestCanCancelAndRetainInvoiceReferences() {
+	ctx := s.GetContext()
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.StartDate = lo.ToPtr(clock.Now().UTC().AddDate(0, 0, -3).Truncate(time.Second))
+	resp, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	bills := s.invoicesForSubscription(resp.ID)
+	s.Require().Len(bills, 1)
+	s.Require().Len(bills[0].LineItems, 1)
+	ref := lo.FromPtr(bills[0].LineItems[0].SubscriptionLineItemID)
+	_, err = s.service.CancelSubscription(ctx, resp.ID, &dto.CancelSubscriptionRequest{
+		CancellationType:  types.CancellationTypeImmediate,
+		ProrationBehavior: types.ProrationBehaviorCreateProrations,
+	})
+	s.Require().NoError(err)
+	cancelled, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusCancelled, cancelled.SubscriptionStatus)
+	line, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, ref)
+	s.Require().NoError(err)
+	s.Require().NotNil(cancelled.EndDate)
+	s.True(line.EndDate.Equal(*cancelled.EndDate))
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRefusesEarlyPrepayment() {
+	ctx := s.GetContext()
+	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.StartDate = lo.ToPtr(clock.Now().AddDate(0, 0, 7))
+	_, err := s.service.CreateSubscription(ctx, req)
+	s.True(ierr.IsValidation(err), "future prepayment must wait for the opening, got %v", err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRefusesThresholdOnUsageOnlyPlan() {
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.AutoInvoiceThreshold = lo.ToPtr(decimal.NewFromInt(50))
+	_, err := s.service.CreateSubscription(s.GetContext(), req)
+	s.True(ierr.IsValidation(err), "a later fixed charge would invalidate threshold billing, got %v", err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	for _, tc := range []struct {
+		name   string
+		modify func(*dto.CreateSubscriptionRequest)
+	}{
+		{"paused status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusPaused }},
+		{"trialing status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusTrialing }},
+		{"explicit exclusion", func(r *dto.CreateSubscriptionRequest) { r.IncludePriceIDs = &[]string{} }},
+		{"quantity", func(r *dto.CreateSubscriptionRequest) {
+			r.OverrideLineItems = []dto.OverrideLineItemRequest{{PriceID: "price_" + p.ID, Quantity: lo.ToPtr(decimal.NewFromInt(3))}}
+		}},
+		{"line coupon", func(r *dto.CreateSubscriptionRequest) {
+			r.SubscriptionCoupons = []dto.SubscriptionCouponInput{{CouponCode: "discount", PriceID: lo.ToPtr("price_" + p.ID)}}
+		}},
+		{"unknown mode", func(r *dto.CreateSubscriptionRequest) { r.PricingMode = "pinned" }},
+	} {
+		s.Run(tc.name, func() {
+			req := s.checkoutCreateRequest(p.ID)
+			req.Checkout = nil
+			req.PricingMode = types.SubscriptionPricingLatest
+			tc.modify(&req)
+			_, err := s.service.CreateSubscription(s.GetContext(), req)
+			s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+		})
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
+	ctx := s.GetContext()
+	match := s.seedUsageOnlyPlan(types.GenerateUUID())
+	meterID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER)
+	usage, err := s.GetStores().PriceRepo.Get(ctx, "price_"+match.ID)
+	s.Require().NoError(err)
+	usage = usage.CopyWith(ctx, nil)
+	usage.MeterID = meterID
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, usage, false))
+	other := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(20), 0)
+	start := clock.Now().Truncate(time.Second)
+	var ids []string
+	for _, group := range []struct {
+		planID   string
+		currency string
+		period   types.BillingPeriod
+		count    int
+		size     int
+	}{
+		{match.ID, "USD", types.BILLING_PERIOD_MONTHLY, 0, 1},
+		{other.ID, "usd", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "eur", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "usd", types.BILLING_PERIOD_QUARTER, 1, types.MaxSubscriptionsPerProjection},
+		{match.ID, "usd", types.BILLING_PERIOD_MONTHLY, 2, types.MaxSubscriptionsPerProjection},
+	} {
+		for range group.size {
+			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+			ids = append(ids, id)
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
+				ID:                 id,
+				PlanID:             group.planID,
+				SubscriptionStatus: types.SubscriptionStatusActive,
+				PricingMode:        types.SubscriptionPricingLatest,
+				StartDate:          start,
+				BillingAnchor:      start,
+				BillingPeriod:      group.period,
+				BillingPeriodCount: group.count,
+				Currency:           group.currency,
+				Timezone:           "UTC",
+				BaseModel:          types.GetDefaultBaseModel(ctx),
+			}))
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		filter types.SubscriptionLineItemFilter
+		want   int
+	}{
+		{"addons", types.SubscriptionLineItemFilter{AddonAssociationIDs: []string{"addon"}}, 0},
+		{"entity", types.SubscriptionLineItemFilter{EntityType: lo.ToPtr(types.SubscriptionLineItemEntityTypeAddon)}, 0},
+		{"archived", types.SubscriptionLineItemFilter{QueryFilter: &types.QueryFilter{Status: lo.ToPtr(types.StatusArchived)}}, 0},
+		{"price", types.SubscriptionLineItemFilter{PriceIDs: []string{"price_" + match.ID}}, 1},
+		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{meterID}}, 1},
+		{"price with explicit subscribers", types.SubscriptionLineItemFilter{SubscriptionIDs: ids, PriceIDs: []string{usage.ID}}, 1},
+		{"unmatched price", types.SubscriptionLineItemFilter{PriceIDs: []string{"unknown"}}, 0},
+	} {
+		s.Run(tc.name, func() {
+			page, total, err := s.GetStores().SubscriptionLineItemRepo.ListWithCount(ctx, &tc.filter)
+			s.Require().NoError(err)
+			s.Equal(tc.want, total)
+			s.Len(page, tc.want)
+		})
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestStatusChangesRespectCheckoutAndPricingMode() {
+	ctx := s.GetContext()
+	s.GetIntegrationFactory().SetCheckoutProvider(&fakeCheckoutProvider{})
+	seedCheckoutConnections(&s.BaseServiceTestSuite)
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusDraft, sub.SubscriptionStatus)
+	s.Require().NotNil(sub.CheckoutSession)
+	s.Require().NotNil(sub.LatestInvoice)
+	s.True(sub.LatestInvoice.AmountDue.Equal(decimal.NewFromInt(100)))
+	s.Require().Len(sub.LatestInvoice.LineItems, 1)
+	s.Equal(sub.ID, subscription.ProjectedLineItemOwnerID(lo.FromPtr(sub.LatestInvoice.LineItems[0].SubscriptionLineItemID)))
+
+	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusActive})
+	s.True(ierr.IsValidation(err), "generic update bypassed checkout: %v", err)
+	_, err = s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{CancelAt: lo.ToPtr(sub.CurrentPeriodEnd)})
+	s.True(ierr.IsValidation(err), "changed the pending checkout term: %v", err)
+	_, err = s.service.ActivateDraftSubscription(ctx, sub.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &sub.StartDate})
+	s.Require().True(ierr.IsValidation(err), "manual activation bypassed checkout: %v", err)
+
+	checkout := NewCheckoutSessionService(s.service.(*subscriptionService).ServiceParams)
+	s.Require().NoError(checkout.CompleteCheckoutSession(ctx, sub.CheckoutSession.ID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pay_latest"}))
+	active, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, active.SubscriptionStatus)
+	s.Len(s.invoicesForSubscription(sub.ID), 1)
+
+	for _, status := range []types.SubscriptionStatus{types.SubscriptionStatusDraft, types.SubscriptionStatusPaused, types.SubscriptionStatusTrialing} {
+		_, err := s.service.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: status})
+		s.True(ierr.IsValidation(err), "update to %s returned %v", status, err)
+	}
+	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestSignupScope() {
+	ctx := s.GetContext()
+	p := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+
+	future := req
+	future.StartDate = lo.ToPtr(clock.Now().AddDate(0, 0, 3))
+	_, err := s.service.CreateSubscription(ctx, future)
+	s.True(ierr.IsValidation(err), "scheduled checkout accepted: %v", err)
+	term := req
+	term.EndDate = lo.ToPtr(clock.Now().AddDate(1, 0, 0))
+	_, err = s.service.CreateSubscription(ctx, term)
+	s.True(ierr.IsValidation(err), "fixed-term checkout accepted: %v", err)
+	draft := req
+	draft.Checkout = nil
+	draft.SubscriptionStatus = types.SubscriptionStatusDraft
+	_, err = s.service.CreateSubscription(ctx, draft)
+	s.True(ierr.IsValidation(err), "explicit draft accepted: %v", err)
+
+	created, err := s.GetStores().SubscriptionRepo.List(ctx, &types.SubscriptionFilter{PlanID: p.ID, QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Empty(created)
+	free, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, free.SubscriptionStatus)
+	s.Nil(free.CheckoutSession)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsCustomMonetaryGrants() {
+	ctx := s.GetContext()
+	s.enableSubscriptionGrants()
+	p := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(p.ID)
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.Checkout = nil
+	grant := dto.CreateSubscriptionEntitlementGrantRequest{
+		GrantQuota:        lo.ToPtr(decimal.NewFromInt(50)),
+		GrantDurationUnit: types.EntitlementGrantDurationUnitSubscriptionPeriod,
+	}
+	req.SubscriptionEntitlementGrants = []dto.CreateSubscriptionEntitlementGrantRequest{grant}
+	_, err := s.service.CreateSubscription(ctx, req)
+	s.True(ierr.IsValidation(err), "inline grant was accepted: %v", err)
+
+	req.SubscriptionEntitlementGrants = nil
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	entitlements := NewEntitlementService(s.service.(*subscriptionService).ServiceParams)
+	_, err = entitlements.CreateSubscriptionEntitlementGrant(ctx, grant.ToCreateEntitlementRequest(sub.ID), sub.Subscription)
+	s.True(ierr.IsValidation(err), "standalone grant was accepted: %v", err)
+	grants, err := s.GetStores().EntitlementRepo.List(ctx, subscriptionEntitlementGrantConfigFilter(sub.ID))
+	s.Require().NoError(err)
+	s.Empty(grants)
 }

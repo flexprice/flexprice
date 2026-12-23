@@ -22,7 +22,6 @@ type WorkflowRunWebhookPayload struct {
 type WorkflowRunSummary struct {
 	ID                          string                  `json:"id"`
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`
-	WorkflowDefinitionLookupKey string                  `json:"workflow_definition_lookup_key"`
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
 	Status                      types.WorkflowRunStatus `json:"status"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
@@ -31,13 +30,12 @@ type WorkflowRunSummary struct {
 	CompletedAt                 *time.Time              `json:"completed_at"`
 }
 
-func NewWorkflowRunWebhookPayload(run *workflow.WorkflowRun, f *workflow.WorkflowDefinition, eventType types.WebhookEventName) *WorkflowRunWebhookPayload {
+func NewWorkflowRunWebhookPayload(run *workflow.WorkflowRun, eventType types.WebhookEventName) *WorkflowRunWebhookPayload {
 	return &WorkflowRunWebhookPayload{
 		EventType: eventType,
 		WorkflowRun: WorkflowRunSummary{
 			ID:                          run.ID,
 			WorkflowDefinitionID:        run.WorkflowDefinitionID,
-			WorkflowDefinitionLookupKey: f.LookupKey,
 			WorkflowDefinitionVersionID: run.WorkflowDefinitionVersionID,
 			Status:                      run.RunStatus,
 			IdempotencyKey:              run.IdempotencyKey,

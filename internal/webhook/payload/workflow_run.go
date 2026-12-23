@@ -35,10 +35,10 @@ func (b *WorkflowRunPayloadBuilder) BuildPayload(ctx context.Context, eventType 
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	run, f, err := b.services.WorkflowRunService.GetRunForDelivery(types.WithForceWriter(ctx), parsed.WorkflowRunID)
+	run, err := b.services.WorkflowRunService.GetRunForDelivery(types.WithForceWriter(ctx), parsed.WorkflowRunID)
 	if err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(webhookDto.NewWorkflowRunWebhookPayload(run, f, eventType))
+	return json.Marshal(webhookDto.NewWorkflowRunWebhookPayload(run, eventType))
 }

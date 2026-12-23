@@ -28,12 +28,12 @@ func (f *fakeAdminARRService) StartBackfill(_ context.Context, req admindto.Star
 	return &admindto.StartARRBackfillResponse{Started: 1}, nil
 }
 
-func (f *fakeAdminARRService) GetWorkflowStatus(_ context.Context, workflowID, runID string) (*admindto.WorkflowStatusResponse, error) {
+func (f *fakeAdminARRService) GetWorkflowStatus(_ context.Context, workflowID, runID string) (*admindto.WorkflowRun, error) {
 	f.wfID, f.runID = workflowID, runID
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &admindto.WorkflowStatusResponse{WorkflowID: workflowID, RunID: runID, Status: "Completed"}, nil
+	return &admindto.WorkflowRun{WorkflowID: workflowID, RunID: runID, Status: admindto.ReplayStatusCompleted}, nil
 }
 
 func TestAdminARRRoutes(t *testing.T) {
@@ -52,7 +52,7 @@ func TestAdminARRRoutes(t *testing.T) {
 		{name: "single env with force", secret: "test-secret", method: http.MethodPost, path: "/v1/arr/backfill", body: `{"tenant_id":"t1","environment_id":"e1","force":true}`, status: http.StatusAccepted, want: `"started":1`},
 		{name: "invalid JSON", secret: "test-secret", method: http.MethodPost, path: "/v1/arr/backfill", body: `{`, status: http.StatusBadRequest},
 		{name: "conflict when running", secret: "test-secret", method: http.MethodPost, path: "/v1/arr/backfill", body: `{"tenant_id":"t1","environment_id":"e1","force":true}`, err: ierr.NewError("running").Mark(ierr.ErrAlreadyExists), status: http.StatusConflict},
-		{name: "workflow status found", secret: "test-secret", method: http.MethodGet, path: "/v1/workflows/arr-backfill-e1-v1?run_id=r1", status: http.StatusOK, want: `"status":"Completed"`},
+		{name: "workflow status found", secret: "test-secret", method: http.MethodGet, path: "/v1/workflows/arr-backfill-e1-v1?run_id=r1", status: http.StatusOK, want: `"status":"completed"`},
 		{name: "workflow status not found", secret: "test-secret", method: http.MethodGet, path: "/v1/workflows/missing", err: ierr.NewError("not found").Mark(ierr.ErrNotFound), status: http.StatusNotFound},
 	}
 

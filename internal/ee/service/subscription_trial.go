@@ -237,6 +237,7 @@ func (s *subscriptionService) convertTrialToFirstPaidPeriod(ctx context.Context,
 	if err := s.SubRepo.Update(ctx, sub); err != nil {
 		return time.Time{}, err
 	}
+	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, sub.ID)
 	return end, s.cascadeTrialEndToInherited(ctx, sub)
 }
 
@@ -259,6 +260,7 @@ func (s *subscriptionService) cascadeTrialEndToInherited(ctx context.Context, pa
 		if err := s.SubRepo.Update(ctx, child); err != nil {
 			return err
 		}
+		s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, child.ID)
 	}
 	return nil
 }

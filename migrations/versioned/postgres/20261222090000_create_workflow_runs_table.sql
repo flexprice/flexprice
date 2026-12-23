@@ -1,6 +1,6 @@
 -- migrate:up
-SET lock_timeout = '3s';
-SET statement_timeout = '30s';
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
 
 CREATE TABLE IF NOT EXISTS "workflow_runs" ("id" character varying(50) NOT NULL, "tenant_id" character varying(50) NOT NULL, "status" character varying(20) NOT NULL DEFAULT 'published', "created_at" timestamptz NOT NULL, "updated_at" timestamptz NOT NULL, "created_by" character varying NULL, "updated_by" character varying NULL, "environment_id" character varying(50) NULL DEFAULT '', "workflow_definition_id" character varying(50) NOT NULL, "workflow_definition_version_id" character varying(50) NOT NULL, "idempotency_key" character varying(255) NOT NULL, "input" jsonb NULL, "run_status" character varying(20) NOT NULL DEFAULT 'queued', "output" jsonb NULL, "failed_step_id" character varying(50) NULL, "failure_message" text NULL, "temporal_workflow_id" character varying(255) NOT NULL, "temporal_run_id" character varying(255) NULL, "started_at" timestamptz NULL, "completed_at" timestamptz NULL, PRIMARY KEY ("id"));
 

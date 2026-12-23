@@ -356,6 +356,9 @@ func (s *temporalService) StopWorker(taskQueue types.TemporalTaskQueue) error {
 	return s.workerManager.StopWorker(taskQueue)
 }
 
+// workflowRunsMaxConcurrentActivities keeps workflows below half the default Postgres pool: a subscription step holds a lock connection and needs a second.
+const workflowRunsMaxConcurrentActivities = 4
+
 // buildWorkerOptions creates worker options for a task queue, applying global
 // config then that queue's overrides, with interceptors.
 func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) *models.WorkerOptions {
@@ -373,6 +376,10 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 	}
 	if s.workerConfig.TaskQueueActivitiesPerSecond > 0 {
 		options.TaskQueueActivitiesPerSecond = s.workerConfig.TaskQueueActivitiesPerSecond
+	}
+
+	if taskQueue == types.TemporalTaskQueueWorkflowRuns {
+		options.MaxConcurrentActivityExecutionSize = min(options.MaxConcurrentActivityExecutionSize, workflowRunsMaxConcurrentActivities)
 	}
 
 	if q, ok := s.workerConfig.Queues[taskQueue.String()]; ok {
@@ -466,9 +473,30 @@ func (s *temporalService) GetWorkflowExecutionState(ctx context.Context, workflo
 
 	info := resp.GetWorkflowExecutionInfo()
 	return &models.WorkflowExecutionState{
-		RunID:   info.GetExecution().GetRunId(),
-		Running: info.GetStatus() == enums.WORKFLOW_EXECUTION_STATUS_RUNNING,
+		RunID:  info.GetExecution().GetRunId(),
+		Status: workflowExecutionStatus(info.GetStatus()),
 	}, nil
+}
+
+func workflowExecutionStatus(status enums.WorkflowExecutionStatus) types.WorkflowExecutionStatus {
+	switch status {
+	case enums.WORKFLOW_EXECUTION_STATUS_RUNNING:
+		return types.WorkflowExecutionStatusRunning
+	case enums.WORKFLOW_EXECUTION_STATUS_COMPLETED:
+		return types.WorkflowExecutionStatusCompleted
+	case enums.WORKFLOW_EXECUTION_STATUS_FAILED:
+		return types.WorkflowExecutionStatusFailed
+	case enums.WORKFLOW_EXECUTION_STATUS_CANCELED:
+		return types.WorkflowExecutionStatusCanceled
+	case enums.WORKFLOW_EXECUTION_STATUS_TERMINATED:
+		return types.WorkflowExecutionStatusTerminated
+	case enums.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW:
+		return types.WorkflowExecutionStatusContinuedAsNew
+	case enums.WORKFLOW_EXECUTION_STATUS_TIMED_OUT:
+		return types.WorkflowExecutionStatusTimedOut
+	default:
+		return types.WorkflowExecutionStatusUnknown
+	}
 }
 
 // ExecuteWorkflow implements the unified workflow execution method

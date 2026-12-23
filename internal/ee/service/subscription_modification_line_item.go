@@ -297,7 +297,7 @@ func (s *subscriptionModificationService) buildLineItemChangeRequest(
 			Mark(ierr.ErrValidation)
 	}
 
-	sub, err := loadActiveSubscription(ctx, s.serviceParams, subscriptionID)
+	sub, err := loadSubscriptionForLineChange(ctx, s.serviceParams, subscriptionID)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func (s *subscriptionModificationService) requestFromLineItemChangeParams(
 		return nil, err
 	}
 
-	sub, err := loadActiveSubscription(ctx, s.serviceParams, params.SubscriptionID)
+	sub, err := loadSubscriptionForLineChange(ctx, s.serviceParams, params.SubscriptionID)
 	if err != nil {
 		return nil, err
 	}

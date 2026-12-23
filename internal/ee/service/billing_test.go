@@ -6332,3 +6332,75 @@ func TestResolveAsOf(t *testing.T) {
 		t.Fatalf("resolveAsOf(zero) = %s, want ~now", got)
 	}
 }
+
+func (s *BillingServiceSuite) TestLatestFixedReplacementBilling() {
+	start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	mid, end := start.AddDate(0, 0, 15), start.AddDate(0, 1, 0)
+	ctx := s.GetContext()
+	for _, tc := range []struct {
+		name     string
+		cadence  types.InvoiceCadence
+		behavior types.ProrationBehavior
+		want     int64
+		count    int
+	}{
+		{"advance", types.InvoiceCadenceAdvance, types.ProrationBehaviorCreateProrations, 100, 1},
+		{"arrears", types.InvoiceCadenceArrear, types.ProrationBehaviorCreateProrations, 130, 2},
+		{"unprorated arrears", types.InvoiceCadenceArrear, types.ProrationBehaviorNone, 100, 1},
+	} {
+		s.Run(tc.name, func() {
+			sub := *s.testData.subscription
+			sub.ID = types.GenerateUUIDWithPrefix("subs")
+			sub.StartDate, sub.BillingAnchor, sub.CurrentPeriodStart, sub.CurrentPeriodEnd = start, start, start, end
+			sub.PricingMode, sub.ProrationBehavior = types.SubscriptionPricingLatest, tc.behavior
+			sub.BillingPeriod, sub.BillingPeriodCount, sub.Timezone = types.BILLING_PERIOD_MONTHLY, 1, "UTC"
+			sub.EndDate = nil
+			a := *s.testData.prices.fixed
+			a.ID, a.StartDate, a.EndDate, a.InvoiceCadence = types.GenerateUUIDWithPrefix("price"), &start, &mid, tc.cadence
+			a.Amount = decimal.NewFromInt(100)
+			b := a
+			b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
+			b.Amount = decimal.NewFromInt(160)
+			lines, err := sub.LineItemsFromPlanPrices([]*price.Price{&a, &b}, "Growth", nil)
+			s.Require().NoError(err)
+			s.Require().Len(lines, 2)
+			sub.LineItems = lines
+			april, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: &sub, PeriodStart: start, PeriodEnd: end})
+			s.Require().NoError(err)
+			s.Require().Len(april.LineItems, tc.count)
+			s.True(april.TotalAmount.Equal(decimal.NewFromInt(tc.want)), "got %s", april.TotalAmount)
+			may, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: &sub, PeriodStart: end, PeriodEnd: end.AddDate(0, 1, 0)})
+			s.Require().NoError(err)
+			s.Require().Len(may.LineItems, 1)
+			s.True(may.TotalAmount.Equal(decimal.NewFromInt(160)), "got %s", may.TotalAmount)
+		})
+	}
+}
+
+func (s *BillingServiceSuite) TestLatestPrepaidOpeningReplay() {
+	ctx := s.GetContext()
+	sub := *s.testData.subscription
+	sub.PricingMode = types.SubscriptionPricingLatest
+	start, end := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
+	rate := *s.testData.prices.fixed
+	rate.ParentPriceID, rate.ID = rate.ID, types.GenerateUUIDWithPrefix("price")
+	charge := &subscription.SubscriptionLineItem{PriceID: rate.ID, Price: &rate, InvoiceCadence: types.InvoiceCadenceAdvance}
+	inv := &invoice.Invoice{
+		ID: "inv_prepaid", SubscriptionID: &sub.ID, CustomerID: sub.CustomerID, Currency: sub.Currency,
+		InvoiceStatus: types.InvoiceStatusFinalized, InvoiceType: types.InvoiceTypeSubscription, BaseModel: types.GetDefaultBaseModel(ctx),
+		PeriodStart: lo.ToPtr(start.AddDate(0, -1, 0)), PeriodEnd: &start,
+		LineItems: []*invoice.InvoiceLineItem{{
+			ID: "ili_prepaid", InvoiceID: "inv_prepaid", SubscriptionID: &sub.ID, CustomerID: sub.CustomerID,
+			PeriodStart: &start, PeriodEnd: &end, PriceID: &rate.ParentPriceID, Amount: decimal.NewFromInt(100), BaseModel: types.GetDefaultBaseModel(ctx),
+		}},
+	}
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, inv))
+	params := &dto.FilterLineItemsToBeInvoicedParams{Subscription: &sub, PeriodStart: start, PeriodEnd: end, LineItems: []*subscription.SubscriptionLineItem{charge}}
+	unbilled, err := s.service.FilterLineItemsToBeInvoiced(ctx, params)
+	s.Require().NoError(err)
+	s.Empty(unbilled)
+	params.ExcludeInvoiceID = inv.ID
+	unbilled, err = s.service.FilterLineItemsToBeInvoiced(ctx, params)
+	s.Require().NoError(err)
+	s.Require().Len(unbilled, 1)
+}
