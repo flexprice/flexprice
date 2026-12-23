@@ -25,6 +25,46 @@ import (
 // decimal sums per lower(currency). Every query takes $1 tenant, $2 environment and $3 the live record status.
 // An empty currency, search text or customer and an empty status list mean "no filter".
 
+// replyStateJoinSQL joins each invoice to the reply state of its thread with the newest exchange as rp, reading the
+// scope's threads in one pass ($1 tenant, $2 environment, $3 live record status).
+const replyStateJoinSQL = `
+LEFT JOIN (
+  SELECT DISTINCT ON (t.entity_id) t.entity_id, t.awaiting_reply
+  FROM email_threads t
+  WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.entity_type = 'invoice' AND t.status = $3
+    AND t.last_exchange_at IS NOT NULL
+  ORDER BY t.entity_id, t.last_exchange_at DESC, t.id DESC
+) rp ON rp.entity_id = i.id`
+
+// conversationLateralSQL joins each invoice to its customer replies and reply state as cs, looked up per invoice.
+// Awaiting a reply when the newest exchange across the threads is the customer's, still unanswered.
+const conversationLateralSQL = `
+LEFT JOIN LATERAL (
+  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
+         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
+            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
+  FROM email_threads t
+  LEFT JOIN email_logs m
+    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
+  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
+) cs ON TRUE`
+
+// conversationSetSQL is conversationLateralSQL read for every invoice of the scope in one pass.
+const conversationSetSQL = `
+LEFT JOIN (
+  SELECT t.entity_id,
+         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
+         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
+         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
+            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
+  FROM email_threads t
+  LEFT JOIN email_logs m
+    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
+  WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.entity_type = 'invoice' AND t.status = $3
+  GROUP BY t.entity_id
+) cs ON cs.entity_id = i.id`
+
 // boardSummarySQL totals every board column in one pass.
 // $4 as of, $5 start of the paid window, $6 currency, $7 search pattern, $8 date range start (NULL: none),
 // $9 date range end, exclusive (NULL: none). The range bounds due_date of open invoices and paid_at of paid ones.
@@ -72,13 +112,7 @@ SELECT
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN LATERAL (
-  SELECT t.awaiting_reply FROM email_threads t
-  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
-    AND t.last_exchange_at IS NOT NULL
-  ORDER BY t.last_exchange_at DESC, t.id DESC
-  LIMIT 1
-) rp ON TRUE
+` + replyStateJoinSQL + `
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -142,11 +176,11 @@ WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
 ORDER BY i.paid_at DESC, i.id ASC
 LIMIT $8 OFFSET $9`
 
-// listOverdueSQL pages open overdue invoices with their reminders (no row means pending). $4 as of, $5 currency, $6 search,
+// overdueRowsSQL pages open overdue invoices with their reminders (no row means pending). $4 as of, $5 currency, $6 search,
 // $7 customer, $8 statuses, $9 limit, $10 offset, $11-$12 date range [start, end), $13 orders approved by newest approval,
 // else largest balance; $14 keeps (true), drops (false) or ignores (NULL) invoices awaiting a reply, newest reply first.
 // Reminders approved after as of are left out, so a page does not shift under new approvals.
-const listOverdueSQL = `
+const overdueRowsSQL = `
 SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        0::numeric, i.amount_remaining, i.due_date, NULL::timestamptz,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
@@ -154,18 +188,10 @@ SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        coalesce(cs.reply_count, 0), cs.last_reply_at
 FROM invoices i
 LEFT JOIN invoice_reminders r
-  ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN LATERAL (
-  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         -- Awaiting a reply when the newest exchange across the threads is the customer's, still unanswered.
-         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
-            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
-  FROM email_threads t
-  LEFT JOIN email_logs m
-    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
-  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
-) cs ON TRUE
+  ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3`
+
+// overdueFilterSQL filters and pages the rows of overdueRowsSQL joined to their conversation state as cs.
+const overdueFilterSQL = `
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -186,6 +212,14 @@ ORDER BY CASE WHEN $14::boolean IS TRUE THEN cs.last_reply_at END DESC NULLS LAS
          i.id ASC
 LIMIT $9 OFFSET $10`
 
+// listOverdueSQL serves the status tabs, which leave out invoices awaiting a reply: looked up per invoice, a page stops
+// reading once it is full.
+const listOverdueSQL = overdueRowsSQL + conversationLateralSQL + overdueFilterSQL
+
+// listRepliesSQL serves the Replies tab, which orders by the latest reply and so reads every candidate: one pass over
+// the scope's threads beats a lookup per invoice.
+const listRepliesSQL = overdueRowsSQL + conversationSetSQL + overdueFilterSQL
+
 // reminderSummarySQL counts the open overdue invoices per reminder status and currency, and their distinct customers.
 // $4 as of, $5 date range start (NULL: none), $6 date range end, exclusive (NULL: none), $7 currency, $8 search
 // pattern: filtered exactly like the board's totals, so reminders approved after as of are left out.
@@ -199,13 +233,7 @@ SELECT grouping(coalesce(r.reminder_status, 'pending'), lower(i.currency)),
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN LATERAL (
-  SELECT t.awaiting_reply FROM email_threads t
-  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
-    AND t.last_exchange_at IS NOT NULL
-  ORDER BY t.last_exchange_at DESC, t.id DESC
-  LIMIT 1
-) rp ON TRUE
+` + replyStateJoinSQL + `
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
   AND i.due_date < $4
@@ -230,17 +258,7 @@ SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-LEFT JOIN LATERAL (
-  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         -- Awaiting a reply when the newest exchange across the threads is the customer's, still unanswered.
-         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
-            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
-  FROM email_threads t
-  LEFT JOIN email_logs m
-    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
-  WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
-) cs ON TRUE
+` + conversationLateralSQL + `
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.id = ANY($5::text[])
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
@@ -658,8 +676,12 @@ func listOverdue(ctx context.Context, db queryer, q collections.Query, f collect
 	if f.AwaitingReply != nil {
 		awaitingReply = *f.AwaitingReply
 	}
+	query := listOverdueSQL
+	if f.AwaitingReply != nil && *f.AwaitingReply {
+		query = listRepliesSQL
+	}
 	args := append(scopeArgs(ctx), q.AsOf, q.Currency, searchPattern(q.Text), f.CustomerID, pq.Array(statuses), limit, offset, from, to, byApproval, awaitingReply)
-	rows, err := db.QueryContext(ctx, listOverdueSQL, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
