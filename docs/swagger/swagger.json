@@ -35770,6 +35770,13 @@
                 "idempotency_key": {
                     "type": "string"
                 },
+                "include_price_ids": {
+                    "description": "IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.\nOmitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.\n[]: none. A list: only those IDs. A deferred change checks the list again when it takes effect and\nfails if a listed price has since ended.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {

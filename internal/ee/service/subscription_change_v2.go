@@ -94,25 +94,11 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
-	// Plan change v2 does not currently support caller-driven price selection —
-	// pass nil so the strict-equal default applies (matches historical behavior
-	// on this path).
 	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
-		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, nil,
+		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, req.IncludePriceIDs,
 	)
 	if err != nil {
 		return nil, err
-	}
-	if len(targetPrices) == 0 {
-		return nil, ierr.NewError("target plan has no prices compatible with this subscription").
-			WithHint("The target plan must have prices matching the subscription's currency and billing period. Use the v1 change endpoint to change interval or currency.").
-			WithReportableDetails(map[string]any{
-				"subscription_id": sub.ID,
-				"target_plan_id":  toPlan.Plan.ID,
-				"currency":        sub.Currency,
-				"billing_period":  sub.BillingPeriod,
-			}).
-			Mark(ierr.ErrValidation)
 	}
 
 	r := &planChangeRequest{
@@ -1446,7 +1432,8 @@ func planChangeIdempotencyKey(r *planChangeRequest, document string) string {
 
 func PlanChangeV2RequestFromConfig(config *subscription.PlanChangeV2Configuration) dto.SubscriptionChangeV2Request {
 	req := dto.SubscriptionChangeV2Request{
-		TargetPlanID: config.TargetPlanID,
+		TargetPlanID:    config.TargetPlanID,
+		IncludePriceIDs: config.IncludePriceIDs,
 		// Pinned, not replayed from the blob: a deferred change is only ever
 		// accepted with none, and the boundary invoice already bills the new plan.
 		ProrationBehavior:      types.ProrationBehaviorNone,
@@ -1671,6 +1658,7 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 
 		config := &subscription.PlanChangeV2Configuration{
 			TargetPlanID:           req.TargetPlanID,
+			IncludePriceIDs:        req.IncludePriceIDs,
 			IdempotencyKey:         req.IdempotencyKey,
 			ChangeMetadata:         req.Metadata,
 			BillingPeriodBehaviour: req.BillingPeriodBehaviour,

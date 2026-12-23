@@ -1158,6 +1158,30 @@ func checkMarkupPercent(percent decimal.Decimal) error {
 	return nil
 }
 
+// validateIncludePriceIDs rejects empty and duplicate ids; the service checks each id against the plan.
+func validateIncludePriceIDs(priceIDs *[]string) error {
+	if priceIDs == nil {
+		return nil
+	}
+
+	seen := make(map[string]struct{}, len(*priceIDs))
+	for _, id := range *priceIDs {
+		if id == "" {
+			return ierr.NewError("include_price_ids contains empty id").
+				WithHint("Each price id in include_price_ids must be a non-empty string.").
+				Mark(ierr.ErrValidation)
+		}
+		if _, dup := seen[id]; dup {
+			return ierr.NewError("include_price_ids contains duplicate id").
+				WithHint("Each price id in include_price_ids must appear at most once.").
+				WithReportableDetails(map[string]any{"duplicate_id": id}).
+				Mark(ierr.ErrValidation)
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
+
 // validateCommitments checks each inline commitment's shape on a copy, so no write happens for a bad request.
 // The subscription ID, unknown until create, stands in as "pending".
 func (r *CreateSubscriptionRequest) validateCommitments() error {
@@ -1239,22 +1263,8 @@ func (r *CreateSubscriptionRequest) Validate() error {
 		return err
 	}
 
-	if r.IncludePriceIDs != nil {
-		seen := make(map[string]struct{}, len(*r.IncludePriceIDs))
-		for _, id := range *r.IncludePriceIDs {
-			if id == "" {
-				return ierr.NewError("include_price_ids contains empty id").
-					WithHint("Each price id in include_price_ids must be a non-empty string.").
-					Mark(ierr.ErrValidation)
-			}
-			if _, dup := seen[id]; dup {
-				return ierr.NewError("include_price_ids contains duplicate id").
-					WithHint("Each price id in include_price_ids must appear at most once.").
-					WithReportableDetails(map[string]any{"duplicate_id": id}).
-					Mark(ierr.ErrValidation)
-			}
-			seen[id] = struct{}{}
-		}
+	if err := validateIncludePriceIDs(r.IncludePriceIDs); err != nil {
+		return err
 	}
 
 	// Case- Both are absent
