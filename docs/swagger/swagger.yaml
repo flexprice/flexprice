@@ -1660,6 +1660,8 @@ definitions:
         items:
           type: string
         type: array
+      customer_view:
+        $ref: '#/definitions/types.ARRWaterfallCustomerView'
       discounts:
         $ref: '#/definitions/types.ARRWaterfallDiscounts'
       end_date:
@@ -15329,9 +15331,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 7200000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15339,9 +15341,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -19491,6 +19493,14 @@ definitions:
     x-enum-varnames:
     - ARRWaterfallClassifyByCustomer
     - ARRWaterfallClassifyByProduct
+  types.ARRWaterfallCustomerView:
+    enum:
+    - subscription
+    - billing
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallCustomerViewSubscription
+    - ARRWaterfallCustomerViewBilling
   types.ARRWaterfallDiscounts:
     enum:
     - included

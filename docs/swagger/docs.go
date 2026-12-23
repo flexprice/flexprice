@@ -24323,6 +24323,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "customer_view": {
+                    "$ref": "#/definitions/types.ARRWaterfallCustomerView"
+                },
                 "discounts": {
                     "$ref": "#/definitions/types.ARRWaterfallDiscounts"
                 },
@@ -43321,9 +43324,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 7200000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -43334,9 +43337,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -48762,6 +48765,17 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "ARRWaterfallClassifyByCustomer",
                 "ARRWaterfallClassifyByProduct"
+            ]
+        },
+        "types.ARRWaterfallCustomerView": {
+            "type": "string",
+            "enum": [
+                "subscription",
+                "billing"
+            ],
+            "x-enum-varnames": [
+                "ARRWaterfallCustomerViewSubscription",
+                "ARRWaterfallCustomerViewBilling"
             ]
         },
         "types.ARRWaterfallDiscounts": {

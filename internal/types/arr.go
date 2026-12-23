@@ -167,6 +167,25 @@ func (c ARRWaterfallClassifyBy) Validate() error {
 	return validateARREnum(c, allowedARRWaterfallClassifyBy, "ARR waterfall classify_by")
 }
 
+// ARRWaterfallCustomerView selects whether grouped-invoicing children count under their parent's customer.
+type ARRWaterfallCustomerView string
+
+const (
+	ARRWaterfallCustomerViewSubscription ARRWaterfallCustomerView = "subscription"
+	ARRWaterfallCustomerViewBilling      ARRWaterfallCustomerView = "billing"
+)
+
+var allowedARRWaterfallCustomerViews = []ARRWaterfallCustomerView{
+	ARRWaterfallCustomerViewSubscription,
+	ARRWaterfallCustomerViewBilling,
+}
+
+func (v ARRWaterfallCustomerView) String() string { return string(v) }
+
+func (v ARRWaterfallCustomerView) Validate() error {
+	return validateARREnum(v, allowedARRWaterfallCustomerViews, "ARR waterfall customer_view")
+}
+
 // ARRWaterfallMovement classifies a unit's period-over-period ARR change.
 type ARRWaterfallMovement string
 
