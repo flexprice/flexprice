@@ -30,6 +30,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
@@ -312,6 +313,10 @@ func NewHostedInvoiceTokenRepository(p RepositoryParams) hostedinvoicetoken.Repo
 
 func NewEmailLogRepository(p RepositoryParams) emaillog.Repository {
 	return entRepo.NewEmailLogRepository(p.EntClient, p.Logger)
+}
+
+func NewEmailThreadRepository(p RepositoryParams) emailthread.Repository {
+	return entRepo.NewEmailThreadRepository(p.EntClient, p.Logger)
 }
 
 func NewTaxAssociationRepository(p RepositoryParams) taxassociation.Repository {

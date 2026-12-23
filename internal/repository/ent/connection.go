@@ -959,3 +959,57 @@ func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grant
 	}
 	return holds, nil
 }
+
+func (r *connectionRepository) HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error) {
+	span := StartRepositorySpan(ctx, "connection", "holds_grant_for_update", map[string]interface{}{"connection_id": id})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT 1 FROM connections
+		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 AND status = 'published' AND metadata->>'grant_hash' = $4
+		FOR UPDATE`,
+		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	holds := rows.Next()
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return holds, nil
+}
+
+// ListGrantHolders is a cross-tenant read, listed in AGENTS.md: the grant hash is the only scope a Nylas notification
+// carries. It reads the writer, so a grant stored moments ago is found.
+func (r *connectionRepository) ListGrantHolders(ctx context.Context, grantHash string) ([]*domainConnection.GrantHolder, error) {
+	span := StartRepositorySpan(ctx, "connection", "list_grant_holders", nil)
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT id, tenant_id, environment_id FROM connections
+		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1`,
+		grantHash)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+	}
+	var holders []*domainConnection.GrantHolder
+	err = scanRows(rows, func() error {
+		var h domainConnection.GrantHolder
+		if err := rows.Scan(&h.ConnectionID, &h.TenantID, &h.EnvironmentID); err != nil {
+			return err
+		}
+		holders = append(holders, &h)
+		return nil
+	})
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return holders, nil
+}

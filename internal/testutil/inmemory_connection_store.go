@@ -322,3 +322,23 @@ func (s *InMemoryConnectionStore) HoldsGrantForShare(ctx context.Context, id, gr
 	hash, _ := item.Metadata["grant_hash"].(string)
 	return item.Status == types.StatusPublished && hash == grantHash, nil
 }
+
+// HoldsGrantForUpdate takes no lock; the store has no transactions.
+func (s *InMemoryConnectionStore) HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error) {
+	return s.HoldsGrantForShare(ctx, id, grantHash)
+}
+
+// ListGrantHolders reads across tenants, as the repository does.
+func (s *InMemoryConnectionStore) ListGrantHolders(ctx context.Context, grantHash string) ([]*connection.GrantHolder, error) {
+	filterFn := func(_ context.Context, c *connection.Connection, _ interface{}) bool {
+		hash, _ := c.Metadata["grant_hash"].(string)
+		return c.ProviderType == types.SecretProviderNylas && c.Status == types.StatusPublished && hash == grantHash
+	}
+	connections, err := s.store.List(ctx, nil, filterFn, nil)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to find the mailbox").Mark(ierr.ErrDatabase)
+	}
+	return lo.Map(connections, func(c *connection.Connection, _ int) *connection.GrantHolder {
+		return &connection.GrantHolder{ConnectionID: c.ID, TenantID: c.TenantID, EnvironmentID: c.EnvironmentID}
+	}), nil
+}

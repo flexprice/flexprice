@@ -2752,7 +2752,7 @@ func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv 
 
 // withInvoicePaid declares invoice.paid for id when status settles the invoice.
 func withInvoicePaid(ctx context.Context, id string, status types.PaymentStatus) context.Context {
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if status.SettlesInvoice() {
 		return activity.WithAction(ctx, id, activity.InvoicePaid)
 	}
 	return ctx
@@ -2848,7 +2848,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
-		return nil
+		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
 	})
 	if err != nil {
 		return err
@@ -2981,7 +2981,13 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	}
 
 	ctx = withInvoicePaid(ctx, req.InvoiceID, inv.PaymentStatus)
-	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
+			return err
+		}
+		return closeSettledInvoiceThreads(txCtx, s.ServiceParams, inv)
+	})
+	if err != nil {
 		return err
 	}
 

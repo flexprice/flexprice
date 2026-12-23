@@ -1099,6 +1099,9 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 	if err := c.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
+	if err := closeSettledInvoiceThreads(ctx, c.ServiceParams, inv); err != nil {
+		return err
+	}
 
 	// Log the changes made
 	c.Logger.Info(ctx, "invoice amounts recalculated after credit note",

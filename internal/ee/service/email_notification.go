@@ -11,9 +11,11 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	"github.com/flexprice/flexprice/internal/email/nylas"
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
@@ -89,6 +91,10 @@ type outgoingEmail struct {
 	skipReason string
 	// metadata is stored on the email log, for example the text a composer renders.
 	metadata types.Metadata
+	// bodyText is what the email says without its layout, when the sender wrote it.
+	bodyText string
+	// mailbox sends the email from a connected Nylas mailbox instead of the shared sending domain.
+	mailbox *connection.Connection
 }
 
 // composedEmail is an email type's rendered content for one email log.
@@ -176,6 +182,11 @@ func (s *emailNotificationService) findInvoiceEmailReplay(ctx context.Context, i
 	}
 	if err != nil {
 		return nil, err
+	}
+	if existing.TemplateKey != types.EmailTemplateInvoiceFinalized {
+		return nil, ierr.NewError("idempotency key used for another email").
+			WithHint("This idempotency key was already used for a different email; send with a new key").
+			Mark(ierr.ErrValidation)
 	}
 	if existing.EntityID != invoiceID {
 		return nil, ierr.NewError("idempotency key used for another invoice").
@@ -273,23 +284,32 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
+// requireCustomerEmailsEnabled refuses any customer email while the deployment or the environment has them off.
+// Every send honours it, including replies sent straight from a connected mailbox.
+func requireCustomerEmailsEnabled(ctx context.Context, p ServiceParams) error {
+	if !p.Config.Email.IsProviderConfigured() {
+		return ierr.NewError("customer emails are disabled").
+			WithHint("Emails to customers are not enabled in this deployment").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(p).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	if err != nil {
+		return err
+	}
+	if !cfg.Enabled {
+		return ierr.NewError("emails are disabled for this environment").
+			WithHint("Enable emails in this environment's settings to send them").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return nil
+}
+
 // queue checks the sender and recipients and records the email as queued for DispatchEmails.
 // An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
 // Reply-To is not recorded at all and returns a nil email.
 func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
-	if !s.Config.Email.IsProviderConfigured() {
-		return nil, ierr.NewError("customer emails are disabled").
-			WithHint("Emails to customers are not enabled in this deployment").
-			Mark(ierr.ErrInvalidOperation)
-	}
-	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
-	if err != nil {
+	if err := requireCustomerEmailsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
-	}
-	if !cfg.Enabled {
-		return nil, ierr.NewError("emails are disabled for this environment").
-			WithHint("Enable emails in this environment's settings to send them").
-			Mark(ierr.ErrInvalidOperation)
 	}
 
 	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
@@ -298,6 +318,11 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 	}
 	to := normalizeRecipients(out.to)
 	replyTo := lo.CoalesceOrEmpty(out.replyTo, t.BillingDetails.ReplyToEmail())
+	sharedReplyTo := replyTo
+	if out.mailbox != nil {
+		// Replies land in the connected mailbox, where the Nylas webhook threads them onto the invoice.
+		replyTo = metadataString(out.mailbox.Metadata, "email_address")
+	}
 	auto := out.trigger == types.EmailTriggerAuto
 
 	switch {
@@ -319,6 +344,16 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 
 	cc := normalizeRecipients(out.cc)
 	metadata := lo.Assign(types.Metadata{}, out.metadata)
+	from := senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name))
+	provider := s.EmailProvider.Name()
+	var connectionID *string
+	if out.mailbox != nil {
+		from = (&mail.Address{Name: lo.CoalesceOrEmpty(metadataString(out.mailbox.Metadata, "display_name"), out.senderName, t.Name), Address: replyTo}).String()
+		provider = types.EmailProviderNylas
+		connectionID = lo.ToPtr(out.mailbox.ID)
+		// Kept so delivery can fall back to the shared sender if the mailbox disconnects before sending.
+		metadata[emailMetaSharedReplyTo] = sharedReplyTo
+	}
 
 	e := &emaillog.EmailLog{
 		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG),
@@ -328,15 +363,18 @@ func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail)
 		CustomerID:     out.customerID,
 		TemplateKey:    out.templateKey,
 		Trigger:        out.trigger,
-		FromAddress:    senderAddress(s.Config.Email.SenderLocalPart, s.Config.Email.SenderDomain, t.ID, lo.CoalesceOrEmpty(out.senderName, t.Name)),
+		FromAddress:    from,
 		ReplyTo:        replyTo,
 		ToAddresses:    to,
 		CCAddresses:    cc,
 		Subject:        out.subject,
-		Provider:       s.EmailProvider.Name(),
+		Provider:       provider,
 		DeliveryStatus: types.EmailDeliveryStatusQueued,
 		IdempotencyKey: out.idempotencyKey,
 		Metadata:       metadata,
+		Direction:      types.EmailDirectionOutbound,
+		ConnectionID:   connectionID,
+		BodyText:       lo.EmptyableToPtr(out.bodyText),
 		BaseModel:      types.GetDefaultBaseModel(ctx),
 	}
 	if out.skipReason != "" {
@@ -365,23 +403,33 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 		return nil
 	}
 
+	// The fallback comes first: a mailbox that disconnected during a long rate-limit wait moves to the shared sender
+	// instead of waiting it out.
+	if e.Provider == types.EmailProviderNylas {
+		if e, err = s.fallBackIfMailboxUnusable(ctx, e); err != nil || e.DeliveryStatus != types.EmailDeliveryStatusQueued {
+			return err
+		}
+	}
+	if e.Provider == types.EmailProviderNylas && mailboxBackingOff(e) {
+		return errMailboxBackoff
+	}
 	composed, err := s.compose(ctx, e, allowMissingAttachments)
 	if err != nil {
 		return s.failIfPermanent(ctx, e, err)
+	}
+	if e.Provider == types.EmailProviderNylas {
+		return s.deliverFromMailbox(ctx, e, composed)
 	}
 
 	// The row stays locked from the final status check until the status is recorded, so a cancel or skip cannot land
 	// between the provider accepting the email and the log saying so. If this process dies in between, nothing is
 	// committed: the email stays queued and the provider's idempotency key (the log id) stops a second send.
-	var sendErr error
+	var sendErr, stopped error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		cur, err := s.EmailLogRepo.GetForUpdate(txCtx, e.ID)
-		if err != nil {
+		cur, err := s.lockForSend(txCtx, e.ID, &stopped)
+		if err != nil || cur == nil {
 			return err
-		}
-		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
-			return nil
 		}
 		res, err := s.EmailProvider.Send(txCtx, email.OutboundEmail{
 			IdempotencyKey: e.ID,
@@ -421,6 +469,9 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	})
 	if err != nil {
 		return err
+	}
+	if sendErr == nil {
+		sendErr = stopped
 	}
 	if sendErr != nil {
 		return s.failIfPermanent(ctx, e, sendErr)
@@ -548,13 +599,22 @@ func (s *emailNotificationService) transition(ctx context.Context, id string, ch
 	})
 }
 
-// compose renders an email log with its email type's composer.
+// compose renders an email log with its email type's composer. A mailbox email too large to send with its PDF
+// inline, once the body is counted, is composed again with the PDF linked instead.
 func (s *emailNotificationService) compose(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
+	composed, err := s.composeAs(ctx, e, allowMissingAttachments, false)
+	if err != nil || e.Provider != types.EmailProviderNylas || len(composed.attachments) == 0 || nylas.Fits(outboundFor(e, composed)) {
+		return composed, err
+	}
+	return s.composeAs(ctx, e, allowMissingAttachments, true)
+}
+
+func (s *emailNotificationService) composeAs(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments, linkPDF bool) (*composedEmail, error) {
 	switch e.TemplateKey {
 	case types.EmailTemplateInvoiceFinalized:
-		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments)
+		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments, linkPDF)
 	case types.EmailTemplateInvoicePaymentReminder:
-		return s.composeReminderEmail(ctx, e)
+		return s.composeReminderEmail(ctx, e, linkPDF)
 	default:
 		return nil, ierr.NewErrorf("no composer for email template %s", e.TemplateKey).
 			WithHint("This email type cannot be sent").

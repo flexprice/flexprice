@@ -52,6 +52,10 @@ const (
 // turn. An email that cannot be sent now stays queued for the next run.
 func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDispatchResult, error) {
 	res := &EmailDispatchResult{}
+	// Threads of sent mailbox emails whose reading from the mailbox has not finished yet; none for most runs.
+	(&reminderService{ServiceParams: s.ServiceParams}).reconcileMarkedMailboxEmails(ctx)
+	// Console replies whose request stopped mid-send; none for most runs.
+	(&reminderService{ServiceParams: s.ServiceParams}).settleStalledConsoleReplies(ctx)
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil
 	}
@@ -127,7 +131,7 @@ func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.
 
 	err = s.DeliverEmail(ctx, e.ID, age >= emailAttachmentWait)
 	outcome := classifyDelivery(err)
-	if outcome == deliveryDeferred {
+	if outcome == deliveryDeferred && !errors.Is(err, errMailboxBackoff) && !errors.Is(err, errSenderSwitched) {
 		s.Logger.Error(ctx, "email delivery deferred", "error", err, "email_log_id", e.ID)
 	}
 	return outcome
@@ -153,7 +157,7 @@ func classifyDelivery(err error) deliveryOutcome {
 		return deliverySent
 	case ierr.IsValidation(err):
 		return deliveryFailed
-	case errors.Is(err, errAttachmentUnavailable):
+	case errors.Is(err, errAttachmentUnavailable), errors.Is(err, errMailboxBackoff), errors.Is(err, errSenderSwitched):
 		return deliveryDeferred
 	case ierr.IsTooManyRequests(err):
 		return deliveryRateLimited

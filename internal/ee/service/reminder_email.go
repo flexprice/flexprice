@@ -18,6 +18,8 @@ import (
 const (
 	emailMetaReminderBody = "reminder_body"
 	emailMetaReminderID   = "reminder_id"
+	// emailMetaApprovedAt is when the reminder was approved (RFC 3339): a reply recorded after it stops the send.
+	emailMetaApprovedAt = "reminder_approved_at"
 )
 
 // ReminderEmail is an approved payment reminder, frozen for sending.
@@ -39,6 +41,10 @@ func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string
 func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
 	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
+	if err == nil && existing.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		// The key space is shared with emails whose keys clients choose; another email holding it is not this one.
+		return nil, ierr.NewError("reminder email key already used by another email").Mark(ierr.ErrAlreadyExists)
+	}
 	if err == nil {
 		return existing, nil
 	}
@@ -54,7 +60,17 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 	if err != nil {
 		return nil, err
 	}
+	// With a default mailbox connected, the reminder goes from it so the customer's reply comes back as a thread.
+	scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	mailbox, err := defaultNylasSender(scopedCtx, s.ServiceParams)
+	if err != nil {
+		return nil, err
+	}
 	return s.queue(ctx, outgoingEmail{
+		mailbox:        mailbox,
 		entityType:     types.SystemEntityTypeInvoice,
 		entityID:       r.InvoiceID,
 		customerID:     r.CustomerID,
@@ -65,7 +81,12 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
-		metadata:       types.Metadata{emailMetaReminderBody: r.Body, emailMetaReminderID: r.ReminderID},
+		bodyText:       r.Body,
+		metadata: types.Metadata{
+			emailMetaReminderBody: r.Body,
+			emailMetaReminderID:   r.ReminderID,
+			emailMetaApprovedAt:   r.ApprovedAt.UTC().Format(time.RFC3339Nano),
+		},
 	})
 }
 
@@ -76,6 +97,9 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 	}
 	if err != nil {
 		return err
+	}
+	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		return nil // another email holds the key; no reminder email was queued under it
 	}
 
 	emailed := false
@@ -103,7 +127,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 }
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
-func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
+func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog, linkPDF bool) (*composedEmail, error) {
 	body := e.Metadata[emailMetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
@@ -121,7 +145,12 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 			WithHint("The invoice was paid or voided before the reminder was sent").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
+	// Checked again under lock right before the send; failing here first skips building the email.
+	if err := s.replyStopsReminder(ctx, e); err != nil {
+		return nil, err
+	}
+	viewURL, payable, err := invoiceButton(ctx, s.ServiceParams, inv)
+	if err != nil {
 		return nil, err
 	}
 	merchant, err := invoiceMerchant(ctx, s.ServiceParams, &inv.Invoice)
@@ -129,9 +158,9 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		return nil, err
 	}
 
-	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: inv.HostedInvoiceURL}
+	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: viewURL}
 	composed := &composedEmail{metadata: map[string]string{}}
-	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true); err != nil {
+	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true, linkPDF); err != nil {
 		return nil, err
 	}
 
@@ -140,6 +169,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 		ContactEmail: merchant.BillingDetails.ReplyToEmail(),
 		Body:         body,
 		ViewURL:      view.ViewURL,
+		Payable:      payable,
 		PDFAttached:  view.PDFAttached,
 		PDFURL:       view.PDFURL,
 	})
@@ -182,4 +212,64 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 		}
 	}
 	return emails, nil
+}
+
+// replyStopsReminder refuses a reminder the customer replied to after it was approved: the invoice is in Replies for
+// an answer, and the reminder would talk past the customer. A reminder approved after the reply was a deliberate
+// choice and still goes.
+func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *emaillog.EmailLog) error {
+	if e.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		return nil
+	}
+	// Measured from the approval, not the queueing just after it. Emails queued before this was stored fall back to
+	// their creation time.
+	since := e.CreatedAt
+	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emailMetaApprovedAt]); err == nil {
+		since = at
+	}
+	awaiting, err := s.InvoiceReminderRepo.AwaitingReplySince(ctx, e.EntityID, since)
+	if err != nil {
+		return err
+	}
+	if awaiting {
+		return ierr.NewError("customer replied after approval").
+			WithHint("The customer replied after this reminder was approved, so it was not sent. Answer them from Replies").
+			Mark(ierr.ErrInvalidOperation)
+	}
+	return nil
+}
+
+// lockForSend locks a queued email for its send and makes the final checks. It returns nil when the email is no
+// longer queued, or when a check stopped it, which is then set in stopped for the caller to record after the
+// transaction. For a reminder the invoice's case row stays locked too, so a reply cannot be recorded mid-send.
+func (s *emailNotificationService) lockForSend(ctx context.Context, id string, stopped *error) (*emaillog.EmailLog, error) {
+	cur, err := s.EmailLogRepo.GetForUpdate(ctx, id)
+	if err != nil || cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
+		return nil, err
+	}
+	if err := s.replyStopsReminder(ctx, cur); err != nil {
+		if !ierr.IsInvalidOperation(err) {
+			return nil, err
+		}
+		*stopped = err
+		return nil, nil
+	}
+	return cur, nil
+}
+
+// invoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there. The gateway
+// only names the button, so a failed lookup keeps the link as View invoice.
+func invoiceButton(ctx context.Context, params ServiceParams, inv *dto.InvoiceResponse) (string, bool, error) {
+	if err := NewInvoiceService(params).WithHostedInvoiceURLs(ctx, inv); err != nil {
+		return "", false, err
+	}
+	if inv.HostedInvoiceURL == "" {
+		return "", false, nil
+	}
+	_, payable, err := paymentLinkGateway(ctx, params, inv)
+	if err != nil {
+		params.Logger.Info(ctx, "payment gateway lookup failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
+		return inv.HostedInvoiceURL, false, nil
+	}
+	return inv.HostedInvoiceURL, payable, nil
 }

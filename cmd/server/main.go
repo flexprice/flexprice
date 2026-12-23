@@ -217,6 +217,7 @@ func main() {
 			repository.NewFXRateRepository,
 			repository.NewHostedInvoiceTokenRepository,
 			repository.NewEmailLogRepository,
+			repository.NewEmailThreadRepository,
 			repository.NewTaxAssociationRepository,
 			repository.NewCouponRepository,
 			repository.NewCouponAssociationRepository,
