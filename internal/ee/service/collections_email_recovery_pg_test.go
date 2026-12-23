@@ -1,0 +1,1384 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainsettings "github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/email/emailtypes"
+	"github.com/flexprice/flexprice/internal/email/nylas"
+	"github.com/flexprice/flexprice/internal/email/render"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/security"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+)
+
+// recoveryFixture is a tenant with one connected mailbox in a real database, and a fake Nylas that serves the
+// mailbox's sent message.
+type recoveryFixture struct {
+	raw      *sql.DB
+	svc      *reminderService
+	tenantID string
+	connID   string
+	// thread is what the fake Nylas lists for a provider thread; listFails makes the list call fail.
+	thread    []nylas.Message
+	listFails bool
+	// pages, when set, is the thread served a page at a time; tokens records each page token asked for.
+	pages  [][]nylas.Message
+	tokens []string
+	// revokes counts the grant revocations Nylas received.
+	revokes int
+}
+
+const (
+	recoveryEnv   = "env_recover"
+	recoveryGrant = "grant-recover"
+)
+
+func newRecoveryFixture(t *testing.T) *recoveryFixture {
+	t.Helper()
+	raw, db, log := realPostgres(t)
+	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/grants/" + recoveryGrant + "/messages/msg-out":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nylas.Message{
+				ID: "msg-out", GrantID: recoveryGrant, ThreadID: "pthread-lost", Subject: "Invoice INV-1 is past due",
+				From: []nylas.Address{{Email: "ar@flex.test"}}, To: []nylas.Address{{Email: "ap@acme.test"}},
+				Body: "Please let us know when to expect payment.", Date: time.Now().Add(-time.Hour).Unix(),
+			}})
+		case "/v3/grants/" + recoveryGrant + "/messages":
+			if f.listFails {
+				http.Error(w, `{"error":{"type":"internal","message":"down"}}`, http.StatusInternalServerError)
+				return
+			}
+			if f.pages == nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": f.thread})
+				return
+			}
+			token := r.URL.Query().Get("page_token")
+			f.tokens = append(f.tokens, token)
+			page := 0
+			if token != "" {
+				page, _ = strconv.Atoi(strings.TrimPrefix(token, "p"))
+			}
+			next := ""
+			if page+1 < len(f.pages) {
+				next = "p" + strconv.Itoa(page+1)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.pages[page], "next_cursor": next})
+		case "/v3/connect/token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"grant_id": recoveryGrant})
+		case "/v3/grants/" + recoveryGrant:
+			if r.Method == http.MethodDelete {
+				f.revokes++
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"email": "ar@flex.test", "name": "AR"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := &config.Configuration{}
+	cfg.Secrets.EncryptionKey = "recovery-test-key"
+	cfg.Email.Nylas.APIKey, cfg.Email.Nylas.BaseURL = "key", srv.URL
+	enc, err := security.NewEncryptionService(cfg, log)
+	require.NoError(t, err)
+	encGrant, err := enc.Encrypt(recoveryGrant)
+	require.NoError(t, err)
+	// The mailbox as the services load it (by id) and as the SQL joins see it (by grant hash).
+	conns := testutil.NewInMemoryConnectionStore()
+	tenantCtx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	require.NoError(t, conns.Create(tenantCtx, &connection.Connection{
+		ID: f.connID, Name: "AR mailbox", ProviderType: types.SecretProviderNylas, EnvironmentID: recoveryEnv,
+		EncryptedSecretData: types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: encGrant}},
+		Metadata:            map[string]interface{}{"sender_status": "connected", "grant_hash": enc.Hash(recoveryGrant)},
+		BaseModel:           types.GetDefaultBaseModel(tenantCtx),
+	}))
+	invoices := testutil.NewInMemoryInvoiceStore()
+	require.NoError(t, invoices.Create(tenantCtx, &invoice.Invoice{ID: "inv_recover", CustomerID: "cust_1", BaseModel: types.GetDefaultBaseModel(tenantCtx)}))
+	f.svc = &reminderService{ServiceParams: ServiceParams{
+		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
+		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
+		EntityIntegrationMappingRepo: entrepo.NewEntityIntegrationMappingRepository(db, log, nil),
+	}}
+	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
+	require.NoError(t, err)
+	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', $4, now(), now())`, f.connID, f.tenantID, recoveryEnv, string(meta))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_threads", "email_logs", "connections", "entity_integration_mappings"} {
+			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
+		}
+	})
+	return f
+}
+
+// emailLog inserts a mailbox email of the fixture's mailbox with the given status and extra metadata.
+func (f *recoveryFixture) emailLog(t *testing.T, status types.EmailDeliveryStatus, extra map[string]string) string {
+	t.Helper()
+	id := types.GenerateUUIDWithPrefix("elog")
+	meta := map[string]string{}
+	for k, v := range extra {
+		meta[k] = v
+	}
+	raw, err := json.Marshal(meta)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, sent_at, metadata, connection_id,
+		created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'invoice_payment_reminder', 'manual',
+		'ar@flex.test', 'ar@flex.test', '["ap@acme.test"]', 'Invoice INV-1 is past due', 'nylas', 'msg-out', $4, now() - interval '1 hour', $5, $6,
+		now(), now())`,
+		id, f.tenantID, recoveryEnv, string(status), string(raw), f.connID)
+	require.NoError(t, err)
+	return id
+}
+
+func (f *recoveryFixture) reply(threadID string) *nylas.Message {
+	return &nylas.Message{
+		ID: types.GenerateUUIDWithPrefix("msg"), GrantID: recoveryGrant, ThreadID: threadID, Subject: "Re: Invoice INV-1 is past due",
+		From: []nylas.Address{{Email: "ap@acme.test"}}, To: []nylas.Address{{Email: "ar@flex.test"}},
+		Body: "We will pay on Friday.", Date: time.Now().Unix(),
+	}
+}
+
+// A reply to a sent mailbox email whose thread could not be recorded records the thread, the sent email and the
+// reply, and pauses the case, so the customer's answer is not lost.
+func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{
+		emailMetaUnrecordedThread: "pthread-lost", emailMetaReminderBody: "Hi Acme, please pay INV-1.",
+	})
+
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+
+	var directions []string
+	rows, err := f.raw.Query(`SELECT m.direction FROM email_logs m JOIN email_threads t ON t.id = m.email_thread_id
+		WHERE t.tenant_id = $1 AND t.provider_thread_id = 'pthread-lost' AND m.sent_at IS NOT NULL ORDER BY m.sent_at`, f.tenantID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var d string
+		require.NoError(t, rows.Scan(&d))
+		directions = append(directions, d)
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, []string{"outbound", "inbound"}, directions, "the sent email, then the customer's reply")
+	var sentText string
+	require.NoError(t, f.raw.QueryRow(`SELECT m.body_text FROM email_logs m WHERE m.tenant_id = $1 AND m.direction = 'outbound'`,
+		f.tenantID).Scan(&sentText))
+	require.Equal(t, "Hi Acme, please pay INV-1.", sentText, "the approved text, as a normal send records it")
+
+	var mark, threadID sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', email_thread_id FROM email_logs WHERE id = $1`,
+		logID).Scan(&mark, &threadID))
+	require.False(t, mark.Valid, "recovered once; later messages match the thread directly")
+	require.True(t, threadID.Valid)
+
+	var replied bool
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1 AND entity_id = 'inv_recover'`,
+		f.tenantID).Scan(&replied))
+	require.True(t, replied, "the reply puts the invoice in Replies")
+
+	// A second message in the thread matches it without another recovery.
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var n int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&n))
+	require.Equal(t, 1, n)
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM entity_integration_mappings
+		WHERE tenant_id = $1 AND entity_type = 'email_thread' AND entity_id = $2 AND provider_type = 'nylas'
+		  AND provider_entity_id = 'pthread-lost' AND connection_id = $3`, f.tenantID, threadID.String, f.connID).Scan(&n))
+	require.Equal(t, 1, n, "the recorded thread is mapped to its provider thread once")
+}
+
+// A message in an unknown thread while a send from the same mailbox may be out and is not recorded is redelivered by
+// Nylas, however long ago the key was first used; once Nylas rate-limits the send (the stamp is cleared) or the send
+// is recorded, such messages are ignored again.
+func TestMessageInAnUnknownThreadWaitsOnlyForASendThatMayBeOut(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false), "unrelated mail is ignored")
+
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
+		emailMetaKeyFirstUsed: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339),
+		// An earlier 429 left its wait behind; this retry stamped a new key, so it may be out.
+		emailMetaRetryNotBefore: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
+	})
+	err := f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false)
+	require.True(t, ierr.IsServiceUnavailable(err), "asks Nylas to deliver it again: %v", err)
+
+	// Rate-limited: Nylas did not take it, and the stamp is cleared for the next key.
+	_, err = f.raw.Exec(`UPDATE email_logs SET metadata = jsonb_set(metadata, '{nylas_key_first_used_at}', '""') WHERE id = $1`, logID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false))
+
+	// Recorded: the email is sent and no longer holds anything back.
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent', metadata = jsonb_set(metadata, '{nylas_key_first_used_at}', '"2026-01-01T00:00:00Z"') WHERE id = $1`, logID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-other"), false, false))
+}
+
+// The send commits between the first thread lookup and the snapshot: the snapshot sees its thread, so the reply is
+// matched to it rather than acknowledged unrecorded.
+func TestReplyMatchesAThreadRecordedAfterTheFirstLookup(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	match, err := f.svc.findNylasThread(ctx, recoveryGrant, "pthread-late")
+	require.NoError(t, err)
+	require.Nil(t, match, "not recorded yet when the webhook first looks")
+
+	// The send's recording commits now.
+	_, err = f.raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, connection_id, provider,
+		provider_thread_id, created_at, updated_at) VALUES ($1, $2, $3, 'invoice', 'inv_late', $4, 'nylas', 'pthread-late', now(), now())`, types.GenerateUUIDWithPrefix("ethr"), f.tenantID, recoveryEnv, f.connID)
+	require.NoError(t, err)
+
+	match, err = f.svc.matchUnrecordedSend(ctx, recoveryGrant, "pthread-late")
+	require.NoError(t, err)
+	require.NotNil(t, match, "the snapshot sees the thread the send just recorded")
+	require.Equal(t, f.connID, match.ConnectionID)
+}
+
+// A mailbox email Nylas accepted whose thread cannot be recorded, even on the retry, is marked sent with its provider
+// thread, and the customer's reply then records the thread instead of being dropped.
+func TestSentEmailWhoseThreadCannotBeRecordedIsRecoveredByTheReply(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	p := f.svc.ServiceParams
+	p.EmailLogRepo = entrepo.NewEmailLogRepository(p.DB, p.Logger)
+	notify := NewEmailNotificationService(p).(*emailNotificationService)
+
+	// Recording fails on both attempts: the thread's mailbox id is too long for its column. The log keeps the real one.
+	send := &mailboxSend{conn: &connection.Connection{ID: strings.Repeat("x", 51)}, composed: &composedEmail{}}
+	res := emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-lost"}
+	notify.recordAfterFailedRecording(ctx, logID, send, res, errors.New("first recording failed"))
+
+	var status string
+	var mark sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).
+		Scan(&status, &mark))
+	require.Equal(t, string(types.EmailDeliveryStatusSent), status, "never sent twice")
+	require.Equal(t, "pthread-lost", mark.String, "the thread is remembered for the reply")
+
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var n int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND email_thread_id IS NOT NULL AND sent_at IS NOT NULL`,
+		f.tenantID).Scan(&n))
+	require.Equal(t, 2, n, "the sent email and the reply are both in the recovered thread")
+}
+
+// A send recorded only on a later attempt is marked with its sent status, and its thread is read from the mailbox
+// until that succeeds: a failed read is retried by the dispatcher, and a reply Nylas stopped redelivering while the
+// send was unrecorded is still recorded and pauses the case.
+func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	notify := NewEmailNotificationService(f.svc.ServiceParams).(*emailNotificationService)
+
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{}, resumed: true}
+	res := emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-lost"}
+	require.NoError(t, notify.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := notify.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, res)
+	}))
+	mark := func() string {
+		var m sql.NullString
+		require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).Scan(&m))
+		return m.String
+	}
+	require.Equal(t, "pthread-lost", mark(), "marked with the sent status")
+
+	f.thread = []nylas.Message{*f.reply("pthread-lost")}
+	f.listFails = true
+	f.svc.reconcileMarkedMailboxEmails(ctx)
+	require.Equal(t, "pthread-lost", mark(), "a failed read keeps the mark for the next run")
+	var failedAt sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_reconcile_failed_at' FROM email_logs WHERE id = $1`, logID).Scan(&failedAt))
+	require.True(t, failedAt.Valid, "the failure is noted, which moves the email behind the others waiting")
+
+	f.listFails = false
+	f.svc.reconcileMarkedMailboxEmails(ctx)
+	require.Empty(t, mark(), "cleared once the thread is read")
+	var inbound int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&inbound))
+	require.Equal(t, 1, inbound, "the reply in the mailbox is recorded")
+	var paused bool
+	require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&paused))
+	require.True(t, paused)
+}
+
+// A reminder sent from the mailbox shows in its thread as the person wrote it, with the files it carried; the layout
+// around the text stays only in the stored HTML.
+func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{emailMetaReminderBody: "Hi Acme,\n\nPlease pay INV-1."})
+	p := f.svc.ServiceParams
+	notify := NewEmailNotificationService(p).(*emailNotificationService)
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{
+		content:     render.Content{Text: "Acme\n\nHi Acme,\n\nPlease pay INV-1.\n\nView invoice: https://pay.test/x", HTML: "<p>Hi Acme,</p>"},
+		attachments: []email.Attachment{{Filename: "INV-1.pdf", Content: []byte("%PDF")}},
+	}}
+	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, emailtypes.SendResult{ProviderMessageID: "msg-out", ProviderThreadID: "pthread-1"})
+	}))
+
+	settings := testutil.NewInMemorySettingsStore()
+	require.NoError(t, settings.Create(ctx, &domainsettings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig, Value: map[string]interface{}{"enabled": true},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.svc.SettingsRepo = settings
+	threads, err := f.svc.ListThreads(ctx, "inv_recover")
+	require.NoError(t, err)
+	require.Len(t, threads.Threads, 1)
+	require.Len(t, threads.Threads[0].Messages, 1)
+	msg := threads.Threads[0].Messages[0]
+	require.Equal(t, "Hi Acme,\n\nPlease pay INV-1.", msg.BodyText, "the text written, without the email's layout")
+	require.Equal(t, []string{"INV-1.pdf"}, msg.Attachments)
+}
+
+// A thread longer than one run's pages is recorded across runs: each run resumes from the saved page, and the mark
+// stays until the last page is recorded, so no reply past the first run is lost.
+func TestReconcileReadsALongThreadAcrossRuns(t *testing.T) {
+	f := newRecoveryFixture(t)
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	for range mailboxReconcilePages + 1 {
+		f.pages = append(f.pages, []nylas.Message{*f.reply("pthread-lost")})
+	}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	mark := func() (sql.NullString, sql.NullString) {
+		var thread, cursor sql.NullString
+		require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread', metadata->>'nylas_unrecorded_cursor' FROM email_logs WHERE id = $1`,
+			logID).Scan(&thread, &cursor))
+		return thread, cursor
+	}
+	inbound := func() int {
+		var n int
+		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE tenant_id = $1 AND direction = 'inbound'`, f.tenantID).Scan(&n))
+		return n
+	}
+
+	require.NoError(t, f.svc.reconcileMailboxThread(ctx, logID))
+	thread, cursor := mark()
+	require.True(t, thread.Valid, "the last page is unread, so the email stays marked")
+	require.Equal(t, "p"+strconv.Itoa(mailboxReconcilePages), cursor.String, "the page to resume from")
+	require.Equal(t, mailboxReconcilePages, inbound())
+
+	require.NoError(t, f.svc.reconcileMailboxThread(ctx, logID))
+	require.Equal(t, "p"+strconv.Itoa(mailboxReconcilePages), f.tokens[len(f.tokens)-1], "the second run starts at the saved page")
+	require.Len(t, f.tokens, mailboxReconcilePages+1, "no page is read twice")
+	thread, cursor = mark()
+	require.False(t, thread.Valid, "cleared once the whole thread is recorded")
+	require.False(t, cursor.Valid)
+	require.Equal(t, mailboxReconcilePages+1, inbound())
+}
+
+// A reply dated in the future by its sender is ordered at the time it arrives, so the merchant's later answer still
+// moves the thread out of Replies.
+func TestReplyDatedInTheFutureDoesNotPinTheThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	ctx := context.Background()
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT bool_or(awaiting_reply) FROM email_threads WHERE tenant_id = $1 AND entity_id = 'inv_recover'`,
+			f.tenantID).Scan(&r))
+		return r
+	}
+
+	future := f.reply("pthread-lost")
+	future.Date = time.Now().AddDate(1, 0, 0).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, future, false, false))
+	require.True(t, replied())
+
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	answer.Folders, answer.Body = []string{"SENT"}, "Thanks, noted."
+	// Dated a second ahead, so it is also taken at its recording time: after the clamped reply, not before it.
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.False(t, replied(), "the merchant's answer clears the reply despite the earlier future date")
+}
+
+// A mailbox email waiting out a rate limit is held back from the queue only while its mailbox can still send it; once
+// the mailbox needs reconnecting it is listed at once, so delivery can move it to the shared sender.
+func TestRateLimitedMailboxEmailIsListedOnceItsMailboxIsLost(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, map[string]string{
+		emailMetaRetryNotBefore: time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339),
+	})
+	listed := func() bool {
+		queued, err := f.svc.EmailLogRepo.ListQueued(ctx, 10)
+		require.NoError(t, err)
+		for _, e := range queued {
+			if e.ID == logID {
+				return true
+			}
+		}
+		return false
+	}
+	require.False(t, listed(), "waiting out the rate limit on a usable mailbox")
+
+	_, err := f.raw.Exec(`UPDATE connections SET metadata = metadata || '{"sender_status":"reauth_required"}' WHERE id = $1`, f.connID)
+	require.NoError(t, err)
+	require.True(t, listed(), "the mailbox is lost, so the wait no longer applies")
+}
+
+// An answer to the customer's message does not cover one they wrote after it: the merchant's reply, recorded later,
+// must leave the invoice in Replies for the newer message.
+func TestAnswerDoesNotCoverACustomerMessageWrittenAfterIt(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	first := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), first, false, false))
+	var threadID, firstID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $2`, threadID, first.ID).
+		Scan(&firstID))
+
+	newer, err := f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
+	require.NoError(t, err)
+	require.False(t, newer, "nothing after the message being answered")
+
+	forged := f.reply("pthread-lost")
+	forged.From = []nylas.Address{{Email: "ar@flex.test"}}
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), forged, false, false))
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
+	require.NoError(t, err)
+	require.False(t, newer, "a message claiming the mailbox is not the customer's")
+
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	newer, err = f.svc.EmailThreadRepo.InboundSince(ctx, threadID, firstID, "ar@flex.test")
+	require.NoError(t, err)
+	require.True(t, newer, "the customer wrote again before the answer was recorded")
+}
+
+// While a reply sent from the console is being recorded, its echo from the mailbox leaves the reply state to that
+// recording, which knows the message it answered; once nothing is in flight, a sent message clears it as before.
+func TestSentEchoLeavesTheReplyStateToAConsoleReplyInFlight(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	echo := func(id string) *nylas.Message {
+		m := f.reply("pthread-lost")
+		m.ID = id
+		m.From, m.To, m.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+		m.Date = time.Now().Add(time.Second).Unix()
+		return m
+	}
+	require.True(t, replied())
+
+	inFlight := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
+		inFlight, f.tenantID, recoveryEnv, threadID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), echo("msg-echo-1"), false, false))
+	require.True(t, replied(), "the console's own recording decides, against the message it answered")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent' WHERE id = $1`, inFlight)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), echo("msg-echo-2"), false, false))
+	require.False(t, replied(), "an answer from the mailbox itself still clears the reply")
+}
+
+// A reminder's copy from the mailbox, recorded before the send itself, answers the customer only until the send
+// replaces it: a reminder is not the merchant's answer, so the thread goes back to awaiting one.
+func TestReminderRecordedAfterItsMailboxCopyKeepsTheThreadAwaiting(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	awaiting := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	require.True(t, awaiting())
+
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	_, err := f.raw.Exec(`UPDATE email_logs SET provider_message_id = NULL WHERE tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	copyOf := f.reply("pthread-lost")
+	copyOf.ID = "msg-reminder"
+	copyOf.From, copyOf.To, copyOf.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	copyOf.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), copyOf, false, false))
+	require.False(t, awaiting(), "the copy alone reads as a mailbox answer")
+
+	p := f.svc.ServiceParams
+	notify := NewEmailNotificationService(p).(*emailNotificationService)
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{}}
+	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, emailtypes.SendResult{ProviderMessageID: "msg-reminder", ProviderThreadID: "pthread-lost"})
+	}))
+	require.True(t, awaiting(), "the reminder replacing its copy leaves the customer's message unanswered")
+}
+
+// A mailbox answer held back for a console reply applies once that reply fails, unless the customer wrote after it.
+func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	replied := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	logID := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
+		logID, f.tenantID, recoveryEnv, threadID)
+	require.NoError(t, err)
+	queuedAt := time.Now().Add(-time.Second)
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the console reply is queued")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, logID)
+	require.NoError(t, err)
+	// A second reply, queued after the answer was held, still sends: it takes the answer over.
+	otherID := types.GenerateUUIDWithPrefix("elog")
+	var otherQueuedAt time.Time
+	require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
+		clock_timestamp(), clock_timestamp()) RETURNING created_at`,
+		otherID, f.tenantID, recoveryEnv, threadID).Scan(&otherQueuedAt))
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.True(t, replied(), "another console reply still sending holds the answer")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, otherID)
+	require.NoError(t, err)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", otherQueuedAt))
+	require.False(t, replied(), "both console replies failed, so the answer held by the first stands")
+
+	again := f.reply("pthread-lost")
+	again.Date = time.Now().Add(2 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, again, false, false))
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.True(t, replied(), "a customer message after the answer keeps the invoice in Replies")
+}
+
+// An answer held across a chain of console replies, each queued while the one before could still be sending, applies
+// when the last of them fails, even when the first was queued longer than the console reply window before it.
+func TestAnswerHeldAcrossAChainOfConsoleRepliesApplies(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	consoleReply := func(ago time.Duration) time.Time {
+		var at time.Time
+		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
+			now() - make_interval(secs => $5), now() - make_interval(secs => $5)) RETURNING created_at`,
+			types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, ago.Seconds()).Scan(&at))
+		return at
+	}
+	consoleReply(0) // the first reply, queued when the answer arrives
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the first reply is sending")
+
+	// Shift the first reply and the answer back, then queue two more, each within the window of the one before.
+	_, err := f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '18 minutes' WHERE template_key = 'dunning_reply' AND tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_logs SET created_at = now() - interval '17 minutes', updated_at = now() - interval '17 minutes'
+		WHERE provider_message_id = $1`, answer.ID)
+	require.NoError(t, err)
+	consoleReply(9 * time.Minute)
+	last := consoleReply(0)
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE template_key = 'dunning_reply' AND tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", last))
+	require.False(t, replied(), "the answer the first reply held applies once the last one fails")
+}
+
+// A console reply that was sent while a later one still held the answer stays in the chain: when the later one fails,
+// the answer recorded between the two applies.
+func TestAnswerHeldAcrossASentConsoleReplyApplies(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	insert := func() (string, time.Time) {
+		id := types.GenerateUUIDWithPrefix("elog")
+		var at time.Time
+		require.NoError(t, f.raw.QueryRow(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+			from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+			VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+			'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb,
+			clock_timestamp(), clock_timestamp()) RETURNING created_at`, id, f.tenantID, recoveryEnv, threadID).Scan(&at))
+		return id, at
+	}
+	first, _ := insert()
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	second, secondAt := insert()
+	require.True(t, replied(), "held while the replies are sending")
+
+	_, err := f.raw.Exec(`UPDATE email_logs SET delivery_status = 'sent' WHERE id = $1`, first)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, second)
+	require.NoError(t, err)
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", secondAt))
+	require.False(t, replied(), "the answer recorded after the sent reply was queued applies")
+}
+
+// consoleAnswered records a console reply to the thread as ReplyToThread leaves it when the mailbox echo was recorded
+// first: the echo's row, with its provider date, is archived, and the log carries the console's send time.
+func (f *recoveryFixture) consoleAnswered(t *testing.T, threadID, answeredProviderID string) time.Time {
+	t.Helper()
+	sentAt := time.Now()
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id, template_key,
+		trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, direction, email_thread_id, sent_at, metadata,
+		created_at, updated_at)
+		SELECT $1, $2, $3, 'archived', 'invoice', entity_id, 'cust_1', 'mailbox_message', 'external', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'sent', 'outbound', id, $5, '{}'::jsonb, now(), now()
+		FROM email_threads WHERE id = $4`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, sentAt.Add(-3*time.Second).Truncate(time.Second))
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, provider_message_id, delivery_status, email_thread_id, answered_email_log_id,
+		sent_at, metadata, created_at, updated_at)
+		SELECT $1, $2, $3, 'invoice', entity_id, 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'msg-console', 'sent', t.id,
+		(SELECT l.id FROM email_logs l WHERE l.email_thread_id = t.id AND l.provider_message_id = $5), $6, '{}'::jsonb, now(), now()
+		FROM email_threads t WHERE t.id = $4`,
+		types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID, answeredProviderID, sentAt)
+	require.NoError(t, err)
+	_, err = f.raw.Exec(`UPDATE email_threads SET awaiting_reply = false, last_exchange_at = $2 WHERE id = $1`, threadID, sentAt)
+	require.NoError(t, err)
+	return sentAt
+}
+
+// messageID is the email log id of the provider message in the thread.
+func (f *recoveryFixture) messageID(t *testing.T, threadID, providerMessageID string) string {
+	t.Helper()
+	var id string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $2`,
+		threadID, providerMessageID).Scan(&id))
+	return id
+}
+
+func (f *recoveryFixture) threadState(t *testing.T) (string, func() bool) {
+	t.Helper()
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	return threadID, func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+}
+
+// A customer message written while a console reply went out, and recorded after it, puts the invoice back in Replies;
+// one written before the message the reply answered does not.
+func TestCustomerMessageRecordedAfterAConsoleReplyReopensTheThread(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	sentAt := f.consoleAnswered(t, threadID, answered.ID)
+
+	older := f.reply("pthread-lost")
+	older.Date = time.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, older, false, false))
+	require.False(t, replied(), "a message from before the answered one was covered by the reply")
+
+	during := f.reply("pthread-lost")
+	during.Date = sentAt.Add(-time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, during, false, false))
+	require.True(t, replied(), "the customer wrote after the answered message, while the reply went out")
+}
+
+// The reply may answer our own last message, and a customer message in the same second as the answered one was
+// written after it when it was recorded after it.
+func TestConsoleReplyToOurOwnMessageReopensForASameSecondCustomerMessage(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	// Provider dates are whole seconds; the reminder's is made one too, so the two can tie.
+	reminderSentAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	res, err := f.raw.Exec(`UPDATE email_logs SET sent_at = $2 WHERE email_thread_id = $1 AND provider_message_id = 'msg-out'
+		AND direction = 'outbound'`, threadID, reminderSentAt)
+	require.NoError(t, err)
+	n, err := res.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	f.consoleAnswered(t, threadID, "msg-out")
+
+	same := f.reply("pthread-lost")
+	same.Date = reminderSentAt.Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, same, false, false))
+	require.True(t, replied(), "written in the answered message's second, recorded after it")
+}
+
+// A mailbox answer first seen outside Sent and filed there while a console reply was queued was held for it; when
+// that reply fails, the answer applies though the row was created before the reply was queued.
+func TestAnswerFiledInSentWhileAConsoleReplyWasQueuedAppliesWhenItFails(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false)) // not yet in Sent: stored, state unmoved
+	require.True(t, replied())
+
+	var queuedAt time.Time
+	require.NoError(t, f.raw.QueryRow(`SELECT clock_timestamp()`).Scan(&queuedAt))
+	logID := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, $5, $5)`,
+		logID, f.tenantID, recoveryEnv, threadID, queuedAt)
+	require.NoError(t, err)
+	answer.Folders = []string{"SENT"}
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the console reply is queued")
+
+	_, err = f.raw.Exec(`UPDATE email_logs SET delivery_status = 'failed' WHERE id = $1`, logID)
+	require.NoError(t, err)
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	require.NoError(t, settleAnswerHeldForConsoleReply(sctx, f.svc.ServiceParams, threadID, "ar@flex.test", queuedAt))
+	require.False(t, replied(), "filed in Sent after the reply was queued, so it was held and now applies")
+}
+
+// The reminder worker counts the same replies intake does: a message claiming the mailbox as sender, not confirmed
+// in Sent, does not stop a reminder approved while the invoice was in Replies.
+func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, replied := f.threadState(t)
+	require.True(t, replied())
+	var invoiceID string
+	var approvedAt time.Time
+	require.NoError(t, f.raw.QueryRow(`SELECT entity_id, clock_timestamp() FROM email_threads WHERE id = $1`, threadID).Scan(&invoiceID, &approvedAt))
+
+	claim := f.reply("pthread-lost")
+	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	require.NoError(t, f.svc.recordNylasMessage(ctx, claim, false, false))
+	repo := entrepo.NewInvoiceReminderRepository(f.svc.DB, f.svc.Logger)
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	got, err := repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
+	require.NoError(t, err)
+	require.False(t, got, "not a reply at intake, so not one here")
+
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	got, err = repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
+	require.NoError(t, err)
+	require.True(t, got, "the customer wrote after the approval")
+}
+
+// The locked send reads the live mailbox: it holds only while published with the grant the send uses.
+func TestConnectionHoldsGrantOnlyWhilePublishedWithIt(t *testing.T) {
+	f := newRecoveryFixture(t)
+	repo := entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	hash := f.svc.EncryptionService.Hash(recoveryGrant)
+	holds := func(h string) bool {
+		var got bool
+		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+			var err error
+			got, err = repo.HoldsGrantForShare(txCtx, f.connID, h)
+			return err
+		}))
+		return got
+	}
+	require.True(t, holds(hash))
+	require.False(t, holds(f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
+
+	// While a send holds the lock, archiving the mailbox waits for it.
+	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := repo.HoldsGrantForShare(txCtx, f.connID, hash); err != nil {
+			return err
+		}
+		conn, err := f.raw.Conn(context.Background())
+		require.NoError(t, err)
+		defer conn.Close()
+		_, err = conn.ExecContext(context.Background(), `SET lock_timeout = '200ms'`)
+		require.NoError(t, err)
+		_, err = conn.ExecContext(context.Background(), `UPDATE connections SET status = 'archived' WHERE id = $1`, f.connID)
+		require.ErrorContains(t, err, "lock timeout", "the archive waits for the send")
+		_, err = conn.ExecContext(context.Background(), `RESET lock_timeout`)
+		return err
+	}))
+	_, err := f.raw.Exec(`UPDATE connections SET status = 'archived' WHERE id = $1`, f.connID)
+	require.NoError(t, err)
+	require.False(t, holds(hash), "archived")
+}
+
+// A grant notification finds its mailboxes across tenants by the grant alone, and each is locked only while it still
+// holds that grant, in its own tenant and environment.
+func TestGrantHoldersAreFoundAcrossTenantsAndLockedWhileHeld(t *testing.T) {
+	f := newRecoveryFixture(t)
+	repo := entrepo.NewConnectionRepository(f.svc.DB, f.svc.Logger, nil)
+	hash := f.svc.EncryptionService.Hash(recoveryGrant)
+
+	holders, err := repo.ListGrantHolders(context.Background(), hash)
+	require.NoError(t, err)
+	require.Equal(t, []*connection.GrantHolder{{ConnectionID: f.connID, TenantID: f.tenantID, EnvironmentID: recoveryEnv}}, holders)
+	none, err := repo.ListGrantHolders(context.Background(), f.svc.EncryptionService.Hash("another-grant"))
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	locked := func(ctx context.Context, h string) bool {
+		var got bool
+		require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+			var err error
+			got, err = repo.HoldsGrantForUpdate(txCtx, f.connID, h)
+			return err
+		}))
+		return got
+	}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	require.True(t, locked(ctx, hash))
+	require.False(t, locked(ctx, f.svc.EncryptionService.Hash("another-grant")), "reconnected with another grant")
+	require.False(t, locked(types.SetEnvironmentID(ctx, "env_other"), hash), "another environment cannot lock it")
+
+	require.NoError(t, f.svc.markGrantDisconnected(context.Background(), recoveryGrant))
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.Equal(t, "reauth_required", conn.Metadata["sender_status"])
+}
+
+// Removing a mailbox archives it only while the grant it read is still the stored one, so the grant it revokes is the
+// one it retired; a reconnect that swapped the grant in meanwhile leaves the mailbox in place for another try.
+func TestRemovingAMailboxRetiresTheGrantItRead(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		storedHash string
+		archived   bool
+	}{
+		{"the grant read is the stored one", recoveryGrant, true},
+		{"a reconnect swapped the grant in meanwhile", "newer-grant", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+			conns := f.svc.ConnectionRepo
+			conn, err := conns.Get(ctx, f.connID)
+			require.NoError(t, err)
+			require.NoError(t, conns.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(tc.storedHash)}, nil))
+
+			err = f.svc.DeleteEmailSender(ctx, f.connID)
+			_, getErr := conns.Get(ctx, f.connID)
+			if tc.archived {
+				require.NoError(t, err)
+				require.True(t, ierr.IsNotFound(getErr), "archived")
+				require.Equal(t, 1, f.revokes, "no other mailbox holds the grant")
+				return
+			}
+			require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
+			require.NoError(t, getErr, "still connected")
+		})
+	}
+}
+
+// A console reply's log is its request's to finish: the dispatcher never lists it, so a reply that may have gone out
+// is not failed by it and offered for sending again.
+func TestQueuedConsoleReplyIsNotListedForDispatch(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	reminderID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	replyID := types.GenerateUUIDWithPrefix("elog")
+	_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+		'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', 'thr_1', '{"nylas_send_uncertain":"true"}', now(), now())`,
+		replyID, f.tenantID, recoveryEnv)
+	require.NoError(t, err)
+
+	queued, err := f.svc.EmailLogRepo.ListQueued(ctx, 10)
+	require.NoError(t, err)
+	var ids []string
+	for _, e := range queued {
+		ids = append(ids, e.ID)
+	}
+	require.Contains(t, ids, reminderID)
+	require.NotContains(t, ids, replyID)
+}
+
+// staleConnections returns the connection as it was read before a reconnect committed a new grant hash.
+type staleConnections struct {
+	connection.Repository
+	hash string
+}
+
+func (r staleConnections) Get(ctx context.Context, id string) (*connection.Connection, error) {
+	conn, err := r.Repository.Get(ctx, id)
+	if err == nil {
+		conn.Metadata["grant_hash"] = r.hash
+	}
+	return conn, err
+}
+
+// A mailbox whose grant cannot be read is still removed under the grant fence: the hash read with the row must still
+// be the stored one, so a reconnect committed meanwhile is not archived with its new grant left live at Nylas.
+func TestRemovingAMailboxWithAnUnreadableGrantIsStillFenced(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	conns := f.svc.ConnectionRepo
+	conn, err := conns.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, conns.PatchMetadata(ctx, conn, map[string]interface{}{
+		"sender_status": "reauth_required", "grant_hash": f.svc.EncryptionService.Hash("newer-grant"),
+	}, nil))
+	_, _, grantErr := nylasGrant(ctx, f.svc.ServiceParams, f.connID)
+	require.Error(t, grantErr, "the grant cannot be read")
+
+	svc := *f.svc
+	svc.ConnectionRepo = staleConnections{Repository: conns, hash: f.svc.EncryptionService.Hash(recoveryGrant)}
+	err = svc.DeleteEmailSender(ctx, f.connID)
+	require.True(t, ierr.IsVersionConflict(err), "refused for another try: %v", err)
+	_, err = conns.Get(ctx, f.connID)
+	require.NoError(t, err, "still connected")
+
+	svc.ConnectionRepo = conns
+	require.NoError(t, svc.DeleteEmailSender(ctx, f.connID), "removed once the read is current")
+}
+
+// A console reply Nylas may have accepted no longer holds the reply state once its send is over: its SENT echo,
+// whether it arrived during the send or after it, records the answer, unless the customer wrote again after the
+// message it answered.
+func TestEchoOfAPossiblySentConsoleReplyRecordsTheAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		echoDuringSend, customerWroteAgain bool
+	}{{true, false}, {false, false}, {true, true}, {false, true}} {
+		t.Run(fmt.Sprintf("echo during send %v, customer wrote again %v", tc.echoDuringSend, tc.customerWroteAgain), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+			answered := f.reply("pthread-lost")
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+			threadID, replied := f.threadState(t)
+			require.True(t, replied())
+
+			sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+			key := "reply:" + threadID + ":k"
+			log := &emaillog.EmailLog{
+				ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+				CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+				ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+				DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
+				EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answered.ID)), Metadata: types.Metadata{},
+				EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
+			}
+			require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
+			if tc.customerWroteAgain {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+			}
+			echo := f.reply("pthread-lost")
+			echo.ID = "msg-console-reply"
+			echo.From, echo.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+			echo.Date = time.Now().Add(time.Second).Unix()
+			echo.Folders = []string{"SENT"}
+			if tc.echoDuringSend {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, echo, false, false))
+				require.True(t, replied(), "held while the reply is sending")
+			}
+
+			cancelled, cancel := context.WithCancel(sctx)
+			cancel() // the request gave up waiting on the send
+			f.svc.abandonThreadReply(cancelled, log, threadID, true, context.Canceled)
+			if !tc.echoDuringSend {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, echo, false, false))
+			}
+			require.Equal(t, tc.customerWroteAgain, replied(), "answered unless the customer wrote after the answered message")
+			got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "not failed: it may be out")
+			require.Equal(t, "true", got.Metadata[emailMetaSendUncertain])
+		})
+	}
+}
+
+// A console reply that failed is recorded failed together with the answer it held: when that cannot be applied, the
+// log stays queued, and the dispatcher's stalled reply sweep settles it once past the window.
+func TestFailedConsoleReplyThatCannotSettleIsLeftToTheSweep(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	key := "reply:" + threadID + ":k"
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
+		EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answered.ID)), Metadata: types.Metadata{},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(sctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(sctx, log))
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	answer.Folders = []string{"SENT"}
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the reply is sending")
+
+	_, err := f.raw.Exec(fmt.Sprintf(`CREATE FUNCTION refuse_thread_update() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.id = '%s' THEN RAISE EXCEPTION 'thread update refused'; END IF; RETURN NEW; END $$;
+		CREATE TRIGGER refuse_thread_update BEFORE UPDATE ON email_threads FOR EACH ROW EXECUTE FUNCTION refuse_thread_update()`, threadID))
+	require.NoError(t, err)
+	dropped := false
+	drop := func() {
+		if !dropped {
+			_, err := f.raw.Exec(`DROP TRIGGER refuse_thread_update ON email_threads; DROP FUNCTION refuse_thread_update()`)
+			require.NoError(t, err)
+			dropped = true
+		}
+	}
+	t.Cleanup(drop)
+	f.svc.abandonThreadReply(sctx, log, threadID, false, ierr.NewError("rejected").Mark(ierr.ErrValidation))
+	got, err := f.svc.EmailLogRepo.Get(sctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus, "the failure rolled back with the settlement")
+	require.True(t, replied())
+
+	drop()
+	_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, log.ID)
+	require.NoError(t, err)
+	f.svc.settleStalledConsoleReplies(ctx)
+	require.False(t, replied(), "the sweep applied the held answer")
+}
+
+// Removing a mailbox revokes its grant, and connecting a mailbox stores its grant, under one lock per grant, so a
+// reconnect is either seen as a holder before the revoke or reads the grant at Nylas after it.
+func TestGrantRevokeAndMailboxConnectTakeTheGrantLock(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	wait := nylasGrantLockWait
+	nylasGrantLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { nylasGrantLockWait = wait })
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ConnectionRepo.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash(recoveryGrant)}, nil))
+	holder, err := f.raw.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, nylasGrantLockKey(f.svc.EncryptionService.Hash(recoveryGrant)))
+	require.NoError(t, err)
+
+	_, err = f.svc.connectEmailSender(ctx, "code", emailOAuthState{Provider: "google"})
+	require.True(t, ierr.IsServiceUnavailable(err), "waits for the grant's lock: %v", err)
+	require.NoError(t, f.svc.DeleteEmailSender(ctx, f.connID), "the mailbox is removed")
+	require.Zero(t, f.revokes, "the revoke waits for the grant's lock")
+}
+
+// A mailbox removed or reconnected while its thread is read keeps the email marked: intake skipped what was read
+// with the old grant, so the next run reads the thread again with the mailbox's current connection.
+func TestThreadReadAcrossAMailboxChangeIsReadAgain(t *testing.T) {
+	f := newRecoveryFixture(t)
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	f.thread = []nylas.Message{*f.reply("pthread-lost")}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	conn, err := f.svc.ConnectionRepo.Get(ctx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ConnectionRepo.PatchMetadata(ctx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
+
+	require.True(t, ierr.IsVersionConflict(f.svc.reconcileMailboxThread(ctx, logID)))
+	var mark sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_unrecorded_thread' FROM email_logs WHERE id = $1`, logID).Scan(&mark))
+	require.True(t, mark.Valid, "still marked, so the thread is read again")
+	var threads int
+	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threads))
+	require.Zero(t, threads, "the sent message read with the old grant is not recorded either")
+}
+
+// A message matched by a grant the mailbox gave up before the message was stored is not recorded: the grant is
+// re-checked under the mailbox's lock in the transaction that stores it.
+func TestMessageOfAGrantTheMailboxNoLongerHoldsIsNotStored(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	threadID, _ := f.threadState(t)
+	countMessages := func() int {
+		var n int
+		require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_logs WHERE email_thread_id = $1`, threadID).Scan(&n))
+		return n
+	}
+	before := countMessages()
+
+	// The match reads the connections table; the lock reads the mailbox as the services see it, reconnected.
+	tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	conn, err := f.svc.ConnectionRepo.Get(tenantCtx, f.connID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ConnectionRepo.PatchMetadata(tenantCtx, conn, map[string]interface{}{"grant_hash": f.svc.EncryptionService.Hash("newer-grant")}, nil))
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+	require.Equal(t, before, countMessages(), "the message read with the old grant was skipped")
+}
+
+// A reply Nylas accepted but that could not be recorded tells the caller it went out, and its log stays queued, so
+// a retry with the same key also says to check the conversation rather than send again.
+func TestSentReplyThatCannotBeRecordedSaysItWasSent(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	key := "reply:ethr_missing:k"
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key, Metadata: types.Metadata{},
+		EmailThreadID: lo.ToPtr("ethr_missing"),
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
+
+	_, err := f.svc.recordSentReply(ctx, log, "ethr_missing", "msg-sent")
+	require.Error(t, err, "the thread is gone, so the reply cannot be stored")
+	require.Equal(t, "The reply was sent but could not be recorded. Check the conversation before sending it again.", ierr.Hint(err), "the hint shown to the caller")
+	got, err := f.svc.EmailLogRepo.Get(ctx, log.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailDeliveryStatusQueued, got.DeliveryStatus)
+}
+
+// consoleReplyLog creates a console reply's log, queued, answering the given customer message.
+func (f *recoveryFixture) consoleReplyLog(ctx context.Context, t *testing.T, threadID, answeredID string) *emaillog.EmailLog {
+	t.Helper()
+	key := "reply:" + threadID + ":" + types.GenerateUUID()
+	log := &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix("elog"), EntityType: types.SystemEntityTypeInvoice, EntityID: "inv_recover",
+		CustomerID: "cust_1", TemplateKey: types.EmailTemplateDunningReply, Trigger: "manual", FromAddress: "ar@flex.test", ReplyTo: "ar@flex.test",
+		ToAddresses: []string{"ap@acme.test"}, Subject: "Re: Invoice INV-1", Provider: types.EmailProviderNylas,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, IdempotencyKey: &key,
+		EmailThreadID: &threadID, AnsweredEmailLogID: lo.ToPtr(f.messageID(t, threadID, answeredID)), Metadata: types.Metadata{},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	require.NoError(t, f.svc.EmailLogRepo.Create(ctx, log))
+	return log
+}
+
+// A console reply to an older message leaves a newer customer message unanswered, but a mailbox answer to that
+// newer message, held while the console reply was sending, applies when it is recorded.
+func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false)) // the customer writes again
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the console reply is sending")
+
+	_, err := f.svc.recordSentReply(sctx, log, threadID, "msg-console")
+	require.NoError(t, err)
+	require.False(t, replied(), "the mailbox answered the newer message")
+}
+
+// Messages arrive out of order: a reply to the customer's latest message, by when it was written, covers an earlier
+// message recorded after it.
+func TestReplyToTheLatestMessageCoversAnEarlierOneRecordedLater(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	latest := f.reply("pthread-lost")
+	latest.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, latest, false, false))
+	earlier := f.reply("pthread-lost")
+	earlier.Date = time.Now().Add(-2 * time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, earlier, false, false))
+	threadID, awaiting := f.threadState(t)
+	require.True(t, awaiting())
+	log := f.consoleReplyLog(sctx, t, threadID, latest.ID)
+
+	_, err := f.svc.recordSentReply(sctx, log, threadID, "msg-console")
+	require.NoError(t, err)
+	require.False(t, awaiting(), "the reply answered the latest message, so the earlier one is covered")
+}
+
+// A failed console reply's settlement leaves alone a console reply already recorded: a late customer message that
+// reopened the thread after it stays in Replies.
+func TestFailedConsoleReplyDoesNotUndoAReopen(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-10 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	failed := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+	sent := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+	_, err := f.svc.recordSentReply(sctx, sent, threadID, "msg-console")
+	require.NoError(t, err)
+	require.False(t, replied(), "the console reply answered the customer")
+	late := f.reply("pthread-lost") // written after the answered message, before the console reply, recorded late
+	late.Date = time.Now().Add(-5 * time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, late, false, false))
+	require.True(t, replied(), "reopened")
+
+	f.svc.abandonThreadReply(sctx, failed, threadID, false, ierr.NewError("rejected").Mark(ierr.ErrValidation))
+	require.True(t, replied(), "the failed reply's settlement does not reapply the recorded console reply")
+}
+
+// Choosing the default mailbox holds the environment's default lock, which connecting a mailbox also takes, so two
+// concurrent changes cannot each find no default and both become it.
+func TestChangingTheDefaultMailboxTakesTheDefaultLock(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	wait := nylasGrantLockWait
+	nylasGrantLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { nylasGrantLockWait = wait })
+	holder, err := f.raw.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`SELECT pg_advisory_xact_lock(hashtext($1))`, "nylas_default:"+f.tenantID+":"+recoveryEnv)
+	require.NoError(t, err)
+
+	err = f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)})
+	require.True(t, ierr.IsServiceUnavailable(err), "waits for the default lock: %v", err)
+	require.NoError(t, holder.Rollback())
+	require.NoError(t, f.svc.UpdateEmailSender(ctx, f.connID, &dto.UpdateEmailSenderRequest{IsDefault: lo.ToPtr(true)}))
+}
+
+// A console reply whose request stopped mid-send is taken over once past the window: it is marked possibly sent, so
+// it is not offered again, and the merchant's mailbox answer held for it moves the invoice out of Replies.
+func TestStalledConsoleReplyReleasesTheAnswerItHeld(t *testing.T) {
+	for _, tc := range []struct{ customerWroteAgain, anotherReplySending bool }{{false, false}, {true, false}, {false, true}} {
+		customerWroteAgain := tc.customerWroteAgain
+		t.Run(fmt.Sprintf("customer wrote again %v, another reply sending %v", customerWroteAgain, tc.anotherReplySending), func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			ctx := context.Background()
+			f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+			answered := f.reply("pthread-lost")
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+			threadID, replied := f.threadState(t)
+
+			logID := types.GenerateUUIDWithPrefix("elog")
+			_, err := f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+				from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, answered_email_log_id, metadata,
+				created_at, updated_at)
+				VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+				'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4::text,
+				(SELECT id FROM email_logs WHERE email_thread_id = $4::text AND provider_message_id = $5), '{}'::jsonb, now(), now())`,
+				logID, f.tenantID, recoveryEnv, threadID, answered.ID)
+			require.NoError(t, err)
+			if customerWroteAgain {
+				require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
+			}
+			answer := f.reply("pthread-lost")
+			answer.From, answer.To = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
+			answer.Date = time.Now().Add(time.Second).Unix()
+			answer.Folders = []string{"SENT"}
+			require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+			require.True(t, replied(), "held while the console reply is sending")
+
+			f.svc.settleStalledConsoleReplies(ctx)
+			require.True(t, replied(), "within the window the request may still finish it")
+
+			_, err = f.raw.Exec(`UPDATE email_logs SET created_at = created_at - interval '11 minutes' WHERE id = $1`, logID)
+			require.NoError(t, err)
+			if tc.anotherReplySending {
+				_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+					from_address, reply_to, to_addresses, subject, provider, delivery_status, email_thread_id, metadata, created_at, updated_at)
+					VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'dunning_reply', 'manual', 'ar@flex.test', 'ar@flex.test',
+					'["ap@acme.test"]', 'Re: Invoice INV-1', 'nylas', 'queued', $4, '{}'::jsonb, now(), now())`,
+					types.GenerateUUIDWithPrefix("elog"), f.tenantID, recoveryEnv, threadID)
+				require.NoError(t, err)
+			}
+			f.svc.settleStalledConsoleReplies(ctx)
+			require.Equal(t, customerWroteAgain || tc.anotherReplySending, replied(),
+				"the held answer applies unless the customer wrote after the answered message or another reply still holds it")
+			var status, uncertain string
+			require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, COALESCE(metadata->>'nylas_send_uncertain', '') FROM email_logs WHERE id = $1`, logID).
+				Scan(&status, &uncertain))
+			require.Equal(t, "queued", status, "not failed: it may be out")
+			require.Equal(t, "true", uncertain, "so a retry says to check the conversation")
+		})
+	}
+}

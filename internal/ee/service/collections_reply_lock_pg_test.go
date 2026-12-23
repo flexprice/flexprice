@@ -1,0 +1,149 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"testing"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/types"
+	_ "github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+)
+
+// realPostgres opens the migrated database named by FLEXPRICE_TEST_POSTGRES_* (the defaults match the repository's
+// other real-database tests) and skips when none is reachable, so CI without a database is unaffected.
+func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
+	t.Helper()
+	env := func(k, def string) string {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+		return def
+	}
+	dsn := "host=" + env("FLEXPRICE_TEST_POSTGRES_HOST", "localhost") + " port=" + env("FLEXPRICE_TEST_POSTGRES_PORT", "55432") +
+		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
+		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=" + env("FLEXPRICE_TEST_POSTGRES_SSLMODE", "disable")
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Skipf("skipping: no real Postgres test database (%v)", err)
+	}
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Cleanup(func() { _ = client.Close() })
+	if err := db.Ping(); err != nil {
+		t.Skipf("skipping: no real Postgres test database (%v)", err)
+	}
+	var one sql.NullString
+	if err := db.QueryRow(`SELECT email_thread_id FROM email_logs LIMIT 1`).Scan(&one); err != nil && err != sql.ErrNoRows {
+		t.Skipf("skipping: test database has no dunning email tables (%v)", err)
+	}
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+	return db, postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil), log
+}
+
+// A reply whose recording transaction began before the reminder was approved, and so reached the invoice's lock only
+// after it, still stops the reminder: its recorded time is taken once the lock is held, not when the transaction began.
+func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
+	tenantID := types.GenerateUUIDWithPrefix("tenant")
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_lockwait")
+	threadID, invoiceID := types.GenerateUUIDWithPrefix("thr"), types.GenerateUUIDWithPrefix("inv")
+	_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, provider, provider_thread_id, created_at, updated_at)
+		VALUES ($1, $2, 'env_lockwait', 'invoice', $3, 'nylas', $1, now(), now())`, threadID, tenantID, invoiceID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_logs", "email_threads"} {
+			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+		}
+	})
+
+	var approvedAt time.Time
+	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := db.Writer(txCtx).ExecContext(txCtx, `SELECT 1`); err != nil { // the reply's transaction has begun
+			return err
+		}
+		// The reminder is approved on another connection, by the database's clock, before the reply takes the lock.
+		if err := raw.QueryRow(`SELECT clock_timestamp()`).Scan(&approvedAt); err != nil {
+			return err
+		}
+		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
+			return err
+		}
+		if _, _, err := p.EmailLogRepo.RecordThreadMessage(txCtx, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
+			return err
+		}
+		if err := p.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, approvedAt); err != nil {
+			return err
+		}
+		return p.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, "ar@flex.test")
+	}))
+
+	repo := entrepo.NewInvoiceReminderRepository(db, log)
+	var replied bool
+	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
+		replied, err = repo.AwaitingReplySince(txCtx, invoiceID, approvedAt)
+		return err
+	}))
+	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
+}
+
+// A customer message is stored once per thread: a second delivery to the same thread is dropped. Provider message ids
+// are unique across email_logs, so a copy in another tenant's thread is ignored without touching the first.
+func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	logs := entrepo.NewEmailLogRepository(db, log)
+	providerMessageID := types.GenerateUUIDWithPrefix("msg")
+	record := func(tenantID string) (string, bool, bool) {
+		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
+		threadID := types.GenerateUUIDWithPrefix("thr")
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, entity_type, entity_id, provider, provider_thread_id, created_at, updated_at)
+			VALUES ($1, $2, 'env_unique', 'invoice', 'inv_1', 'nylas', 'pthread-shared', now(), now())`, threadID, tenantID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			for _, table := range []string{"email_logs", "email_threads"} {
+				_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			}
+		})
+		sentAt := time.Now()
+		id, first, err := logs.RecordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		require.NoError(t, err)
+		againID, again, err := logs.RecordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		require.NoError(t, err)
+		require.Equal(t, id, againID, "the second delivery resolves to the stored row")
+		return id, first, again
+	}
+	id, first, again := record(types.GenerateUUIDWithPrefix("tenant"))
+	require.True(t, first)
+	require.NotEmpty(t, id)
+	require.False(t, again, "a second delivery to the same thread is dropped")
+	var stored int
+	require.NoError(t, raw.QueryRow(`SELECT count(*) FROM email_logs WHERE provider_message_id = $1`, providerMessageID).Scan(&stored))
+	require.Equal(t, 1, stored)
+
+	id, first, _ = record(types.GenerateUUIDWithPrefix("tenant"))
+	require.False(t, first, "another tenant's copy is not stored")
+	require.Empty(t, id, "and is reported as stored outside its thread")
+}
+
+// customerMessage is a customer's message in the thread, as the webhook stores it.
+func customerMessage(ctx context.Context, threadID, invoiceID, providerMessageID string, sentAt time.Time) *emaillog.EmailLog {
+	return &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: types.GetEnvironmentID(ctx),
+		EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, CustomerID: "cust_1",
+		TemplateKey: types.EmailTemplateCustomerReply, Trigger: types.EmailTriggerInbound, Direction: types.EmailDirectionInbound,
+		FromAddress: "ap@acme.test", ReplyTo: "ap@acme.test", ToAddresses: []string{"ar@flex.test"}, Subject: "Re: Invoice",
+		Provider: types.EmailProviderNylas, ProviderMessageID: &providerMessageID, DeliveryStatus: types.EmailDeliveryStatusReceived,
+		SentAt: &sentAt, EmailThreadID: &threadID, Metadata: types.Metadata{}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+}

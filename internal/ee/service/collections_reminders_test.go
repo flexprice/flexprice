@@ -22,11 +22,13 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	pdfdomain "github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -72,6 +74,16 @@ func (noStorage) ForPlatform(context.Context, storage.Purpose) (storagetypes.Sto
 	return nil, ierr.NewError("no object storage").Mark(ierr.ErrServiceUnavailable)
 }
 
+// renderedPDF renders every invoice to the same bytes, or fails when there are none.
+type renderedPDF struct{ data *[]byte }
+
+func (r renderedPDF) RenderInvoicePdf(context.Context, *pdfdomain.InvoiceData, *types.TemplateName) ([]byte, error) {
+	if len(*r.data) == 0 {
+		return nil, ierr.NewError("no pdf renderer").Mark(ierr.ErrSystem)
+	}
+	return *r.data, nil
+}
+
 // sentEmails is an email provider that keeps what it was asked to send.
 type sentEmails struct {
 	mu   sync.Mutex
@@ -111,9 +123,14 @@ type reminderFixture struct {
 	svc       ReminderService
 	logs      *testutil.InMemoryEmailLogStore
 	settings  *testutil.InMemorySettingsStore
-	emailOn   bool
-	sent      *sentEmails
-	lists     int
+	conns     *testutil.InMemoryConnectionStore
+	tokens    *testutil.InMemoryHostedInvoiceTokenStore
+	hostedURL string
+	// pdf is what the invoice PDF renders to; nil makes rendering fail.
+	pdf     []byte
+	emailOn bool
+	sent    *sentEmails
+	lists   int
 }
 
 func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
@@ -124,6 +141,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 		invoices: invoices, customers: customers, tenants: testutil.NewInMemoryTenantStore(),
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
 		logs: testutil.NewInMemoryEmailLogStore(), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
+		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
@@ -147,13 +165,22 @@ func (f *reminderFixture) serviceWith(repo collections.InvoiceReminderRepository
 
 func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) ServiceParams {
 	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "reminder-test-key"}}, log)
+	if err != nil {
+		panic(err)
+	}
 	return ServiceParams{
-		Logger: log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
+		EncryptionService: enc,
+		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
-		ConnectionRepo: testutil.NewInMemoryConnectionStore(), StorageResolver: noStorage{},
-		Config: &config.Configuration{Email: config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"}},
+		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens,
+		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
+		Config: &config.Configuration{
+			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
+			HostedInvoice: config.HostedInvoiceConfig{BaseURL: f.hostedURL},
+		},
 	}
 }
 
@@ -339,8 +366,9 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
 	original, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)
-	_, err = f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
+	hand, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Subject: lo.ToPtr("Hand written"), Body: lo.ToPtr("Hand body")})
 	require.NoError(t, err)
+	require.True(t, hand.TextEdited, "typed text is a hand edit")
 
 	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("final")})
 	require.NoError(t, err)
@@ -348,14 +376,18 @@ func TestReminder_ToneChangeOverwritesHandEditsThenAppliesTheRequestOnTop(t *tes
 	require.True(t, strings.HasPrefix(toned.Subject, "Final notice: "), "the tone's template replaces the hand edit")
 	require.Contains(t, toned.Body, "This is a final notice")
 	require.True(t, toned.Edited)
+	require.False(t, toned.TextEdited, "a tone change alone is the template's text, nothing typed to lose")
 	require.Equal(t, original.Subject, toned.OriginalSubject, "the system's version is kept")
 	require.Equal(t, "Tone set to final notice by you (invoice is 5 days overdue).", toned.ToneReason)
+	require.Equal(t, types.ReminderToneFriendly, toned.SuggestedTone, "Ferry's suggestion stays the age's tone")
+	require.Equal(t, "Invoice is 5 days overdue, so a friendly tone.", toned.SuggestedReason)
 
 	both, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("firm"), Subject: lo.ToPtr("Mine again")})
 	require.NoError(t, err)
 	require.Equal(t, types.ReminderToneFirm, both.Tone)
 	require.Equal(t, "Mine again", both.Subject, "a subject in the same request is applied on top of the new tone")
 	require.Contains(t, both.Body, "Our records show")
+	require.True(t, both.TextEdited)
 }
 
 func TestReminder_Transitions(t *testing.T) {
@@ -1049,4 +1081,45 @@ func TestReminder_SummaryFollowsCurrencyAndSearchButNotStatusOrCustomer(t *testi
 	require.NoError(t, err)
 	require.Equal(t, 4, all.Summary.InvoiceCount)
 	require.Equal(t, 2, all.Summary.CustomerCount)
+}
+
+// A tone chosen without typing stays untyped the next day, though the template then renders a different age.
+func TestReminder_ToneChangeIsNotTypedTheNextDay(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 61)
+	toned, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Tone: lo.ToPtr("friendly")})
+	require.NoError(t, err)
+	require.False(t, toned.TextEdited)
+
+	// A day later: the invoice is a day older, so today's template no longer matches the saved text.
+	inv, err := f.invoices.Get(ctx, "a1")
+	require.NoError(t, err)
+	inv.DueDate = lo.ToPtr(inv.DueDate.Add(-day))
+	require.NoError(t, f.invoices.Update(ctx, inv))
+	later, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, toned.Body, later.Body, "the saved text is kept")
+	require.False(t, later.TextEdited, "nothing was typed, whatever the age")
+}
+
+// A reminder hand-edited before the typed flag existed still reads as typed, so its text is not silently replaced.
+func TestReminder_HandEditSavedBeforeTheFlagStillReadsAsTyped(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 5)
+	_, err := f.svc.UpdateReminder(ctx, "a1", &dto.UpdateReminderRequest{Body: lo.ToPtr("Hand body")})
+	require.NoError(t, err)
+
+	// As saved before the flag: the same reminder without it.
+	saved := f.reminders.All(ctx)[0]
+	legacy := *saved
+	legacy.Metadata = lo.OmitByKeys(saved.Metadata, []string{"text_edited"})
+	require.NoError(t, f.reminders.Update(ctx, &legacy, saved))
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.True(t, got.TextEdited, "the hand edit is still known")
 }
