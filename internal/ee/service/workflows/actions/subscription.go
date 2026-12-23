@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/cockroachdb/errors"
@@ -28,13 +29,10 @@ func subscriptionActions() []*Action {
 	}
 }
 
-const ReplaceAny = "any"
-
 // ChangePlanInput is flat: currency to payment terms apply only when the customer has no subscription.
 type ChangePlanInput struct {
 	CustomerID        string                  `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
 	PlanID            string                  `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
-	Replace           string                  `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
 	ChangeAt          types.ScheduleType      `json:"change_at,omitempty" jsonschema:"title=When,default=immediate"`
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior" validate:"required" jsonschema:"title=Proration"`
 
@@ -97,4 +95,99 @@ func (ChangePlanInput) JSONSchemaExtend(s *jsonschema.Schema) {
 
 type ChangePlanOutput struct {
 	SubscriptionID string `json:"subscription_id" jsonschema:"title=Subscription id"`
+}
+
+// OutcomeKind is what change_plan does with the customer's subscriptions.
+type OutcomeKind string
+
+const (
+	OutcomeCreate    OutcomeKind = "create"
+	OutcomeChange    OutcomeKind = "change"
+	OutcomeUnchanged OutcomeKind = "unchanged"
+	OutcomeScheduled OutcomeKind = "scheduled"
+	OutcomeFail      OutcomeKind = "fail"
+)
+
+// ChangePlanFacts is what change_plan decides from.
+type ChangePlanFacts struct {
+	CustomerID    string
+	Subscriptions []SubscriptionFact
+	PlanID        string
+	ChangeAt      types.ScheduleType
+}
+
+// SubscriptionFact is one subscription of the customer.
+type SubscriptionFact struct {
+	ID                  string
+	PlanID              string
+	Status              types.SubscriptionStatus
+	PauseStatus         types.PauseStatus
+	PendingCancellation bool
+	// PendingPlanChangeTo is the target plan of a pending plan change, "" when none.
+	PendingPlanChangeTo string
+}
+
+// ChangePlanOutcome is the decision of change_plan.
+type ChangePlanOutcome struct {
+	Kind           OutcomeKind
+	SubscriptionID string
+	// Supersede cancels a pending change to the same plan so the change applies now.
+	Supersede bool
+	Err       *StepError
+}
+
+// DecideChangePlan decides what change_plan does; a retry decides again from the current subscriptions.
+func DecideChangePlan(f ChangePlanFacts) ChangePlanOutcome {
+	var subs []SubscriptionFact
+	for _, sub := range f.Subscriptions {
+		if lo.Contains(types.BillableSubscriptionStatuses(), sub.Status) {
+			subs = append(subs, sub)
+		}
+	}
+
+	if len(subs) == 0 {
+		return ChangePlanOutcome{Kind: OutcomeCreate}
+	}
+
+	if len(subs) > 1 {
+		return failOutcome(fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription. Cancel all but one, then run the workflow again.", f.CustomerID))
+	}
+
+	return decideExistingSubscription(f, subs[0])
+}
+
+func decideExistingSubscription(f ChangePlanFacts, sub SubscriptionFact) ChangePlanOutcome {
+	if sub.Status == types.SubscriptionStatusPaused || sub.PauseStatus == types.PauseStatusActive {
+		return failOutcome(fmt.Sprintf("Subscription %s is paused. Resume it, then run the workflow again.", sub.ID))
+	}
+	if sub.PauseStatus == types.PauseStatusScheduled {
+		return failOutcome(fmt.Sprintf("Subscription %s has a scheduled pause. Cancel it, then run the workflow again.", sub.ID))
+	}
+
+	if sub.Status == types.SubscriptionStatusIncomplete {
+		return failOutcome(fmt.Sprintf("Subscription %s is incomplete. Complete its first payment, then run the workflow again.", sub.ID))
+	}
+
+	pending := sub.PendingCancellation || sub.PendingPlanChangeTo != ""
+	if sub.PlanID == f.PlanID && !pending {
+		return ChangePlanOutcome{Kind: OutcomeUnchanged, SubscriptionID: sub.ID}
+	}
+
+	supersede := false
+	if pending {
+		if sub.PendingCancellation || sub.PendingPlanChangeTo != f.PlanID {
+			return failOutcome(fmt.Sprintf("Subscription %s has a scheduled change or cancellation. Cancel it, then run the workflow again.", sub.ID))
+		}
+
+		if f.ChangeAt == types.ScheduleTypePeriodEnd {
+			return ChangePlanOutcome{Kind: OutcomeScheduled, SubscriptionID: sub.ID}
+		}
+		supersede = true
+	}
+
+	return ChangePlanOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, Supersede: supersede}
+}
+
+func failOutcome(message string) ChangePlanOutcome {
+	return ChangePlanOutcome{Kind: OutcomeFail, Err: &StepError{Message: message}}
 }

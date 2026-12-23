@@ -44,7 +44,10 @@ func entitlementFilterFn(ctx context.Context, e *entitlement.Entitlement, filter
 		return false
 	}
 
-	// Filter by entity IDs
+	if f.EntityType != nil && e.EntityType != *f.EntityType {
+		return false
+	}
+
 	if len(f.EntityIDs) > 0 {
 		found := false
 		for _, id := range f.EntityIDs {

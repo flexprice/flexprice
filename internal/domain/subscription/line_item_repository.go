@@ -41,6 +41,9 @@ type LineItemRepository interface {
 	// List retrieves subscription line items based on filter
 	List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*SubscriptionLineItem, error)
 
+	// ListWithCount returns the requested page and the total across both pricing modes.
+	ListWithCount(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*SubscriptionLineItem, int, error)
+
 	// Count counts subscription line items matching the filter (same predicates as List).
 	Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error)
 

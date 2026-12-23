@@ -67,6 +67,10 @@ func priceFilterFn(ctx context.Context, p *price.Price, filter interface{}) bool
 		}
 	}
 
+	if len(f.MeterIDs) > 0 && !lo.Contains(f.MeterIDs, p.MeterID) {
+		return false
+	}
+
 	if len(f.ProductIDs) > 0 && !lo.Contains(f.ProductIDs, p.ProductID) {
 		return false
 	}

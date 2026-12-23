@@ -122,6 +122,8 @@ type Subscription struct {
 
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior"`
 
+	PricingMode types.SubscriptionPricingMode `db:"pricing_mode" json:"pricing_mode"`
+
 	// LineItemGrouping controls whether a charge shorter than the billing period bills
 	// as one line item per charge period (default) or one per billing period.
 	LineItemGrouping types.LineItemGrouping `db:"line_item_grouping" json:"line_item_grouping"`
@@ -288,6 +290,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		Phases:               phases,
 		Timezone:             sub.Timezone,
 		ProrationBehavior:    types.ProrationBehavior(sub.ProrationBehavior),
+		PricingMode:          sub.PricingMode.Default(),
 		LineItemGrouping:     types.LineItemGrouping(sub.LineItemGrouping),
 		EnableTrueUp:         sub.EnableTrueUp,
 		InvoicingCustomerID:  sub.InvoicingCustomerID,

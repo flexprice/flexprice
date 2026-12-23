@@ -23,6 +23,7 @@ const (
 	TemporalTaskQueueCron            TemporalTaskQueue = "cron"
 	TemporalTaskQueueBilling         TemporalTaskQueue = "billing"
 	TemporalTaskQueueEventDeletion   TemporalTaskQueue = "event_deletion"
+	TemporalTaskQueueWorkflowRuns    TemporalTaskQueue = "workflow_runs"
 	TemporalTaskQueueARR             TemporalTaskQueue = "arr"
 )
 
@@ -44,6 +45,7 @@ func (tq TemporalTaskQueue) Validate() error {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueWorkflowRuns,
 		TemporalTaskQueueARR,
 	}
 	if lo.Contains(allowedQueues, tq) {
@@ -104,6 +106,7 @@ const (
 	TemporalReprocessRawEventsWorkflow                     TemporalWorkflowType = "ReprocessRawEventsWorkflow"
 	TemporalReplayDLQWorkflow                              TemporalWorkflowType = "ReplayDLQWorkflow"
 	TemporalEventDeletionSchedulerWorkflow                 TemporalWorkflowType = "EventDeletionSchedulerWorkflow"
+	TemporalRunWorkflow                                    TemporalWorkflowType = "RunWorkflow"
 	TemporalScheduleDraftFinalizationWorkflow              TemporalWorkflowType = "ScheduleDraftFinalizationWorkflow"
 	TemporalScheduleSubscriptionBillingWorkflow            TemporalWorkflowType = "ScheduleSubscriptionBillingWorkflow"
 	TemporalStripeCustomerSyncWorkflow                     TemporalWorkflowType = "StripeCustomerSyncWorkflow"
@@ -220,6 +223,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalReprocessRawEventsWorkflow,
 		TemporalReplayDLQWorkflow,
 		TemporalEventDeletionSchedulerWorkflow,
+		TemporalRunWorkflow,
 		TemporalScheduleDraftFinalizationWorkflow,
 		TemporalScheduleSubscriptionBillingWorkflow,
 		TemporalStripeCustomerSyncWorkflow,
@@ -279,6 +283,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueReprocessEvents
 	case TemporalEventDeletionSchedulerWorkflow:
 		return TemporalTaskQueueEventDeletion
+	case TemporalRunWorkflow:
+		return TemporalTaskQueueWorkflowRuns
 	default:
 		return TemporalTaskQueueTask // Default fallback
 	}
@@ -373,6 +379,10 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		return []TemporalWorkflowType{
 			TemporalEventDeletionSchedulerWorkflow,
 		}
+	case TemporalTaskQueueWorkflowRuns:
+		return []TemporalWorkflowType{
+			TemporalRunWorkflow,
+		}
 	case TemporalTaskQueueARR:
 		return []TemporalWorkflowType{
 			TemporalARRComputeWorkflow,
@@ -404,6 +414,7 @@ func GetAllTaskQueues() []TemporalTaskQueue {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueWorkflowRuns,
 		TemporalTaskQueueARR,
 	}
 }
@@ -423,3 +434,7 @@ const (
 	// WorkflowExecutionStatusUnknown is used when we have a DB record but haven't synced status from Temporal yet
 	WorkflowExecutionStatusUnknown WorkflowExecutionStatus = "Unknown"
 )
+
+func (s WorkflowExecutionStatus) IsRunning() bool {
+	return s == WorkflowExecutionStatusRunning
+}

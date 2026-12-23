@@ -93,6 +93,10 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 	if err := classifyBy.Validate(); err != nil {
 		return nil, err
 	}
+	customerView := lo.CoalesceOrEmpty(req.CustomerView, types.ARRWaterfallCustomerViewSubscription)
+	if err := customerView.Validate(); err != nil {
+		return nil, err
+	}
 	if req.Movement != "" {
 		if err := req.Movement.Validate(); err != nil {
 			return nil, err
@@ -134,6 +138,7 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 		Metric:       metric,
 		Discounts:    discounts,
 		ClassifyBy:   classifyBy,
+		CustomerView: customerView,
 		CustomerIDs:  req.CustomerIDs,
 		PlanIDs:      req.PlanIDs,
 		ProductIDs:   req.ProductIDs,
@@ -146,7 +151,6 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 
 func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWaterfallGranularity, now time.Time) (time.Time, time.Time, error) {
 	today := utils.LocalDay(now, time.UTC)
-	currentEnd := granularity.PeriodEnd(today)
 
 	endDate := today
 	if rawEnd != "" {
@@ -156,12 +160,10 @@ func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWat
 				WithHint("end_date must be YYYY-MM-DD").
 				Mark(ierr.ErrValidation)
 		}
-		if parsed.After(currentEnd) {
-			return time.Time{}, time.Time{}, ierr.NewError("end_date is past the current period").
-				WithHint("end_date cannot be later than " + currentEnd.Format(time.DateOnly)).
-				Mark(ierr.ErrValidation)
+		// A later end, such as the last day of the current month, reads up to today.
+		if parsed.Before(today) {
+			endDate = parsed
 		}
-		endDate = parsed
 	}
 
 	startDate := time.Date(endDate.Year(), endDate.Month()-arrReportDefaultMonths+1, 1, 0, 0, 0, 0, time.UTC)
@@ -175,6 +177,11 @@ func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWat
 		startDate = parsed
 	}
 
+	if startDate.After(today) {
+		return time.Time{}, time.Time{}, ierr.NewError("start_date is in the future").
+			WithHint("start_date cannot be later than " + today.Format(time.DateOnly)).
+			Mark(ierr.ErrValidation)
+	}
 	if endDate.Before(startDate) {
 		return time.Time{}, time.Time{}, ierr.NewError("end_date is before start_date").
 			WithHint("end_date must not be before start_date").
@@ -182,15 +189,6 @@ func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWat
 	}
 	if err := validateARRReportSpan(startDate, endDate, granularity); err != nil {
 		return time.Time{}, time.Time{}, err
-	}
-	// Never snapshot future dates within an open current period.
-	if endDate.After(today) {
-		endDate = today
-		if endDate.Before(startDate) {
-			return time.Time{}, time.Time{}, ierr.NewError("start_date is in the future").
-				WithHint("start_date cannot be later than " + today.Format(time.DateOnly)).
-				Mark(ierr.ErrValidation)
-		}
 	}
 	return startDate, endDate, nil
 }

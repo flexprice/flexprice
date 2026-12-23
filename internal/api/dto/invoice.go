@@ -1035,6 +1035,9 @@ type InvoiceLineItemResponse struct {
 
 	// usage_breakdown contains flexible usage breakdown for this line item (supports any grouping)
 	UsageBreakdown []UsageBreakdownItem `json:"usage_breakdown,omitempty"`
+
+	// line_item_ids are the line_items combined into this row; set only on combined rows of grouped_line_items
+	LineItemIDs []string `json:"line_item_ids,omitempty"`
 }
 
 func NewInvoiceLineItemResponse(item *invoice.InvoiceLineItem) *InvoiceLineItemResponse {
@@ -1302,6 +1305,12 @@ type InvoiceResponse struct {
 
 	// line_items contains the individual items that make up this invoice (overrides embedded field)
 	LineItems []*InvoiceLineItemResponse `json:"line_items,omitempty"`
+
+	// grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
+	// however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
+	// has no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing
+	// combines; show line_items then. Edits and credit notes always work on line_items.
+	GroupedLineItems []*InvoiceLineItemResponse `json:"grouped_line_items,omitempty"`
 
 	// coupon_applications contains the coupon applications associated with this invoice (overrides embedded field)
 	CouponApplications []*CouponApplicationResponse `json:"coupon_applications,omitempty"`

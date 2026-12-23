@@ -271,6 +271,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListWorkflowRunsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/WorkflowRunResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListWorkflowsResponse:
     properties:
       items:
@@ -1651,10 +1660,12 @@ definitions:
         items:
           type: string
         type: array
+      customer_view:
+        $ref: '#/definitions/types.ARRWaterfallCustomerView'
       discounts:
         $ref: '#/definitions/types.ARRWaterfallDiscounts'
       end_date:
-        description: YYYY-MM-DD; defaults to current period end
+        description: YYYY-MM-DD; defaults to today, and a later date reads up to today
         type: string
       granularity:
         $ref: '#/definitions/types.ARRWaterfallGranularity'
@@ -4932,6 +4943,11 @@ definitions:
         type: array
       plan_id:
         type: string
+      pricing_mode:
+        allOf:
+        - $ref: '#/definitions/types.SubscriptionPricingMode'
+        description: PricingMode defaults to manual. Latest derives read-only charges
+          from plan prices.
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
@@ -5213,6 +5229,21 @@ definitions:
     - definition
     - lookup_key
     - name
+    type: object
+  CreateWorkflowRunRequest:
+    properties:
+      idempotency_key:
+        maxLength: 255
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      workflow_definition_id:
+        type: string
+      workflow_definition_lookup_key:
+        type: string
+    required:
+    - idempotency_key
     type: object
   CreditGrantApplicationResponse:
     properties:
@@ -7183,6 +7214,12 @@ definitions:
         description: line_item_discount is the discount amount in invoice currency
           applied directly to this line item.
         type: string
+      line_item_ids:
+        description: line_item_ids are the line_items combined into this row; set
+          only on combined rows of grouped_line_items
+        items:
+          type: string
+        type: array
       metadata:
         $ref: '#/definitions/types.Metadata'
       meter_display_name:
@@ -7467,6 +7504,15 @@ definitions:
         - $ref: '#/definitions/types.FxConversion'
         description: fx_conversion is the frozen fiat→fiat conversion applied at finalize;
           nil when the invoice was never converted.
+      grouped_line_items:
+        description: |-
+          grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
+          however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
+          has no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing
+          combines; show line_items then. Edits and credit notes always work on line_items.
+        items:
+          $ref: '#/definitions/InvoiceLineItemResponse'
+        type: array
       hosted_invoice_url:
         description: hosted_invoice_url is the page where the customer can view, download
           and pay this invoice
@@ -11085,6 +11131,8 @@ definitions:
       plan_id:
         description: PlanID is the identifier for the plan in our system
         type: string
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -11320,6 +11368,8 @@ definitions:
           is behind the plan's current max prices.sequence — i.e. plan-price
           changes have not yet been reconciled into this subscription's line items.
         type: boolean
+      pricing_mode:
+        $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
       settings:
@@ -13298,7 +13348,8 @@ definitions:
   WaterfallRequest:
     properties:
       as_of:
-        description: 'report date: pending and scheduled split here; defaults to now'
+        description: 'report date: months ended by it get balances, and a range ended
+          by it is forecast at it; defaults to now'
         type: string
       contract_ids:
         items:
@@ -13497,6 +13548,65 @@ definitions:
       workflow_id:
         type: string
       workflow_type:
+        type: string
+    type: object
+  WorkflowRunDefinitionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version_id:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        $ref: '#/definitions/WorkflowDefinitionVersionResponse'
+    type: object
+  WorkflowRunResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      input:
+        additionalProperties: true
+        type: object
+      output:
+        $ref: '#/definitions/types.WorkflowRunOutput'
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      updated_at:
+        type: string
+      workflow_definition:
+        allOf:
+        - $ref: '#/definitions/WorkflowRunDefinitionResponse'
+        description: WorkflowDefinition is returned only when expanded.
+      workflow_definition_id:
+        type: string
+      workflow_definition_version_id:
         type: string
     type: object
   errors.ErrorCode:
@@ -15222,9 +15332,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 7200000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15232,9 +15342,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -18249,6 +18359,8 @@ definitions:
     - commitment.created
     - commitment.updated
     - commitment.terminated
+    - workflow_run.completed
+    - workflow_run.failed
     - billing_terms.created
     - billing_terms.updated
     - billing_instalment.created
@@ -18338,6 +18450,8 @@ definitions:
     - WebhookEventCommitmentCreated
     - WebhookEventCommitmentUpdated
     - WebhookEventCommitmentTerminated
+    - WebhookEventWorkflowRunCompleted
+    - WebhookEventWorkflowRunFailed
     - WebhookEventBillingTermsCreated
     - WebhookEventBillingTermsUpdated
     - WebhookEventBillingInstalmentCreated
@@ -19380,6 +19494,14 @@ definitions:
     x-enum-varnames:
     - ARRWaterfallClassifyByCustomer
     - ARRWaterfallClassifyByProduct
+  types.ARRWaterfallCustomerView:
+    enum:
+    - subscription
+    - billing
+    type: string
+    x-enum-varnames:
+    - ARRWaterfallCustomerViewSubscription
+    - ARRWaterfallCustomerViewBilling
   types.ARRWaterfallDiscounts:
     enum:
     - included
@@ -20004,6 +20126,14 @@ definitions:
     - StatementRowStatusAlreadyImported
     - StatementRowStatusDebitIgnored
     - StatementRowStatusUnparseable
+  types.SubscriptionPricingMode:
+    enum:
+    - manual
+    - latest
+    type: string
+    x-enum-varnames:
+    - SubscriptionPricingManual
+    - SubscriptionPricingLatest
   types.SuggestionSource:
     enum:
     - ai
@@ -20096,6 +20226,78 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  types.WorkflowRunError:
+    properties:
+      message:
+        type: string
+      step_id:
+        description: StepID is the failed step; empty when the run stopped outside
+          a step.
+        type: string
+    type: object
+  types.WorkflowRunFilter:
+    properties:
+      end_time:
+        type: string
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        items:
+          $ref: '#/definitions/types.WorkflowRunStatus'
+        type: array
+      workflow_definition_id:
+        type: string
+    type: object
+  types.WorkflowRunOutput:
+    additionalProperties:
+      $ref: '#/definitions/types.WorkflowStepResult'
+    type: object
+  types.WorkflowRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowRunStatusQueued
+    - WorkflowRunStatusRunning
+    - WorkflowRunStatusCompleted
+    - WorkflowRunStatusFailed
+  types.WorkflowStepResult:
+    properties:
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      output:
+        additionalProperties: true
+        type: object
+      status:
+        $ref: '#/definitions/types.WorkflowStepStatus'
+    type: object
+  types.WorkflowStepStatus:
+    enum:
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - WorkflowStepStatusSucceeded
+    - WorkflowStepStatusFailed
   types.WorkflowTriggerType:
     enum:
     - manual
@@ -21207,6 +21409,32 @@ definitions:
         $ref: '#/definitions/types.WebhookEventName'
       wallet:
         $ref: '#/definitions/webhookDto.Wallet'
+    type: object
+  webhookDto.WorkflowRunSummary:
+    properties:
+      completed_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.WorkflowRunError'
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.WorkflowRunStatus'
+      workflow_definition_id:
+        type: string
+      workflow_definition_version_id:
+        type: string
+    type: object
+  webhookDto.WorkflowRunWebhookPayload:
+    properties:
+      event_type:
+        $ref: '#/definitions/types.WebhookEventName'
+      workflow_run:
+        $ref: '#/definitions/webhookDto.WorkflowRunSummary'
     type: object
 info:
   contact:
@@ -35406,6 +35634,38 @@ paths:
       summary: wallet.updated
       tags:
       - Wallet
+  /webhook-events/workflow_run.completed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run completes; every step succeeded. Step
+        results come from GET /workflows/runs/{id}. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.completed
+      tags:
+      - Workflow Runs
+  /webhook-events/workflow_run.failed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a workflow run fails. `workflow_run.error` names the
+        failed step and its message. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.WorkflowRunWebhookPayload'
+      summary: workflow_run.failed
+      tags:
+      - Workflow Runs
   /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: the actions a workflow
@@ -35848,6 +36108,138 @@ paths:
       summary: Query workflow definitions
       tags:
       - Workflow
+      x-scope: read
+  /workflows/runs:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when starting a workflow, by workflow_definition_lookup_key
+        or workflow_definition_id, with its input. The run executes the workflow''s
+        current version in the background: 202 returns it queued, and GET /workflows/runs/{id}
+        or the workflow_run.completed and workflow_run.failed webhooks give the outcome.
+        Sending the same idempotency_key again returns the run it created, with 200.'
+      operationId: createWorkflowRun
+      parameters:
+      - description: Workflow run
+        in: body
+        name: workflow_run
+        required: true
+        schema:
+          $ref: '#/definitions/CreateWorkflowRunRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Run already created for this idempotency_key
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "202":
+          description: Run accepted
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request or input
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Trigger workflow run
+      tags:
+      - Workflow Runs
+  /workflows/runs/{id}:
+    get:
+      description: 'Use when checking a run''s outcome: its status, input, the version
+        it executed, each step''s result and, when it failed, the error with the failed
+        step and message.'
+      operationId: getWorkflowRun
+      parameters:
+      - description: Workflow run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Comma-separated fields to expand: workflow_definition'
+        in: query
+        name: expand
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WorkflowRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Workflow run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get workflow run
+      tags:
+      - Workflow Runs
+  /workflows/runs/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when listing or searching runs, newest first, filtered by workflow,
+        status or creation time.
+      operationId: queryWorkflowRuns
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.WorkflowRunFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListWorkflowRunsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Workflows are disabled in this region
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query workflow runs
+      tags:
+      - Workflow Runs
       x-scope: read
   /workflows/search:
     post:
