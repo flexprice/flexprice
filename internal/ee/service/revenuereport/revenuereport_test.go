@@ -556,9 +556,13 @@ func TestGetWaterfallScheduled(t *testing.T) {
 	t.Run("a range of ended months runs the dry run at now, so months the daily run has not posted still show", func(t *testing.T) {
 		recognizer.asOfs = nil
 		asOf := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
-		_, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", AsOf: &asOf})
+		recognizer.schedules["contract_1"] = []*domainJournal.Entry{earned(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), "70")}
+		resp, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{
+			PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", CustomerIDs: []string{"cust_acme"}, AsOf: &asOf,
+		})
 		require.NoError(t, err)
 		require.Equal(t, []time.Time{asOf}, recognizer.asOfs)
+		require.Equal(t, []string{"cust_acme|2026-01:200/0/70,2026-02:100/0/0"}, rows(resp))
 	})
 }
 
