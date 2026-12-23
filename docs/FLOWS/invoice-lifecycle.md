@@ -20,6 +20,17 @@ Manual / API-driven issuance, automated billing schedules, PSP webhooks promptin
 - **Due date** counts from the issue date. **`finalized_at`** stays the audit time of finalization.
 - The `invoice_finalized` journal entry and Stripe's `effective_at` use the issue date.
 
+## Billed lines and displayed rows
+
+A charge is billed as one line item per price version and charge period, or per price version when the subscription's `line_item_grouping` merges its periods, so a price change adds lines. Customers see one row per charge instead: `InvoiceResponse.grouped_line_items`, computed on read in `internal/ee/service/invoice_line_item_grouping.go` and used by the PDF, the invoice emails and the portal. Nothing is stored. The field is absent when nothing combines or a lookup fails: show `line_items` then.
+
+- Usage combines by meter, fixed charges by root price, within one subscription and its plan, add-on or own contract prices. Subscription line items play no part.
+- Amounts, quantities, discounts, prepaid credits and entitlement quantities are summed. A row whose lines have different prices, or fixed amounts prorated differently, has no `price_id`; label `amount / quantity` as an average there, since nobody was charged that rate. Its period runs from the first line's start to the last line's end, including any stretch between them that billed nothing.
+- These stay as billed: lines whose periods overlap, meters that do not add up over time (latest, average, distinct count, and a peak unless it is summed over buckets of one size), commitment and instalment lines, credits, the separate lines a mid-period change adds for proration, and lines that name no catalogue charge, such as those on a one-off invoice. A one-time price charged twice does combine. Overage combines apart from normal usage.
+- `line_items` stay the record. Credit notes, line edits, revenue recognition, webhooks and provider syncs read those.
+- A stored PDF keeps the rows it was rendered with.
+- The subscription's `line_item_grouping` is separate: it decides how many lines are stored for a charge shorter than the billing period, not what is displayed.
+
 Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** directly references global Temporal service at certain operations.
 
 ## Modules touched
