@@ -373,6 +373,10 @@ func (s *subscriptionChangeService) scheduleChangeForPeriodEnd(
 			Mark(ierr.ErrValidation)
 	}
 
+	if _, err := s.targetPlanPrices(ctx, sub, req); err != nil {
+		return nil, err
+	}
+
 	// Create configuration from request
 	config := &subscription.PlanChangeConfiguration{
 		TargetPlanID:       req.TargetPlanID,
@@ -554,6 +558,23 @@ func (s *subscriptionChangeService) calculateProrationPreview(
 	return s.convertCancellationProrationToDetails(prorationResult, effectiveDate, currentSub), nil
 }
 
+// targetPlanPrices returns the prices the new subscription would get, and fails when none match.
+// Execute creates that subscription in the current currency on the requested cadence.
+func (s *subscriptionChangeService) targetPlanPrices(
+	ctx context.Context,
+	currentSub *subscription.Subscription,
+	req dto.SubscriptionChangeRequest,
+) ([]*dto.PriceResponse, error) {
+	requestedSub := &subscription.Subscription{
+		Currency:           currentSub.Currency,
+		BillingPeriod:      req.BillingPeriod,
+		BillingPeriodCount: req.BillingPeriodCount,
+	}
+	return NewSubscriptionService(s.serviceParams).ValidateAndFilterPricesForSubscription(
+		ctx, req.TargetPlanID, types.PRICE_ENTITY_TYPE_PLAN, requestedSub, nil, nil,
+	)
+}
+
 // calculateNextInvoicePreview calculates how the next regular invoice would be affected
 func (s *subscriptionChangeService) calculateNextInvoicePreview(
 	ctx context.Context,
@@ -562,16 +583,7 @@ func (s *subscriptionChangeService) calculateNextInvoicePreview(
 	prorationDetails *dto.ProrationDetails,
 	req dto.SubscriptionChangeRequest,
 ) (*dto.InvoicePreview, error) {
-	// Execute creates the new subscription in the current currency on the requested cadence.
-	requestedSub := &subscription.Subscription{
-		Currency:           currentSub.Currency,
-		BillingPeriod:      req.BillingPeriod,
-		BillingPeriodCount: req.BillingPeriodCount,
-	}
-	subscriptionService := NewSubscriptionService(s.serviceParams)
-	targetPrices, err := subscriptionService.ValidateAndFilterPricesForSubscription(
-		ctx, targetPlan.ID, types.PRICE_ENTITY_TYPE_PLAN, requestedSub, nil, nil,
-	)
+	targetPrices, err := s.targetPlanPrices(ctx, currentSub, req)
 	if err != nil {
 		return nil, err
 	}
