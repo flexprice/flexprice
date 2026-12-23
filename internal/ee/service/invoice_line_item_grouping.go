@@ -15,10 +15,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// groupLineItemsAndApplyUnits sets the rows and quantities customers see on each invoice. Payment
-// settlement and webhooks read invoices too, so a failed lookup leaves the billed lines to show instead
-// of an error.
-func (s *invoiceService) groupLineItemsAndApplyUnits(ctx context.Context, invoices ...*dto.InvoiceResponse) {
+// formatInvoicesForDisplay sets what customers see on each invoice: one row per charge, with quantities in
+// reporting units. Payment settlement and webhooks read invoices too, so a failed lookup leaves the billed
+// lines to show instead of an error.
+func (s *invoiceService) formatInvoicesForDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
 		invoiceIDs := lo.Map(invoices, func(inv *dto.InvoiceResponse, _ int) string { return inv.ID })
 		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err, "invoice_ids", invoiceIDs)
@@ -34,6 +34,7 @@ func (s *invoiceService) groupLineItems(ctx context.Context, invoices ...*dto.In
 	type billed struct{ entityID, meterID string }
 	var candidates []*dto.InvoiceLineItemResponse
 	for _, inv := range invoices {
+		inv.GroupedLineItems = nil // a usage breakdown formats the invoice twice
 		linesByBilled := make(map[billed][]*dto.InvoiceLineItemResponse)
 		for _, line := range inv.LineItems {
 			if isGroupableLineItem(line) {

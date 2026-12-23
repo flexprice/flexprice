@@ -331,12 +331,19 @@ func (s *InvoiceServiceSuite) TestInvoiceReadSurvivesGroupingFailure() {
 
 	params := svc.ServiceParams
 	params.PriceRepo = failingPriceList{Repository: svc.PriceRepo}
-	got, err := NewInvoiceService(params).GetInvoice(ctx, inv.ID)
+	failing := NewInvoiceService(params).(*invoiceService)
+	got, err := failing.GetInvoice(ctx, inv.ID)
 
 	s.Require().NoError(err)
 	s.Require().Len(got.LineItems, 2)
 	s.Empty(got.GroupedLineItems)
 	s.Equal("2 hours", got.LineItems[0].QuantityDisplay)
+
+	formatted, err := svc.GetInvoice(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Require().Len(formatted.GroupedLineItems, 1)
+	failing.formatInvoicesForDisplay(ctx, formatted)
+	s.Empty(formatted.GroupedLineItems, "rows from before the usage breakdown must not outlive it")
 }
 
 func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {

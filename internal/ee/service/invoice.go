@@ -987,18 +987,6 @@ func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id stri
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
-	response, err := s.loadInvoiceResponse(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	s.groupLineItemsAndApplyUnits(ctx, response)
-	return response, nil
-}
-
-// loadInvoiceResponse loads an invoice with its subscription, customer, taxes and payments. Its line
-// items are as billed: not grouped, and without reporting units.
-func (s *invoiceService) loadInvoiceResponse(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
 	inv, err := s.getInvoiceWithLineItems(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1055,6 +1043,7 @@ func (s *invoiceService) loadInvoiceResponse(ctx context.Context, id string) (*d
 		return nil, err
 	}
 
+	s.formatInvoicesForDisplay(ctx, response)
 	return response, nil
 }
 
@@ -1425,7 +1414,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
-	s.groupLineItemsAndApplyUnits(ctx, items...)
+	s.formatInvoicesForDisplay(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -3156,7 +3145,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 		return item != nil && !item.Amount.IsZero()
 	}) {
 		response := dto.NewInvoiceResponse(inv)
-		s.groupLineItemsAndApplyUnits(ctx, response)
+		s.formatInvoicesForDisplay(ctx, response)
 		return response, nil
 	}
 
@@ -3167,7 +3156,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 		s.Logger.Error(ctx, "could not resolve tax rates for invoice preview; quoting untaxed",
 			"error", err, "customer_id", req.CustomerID)
 		response := dto.NewInvoiceResponse(inv)
-		s.groupLineItemsAndApplyUnits(ctx, response)
+		s.formatInvoicesForDisplay(ctx, response)
 		return response, nil
 	}
 
@@ -3182,7 +3171,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 
 	response := dto.NewInvoiceResponse(inv)
 	response.WithTaxes(taxes)
-	s.groupLineItemsAndApplyUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 	return response, nil
 }
 
@@ -3280,7 +3269,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.groupLineItemsAndApplyUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3356,7 +3345,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.groupLineItemsAndApplyUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -5991,7 +5980,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 	}
 
 	// Get the invoice first
-	invoice, err := s.loadInvoiceResponse(ctx, req.ID)
+	invoice, err := s.GetInvoice(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -6010,10 +5999,10 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 		if req.ForceRuntimeRecalculation {
 			s.recalculateInvoiceTotals(invoice)
 		}
-	}
 
-	// Last, because the breakdown replaces quantities, and maybe amounts, on the line items.
-	s.groupLineItemsAndApplyUnits(ctx, invoice)
+		// Again, because the breakdown replaced quantities, and maybe amounts, on the line items.
+		s.formatInvoicesForDisplay(ctx, invoice)
+	}
 
 	// Attach per-rate details to each applied tax when the caller asked for it.
 	// GetInvoice always returns `taxes`, but with only IDs + amounts; the tax_rate object
