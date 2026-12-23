@@ -185,7 +185,7 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 	threadID := lo.FromPtr(row.EmailThreadID)
 	if row.Direction == types.EmailDirectionOutbound {
 		// The echo of a reply sent from the console cannot say which message it answered; the console's own recording
-		// decides that under this lock (InboundSince), so the echo is held out of the state until settled.
+		// decides that under this lock, so the echo is held out of the state until superseded or released.
 		held, err := consoleAnswerHeld(ctx, s.ServiceParams, threadID, mailbox)
 		if err != nil {
 			return err

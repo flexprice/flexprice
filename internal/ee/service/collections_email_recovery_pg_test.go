@@ -1258,6 +1258,39 @@ func TestSentConsoleReplyAppliesTheMailboxAnswerItHeld(t *testing.T) {
 	require.False(t, replied(), "the mailbox answered the newer message")
 }
 
+// A mailbox answer held while a console reply was sending is released when the reply is recorded, even with no newer
+// customer message yet: one written before that answer but delivered after the reply is covered by it.
+func TestSentConsoleReplyReleasesItsHeldAnswerForALateCustomerMessage(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := context.Background()
+	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	answered := f.reply("pthread-lost")
+	answered.Date = time.Now().Add(-time.Hour).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answered, false, false))
+	threadID, replied := f.threadState(t)
+	log := f.consoleReplyLog(sctx, t, threadID, answered.ID)
+
+	answer := f.reply("pthread-lost")
+	answer.From, answer.To, answer.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	answer.Date = time.Now().Add(-10 * time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, answer, false, false))
+	require.True(t, replied(), "held while the console reply is sending")
+	var held bool
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata ? $2 FROM email_logs WHERE email_thread_id = $1 AND provider_message_id = $3`,
+		threadID, emaillog.MetaHeldForConsoleReply, answer.ID).Scan(&held))
+	require.True(t, held)
+
+	_, err := f.svc.recordSentReply(sctx, log, threadID, "msg-console")
+	require.NoError(t, err)
+	require.False(t, replied(), "the console reply answered the customer")
+
+	late := f.reply("pthread-lost") // written before the mailbox answer, delivered after the console reply was recorded
+	late.Date = time.Now().Add(-30 * time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, late, false, false))
+	require.False(t, replied(), "the mailbox answer, written after it, covers the late message")
+}
+
 // Messages arrive out of order: a reply to the customer's latest message, by when it was written, covers an earlier
 // message recorded after it.
 func TestReplyToTheLatestMessageCoversAnEarlierOneRecordedLater(t *testing.T) {
