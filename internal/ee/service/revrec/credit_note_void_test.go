@@ -45,10 +45,14 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 		name     string
 		cnAmount int64
 		voidCN   bool
+		// voidAt is when voidCN voids it, after a run in between; zero voids on Mar 10 with no run between.
+		voidAt time.Time
 		// unposted leaves the credit note without its entry, as when its post fails after commit.
 		unposted bool
 		// voidedDraft voids the credit note before it is finalized, so it posts nothing.
-		voidedDraft  bool
+		voidedDraft bool
+		// asOf is the last run's time; zero runs through year-end.
+		asOf         time.Time
 		wantBalances map[types.LedgerAccountKey]string
 	}{
 		{
@@ -98,6 +102,32 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			},
 		},
 		{
+			name:     "a full credit note finalized today drops the open month's preview at once",
+			cnAmount: 120,
+			asOf:     feb5.Add(2 * time.Hour),
+			wantBalances: map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable:         "0",
+				types.LedgerAccountDeferredRevenue:    "0",
+				types.LedgerAccountUnbilledReceivable: "0",
+				types.LedgerAccountRevenue:            "10",
+				types.LedgerAccountContraRevenue:      "10",
+			},
+		},
+		{
+			name:     "a credit note finalized and voided the same day restores the open month's preview at once",
+			cnAmount: 120,
+			voidCN:   true,
+			voidAt:   feb5.Add(3 * time.Hour),
+			asOf:     feb5.Add(4 * time.Hour),
+			wantBalances: map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable:         "120",
+				types.LedgerAccountDeferredRevenue:    "108.57",
+				types.LedgerAccountUnbilledReceivable: "0",
+				types.LedgerAccountRevenue:            "11.43",
+				types.LedgerAccountContraRevenue:      "0",
+			},
+		},
+		{
 			name:     "voided credit note restores deferred and full recognition",
 			cnAmount: 120,
 			voidCN:   true,
@@ -120,6 +150,27 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr("sli_standalone")
 
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+			// The standalone cust_1 invoice and credit note balances, without contract_1's entries.
+			standaloneBalances := func() map[types.LedgerAccountKey]string {
+				entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
+				require.NoError(t, err)
+				sums := map[types.LedgerAccountKey]decimal.Decimal{
+					types.LedgerAccountReceivable:         decimal.Zero,
+					types.LedgerAccountDeferredRevenue:    decimal.Zero,
+					types.LedgerAccountUnbilledReceivable: decimal.Zero,
+					types.LedgerAccountRevenue:            decimal.Zero,
+					types.LedgerAccountContraRevenue:      decimal.Zero,
+				}
+				for _, e := range entries {
+					if e.ContractID() != "" {
+						continue
+					}
+					for _, l := range e.Lines() {
+						sums[l.Account()] = sums[l.Account()].Add(l.Account().NormalBalance(l.Net()))
+					}
+				}
+				return lo.MapValues(sums, func(v decimal.Decimal, _ types.LedgerAccountKey) string { return v.String() })
+			}
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
@@ -142,8 +193,15 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			}
 
 			if tt.voidCN {
+				voidAt := mar10
+				if !tt.voidAt.IsZero() {
+					// A run after the credit note drops the open month's preview; the void must bring it back.
+					require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb5.Add(time.Hour), Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
+					require.Equal(t, "10", standaloneBalances()[types.LedgerAccountRevenue])
+					voidAt = tt.voidAt
+				}
 				cn.CreditNoteStatus = types.CreditNoteStatusVoided
-				cn.VoidedAt = lo.ToPtr(mar10)
+				cn.VoidedAt = lo.ToPtr(voidAt)
 				require.NoError(t, cnRepo.Update(ctx, cn))
 				require.NoError(t, st.billing.PostCreditNote(ctx, cn))
 			}
@@ -152,29 +210,11 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 				require.NoError(t, st.billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{CustomerID: "cust_1"}))
 			}
 
-			// Recognize through year-end.
-			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: nextJan1, Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
+			// Recognize through year-end, or as of the row's time.
+			asOf := lo.Ternary(tt.asOf.IsZero(), nextJan1, tt.asOf)
+			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 
-			// Ignore contract_1's entries (only check standalone cust_1 invoice + credit note balances).
-			entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
-			require.NoError(t, err)
-			sums := map[types.LedgerAccountKey]decimal.Decimal{
-				types.LedgerAccountReceivable:         decimal.Zero,
-				types.LedgerAccountDeferredRevenue:    decimal.Zero,
-				types.LedgerAccountUnbilledReceivable: decimal.Zero,
-				types.LedgerAccountRevenue:            decimal.Zero,
-				types.LedgerAccountContraRevenue:      decimal.Zero,
-			}
-			for _, e := range entries {
-				if e.ContractID() != "" {
-					continue
-				}
-				for _, l := range e.Lines() {
-					sums[l.Account()] = sums[l.Account()].Add(l.Account().NormalBalance(l.Net()))
-				}
-			}
-			got := lo.MapValues(sums, func(v decimal.Decimal, _ types.LedgerAccountKey) string { return v.String() })
-			require.Equal(t, tt.wantBalances, got)
+			require.Equal(t, tt.wantBalances, standaloneBalances())
 		})
 	}
 }
@@ -186,14 +226,18 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 	feb5 := inIST(time.February, 5)
 	mar1 := inIST(time.March, 1).Add(2 * time.Hour)
 
+	feb10 := inIST(time.February, 10)
+
 	tests := []struct {
-		name           string
-		recognizeFirst bool
-		voidAt         time.Time
-		asOf           time.Time
+		name string
+		// firstRunAt runs recognition before the void; zero runs none.
+		firstRunAt time.Time
+		voidAt     time.Time
+		asOf       time.Time
 	}{
-		{name: "voided before any recognition zeroes all accounts", recognizeFirst: false, voidAt: jan15, asOf: feb1},
-		{name: "voided after January recognition reverses revenue with no unbilled", recognizeFirst: true, voidAt: feb5, asOf: mar1},
+		{name: "voided before any recognition zeroes all accounts", voidAt: jan15, asOf: feb1},
+		{name: "voided after January recognition reverses revenue with no unbilled", firstRunAt: feb1, voidAt: feb5, asOf: mar1},
+		{name: "voided today: the open month's preview reverses at once", firstRunAt: feb10.Add(10 * time.Hour), voidAt: feb10.Add(12 * time.Hour), asOf: feb10.Add(14 * time.Hour)},
 	}
 
 	for _, tt := range tests {
@@ -208,8 +252,8 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
-			if tt.recognizeFirst {
-				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb1, Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
+			if !tt.firstRunAt.IsZero() {
+				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: tt.firstRunAt, Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 			}
 
 			inv.InvoiceStatus = types.InvoiceStatusVoided
@@ -307,6 +351,11 @@ func TestContractPOB_CreditNoteAndVoid(t *testing.T) {
 		require.Equal(t, "0", bal[types.LedgerAccountDeferredRevenue])
 		require.Equal(t, "10", bal[types.LedgerAccountUnbilledReceivable])
 		require.Equal(t, "10", bal[types.LedgerAccountRevenue])
+
+		// A run the same day counts the void: the open month's preview earns into unbilled, not out of deferred.
+		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", feb5.Add(2*time.Hour), "")
+		require.NoError(t, err)
+		require.Equal(t, "0", accountBalances(t, ctx, st.store)[types.LedgerAccountDeferredRevenue])
 
 		// Next month recognizes into unbilled cleanly.
 		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar1, "")
