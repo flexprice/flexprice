@@ -32,7 +32,8 @@ type PerformanceObligationService interface {
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is, for each asOf, what each of the contract's POBs earned before asOf's local day, keyed by POB ID,
 	// with every POB of the contract present. Credit notes count up to asOf's day, and an asOf on today, a local day,
-	// also counts today's. It is the one place recognition and reports read earned revenue from.
+	// also counts today's unless today is a month's first. It is the one place recognition and reports read earned
+	// revenue from.
 	EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time, today time.Time) ([]map[string]decimal.Decimal, error)
 	Reconcile(ctx context.Context, contractID string) error
 	// POBIDForInvoiceLine is the contract's POB for the line's price, empty without a subscription line item; NotFound
@@ -304,11 +305,13 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 		}
 		for i, asOf := range asOfs {
 			asOfDay := utils.LocalDay(asOf, loc)
+			// The open month's preview ends at today but counts billing up to now, so today's credits count. On a month's
+			// first day no preview ends today: that day ends the month before, and its credits belong to the new month.
+			countsAsOfDay := asOfDay.Equal(today) && asOfDay.Day() != 1
 			// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
 			credited := map[string]decimal.Decimal{}
 			for _, e := range cnEntries {
-				// The open month's preview ends at today but counts billing up to now, so today's credits count.
-				if e.BusinessDate().After(asOfDay) || (e.BusinessDate().Equal(asOfDay) && !asOfDay.Equal(today)) {
+				if e.BusinessDate().After(asOfDay) || (e.BusinessDate().Equal(asOfDay) && !countsAsOfDay) {
 					continue
 				}
 				for _, l := range e.Lines() {

@@ -314,6 +314,19 @@ func TestEarnedToDate(t *testing.T) {
 	require.Equal(t, "25", midApril[usage.ID()].String(), "usage earns daily: 15 of April's 30 days")
 	require.Equal(t, "0", credited[usage.ID()].String(), "the credit note takes the 35 earned by Apr 22 to zero until its void")
 	require.Equal(t, "0", creditedToday[usage.ID()].String(), "a credit note posted today takes today's preview to zero at once")
+
+	// On Jun 1 the asOf ends May, not a preview: a credit note posted that day belongs to June.
+	require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_jun1").
+		WithEventType(types.JournalEventCreditNoteFinalized).WithSource(types.RevRecEntityTypeCreditNote, "cn_2").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(at(6, 1)).WithCurrency("usd").
+		WithLines([]*domainJournal.Line{
+			domainJournal.NewLineBuilder(nil).WithID("jl_d_jun1").WithAccount(types.LedgerAccountDeferredRevenue).
+				WithDirection(types.JournalDirectionDebit).WithAmount(decimal.NewFromInt(10)).WithPOBID("pob_sli_usage").Build(),
+			domainJournal.NewLineBuilder(nil).WithID("jl_ar_jun1").WithAccount(types.LedgerAccountReceivable).
+				WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(10)).Build(),
+		}).Build()))
+	firstOfMonth, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(6, 1)}, at(6, 1))
+	require.NoError(t, err)
+	require.Equal(t, "50", firstOfMonth[0][usage.ID()].String(), "a credit note on the 1st does not reduce the month before")
 }
 
 func TestReconcileAndRead(t *testing.T) {

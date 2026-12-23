@@ -359,7 +359,7 @@ A POB is a continuing promise inside a contract, made of one or more subscriptio
 Three reporting categories, one engine (a fourth, extrapolated, is deferred):
 
 - **Actual** — posted recognition journals (Step 6).
-- **Pending** — the open month to date, as the latest run previewed it: the daily run, or the run an invoice, credit note or subscription change starts for its contract or customer.
+- **Pending** — the open month to date, as the latest run previewed it: the daily run, or the run an invoice or credit note starts for its contract or customer, or a subscription change starts for its contract.
 - **Scheduled** — invoiced but not yet earned (the deferred part of finalized invoice lines), plus ended months the daily run has not posted yet.
 - **Extrapolated** (deferred) — recurring fixed POBs with no end date only, after the last invoiced period, valued on read by the billing engine. Never persisted.
 
