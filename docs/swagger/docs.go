@@ -40535,7 +40535,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "as_of": {
-                    "description": "report date: pending and scheduled split here; defaults to now",
+                    "description": "report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now",
                     "type": "string"
                 },
                 "contract_ids": {

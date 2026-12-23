@@ -41984,7 +41984,7 @@
         "properties": {
           "as_of": {
             "type": "string",
-            "description": "report date: pending and scheduled split here; defaults to now"
+            "description": "report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now"
           },
           "contract_ids": {
             "type": "array",

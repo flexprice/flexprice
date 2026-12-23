@@ -120,7 +120,7 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr("sli_standalone")
 
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
 			// Recognize January ($10).
@@ -205,7 +205,7 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 			inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr("sli_standalone")
 
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
 			if tt.recognizeFirst {
@@ -267,7 +267,7 @@ func TestContractPOB_CreditNoteAndVoid(t *testing.T) {
 					pob1:     testPOB1(decimal.NewFromInt(120), jan1.AddDate(1, 0, 0)),
 				})
 				require.NoError(t, st.billing.PostInvoice(ctx, inv))
-				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", feb1)
+				_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", feb1, "")
 				require.NoError(t, err)
 
 				cn := &creditnote.CreditNote{
@@ -294,7 +294,7 @@ func TestContractPOB_CreditNoteAndVoid(t *testing.T) {
 			pob1:     testPOB1(decimal.NewFromInt(120), jan1.AddDate(1, 0, 0)),
 		})
 		require.NoError(t, st.billing.PostInvoice(ctx, inv))
-		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", feb1)
+		_, err := st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", feb1, "")
 		require.NoError(t, err)
 
 		inv.InvoiceStatus = types.InvoiceStatusVoided
@@ -309,7 +309,7 @@ func TestContractPOB_CreditNoteAndVoid(t *testing.T) {
 		require.Equal(t, "10", bal[types.LedgerAccountRevenue])
 
 		// Next month recognizes into unbilled cleanly.
-		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar1)
+		_, err = st.svc.recognizeUnit(ctx, st.contractRec, "contract_1", mar1, "")
 		require.NoError(t, err)
 		bal = accountBalances(t, ctx, st.store)
 		require.Equal(t, "0", bal[types.LedgerAccountDeferredRevenue])
@@ -349,7 +349,7 @@ func TestStandaloneZeroInvoiceBilling(t *testing.T) {
 				inv.LineItems[0].Amount = decimal.NewFromInt(tt.prepaidApplied)
 			}
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 			_, err := st.svc.recognizers[1].Recognize(ctx, inv.ID, inIST(time.February, 1).Add(2*time.Hour), RecognizeOptions{OpenMonth: true})
 			if tt.wantPending {
