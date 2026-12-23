@@ -9,7 +9,7 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	{{- range $n := $.Nodes }}
-	"{{ $.Config.Package }}/{{ $n.Package }}"
+	{{ $n.PackageAlias }} "{{ $.Config.Package }}/{{ $n.PackageDir }}"
 	{{- end }}
 )
 

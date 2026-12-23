@@ -225,6 +225,7 @@ func (s *SubscriptionTrialInvoicePaidSuite) SetupTest() {
 		CustomerRepo:               s.GetStores().CustomerRepo,
 		InvoiceRepo:                s.GetStores().InvoiceRepo,
 		EmailThreadRepo:            s.GetStores().EmailThreadRepo,
+		PromiseRepo:                s.GetStores().PromiseRepo,
 		HostedInvoiceTokenRepo:     s.GetStores().HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:        s.GetStores().InvoiceLineItemRepo,
 		EntitlementRepo:            s.GetStores().EntitlementRepo,

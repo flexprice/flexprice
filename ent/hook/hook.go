@@ -741,6 +741,18 @@ func (f ProductFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, err
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ProductMutation", m)
 }
 
+// The PromiseFunc type is an adapter to allow the use of ordinary
+// function as Promise mutator.
+type PromiseFunc func(context.Context, *ent.PromiseMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PromiseFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PromiseMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PromiseMutation", m)
+}
+
 // The RefundFunc type is an adapter to allow the use of ordinary
 // function as Refund mutator.
 type RefundFunc func(context.Context, *ent.RefundMutation) (ent.Value, error)
@@ -859,6 +871,18 @@ func (f SubscriptionScheduleFunc) Mutate(ctx context.Context, m ent.Mutation) (e
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SubscriptionScheduleMutation", m)
+}
+
+// The SuggestionFunc type is an adapter to allow the use of ordinary
+// function as Suggestion mutator.
+type SuggestionFunc func(context.Context, *ent.SuggestionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SuggestionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SuggestionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SuggestionMutation", m)
 }
 
 // The SystemEventFunc type is an adapter to allow the use of ordinary

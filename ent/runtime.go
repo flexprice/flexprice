@@ -66,6 +66,7 @@ import (
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
+	"github.com/flexprice/flexprice/ent/promise"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/revenuefact"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -77,6 +78,7 @@ import (
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
 	"github.com/flexprice/flexprice/ent/subscriptionphase"
 	"github.com/flexprice/flexprice/ent/subscriptionschedule"
+	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	"github.com/flexprice/flexprice/ent/task"
 	"github.com/flexprice/flexprice/ent/taxapplied"
@@ -3018,6 +3020,55 @@ func init() {
 	productDescLookupKey := productFields[3].Descriptor()
 	// product.LookupKeyValidator is a validator for the "lookup_key" field. It is called by the builders before save.
 	product.LookupKeyValidator = productDescLookupKey.Validators[0].(func(string) error)
+	promiseMixin := schema.Promise{}.Mixin()
+	promiseMixinFields0 := promiseMixin[0].Fields()
+	_ = promiseMixinFields0
+	promiseMixinFields1 := promiseMixin[1].Fields()
+	_ = promiseMixinFields1
+	promiseFields := schema.Promise{}.Fields()
+	_ = promiseFields
+	// promiseDescTenantID is the schema descriptor for tenant_id field.
+	promiseDescTenantID := promiseMixinFields0[0].Descriptor()
+	// promise.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	promise.TenantIDValidator = promiseDescTenantID.Validators[0].(func(string) error)
+	// promiseDescStatus is the schema descriptor for status field.
+	promiseDescStatus := promiseMixinFields0[1].Descriptor()
+	// promise.DefaultStatus holds the default value on creation for the status field.
+	promise.DefaultStatus = promiseDescStatus.Default.(string)
+	// promiseDescCreatedAt is the schema descriptor for created_at field.
+	promiseDescCreatedAt := promiseMixinFields0[2].Descriptor()
+	// promise.DefaultCreatedAt holds the default value on creation for the created_at field.
+	promise.DefaultCreatedAt = promiseDescCreatedAt.Default.(func() time.Time)
+	// promiseDescUpdatedAt is the schema descriptor for updated_at field.
+	promiseDescUpdatedAt := promiseMixinFields0[3].Descriptor()
+	// promise.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	promise.DefaultUpdatedAt = promiseDescUpdatedAt.Default.(func() time.Time)
+	// promise.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	promise.UpdateDefaultUpdatedAt = promiseDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// promiseDescEnvironmentID is the schema descriptor for environment_id field.
+	promiseDescEnvironmentID := promiseMixinFields1[0].Descriptor()
+	// promise.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	promise.DefaultEnvironmentID = promiseDescEnvironmentID.Default.(string)
+	// promiseDescInvoiceID is the schema descriptor for invoice_id field.
+	promiseDescInvoiceID := promiseFields[1].Descriptor()
+	// promise.InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
+	promise.InvoiceIDValidator = promiseDescInvoiceID.Validators[0].(func(string) error)
+	// promiseDescCustomerID is the schema descriptor for customer_id field.
+	promiseDescCustomerID := promiseFields[2].Descriptor()
+	// promise.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	promise.CustomerIDValidator = promiseDescCustomerID.Validators[0].(func(string) error)
+	// promiseDescTrancheIndex is the schema descriptor for tranche_index field.
+	promiseDescTrancheIndex := promiseFields[5].Descriptor()
+	// promise.DefaultTrancheIndex holds the default value on creation for the tranche_index field.
+	promise.DefaultTrancheIndex = promiseDescTrancheIndex.Default.(int)
+	// promiseDescCurrency is the schema descriptor for currency field.
+	promiseDescCurrency := promiseFields[7].Descriptor()
+	// promise.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
+	promise.CurrencyValidator = promiseDescCurrency.Validators[0].(func(string) error)
+	// promiseDescGraceDays is the schema descriptor for grace_days field.
+	promiseDescGraceDays := promiseFields[9].Descriptor()
+	// promise.DefaultGraceDays holds the default value on creation for the grace_days field.
+	promise.DefaultGraceDays = promiseDescGraceDays.Default.(int)
 	refundMixin := schema.Refund{}.Mixin()
 	refundMixinFields0 := refundMixin[0].Fields()
 	_ = refundMixinFields0
@@ -3605,6 +3656,59 @@ func init() {
 	subscriptionscheduleDescScheduleType := subscriptionscheduleFields[2].Descriptor()
 	// subscriptionschedule.ScheduleTypeValidator is a validator for the "schedule_type" field. It is called by the builders before save.
 	subscriptionschedule.ScheduleTypeValidator = subscriptionscheduleDescScheduleType.Validators[0].(func(string) error)
+	entsuggestionMixin := schema.Suggestion{}.Mixin()
+	entsuggestionMixinFields0 := entsuggestionMixin[0].Fields()
+	_ = entsuggestionMixinFields0
+	entsuggestionMixinFields1 := entsuggestionMixin[1].Fields()
+	_ = entsuggestionMixinFields1
+	entsuggestionFields := schema.Suggestion{}.Fields()
+	_ = entsuggestionFields
+	// entsuggestionDescTenantID is the schema descriptor for tenant_id field.
+	entsuggestionDescTenantID := entsuggestionMixinFields0[0].Descriptor()
+	// entsuggestion.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	entsuggestion.TenantIDValidator = entsuggestionDescTenantID.Validators[0].(func(string) error)
+	// entsuggestionDescStatus is the schema descriptor for status field.
+	entsuggestionDescStatus := entsuggestionMixinFields0[1].Descriptor()
+	// entsuggestion.DefaultStatus holds the default value on creation for the status field.
+	entsuggestion.DefaultStatus = entsuggestionDescStatus.Default.(string)
+	// entsuggestionDescCreatedAt is the schema descriptor for created_at field.
+	entsuggestionDescCreatedAt := entsuggestionMixinFields0[2].Descriptor()
+	// entsuggestion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	entsuggestion.DefaultCreatedAt = entsuggestionDescCreatedAt.Default.(func() time.Time)
+	// entsuggestionDescUpdatedAt is the schema descriptor for updated_at field.
+	entsuggestionDescUpdatedAt := entsuggestionMixinFields0[3].Descriptor()
+	// entsuggestion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	entsuggestion.DefaultUpdatedAt = entsuggestionDescUpdatedAt.Default.(func() time.Time)
+	// entsuggestion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	entsuggestion.UpdateDefaultUpdatedAt = entsuggestionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// entsuggestionDescEnvironmentID is the schema descriptor for environment_id field.
+	entsuggestionDescEnvironmentID := entsuggestionMixinFields1[0].Descriptor()
+	// entsuggestion.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	entsuggestion.DefaultEnvironmentID = entsuggestionDescEnvironmentID.Default.(string)
+	// entsuggestionDescEntityType is the schema descriptor for entity_type field.
+	entsuggestionDescEntityType := entsuggestionFields[1].Descriptor()
+	// entsuggestion.EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
+	entsuggestion.EntityTypeValidator = entsuggestionDescEntityType.Validators[0].(func(string) error)
+	// entsuggestionDescEntityID is the schema descriptor for entity_id field.
+	entsuggestionDescEntityID := entsuggestionFields[2].Descriptor()
+	// entsuggestion.EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
+	entsuggestion.EntityIDValidator = entsuggestionDescEntityID.Validators[0].(func(string) error)
+	// entsuggestionDescSuggestionType is the schema descriptor for suggestion_type field.
+	entsuggestionDescSuggestionType := entsuggestionFields[4].Descriptor()
+	// entsuggestion.SuggestionTypeValidator is a validator for the "suggestion_type" field. It is called by the builders before save.
+	entsuggestion.SuggestionTypeValidator = entsuggestionDescSuggestionType.Validators[0].(func(string) error)
+	// entsuggestionDescSource is the schema descriptor for source field.
+	entsuggestionDescSource := entsuggestionFields[5].Descriptor()
+	// entsuggestion.SourceValidator is a validator for the "source" field. It is called by the builders before save.
+	entsuggestion.SourceValidator = entsuggestionDescSource.Validators[0].(func(string) error)
+	// entsuggestionDescConfidence is the schema descriptor for confidence field.
+	entsuggestionDescConfidence := entsuggestionFields[6].Descriptor()
+	// entsuggestion.DefaultConfidence holds the default value on creation for the confidence field.
+	entsuggestion.DefaultConfidence = entsuggestionDescConfidence.Default.(int)
+	// entsuggestionDescReviewStatus is the schema descriptor for review_status field.
+	entsuggestionDescReviewStatus := entsuggestionFields[9].Descriptor()
+	// entsuggestion.DefaultReviewStatus holds the default value on creation for the review_status field.
+	entsuggestion.DefaultReviewStatus = types.SuggestionStatus(entsuggestionDescReviewStatus.Default.(string))
 	systemeventMixin := schema.SystemEvent{}.Mixin()
 	systemeventMixinFields0 := systemeventMixin[0].Fields()
 	_ = systemeventMixinFields0

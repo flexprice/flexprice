@@ -1386,6 +1386,7 @@ func fullServiceParams(s *testutil.BaseServiceTestSuite) ServiceParams {
 		EnvironmentRepo:              st.EnvironmentRepo,
 		InvoiceRepo:                  st.InvoiceRepo,
 		EmailThreadRepo:              st.EmailThreadRepo,
+		PromiseRepo:                  st.PromiseRepo,
 		InvoiceLineItemRepo:          st.InvoiceLineItemRepo,
 		HostedInvoiceTokenRepo:       st.HostedInvoiceTokenRepo,
 		PaymentRepo:                  st.PaymentRepo,

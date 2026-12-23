@@ -168,6 +168,10 @@ const (
 	UUID_PREFIX_EMAIL_LOG = "email"
 	// Dunning thread ids keep this block's UUID_PREFIX_* naming.
 	UUID_PREFIX_EMAIL_THREAD = "ethr" //nolint:revive // matches the UUID_PREFIX_* block
+	// UUID_PREFIX_SUGGESTION prefixes stored suggestions, such as a reply triage.
+	UUID_PREFIX_SUGGESTION = "sugg" //nolint:revive // matches the UUID_PREFIX_* block
+	// UUID_PREFIX_PROMISE prefixes a customer's promise to pay an invoice.
+	UUID_PREFIX_PROMISE = "prom" //nolint:revive // matches the UUID_PREFIX_* block
 
 	// Temporal workflow prefixes
 	UUID_PREFIX_WORKFLOW = "wf"

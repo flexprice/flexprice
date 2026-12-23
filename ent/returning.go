@@ -70,6 +70,7 @@ import (
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
+	"github.com/flexprice/flexprice/ent/promise"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/revenuefact"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -80,6 +81,7 @@ import (
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
 	"github.com/flexprice/flexprice/ent/subscriptionphase"
 	"github.com/flexprice/flexprice/ent/subscriptionschedule"
+	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	"github.com/flexprice/flexprice/ent/task"
 	"github.com/flexprice/flexprice/ent/taxapplied"
@@ -3967,6 +3969,68 @@ func scanReturningProduct(rows *sql.Rows) ([]*Product, error) {
 	return out, rows.Err()
 }
 
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*Promise.
+func (_u *PromiseUpdate) SaveReturning(ctx context.Context) ([]*Promise, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *PromiseUpdate) sqlSaveReturning(ctx context.Context) ([]*Promise, error) {
+	var out []*Promise
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", promise.Table, promise.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningPromise(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*Promise.
+func (_d *PromiseDelete) ExecReturning(ctx context.Context) ([]*Promise, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *PromiseDelete) sqlExecReturning(ctx context.Context) ([]*Promise, error) {
+	var out []*Promise
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", promise.Table, promise.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningPromise(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningPromise(rows *sql.Rows) ([]*Promise, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*Promise
+	for rows.Next() {
+		node := &Promise{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
 // SaveReturning is like Save but returns the updated rows. Hooks receive []*Refund.
 func (_u *RefundUpdate) SaveReturning(ctx context.Context) ([]*Refund, error) {
 	_u.defaults()
@@ -4571,6 +4635,68 @@ func scanReturningSubscriptionSchedule(rows *sql.Rows) ([]*SubscriptionSchedule,
 	var out []*SubscriptionSchedule
 	for rows.Next() {
 		node := &SubscriptionSchedule{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*Suggestion.
+func (_u *SuggestionUpdate) SaveReturning(ctx context.Context) ([]*Suggestion, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *SuggestionUpdate) sqlSaveReturning(ctx context.Context) ([]*Suggestion, error) {
+	var out []*Suggestion
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", entsuggestion.Table, entsuggestion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningSuggestion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*Suggestion.
+func (_d *SuggestionDelete) ExecReturning(ctx context.Context) ([]*Suggestion, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *SuggestionDelete) sqlExecReturning(ctx context.Context) ([]*Suggestion, error) {
+	var out []*Suggestion
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", entsuggestion.Table, entsuggestion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningSuggestion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningSuggestion(rows *sql.Rows) ([]*Suggestion, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*Suggestion
+	for rows.Next() {
+		node := &Suggestion{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

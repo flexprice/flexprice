@@ -46,6 +46,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
+	"github.com/flexprice/flexprice/internal/domain/promise"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -53,6 +54,7 @@ import (
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/domain/task"
 	taxrate "github.com/flexprice/flexprice/internal/domain/tax"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -113,6 +115,8 @@ type Stores struct {
 	HostedInvoiceTokenRepo       hostedinvoicetoken.Repository
 	EmailLogRepo                 emaillog.Repository
 	EmailThreadRepo              emailthread.Repository
+	SuggestionRepo               suggestion.Repository
+	PromiseRepo                  promise.Repository
 	TaxAppliedRepo               taxapplied.Repository
 	TaxAssociationRepo           taxassociation.Repository
 	CouponRepo                   coupon.Repository
@@ -268,6 +272,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	addonAssociationStore := subStore.addonAssociations
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
 	couponStore, emailLogStore := NewInMemoryCouponStore(), NewInMemoryEmailLogStore()
+	emailThreadStore := NewInMemoryEmailThreadStore(emailLogStore)
 	tenantStore := NewInMemoryTenantStore()
 	selfBillingStore := NewInMemorySelfBillingStore(tenantStore)
 	paymentStore := NewInMemoryPaymentStore()
@@ -307,7 +312,9 @@ func (s *BaseServiceTestSuite) setupStores() {
 		FXRateRepo:                   NewInMemoryFXRateStore(),
 		HostedInvoiceTokenRepo:       NewInMemoryHostedInvoiceTokenStore(),
 		EmailLogRepo:                 emailLogStore,
-		EmailThreadRepo:              NewInMemoryEmailThreadStore(emailLogStore),
+		EmailThreadRepo:              emailThreadStore,
+		SuggestionRepo:               NewInMemorySuggestionStore(emailLogStore, emailThreadStore),
+		PromiseRepo:                  NewInMemoryPromiseStore(),
 		TaxAppliedRepo:               NewInMemoryTaxAppliedStore(),
 		TaxAssociationRepo:           NewInMemoryTaxAssociationStore(),
 		CouponRepo:                   couponStore,
@@ -391,6 +398,8 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.HostedInvoiceTokenRepo.(*InMemoryHostedInvoiceTokenStore).Clear()
 	s.stores.EmailLogRepo.(*InMemoryEmailLogStore).Clear()
 	s.stores.EmailThreadRepo.(*InMemoryEmailThreadStore).Clear()
+	s.stores.SuggestionRepo = NewInMemorySuggestionStore(s.stores.EmailLogRepo.(*InMemoryEmailLogStore), s.stores.EmailThreadRepo.(*InMemoryEmailThreadStore))
+	s.stores.PromiseRepo = NewInMemoryPromiseStore()
 	s.stores.TaxAppliedRepo.(*InMemoryTaxAppliedStore).Clear()
 	s.stores.TaxAssociationRepo.(*InMemoryTaxAssociationStore).Clear()
 	s.stores.CouponRepo.(*InMemoryCouponStore).Clear()

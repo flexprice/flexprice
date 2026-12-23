@@ -196,6 +196,8 @@ func main() {
 			repository.NewBillingInstalmentRepository,
 			repository.NewBillingEntityRepository,
 			repository.NewInvoiceReminderRepository,
+			repository.NewSuggestionRepository,
+			repository.NewPromiseRepository,
 			repository.NewCollectionsRepository,
 			repository.NewPaymentRepository,
 			repository.NewPaymentMethodRepository,

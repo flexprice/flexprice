@@ -50,6 +50,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
+	"github.com/flexprice/flexprice/internal/domain/promise"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
@@ -57,6 +58,7 @@ import (
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/domain/task"
 	taxrate "github.com/flexprice/flexprice/internal/domain/tax"
@@ -217,6 +219,14 @@ func NewBillingEntityRepository(p RepositoryParams) billingentity.Repository {
 
 func NewInvoiceReminderRepository(p RepositoryParams) collections.InvoiceReminderRepository {
 	return entRepo.NewInvoiceReminderRepository(p.EntClient, p.Logger)
+}
+
+func NewSuggestionRepository(p RepositoryParams) suggestion.Repository {
+	return entRepo.NewSuggestionRepository(p.EntClient, p.Logger)
+}
+
+func NewPromiseRepository(p RepositoryParams) promise.Repository {
+	return entRepo.NewPromiseRepository(p.EntClient, p.Logger)
 }
 
 func NewCollectionsRepository(p RepositoryParams) collections.CollectionsRepository {

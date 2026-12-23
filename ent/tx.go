@@ -136,6 +136,8 @@ type Tx struct {
 	PriceUnit *PriceUnitClient
 	// Product is the client for interacting with the Product builders.
 	Product *ProductClient
+	// Promise is the client for interacting with the Promise builders.
+	Promise *PromiseClient
 	// Refund is the client for interacting with the Refund builders.
 	Refund *RefundClient
 	// RevenueFact is the client for interacting with the RevenueFact builders.
@@ -156,6 +158,8 @@ type Tx struct {
 	SubscriptionPhase *SubscriptionPhaseClient
 	// SubscriptionSchedule is the client for interacting with the SubscriptionSchedule builders.
 	SubscriptionSchedule *SubscriptionScheduleClient
+	// Suggestion is the client for interacting with the Suggestion builders.
+	Suggestion *SuggestionClient
 	// SystemEvent is the client for interacting with the SystemEvent builders.
 	SystemEvent *SystemEventClient
 	// Task is the client for interacting with the Task builders.
@@ -376,6 +380,7 @@ func (tx *Tx) init() {
 	tx.Price = NewPriceClient(tx.config)
 	tx.PriceUnit = NewPriceUnitClient(tx.config)
 	tx.Product = NewProductClient(tx.config)
+	tx.Promise = NewPromiseClient(tx.config)
 	tx.Refund = NewRefundClient(tx.config)
 	tx.RevenueFact = NewRevenueFactClient(tx.config)
 	tx.ScheduledTask = NewScheduledTaskClient(tx.config)
@@ -386,6 +391,7 @@ func (tx *Tx) init() {
 	tx.SubscriptionPause = NewSubscriptionPauseClient(tx.config)
 	tx.SubscriptionPhase = NewSubscriptionPhaseClient(tx.config)
 	tx.SubscriptionSchedule = NewSubscriptionScheduleClient(tx.config)
+	tx.Suggestion = NewSuggestionClient(tx.config)
 	tx.SystemEvent = NewSystemEventClient(tx.config)
 	tx.Task = NewTaskClient(tx.config)
 	tx.TaxApplied = NewTaxAppliedClient(tx.config)

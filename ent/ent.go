@@ -73,6 +73,7 @@ import (
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
+	"github.com/flexprice/flexprice/ent/promise"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/revenuefact"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -83,6 +84,8 @@ import (
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
 	"github.com/flexprice/flexprice/ent/subscriptionphase"
 	"github.com/flexprice/flexprice/ent/subscriptionschedule"
+
+	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	"github.com/flexprice/flexprice/ent/task"
 	"github.com/flexprice/flexprice/ent/taxapplied"
@@ -218,6 +221,7 @@ func checkColumn(t, c string) error {
 			price.Table:                            price.ValidColumn,
 			priceunit.Table:                        priceunit.ValidColumn,
 			product.Table:                          product.ValidColumn,
+			promise.Table:                          promise.ValidColumn,
 			refund.Table:                           refund.ValidColumn,
 			revenuefact.Table:                      revenuefact.ValidColumn,
 			scheduledtask.Table:                    scheduledtask.ValidColumn,
@@ -228,6 +232,7 @@ func checkColumn(t, c string) error {
 			subscriptionpause.Table:                subscriptionpause.ValidColumn,
 			subscriptionphase.Table:                subscriptionphase.ValidColumn,
 			subscriptionschedule.Table:             subscriptionschedule.ValidColumn,
+			entsuggestion.Table:                    entsuggestion.ValidColumn,
 			systemevent.Table:                      systemevent.ValidColumn,
 			task.Table:                             task.ValidColumn,
 			taxapplied.Table:                       taxapplied.ValidColumn,
