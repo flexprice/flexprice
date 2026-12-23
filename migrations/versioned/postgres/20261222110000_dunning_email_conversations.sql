@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS "email_threads" (
 
 -- The table is new and empty, so plain (non-concurrent) index builds are instant.
 
--- An invoice's conversations, most recent first.
-CREATE INDEX IF NOT EXISTS "idx_email_threads_entity_activity"
-  ON "email_threads" ("tenant_id", "environment_id", "entity_type", "entity_id", "last_message_at" DESC);
+-- An invoice's conversations. It has one or two, so they are sorted after the lookup.
+CREATE INDEX IF NOT EXISTS "idx_email_threads_entity"
+  ON "email_threads" ("tenant_id", "environment_id", "entity_type", "entity_id");
 
 -- One row per provider thread in a mailbox, so a replayed webhook finds the existing thread.
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_email_threads_provider_thread"

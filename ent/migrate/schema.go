@@ -1535,14 +1535,6 @@ var (
 				},
 			},
 			{
-				Name:    "idx_email_log_thread_provider_message",
-				Unique:  true,
-				Columns: []*schema.Column{EmailLogsColumns[27], EmailLogsColumns[19]},
-				Annotation: &entsql.IndexAnnotation{
-					Where: "((email_thread_id IS NOT NULL) AND (provider_message_id IS NOT NULL))",
-				},
-			},
-			{
 				Name:    "idx_email_log_thread_sent_at",
 				Unique:  false,
 				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7], EmailLogsColumns[27], EmailLogsColumns[22]},
@@ -1580,14 +1572,9 @@ var (
 		PrimaryKey: []*schema.Column{EmailThreadsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "idx_email_threads_entity_activity",
+				Name:    "idx_email_threads_entity",
 				Unique:  false,
-				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[8], EmailThreadsColumns[9], EmailThreadsColumns[15]},
-				Annotation: &entsql.IndexAnnotation{
-					DescColumns: map[string]bool{
-						EmailThreadsColumns[15].Name: true,
-					},
-				},
+				Columns: []*schema.Column{EmailThreadsColumns[1], EmailThreadsColumns[7], EmailThreadsColumns[8], EmailThreadsColumns[9]},
 			},
 			{
 				Name:    "idx_email_threads_provider_thread",

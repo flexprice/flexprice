@@ -83,9 +83,8 @@ func (EmailThread) Fields() []ent.Field {
 
 func (EmailThread) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("tenant_id", "environment_id", "entity_type", "entity_id", "last_message_at").
-			StorageKey("idx_email_threads_entity_activity").
-			Annotations(entsql.DescColumns("last_message_at")),
+		index.Fields("tenant_id", "environment_id", "entity_type", "entity_id").
+			StorageKey("idx_email_threads_entity"),
 		index.Fields("tenant_id", "environment_id", "connection_id", "provider_thread_id").
 			Unique().
 			StorageKey("idx_email_threads_provider_thread").

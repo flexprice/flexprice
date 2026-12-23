@@ -17,10 +17,6 @@ const Idx_email_log_auto_once = "idx_email_log_auto_once"
 // when a manual send repeats an idempotency key.
 const Idx_email_log_idempotency_key = "idx_email_log_idempotency_key"
 
-// Idx_email_log_thread_provider_message is exported so the repository can name the conflict that drops a provider
-// message already recorded in a dunning thread.
-const Idx_email_log_thread_provider_message = "idx_email_log_thread_provider_message"
-
 // EmailLog holds the schema definition for one email sent to a customer, or received from one in a dunning thread.
 type EmailLog struct {
 	ent.Schema
@@ -177,7 +173,7 @@ func (EmailLog) Fields() []ent.Field {
 
 func (EmailLog) Indexes() []ent.Index {
 	return []ent.Index{
-		// One email per provider message.
+		// One email per provider message, so a redelivered dunning thread message is recorded once.
 		index.Fields("provider", "provider_message_id").
 			Unique().
 			Annotations(entsql.IndexWhere("provider_message_id IS NOT NULL")),
@@ -204,11 +200,6 @@ func (EmailLog) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id").
 			StorageKey("idx_email_log_nylas_unrecorded_thread").
 			Annotations(entsql.IndexWhere("((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)")),
-		// A provider message is recorded once per dunning thread, whichever path sees it first.
-		index.Fields("email_thread_id", "provider_message_id").
-			Unique().
-			StorageKey(Idx_email_log_thread_provider_message).
-			Annotations(entsql.IndexWhere("((email_thread_id IS NOT NULL) AND (provider_message_id IS NOT NULL))")),
 		// A dunning thread's messages in order.
 		index.Fields("tenant_id", "environment_id", "email_thread_id", "sent_at").
 			StorageKey("idx_email_log_thread_sent_at").
