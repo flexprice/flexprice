@@ -653,21 +653,53 @@ func (s *SubscriptionChangeServiceTestSuite) TestPreviewQuotesPricesExecuteAttac
 	}
 }
 
-// A change execute refuses must not be quoted.
-func (s *SubscriptionChangeServiceTestSuite) TestPreviewRefusesPlanWithoutMatchingPrice() {
+// A period-end change is refused when it is scheduled, not left to fail at renewal.
+func (s *SubscriptionChangeServiceTestSuite) TestPlanWithoutMatchingPriceIsRefused() {
+	for _, changeAt := range []types.ScheduleType{types.ScheduleTypeImmediate, types.ScheduleTypePeriodEnd} {
+		s.Run(string(changeAt), func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+
+			currentPlan := s.createTestPlan("Current", decimal.NewFromInt(10))
+			yearlyPlan := s.createTestPlanWithBilling("Yearly", decimal.NewFromInt(200), types.BILLING_PERIOD_ANNUAL)
+			sub := s.createTestSubscription(currentPlan.ID, s.createTestCustomer().ID)
+			req := s.createSubscriptionChangeRequest(yearlyPlan.ID, types.ProrationBehaviorNone)
+			req.ChangeAt = lo.ToPtr(changeAt)
+
+			_, previewErr := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, req)
+			_, executeErr := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+
+			s.Require().True(ierr.IsValidation(executeErr))
+			s.ErrorContains(executeErr, "no prices found for entity")
+			s.EqualError(previewErr, executeErr.Error())
+
+			schedule, err := s.GetStores().SubscriptionScheduleRepo.GetPendingBySubscriptionAndType(
+				ctx, sub.ID, types.SubscriptionScheduleChangeTypePlanChange)
+			s.Require().NoError(err)
+			s.Nil(schedule)
+		})
+	}
+}
+
+// A period-end change to a plan with a matching price is still scheduled.
+func (s *SubscriptionChangeServiceTestSuite) TestPeriodEndChangeWithMatchingPriceIsScheduled() {
 	ctx := s.GetContext()
 
 	currentPlan := s.createTestPlan("Current", decimal.NewFromInt(10))
 	yearlyPlan := s.createTestPlanWithBilling("Yearly", decimal.NewFromInt(200), types.BILLING_PERIOD_ANNUAL)
 	sub := s.createTestSubscription(currentPlan.ID, s.createTestCustomer().ID)
 	req := s.createSubscriptionChangeRequest(yearlyPlan.ID, types.ProrationBehaviorNone)
+	req.BillingPeriod = types.BILLING_PERIOD_ANNUAL
+	req.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
 
-	_, previewErr := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, req)
-	_, executeErr := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+	resp, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+	s.Require().NoError(err)
 
-	s.Require().True(ierr.IsValidation(executeErr))
-	s.ErrorContains(executeErr, "no prices found for entity")
-	s.EqualError(previewErr, executeErr.Error())
+	schedule, err := s.GetStores().SubscriptionScheduleRepo.GetPendingBySubscriptionAndType(
+		ctx, sub.ID, types.SubscriptionScheduleChangeTypePlanChange)
+	s.Require().NoError(err)
+	s.Require().NotNil(schedule)
+	s.Equal(lo.FromPtr(resp.ScheduleID), schedule.ID)
 }
 
 func (s *SubscriptionChangeServiceTestSuite) TestCreateSubscriptionHonoursPreGeneratedID() {
