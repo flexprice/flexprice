@@ -317,9 +317,19 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
 		status := entryStatusForDate(lastDay, openMonthStart)
+		// The open month's preview counts billing up to now, so a void or credit note posted today shows at once.
+		billingBy, voidedBy := lastDay, localMidnight(monthEnd, loc)
+		if status == types.JournalEntryStatusPreview {
+			billingBy, voidedBy = today, asOf
+		}
 		prior := recognizedBy(entries, lastDay)
-		cnDeferred := creditNoteDeferredDebit(cnEntries, lastDay)
-		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior).Round(precision).Sub(prior)
+		earned := decimal.Zero
+		voided := inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(voidedBy)
+		if !voided {
+			cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy)
+			earned = invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior)
+		}
+		delta := earned.Round(precision).Sub(prior)
 
 		e := domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).
@@ -399,13 +409,10 @@ func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) 
 }
 
 // invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
-// its service period; a top-up earns nothing here, and a voided invoice nothing from its void on.
-// e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33; voided Jan 20 → 0 at Jan 31.
+// its service period; a top-up earns nothing here. The caller zeroes it from a void on.
+// e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33.
 func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal) decimal.Decimal {
 	if inv.Metadata["wallet_transaction_id"] != "" {
-		return decimal.Zero
-	}
-	if inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(asOf) {
 		return decimal.Zero
 	}
 

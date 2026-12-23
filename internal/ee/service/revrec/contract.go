@@ -199,7 +199,12 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		for i, monthEnd := range ends {
 			lastDay := monthEnd.AddDate(0, 0, -1)
 			status := entryStatusForDate(lastDay, openMonthStart)
-			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(lastDay); next++ {
+			// The open month's preview counts billing posted today, so a void or credit note shows at once.
+			billingBy := lastDay
+			if status == types.JournalEntryStatusPreview {
+				billingBy = today
+			}
+			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(billingBy); next++ {
 				pos.add(pobSums[next])
 			}
 			toRecognize, toOffset := computeMonth(pos, earned[i][p.ID()].Round(precision))

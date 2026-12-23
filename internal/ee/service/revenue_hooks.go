@@ -52,14 +52,10 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 		if err := params.BillingJournalService.PostInvoice(ctx, inv); err != nil {
 			return err
 		}
-		switch {
-		case c != nil:
-			return startRecognition(ctx, models.RevenueRecognitionInput{ContractID: c.ID()})
-		case c == nil && subscriptionID != "":
-			// A standalone subscription's invoices are recognized by a run over their customer.
-			return startRecognition(ctx, models.RevenueRecognitionInput{CustomerID: inv.CustomerID})
+		if subscriptionID == "" {
+			return nil
 		}
-		return nil
+		return startRecognitionFor(ctx, c, inv.CustomerID)
 	})
 }
 
@@ -92,7 +88,18 @@ func postCreditNoteJournal(ctx context.Context, params ServiceParams, creditNote
 		if err != nil {
 			return err
 		}
-		return params.BillingJournalService.PostCreditNote(ctx, cn)
+		if err := params.BillingJournalService.PostCreditNote(ctx, cn); err != nil {
+			return err
+		}
+		subscriptionID := lo.FromPtr(cn.SubscriptionID)
+		if subscriptionID == "" {
+			return nil
+		}
+		c, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
+		if err != nil {
+			return err
+		}
+		return startRecognitionFor(ctx, c, cn.CustomerID)
 	})
 }
 
@@ -142,13 +149,17 @@ func asyncRevenueFactsUpdate(ctx context.Context, params ServiceParams, op, invo
 // Every subscription lifecycle site calls this one helper.
 func NotifySubscriptionChanged(ctx context.Context, params ServiceParams, subscriptionID string) {
 	asyncRevRecUpdate(ctx, params, "subscription sync", subscriptionID, func(ctx context.Context) error {
-		_, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
-		return err
+		c, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
+		if err != nil {
+			return err
+		}
+		// A standalone subscription's revenue comes from its invoices, which start their own runs.
+		return startRecognitionFor(ctx, c, "")
 	})
 }
 
-// recognitionDelay holds a run after an invoice posts, so the other invoices of the same billing run,
-// a backdated activation's catch-up say, post first and one run recognizes them all.
+// recognitionDelay holds a run after a billing change, so the other changes of the same billing run, a backdated
+// activation's catch-up say, post first and one run recognizes them all.
 const recognitionDelay = 10 * time.Second
 
 // startRecognition starts a recognition run for the contract or customer in `in` after recognitionDelay; a run already
@@ -165,6 +176,18 @@ func startRecognition(ctx context.Context, in models.RevenueRecognitionInput) er
 		StartDelay: recognitionDelay,
 	}, types.TemporalRevenueRecognitionWorkflow, in)
 	return err
+}
+
+// startRecognitionFor starts a run over the contract's revenue, or with no contract, over the customer's standalone
+// invoices; an empty customer starts none.
+func startRecognitionFor(ctx context.Context, c *domainContract.Contract, customerID string) error {
+	switch {
+	case c != nil:
+		return startRecognition(ctx, models.RevenueRecognitionInput{ContractID: c.ID()})
+	case customerID != "":
+		return startRecognition(ctx, models.RevenueRecognitionInput{CustomerID: customerID})
+	}
+	return nil
 }
 
 // syncSubscriptionRevRec updates the subscription's contract and POBs, if it has a contract, and returns the contract;
