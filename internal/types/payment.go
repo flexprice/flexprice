@@ -38,6 +38,11 @@ func (s PaymentStatus) IsCollectable() bool {
 	return s == PaymentStatusPending || s == PaymentStatusFailed
 }
 
+// SettlesInvoice reports whether an invoice in this payment status is fully paid.
+func (s PaymentStatus) SettlesInvoice() bool {
+	return s == PaymentStatusSucceeded || s == PaymentStatusOverpaid
+}
+
 // BlocksDraftChanges reports whether a payment is underway or has already paid part of a draft invoice.
 func (s PaymentStatus) BlocksDraftChanges() bool {
 	return s == PaymentStatusPending || s == PaymentStatusProcessing || s == PaymentStatusSucceeded

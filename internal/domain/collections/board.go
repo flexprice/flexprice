@@ -27,6 +27,8 @@ type InvoiceFilter struct {
 	Column     types.CollectionsColumnKey
 	Statuses   []types.ReminderStatus
 	CustomerID string
+	// AwaitingReply keeps only invoices awaiting a reply (true), drops them (false), or ignores reply state (nil).
+	AwaitingReply *bool
 }
 
 type CurrencyTotal struct {
@@ -55,6 +57,8 @@ type ReminderSummary struct {
 	InvoiceCount  int
 	CustomerCount int
 	Statuses      map[types.ReminderStatus]int
+	// Replies counts the invoices awaiting a reply to their customer.
+	Replies int
 }
 
 type columnSummaryBuilder struct {
@@ -166,6 +170,11 @@ func (b *reminderSummaryBuilder) WithCounts(invoices, customers int) *reminderSu
 
 func (b *reminderSummaryBuilder) WithStatuses(statuses map[types.ReminderStatus]int) *reminderSummaryBuilder {
 	b.s.Statuses = statuses
+	return b
+}
+
+func (b *reminderSummaryBuilder) WithReplies(replies int) *reminderSummaryBuilder {
+	b.s.Replies = replies
 	return b
 }
 

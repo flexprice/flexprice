@@ -44,6 +44,7 @@ var boardColumns = []boardColumnMeta{
 	{types.CollectionsColumnNotDue, "Sent, not due", "Invoices out, still within terms"},
 	{types.CollectionsColumnOverdue, "Overdue, waiting on you", "Reminder drafted, needs your approval"},
 	{types.CollectionsColumnChasing, "Reminder approved", "Approved, waiting to be sent"},
+	{types.CollectionsColumnReplied, "Customer replied", "A customer reply is waiting for you"},
 	{types.CollectionsColumnHeld, "Held", "Promised to pay, disputed or on hold"},
 	{types.CollectionsColumnPaidThisWeek, "Paid this week", "Matched to a payment in the last 7 days"},
 }
@@ -146,8 +147,9 @@ func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto
 	}
 
 	filter := collections.InvoiceFilter{
-		Column:   column,
-		Statuses: types.ColumnStatuses(column),
+		Column:        column,
+		Statuses:      types.ColumnStatuses(column),
+		AwaitingReply: types.ColumnAwaitingReply(column),
 	}
 
 	invoices, hasMore, err := s.CollectionsRepo.ListInvoicesWithReminders(ctx, boardQuery(asOf, req), filter, req.PageOffset(), req.PageLimit())
@@ -252,6 +254,8 @@ func cardOf(column types.CollectionsColumnKey, asOf time.Time, r collections.Inv
 		if r.Reminder != nil {
 			card.ReminderStatusReason = r.Reminder.StatusReason
 		}
+		card.ReplyCount = r.ReplyCount
+		card.LastReplyAt = r.LastReplyAt
 	}
 
 	return card

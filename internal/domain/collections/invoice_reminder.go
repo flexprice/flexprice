@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/types"
@@ -39,6 +41,12 @@ func (r *InvoiceReminder) Original() Metadata {
 		_ = json.Unmarshal(raw, &original)
 	}
 	return original
+}
+
+// SavedTextEdited is whether the saved text was typed, and false for ok when the reminder predates the flag.
+func (r *InvoiceReminder) SavedTextEdited() (typed, ok bool) {
+	typed, ok = r.Metadata["text_edited"].(bool)
+	return typed, ok
 }
 
 // Edited reports whether the text differs from what the system wrote.
@@ -76,6 +84,12 @@ func (b *invoiceReminderBuilder) WithOriginal(tone types.ReminderTone, subject, 
 	return b
 }
 
+// WithTextEdited records whether the saved text was typed, beside the original.
+func (b *invoiceReminderBuilder) WithTextEdited(typed bool) *invoiceReminderBuilder {
+	b.r.Metadata = lo.Assign(map[string]interface{}{}, b.r.Metadata, map[string]interface{}{"text_edited": typed})
+	return b
+}
+
 func (b *invoiceReminderBuilder) WithMetadata(metadata map[string]interface{}) *invoiceReminderBuilder {
 	b.r.Metadata = metadata
 	return b
@@ -96,6 +110,9 @@ type InvoiceWithReminder struct {
 	DueDate         *time.Time
 	PaidAt          *time.Time
 	Reminder        *InvoiceReminder
+	// ReplyCount and LastReplyAt count the customer's replies in the invoice's email threads.
+	ReplyCount  int
+	LastReplyAt *time.Time
 }
 
 type invoiceWithReminderBuilder struct {
@@ -131,6 +148,11 @@ func (b *invoiceWithReminderBuilder) WithReminder(reminder *InvoiceReminder) *in
 	return b
 }
 
+func (b *invoiceWithReminderBuilder) WithReplies(count int, last *time.Time) *invoiceWithReminderBuilder {
+	b.r.ReplyCount, b.r.LastReplyAt = count, last
+	return b
+}
+
 func (b *invoiceWithReminderBuilder) Build() *InvoiceWithReminder {
 	return b.r
 }
@@ -140,4 +162,7 @@ type InvoiceReminderRepository interface {
 	Create(ctx context.Context, reminder *InvoiceReminder) error
 	CreateMany(ctx context.Context, reminders []*InvoiceReminder) error
 	Update(ctx context.Context, reminder *InvoiceReminder, previous *InvoiceReminder) error
+	// AwaitingReplySince reports whether the invoice awaits an answer to a customer reply recorded after since.
+	// Inside a transaction it locks the case row, so a reply cannot be recorded until the transaction ends.
+	AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
 }
