@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -96,6 +97,62 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		return err
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
+}
+
+// A thread first recorded while a settlement holds the invoice cannot read the invoice as still owed: it waits for
+// the settlement (here, until its lock timeout), and once the payment commits it records the thread closed.
+func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	p := ServiceParams{DB: db, Logger: log, EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: entrepo.NewInvoiceRepository(db, log)}
+	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_settle"
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+	invoiceID := types.GenerateUUIDWithPrefix("inv")
+	_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
+		currency, amount_due, amount_paid, amount_remaining, subtotal, total, adjustment_amount, refunded_amount, total_tax, total_discount,
+		total_prepaid_credits_applied, invoice_status, payment_status)
+		VALUES ($1, $2, $3, 'published', now(), now(), 'cust_1', 'ONE_OFF', 'usd', 100, 0, 100, 100, 100, 0, 0, 0, 0, 0, 'FINALIZED', 'PENDING')`,
+		invoiceID, tenantID, envID)
+	require.NoError(t, err)
+	connID := types.GenerateUUIDWithPrefix("conn")
+	_, err = raw.Exec(`INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', '{}', now(), now())`, connID, tenantID, envID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_threads", "invoices", "connections"} {
+			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+		}
+	})
+	record := func(lockTimeout string) error {
+		return db.WithTx(ctx, func(txCtx context.Context) error {
+			if err := lockInvoiceConversation(txCtx, p, invoiceID); err != nil {
+				return err
+			}
+			// Set after the conversation lock, which sets its own lock_timeout.
+			if _, err := db.Writer(txCtx).ExecContext(txCtx, `SET LOCAL lock_timeout = '`+lockTimeout+`'`); err != nil {
+				return err
+			}
+			_, err := recordInvoiceThread(txCtx, p, &emailthread.EmailThread{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice,
+				EntityID: invoiceID, ConnectionID: &connID, Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + invoiceID,
+			})
+			return err
+		})
+	}
+
+	// The settlement has updated the invoice and not committed yet; its thread closure runs before the commit.
+	settlement, err := raw.Begin()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = settlement.Rollback() }) // runs before the deletes, which would wait on its lock
+	_, err = settlement.Exec(`UPDATE invoices SET payment_status = 'SUCCEEDED', amount_remaining = 0, amount_paid = 100
+		WHERE id = $1 AND tenant_id = $2`, invoiceID, tenantID)
+	require.NoError(t, err)
+	require.Error(t, record("200ms"), "the thread waits for the settlement instead of reading the invoice as owed")
+	require.NoError(t, settlement.Commit())
+
+	require.NoError(t, record("5s"))
+	var status string
+	require.NoError(t, raw.QueryRow(`SELECT thread_status FROM email_threads WHERE tenant_id = $1 AND entity_id = $2`, tenantID, invoiceID).Scan(&status))
+	require.Equal(t, string(types.EmailThreadStatusClosed), status)
 }
 
 // A customer message is stored once per thread: a second delivery to the same thread is dropped. Provider message ids

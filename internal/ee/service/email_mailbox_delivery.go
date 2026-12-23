@@ -40,12 +40,12 @@ func (s *emailNotificationService) deliverFromMailbox(ctx context.Context, e *em
 		// next dispatch, composed for the shared sender.
 		return s.fallBackAfterComposing(ctx, e, err)
 	}
-	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed, resumed: mailboxMayHaveSent(e)}
-
 	// Saved before the send so it survives a crash mid-send: see mailboxKeyExpired.
-	if err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID, grantID); err != nil {
+	mayHaveSent, err := s.noteMailboxKeyUse(ctx, e.ID, conn.ID, grantID)
+	if err != nil {
 		return err
 	}
+	send := &mailboxSend{conn: conn, email: outboundFor(e, composed), composed: composed, resumed: mayHaveSent}
 	var attempt mailboxAttempt
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return s.sendFromMailboxLocked(txCtx, e.ID, client, grantID, send, &attempt)
@@ -257,9 +257,13 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 // retry of a send that may have gone out could send it twice, so it is not retried.
 const mailboxKeyWindow = 50 * time.Minute
 
-// noteMailboxKeyUse records when the email's current idempotency key is first sent, committed before the send.
-func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, connectionID, grantID string) error {
-	return s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+// noteMailboxKeyUse records when the email's current idempotency key is first sent, committed before the send. It
+// reports whether the locked row already showed an attempt that may have sent, as another worker's can after this
+// one read the email.
+func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, connectionID, grantID string) (bool, error) {
+	mayHaveSent := false
+	err := s.transition(ctx, id, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		mayHaveSent = mailboxMayHaveSent(cur)
 		// Not while waiting out a rate limit: the key's window starts with its first real send.
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued || !sameMailbox(cur, connectionID) ||
 			cur.Metadata[emailMetaKeyFirstUsed] != "" || mailboxBackingOff(cur) {
@@ -272,6 +276,7 @@ func (s *emailNotificationService) noteMailboxKeyUse(ctx context.Context, id, co
 		})
 		return &next
 	})
+	return mayHaveSent, err
 }
 
 // mailboxKeyExpired reports an email whose current key was first sent longer ago than Nylas deduplicates.

@@ -125,6 +125,7 @@ type reminderFixture struct {
 	settings  *testutil.InMemorySettingsStore
 	conns     *testutil.InMemoryConnectionStore
 	tokens    *testutil.InMemoryHostedInvoiceTokenStore
+	subs      *testutil.InMemorySubscriptionStore
 	hostedURL string
 	// pdf is what the invoice PDF renders to; nil makes rendering fail.
 	pdf     []byte
@@ -142,6 +143,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
 		logs: testutil.NewInMemoryEmailLogStore(), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
 		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
+		subs: testutil.NewInMemorySubscriptionStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
@@ -175,7 +177,7 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
-		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens,
+		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs,
 		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
 		Config: &config.Configuration{
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},
@@ -796,6 +798,36 @@ func TestReminder_PaidInvoiceHidesItsReminderAndTenantsAreIsolated(t *testing.T)
 	requireKind(t, err, ierr.ErrNotFound)
 	_, err = f.svc.UpdateReminder(ctxA, "a1", setStatus(types.ReminderStatusPending, ""))
 	requireKind(t, err, ierr.ErrNotFound)
+}
+
+// An invoice whose customer replied, still unanswered, is listed under needs_reply only: its status tab neither lists
+// nor counts it, while the overall counts still cover it.
+func TestReminder_RepliedInvoiceLeavesItsStatusTab(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newReminderFixture(t, ctx)
+	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.example")
+	f.overdue(t, ctx, "a1", "cust_1", 100, 3)
+	f.overdue(t, ctx, "a2", "cust_1", 200, 3)
+	repliedAt := clock.Now().Add(-time.Hour)
+	f.reminders.SetAwaitingReply("a1", repliedAt)
+
+	list := func(status string) *dto.ListRemindersResponse {
+		resp, err := f.svc.List(ctx, &dto.ListRemindersRequest{Status: status})
+		require.NoError(t, err)
+		return resp
+	}
+	ids := func(resp *dto.ListRemindersResponse) []string {
+		return lo.Map(resp.Drafts, func(d dto.InvoiceReminderResponse, _ int) string { return d.InvoiceID })
+	}
+	replies := list(types.ReminderFilterNeedsReply)
+	require.Equal(t, []string{"a1"}, ids(replies))
+	require.Equal(t, 1, replies.Drafts[0].ReplyCount)
+	require.Equal(t, []string{"a2"}, ids(list(string(types.ReminderStatusPending))), "the status tab leaves it to Replies")
+
+	all := list("")
+	require.Equal(t, 1, all.Summary.Replies)
+	require.Equal(t, 1, all.Summary.ToReview, "the status tab counts what it lists")
+	require.Equal(t, 2, all.Summary.InvoiceCount, "the overall count still covers every overdue invoice")
 }
 
 func TestReminder_ListUsesTheCollectionsRepositoryAndDoesNotWrite(t *testing.T) {

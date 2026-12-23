@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
 	"github.com/flexprice/flexprice/internal/email/nylas"
@@ -382,12 +383,17 @@ func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
 
 func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		stripe        bool
-		button, other string
+		name   string
+		stripe bool
+		// activationPending makes the invoice the first of a subscription still incomplete, which the page refuses.
+		activationPending bool
+		payable           bool
+		button, other     string
 	}{
 		{name: "no gateway makes payment links", button: "View invoice: https://pay.test/hit_1.", other: "Pay invoice"},
-		{name: "stripe is connected", stripe: true, button: "Pay invoice: https://pay.test/hit_1.", other: "View invoice"},
+		{name: "stripe is connected", stripe: true, payable: true, button: "Pay invoice: https://pay.test/hit_1.", other: "View invoice"},
+		{name: "the page cannot take payment for the invoice", stripe: true, activationPending: true,
+			button: "View invoice: https://pay.test/hit_1.", other: "Pay invoice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, ctx := emailFixture(t, emailsOn)
@@ -402,13 +408,23 @@ func TestReminderEmail_LinksTheHostedInvoiceAndSaysPayOnlyWhereTheCustomerCanPay
 					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 				}))
 			}
+			if tc.activationPending {
+				require.NoError(t, f.subs.Create(ctx, &subscription.Subscription{
+					ID: "sub_1", CustomerID: "cust_1", SubscriptionStatus: types.SubscriptionStatusIncomplete,
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+				inv, err := f.invoices.Get(ctx, "a1")
+				require.NoError(t, err)
+				inv.SubscriptionID, inv.BillingReason = lo.ToPtr("sub_1"), string(types.InvoiceBillingReasonSubscriptionCreate)
+				require.NoError(t, f.invoices.Update(ctx, inv))
+			}
 			f.withEmail(t, ctx, emailsOn)
 
 			got, err := f.svc.Get(ctx, "a1")
 			require.NoError(t, err)
 			require.NotNil(t, got.EmailExtras)
 			require.True(t, strings.HasPrefix(got.EmailExtras.InvoiceURL, "https://pay.test/hit_1."), got.EmailExtras.InvoiceURL)
-			require.Equal(t, tc.stripe, got.EmailExtras.Payable, "the reminder shows the button its email will carry")
+			require.Equal(t, tc.payable, got.EmailExtras.Payable, "the reminder shows the button its email will carry")
 
 			_, err = f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 			require.NoError(t, err)
@@ -574,13 +590,31 @@ func TestReminderEmail_MailboxSendWaitsForItsKeyToBeStamped(t *testing.T) {
 
 	// Once the dispatch has committed the stamp, the locked send goes ahead through the mailbox, still connected.
 	liveMailbox(ctx, t, f, svc, "conn_gone", "grant")
-	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant"))
+	_, err = svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant")
+	require.NoError(t, err)
 	a = mailboxAttempt{}
 	_ = svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant", send, &a)
 	})
 	require.False(t, a.backingOff)
 	require.True(t, called, "a stamped key is sent")
+}
+
+// A worker holding the email as read before another worker stamped its key, which may then have sent it, learns of
+// that attempt from the locked row, so its own send is treated as resumed and the thread is read from the mailbox.
+func TestReminderEmail_MailboxKeyStampedByAnotherWorkerMeansTheSendMayBeOut(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	e := queueForMailbox(ctx, t, f, "billing@flex.test")
+	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
+
+	mayHaveSent, err := svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant")
+	require.NoError(t, err)
+	require.False(t, mayHaveSent, "the first attempt under the key")
+
+	require.Empty(t, e.Metadata[emailMetaKeyFirstUsed], "this worker's copy predates the stamp")
+	mayHaveSent, err = svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant")
+	require.NoError(t, err)
+	require.True(t, mayHaveSent, "the other worker's attempt may already be out")
 }
 
 // liveMailbox stores the mailbox as connected with the grant, as the locked send reads it.
@@ -606,7 +640,8 @@ func TestReminderEmail_MailboxSendStopsWhenTheMailboxWasArchived(t *testing.T) {
 	require.NoError(t, err)
 	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
 	conn := liveMailbox(ctx, t, f, svc, "conn_gone", "grant")
-	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant"))
+	_, err = svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant")
+	require.NoError(t, err)
 	send := &mailboxSend{conn: conn, composed: &composedEmail{}}
 
 	conn.Status = types.StatusArchived
@@ -738,7 +773,8 @@ func TestReminderEmail_MailboxSendIsNotRetriedThroughAReconnectedGrant(t *testin
 	svc := NewEmailNotificationService(f.params(f.reminders)).(*emailNotificationService)
 	send := &mailboxSend{conn: &connection.Connection{ID: "conn_gone"}, composed: &composedEmail{}}
 
-	require.NoError(t, svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant-before"))
+	_, err = svc.noteMailboxKeyUse(ctx, e.ID, "conn_gone", "grant-before")
+	require.NoError(t, err)
 	var a mailboxAttempt
 	require.NoError(t, svc.DB.WithTx(ctx, func(txCtx context.Context) error {
 		return svc.sendFromMailboxLocked(txCtx, e.ID, client, "grant-after", send, &a)

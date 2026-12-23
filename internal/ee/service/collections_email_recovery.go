@@ -324,20 +324,32 @@ func (s *reminderService) reconcileMarkedMailboxEmails(ctx context.Context) {
 			continue
 		}
 		s.Logger.Error(envCtx, "could not reconcile a mailbox email's thread", "error", err, "email_log_id", u.logID)
-		e, getErr := s.EmailLogRepo.Get(envCtx, u.logID)
-		if getErr != nil {
-			continue
+		s.afterFailedReconcile(envCtx, u.logID)
+	}
+}
+
+// mailboxReconcileCleanup bounds the writes after a failed reconcile, which run past the run's budget.
+const mailboxReconcileCleanup = 10 * time.Second
+
+// afterFailedReconcile sends a marked email that failed to reconcile to the back of the queue, or gives it up once a
+// week old. It runs even when the run's budget ran out, often why it failed: otherwise the email would stay first
+// in the queue and take every run's budget again.
+func (s *reminderService) afterFailedReconcile(ctx context.Context, logID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailboxReconcileCleanup)
+	defer cancel()
+	e, err := s.EmailLogRepo.Get(ctx, logID)
+	if err != nil {
+		s.Logger.Error(ctx, "could not read a mailbox email that failed to reconcile", "error", err, "email_log_id", logID)
+		return
+	}
+	thread := e.Metadata[emailMetaUnrecordedThread]
+	if e.SentAt != nil && clock.Now().Sub(*e.SentAt) > mailboxReconcileGiveUp {
+		if err := s.clearReconcileMark(ctx, logID, thread); err != nil {
+			s.Logger.Error(ctx, "could not stop reconciling a mailbox email", "error", err, "email_log_id", logID)
 		}
-		thread := e.Metadata[emailMetaUnrecordedThread]
-		if e.SentAt != nil && clock.Now().Sub(*e.SentAt) > mailboxReconcileGiveUp {
-			if clearErr := s.clearReconcileMark(envCtx, u.logID, thread); clearErr != nil {
-				s.Logger.Error(envCtx, "could not stop reconciling a mailbox email", "error", clearErr, "email_log_id", u.logID)
-			}
-			continue
-		}
-		// Sent to the back of the queue, so emails that keep failing do not hold the batch from the others.
-		if noteErr := s.noteReconcile(envCtx, u.logID, thread, emailMetaReconcileFailedAt, clock.Now().UTC().Format(time.RFC3339)); noteErr != nil {
-			s.Logger.Error(envCtx, "could not note a failed mailbox reconcile", "error", noteErr, "email_log_id", u.logID)
-		}
+		return
+	}
+	if err := s.noteReconcile(ctx, logID, thread, emailMetaReconcileFailedAt, clock.Now().UTC().Format(time.RFC3339)); err != nil {
+		s.Logger.Error(ctx, "could not note a failed mailbox reconcile", "error", err, "email_log_id", logID)
 	}
 }

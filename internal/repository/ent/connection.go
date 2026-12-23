@@ -966,7 +966,7 @@ func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grant
 }
 
 func (r *connectionRepository) HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error) {
-	span := StartRepositorySpan(ctx, "connection", "holds_grant_for_update", map[string]interface{}{"connection_id": id})
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "holds_grant_for_update", map[string]interface{}{"connection_id": id})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
@@ -991,7 +991,7 @@ func (r *connectionRepository) HoldsGrantForUpdate(ctx context.Context, id, gran
 // ListGrantHolders is a cross-tenant read, listed in AGENTS.md: the grant hash is the only scope a Nylas notification
 // carries. It reads the writer, so a grant stored moments ago is found.
 func (r *connectionRepository) ListGrantHolders(ctx context.Context, grantHash string) ([]*domainConnection.GrantHolder, error) {
-	span := StartRepositorySpan(ctx, "connection", "list_grant_holders", nil)
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "list_grant_holders", nil)
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `

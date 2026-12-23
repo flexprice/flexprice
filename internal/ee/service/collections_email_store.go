@@ -65,9 +65,10 @@ func lockThreadInvoice(ctx context.Context, p ServiceParams, threadID string) er
 
 // recordInvoiceThread records the invoice's dunning thread t, or moves on the live one of its provider thread; the
 // thread's provider_thread_id is the only record of the provider's thread. A thread first recorded once the invoice
-// is paid starts closed. It runs in the caller's transaction, after lockInvoiceConversation.
+// is paid starts closed. It runs in the caller's transaction, after lockInvoiceConversation. The invoice row is
+// locked, so a settlement either waits and then closes this thread, or commits before its status is read.
 func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.EmailThread) (string, error) {
-	inv, err := p.InvoiceRepo.GetWithoutLineItems(ctx, t.EntityID)
+	inv, err := p.InvoiceRepo.GetForUpdate(ctx, t.EntityID)
 	if err != nil {
 		return "", err
 	}

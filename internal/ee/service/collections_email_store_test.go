@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
@@ -9,6 +10,8 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -121,4 +124,49 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			require.Equal(t, tt.wantStatus, listed[0].Thread.ThreadStatus)
 		})
 	}
+}
+
+// failsFirstGrantLock fails the first grant lock it is asked for, as a transaction that loses its connection would.
+type failsFirstGrantLock struct {
+	connection.Repository
+	failed bool
+}
+
+func (r *failsFirstGrantLock) HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error) {
+	if !r.failed {
+		r.failed = true
+		return false, ierr.NewError("connection lost").Mark(ierr.ErrDatabase)
+	}
+	return r.Repository.HoldsGrantForUpdate(ctx, id, grantHash)
+}
+
+// One mailbox failing to be marked does not keep the expired grant's other mailboxes connected; the failure is still
+// returned so Nylas redelivers the notification.
+func TestMarkGrantDisconnected_TriesEveryMailboxOfTheGrant(t *testing.T) {
+	log := logger.NewNoopLogger()
+	enc, err := security.NewEncryptionService(&config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "grant-test-key"}}, log)
+	require.NoError(t, err)
+	conns := testutil.NewInMemoryConnectionStore()
+	for _, env := range []string{"env_a", "env_b"} {
+		ctx := reminderCtxFor("tenant_a", env)
+		require.NoError(t, conns.Create(ctx, &connection.Connection{
+			ID: "conn_" + env, ProviderType: types.SecretProviderNylas, EnvironmentID: env,
+			Metadata:  map[string]interface{}{"grant_hash": enc.Hash("grant-expired"), "sender_status": "connected"},
+			BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	svc := &reminderService{ServiceParams: ServiceParams{
+		Logger: log, DB: testutil.NewMockPostgresClient(log), EncryptionService: enc,
+		ConnectionRepo: &failsFirstGrantLock{Repository: conns},
+	}}
+
+	require.Error(t, svc.markGrantDisconnected(context.Background(), "grant-expired"))
+
+	statuses := []string{}
+	for _, env := range []string{"env_a", "env_b"} {
+		c, err := conns.Get(reminderCtxFor("tenant_a", env), "conn_"+env)
+		require.NoError(t, err)
+		statuses = append(statuses, metadataString(c.Metadata, "sender_status"))
+	}
+	require.ElementsMatch(t, []string{"connected", "reauth_required"}, statuses, "the mailbox after the failed one is still marked")
 }

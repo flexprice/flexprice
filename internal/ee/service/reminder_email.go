@@ -257,14 +257,20 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, s
 	return cur, nil
 }
 
-// invoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there. The gateway
-// only names the button, so a failed lookup keeps the link as View invoice.
+// invoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there, as the hosted
+// page decides it. The checks only name the button, so a failed lookup keeps the link as View invoice.
 func invoiceButton(ctx context.Context, params ServiceParams, inv *dto.InvoiceResponse) (string, bool, error) {
 	if err := NewInvoiceService(params).WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return "", false, err
 	}
 	if inv.HostedInvoiceURL == "" {
 		return "", false, nil
+	}
+	if err := NewInvoiceService(params).CheckInvoicePayable(ctx, inv); err != nil {
+		if !ierr.IsInvalidOperation(err) {
+			params.Logger.Info(ctx, "payability check failed, reminder links the invoice without Pay", "error", err, "invoice_id", inv.ID)
+		}
+		return inv.HostedInvoiceURL, false, nil
 	}
 	_, payable, err := paymentLinkGateway(ctx, params, inv)
 	if err != nil {

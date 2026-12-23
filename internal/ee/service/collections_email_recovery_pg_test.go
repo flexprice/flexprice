@@ -334,6 +334,21 @@ func TestResumedMailboxSendKeepsReadingItsThreadUntilItSucceeds(t *testing.T) {
 	require.True(t, paused)
 }
 
+// A reconcile that failed because the run's budget ran out still sends its email behind the others waiting, so it
+// cannot take every later run's budget again.
+func TestReconcileFailedAtTheBudgetStillMovesBehindTheOthers(t *testing.T) {
+	f := newRecoveryFixture(t)
+	logID := f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	budget, cancel := context.WithCancel(types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv))
+	cancel()
+
+	f.svc.afterFailedReconcile(budget, logID)
+
+	var failedAt sql.NullString
+	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'nylas_reconcile_failed_at' FROM email_logs WHERE id = $1`, logID).Scan(&failedAt))
+	require.True(t, failedAt.Valid, "noted though the run's context is done")
+}
+
 // A reminder sent from the mailbox shows in its thread as the person wrote it, with the files it carried; the layout
 // around the text stays only in the stored HTML.
 func TestMailboxReminderShowsInItsThreadAsWritten(t *testing.T) {
@@ -770,10 +785,13 @@ func TestConsoleReplyToOurOwnMessageReopensForASameSecondCustomerMessage(t *test
 	f := newRecoveryFixture(t)
 	ctx := context.Background()
 	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
-	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
-	threadID, replied := f.threadState(t)
 	// Provider dates are whole seconds; the reminder's is made one too, so the two can tie.
 	reminderSentAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// The customer's first message predates the reminder, so the reply covers it: only the same-second one can reopen.
+	first := f.reply("pthread-lost")
+	first.Date = reminderSentAt.Add(-time.Minute).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(ctx, first, false, false))
+	threadID, replied := f.threadState(t)
 	res, err := f.raw.Exec(`UPDATE email_logs SET sent_at = $2 WHERE email_thread_id = $1 AND provider_message_id = 'msg-out'
 		AND direction = 'outbound'`, threadID, reminderSentAt)
 	require.NoError(t, err)
@@ -781,6 +799,9 @@ func TestConsoleReplyToOurOwnMessageReopensForASameSecondCustomerMessage(t *test
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 	f.consoleAnswered(t, threadID, "msg-out")
+	require.NoError(t, f.svc.EmailThreadRepo.RecomputeReplyState(
+		types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv), threadID, "ar@flex.test"))
+	require.False(t, replied(), "the reply covers every message up to the reminder it answered")
 
 	same := f.reply("pthread-lost")
 	same.Date = reminderSentAt.Unix()

@@ -94,9 +94,11 @@ func (s *reminderService) ReplyToThread(ctx context.Context, invoiceID, threadID
 func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.EmailLog, threadID, providerMessageID string) (*dto.EmailMessageResponse, error) {
 	ctx = context.WithoutCancel(ctx) // Nylas accepted the reply; its record must land even if the request is cancelled
 	sentAt := clock.Now()
-	log.ProviderMessageID = &providerMessageID
-	log.SentAt = &sentAt
-	log.DeliveryStatus = types.EmailDeliveryStatusSent
+	sent := emaillog.NewEmailLogBuilder(log).
+		WithProviderMessageID(providerMessageID).
+		WithSentAt(sentAt).
+		WithDeliveryStatus(types.EmailDeliveryStatusSent).
+		Build()
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
@@ -105,7 +107,7 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err := s.EmailLogRepo.SupersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
 			return err
 		}
-		if err := s.EmailLogRepo.Update(txCtx, log); err != nil {
+		if err := s.EmailLogRepo.Update(txCtx, sent); err != nil {
 			return err
 		}
 		if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
@@ -123,7 +125,7 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			WithHint("The reply was sent but could not be recorded. Check the conversation before sending it again.").
 			Mark(ierr.ErrInternal)
 	}
-	return replyResponse(log), nil
+	return replyResponse(sent), nil
 }
 
 // replyResponse shows a sent console reply as the thread lists it.
@@ -232,8 +234,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 	uncertain := reached && replySendUncertain(sendErr)
 	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
 	if uncertain {
-		next = emaillog.NewEmailLogBuilder(log).Build()
-		next.Metadata[emailMetaSendUncertain] = "true"
+		next = emaillog.NewEmailLogBuilder(log).WithMetadata(emailMetaSendUncertain, "true").Build()
 	}
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {

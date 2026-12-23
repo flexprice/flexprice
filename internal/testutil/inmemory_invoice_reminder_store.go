@@ -40,6 +40,13 @@ func (s *InMemoryInvoiceReminderStore) SetAwaitingReply(invoiceID string, at tim
 	s.replies[invoiceID] = at
 }
 
+// awaitingReplies is when each invoice awaiting an answer last heard from its customer.
+func (s *InMemoryInvoiceReminderStore) awaitingReplies() map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return lo.Assign(map[string]time.Time{}, s.replies)
+}
+
 func (s *InMemoryInvoiceReminderStore) AwaitingReplySince(_ context.Context, invoiceID string, since time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
