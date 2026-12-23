@@ -4557,6 +4557,11 @@ func (s *invoiceService) RecalculateInvoiceAmounts(ctx context.Context, invoiceI
 		inv.PaymentStatus = types.PaymentStatusSucceeded
 	}
 
+	// Voiding an adjustment credit note can leave a settled invoice owing money again.
+	if inv.AmountRemaining.IsPositive() && inv.PaymentStatus.IsSettled() {
+		inv.PaymentStatus = types.PaymentStatusPending
+	}
+
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
