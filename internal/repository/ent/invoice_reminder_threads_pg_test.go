@@ -5,6 +5,7 @@ package ent_test
 import (
 	"context"
 	"fmt"
+	"hash/crc32"
 	"sort"
 	"strings"
 	"testing"
@@ -24,7 +25,8 @@ type threadSpec struct {
 	awaiting, archived bool
 	closed             bool
 	exchangeAt         *time.Time
-	// replies are the sent_at of the customer's published messages; the thread also gets an archived one and one of ours.
+	// replies are the sent_at of the customer's published messages; the thread also gets an archived one, one of ours,
+	// and a later unconfirmed copy from its own mailbox, stored inbound, which is not the customer's.
 	replies []time.Time
 }
 
@@ -33,6 +35,24 @@ type replyState struct {
 	awaiting  bool
 	count     int
 	lastReply *time.Time
+}
+
+// threadLog is one email log of a fixture thread.
+type threadLog struct {
+	direction, status, from string
+	at                      time.Time
+}
+
+// mailbox records the thread mailbox of the scope in ctx, ar@flex.test in every scope, and returns its connection id.
+func (f *reminderFixture) mailbox(t *testing.T, ctx context.Context) string {
+	t.Helper()
+	id := fmt.Sprintf("conn_%s_%08x", f.run, crc32.ChecksumIEEE([]byte(types.GetTenantID(ctx)+"/"+types.GetEnvironmentID(ctx))))
+	_, err := f.client.Writer(ctx).ExecContext(ctx, `INSERT INTO connections (id, tenant_id, environment_id, name, provider_type, metadata,
+		created_at, updated_at)
+		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', '{"email_address": "ar@flex.test"}'::jsonb, now(), now())
+		ON CONFLICT (id) DO NOTHING`, id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	require.NoError(t, err)
+	return id
 }
 
 func (f *reminderFixture) insertThread(t *testing.T, ctx context.Context, th threadSpec) {
@@ -46,27 +66,26 @@ func (f *reminderFixture) insertThread(t *testing.T, ctx context.Context, th thr
 	}
 	db := f.client.Writer(ctx)
 	_, err := db.ExecContext(ctx, `INSERT INTO email_threads (id, tenant_id, environment_id, status, created_at, updated_at, provider,
-		provider_thread_id, thread_status, awaiting_reply, last_exchange_at, entity_type, entity_id)
-		VALUES ($1, $2, $3, $4, now(), now(), 'nylas', $1, $5, $6, $7, 'invoice', $8)`,
-		th.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), status, threadStatus, th.awaiting, th.exchangeAt, th.invoice)
+		provider_thread_id, thread_status, awaiting_reply, last_exchange_at, entity_type, entity_id, connection_id)
+		VALUES ($1, $2, $3, $4, now(), now(), 'nylas', $1, $5, $6, $7, 'invoice', $8, $9)`,
+		th.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), status, threadStatus, th.awaiting, th.exchangeAt, th.invoice,
+		f.mailbox(t, ctx))
 	require.NoError(t, err)
-	logs := []struct {
-		direction, status string
-		at                time.Time
-	}{{"outbound", "published", f.asOf.Add(-time.Minute)}, {"inbound", "archived", f.asOf.Add(-time.Second)}}
+	logs := []threadLog{
+		{"outbound", "published", "ar@flex.test", f.asOf.Add(-time.Minute)},
+		{"inbound", "archived", "ap@acme.test", f.asOf.Add(-time.Second)},
+		{"inbound", "published", "AR@Flex.test", f.asOf.Add(time.Minute)},
+	}
 	for _, at := range th.replies {
-		logs = append(logs, struct {
-			direction, status string
-			at                time.Time
-		}{"inbound", "published", at})
+		logs = append(logs, threadLog{"inbound", "published", "ap@acme.test", at})
 	}
 	for k, l := range logs {
 		_, err := db.ExecContext(ctx, `INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id,
 			template_key, trigger, from_address, reply_to, to_addresses, subject, provider, delivery_status, direction, email_thread_id,
 			sent_at, metadata, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, 'invoice', $5, 'cust_a', 'customer_reply', 'inbound', 'ap@acme.test', '', '["ar@flex.test"]', 's',
+			VALUES ($1, $2, $3, $4, 'invoice', $5, 'cust_a', 'customer_reply', 'inbound', $9, '', '["ar@flex.test"]', 's',
 			        'nylas', 'received', $6, $7, $8, '{}'::jsonb, now(), now())`,
-			fmt.Sprintf("%s_m%d", th.id, k), types.GetTenantID(ctx), types.GetEnvironmentID(ctx), l.status, th.invoice, l.direction, th.id, l.at)
+			fmt.Sprintf("%s_m%d", th.id, k), types.GetTenantID(ctx), types.GetEnvironmentID(ctx), l.status, th.invoice, l.direction, th.id, l.at, l.from)
 		require.NoError(t, err)
 	}
 }

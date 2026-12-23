@@ -77,7 +77,7 @@ func newReminderFixture(t *testing.T) *reminderFixture {
 		asOf: time.Now().UTC().Truncate(time.Microsecond), run: run,
 	}
 	t.Cleanup(func() {
-		for _, table := range []string{"email_logs", "email_threads", "invoice_reminders", "invoices", "customers"} {
+		for _, table := range []string{"email_logs", "email_threads", "connections", "invoice_reminders", "invoices", "customers"} {
 			_, err := client.Writer(context.Background()).ExecContext(context.Background(),
 				"DELETE FROM "+table+" WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(f.ctx), types.GetTenantID(f.other)}))
 			require.NoError(t, err)
@@ -204,7 +204,7 @@ func (f *reminderFixture) seed(t *testing.T) {
 			number: "INV-ISO", remaining: 999999, total: 999999, due: f.at(-24 * time.Hour)})
 	}
 	t.Cleanup(func() {
-		for _, table := range []string{"email_logs", "email_threads", "invoice_reminders", "invoices", "customers"} {
+		for _, table := range []string{"email_logs", "email_threads", "connections", "invoice_reminders", "invoices", "customers"} {
 			_, err := f.client.Writer(context.Background()).ExecContext(context.Background(), "DELETE FROM "+table+" WHERE environment_id = $1", types.GetEnvironmentID(f.otherEnv))
 			require.NoError(t, err)
 		}

@@ -111,16 +111,9 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
 			return err
 		}
-		// Answering the customer takes the invoice out of Replies, unless they wrote again after the message answered;
-		// then a mailbox answer to that newer message, held while this reply was sending, applies instead.
-		newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
-		if err != nil {
-			return err
-		}
-		if newer {
-			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
-		}
-		return s.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, log.FromAddress)
+		// Its own copy is superseded above, so a mailbox answer held while it was sending is the merchant's and applies
+		// now, also to customer messages written before it but delivered later. Settling recomputes the state.
+		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
 	})
 	if err != nil {
 		// The log stays queued, so a retry with the same key also says to check the conversation. The cause is
