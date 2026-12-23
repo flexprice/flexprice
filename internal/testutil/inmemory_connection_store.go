@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -10,7 +11,8 @@ import (
 )
 
 type InMemoryConnectionStore struct {
-	store *InMemoryStore[*connection.Connection]
+	store   *InMemoryStore[*connection.Connection]
+	patchMu sync.Mutex
 }
 
 func NewInMemoryConnectionStore() *InMemoryConnectionStore {
@@ -127,6 +129,37 @@ func (s *InMemoryConnectionStore) UpdateBillingEntity(ctx context.Context, c *co
 	updated := copyConnection(existing)
 	updated.BillingEntityID = lo.EmptyableToPtr(lo.FromPtr(c.BillingEntityID))
 	return s.store.Update(ctx, c.ID, updated)
+}
+
+func (s *InMemoryConnectionStore) PatchMetadata(ctx context.Context, c *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
+	// One lock across the read, merge and write, so concurrent patches merge like the SQL update instead of one
+	// overwriting the other with a stale copy.
+	s.patchMu.Lock()
+	defer s.patchMu.Unlock()
+	existing, err := s.store.Get(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	updated := copyConnection(existing)
+	metadata := map[string]interface{}{}
+	for k, v := range existing.Metadata {
+		metadata[k] = v
+	}
+	for k, v := range patch {
+		metadata[k] = v
+	}
+	updated.Metadata = metadata
+	if secret != nil {
+		updated.EncryptedSecretData = *secret
+	}
+	if err := s.store.Update(ctx, c.ID, updated); err != nil {
+		return err
+	}
+	c.Metadata = metadata
+	if secret != nil {
+		c.EncryptedSecretData = *secret
+	}
+	return nil
 }
 
 func (s *InMemoryConnectionStore) Delete(ctx context.Context, connection *connection.Connection) error {
@@ -276,4 +309,16 @@ func cloneEntitySyncConfig(c *types.EntitySyncConfig) *types.EntitySyncConfig {
 	}
 	clone := *c
 	return &clone
+}
+
+func (s *InMemoryConnectionStore) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
+	item, err := s.store.Get(ctx, id)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	hash, _ := item.Metadata["grant_hash"].(string)
+	return item.Status == types.StatusPublished && hash == grantHash, nil
 }

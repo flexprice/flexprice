@@ -24,5 +24,12 @@ type Repository interface {
 	Update(ctx context.Context, connection *Connection) error
 	// UpdateBillingEntity saves only the connection's owning billing entity.
 	UpdateBillingEntity(ctx context.Context, connection *Connection) error
+	// PatchMetadata merges patch into the stored metadata in one statement, so keys it does not name keep their
+	// current values; secret, when not nil, replaces the stored secret. Unlike Update, it never writes back a stale
+	// read of the rest of the connection. connection.Metadata is updated to match.
+	PatchMetadata(ctx context.Context, connection *Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error
 	Delete(ctx context.Context, connection *Connection) error
+	// HoldsGrantForShare share-locks the connection until the surrounding transaction ends, so an archive waits for
+	// it, and reports whether it is still published with the grant whose hash is grantHash.
+	HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error)
 }

@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -527,6 +528,10 @@ func convertConnectionMetadataToMap(encryptedSecretData types.ConnectionMetadata
 			}
 			return result
 		}
+	case types.SecretProviderNylas:
+		if encryptedSecretData.Nylas != nil {
+			return map[string]interface{}{"grant_id": encryptedSecretData.Nylas.GrantID}
+		}
 	default:
 		// For other providers or unknown types, use generic format
 		if encryptedSecretData.Generic != nil {
@@ -657,6 +662,61 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 
 	SetSpanSuccess(span)
 	*c = *domainConnection.FromEnt(updated)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.deleteAllPublishedCache(ctx)
+	return nil
+}
+
+func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConnection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
+	span := StartRepositorySpan(ctx, "connection", "patch_metadata", map[string]interface{}{"connection_id": c.ID})
+	defer FinishSpan(span)
+
+	patchJSON, err := json.Marshal(patch)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
+	}
+	var secretJSON []byte
+	if secret != nil {
+		if secretJSON, err = json.Marshal(convertConnectionMetadataToMap(*secret, c.ProviderType)); err != nil {
+			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
+		}
+	}
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		UPDATE connections
+		SET metadata = coalesce(metadata, '{}'::jsonb) || $1::jsonb,
+		    encrypted_secret_data = coalesce($2::jsonb, encrypted_secret_data),
+		    updated_at = now(), updated_by = $3
+		WHERE id = $4 AND tenant_id = $5 AND environment_id = $6 AND status = 'published'
+		RETURNING metadata`,
+		string(patchJSON), nullableJSON(secretJSON), types.GetUserID(ctx), c.ID, c.TenantID, c.EnvironmentID)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			SetSpanError(span, err)
+			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+		}
+		return ierr.NewError("connection not found").
+			WithHintf("Connection with ID %s was not found", c.ID).
+			Mark(ierr.ErrNotFound)
+	}
+	var stored []byte
+	if err := rows.Scan(&stored); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
+	}
+	metadata := map[string]interface{}{}
+	if err := json.Unmarshal(stored, &metadata); err != nil {
+		return ierr.WithError(err).WithHint("Failed to read connection metadata").Mark(ierr.ErrDatabase)
+	}
+	c.Metadata = metadata
+	if secret != nil {
+		c.EncryptedSecretData = *secret
+	}
+	SetSpanSuccess(span)
 	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
 	r.deleteAllPublishedCache(ctx)
 	return nil
@@ -871,4 +931,31 @@ func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
 	afterCommit(ctx, func() {
 		r.redisCache.Delete(ctx, cache.GenerateKey(ctx, cache.PrefixPublishedConnections))
 	})
+}
+
+func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
+	span := StartRepositorySpan(ctx, "connection", "holds_grant_for_share", map[string]interface{}{"connection_id": id})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT status = 'published' AND metadata->>'grant_hash' = $4 FROM connections
+		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 FOR SHARE`,
+		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	holds := false
+	if rows.Next() {
+		if err := rows.Scan(&holds); err != nil {
+			SetSpanError(span, err)
+			return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
+	}
+	return holds, nil
 }
