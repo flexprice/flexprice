@@ -125,7 +125,7 @@ func (s *subscriptionChangeService) PreviewSubscriptionChange(
 	}
 
 	// Calculate next invoice preview
-	nextInvoice, err := s.calculateNextInvoicePreview(ctx, currentSub, targetPlan, effectiveDate, prorationDetails, req.ChangeAt)
+	nextInvoice, err := s.calculateNextInvoicePreview(ctx, currentSub, targetPlan, prorationDetails, req)
 	if err != nil {
 		logger.Error(ctx, "failed to calculate next invoice preview", "error", err)
 		return nil, err
@@ -559,16 +559,19 @@ func (s *subscriptionChangeService) calculateNextInvoicePreview(
 	ctx context.Context,
 	currentSub *subscription.Subscription,
 	targetPlan *plan.Plan,
-	effectiveDate time.Time,
 	prorationDetails *dto.ProrationDetails,
-	changeAt *types.ScheduleType,
+	req dto.SubscriptionChangeRequest,
 ) (*dto.InvoicePreview, error) {
-	// Get target plan prices
-	priceService := NewPriceService(s.serviceParams)
-	targetPricesResponse, err := priceService.GetPricesByPlanID(ctx, dto.GetPricesByPlanRequest{
-		PlanID:       targetPlan.ID,
-		AllowExpired: false,
-	})
+	// Execute creates the new subscription in the current currency on the requested cadence.
+	requestedSub := &subscription.Subscription{
+		Currency:           currentSub.Currency,
+		BillingPeriod:      req.BillingPeriod,
+		BillingPeriodCount: req.BillingPeriodCount,
+	}
+	subscriptionService := NewSubscriptionService(s.serviceParams)
+	targetPrices, err := subscriptionService.ValidateAndFilterPricesForSubscription(
+		ctx, targetPlan.ID, types.PRICE_ENTITY_TYPE_PLAN, requestedSub, nil, nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +580,7 @@ func (s *subscriptionChangeService) calculateNextInvoicePreview(
 	lineItems := []dto.InvoiceLineItemPreview{}
 	subtotal := decimal.Zero
 
-	for _, priceResp := range targetPricesResponse.Items {
+	for _, priceResp := range targetPrices {
 		p := priceResp.Price
 		if !p.Amount.IsZero() && p.Amount.GreaterThan(decimal.Zero) {
 			description := fmt.Sprintf("%s - %s", targetPlan.Name, p.Description)
@@ -612,7 +615,7 @@ func (s *subscriptionChangeService) calculateNextInvoicePreview(
 		LineItems: lineItems,
 	}
 
-	applySubscriptionChangePreviewCredit(preview, prorationDetails, changeAt)
+	applySubscriptionChangePreviewCredit(preview, prorationDetails, req.ChangeAt)
 
 	return preview, nil
 }
