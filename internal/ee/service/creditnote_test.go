@@ -931,6 +931,14 @@ func (s *CreditNoteServiceSuite) TestVoidCreditNote() {
 	// Each of these credit notes settles its invoice; voiding it owes the money again.
 	unpaidInvoiceID, unpaidSettlingCN := s.createSettlingCreditNote(0, 100)
 	partlyPaidInvoiceID, partlyPaidSettlingCN := s.createSettlingCreditNote(40, 60)
+	overpaidInvoiceID, overpaidSettlingCN := s.createSettlingCreditNote(40, 60)
+
+	// The customer then pays 30 more than is due.
+	overpaidInv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), overpaidInvoiceID)
+	s.Require().NoError(err)
+	overpaidInv.AmountPaid = decimal.NewFromInt(70)
+	overpaidInv.PaymentStatus = types.PaymentStatusOverpaid
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), overpaidInv))
 
 	tests := []struct {
 		name      string
@@ -960,6 +968,13 @@ func (s *CreditNoteServiceSuite) TestVoidCreditNote() {
 			id:                partlyPaidSettlingCN.ID,
 			invoiceID:         partlyPaidInvoiceID,
 			wantRemaining:     decimal.NewFromInt(60),
+			wantPaymentStatus: types.PaymentStatusPending,
+		},
+		{
+			name:              "void_reopens_overpaid_invoice",
+			id:                overpaidSettlingCN.ID,
+			invoiceID:         overpaidInvoiceID,
+			wantRemaining:     decimal.NewFromInt(30),
 			wantPaymentStatus: types.PaymentStatusPending,
 		},
 		{
