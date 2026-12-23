@@ -100,6 +100,11 @@ func (s *subscriptionService) resolvePlanChange(
 	if err != nil {
 		return nil, err
 	}
+	if req.IncludePriceIDs != nil {
+		if err := rejectPricesEndingBy(effectiveAt, targetPrices); err != nil {
+			return nil, err
+		}
+	}
 
 	r := &planChangeRequest{
 		currentSub:     sub,
@@ -163,6 +168,28 @@ func (s *subscriptionService) resolvePlanChange(
 	}
 
 	return r, nil
+}
+
+// rejectPricesEndingBy refuses listed prices that will have ended when the change takes effect. The price
+// lookup only drops prices that have ended by now, and a deferred change takes effect later.
+func rejectPricesEndingBy(effectiveAt time.Time, prices []*dto.PriceResponse) error {
+	var ending []string
+	for _, p := range prices {
+		if p.Price.EndDate != nil && !p.Price.EndDate.After(effectiveAt) {
+			ending = append(ending, p.Price.ID)
+		}
+	}
+	if len(ending) == 0 {
+		return nil
+	}
+
+	return ierr.NewErrorf("include_price_ids contains prices that end before the plan change takes effect: %v", ending).
+		WithHint("Remove the prices that end before the plan change takes effect, or make the change sooner.").
+		WithReportableDetails(map[string]any{
+			"price_ids":    ending,
+			"effective_at": effectiveAt,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // validatePlanChangeSubscriptionEntitlementGrant refuses a plan change that would break the subscription entitlement grant: a
