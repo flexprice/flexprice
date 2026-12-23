@@ -241,9 +241,9 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 		// A prorated period of a fixed charge costs less per unit at the same price. Rounding moves each
 		// amount by up to half the currency's smallest unit, so amount / quantity may differ by that much.
 		sameRate := line.Quantity.IsZero() == latest.Quantity.IsZero()
-		if sameRate {
+		if sameRate && !line.Quantity.IsZero() {
 			gap := line.Amount.Mul(latest.Quantity).Sub(latest.Amount.Mul(line.Quantity)).Abs()
-			sameRate = gap.LessThanOrEqual(halfUnit.Mul(line.Quantity.Add(latest.Quantity)))
+			sameRate = gap.LessThan(halfUnit.Mul(line.Quantity.Add(latest.Quantity)))
 		}
 		if lo.FromPtr(line.PriceID) != lo.FromPtr(latest.PriceID) || (isFixed && !sameRate) {
 			row.PriceID = nil

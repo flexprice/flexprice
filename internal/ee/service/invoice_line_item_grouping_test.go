@@ -273,6 +273,8 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false},
 		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
 		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false},
+		{"amounts no single price rounds to", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.01"), month(10, 20, 1, "0.02")}, "2", "0.03", true},
+		{"no seats and no charge in either month", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 0, "0")}, "0", "0", false},
 		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true},
 		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
 		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true},
