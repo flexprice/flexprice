@@ -54,7 +54,8 @@ spec:
               value: "api"
             - name: TMPDIR
               value: "/tmp"
-            {{- include "flexprice.env" . | nindent 12 }}
+            {{- /* Upgrades keep the first duplicate; emit each once. */}}
+            {{- include "flexprice.envExcept" (dict "ctx" . "extra" .Values.api.extraEnv) | nindent 12 }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -71,15 +71,12 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
-            {{- include "flexprice.env" $ | nindent 12 }}
+            {{- /* Upgrades keep the first duplicate; emit each once. */}}
+            {{- include "flexprice.envExcept" (dict "ctx" $ "extra" $cfg.extraEnv) | nindent 12 }}
             - name: FLEXPRICE_DEPLOYMENT_MODE
               value: "consumer"
             - name: TMPDIR
               value: "/tmp"
-            {{- /* Per-consumer env overrides — rendered AFTER flexprice.env so these
-                   win over the global .Values.extraEnv for duplicate keys (k8s
-                   last-wins). This is what isolates one consumer from another:
-                   distinct FLEXPRICE_*_ENABLED / _TOPIC / _CONSUMER_GROUP. */}}
             {{- with $cfg.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

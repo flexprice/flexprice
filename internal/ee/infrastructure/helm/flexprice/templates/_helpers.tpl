@@ -437,6 +437,24 @@ Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
 {{- end -}}
 
 {{/*
+flexprice.env minus names a workload's extraEnv overrides. Usage:
+  include "flexprice.envExcept" (dict "ctx" $ "extra" .Values.consumer.extraEnv)
+*/}}
+{{- define "flexprice.envExcept" -}}
+{{- if not .extra -}}
+{{- include "flexprice.env" .ctx -}}
+{{- else -}}
+{{- $drop := dict -}}
+{{- range (.extra | default list) }}{{- $_ := set $drop .name true }}{{- end -}}
+{{- $out := list -}}
+{{- range (include "flexprice.env" .ctx | fromYamlArray) -}}
+{{- if not (hasKey $drop .name) }}{{- $out = append $out . }}{{- end -}}
+{{- end -}}
+{{- if $out }}{{ toYaml $out }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Create environment variables from configuration.
 All service addresses are resolved via named templates above so this block stays clean.
 */}}
