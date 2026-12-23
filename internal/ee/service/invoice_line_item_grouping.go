@@ -105,19 +105,37 @@ func combineLinesByCharge(
 	}
 
 	rowByLine := make(map[*dto.InvoiceLineItemResponse]*dto.InvoiceLineItemResponse)
-	for _, sources := range linesByCharge {
+	charges := lo.Values(linesByCharge)
+	for len(charges) > 0 {
+		sources := charges[0]
+		charges = charges[1:]
 		slices.SortStableFunc(sources, func(a, b *dto.InvoiceLineItemResponse) int {
 			return a.PeriodStart.Compare(*b.PeriodStart)
 		})
 
-		// Charges over the same days bill the same usage twice, so adding their quantities would overstate it.
 		overlap := false
 		for i := 1; i < len(sources); i++ {
 			if sources[i].PeriodStart.Before(*sources[i-1].PeriodEnd) {
 				overlap = true
 			}
 		}
-		if len(sources) < 2 || overlap {
+		if overlap {
+			// Lines over the same days bill the same usage twice, so adding their quantities would overstate it.
+			// When they are several charges on one meter, each can still combine with its own price versions.
+			linesByRootPrice := make(map[string][]*dto.InvoiceLineItemResponse)
+			for _, line := range sources {
+				rootPriceID := lo.FromPtr(line.PriceID)
+				if p := pricesByID[rootPriceID]; p != nil {
+					rootPriceID = p.GetRootPriceID()
+				}
+				linesByRootPrice[rootPriceID] = append(linesByRootPrice[rootPriceID], line)
+			}
+			if len(linesByRootPrice) > 1 {
+				charges = append(charges, lo.Values(linesByRootPrice)...)
+			}
+			continue
+		}
+		if len(sources) < 2 {
 			continue
 		}
 
