@@ -485,6 +485,23 @@ func (r *emailLogRepository) SupersedeMailboxCopy(ctx context.Context, threadID,
 	return nil
 }
 
+func (r *emailLogRepository) SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
+	span := StartRepositorySpan(ctx, "email_log", "set_thread_answer_held", map[string]interface{}{"email_thread_id": threadID, "held": held})
+	defer FinishSpan(span)
+
+	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
+		UPDATE email_logs
+		SET metadata = CASE WHEN $5 THEN coalesce(metadata, '{}'::jsonb) || jsonb_build_object($6::text, 'true')
+		                    ELSE metadata - $6::text END
+		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND id = $4`,
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, id, held, domainEmailLog.MetaHeldForConsoleReply); err != nil {
+		SetSpanError(span, err)
+		return dbError(err, "Failed to update the email")
+	}
+	SetSpanSuccess(span)
+	return nil
+}
+
 // The console reply queries join email_threads only to tie a log to its invoice thread; they answer a question about
 // email logs, so they live here.
 

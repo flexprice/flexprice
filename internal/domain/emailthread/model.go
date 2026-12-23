@@ -72,6 +72,7 @@ type UnmatchedGrantThread struct {
 
 // LatestMessage is a thread's newest message, other than recorded console replies, for settling a held answer.
 type LatestMessage struct {
+	ID        string
 	Direction types.EmailDirection
 	SentAt    time.Time
 	// AfterChain is whether it was recorded, or last updated, once the chain of console replies began.

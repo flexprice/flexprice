@@ -187,6 +187,21 @@ func (s *InMemoryEmailLogStore) ListQueued(ctx context.Context, limit int) ([]*e
 	return queued, nil
 }
 
+func (s *InMemoryEmailLogStore) SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
+	m := s.threadLog(ctx, threadID, id)
+	if m == nil {
+		return nil
+	}
+	next := *m
+	next.Metadata = lo.Assign(types.Metadata{}, m.Metadata)
+	if held {
+		next.Metadata[emaillog.MetaHeldForConsoleReply] = "true"
+	} else {
+		delete(next.Metadata, emaillog.MetaHeldForConsoleReply)
+	}
+	return s.InMemoryStore.Update(ctx, id, &next)
+}
+
 // ConsoleReplyInFlight matches the thread's console replies by their thread_id; the store holds no threads, so the
 // repository's check that the log belongs to the thread's invoice is not made here.
 func (s *InMemoryEmailLogStore) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
@@ -306,16 +321,6 @@ func (s *InMemoryEmailLogStore) threadLog(ctx context.Context, threadID, id stri
 		return nil
 	}
 	return e
-}
-
-// consoleRepliesSentAt returns the thread's console replies to the invoice sent at the instant, archived or not.
-func (s *InMemoryEmailLogStore) consoleRepliesSentAt(ctx context.Context, threadID, invoiceID string, at time.Time) []*emaillog.EmailLog {
-	all, _ := s.InMemoryStore.List(ctx, nil, nil, nil)
-	return lo.Filter(all, func(e *emaillog.EmailLog, _ int) bool {
-		return emailLogInScope(ctx, e) && e.EntityType == types.SystemEntityTypeInvoice && e.EntityID == invoiceID &&
-			e.TemplateKey == types.EmailTemplateDunningReply && lo.FromPtr(e.EmailThreadID) == threadID &&
-			e.SentAt != nil && e.SentAt.Equal(at)
-	})
 }
 
 // writtenBefore orders thread messages by sent_at, then recording order, as the Postgres store does.

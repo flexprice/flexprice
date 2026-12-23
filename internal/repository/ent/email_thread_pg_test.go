@@ -5,6 +5,7 @@ package ent_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -135,7 +136,8 @@ func TestEmailThreadUpsertAndRecordAreIdempotent(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Second)
 
 	first := f.upsert(f.ctx, t, "pthread-1", base)
-	require.NoError(t, f.repo.SetReplyState(f.ctx, first, true, base))
+	_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = true, last_exchange_at = $2 WHERE id = $1`, first, base)
+	require.NoError(t, err)
 	again := f.upsert(f.ctx, t, "pthread-1", base.Add(-time.Hour))
 	require.Equal(t, first, again)
 	later := f.upsert(f.ctx, t, "pthread-1", base.Add(time.Hour))
@@ -234,36 +236,60 @@ func TestEmailThreadMappingIsWrittenOnce(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
-// The reply state follows the newest exchange: an older one arriving late is ignored, and of two at the same instant
-// the later call wins.
-func TestEmailThreadReplyStateIgnoresOlderExchanges(t *testing.T) {
-	f := newEmailThreadFixture(t)
-	base := time.Now().UTC().Truncate(time.Second)
-	threadID := f.upsert(f.ctx, t, "pthread-2", base)
-
-	tests := []struct {
-		name        string
-		replied     bool
-		at          time.Time
-		wantReplied bool
-		wantAt      time.Time
-	}{
-		{name: "the first exchange sets it", replied: true, at: base, wantReplied: true, wantAt: base},
-		{name: "an older exchange is late and ignored", replied: false, at: base.Add(-time.Minute), wantReplied: true, wantAt: base},
-		{name: "a tie goes to the later call", replied: false, at: base, wantReplied: false, wantAt: base},
-		{name: "a newer exchange applies", replied: true, at: base.Add(time.Minute), wantReplied: true, wantAt: base.Add(time.Minute)},
+// The reply state is recomputed from the thread's messages, so it ends the same whatever order they arrive in: a
+// customer message written while a console reply went out reopens the thread and a mailbox answer written after it
+// covers it, while an older message, a copy claiming the mailbox and an answer held for a console reply change nothing.
+func TestEmailThreadReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
+	noon := time.Now().UTC().Truncate(time.Hour)
+	replyAt := noon.Add(3 * time.Minute)
+	inOrder := []string{"first", "reply", "late", "answer", "held", "old", "claim"}
+	orders := [][]string{
+		inOrder,
+		{"claim", "old", "held", "answer", "late", "first", "reply"},
+		{"first", "answer", "held", "reply", "claim", "late", "old"},
+		{"late", "first", "claim", "reply", "old", "held", "answer"},
 	}
-	for _, tt := range tests {
-		require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, tt.replied, tt.at), tt.name)
-		replied, at := f.replyState(t, threadID)
-		require.Equal(t, tt.wantReplied, replied, tt.name)
-		require.NotNil(t, at, tt.name)
-		require.True(t, at.Equal(tt.wantAt), tt.name)
-	}
+	for _, answered := range []bool{true, false} {
+		f := newEmailThreadFixture(t)
+		for i, order := range orders {
+			name := fmt.Sprintf("answered %v, order %v", answered, order)
+			threadID := f.upsert(f.ctx, t, fmt.Sprintf("pthread-order-%d", i), noon)
+			rows := map[string]*emaillog.EmailLog{
+				"first":  message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionInbound, noon),
+				"late":   message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionInbound, noon.Add(time.Minute)),
+				"answer": message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionOutbound, noon.Add(2*time.Minute)),
+				"held":   message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionOutbound, noon.Add(4*time.Minute)),
+				"old":    message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionInbound, noon.Add(-time.Hour)),
+				"claim":  message(f.ctx, threadID, types.GenerateUUID(), types.EmailDirectionInbound, noon.Add(5*time.Minute)),
+			}
+			rows["claim"].FromAddress = "AR@flex.test"
+			for _, key := range order {
+				switch {
+				case key == "reply":
+					f.sentConsoleReply(t, threadID, rows["first"].ID, replyAt)
+				case key == "answer" && !answered:
+				default:
+					_, recorded, err := f.logs.RecordThreadMessage(f.ctx, rows[key])
+					require.NoError(t, err, name)
+					require.True(t, recorded, name)
+				}
+				if key == "held" {
+					require.NoError(t, f.logs.SetAnswerHeld(f.ctx, threadID, rows[key].ID, true), name)
+				}
+				require.NoError(t, f.repo.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), name)
+			}
+			awaiting, at := f.replyState(t, threadID)
+			require.Equal(t, !answered, awaiting, name)
+			require.True(t, lo.FromPtr(at).Equal(replyAt), "%s: the console reply is the latest exchange, got %v", name, at)
+		}
 
-	require.NoError(t, f.repo.SetReplyState(f.other, threadID, false, base.Add(time.Hour)))
-	replied, _ := f.replyState(t, threadID)
-	require.True(t, replied, "another environment cannot change the thread")
+		threadID := f.upsert(f.ctx, t, "pthread-order-0", noon)
+		_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = $2 WHERE id = $1`, threadID, answered)
+		require.NoError(t, err)
+		require.NoError(t, f.repo.RecomputeReplyState(f.other, threadID, "ar@flex.test"))
+		awaiting, _ := f.replyState(t, threadID)
+		require.Equal(t, answered, awaiting, "another environment cannot change the thread")
+	}
 }
 
 // sentConsoleReply stores a dunning_reply email log of the thread, sent at sentAt in answer to answeredID.
@@ -279,32 +305,37 @@ func (f *emailThreadFixture) sentConsoleReply(t *testing.T, threadID, answeredID
 }
 
 // A customer message written before a console reply but delivered after it reopens the thread, and a mailbox answer
-// written after that message, still before the console reply, answers it.
+// written after that message, still before the console reply, answers it; a message written before the answer that
+// arrives later stays covered.
 func TestEmailThreadReopenedThreadTakesALaterMailboxAnswer(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	noon := time.Now().UTC().Truncate(time.Hour)
 	threadID := f.upsert(f.ctx, t, "pthread-reopen", noon)
+	recompute := func() (bool, time.Time) {
+		require.NoError(t, f.repo.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+		awaiting, at := f.replyState(t, threadID)
+		return awaiting, lo.FromPtr(at)
+	}
 
 	first := f.record(f.ctx, t, threadID, "msg-first", types.EmailDirectionInbound, noon)
-	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon))
+	awaiting, _ := recompute()
+	require.True(t, awaiting)
 	f.sentConsoleReply(t, threadID, first, noon.Add(3*time.Minute))
-	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, false, noon.Add(3*time.Minute)))
+	awaiting, _ = recompute()
+	require.False(t, awaiting)
 
-	late := f.record(f.ctx, t, threadID, "msg-late", types.EmailDirectionInbound, noon.Add(time.Minute))
-	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon.Add(time.Minute)))
-	require.NoError(t, f.repo.ReopenAfterConsoleAnswer(f.ctx, threadID, late))
-	awaiting, at := f.replyState(t, threadID)
+	f.record(f.ctx, t, threadID, "msg-late", types.EmailDirectionInbound, noon.Add(time.Minute))
+	awaiting, at := recompute()
 	require.True(t, awaiting, "the console reply did not answer the later customer message")
-	require.True(t, lo.FromPtr(at).Equal(noon.Add(time.Minute)), "the reopening message is the latest exchange")
+	require.True(t, at.Equal(noon.Add(3*time.Minute)), "the console reply is still the latest exchange")
 
 	f.record(f.ctx, t, threadID, "msg-answer", types.EmailDirectionOutbound, noon.Add(2*time.Minute))
-	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, false, noon.Add(2*time.Minute)))
-	awaiting, _ = f.replyState(t, threadID)
+	awaiting, _ = recompute()
 	require.False(t, awaiting, "the mailbox answer was written after the reopening message")
 
-	require.NoError(t, f.repo.SetReplyState(f.ctx, threadID, true, noon.Add(30*time.Second)))
-	awaiting, _ = f.replyState(t, threadID)
-	require.False(t, awaiting, "a message written before the answer stays ignored")
+	f.record(f.ctx, t, threadID, "msg-early", types.EmailDirectionInbound, noon.Add(30*time.Second))
+	awaiting, _ = recompute()
+	require.False(t, awaiting, "a message written before the answer stays covered")
 }
 
 // consoleReplyLog stores a dunning_reply email log of the thread queued at createdAt and never sent.

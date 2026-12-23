@@ -117,10 +117,10 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 		if err != nil {
 			return err
 		}
-		if !newer {
-			return s.EmailThreadRepo.SetReplyState(txCtx, threadID, false, sentAt)
+		if newer {
+			return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
 		}
-		return settleAnswerHeldForConsoleReply(txCtx, s.ServiceParams, threadID, log.FromAddress, log.CreatedAt)
+		return s.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, log.FromAddress)
 	})
 	if err != nil {
 		// The log stays queued, so a retry with the same key also says to check the conversation. The cause is

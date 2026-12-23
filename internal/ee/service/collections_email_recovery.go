@@ -189,7 +189,11 @@ func (s *reminderService) recordSentThread(ctx context.Context, logID, grantID s
 			fromName = sent.From[0].Name
 		}
 		next := emaillog.NewEmailLogBuilder(cur).WithThreadMessage(threadID, fromName, bodyText, cur.Attachments).Build()
-		return s.EmailLogRepo.Update(txCtx, next)
+		if err := s.EmailLogRepo.Update(txCtx, next); err != nil {
+			return err
+		}
+		// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
+		return s.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, bareAddress(cur.FromAddress))
 	})
 }
 

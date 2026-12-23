@@ -525,6 +525,45 @@ func TestSentEchoLeavesTheReplyStateToAConsoleReplyInFlight(t *testing.T) {
 	require.False(t, replied(), "an answer from the mailbox itself still clears the reply")
 }
 
+// A reminder's copy from the mailbox, recorded before the send itself, answers the customer only until the send
+// replaces it: a reminder is not the merchant's answer, so the thread goes back to awaiting one.
+func TestReminderRecordedAfterItsMailboxCopyKeepsTheThreadAwaiting(t *testing.T) {
+	f := newRecoveryFixture(t)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), f.reply("pthread-lost"), false, false))
+	var threadID string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&threadID))
+	awaiting := func() bool {
+		var r bool
+		require.NoError(t, f.raw.QueryRow(`SELECT awaiting_reply FROM email_threads WHERE id = $1`, threadID).Scan(&r))
+		return r
+	}
+	require.True(t, awaiting())
+
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	_, err := f.raw.Exec(`UPDATE email_logs SET provider_message_id = NULL WHERE tenant_id = $1`, f.tenantID)
+	require.NoError(t, err)
+	logID := f.emailLog(t, types.EmailDeliveryStatusQueued, nil)
+	copyOf := f.reply("pthread-lost")
+	copyOf.ID = "msg-reminder"
+	copyOf.From, copyOf.To, copyOf.Folders = []nylas.Address{{Email: "ar@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}, []string{"SENT"}
+	copyOf.Date = time.Now().Add(time.Second).Unix()
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), copyOf, false, false))
+	require.False(t, awaiting(), "the copy alone reads as a mailbox answer")
+
+	p := f.svc.ServiceParams
+	notify := NewEmailNotificationService(p).(*emailNotificationService)
+	send := &mailboxSend{conn: &connection.Connection{ID: f.connID}, composed: &composedEmail{}}
+	require.NoError(t, p.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := p.EmailLogRepo.GetForUpdate(txCtx, logID)
+		if err != nil {
+			return err
+		}
+		return notify.recordMailboxSend(txCtx, cur, send, emailtypes.SendResult{ProviderMessageID: "msg-reminder", ProviderThreadID: "pthread-lost"})
+	}))
+	require.True(t, awaiting(), "the reminder replacing its copy leaves the customer's message unanswered")
+}
+
 // A mailbox answer held back for a console reply applies once that reply fails, unless the customer wrote after it.
 func TestAnswerHeldForAFailedConsoleReplyApplies(t *testing.T) {
 	f := newRecoveryFixture(t)

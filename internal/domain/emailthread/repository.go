@@ -28,9 +28,10 @@ type Repository interface {
 	// thread.
 	GetInvoiceID(ctx context.Context, threadID string) (string, error)
 
-	// SetReplyState sets whether the customer awaits an answer as of at, unless the thread's latest exchange is
-	// newer; on a tie the later call wins.
-	SetReplyState(ctx context.Context, threadID string, awaitingReply bool, at time.Time) error
+	// RecomputeReplyState sets awaiting_reply and last_exchange_at from the thread's live messages: the customer awaits
+	// an answer when their latest message not from mailbox is covered neither by a mailbox answer written at or after
+	// it (one held for a console reply aside) nor by a sent console reply to a message written at or after it.
+	RecomputeReplyState(ctx context.Context, threadID, mailbox string) error
 
 	// ListByInvoice returns the invoice's live threads, most recently active first, each with its live messages.
 	ListByInvoice(ctx context.Context, invoiceID string) ([]*ThreadWithMessages, error)
@@ -42,10 +43,6 @@ type Repository interface {
 	// InboundSince reports whether the thread has a live inbound message not from mailbox written after the message
 	// answeredID (by sent_at, then recording order), or any such message when answeredID is not in the thread.
 	InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error)
-
-	// ReopenAfterConsoleAnswer marks the customer as awaiting an answer, as of inboundID's sent_at, when the thread's
-	// latest exchange is a console reply and the inbound message inboundID was written after the message it answered.
-	ReopenAfterConsoleAnswer(ctx context.Context, threadID, inboundID string) error
 
 	// FindByGrant returns, across tenants, up to two live threads of the provider thread whose mailbox holds the grant
 	// with hash grantHash. It reads tenants from the matches, not from ctx.

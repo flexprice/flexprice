@@ -176,9 +176,10 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		b = b.WithMetadata(k, v)
 	}
 	// Only invoice emails open a dunning conversation; the log is its first message.
+	threadID := ""
 	if cur.EntityType == types.SystemEntityTypeInvoice {
-		threadID, err := s.openMailboxThread(ctx, cur, send, res, sentAt)
-		if err != nil {
+		var err error
+		if threadID, err = s.openMailboxThread(ctx, cur, send, res, sentAt); err != nil {
 			return err
 		}
 		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
@@ -195,7 +196,11 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 			b = b.WithMetadata(emailMetaUnrecordedThread, res.ProviderThreadID)
 		}
 	}
-	return s.EmailLogRepo.Update(ctx, b.Build())
+	if err := s.EmailLogRepo.Update(ctx, b.Build()); err != nil || threadID == "" {
+		return err
+	}
+	// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
+	return s.EmailThreadRepo.RecomputeReplyState(ctx, threadID, bareAddress(cur.FromAddress))
 }
 
 // openMailboxThread records the dunning thread a mailbox email started, or moves on the one it was sent into.

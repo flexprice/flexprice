@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -95,17 +96,56 @@ func (s *InMemoryEmailThreadStore) GetInvoiceID(ctx context.Context, threadID st
 	return t.EntityID, nil
 }
 
-func (s *InMemoryEmailThreadStore) SetReplyState(ctx context.Context, threadID string, awaitingReply bool, at time.Time) error {
+// RecomputeReplyState applies the repository's rule to the thread's live messages, ordered as the repository orders
+// them.
+func (s *InMemoryEmailThreadStore) RecomputeReplyState(ctx context.Context, threadID, mailbox string) error {
+	messages := s.logs.threadMessages(ctx, threadID)
+	var customer *emaillog.EmailLog
+	for _, m := range messages {
+		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) {
+			customer = m
+		}
+	}
+	awaiting := customer != nil
+	var at *time.Time
+	if customer != nil {
+		at = customer.SentAt
+	}
+	for _, m := range messages {
+		covers := s.answerCovers(ctx, threadID, m)
+		if covers == nil {
+			continue
+		}
+		at = laterOf(at, m.SentAt)
+		if customer != nil && !s.logs.writtenBefore(covers, customer) {
+			awaiting = false
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.threads[threadID]
-	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		return nil
+	if t, ok := s.threads[threadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+		t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaiting, at, clock.Now()
 	}
-	if t.LastExchangeAt != nil && t.LastExchangeAt.After(at) {
-		return nil
+	return nil
+}
+
+// answerCovers returns the message up to which m answers the customer: m itself for a mailbox answer not held for a
+// console reply, the message a sent console reply answered, or nil for anything else.
+func (s *InMemoryEmailThreadStore) answerCovers(ctx context.Context, threadID string, m *emaillog.EmailLog) *emaillog.EmailLog {
+	switch {
+	case m.Direction == types.EmailDirectionOutbound && m.Trigger == types.EmailTriggerExternal:
+		if m.Metadata[emaillog.MetaHeldForConsoleReply] == "true" {
+			return nil
+		}
+		return m
+	case m.TemplateKey == types.EmailTemplateDunningReply && m.DeliveryStatus == types.EmailDeliveryStatusSent:
+		answered := s.logs.threadLog(ctx, threadID, lo.FromPtr(m.AnsweredEmailLogID))
+		if answered == nil || answered.SentAt == nil {
+			return nil
+		}
+		return answered
 	}
-	t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaitingReply, &at, clock.Now()
 	return nil
 }
 
@@ -150,29 +190,6 @@ func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, a
 // GetReplyTarget needs the thread's mailbox from connections; it is covered by the real-Postgres tests.
 func (s *InMemoryEmailThreadStore) GetReplyTarget(context.Context, string, string) (*emailthread.ReplyTarget, error) {
 	return nil, notEmulated()
-}
-
-func (s *InMemoryEmailThreadStore) ReopenAfterConsoleAnswer(ctx context.Context, threadID, inboundID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.threads[threadID]
-	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.AwaitingReply || t.LastExchangeAt == nil ||
-		t.EntityType != types.SystemEntityTypeInvoice {
-		return nil
-	}
-	inbound := s.logs.threadLog(ctx, threadID, inboundID)
-	if inbound == nil || inbound.Direction != types.EmailDirectionInbound || inbound.SentAt == nil {
-		return nil
-	}
-	for _, reply := range s.logs.consoleRepliesSentAt(ctx, threadID, t.EntityID, *t.LastExchangeAt) {
-		answered := s.logs.threadLog(ctx, threadID, lo.FromPtr(reply.AnsweredEmailLogID))
-		if answered != nil && answered.SentAt != nil && s.logs.writtenBefore(answered, inbound) {
-			at := *inbound.SentAt
-			t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = true, &at, clock.Now()
-			return nil
-		}
-	}
-	return nil
 }
 
 // FindByGrant needs the grant's connections; it is covered by the real-Postgres tests.

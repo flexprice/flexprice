@@ -122,7 +122,7 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	if fromMailbox && row.Direction == types.EmailDirectionInbound {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	}
-	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress, !fromMailbox || row.Direction == types.EmailDirectionOutbound)
+	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
 	if err != nil {
 		return err
 	}
@@ -132,10 +132,10 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	return nil
 }
 
-// storeNylasMessage records the message, read with grantID, in its thread and, when it may move the reply state, sets
-// it. It reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox
-// no longer holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string, updatesReplyState bool) (bool, error) {
+// storeNylasMessage records the message, read with grantID, in its thread and recomputes the thread's reply state. It
+// reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox no longer
+// holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
+func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
 	recorded := false
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
@@ -171,7 +171,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 				return err
 			}
 		}
-		if !recorded || !updatesReplyState {
+		if !recorded {
 			return nil
 		}
 		return s.applyMessageReplyState(txCtx, row, id, mailbox)
@@ -179,25 +179,24 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 	return recorded, err
 }
 
-// applyMessageReplyState moves the thread's reply state for a message newly recorded as id, under the invoice's lock.
+// applyMessageReplyState recomputes the thread's reply state for a message newly recorded as id, under the invoice's
+// lock. A copy claiming the mailbox as sender, not filed in Sent, is inbound from mailbox, which the state ignores.
 func (s *reminderService) applyMessageReplyState(ctx context.Context, row *emaillog.EmailLog, id, mailbox string) error {
-	threadID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.SentAt)
-	outbound := row.Direction == types.EmailDirectionOutbound
-	if outbound {
-		// The echo of a reply sent from the console cannot say which message it answered; the console's own
-		// recording decides that under this lock (InboundSince), so the echo leaves the state alone meanwhile.
+	threadID := lo.FromPtr(row.EmailThreadID)
+	if row.Direction == types.EmailDirectionOutbound {
+		// The echo of a reply sent from the console cannot say which message it answered; the console's own recording
+		// decides that under this lock (InboundSince), so the echo is held out of the state until settled.
 		held, err := consoleAnswerHeld(ctx, s.ServiceParams, threadID, mailbox)
-		if err != nil || held {
+		if err != nil {
 			return err
 		}
+		if held {
+			if err := s.EmailLogRepo.SetAnswerHeld(ctx, threadID, id, true); err != nil {
+				return err
+			}
+		}
 	}
-	if err := s.EmailThreadRepo.SetReplyState(ctx, threadID, !outbound, sentAt); err != nil {
-		return err
-	}
-	if !outbound {
-		return s.EmailThreadRepo.ReopenAfterConsoleAnswer(ctx, threadID, id)
-	}
-	return nil
+	return s.EmailThreadRepo.RecomputeReplyState(ctx, threadID, mailbox)
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
@@ -327,24 +326,36 @@ func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox s
 	return p.EmailThreadRepo.InboundSince(ctx, threadID, answered, mailbox)
 }
 
-// settleAnswerHeldForConsoleReply applies a mailbox answer held by console replies: the thread's newest message but
-// recorded console replies, which set the state themselves, when outbound and recorded (or filed in Sent) after the
+// settleAnswerHeldForConsoleReply releases a mailbox answer held by console replies, then recomputes the reply state:
+// the thread's newest message but recorded console replies, when outbound and recorded (or filed in Sent) after the
 // first console reply of the chain, each queued within the window of the one before, was queued. A holder decides.
 func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
 	return p.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
-		if held, err := consoleAnswerHeld(txCtx, p, threadID, mailbox); err != nil || held {
-			return err
-		}
-		latest, err := p.EmailThreadRepo.LatestUnrecordedMessage(txCtx, threadID, queuedAt, consoleReplyWindow)
+		held, err := consoleAnswerHeld(txCtx, p, threadID, mailbox)
 		if err != nil {
 			return err
 		}
-		if latest == nil || latest.Direction != types.EmailDirectionOutbound || !latest.AfterChain {
-			return nil
+		if !held {
+			if err := releaseAnswerHeldForConsoleReply(txCtx, p, threadID, queuedAt); err != nil {
+				return err
+			}
 		}
-		return p.EmailThreadRepo.SetReplyState(txCtx, threadID, false, latest.SentAt)
+		return p.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, mailbox)
 	})
+}
+
+// releaseAnswerHeldForConsoleReply releases the thread's newest message but recorded console replies when it is a
+// mailbox answer recorded once the chain of console replies ending at queuedAt began.
+func releaseAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID string, queuedAt time.Time) error {
+	latest, err := p.EmailThreadRepo.LatestUnrecordedMessage(ctx, threadID, queuedAt, consoleReplyWindow)
+	if err != nil {
+		return err
+	}
+	if latest == nil || latest.Direction != types.EmailDirectionOutbound || !latest.AfterChain {
+		return nil
+	}
+	return p.EmailLogRepo.SetAnswerHeld(ctx, threadID, latest.ID, false)
 }

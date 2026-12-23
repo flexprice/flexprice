@@ -86,7 +86,7 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if err := p.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, approvedAt); err != nil {
 			return err
 		}
-		return p.EmailThreadRepo.SetReplyState(txCtx, threadID, true, approvedAt)
+		return p.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, "ar@flex.test")
 	}))
 
 	repo := entrepo.NewInvoiceReminderRepository(db, log)
