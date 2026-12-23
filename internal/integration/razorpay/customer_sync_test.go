@@ -37,9 +37,6 @@ func (s *inlineMappingStore) Create(_ context.Context, m *entityintegrationmappi
 	s.created = append(s.created, m)
 	return nil
 }
-func (s *inlineMappingStore) CreateIfAbsent(ctx context.Context, m *entityintegrationmapping.EntityIntegrationMapping) error {
-	return s.Create(ctx, m)
-}
 func (s *inlineMappingStore) Get(_ context.Context, _ string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
 	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
 }
