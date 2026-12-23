@@ -19,10 +19,13 @@ import (
 
 const waterfallCTE = `WITH periods AS (%[1]s),
 facts AS (
-	SELECT customer_id, %[2]s AS product_id, segment_start, segment_end, %[3]s AS rate
-	FROM arr_facts
-	WHERE tenant_id = $1 AND environment_id = $2 AND lower(currency) = $3
-		AND segment_start <= $7::date AND (segment_end IS NULL OR segment_end > $6::date)%[4]s
+	SELECT * FROM (
+		SELECT %[7]s AS customer_id, %[2]s AS product_id, f.segment_start, f.segment_end, %[3]s AS rate
+		FROM arr_facts f%[8]s
+		WHERE f.tenant_id = $1 AND f.environment_id = $2 AND lower(f.currency) = $3
+			AND f.segment_start <= $7::date AND (f.segment_end IS NULL OR f.segment_end > $6::date)%[4]s
+	) x
+	WHERE true%[9]s
 ),
 steps AS (
 	SELECT customer_id, product_id, d, sum(delta) AS delta
@@ -171,15 +174,20 @@ func (r *repository) queryWaterfall(ctx context.Context, q *analytics.ARRWaterfa
 	for _, f := range []struct {
 		col    string
 		values []string
-	}{{"customer_id", q.CustomerIDs}, {"plan_id", q.PlanIDs}, {"product_id", q.ProductIDs}} {
+	}{{"f.plan_id", q.PlanIDs}, {"f.product_id", q.ProductIDs}} {
 		if len(f.values) > 0 {
 			args = append(args, pq.Array(f.values))
 			filters += fmt.Sprintf(" AND %s = ANY($%d::text[])", f.col, len(args))
 		}
 	}
-	rate := "gross_amount - discount"
+	customerFilter := ""
+	if len(q.CustomerIDs) > 0 {
+		args = append(args, pq.Array(q.CustomerIDs))
+		customerFilter = fmt.Sprintf(" AND customer_id = ANY($%d::text[])", len(args))
+	}
+	rate := "f.gross_amount - f.discount"
 	if q.Discounts == types.ARRWaterfallDiscountsExcluded {
-		rate = "gross_amount"
+		rate = "f.gross_amount"
 	}
 	level := "sum(delta) OVER w"
 	if q.Metric == types.ARRWaterfallMetricMRR {
@@ -187,10 +195,20 @@ func (r *repository) queryWaterfall(ctx context.Context, q *analytics.ARRWaterfa
 	}
 	product := "''"
 	if q.ClassifyBy == types.ARRWaterfallClassifyByProduct {
-		product = "product_id"
+		product = "f.product_id"
+	}
+	// e.g. billing view counts a grouped-invoicing child under its parent subscription's customer
+	customer, parentJoin := "f.customer_id", ""
+	if q.CustomerView == types.ARRWaterfallCustomerViewBilling {
+		customer = "COALESCE(ps.customer_id, f.customer_id)"
+		parentJoin = fmt.Sprintf(`
+		LEFT JOIN subscriptions s ON s.tenant_id = f.tenant_id AND s.environment_id = f.environment_id
+			AND s.id = f.subscription_id AND s.subscription_type = '%[1]s' AND s.status = '%[2]s'
+		LEFT JOIN subscriptions ps ON ps.tenant_id = f.tenant_id AND ps.environment_id = f.environment_id
+			AND ps.id = s.parent_subscription_id AND ps.status = '%[2]s'`, types.SubscriptionTypeGroupedInvoicing, types.StatusPublished)
 	}
 
-	cte := fmt.Sprintf(waterfallCTE, periods, product, rate, filters, level, bucket)
+	cte := fmt.Sprintf(waterfallCTE, periods, product, rate, filters, level, bucket, customer, parentJoin, customerFilter)
 
 	rows, err := db.QueryContext(ctx, cte+waterfallTotalsSQL, args...)
 	if err != nil {

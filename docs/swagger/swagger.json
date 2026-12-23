@@ -24263,6 +24263,9 @@
                         "type": "string"
                     }
                 },
+                "customer_view": {
+                    "$ref": "#/definitions/types.ARRWaterfallCustomerView"
+                },
                 "discounts": {
                     "$ref": "#/definitions/types.ARRWaterfallDiscounts"
                 },
@@ -42219,9 +42222,9 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 7200000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -42232,9 +42235,9 @@
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -47516,6 +47519,17 @@
             "x-enum-varnames": [
                 "ARRWaterfallClassifyByCustomer",
                 "ARRWaterfallClassifyByProduct"
+            ]
+        },
+        "types.ARRWaterfallCustomerView": {
+            "type": "string",
+            "enum": [
+                "subscription",
+                "billing"
+            ],
+            "x-enum-varnames": [
+                "ARRWaterfallCustomerViewSubscription",
+                "ARRWaterfallCustomerViewBilling"
             ]
         },
         "types.ARRWaterfallDiscounts": {
