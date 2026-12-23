@@ -159,7 +159,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 
-	earned, err := r.pobService.EarnedToDate(ctx, id, lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }))
+	earned, err := r.pobService.EarnedToDate(ctx, id, lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }), today)
 	if err != nil {
 		return nil, err
 	}

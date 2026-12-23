@@ -317,14 +317,14 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
 		status := entryStatusForDate(lastDay, openMonthStart)
-		// The open month's preview counts billing up to now, so a void or credit note posted today shows at once.
-		billingBy, voidedBy := lastDay, localMidnight(monthEnd, loc)
+		// The open month's preview counts billing posted today, so a void or credit note shows at once.
+		billingBy := lastDay
 		if status == types.JournalEntryStatusPreview {
-			billingBy, voidedBy = today, asOf
+			billingBy = today
 		}
 		prior := recognizedBy(entries, lastDay)
 		earned := decimal.Zero
-		voided := inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(voidedBy)
+		voided := inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(localMidnight(billingBy.AddDate(0, 0, 1), loc))
 		if !voided {
 			cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy)
 			earned = invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior)

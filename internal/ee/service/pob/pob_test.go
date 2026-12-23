@@ -297,10 +297,11 @@ func TestEarnedToDate(t *testing.T) {
 			}).Build()))
 	}
 
-	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(4, 22), at(5, 3)})
+	// Apr 20 is today: the open month's preview ends there but counts the credit note posted that day.
+	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(4, 22), at(5, 3), at(4, 20)}, at(4, 20))
 	require.NoError(t, err)
-	require.Len(t, byDate, 3, "one map per asOf")
-	midApril, credited, earned := byDate[0], byDate[1], byDate[2]
+	require.Len(t, byDate, 4, "one map per asOf")
+	midApril, credited, earned, creditedToday := byDate[0], byDate[1], byDate[2], byDate[3]
 
 	seats, err := pobs.GetByID(ctx, "pob_sli_seats")
 	require.NoError(t, err)
@@ -312,6 +313,7 @@ func TestEarnedToDate(t *testing.T) {
 	require.Equal(t, "45", midApril[seats.ID()].String(), "15 of April's 30 days of the allocation")
 	require.Equal(t, "25", midApril[usage.ID()].String(), "usage earns daily: 15 of April's 30 days")
 	require.Equal(t, "0", credited[usage.ID()].String(), "the credit note takes the 35 earned by Apr 22 to zero until its void")
+	require.Equal(t, "0", creditedToday[usage.ID()].String(), "a credit note posted today takes today's preview to zero at once")
 }
 
 func TestReconcileAndRead(t *testing.T) {

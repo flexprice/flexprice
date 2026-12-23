@@ -31,8 +31,9 @@ type PerformanceObligationService interface {
 	CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error)
 	SyncForContract(ctx context.Context, c *domainContract.Contract) ([]*domainPOB.PerformanceObligation, error)
 	// EarnedToDate is, for each asOf, what each of the contract's POBs earned before asOf's local day, keyed by POB ID,
-	// with every POB of the contract present. It is the one place recognition and reports read earned revenue from.
-	EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time) ([]map[string]decimal.Decimal, error)
+	// with every POB of the contract present. Credit notes count up to asOf's day, and an asOf on today, a local day,
+	// also counts today's. It is the one place recognition and reports read earned revenue from.
+	EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time, today time.Time) ([]map[string]decimal.Decimal, error)
 	Reconcile(ctx context.Context, contractID string) error
 	// POBIDForInvoiceLine is the contract's POB for the line's price, empty without a subscription line item; NotFound
 	// when the contract has none for it.
@@ -225,7 +226,7 @@ func (s *performanceObligationService) addEarnedToDate(ctx context.Context, item
 
 // EarnedToDate earns every POB of the contract for each asOf: a straight-line or point-in-time POB its allocation over
 // its service dates, an as-consumed POB what its subscriptions bill and accrue, one load per subscription for all asOfs.
-func (s *performanceObligationService) EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time) ([]map[string]decimal.Decimal, error) {
+func (s *performanceObligationService) EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time, today time.Time) ([]map[string]decimal.Decimal, error) {
 	pobs, err := s.pobRepo.List(ctx, &pobRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		ContractIDs: []string{contractID},
@@ -306,7 +307,8 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 			// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
 			credited := map[string]decimal.Decimal{}
 			for _, e := range cnEntries {
-				if !e.BusinessDate().Before(asOfDay) {
+				// The open month's preview ends at today but counts billing up to now, so today's credits count.
+				if e.BusinessDate().After(asOfDay) || (e.BusinessDate().Equal(asOfDay) && !asOfDay.Equal(today)) {
 					continue
 				}
 				for _, l := range e.Lines() {
