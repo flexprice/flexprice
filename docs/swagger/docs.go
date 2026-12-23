@@ -14695,7 +14695,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
+                "description": "Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14707,6 +14707,7 @@ const docTemplate = `{
                 ],
                 "summary": "Execute subscription plan change",
                 "operationId": "executeSubscriptionChange",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -14760,7 +14761,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
+                "description": "Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
                 "consumes": [
                     "application/json"
                 ],
@@ -14772,6 +14773,7 @@ const docTemplate = `{
                 ],
                 "summary": "Preview subscription plan change",
                 "operationId": "previewSubscriptionChange",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -14836,7 +14838,7 @@ const docTemplate = `{
                 "tags": [
                     "Subscriptions"
                 ],
-                "summary": "Execute a plan change (v2, swap in place)",
+                "summary": "Execute a plan change",
                 "operationId": "executeSubscriptionPlanChangeV2",
                 "parameters": [
                     {
@@ -14902,7 +14904,7 @@ const docTemplate = `{
                 "tags": [
                     "Subscriptions"
                 ],
-                "summary": "Preview a plan change (v2, swap in place)",
+                "summary": "Preview a plan change",
                 "operationId": "previewSubscriptionPlanChangeV2",
                 "parameters": [
                     {
@@ -28811,7 +28813,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "include_price_ids": {
-                    "description": "IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence\nprices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list\nattaches only those IDs. Each listed ID must belong to the plan, match the subscription\ncurrency, and have a cadence that equals or strictly divides the subscription cadence.\nPointer-slice distinguishes nil from [].\nNOTE: no ` + "`" + `dive,required` + "`" + ` on this tag — swaggo misinterprets ` + "`" + `required` + "`" + `\ninside ` + "`" + `dive` + "`" + ` as marking the whole field required, which then shows up\nin the OpenAPI schema and breaks callers that omit the field. Per-element\nnon-emptiness is enforced explicitly in Validate() below.",
+                    "description": "IncludePriceIDs selects plan prices to attach. Omitted: those whose billing_period and billing_period_count\nboth match the subscription, plus ONETIME. []: none; line_items still apply. A list: only those IDs, each\nfrom the plan, in the subscription currency, on a cadence that equals, divides or is a whole multiple of\nthe subscription's. No ` + "`" + `dive,required` + "`" + ` tag: swaggo would mark the whole field required.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -32410,7 +32412,7 @@ const docTemplate = `{
                     ]
                 },
                 "grouped_line_items": {
-                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing\ncombines; show line_items then. Edits and credit notes always work on line_items.",
+                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted\nwhen nothing combines; show line_items then. Edits and credit notes always work on line_items.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/InvoiceLineItemResponse"
@@ -36583,6 +36585,13 @@ const docTemplate = `{
                 },
                 "idempotency_key": {
                     "type": "string"
+                },
+                "include_price_ids": {
+                    "description": "IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.\nOmitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.\n[]: none. A list: only those IDs. A deferred change checks the list again when it takes effect and\nfails if a listed price has since ended.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "metadata": {
                     "type": "object",
@@ -43374,8 +43383,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 604800000000000,
+                7200000000000,
                 3600000000000
             ],
             "properties": {
@@ -43387,8 +43396,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration"
             ]
         },

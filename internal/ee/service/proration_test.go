@@ -1203,6 +1203,7 @@ func (s *ProrationScenarioSuite) TestLongerCadencePlanPrice_EntryPoints() {
 // E13/G30: plan change v2 on Jan 20 credits each outgoing item and charges each incoming one on its own
 // cadence. Monthly sub: 12/31 x 31 + 71/90 x 90 out, 12/31 x 62 + 71/90 x 180 in (3-month price).
 // Quarterly sub: 71/90 x 90 + (12/31 x 31 + 31 + 31) out, 71/90 x 180 in.
+// Quarterly sub to a monthly item: 71/90 x 90 out, 12/31 x 31 + 31 + 31 in.
 func (s *ProrationScenarioSuite) TestPlanChangeV2_MixedCadences() {
 	type pvrPrice struct {
 		period types.BillingPeriod
@@ -1223,13 +1224,17 @@ func (s *ProrationScenarioSuite) TestPlanChangeV2_MixedCadences() {
 			from:       []pvrPrice{{types.BILLING_PERIOD_QUARTER, 1, 90}, {types.BILLING_PERIOD_MONTHLY, 1, 31}},
 			to:         []pvrPrice{{types.BILLING_PERIOD_QUARTER, 1, 180}},
 			wantCredit: "145.00", wantCharge: "142.00"},
+		{name: "moving to a shorter item only", subPeriod: types.BILLING_PERIOD_QUARTER,
+			from:       []pvrPrice{{types.BILLING_PERIOD_QUARTER, 1, 90}},
+			to:         []pvrPrice{{types.BILLING_PERIOD_MONTHLY, 1, 31}},
+			wantCredit: "71.00", wantCharge: "74.00"},
 	}
 
 	for i, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
 			fromID, toID := fmt.Sprintf("plan_pvr_v2_from_%d", i), fmt.Sprintf("plan_pvr_v2_to_%d", i)
-			include := []string{}
+			include, targetInclude := []string{}, []string{}
 			for _, id := range []string{fromID, toID} {
 				s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{ID: id, Name: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
 			}
@@ -1237,7 +1242,7 @@ func (s *ProrationScenarioSuite) TestPlanChangeV2_MixedCadences() {
 				include = append(include, s.pvrPlanPrice(fromID, p.period, p.count, p.amount))
 			}
 			for _, p := range tt.to {
-				s.pvrPlanPrice(toID, p.period, p.count, p.amount)
+				targetInclude = append(targetInclude, s.pvrPlanPrice(toID, p.period, p.count, p.amount))
 			}
 			created := s.pvrCreateSub(pvrSubSpec{planID: fromID, start: pvrDate(2027, 1, 1), cycle: types.BillingCycleAnniversary,
 				behavior: types.ProrationBehaviorCreateProrations, period: tt.subPeriod, include: &include})
@@ -1246,7 +1251,7 @@ func (s *ProrationScenarioSuite) TestPlanChangeV2_MixedCadences() {
 			sub, err := svc.loadSubscriptionForChange(ctx, created.ID, false)
 			s.Require().NoError(err)
 			r, err := svc.resolvePlanChange(ctx, sub, dto.SubscriptionChangeV2Request{
-				TargetPlanID: toID, ProrationBehavior: types.ProrationBehaviorCreateProrations,
+				TargetPlanID: toID, ProrationBehavior: types.ProrationBehaviorCreateProrations, IncludePriceIDs: &targetInclude,
 			}, pvrDate(2027, 1, 20))
 			s.Require().NoError(err)
 			s.Require().NotNil(r.settlementQuote)

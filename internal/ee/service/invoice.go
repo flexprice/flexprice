@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1042,7 +1043,7 @@ func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.Invoic
 		return nil, err
 	}
 
-	s.applyReportingUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 	return response, nil
 }
 
@@ -1413,7 +1414,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
-	s.applyReportingUnits(ctx, items...)
+	s.formatInvoicesForDisplay(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -1469,8 +1470,22 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 		return nil
 	}
 	issueDate := lo.FromPtrOr(lo.CoalesceOrEmpty(invoice.IssueDateFor(types.InvoiceBillingReason(inv.BillingReason), inv.PeriodStart, inv.PeriodEnd), inv.IssueDate), finalizedAt)
+	dueFrom := issueDate
 	if issueDate.After(finalizedAt) {
+		// An early cycle invoice is issued when finalized, but stays due as its renewal at period end is.
+		isEarlyCycleDue := false
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
+			subscriptionService := NewSubscriptionService(params)
+			var err error
+			isEarlyCycleDue, err = subscriptionService.IsEarlyCycleDue(ctx, *inv.SubscriptionID)
+			if err != nil {
+				return err
+			}
+		}
 		issueDate = finalizedAt
+		if !isEarlyCycleDue {
+			dueFrom = finalizedAt
+		}
 	}
 
 	sub, err := params.SubRepo.Get(ctx, *inv.SubscriptionID)
@@ -1483,7 +1498,7 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
 	inv.IssueDate = &issueDate
-	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, issueDate))
+	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, dueFrom))
 	return nil
 }
 
@@ -1749,8 +1764,18 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 		return false, nil
 	}
 
+	// A cycle invoice computed before its period end waits for the period to close, unless it is billed early.
+	earlyCycle := false
 	if inv.LastComputedAt != nil && inv.PeriodEnd != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) && inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
-		return false, nil
+		if inv.SubscriptionID == nil {
+			return false, nil
+		}
+		subscriptionService := NewSubscriptionService(s.ServiceParams)
+		isEarlyCycleDue, err := subscriptionService.IsEarlyCycleDue(ctx, *inv.SubscriptionID)
+		if err != nil || !isEarlyCycleDue {
+			return false, err
+		}
+		earlyCycle = true
 	}
 
 	// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
@@ -1765,7 +1790,8 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 	}
 
 	// Cheap check before the gate queries.
-	if invoiceConfig.FinalizationDelaySeconds > 0 {
+	// An early cycle invoice is finalized when it is created, so the customer pays before the next period.
+	if invoiceConfig.FinalizationDelaySeconds > 0 && !earlyCycle {
 		// Cycle delay counts from period close.
 		anchor := *inv.LastComputedAt
 		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
@@ -3143,7 +3169,9 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 	if inv.Subtotal.IsZero() && !lo.SomeBy(inv.LineItems, func(item *invoice.InvoiceLineItem) bool {
 		return item != nil && !item.Amount.IsZero()
 	}) {
-		return dto.NewInvoiceResponse(inv), nil
+		response := dto.NewInvoiceResponse(inv)
+		s.formatInvoicesForDisplay(ctx, response)
+		return response, nil
 	}
 
 	taxSvc := NewTaxService(s.ServiceParams)
@@ -3152,7 +3180,9 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 		// Nothing-configured returns a nil error, so anything here is a real failure.
 		s.Logger.Error(ctx, "could not resolve tax rates for invoice preview; quoting untaxed",
 			"error", err, "customer_id", req.CustomerID)
-		return dto.NewInvoiceResponse(inv), nil
+		response := dto.NewInvoiceResponse(inv)
+		s.formatInvoicesForDisplay(ctx, response)
+		return response, nil
 	}
 
 	// Amounts were built in the request's currency; a real invoice is fiat from here on,
@@ -3166,6 +3196,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 
 	response := dto.NewInvoiceResponse(inv)
 	response.WithTaxes(taxes)
+	s.formatInvoicesForDisplay(ctx, response)
 	return response, nil
 }
 
@@ -3263,7 +3294,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.applyReportingUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3339,7 +3370,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.applyReportingUnits(ctx, response)
+	s.formatInvoicesForDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -4260,9 +4291,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 
 	// Batch fetch all prices
 	if len(priceIDs) > 0 {
-		priceIDs = lo.Uniq(priceIDs)
-		priceFilter := types.NewNoLimitPriceFilter().WithPriceIDs(priceIDs)
-		prices, err := s.PriceRepo.List(ctx, priceFilter)
+		prices, err := s.PriceRepo.ListByIDs(ctx, priceIDs)
 		if err == nil {
 			priceMap = make(map[string]*domainPrice.Price, len(prices))
 			for _, p := range prices {
@@ -4296,8 +4325,13 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 		}
 	}
 
-	// Process line items - filter out zero-amount items for PDF
+	priceIDByLineID := make(map[string]string, len(inv.LineItems))
 	for _, item := range inv.LineItems {
+		priceIDByLineID[item.ID] = lo.FromPtr(item.PriceID)
+	}
+
+	// Process line items - filter out zero-amount items for PDF
+	for _, item := range inv.DisplayLineItems() {
 		// Skip line items with zero amount for PDF generation
 		if item.Amount.IsZero() {
 			s.Logger.Debug(ctx, "skipping zero-amount line item for PDF",
@@ -4341,13 +4375,12 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 			}
 		}
 
-		// Get group name from batch-fetched maps
+		// Get group name from batch-fetched maps. A combined row carries its latest line's id, so it
+		// groups by that line's price even when the row itself has several.
 		groupName := "--"
-		if item.PriceID != nil && *item.PriceID != "" {
-			if price, ok := priceMap[*item.PriceID]; ok && price != nil && price.GroupID != "" {
-				if name, ok := groupMap[price.GroupID]; ok && name != "" {
-					groupName = name
-				}
+		if price, ok := priceMap[priceIDByLineID[item.ID]]; ok && price != nil && price.GroupID != "" {
+			if name, ok := groupMap[price.GroupID]; ok && name != "" {
+				groupName = name
 			}
 		}
 
@@ -5919,8 +5952,10 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(ctx context.Context, an
 
 			// Create usage breakdown item
 			breakdownItem := dto.UsageBreakdownItem{
-				Cost:      analyticsItem.TotalCost.StringFixed(2),
-				GroupedBy: groupedBy,
+				Cost:       analyticsItem.TotalCost.StringFixed(2),
+				GroupedBy:  groupedBy,
+				TotalCost:  analyticsItem.TotalCost,
+				TotalUsage: analyticsItem.TotalUsage,
 			}
 
 			// Add optional fields
@@ -5994,6 +6029,9 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 		if req.ForceRuntimeRecalculation {
 			s.recalculateInvoiceTotals(invoice)
 		}
+
+		// Again, because the breakdown replaced quantities, and maybe amounts, on the line items.
+		s.formatInvoicesForDisplay(ctx, invoice)
 	}
 
 	// Attach per-rate details to each applied tax when the caller asked for it.
@@ -6017,7 +6055,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 func (s *invoiceService) applyReportingUnits(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	byMeter := make(map[string][]*dto.InvoiceLineItemResponse)
 	for _, inv := range invoices {
-		for _, line := range inv.LineItems {
+		for _, line := range slices.Concat(inv.LineItems, inv.GroupedLineItems) {
 			if line == nil || lo.FromPtr(line.PriceType) != string(types.PRICE_TYPE_USAGE) {
 				continue
 			}
@@ -6037,6 +6075,12 @@ func (s *invoiceService) applyReportingUnits(ctx context.Context, invoices ...*d
 	for id, matches := range featuresByMeter {
 		for _, line := range byMeter[id] {
 			line.QuantityDisplay = matches.reportingQuantity(line.Quantity)
+			for i := range line.UsageBreakdown {
+				item := &line.UsageBreakdown[i]
+				if item.Usage != nil {
+					item.UsageDisplay = matches.reportingQuantity(item.TotalUsage)
+				}
+			}
 		}
 	}
 }
@@ -6226,6 +6270,9 @@ func (s *invoiceService) getAppliedDiscountsForPDF(ctx context.Context, inv *dto
 	if err != nil {
 		return nil, err
 	}
+	rows := inv.DisplayLineItems()
+	rowsByID := lo.KeyBy(rows, func(row *dto.InvoiceLineItemResponse) string { return row.ID })
+	applications = combineCouponApplications(applications, rows)
 
 	// Convert to DTOs
 	couponApplications := make([]*dto.CouponApplicationResponse, len(applications))
@@ -6270,17 +6317,19 @@ func (s *invoiceService) getAppliedDiscountsForPDF(ctx context.Context, inv *dto
 
 		// Determine line item reference
 		lineItemRef := "--"
-		if couponApp.InvoiceLineItemID != nil {
-			// Find the line item display name for this line item ID
-			for _, lineItem := range inv.LineItems {
-				if lineItem.ID == *couponApp.InvoiceLineItemID {
-					if lineItem.DisplayName != nil && *lineItem.DisplayName != "" {
-						lineItemRef = *lineItem.DisplayName
-					} else if lineItem.PlanDisplayName != nil && *lineItem.PlanDisplayName != "" {
-						lineItemRef = *lineItem.PlanDisplayName
-					}
-					break
-				}
+		if row, ok := rowsByID[lo.FromPtr(couponApp.InvoiceLineItemID)]; ok {
+			if name := lo.CoalesceOrEmpty(lo.FromPtr(row.DisplayName), lo.FromPtr(row.PlanDisplayName)); name != "" {
+				lineItemRef = name
+			}
+
+			// Coupons apply before the invoice is converted.
+			rowAmount := row.Amount
+			if row.FxConversion != nil {
+				rowAmount = row.FxConversion.Source.Subtotal
+			}
+			// A percentage taken off only some of the lines a row combines is not that percentage of the row.
+			if len(row.LineItemIDs) > 0 && couponApp.DiscountPercentage != nil && couponApp.OriginalPrice.LessThan(rowAmount) {
+				lineItemRef += " (part of the charge)"
 			}
 		}
 

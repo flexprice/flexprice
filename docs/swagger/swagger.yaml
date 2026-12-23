@@ -4856,15 +4856,10 @@ definitions:
         type: string
       include_price_ids:
         description: |-
-          IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence
-          prices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list
-          attaches only those IDs. Each listed ID must belong to the plan, match the subscription
-          currency, and have a cadence that equals or strictly divides the subscription cadence.
-          Pointer-slice distinguishes nil from [].
-          NOTE: no `dive,required` on this tag — swaggo misinterprets `required`
-          inside `dive` as marking the whole field required, which then shows up
-          in the OpenAPI schema and breaks callers that omit the field. Per-element
-          non-emptiness is enforced explicitly in Validate() below.
+          IncludePriceIDs selects plan prices to attach. Omitted: those whose billing_period and billing_period_count
+          both match the subscription, plus ONETIME. []: none; line_items still apply. A list: only those IDs, each
+          from the plan, in the subscription currency, on a cadence that equals, divides or is a whole multiple of
+          the subscription's. No `dive,required` tag: swaggo would mark the whole field required.
         items:
           type: string
         type: array
@@ -7508,8 +7503,8 @@ definitions:
         description: |-
           grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
           however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
-          has no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing
-          combines; show line_items then. Edits and credit notes always work on line_items.
+          has no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted
+          when nothing combines; show line_items then. Edits and credit notes always work on line_items.
         items:
           $ref: '#/definitions/InvoiceLineItemResponse'
         type: array
@@ -10447,6 +10442,15 @@ definitions:
         $ref: '#/definitions/SubscriptionChangeEntityPolicies'
       idempotency_key:
         type: string
+      include_price_ids:
+        description: |-
+          IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.
+          Omitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.
+          []: none. A list: only those IDs. A deferred change checks the list again when it takes effect and
+          fails if a listed price has since ended.
+        items:
+          type: string
+        type: array
       metadata:
         additionalProperties:
           type: string
@@ -15332,8 +15336,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     - 3600000000000
     properties:
       unit:
@@ -15342,8 +15346,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
@@ -30913,8 +30917,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when applying a plan change (e.g. upgrade or downgrade). Executes
-        proration and generates invoice or credit as needed.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.
       operationId: executeSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -30956,8 +30962,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when showing a customer the cost of a plan change before they
-        confirm (e.g. upgrade/downgrade preview with proration).
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
       operationId: previewSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -31046,7 +31054,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Execute a plan change (v2, swap in place)
+      summary: Execute a plan change
       tags:
       - Subscriptions
       x-scope: write
@@ -31091,7 +31099,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Preview a plan change (v2, swap in place)
+      summary: Preview a plan change
       tags:
       - Subscriptions
       x-scope: read
