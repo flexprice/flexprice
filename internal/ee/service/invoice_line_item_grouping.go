@@ -18,7 +18,8 @@ import (
 // and webhooks read invoices too, so a failed lookup leaves the billed lines to show instead of an error.
 func (s *invoiceService) prepareLineItemDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
-		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err)
+		invoiceIDs := lo.Map(invoices, func(inv *dto.InvoiceResponse, _ int) string { return inv.ID })
+		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err, "invoice_ids", invoiceIDs)
 	}
 	s.applyReportingUnits(ctx, invoices...)
 }

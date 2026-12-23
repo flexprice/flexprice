@@ -26,7 +26,7 @@ A charge is billed as one line item per price version and charge period, so a pr
 
 - Usage combines by meter, fixed charges by root price, within one subscription and its plan, add-on or own contract prices. Subscription line items play no part.
 - Amounts, quantities, discounts, prepaid credits and entitlement quantities are summed. A row whose lines have different prices, or fixed amounts prorated differently, has no `price_id`; never show `amount / quantity` as its rate.
-- These stay as billed: lines whose periods overlap, meters that do not add up over time (latest, average, distinct count, and a peak unless it is summed over buckets), commitment and instalment lines, credits, and proration and one-off lines. Overage combines apart from normal usage.
+- These stay as billed: lines whose periods overlap, meters that do not add up over time (latest, average, distinct count, and a peak unless it is summed over buckets), commitment and instalment lines, credits, the separate lines a mid-period change adds for proration, and one-off lines. Overage combines apart from normal usage.
 - `line_items` stay the record. Credit notes, line edits, revenue recognition, webhooks and provider syncs read those.
 - `invoice_config.group_line_items` (default true) turns it off for an environment. A stored PDF keeps the rows it was rendered with.
 - The subscription's `line_item_grouping` is separate: it decides how many lines are stored for a charge shorter than the billing period.
