@@ -609,19 +609,25 @@ func buildPlanChangeLineItem(
 	return item, nil
 }
 
-// Uses recurring amounts (not prorated net) so timing/proration don't change the type.
+// Compares annualized recurring amounts, so neither proration nor a mix of cadences changes the type.
+// One-time prices annualize to zero.
 func planChangeType(r *planChangeRequest) types.SubscriptionChangeType {
 	oldTotal, newTotal := decimal.Zero, decimal.Zero
 	for _, item := range r.closingLineItems {
 		if item.LineItem.EntityType == types.SubscriptionLineItemEntityTypeAddon {
 			continue
 		}
-		oldTotal = oldTotal.Add(item.CurrentPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.CurrentPrice.Amount.Mul(item.LineItem.Quantity)
+		oldTotal = oldTotal.Add(types.Annualize(amount, item.CurrentPrice.BillingPeriod, item.CurrentPrice.BillingPeriodCount))
 	}
 
 	for _, item := range r.openingLineItems {
-		newTotal = newTotal.Add(item.NewPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.NewPrice.Amount.Mul(item.LineItem.Quantity)
+		newTotal = newTotal.Add(types.Annualize(amount, item.NewPrice.BillingPeriod, item.NewPrice.BillingPeriodCount))
 	}
+
+	// Annualizing a multi-year price divides, so equal totals can differ in the last digits.
+	oldTotal, newTotal = oldTotal.Round(12), newTotal.Round(12)
 
 	switch {
 	case newTotal.GreaterThan(oldTotal):
