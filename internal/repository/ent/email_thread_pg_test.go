@@ -19,7 +19,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
-	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -35,8 +34,6 @@ type emailThreadFixture struct {
 	raw        *sql.DB
 	repo       emailthread.Repository
 	logs       emaillog.Repository
-	mappings   entityintegrationmapping.Repository
-	db         postgres.IClient
 	tenantID   string
 	connID     string
 }
@@ -55,7 +52,6 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 	client := postgres.NewClient(&postgres.EntClients{Writer: entClient, Reader: entClient}, log, nil)
 
 	f := &emailThreadFixture{raw: raw, repo: entrepo.NewEmailThreadRepository(client, log), logs: entrepo.NewEmailLogRepository(client, log),
-		mappings: entrepo.NewEntityIntegrationMappingRepository(client, log, nil), db: client,
 		tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
 	f.ctx = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread")
 	f.other = types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), "env_thread_other")
@@ -63,7 +59,7 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 		VALUES ($1, $2, 'env_thread', 'AR mailbox', 'nylas', now(), now())`, f.connID, f.tenantID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_threads", "email_logs", "connections", "entity_integration_mappings"} {
+		for _, table := range []string{"email_threads", "email_logs", "connections"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
@@ -201,39 +197,6 @@ func TestEmailThreadCloseForEntityClosesOnlyThatInvoice(t *testing.T) {
 
 	require.Equal(t, first, f.upsertFor(f.ctx, t, "inv_paid", "pthread-paid-1", base.Add(time.Hour)))
 	require.Equal(t, types.EmailThreadStatusClosed, f.threadStatus(t, first), "a later message does not reopen it")
-}
-
-// The provider thread's mapping is written once per thread and connection; a replay inside the same transaction neither
-// duplicates it nor aborts the transaction.
-func TestEmailThreadMappingIsWrittenOnce(t *testing.T) {
-	f := newEmailThreadFixture(t)
-	threadID := f.upsert(f.ctx, t, "pthread-map", time.Now().UTC().Truncate(time.Second))
-	mapping := func() *entityintegrationmapping.EntityIntegrationMapping {
-		return &entityintegrationmapping.EntityIntegrationMapping{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ENTITY_INTEGRATION_MAPPING), EntityID: threadID,
-			EntityType: types.IntegrationEntityTypeEmailThread, ProviderType: string(types.EmailProviderNylas),
-			ProviderEntityID: "pthread-map", ConnectionID: lo.ToPtr(f.connID), Metadata: map[string]interface{}{},
-			BaseModel: types.GetDefaultBaseModel(f.ctx),
-		}
-	}
-
-	require.NoError(t, f.mappings.CreateIfAbsent(f.ctx, mapping()))
-	require.NoError(t, f.db.WithTx(f.ctx, func(txCtx context.Context) error {
-		if err := f.mappings.CreateIfAbsent(txCtx, mapping()); err != nil {
-			return err
-		}
-		// The transaction is still usable after the duplicate.
-		_, err := f.repo.GetInvoiceID(txCtx, threadID)
-		return err
-	}), "a replay finds the mapping")
-	require.NoError(t, f.mappings.CreateIfAbsent(f.other, mapping()), "another environment keeps its own")
-
-	var count int
-	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM entity_integration_mappings
-		WHERE tenant_id = $1 AND environment_id = 'env_thread' AND entity_type = 'email_thread' AND entity_id = $2
-		  AND provider_type = 'nylas' AND provider_entity_id = 'pthread-map' AND connection_id = $3`,
-		f.tenantID, threadID, f.connID).Scan(&count))
-	require.Equal(t, 1, count)
 }
 
 // The reply state is recomputed from the thread's messages, so it ends the same whatever order they arrive in: a

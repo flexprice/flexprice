@@ -60,25 +60,6 @@ func (s *InMemoryEntityIntegrationMappingStore) Create(ctx context.Context, mapp
 	return s.InMemoryStore.Create(ctx, mapping.ID, copyEntityIntegrationMapping(mapping))
 }
 
-// CreateIfAbsent mirrors the partial unique index on entity, provider and connection among live mappings; as in
-// Postgres, a mapping without a connection never conflicts.
-func (s *InMemoryEntityIntegrationMappingStore) CreateIfAbsent(ctx context.Context, mapping *entityintegrationmapping.EntityIntegrationMapping) error {
-	sameKey := func(ctx context.Context, m *entityintegrationmapping.EntityIntegrationMapping, _ interface{}) bool {
-		return m.TenantID == types.GetTenantID(ctx) && m.EnvironmentID == types.GetEnvironmentID(ctx) &&
-			m.Status == types.StatusPublished && m.EntityType == mapping.EntityType && m.EntityID == mapping.EntityID &&
-			m.ProviderType == mapping.ProviderType && m.ConnectionID != nil && mapping.ConnectionID != nil &&
-			*m.ConnectionID == *mapping.ConnectionID
-	}
-	existing, err := s.InMemoryStore.List(ctx, nil, sameKey, nil)
-	if err != nil {
-		return err
-	}
-	if len(existing) > 0 {
-		return nil
-	}
-	return s.Create(ctx, mapping)
-}
-
 // Get retrieves an entity integration mapping by ID
 func (s *InMemoryEntityIntegrationMappingStore) Get(ctx context.Context, id string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
 	mapping, err := s.InMemoryStore.Get(ctx, id)

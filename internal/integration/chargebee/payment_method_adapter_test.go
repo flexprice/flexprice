@@ -129,9 +129,6 @@ type mappingStore struct {
 func (mappingStore) Create(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
 	return nil
 }
-func (mappingStore) CreateIfAbsent(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
-	return nil
-}
 func (mappingStore) Get(_ context.Context, _ string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
 	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
 }
