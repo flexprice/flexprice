@@ -1,0 +1,102 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/collections"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+)
+
+// An invoice whose customer replied, still unanswered, is in Replies only: its status tab neither lists nor counts it.
+func TestRepliedInvoiceLeavesItsStatusTab(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tabs"
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
+			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+		}
+	})
+	now := time.Now().UTC()
+	for _, id := range []string{"inv_replied", "inv_quiet", "inv_answered"} {
+		_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
+			currency, amount_due, amount_paid, amount_remaining, invoice_status, payment_status, due_date)
+			VALUES ($1, $2, $3, 'published', $4, $4, 'cust_tabs', 'ONE_OFF', 'usd', 100, 0, 100, 'FINALIZED', 'PENDING', $5)`,
+			id, tenantID, envID, now, now.Add(-5*24*time.Hour))
+		require.NoError(t, err)
+		_, err = raw.Exec(`INSERT INTO invoice_reminders (id, tenant_id, environment_id, status, created_at, updated_at, invoice_id, tone,
+			subject, body, reminder_status, approved_at)
+			VALUES ($1, $2, $3, 'published', $4, $4, $5, 'friendly', 's', 'b', 'approved', $6)`,
+			"rem_"+id, tenantID, envID, now, id, now.Add(-2*24*time.Hour))
+		require.NoError(t, err)
+	}
+	// One unanswered reply, and one the merchant answered.
+	for id, replied := range map[string]bool{"inv_replied": true, "inv_answered": false} {
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
+			provider_thread_id, awaiting_reply, last_exchange_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', $5, 'nylas', $1, $6, $4)`, "thr_"+id, tenantID, envID, now.Add(-time.Hour), id, replied)
+		require.NoError(t, err)
+	}
+
+	repo := entrepo.NewCollectionsRepository(db, log)
+	q := collections.Query{AsOf: now}
+	list := func(replied bool) []string {
+		rows, _, err := repo.ListInvoicesWithReminders(ctx, q, collections.InvoiceFilter{
+			Column: types.CollectionsColumnOverdue, Statuses: []types.ReminderStatus{types.ReminderStatusApproved}, AwaitingReply: &replied,
+		}, 0, 50)
+		require.NoError(t, err)
+		return lo.Map(rows, func(r collections.InvoiceWithReminder, _ int) string { return r.InvoiceID })
+	}
+	require.ElementsMatch(t, []string{"inv_quiet", "inv_answered"}, list(false), "an answered reply goes back to its status tab")
+	require.ElementsMatch(t, []string{"inv_replied"}, list(true))
+
+	summary, err := repo.SummarizeReminders(ctx, q)
+	require.NoError(t, err)
+	require.Equal(t, 2, summary.Statuses[types.ReminderStatusApproved], "the status tab counts what it lists")
+	require.Equal(t, 1, summary.Replies)
+	require.Equal(t, 3, summary.InvoiceCount, "the overall count still covers every overdue invoice")
+}
+
+// Two threads with the same latest exchange time are ordered by thread, not by which was touched last, so a stale
+// message arriving in the other thread cannot move an answered invoice back into Replies.
+func TestTiedThreadsKeepTheirOrderWhenOneIsTouched(t *testing.T) {
+	raw, db, log := realPostgres(t)
+	tenantID, envID := types.GenerateUUIDWithPrefix("tenant"), "env_tie"
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
+	t.Cleanup(func() {
+		for _, table := range []string{"email_threads", "invoice_reminders", "invoices"} {
+			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+		}
+	})
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := raw.Exec(`INSERT INTO invoices (id, tenant_id, environment_id, status, created_at, updated_at, customer_id, invoice_type,
+		currency, amount_due, amount_paid, amount_remaining, invoice_status, payment_status, due_date)
+		VALUES ('inv_tie', $1, $2, 'published', $3, $3, 'cust_tie', 'ONE_OFF', 'usd', 100, 0, 100, 'FINALIZED', 'PENDING', $4)`,
+		tenantID, envID, now, now.Add(-5*24*time.Hour))
+	require.NoError(t, err)
+	_, err = raw.Exec(`INSERT INTO invoice_reminders (id, tenant_id, environment_id, status, created_at, updated_at, invoice_id, tone,
+		subject, body, reminder_status, approved_at)
+		VALUES ('rem_tie', $1, $2, 'published', $3, $3, 'inv_tie', 'friendly', 's', 'b', 'approved', $4)`,
+		tenantID, envID, now, now.Add(-2*24*time.Hour))
+	require.NoError(t, err)
+	// The later thread is answered; the earlier one still shows the customer's reply, at the same second.
+	for id, replied := range map[string]bool{"thr_tie_a": true, "thr_tie_b": false} {
+		_, err := raw.Exec(`INSERT INTO email_threads (id, tenant_id, environment_id, created_at, updated_at, entity_type, entity_id, provider,
+			provider_thread_id, awaiting_reply, last_exchange_at)
+			VALUES ($1, $2, $3, $4, $4, 'invoice', 'inv_tie', 'nylas', $1, $5, $4)`, id, tenantID, envID, now, replied)
+		require.NoError(t, err)
+	}
+	// A stale message lands in the earlier thread: recorded, so touched, but not an accepted exchange.
+	_, err = raw.Exec(`UPDATE email_threads SET updated_at = now() + interval '1 minute' WHERE id = 'thr_tie_a' AND tenant_id = $1`, tenantID)
+	require.NoError(t, err)
+
+	summary, err := entrepo.NewCollectionsRepository(db, log).SummarizeReminders(ctx, collections.Query{AsOf: now})
+	require.NoError(t, err)
+	require.Equal(t, 0, summary.Replies, "still answered")
+	require.Equal(t, 1, summary.Statuses[types.ReminderStatusApproved])
+}

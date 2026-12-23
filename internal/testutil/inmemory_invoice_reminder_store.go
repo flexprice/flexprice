@@ -22,10 +22,36 @@ type InMemoryInvoiceReminderStore struct {
 	mu        sync.Mutex
 	reminders map[string]*collections.InvoiceReminder
 	writes    int
+	// replies holds when each invoice's customer last replied, for invoices awaiting an answer.
+	replies map[string]time.Time
 }
 
 func NewInMemoryInvoiceReminderStore(invoices *InMemoryInvoiceStore) *InMemoryInvoiceReminderStore {
 	return &InMemoryInvoiceReminderStore{invoices: invoices, reminders: map[string]*collections.InvoiceReminder{}}
+}
+
+// SetAwaitingReply marks the invoice as awaiting an answer to a customer reply received at.
+func (s *InMemoryInvoiceReminderStore) SetAwaitingReply(invoiceID string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.replies == nil {
+		s.replies = map[string]time.Time{}
+	}
+	s.replies[invoiceID] = at
+}
+
+// awaitingReplies is when each invoice awaiting an answer last heard from its customer.
+func (s *InMemoryInvoiceReminderStore) awaitingReplies() map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return lo.Assign(map[string]time.Time{}, s.replies)
+}
+
+func (s *InMemoryInvoiceReminderStore) AwaitingReplySince(_ context.Context, invoiceID string, since time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.replies[invoiceID]
+	return ok && at.After(since), nil
 }
 
 // Writes is the number of Create, CreateMany and Update calls so far.

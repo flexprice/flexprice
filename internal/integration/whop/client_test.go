@@ -117,6 +117,14 @@ func (r *fakeConnectionRepo) HoldsGrantForShare(context.Context, string, string)
 	return false, nil
 }
 
+func (r *fakeConnectionRepo) HoldsGrantForUpdate(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (r *fakeConnectionRepo) ListGrantHolders(context.Context, string) ([]*connection.GrantHolder, error) {
+	return nil, nil
+}
+
 func (r *fakeConnectionRepo) FindPublishedMailbox(context.Context, string) (string, error) {
 	return "", nil
 }

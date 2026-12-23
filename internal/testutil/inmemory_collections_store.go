@@ -26,10 +26,12 @@ func NewInMemoryCollectionsStore(invoices *InMemoryInvoiceStore, reminders *InMe
 	return &InMemoryCollectionsStore{invoices: invoices, reminders: reminders, customers: customers}
 }
 
-// receivable is a finalized invoice of the environment with its live reminder, if any.
+// receivable is a finalized invoice of the environment with its live reminder, if any, and when its customer last
+// replied while it awaits an answer (InMemoryInvoiceReminderStore.SetAwaitingReply).
 type receivable struct {
-	inv      *invoice.Invoice
-	reminder *collections.InvoiceReminder
+	inv       *invoice.Invoice
+	reminder  *collections.InvoiceReminder
+	lastReply *time.Time
 }
 
 func (r receivable) open() bool {
@@ -52,12 +54,16 @@ func (r receivable) currency() string {
 }
 
 func (r receivable) row() collections.InvoiceWithReminder {
-	return *collections.NewInvoiceWithReminderBuilder(&collections.InvoiceWithReminder{InvoiceID: r.inv.ID}).
+	b := collections.NewInvoiceWithReminderBuilder(&collections.InvoiceWithReminder{InvoiceID: r.inv.ID}).
 		WithInvoice(lo.FromPtr(r.inv.InvoiceNumber), r.inv.CustomerID, r.currency()).
 		WithAmounts(r.inv.AmountDue, r.inv.AmountRemaining).
 		WithDates(r.inv.DueDate, r.inv.PaidAt).
-		WithReminder(r.reminder).
-		Build()
+		WithReminder(r.reminder)
+	// The store keeps only the latest reply of an invoice awaiting an answer.
+	if r.lastReply != nil {
+		b = b.WithReplies(1, r.lastReply)
+	}
+	return *b.Build()
 }
 
 // receivables lists the finalized invoices of the environment in ctx with their reminders.
@@ -72,9 +78,16 @@ func (s *InMemoryCollectionsStore) receivables(ctx context.Context) ([]receivabl
 	}
 
 	reminders := lo.KeyBy(s.reminders.All(ctx), func(r *collections.InvoiceReminder) string { return r.InvoiceID })
-	return lo.Map(invoices, func(inv *invoice.Invoice, _ int) receivable {
-		return receivable{inv: inv, reminder: reminders[inv.ID]}
-	}), nil
+	replies := s.reminders.awaitingReplies()
+	out := make([]receivable, 0, len(invoices))
+	for _, inv := range invoices {
+		r := receivable{inv: inv, reminder: reminders[inv.ID]}
+		if at, ok := replies[inv.ID]; ok {
+			r.lastReply = &at
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // matches applies the currency and search text of q.
@@ -169,7 +182,8 @@ func (s *InMemoryCollectionsStore) rows(ctx context.Context, q collections.Query
 			continue
 		}
 		if s.overdueColumn(column) && (len(f.Statuses) == 0 || lo.Contains(f.Statuses, r.status())) &&
-			(f.CustomerID == "" || r.inv.CustomerID == f.CustomerID) {
+			(f.CustomerID == "" || r.inv.CustomerID == f.CustomerID) &&
+			(f.AwaitingReply == nil || *f.AwaitingReply == (r.lastReply != nil)) {
 			rows = append(rows, r)
 		}
 	}
@@ -178,6 +192,10 @@ func (s *InMemoryCollectionsStore) rows(ctx context.Context, q collections.Query
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		switch {
+		case lo.FromPtr(f.AwaitingReply):
+			if !a.lastReply.Equal(*b.lastReply) {
+				return a.lastReply.After(*b.lastReply)
+			}
 		case f.Column == types.CollectionsColumnNotDue:
 			if (a.inv.DueDate == nil) != (b.inv.DueDate == nil) {
 				return a.inv.DueDate != nil
@@ -251,9 +269,9 @@ func (s *InMemoryCollectionsStore) Board(ctx context.Context, q collections.Quer
 	board := collections.NewBoardBuilder(nil)
 	for _, column := range []types.CollectionsColumnKey{
 		types.CollectionsColumnNotDue, types.CollectionsColumnOverdue, types.CollectionsColumnChasing,
-		types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
+		types.CollectionsColumnReplied, types.CollectionsColumnHeld, types.CollectionsColumnPaidThisWeek,
 	} {
-		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column)})
+		rows, err := s.rows(ctx, q, collections.InvoiceFilter{Column: column, Statuses: types.ColumnStatuses(column), AwaitingReply: types.ColumnAwaitingReply(column)})
 		if err != nil {
 			return nil, err
 		}
@@ -291,8 +309,14 @@ func (s *InMemoryCollectionsStore) SummarizeReminders(ctx context.Context, q col
 		return collections.ReminderSummary{}, err
 	}
 
+	// The status tabs leave out invoices awaiting an answer: those are in Replies only.
 	statuses := map[types.ReminderStatus]int{}
+	replies := 0
 	for _, r := range rows {
+		if r.lastReply != nil {
+			replies++
+			continue
+		}
 		statuses[r.status()]++
 	}
 	customers := lo.Uniq(lo.Map(rows, func(r receivable, _ int) string { return r.inv.CustomerID }))
@@ -300,6 +324,7 @@ func (s *InMemoryCollectionsStore) SummarizeReminders(ctx context.Context, q col
 		WithTotals(s.totals(rows, false)).
 		WithCounts(len(rows), len(customers)).
 		WithStatuses(statuses).
+		WithReplies(replies).
 		Build(), nil
 }
 

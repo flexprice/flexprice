@@ -101,6 +101,7 @@ func (s *WalletServiceSuite) buildServiceParams() ServiceParams {
 		TenantRepo:                   stores.TenantRepo,
 		EnvironmentRepo:              stores.EnvironmentRepo,
 		InvoiceRepo:                  stores.InvoiceRepo,
+		EmailThreadRepo:              stores.EmailThreadRepo,
 		HostedInvoiceTokenRepo:       stores.HostedInvoiceTokenRepo,
 		InvoiceLineItemRepo:          stores.InvoiceLineItemRepo,
 		EntitlementRepo:              stores.EntitlementRepo,
