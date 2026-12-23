@@ -58,12 +58,8 @@ type UpdateSettingRequest struct {
 	Value map[string]interface{} `json:"value,omitempty"`
 }
 
-// UpdateSettingRequest represents the request to update an existing setting
-//
-// The value is a partial update: it may carry only the fields being changed.
-// Its content is validated by the service once it has been merged over the
-// stored and default values, since required fields the caller did not send are
-// filled in by that merge.
+// Validate checks the update before the service merges it with the stored setting.
+// The price override range is replaced as a whole, so it requires explicit enabled.
 func (r *UpdateSettingRequest) Validate(key types.SettingKey) error {
 	if err := key.Validate(); err != nil {
 		return err
@@ -72,6 +68,17 @@ func (r *UpdateSettingRequest) Validate(key types.SettingKey) error {
 	if r.Value == nil {
 		return ierr.NewErrorf("value cannot be nil").
 			WithHint("Please provide a valid setting value").
+			Mark(ierr.ErrValidation)
+	}
+
+	value, present := r.Value["price_override_range"]
+	if key != types.SettingKeySubscriptionConfig || !present {
+		return nil
+	}
+	priceOverrideRange, _ := value.(map[string]any)
+	if _, ok := priceOverrideRange["enabled"].(bool); !ok {
+		return ierr.NewError("price_override_range.enabled must be a boolean").
+			WithHint("Include the enabled field when updating the price override range").
 			Mark(ierr.ErrValidation)
 	}
 
