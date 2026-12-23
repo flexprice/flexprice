@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"mime"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -79,6 +80,29 @@ func (h *ContractHandler) GetContract(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Get contract document
+// @ID getContractDocument
+// @Description Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.
+// @Tags Contracts
+// @Produce application/pdf,png,jpeg
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {file} binary "The uploaded file (PDF, PNG or JPG)"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/document [get]
+func (h *ContractHandler) GetContractDocument(c *gin.Context) {
+	doc, data, err := h.ingest.DownloadDocument(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.FileName}))
+	c.Data(http.StatusOK, doc.MediaType, data)
 }
 
 // @Summary Query contracts

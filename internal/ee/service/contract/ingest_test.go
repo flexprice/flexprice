@@ -208,6 +208,25 @@ func TestUpload_CreatesPendingContractAndEnqueues(t *testing.T) {
 	require.Equal(t, []models.ContractExtractionWorkflowInput{{ContractID: c.ID()}}, f.starter.inputs)
 }
 
+func TestDownloadDocument(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	c, err := f.svc.Upload(ctx, &UploadRequest{FileName: "northwind-msa.pdf", Data: pdfBytes})
+	require.NoError(t, err)
+	_, err = f.svc.Upload(ctx, &UploadRequest{FileName: "other.pdf", Data: append([]byte("%PDF-1.4\n"), "other"...)})
+	require.NoError(t, err)
+
+	doc, data, err := f.svc.DownloadDocument(ctx, c.ID())
+	require.NoError(t, err)
+	require.Equal(t, "northwind-msa.pdf", doc.FileName)
+	require.Equal(t, contractagent.MediaTypePDF, doc.MediaType)
+	require.Equal(t, pdfBytes, data)
+
+	require.NoError(t, f.contracts.Update(ctx, newBuilderWithoutDocument(c)))
+	_, _, err = f.svc.DownloadDocument(ctx, c.ID())
+	require.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+}
+
 func TestUpload_Rejections(t *testing.T) {
 	tests := []struct {
 		name string
