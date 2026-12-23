@@ -435,8 +435,8 @@ func TestEmailLogReadsKeepInboundRowsOut(t *testing.T) {
 	require.Error(t, err, "an inbound row is never replayed")
 }
 
-// The database itself keeps one row per provider message in a thread, so two concurrent deliveries cannot both land.
-// The copies name different providers so only the thread index, not the per-provider one, can refuse the second.
+// The database itself keeps one row per provider message, so two concurrent deliveries cannot both land: the
+// per-provider unique index from email_logs' creation refuses the second.
 func TestEmailLogThreadMessageIsUniqueInTheDatabase(t *testing.T) {
 	f := newEmailThreadFixture(t)
 	threadID := f.upsert(f.ctx, t, "pthread-dedupe", time.Now())
@@ -450,7 +450,7 @@ func TestEmailLogThreadMessageIsUniqueInTheDatabase(t *testing.T) {
 		return err
 	}
 	require.NoError(t, insert("nylas"))
-	err := insert("nylas_copy")
+	err := insert("nylas")
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "idx_email_log_thread_provider_message", "refused by the thread dedupe index")
+	require.Contains(t, err.Error(), "emaillog_provider_provider_message_id", "refused by the per-provider index")
 }
