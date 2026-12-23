@@ -481,11 +481,12 @@ func TestGetWaterfallPending(t *testing.T) {
 		wantItems []string
 	}{
 		{
+			// The dry run schedules nothing here, so scheduled takes back each preview: pending + scheduled is what is left.
 			name: "revenue lines of previews land in their month; offsets, other currencies and out-of-range months are left out",
 			req:  &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"},
 			wantItems: []string{
-				"cust_acme|2026-01:200/0/0,2026-02:100/35/0",
-				"cust_beta|2026-01:0/0/0,2026-02:100/10/0",
+				"cust_acme|2026-01:200/0/0,2026-02:100/35/-35",
+				"cust_beta|2026-01:0/0/0,2026-02:100/10/-10",
 				"cust_gamma|2026-01:30/0/0,2026-02:0/0/0",
 			},
 		},
@@ -493,12 +494,12 @@ func TestGetWaterfallPending(t *testing.T) {
 			name: "by POB, filtered",
 			req: &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-03", Currency: "usd",
 				GroupBy: types.RevenueReportGroupByPOB, POBIDs: []string{"pob_annual"}},
-			wantItems: []string{"pob_annual|2026-02:100/40/0,2026-03:0/45/0"},
+			wantItems: []string{"pob_annual|2026-02:100/40/-40,2026-03:0/45/-45"},
 		},
 		{
 			name:      "only the filtered customer's previews count",
 			req:       &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-02", Currency: "usd", CustomerIDs: []string{"cust_beta"}},
-			wantItems: []string{"cust_beta|2026-02:100/10/0"},
+			wantItems: []string{"cust_beta|2026-02:100/10/-10"},
 		},
 	}
 	for _, tt := range tests {
@@ -552,11 +553,12 @@ func TestGetWaterfallScheduled(t *testing.T) {
 	require.Equal(t, []time.Time{nextMonth.AddDate(0, 1, 0).Add(12 * time.Hour)}, recognizer.asOfs,
 		"pending is read from the preview, and the one dry run is at noon UTC on the 1st after the range")
 
-	t.Run("a range of ended months runs no dry run", func(t *testing.T) {
+	t.Run("a range of ended months runs the dry run at now, so months the daily run has not posted still show", func(t *testing.T) {
 		recognizer.asOfs = nil
-		_, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"})
+		asOf := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+		_, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", AsOf: &asOf})
 		require.NoError(t, err)
-		require.Empty(t, recognizer.asOfs)
+		require.Equal(t, []time.Time{asOf}, recognizer.asOfs)
 	})
 }
 

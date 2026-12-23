@@ -923,7 +923,7 @@ type WaterfallRequest struct {
     ContractIDs []string               `json:"contract_ids"`
     POBIDs      []string               `json:"pob_ids"`
     Details     bool                   `json:"details"`                          // month-end deferred and unbilled balances
-    AsOf        *time.Time             `json:"as_of"`                            // report date: decides which months have ended; default now
+    AsOf        *time.Time             `json:"as_of"`                            // report date: ended months get balances; a range ended by it is forecast at it; default now
     Limit       int                    `json:"limit"`
     Offset      int                    `json:"offset"`
 }
@@ -993,7 +993,7 @@ Example, `group_by=customer_id`, Jan–Apr, on Mar 15 (abridged):
 
 - `actual` — posted `revenue` lines of `P` (credit − debit). `ONE_OFF` lines with no POB count here at finalize; they group under their contract when subscription-linked, and under a row with null keys otherwise (and always under a null `pob_id`), so rows always add up to `totals`. Credit notes are in `contra_revenue`, not in the waterfall.
 - `pending` — the open month to date as the latest daily run previewed it: the `preview` revenue lines of `P`. The daily run replaces them each day, so pending is at most a day old.
-- `scheduled` — invoiced but not yet earned, for the open and future months: a dry run at the first day after `period_end` minus pending, so it uses the same running totals that later post. It also holds ended months the daily run has not posted yet. Only a range that reaches past the last month ended by `as_of` runs it; an ended month posted after the last run shows up once that run posts it. Recurring POBs with no end date schedule only to the end of their last invoiced period.
+- `scheduled` — invoiced but not yet earned, for the open and future months: a dry run at the first day after `period_end` minus pending, so it uses the same running totals that later post. It also holds ended months the daily run has not posted yet. A range that has already ended runs it at `as_of` instead, so pending + scheduled is always what the month still recognizes. Recurring POBs with no end date schedule only to the end of their last invoiced period.
 - Usage (`as_consumed`) is never scheduled; it appears as actual and pending only.
 - `deferred` / `unbilled` — the group's closing balances of those accounts for months ended by `as_of`, computed by the rollforward; 0 when the group has none, empty for later months.
 

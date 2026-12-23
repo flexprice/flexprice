@@ -354,8 +354,8 @@ func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.Water
 }
 
 // forecastRevenue is pending, the open month to date as the latest daily run previewed it, and scheduled, what a run at
-// the range's end would add on top (invoiced but not yet earned, and ended months not posted yet). Scheduled is empty
-// when the range ends before now's month.
+// the range's end (or now, for a range already ended) would add on top: invoiced but not yet earned, and ended months not
+// posted yet. So pending + scheduled is what each month still recognizes.
 // e.g. on Mar 15, annual 1,200 from Jan 1: preview → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
 func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, start, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
 	// With no journal entries and no requested currency there is no single currency to forecast in.
@@ -368,12 +368,12 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 		return nil, nil, err
 	}
 
-	scheduled = map[cellKey]decimal.Decimal{}
-	if !end.After(utils.LastEndedMonth(now)) {
-		return pending, scheduled, nil
+	// Noon UTC on the 1st after the range is the 1st in every timezone, so no partial month is added. A range that has
+	// already ended runs at now, which covers its months the daily run has not posted.
+	asOf := end.AddDate(0, 1, 0).Add(12 * time.Hour)
+	if asOf.Before(now) {
+		asOf = now
 	}
-
-	// Noon UTC on the 1st after the range is the 1st in every timezone, so no partial month is added.
 	endEntries, err := s.recognitionService.Forecast(ctx, revrecsvc.ForecastRequest{
 		Filter: revrecsvc.UnitFilter{
 			Currency:        req.Currency,
@@ -381,7 +381,7 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 			ContractIDs:     req.ContractIDs,
 			SubscriptionIDs: req.SubscriptionIDs,
 		},
-		AsOf: end.AddDate(0, 1, 0).Add(12 * time.Hour),
+		AsOf: asOf,
 	})
 	if err != nil {
 		return nil, nil, err
