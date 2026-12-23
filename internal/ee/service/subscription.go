@@ -9211,24 +9211,16 @@ func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Co
 	}
 }
 
-// maxEarlyCyclesPerRun bounds the invoices one run raises, because the billing activity sends no heartbeat while
-// they are raised. The next run picks up the rest.
-const maxEarlyCyclesPerRun = 50
-
-// RaiseEarlyCycleInvoices bills the cycle invoice of eligible subscriptions within renewal_invoice_lead_days of
-// their period end. The period-end rollover reuses that invoice through the same idempotency key.
-func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error {
+// ListEarlyCycleEnvironments lists the environments whose subscription_config sets a positive
+// renewal_invoice_lead_days. It reads across tenants for the early cycle invoice cron.
+func (s *subscriptionService) ListEarlyCycleEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
 	settings, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	var failures []error
-	raisedCount := 0
+	environments := make([]types.TenantEnvironment, 0)
 	for _, tenantEnvConfig := range settings {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if tenantEnvConfig.TenantID == "" || tenantEnvConfig.EnvironmentID == "" {
 			continue
 		}
@@ -9245,21 +9237,27 @@ func (s *subscriptionService) RaiseEarlyCycleInvoices(ctx context.Context) error
 			continue
 		}
 
-		tenantCtx := types.SetTenantID(ctx, tenantEnvConfig.TenantID)
-		tenantCtx = types.SetEnvironmentID(tenantCtx, tenantEnvConfig.EnvironmentID)
-		environmentRaisedCount, err := s.raiseEnvironmentEarlyCycles(tenantCtx, config.RenewalInvoiceLeadDays, maxEarlyCyclesPerRun-raisedCount)
-		raisedCount += environmentRaisedCount
-		if err != nil {
-			s.Logger.Error(tenantCtx, "failed to raise early cycle invoices", "error", err)
-			failures = append(failures, err)
-		}
+		environments = append(environments, types.TenantEnvironment{
+			TenantID:      tenantEnvConfig.TenantID,
+			EnvironmentID: tenantEnvConfig.EnvironmentID,
+		})
 	}
-	return errors.Join(failures...)
+	return environments, nil
 }
 
-// raiseEnvironmentEarlyCycles raises at most limit early cycle invoices in the environment on ctx and returns how
-// many it raised.
-func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, leadDays int, limit int) (int, error) {
+// ListEarlyCycleSubscriptions returns the subscriptions of the environment on ctx whose cycle invoice is due early and
+// not raised yet.
+func (s *subscriptionService) ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
+	leadDays := config.RenewalInvoiceLeadDays
+	if leadDays <= 0 {
+		return nil, nil
+	}
+
 	const pageSize = 100
 	now := clock.Now()
 	filter := types.NewNoLimitSubscriptionFilter()
@@ -9269,86 +9267,87 @@ func (s *subscriptionService) raiseEnvironmentEarlyCycles(ctx context.Context, l
 	filter.TimeRangeFilter = &types.TimeRangeFilter{EndTime: lo.ToPtr(now.AddDate(0, 0, leadDays))}
 	filter.Sort = []*types.SortCondition{{Field: "id", Direction: types.SortDirectionAsc}}
 
-	raisedCount := 0
+	dueSubs := make([]*subscription.Subscription, 0)
 	for offset := 0; ; offset += pageSize {
 		filter.Offset = lo.ToPtr(offset)
 		subs, err := s.SubRepo.List(ctx, filter)
 		if err != nil {
-			return raisedCount, err
+			return nil, err
 		}
 
 		for _, sub := range subs {
-			if err := ctx.Err(); err != nil {
-				return raisedCount, err
+			// A cycle invoice already there is left alone, so later runs do not start a workflow for it again.
+			existing, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+				string(types.InvoiceBillingReasonSubscriptionCycle))
+			if err != nil && !ierr.IsNotFound(err) {
+				s.Logger.Error(ctx, "failed to check early cycle invoice eligibility", "error", err, "subscription_id", sub.ID)
+				continue
 			}
-			if raisedCount >= limit {
-				s.Logger.Info(ctx, "early cycle invoice limit reached for this run, the next run continues",
-					"max_per_run", maxEarlyCyclesPerRun)
-				return raisedCount, nil
+			if existing != nil {
+				continue
 			}
 
-			subCtx := types.SetUserID(ctx, sub.CreatedBy)
-			raised, err := s.raiseEarlyCycle(subCtx, sub.ID, leadDays, now)
-			if raised {
-				raisedCount++
-			}
+			eligible, err := s.eligibleForEarlyCycle(ctx, sub, leadDays, now)
 			if err != nil {
-				s.Logger.Error(subCtx, "failed to raise early cycle invoice", "error", err, "subscription_id", sub.ID)
+				s.Logger.Error(ctx, "failed to check early cycle invoice eligibility", "error", err, "subscription_id", sub.ID)
+				continue
+			}
+			if eligible {
+				dueSubs = append(dueSubs, sub)
 			}
 		}
 
 		if len(subs) < pageSize {
-			return raisedCount, nil
+			return dueSubs, nil
 		}
 	}
 }
 
-// raiseEarlyCycle bills the subscription's cycle invoice when it is eligible and has none for the current period yet,
-// and reports whether it tried to.
-func (s *subscriptionService) raiseEarlyCycle(ctx context.Context, subscriptionID string, leadDays int, now time.Time) (bool, error) {
-	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(ctx, subscriptionID)
+// IsEarlyCycleDue reports whether the subscription's cycle invoice for its current period is due now, ahead of the
+// period end, under renewal_invoice_lead_days. The billing workflow checks it on fresh data before raising it.
+func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return false, err
+	}
+	if config.RenewalInvoiceLeadDays <= 0 {
+		return false, nil
 	}
 
 	sub, err := s.SubRepo.Get(ctx, subscriptionID)
 	if err != nil {
 		return false, err
 	}
-	eligible, err := s.eligibleForEarlyCycle(ctx, sub, leadDays, now)
-	if err != nil || !eligible {
-		return false, err
-	}
 
-	// A cycle invoice already there is left alone, so later runs spend their limit on subscriptions still waiting.
+	// A cycle invoice already finalized is left alone. A draft is still due, so it is finalized early.
 	existing, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
 		string(types.InvoiceBillingReasonSubscriptionCycle))
 	if err != nil && !ierr.IsNotFound(err) {
 		return false, err
 	}
-	if existing != nil {
+	if existing != nil && existing.InvoiceStatus != types.InvoiceStatusDraft {
 		return false, nil
 	}
 
-	invoiceService := NewInvoiceService(s.ServiceParams)
-	paymentParams := dto.NewPaymentParametersFromSubscription(sub.CollectionMethod, sub.PaymentBehavior, sub.GatewayPaymentMethodID)
-	paymentParams = paymentParams.NormalizePaymentParameters()
-	_, _, err = invoiceService.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
-		SubscriptionID: sub.ID,
-		PeriodStart:    sub.CurrentPeriodStart,
-		PeriodEnd:      sub.CurrentPeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodEnd,
-	}, paymentParams, types.InvoiceFlowRenewal, false)
-	// An earlier run already finalized this period's cycle invoice.
-	if ierr.IsAlreadyExists(err) {
-		return true, nil
-	}
-	return true, err
+	return s.eligibleForEarlyCycle(ctx, sub, config.RenewalInvoiceLeadDays, clock.Now())
 }
 
-// eligibleForEarlyCycle reports whether sub is inside its lead window, renews into another period and bills no
-// usage charges. A parent's cycle invoice carries its grouped children's charges, so they must bill no usage either.
+// eligibleForEarlyCycle reports whether auto_process is on, sub is inside its lead window, renews into another
+// period and bills no usage charges. A parent's cycle invoice
+// carries its grouped children's charges, so they must bill no usage either.
 func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *subscription.Subscription, leadDays int, now time.Time) (bool, error) {
+	invoiceService := NewInvoiceService(s.ServiceParams)
+	autoProcess, err := invoiceService.IsAutoProcessingEnabled(ctx)
+	if err != nil {
+		return false, err
+	}
+	// With auto_process off the period-end rollover leaves its cycle invoices unprocessed, so none is raised early.
+	if !autoProcess {
+		s.Logger.Info(ctx, "skipping early cycle invoice: auto_process is off", "subscription_id", sub.ID)
+		return false, nil
+	}
+
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return false, nil
 	}

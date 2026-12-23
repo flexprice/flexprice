@@ -213,8 +213,12 @@ type SubscriptionService interface {
 	ProcessAutoCancellationSubscriptions(ctx context.Context) error
 	// ProcessOverdueSubscriptionInvoices marks subscriptions incomplete for renewal invoices within due date + grace.
 	ProcessOverdueSubscriptionInvoices(ctx context.Context) error
-	// RaiseEarlyCycleInvoices bills the cycle invoice of eligible subscriptions within renewal_invoice_lead_days of their period end.
-	RaiseEarlyCycleInvoices(ctx context.Context) error
+	// ListEarlyCycleEnvironments lists the environments with a positive renewal_invoice_lead_days, across tenants.
+	ListEarlyCycleEnvironments(ctx context.Context) ([]types.TenantEnvironment, error)
+	// ListEarlyCycleSubscriptions returns the subscriptions of the environment on ctx whose cycle invoice is due early.
+	ListEarlyCycleSubscriptions(ctx context.Context) ([]*subscription.Subscription, error)
+	// IsEarlyCycleDue reports whether the subscription's current cycle invoice is due now, ahead of its period end.
+	IsEarlyCycleDue(ctx context.Context, subscriptionID string) (bool, error)
 	// Renewal due alert methods
 	ProcessSubscriptionRenewalDueAlert(ctx context.Context, referenceTime time.Time) error
 

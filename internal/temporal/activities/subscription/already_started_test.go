@@ -125,8 +125,19 @@ func (stubSubscriptionService) GetSubscriptionsForBillingPeriodUpdate(_ context.
 	}}, nil
 }
 
-func (stubSubscriptionService) RaiseEarlyCycleInvoices(context.Context) error {
-	return nil
+func (stubSubscriptionService) ListEarlyCycleEnvironments(context.Context) ([]types.TenantEnvironment, error) {
+	return []types.TenantEnvironment{{TenantID: "tenant_1", EnvironmentID: "env_1"}}, nil
+}
+
+var earlyCyclePeriodStart = time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+
+func (stubSubscriptionService) ListEarlyCycleSubscriptions(context.Context) ([]*subscription.Subscription, error) {
+	return []*subscription.Subscription{{
+		ID:                 "sub_1",
+		CurrentPeriodStart: earlyCyclePeriodStart,
+		CurrentPeriodEnd:   earlyCyclePeriodStart.AddDate(0, 1, 0),
+		BaseModel:          types.BaseModel{CreatedBy: "user_1"},
+	}}, nil
 }
 
 func TestScheduleBillingActivityAlreadyStarted(t *testing.T) {
@@ -153,6 +164,40 @@ func TestScheduleBillingActivityAlreadyStarted(t *testing.T) {
 			var res subscriptionModels.ScheduleSubscriptionBillingWorkflowResult
 			require.NoError(t, val.Get(&res))
 			require.ElementsMatch(t, tt.wantIDs, res.SubscriptionIDs)
+		})
+	}
+}
+
+func TestScheduleEarlyCycleInvoicesActivityAlreadyStarted(t *testing.T) {
+	started := subscriptionModels.ProcessSubscriptionBillingWorkflowInput{
+		SubscriptionID: "sub_1",
+		TenantID:       "tenant_1",
+		EnvironmentID:  "env_1",
+		UserID:         "user_1",
+		PeriodStart:    earlyCyclePeriodStart,
+		PeriodEnd:      earlyCyclePeriodStart.AddDate(0, 1, 0),
+	}
+	tests := []struct {
+		name        string
+		err         error
+		wantStarted []interface{}
+	}{
+		{"already started is skipped", errAlreadyStarted, nil},
+		{"other error does not fail the run", errors.New("boom"), nil},
+		{"success starts the billing workflow in the subscription's environment", nil, []interface{}{started}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useStartErr(t, tt.err)
+			a := &SubscriptionActivities{subscriptionService: stubSubscriptionService{}}
+
+			var ts testsuite.WorkflowTestSuite
+			env := ts.NewTestActivityEnvironment()
+			env.RegisterActivity(a.ScheduleEarlyCycleInvoicesActivity)
+
+			_, err := env.ExecuteActivity(a.ScheduleEarlyCycleInvoicesActivity)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantStarted, startedWorkflowArgs)
 		})
 	}
 }

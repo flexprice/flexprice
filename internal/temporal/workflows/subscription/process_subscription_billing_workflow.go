@@ -3,6 +3,7 @@ package subscription
 import (
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	invoiceModels "github.com/flexprice/flexprice/internal/temporal/models/invoice"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
 	"github.com/flexprice/flexprice/internal/temporal/searchattr"
@@ -25,6 +26,8 @@ const (
 	ActivityTriggerInvoiceWorkflow = "TriggerInvoiceWorkflowActivity"
 )
 
+const earlyCycleInvoiceChangeID = "early-cycle-invoice"
+
 // ProcessSubscriptionBillingWorkflow processes a subscription billing workflow
 // This workflow orchestrates the subscription billing period processing:
 // 1. Check if subscription is draft
@@ -34,6 +37,7 @@ const (
 // 5. Process pending plan changes at period end
 // 6. Update subscription to new current period
 // 7. Trigger invoice workflows for processing (fire-and-forget)
+// Before the period ends, a cycle invoice due early under renewal_invoice_lead_days runs only steps 3 and 7.
 func ProcessSubscriptionBillingWorkflow(
 	ctx workflow.Context,
 	input subscriptionModels.ProcessSubscriptionBillingWorkflowInput,
@@ -138,6 +142,9 @@ func ProcessSubscriptionBillingWorkflow(
 		return nil, err
 	}
 	if !periodsOutput.ShouldProcess {
+		if periodsOutput.EarlyCycle && workflow.GetVersion(ctx, earlyCycleInvoiceChangeID, workflow.DefaultVersion, 1) == 1 {
+			return raiseEarlyCycleInvoice(ctx, input, periodsOutput.Periods)
+		}
 		logger.Info("No period transitions needed",
 			"subscription_id", input.SubscriptionID,
 			"periods_count", len(periodsOutput.Periods))
@@ -316,6 +323,60 @@ func ProcessSubscriptionBillingWorkflow(
 	} else {
 		logger.Info("Step 7: No invoices to process, skipping invoice workflow triggers",
 			"subscription_id", input.SubscriptionID)
+	}
+
+	return &subscriptionModels.ProcessSubscriptionBillingWorkflowResult{
+		Success:     true,
+		CompletedAt: workflow.Now(ctx),
+	}, nil
+}
+
+// raiseEarlyCycleInvoice creates the cycle invoice for the current period and starts its invoice workflow, which
+// computes, finalizes and charges it.
+// The period update, cancellation and plan changes stay with the rollover at period end, which finds this invoice
+// through the same idempotency key.
+func raiseEarlyCycleInvoice(
+	ctx workflow.Context,
+	input subscriptionModels.ProcessSubscriptionBillingWorkflowInput,
+	currentPeriods []dto.Period,
+) (*subscriptionModels.ProcessSubscriptionBillingWorkflowResult, error) {
+	logger := workflow.GetLogger(ctx)
+	logger.Info("Raising early cycle invoice",
+		"subscription_id", input.SubscriptionID)
+
+	var createInvoicesOutput subscriptionModels.CreateInvoicesActivityOutput
+	createInvoicesInput := subscriptionModels.CreateInvoicesActivityInput{
+		SubscriptionID: input.SubscriptionID,
+		TenantID:       input.TenantID,
+		EnvironmentID:  input.EnvironmentID,
+		UserID:         input.UserID,
+		Periods:        currentPeriods,
+	}
+	err := workflow.ExecuteActivity(ctx, ActivityCreateDraftInvoices, createInvoicesInput).Get(ctx, &createInvoicesOutput)
+	if err != nil {
+		logger.Error("Failed to create early cycle invoice",
+			"error", err,
+			"subscription_id", input.SubscriptionID)
+		searchattr.UpsertFailureSearchAttributes(ctx, ActivityCreateDraftInvoices, err, input.SubscriptionID)
+		return nil, err
+	}
+
+	if len(createInvoicesOutput.InvoiceIDs) > 0 {
+		var triggerOutput invoiceModels.TriggerInvoiceWorkflowActivityOutput
+		triggerInput := invoiceModels.TriggerInvoiceWorkflowActivityInput{
+			InvoiceIDs:    createInvoicesOutput.InvoiceIDs,
+			TenantID:      input.TenantID,
+			EnvironmentID: input.EnvironmentID,
+			UserID:        input.UserID,
+		}
+		err = workflow.ExecuteActivity(ctx, ActivityTriggerInvoiceWorkflow, triggerInput).Get(ctx, &triggerOutput)
+		if err != nil {
+			logger.Error("Failed to trigger early cycle invoice workflow",
+				"error", err,
+				"subscription_id", input.SubscriptionID)
+			searchattr.UpsertFailureSearchAttributes(ctx, ActivityTriggerInvoiceWorkflow, err, input.SubscriptionID)
+			return nil, err
+		}
 	}
 
 	return &subscriptionModels.ProcessSubscriptionBillingWorkflowResult{
