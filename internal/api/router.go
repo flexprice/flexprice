@@ -129,7 +129,7 @@ func NewRouter(
 	}
 
 	// Add recovery middleware (panic recovery)
-	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
+	router.Use(gin.RecoveryWithWriter(middleware.RedactQueryWriter(logger.GetGinLogger())))
 
 	// Add our custom middleware in order
 	router.Use(
@@ -1030,6 +1030,7 @@ func NewRouter(
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
+	v1Public.GET("/settings/email-senders/oauth/callback", handlers.Reminders.EmailSenderOAuthCallback)
 
 	// Settings routes.
 	//
@@ -1045,6 +1046,11 @@ func NewRouter(
 	// key is known.
 	settings := v1Private.Group("/settings")
 	{
+		settings.GET("/email-senders", read(types.EntitySetting, types.ActionRead), handlers.Reminders.ListEmailSenders)
+		settings.POST("/email-senders/oauth/start", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.StartEmailSenderOAuth)
+		settings.POST("/email-senders/oauth/complete", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.CompleteEmailSenderOAuth)
+		settings.PATCH("/email-senders/:id", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.UpdateEmailSender)
+		settings.DELETE("/email-senders/:id", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Reminders.DeleteEmailSender)
 		settings.GET("/:key", read(types.EntitySetting, types.ActionRead), handlers.Settings.GetSettingByKey)
 		settings.PUT("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.UpdateSettingByKey)
 		settings.DELETE("/:key", write(types.EntitySetting, types.ActionWrite, superAdminOnly), handlers.Settings.DeleteSettingByKey)

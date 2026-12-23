@@ -49,6 +49,7 @@ type Attachment struct {
 
 type SendResult struct {
 	ProviderMessageID string
+	ProviderThreadID  string
 }
 
 // DeliveryEvent is one delivery outcome reported by a provider. TenantID, EnvironmentID, EmailLogID

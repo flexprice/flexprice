@@ -36,6 +36,14 @@ func (h *ConnectionHandler) CreateConnection(c *gin.Context) {
 		return
 	}
 
+	if req.ProviderType == types.SecretProviderNylas {
+		// A mailbox is connected through its provider's authorization, which proves the address; see /settings/email-senders.
+		c.Error(ierr.NewError("mailbox connections cannot be created directly").
+			WithHint("Connect a mailbox from Settings > Email senders").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
 	resp, err := h.service.CreateConnection(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)

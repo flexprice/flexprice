@@ -340,6 +340,9 @@ func convertMapToConnectionMetadata(metadata map[string]interface{}, providerTyp
 		return types.ConnectionMetadata{
 			ZohoBooks: zohoMetadata,
 		}
+	case types.SecretProviderNylas:
+		grantID, _ := metadata["grant_id"].(string)
+		return types.ConnectionMetadata{Nylas: &types.NylasConnectionMetadata{GrantID: grantID}}
 	default:
 		// For other providers or unknown types, use generic format
 		return types.ConnectionMetadata{

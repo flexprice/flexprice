@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -34,9 +36,10 @@ func ForEachConnection(ctx context.Context, repo connection.Repository, provider
 	return errors.Join(errs...)
 }
 
-// requireNoDuplicateConnection rejects a second published connection of the provider for the owner; storage is exempt.
+// requireNoDuplicateConnection rejects a second published connection of the provider for the owner; storage and
+// Nylas mailboxes (one connection per mailbox, see requireNewMailbox) are exempt.
 func requireNoDuplicateConnection(ctx context.Context, repo connection.Repository, provider types.SecretProvider, owner *string) error {
-	if connection.IsStorageProvider(provider) {
+	if connection.IsStorageProvider(provider) || provider == types.SecretProviderNylas {
 		return nil
 	}
 	existing, err := repo.List(ctx, &types.ConnectionFilter{
@@ -51,6 +54,33 @@ func requireNoDuplicateConnection(ctx context.Context, repo connection.Repositor
 		return errConnectionExists(ctx, existing[0], owner)
 	}
 	return nil
+}
+
+// requireNewMailbox rejects a second published Nylas connection for the same mailbox in the environment. Several
+// mailboxes may be connected, each as its own connection, so the owner-level rule above exempts Nylas. The mailbox lock
+// serializes concurrent creates; it must run inside the transaction that creates the connection.
+func requireNewMailbox(ctx context.Context, p ServiceParams, address string) error {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if address == "" {
+		return ierr.NewError("mailbox address is required").
+			WithHint("A mailbox connection needs the mailbox's email address").
+			Mark(ierr.ErrValidation)
+	}
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + tenantID + ":" + envID + ":" + address}); err != nil {
+		return err
+	}
+	existing, err := p.ConnectionRepo.FindPublishedMailbox(ctx, address)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ierr.NewError("mailbox already connected").
+		WithHint("This mailbox is already connected in this environment").
+		WithReportableDetails(map[string]any{"existing_connection_id": existing}).
+		Mark(ierr.ErrAlreadyExists)
 }
 
 // hasPublishedConnection reports whether the environment has any published connection of the provider.

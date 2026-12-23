@@ -91,6 +91,10 @@ func (r *fakeConnectionRepo) ListPublishedInScope(ctx context.Context) ([]*conne
 	return r.List(ctx, nil)
 }
 
+func (r *fakeConnectionRepo) PatchMetadata(ctx context.Context, c *connection.Connection, _ map[string]interface{}, _ *types.ConnectionMetadata) error {
+	return r.Update(ctx, c)
+}
+
 func (r *fakeConnectionRepo) UpdateBillingEntity(ctx context.Context, c *connection.Connection) error {
 	return r.Update(ctx, c)
 }
@@ -107,6 +111,18 @@ func (r *fakeConnectionRepo) Update(_ context.Context, c *connection.Connection)
 func (r *fakeConnectionRepo) Delete(_ context.Context, c *connection.Connection) error {
 	delete(r.byProvider, c.ProviderType)
 	return nil
+}
+
+func (r *fakeConnectionRepo) HoldsGrantForShare(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+func (r *fakeConnectionRepo) FindPublishedMailbox(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (r *fakeConnectionRepo) GrantHeldElsewhere(context.Context, string, string) (bool, error) {
+	return false, nil
 }
 
 func mustTestLogger(t *testing.T) *logger.Logger {
