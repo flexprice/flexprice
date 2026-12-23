@@ -4267,9 +4267,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 
 	// Batch fetch all prices
 	if len(priceIDs) > 0 {
-		priceIDs = lo.Uniq(priceIDs)
-		priceFilter := types.NewNoLimitPriceFilter().WithPriceIDs(priceIDs)
-		prices, err := s.PriceRepo.List(ctx, priceFilter)
+		prices, err := s.PriceRepo.ListByIDs(ctx, priceIDs)
 		if err == nil {
 			priceMap = make(map[string]*domainPrice.Price, len(prices))
 			for _, p := range prices {

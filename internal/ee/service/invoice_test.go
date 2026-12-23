@@ -141,6 +141,7 @@ func (s *InvoiceServiceSuite) setupService() {
 		EntitlementRepo:              s.GetStores().EntitlementRepo,
 		EnvironmentRepo:              s.GetStores().EnvironmentRepo,
 		FeatureRepo:                  s.GetStores().FeatureRepo,
+		GroupRepo:                    s.GetStores().GroupRepo,
 		AddonAssociationRepo:         s.GetStores().AddonAssociationRepo,
 		TenantRepo:                   s.GetStores().TenantRepo,
 		UserRepo:                     s.GetStores().UserRepo,

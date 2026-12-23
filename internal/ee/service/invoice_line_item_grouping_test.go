@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -347,6 +348,11 @@ func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
 			DiscountType: types.CouponTypeFixed, DiscountedAmount: decimal.NewFromInt(discount), BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
+	s.Require().NoError(s.GetStores().GroupRepo.Create(ctx, &group.Group{ID: "voice", Name: "Voice", BaseModel: types.GetDefaultBaseModel(ctx)}))
+	latestPrice, err := s.GetStores().PriceRepo.Get(ctx, "v3")
+	s.Require().NoError(err)
+	latestPrice.GroupID, latestPrice.EndDate = "voice", lo.ToPtr(groupingDay(30))
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, latestPrice, false))
 	svc := s.service.(*invoiceService)
 
 	got, err := svc.GetInvoice(ctx, inv.ID)
@@ -359,6 +365,7 @@ func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
 	s.Require().Len(data.LineItems, 1)
 	s.Equal(640.0, data.LineItems[0].Amount)
 	s.Equal(230.0, data.LineItems[0].Quantity)
+	s.Equal("Voice", data.LineItems[0].Group, "the latest price keeps its heading after it ends")
 	s.Equal(640.0, data.Subtotal)
 	s.Require().Len(data.AppliedDiscounts, 1)
 	s.Equal(40.0, data.AppliedDiscounts[0].DiscountAmount)
