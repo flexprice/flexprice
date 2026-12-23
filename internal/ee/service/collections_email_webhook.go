@@ -339,7 +339,7 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 			return err
 		}
 		if !held {
-			if err := releaseAnswerHeldForConsoleReply(txCtx, p, threadID, queuedAt); err != nil {
+			if err := releaseAnswerHeldForConsoleReply(txCtx, p, threadID, mailbox, queuedAt); err != nil {
 				return err
 			}
 		}
@@ -349,8 +349,8 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 
 // releaseAnswerHeldForConsoleReply releases the thread's newest message but recorded console replies when it is a
 // mailbox answer recorded once the chain of console replies ending at queuedAt began.
-func releaseAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID string, queuedAt time.Time) error {
-	latest, err := p.EmailThreadRepo.LatestUnrecordedMessage(ctx, threadID, queuedAt, consoleReplyWindow)
+func releaseAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
+	latest, err := p.EmailThreadRepo.LatestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow)
 	if err != nil {
 		return err
 	}

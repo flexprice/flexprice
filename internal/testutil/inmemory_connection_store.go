@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -341,4 +342,32 @@ func (s *InMemoryConnectionStore) ListGrantHolders(ctx context.Context, grantHas
 	return lo.Map(connections, func(c *connection.Connection, _ int) *connection.GrantHolder {
 		return &connection.GrantHolder{ConnectionID: c.ID, TenantID: c.TenantID, EnvironmentID: c.EnvironmentID}
 	}), nil
+}
+
+func (s *InMemoryConnectionStore) FindPublishedMailbox(ctx context.Context, address string) (string, error) {
+	connections, err := s.ListAllPublished(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range connections {
+		stored, _ := c.Metadata["email_address"].(string)
+		if c.ProviderType == types.SecretProviderNylas && strings.EqualFold(stored, address) {
+			return c.ID, nil
+		}
+	}
+	return "", ierr.NewError("mailbox not connected").WithHint("No connection holds this mailbox").Mark(ierr.ErrNotFound)
+}
+
+func (s *InMemoryConnectionStore) GrantHeldElsewhere(ctx context.Context, connectionID, grantHash string) (bool, error) {
+	connections, err := s.ListPublishedByProvider(ctx, types.SecretProviderNylas)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range connections {
+		hash, _ := c.Metadata["grant_hash"].(string)
+		if c.ID != connectionID && hash == grantHash {
+			return true, nil
+		}
+	}
+	return false, nil
 }

@@ -201,6 +201,28 @@ func TestNewRejectsPlainHTTPBaseURL(t *testing.T) {
 	}
 }
 
+func TestTransportFailureLeavesTheGrantIDOutOfTheError(t *testing.T) {
+	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
+	require.NoError(t, err)
+	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "grant-secret-123")
+}
+
+func TestRedirectToPlainHTTPIsRefused(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://nylas.example"+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+	c.httpClient.Transport = srv.Client().Transport
+	err = c.RevokeGrant(context.Background(), "grant-secret-123")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must use https", "refused before following, not a failed dial")
+	assert.NotContains(t, err.Error(), "grant-secret-123")
+}
+
 func TestSendRejectsAttachmentsOverEncodedLimit(t *testing.T) {
 	c, err := New(Config{APIKey: "key", BaseURL: "http://127.0.0.1:1"})
 	require.NoError(t, err)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -132,4 +133,24 @@ func TestInMemoryEmailThreadInboundSinceKeepsAnArchivedAnswerAsTheBoundary(t *te
 			require.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// A write naming one thread or message reports ErrNotFound when it is missing or in another environment, as the
+// repository does; recomputing a current state succeeds without writing.
+func TestInMemoryEmailThreadWritesByIDReportAMissingRow(t *testing.T) {
+	f := newEmailThreadStoreFixture(t)
+	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	msgID := f.record(t, "msg-missing", types.EmailDirectionInbound, noon)
+	before := f.threads.threads[f.id].UpdatedAt
+	require.NoError(t, f.threads.RecomputeReplyState(f.ctx, f.id, "ar@flex.test"))
+	require.True(t, f.threads.threads[f.id].UpdatedAt.Equal(before), "an unchanged state is not written")
+
+	other := types.SetEnvironmentID(f.ctx, "env_other")
+	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": other} {
+		id := lo.Ternary(name == "missing", "thread_missing", f.id)
+		require.True(t, ierr.IsNotFound(f.threads.TouchLastMessageAt(ctx, id, noon)), name)
+		require.True(t, ierr.IsNotFound(f.threads.RecomputeReplyState(ctx, id, "ar@flex.test")), name)
+		require.True(t, ierr.IsNotFound(f.logs.SetAnswerHeld(ctx, id, msgID, true)), name)
+	}
+	require.NoError(t, f.threads.TouchLastMessageAt(f.ctx, f.id, noon))
 }

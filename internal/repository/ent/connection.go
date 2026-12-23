@@ -51,16 +51,15 @@ func NewConnectionRepository(client postgres.IClient, log *logger.Logger, redisC
 func (r *connectionRepository) Create(ctx context.Context, c *domainConnection.Connection) error {
 	client := r.client.Writer(ctx)
 
+	// The name is left out: a mailbox connection is named after its email address.
 	r.log.Debug(ctx, "creating connection",
 		"connection_id", c.ID,
 		"tenant_id", c.TenantID,
-		"name", c.Name,
 	)
 
 	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "connection", "create", map[string]interface{}{
 		"connection_id": c.ID,
-		"name":          c.Name,
 	})
 	defer FinishSpan(span)
 
@@ -668,16 +667,18 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 }
 
 func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConnection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
-	span := StartRepositorySpan(ctx, "connection", "patch_metadata", map[string]interface{}{"connection_id": c.ID})
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "patch_metadata", map[string]interface{}{"connection_id": c.ID})
 	defer FinishSpan(span)
 
 	patchJSON, err := json.Marshal(patch)
 	if err != nil {
+		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
 	}
 	var secretJSON []byte
 	if secret != nil {
 		if secretJSON, err = json.Marshal(convertConnectionMetadataToMap(*secret, c.ProviderType)); err != nil {
+			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
 		}
 	}
@@ -699,9 +700,11 @@ func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConne
 			SetSpanError(span, err)
 			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
 		}
-		return ierr.NewError("connection not found").
+		err := ierr.NewError("connection not found").
 			WithHintf("Connection with ID %s was not found", c.ID).
 			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return err
 	}
 	var stored []byte
 	if err := rows.Scan(&stored); err != nil {
@@ -710,6 +713,7 @@ func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConne
 	}
 	metadata := map[string]interface{}{}
 	if err := json.Unmarshal(stored, &metadata); err != nil {
+		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to read connection metadata").Mark(ierr.ErrDatabase)
 	}
 	c.Metadata = metadata
@@ -934,7 +938,7 @@ func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
 }
 
 func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
-	span := StartRepositorySpan(ctx, "connection", "holds_grant_for_share", map[string]interface{}{"connection_id": id})
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "holds_grant_for_share", map[string]interface{}{"connection_id": id})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
@@ -957,6 +961,7 @@ func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grant
 		SetSpanError(span, err)
 		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
 	}
+	SetSpanSuccess(span)
 	return holds, nil
 }
 
@@ -1012,4 +1017,60 @@ func (r *connectionRepository) ListGrantHolders(ctx context.Context, grantHash s
 	}
 	SetSpanSuccess(span)
 	return holders, nil
+}
+
+func (r *connectionRepository) FindPublishedMailbox(ctx context.Context, address string) (string, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "find_published_mailbox", nil)
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT id FROM connections
+		WHERE tenant_id = $1 AND environment_id = $2 AND provider_type = 'nylas' AND status = 'published'
+		  AND lower(metadata->>'email_address') = lower($3)
+		LIMIT 1`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), address)
+	if err != nil {
+		SetSpanError(span, err)
+		return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			SetSpanError(span, err)
+			return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
+		}
+		SetSpanSuccess(span)
+		return "", ierr.NewError("mailbox not connected").WithHint("No connection holds this mailbox").Mark(ierr.ErrNotFound)
+	}
+	var id string
+	if err := rows.Scan(&id); err != nil {
+		SetSpanError(span, err)
+		return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return id, nil
+}
+
+// GrantHeldElsewhere deliberately spans tenants: Nylas issues one grant per mailbox per app, so a grant connected in
+// two environments must not be revoked while either still holds it.
+func (r *connectionRepository) GrantHeldElsewhere(ctx context.Context, connectionID, grantHash string) (bool, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "grant_held_elsewhere", map[string]interface{}{"connection_id": connectionID})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
+		SELECT 1 FROM connections
+		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1 AND id <> $2
+		LIMIT 1`,
+		grantHash, connectionID)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+	held := rows.Next()
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return held, nil
 }

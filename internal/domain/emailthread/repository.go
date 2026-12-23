@@ -21,7 +21,8 @@ type Repository interface {
 	// paths that call it must not wait on a send.
 	CloseForEntity(ctx context.Context, entityType types.SystemEntityType, entityID string) error
 
-	// TouchLastMessageAt moves the thread's activity time forward to at, for a message newly placed in it.
+	// TouchLastMessageAt moves the thread's activity time forward to at, for a message newly placed in it;
+	// ErrNotFound when there is no such thread.
 	TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error
 
 	// GetInvoiceID returns the invoice an invoice thread belongs to, archived or not; ErrNotFound when there is no such
@@ -31,6 +32,7 @@ type Repository interface {
 	// RecomputeReplyState sets awaiting_reply and last_exchange_at from the thread's live messages: the customer awaits
 	// an answer when their latest message not from mailbox is covered neither by a mailbox answer written at or after
 	// it (one held for a console reply aside) nor by a sent console reply to a message written at or after it.
+	// ErrNotFound when there is no such thread; an unchanged state is not an error.
 	RecomputeReplyState(ctx context.Context, threadID, mailbox string) error
 
 	// ListByInvoice returns the invoice's live threads, most recently active first, each with its live messages.
@@ -55,6 +57,6 @@ type Repository interface {
 	// LatestUnrecordedMessage returns the thread's newest live message from outside Flexprice (the customer's, or one
 	// sent from the mailbox itself; never a console reply or reminder), with whether it was recorded after the chain of
 	// console replies ending at queuedAt began: each reply queued within window of the next. It returns (nil, nil) when
-	// the thread has no such message.
-	LatestUnrecordedMessage(ctx context.Context, threadID string, queuedAt time.Time, window time.Duration) (*LatestMessage, error)
+	// the thread has no such message. An inbound copy claiming mailbox as sender, not confirmed in Sent, never counts.
+	LatestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*LatestMessage, error)
 }
