@@ -860,10 +860,10 @@ func (s *subscriptionService) ExecutePlanChange(
 	}
 
 	if req.IsDeferred() {
-		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req)
+		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req, "")
 	}
 
-	return s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "", false)
+	return s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "", false, "")
 }
 
 func (s *subscriptionService) executePlanChangeAt(
@@ -873,6 +873,7 @@ func (s *subscriptionService) executePlanChangeAt(
 	effectiveAt time.Time,
 	executingScheduleID string,
 	refuseIfPaymentRequired bool,
+	expectedFromPlanID string,
 ) (*dto.SubscriptionChangeV2Response, error) {
 	var resp *dto.SubscriptionChangeV2Response
 
@@ -880,6 +881,9 @@ func (s *subscriptionService) executePlanChangeAt(
 		txCtx = activity.WithAction(txCtx, subscriptionID, activity.SubscriptionPlanChanged)
 		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
 		if err != nil {
+			return err
+		}
+		if err := checkPreparedPlanChangeSource(sub, expectedFromPlanID); err != nil {
 			return err
 		}
 
@@ -1575,7 +1579,7 @@ func (s *subscriptionService) executeScheduledPlanChangeV2(
 	}
 
 	resp, err := s.executePlanChangeAt(
-		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config), schedule.ScheduledAt, schedule.ID, false,
+		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config), schedule.ScheduledAt, schedule.ID, false, "",
 	)
 	if err != nil {
 		if !IsTerminalPlanChangeError(err) {
@@ -1725,6 +1729,7 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 	ctx context.Context,
 	subscriptionID string,
 	req dto.SubscriptionChangeV2Request,
+	expectedFromPlanID string,
 ) (*dto.SubscriptionChangeV2Response, error) {
 	var (
 		resp       *dto.SubscriptionChangeV2Response
@@ -1735,6 +1740,9 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
 		if err != nil {
+			return err
+		}
+		if err := checkPreparedPlanChangeSource(sub, expectedFromPlanID); err != nil {
 			return err
 		}
 

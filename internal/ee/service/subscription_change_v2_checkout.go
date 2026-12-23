@@ -50,15 +50,8 @@ func (s *subscriptionService) executePlanChangePayFirst(
 			return err
 		}
 
-		if expectedFromPlanID != "" && sub.PlanID != expectedFromPlanID {
-			return ierr.NewError("the subscription moved to a different plan since this change was prepared").
-				WithHint("Review the subscription's current plan and prepare the change again").
-				WithReportableDetails(map[string]any{
-					"subscription_id":       sub.ID,
-					"plan_id":               sub.PlanID,
-					"prepared_from_plan_id": expectedFromPlanID,
-				}).
-				Mark(ierr.ErrInvalidOperation)
+		if err := checkPreparedPlanChangeSource(sub, expectedFromPlanID); err != nil {
+			return err
 		}
 
 		if err := ensureNoPendingCheckoutSession(txCtx, s.ServiceParams, subscriptionID); err != nil {
@@ -101,23 +94,7 @@ func (s *subscriptionService) executePlanChangePayFirst(
 			return err
 		}
 
-		params := &types.ChangePlanParams{
-			SubscriptionID:    subscriptionID,
-			FromPlanID:        r.fromPlan.ID,
-			TargetPlanID:      r.toPlan.ID,
-			ProrationBehavior: req.ProrationBehavior,
-			AddonBehaviour:    planChangeAddonBehaviour(req),
-			AddonOverrides:    planChangeAddonOverrides(req),
-			OnPendingSchedule: planChangeOnPendingSchedule(req),
-			EffectiveAt:       effectiveAt,
-			QuotedCharge:      r.settlementQuote.TotalChargeAmount,
-			IdempotencyKey:    req.IdempotencyKey,
-		}
-		params.WithActorFromContext(ctx)
-		params.OpeningLineItemIDs = make(map[string]string, len(r.openingLineItems))
-		for _, entry := range r.openingLineItems {
-			params.OpeningLineItemIDs[entry.LineItem.PriceID] = entry.LineItem.ID
-		}
+		params := planChangeCheckoutParams(ctx, r, req)
 
 		pendingSession, err = checkoutSvc.createPayFirstCheckoutSession(txCtx, &dto.PayFirstCheckoutRequest{
 			CustomerID:    sub.CustomerID,
@@ -133,10 +110,31 @@ func (s *subscriptionService) executePlanChangePayFirst(
 	}
 
 	if settled == nil {
-		return s.executePlanChangeWithoutCheckout(ctx, subscriptionID, req, effectiveAt)
+		return s.executePlanChangeWithoutCheckout(ctx, subscriptionID, req, effectiveAt, expectedFromPlanID)
 	}
 
 	return s.holdPlanChangeForCheckout(ctx, checkoutSvc, pendingSession, settled, r, sub, req)
+}
+
+func planChangeCheckoutParams(ctx context.Context, r *planChangeRequest, req dto.SubscriptionChangeV2Request) *types.ChangePlanParams {
+	params := &types.ChangePlanParams{
+		SubscriptionID:    r.currentSub.ID,
+		FromPlanID:        r.fromPlan.ID,
+		TargetPlanID:      r.toPlan.ID,
+		ProrationBehavior: req.ProrationBehavior,
+		AddonBehaviour:    planChangeAddonBehaviour(req),
+		AddonOverrides:    planChangeAddonOverrides(req),
+		OnPendingSchedule: planChangeOnPendingSchedule(req),
+		EffectiveAt:       r.effectiveAt,
+		QuotedCharge:      r.settlementQuote.TotalChargeAmount,
+		IdempotencyKey:    req.IdempotencyKey,
+	}
+	params.WithActorFromContext(ctx)
+	params.OpeningLineItemIDs = make(map[string]string, len(r.openingLineItems))
+	for _, entry := range r.openingLineItems {
+		params.OpeningLineItemIDs[entry.LineItem.PriceID] = entry.LineItem.ID
+	}
+	return params
 }
 
 func (s *subscriptionService) executePlanChangeWithoutCheckout(
@@ -144,17 +142,18 @@ func (s *subscriptionService) executePlanChangeWithoutCheckout(
 	subscriptionID string,
 	req dto.SubscriptionChangeV2Request,
 	effectiveAt time.Time,
+	expectedFromPlanID string,
 ) (*planChangeCheckoutResult, error) {
 	var (
 		change *dto.SubscriptionChangeV2Response
 		err    error
 	)
 	if req.IsDeferred() {
-		change, err = s.ExecutePlanChange(ctx, subscriptionID, req, effectiveAt)
+		change, err = s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req, expectedFromPlanID)
 	} else {
 		// Re-resolve under the apply lock. A quote that became payable since the
 		// first pass must not apply without checkout.
-		change, err = s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "", true)
+		change, err = s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "", true, expectedFromPlanID)
 	}
 	if err != nil {
 		return nil, err
@@ -192,6 +191,20 @@ func (s *subscriptionService) holdPlanChangeForCheckout(
 	}}
 
 	return &planChangeCheckoutResult{change: change, checkoutSession: session}, nil
+}
+
+func checkPreparedPlanChangeSource(sub *subscription.Subscription, expectedFromPlanID string) error {
+	if expectedFromPlanID == "" || sub.PlanID == expectedFromPlanID {
+		return nil
+	}
+	return ierr.NewError("the subscription moved to a different plan since this change was prepared").
+		WithHint("Review the subscription's current plan and prepare the change again").
+		WithReportableDetails(map[string]any{
+			"subscription_id":       sub.ID,
+			"plan_id":               sub.PlanID,
+			"prepared_from_plan_id": expectedFromPlanID,
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 func errPlanChangeNeedsPayment(subscriptionID, targetPlanID string) error {
@@ -232,12 +245,8 @@ func (s *subscriptionService) applyPaidPlanChange(ctx context.Context, session *
 			return nil
 		}
 
-		if sub.PlanID != params.FromPlanID {
-			return errPaidPlanChangeStale(sub, params, "the subscription moved to a different plan while the checkout was open")
-		}
-
-		if sub.CurrentPeriodStart.After(params.EffectiveAt) {
-			return errPaidPlanChangeStale(sub, params, "the billing period renewed while the checkout was open")
+		if err := checkPaidPlanChangeSource(sub, params); err != nil {
+			return err
 		}
 
 		req := changePlanParamsToRequest(params)
@@ -319,6 +328,9 @@ func (s *subscriptionService) restoreQuotedPlanChangeLineItemIDs(ctx context.Con
 			}
 		}
 	}
+	if params.OpeningLineItemIDs != nil && len(quotedIDs) != len(r.openingLineItems) {
+		return errPaidPlanChangeStale(r.currentSub, params, "the target plan's prices changed while checkout was open")
+	}
 	for _, entry := range r.openingLineItems {
 		id, ok := quotedIDs[entry.LineItem.PriceID]
 		if !ok {
@@ -328,6 +340,19 @@ func (s *subscriptionService) restoreQuotedPlanChangeLineItemIDs(ctx context.Con
 			continue
 		}
 		entry.LineItem.ID = id
+	}
+	return nil
+}
+
+func checkPaidPlanChangeSource(sub *subscription.Subscription, params *types.ChangePlanParams) error {
+	if sub.PlanID != params.FromPlanID {
+		return errPaidPlanChangeStale(sub, params, "the subscription moved to a different plan while the checkout was open")
+	}
+	if sub.CurrentPeriodStart.After(params.EffectiveAt) {
+		return errPaidPlanChangeStale(sub, params, "the billing period renewed while the checkout was open")
+	}
+	if (sub.SubscriptionStatus != types.SubscriptionStatusActive && sub.SubscriptionStatus != types.SubscriptionStatusTrialing) || sub.CancelAt != nil || sub.CancelAtPeriodEnd {
+		return errPaidPlanChangeStale(sub, params, "the subscription is no longer eligible for the quoted plan change")
 	}
 	return nil
 }
