@@ -237,7 +237,7 @@ func invoiceEmailView(inv *dto.InvoiceResponse, merchant *tenant.Tenant, paidWit
 	}
 	v.Adjustments = append(v.Adjustments, invoiceTaxRows(inv, money)...)
 
-	v.Groups, v.ChargeCount, v.MoreCharges = invoiceChargeGroups(inv.LineItems, money)
+	v.Groups, v.ChargeCount, v.MoreCharges = invoiceChargeGroups(inv.DisplayLineItems(), money)
 	return v
 }
 
@@ -301,12 +301,16 @@ func invoiceChargeGroups(items []*dto.InvoiceLineItemResponse, money func(decima
 	return out, count, count - shown
 }
 
-// chargeDetail is "$100.00 each" or "$100.00 × 3" for a fixed charge and "1,800 used" for usage.
+// chargeDetail is "$100.00 each" or "$100.00 × 3" for a fixed charge and "1,800 used" for usage. A fixed
+// charge billed at several rates is "avg. $100.00 × 3".
 func chargeDetail(li *dto.InvoiceLineItemResponse, money func(decimal.Decimal) string) string {
 	if lo.FromPtr(li.PriceType) == string(types.PRICE_TYPE_USAGE) || li.Quantity.IsZero() {
 		return groupDigits(li.Quantity.String()) + " used"
 	}
 	unit := money(li.Amount.Div(li.Quantity))
+	if li.HasMultipleRates() {
+		unit = "avg. " + unit
+	}
 	if li.Quantity.Equal(decimal.NewFromInt(1)) {
 		return unit + " each"
 	}

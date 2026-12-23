@@ -31860,7 +31860,7 @@
                     "$ref": "#/definitions/types.FxConversion"
                 },
                 "grouped_line_items": {
-                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing\ncombines; show line_items then. Edits and credit notes always work on line_items.",
+                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted\nwhen nothing combines; show line_items then. Edits and credit notes always work on line_items.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/InvoiceLineItemResponse"
