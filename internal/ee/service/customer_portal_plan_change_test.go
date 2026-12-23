@@ -349,7 +349,7 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_RechecksPendingCheckout
 			}
 			subSvc := &subscriptionService{ServiceParams: s.portalParams()}
 
-			_, err := subSvc.executePlanChangeWithoutCheckout(s.portalContext(s.td.customer.ID), s.td.sub.ID, req, time.Now().UTC())
+			_, err := subSvc.executePlanChangeWithoutCheckout(s.portalContext(s.td.customer.ID), s.td.sub.ID, req, time.Now().UTC(), s.td.starter.ID)
 
 			s.True(ierr.IsAlreadyExists(err), "a checkout reserved after the initial read must block final execution: %v", err)
 			s.Equal(s.td.starter.ID, s.currentPlanID())
