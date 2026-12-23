@@ -510,3 +510,35 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceE
 		})
 	}
 }
+
+// A price ended after the change was scheduled cannot be attached any more. Dropping it would bill a plan the
+// customer was never quoted, so the change fails and the subscription stays where it is.
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_ListedPriceEndedSinceMarksFailed() {
+	ctx := s.GetContext()
+	support := s.createFixedPrice(s.td.pro.ID, "support", 10)
+	req := s.deferredRequest(s.td.pro.ID)
+	req.IncludePriceIDs = &[]string{s.td.proBase.ID, support.ID}
+
+	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+	s.Require().NoError(err)
+	sched := s.pendingPlanChange()
+	s.Require().NotNil(sched)
+	config, err := sched.GetPlanChangeV2Config()
+	s.Require().NoError(err)
+
+	support.EndDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour))
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, support, true))
+	s.rollPeriodTo(s.td.periodEnd, s.td.periodEnd.AddDate(0, 0, 30))
+
+	err = s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub())
+	s.Require().Error(err)
+	s.True(IsTerminalPlanChangeError(err))
+
+	stored, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, sched.ID)
+	s.Require().NoError(err)
+	s.Equal(types.ScheduleStatusFailed, stored.Status)
+	s.Require().NotNil(stored.ErrorMessage)
+	s.Contains(*stored.ErrorMessage, support.ID)
+	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
+	s.Equal([]string{s.td.starterBase.ID}, s.livePriceIDs())
+}
