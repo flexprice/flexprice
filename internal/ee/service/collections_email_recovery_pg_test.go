@@ -130,6 +130,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
 		SuggestionRepo: entrepo.NewSuggestionRepository(db, log), PromiseRepo: entrepo.NewPromiseRepository(db, log),
+		SettingsRepo: testutil.NewInMemorySettingsStore(), CustomerRepo: testutil.NewInMemoryCustomerStore(),
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)

@@ -110,40 +110,53 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	}
 
 	row := nylasMessageRow(match, inv.CustomerID, msg)
-	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
-	// filed as sent is the merchant's: it is outbound and answers the customer. Until then it is stored inbound and leaves
-	// the reply state alone, so the console never shows a forged message as the merchant's.
 	fromMailbox := row.FromAddress != "" && strings.EqualFold(row.FromAddress, match.MailboxAddress)
-	if fromMailbox {
-		sent, err := client.IsSent(ctx, msg)
-		if err != nil {
-			return err
-		}
-		if sent {
-			asMailboxMessage(row, match.MailboxAddress)
-		}
+	if err := s.classifyNylasRow(ctx, client, msg, row, match, fromMailbox); err != nil {
+		return err
 	}
-	if fromMailbox && row.Direction == types.EmailDirectionInbound {
-		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
-	}
-	if !fromMailbox && autoreply.Detect(msg.MIMEHeader(), msg.Subject) {
-		row.Metadata[emaillog.MetaAutoReply] = "true"
-	}
-	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
+	id, recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
 	if err != nil {
 		return err
 	}
 	if recorded {
 		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.ThreadID, "direction", row.Direction)
 	}
+	// Started after the commit, and again on a redelivery: a failed start is retried by Nylas, a started one is kept.
+	if id != "" && !fromMailbox && !row.IsAutoReply() {
+		return startReplyTriage(ctx, s.ServiceParams, id)
+	}
+	return nil
+}
+
+// classifyNylasRow settles who wrote row. From names the mailbox for the merchant's own messages, but anyone can
+// forge it: only a message the provider filed as sent is the merchant's. Until then it is stored inbound and leaves
+// the reply state alone. Anyone else's message is checked for an auto-reply.
+func (s *reminderService) classifyNylasRow(ctx context.Context, client *nylas.Client, msg *nylas.Message, row *emaillog.EmailLog,
+	match *emailthread.GrantThreadMatch, fromMailbox bool) error {
+	if !fromMailbox {
+		if autoreply.Detect(msg.MIMEHeader(), msg.Subject) {
+			row.Metadata[emaillog.MetaAutoReply] = "true"
+		}
+		return nil
+	}
+	sent, err := client.IsSent(ctx, msg)
+	if err != nil {
+		return err
+	}
+	if sent {
+		asMailboxMessage(row, match.MailboxAddress)
+		return nil
+	}
+	s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	return nil
 }
 
 // storeNylasMessage records the message, read with grantID, in its thread and recomputes the thread's reply state. It
-// reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox no longer
-// holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
-	recorded := false
+// returns the thread's row for the message ("" when skipped) and whether the message was new to the thread or newly
+// known as sent. A message of a grant the mailbox no longer holds is skipped: the share lock keeps the mailbox from
+// changing until the message is stored.
+func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (string, bool, error) {
+	recorded, stored := false, ""
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -162,7 +175,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if err != nil {
 			return err
 		}
-		recorded = isNew
+		recorded, stored = isNew, id
 		if isNew {
 			if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
 				return err
@@ -186,7 +199,10 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		}
 		return s.applyMessageReplyState(txCtx, row, id, mailbox)
 	})
-	return recorded, err
+	if err != nil {
+		return "", false, err
+	}
+	return stored, recorded, nil
 }
 
 // applyMessageReplyState recomputes the thread's reply state for a message newly recorded as id, under the invoice's

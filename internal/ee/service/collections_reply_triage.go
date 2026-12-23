@@ -1,0 +1,202 @@
+package service
+
+import (
+	"context"
+	"strings"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	agentsuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/replytriage"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+// ReplyTriageService has Ferry read each customer reply in a dunning thread. ReplyTriageWorkflow runs it.
+type ReplyTriageService interface {
+	// SuggestReply reads the reply recorded as emailLogID and records its suggestion. A reply already read, or no
+	// longer a customer reply, is left alone; without AI it gets the fallback.
+	SuggestReply(ctx context.Context, emailLogID string) error
+	// RecordReplyFallback leaves a reply Ferry could not read to a person: a rules suggestion, unsure at 0.
+	RecordReplyFallback(ctx context.Context, emailLogID string) error
+}
+
+type replyTriageService struct {
+	ServiceParams
+	ai agentsuggestion.SuggestionService[*replytriage.ReplyTriageRequest]
+}
+
+func NewReplyTriageService(params ServiceParams, ai agentsuggestion.SuggestionService[*replytriage.ReplyTriageRequest]) ReplyTriageService {
+	return &replyTriageService{ServiceParams: params, ai: ai}
+}
+
+func (s *replyTriageService) SuggestReply(ctx context.Context, emailLogID string) error {
+	msg, err := s.replyToRead(ctx, emailLogID)
+	if err != nil || msg == nil {
+		return err
+	}
+	if s.ai == nil || !s.ai.IsConfigured() {
+		return s.record(ctx, msg, fallbackTriage(msg, "ai_not_configured"))
+	}
+	req, err := s.triageRequest(ctx, msg)
+	if err != nil {
+		return err
+	}
+	got, err := s.ai.Suggest(ctx, req)
+	if err != nil {
+		return err
+	}
+	if len(got) != 1 || got[0].ReplyTriage == nil {
+		return ierr.NewError("reply triage returned no suggestion").WithHint("Ferry did not read the reply").Mark(ierr.ErrInternal)
+	}
+	return s.record(ctx, msg, got[0].ReplyTriage)
+}
+
+func (s *replyTriageService) RecordReplyFallback(ctx context.Context, emailLogID string) error {
+	msg, err := s.replyToRead(ctx, emailLogID)
+	if err != nil || msg == nil {
+		return err
+	}
+	return s.record(ctx, msg, fallbackTriage(msg, "ferry_unavailable"))
+}
+
+// replyToRead is the customer reply emailLogID still waiting for a suggestion, or nil. Checking first keeps a
+// retried or restarted workflow from paying for a second read; the unique index still guards the write.
+func (s *replyTriageService) replyToRead(ctx context.Context, emailLogID string) (*emaillog.EmailLog, error) {
+	msg, err := s.EmailLogRepo.Get(ctx, emailLogID)
+	if ierr.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if msg.Direction != types.EmailDirectionInbound || msg.IsAutoReply() || msg.EmailThreadID == nil ||
+		msg.EntityType != types.SystemEntityTypeInvoice {
+		return nil, nil
+	}
+	existing, err := s.SuggestionRepo.ListBySourceMessages(ctx, []string{emailLogID})
+	if err != nil {
+		return nil, err
+	}
+	if lo.ContainsBy(existing, func(x *suggestion.StoredSuggestion) bool { return x.SuggestionType == types.SuggestionTypeReplyTriage }) {
+		return nil, nil
+	}
+	return msg, nil
+}
+
+// triageRequest is the reply with its thread up to it, auto-replies left out, and the invoice it is about.
+func (s *replyTriageService) triageRequest(ctx context.Context, msg *emaillog.EmailLog) (*replytriage.ReplyTriageRequest, error) {
+	inv, err := s.InvoiceRepo.Get(ctx, msg.EntityID)
+	if err != nil {
+		return nil, err
+	}
+	req := &replytriage.ReplyTriageRequest{
+		Invoice: replytriage.InvoiceContext{
+			Number: lo.FromPtr(inv.InvoiceNumber), Currency: inv.Currency, AmountRemaining: inv.AmountRemaining, DueDate: inv.DueDate,
+		},
+		Today: clock.Now(),
+	}
+	if cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID); err == nil {
+		req.Invoice.CustomerName, req.TimeZone = cust.Name, cust.Timezone
+	} else if !ierr.IsNotFound(err) {
+		return nil, err
+	}
+	threads, err := s.EmailThreadRepo.ListByInvoice(ctx, msg.EntityID)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range threads {
+		if t.Thread.ID != lo.FromPtr(msg.EmailThreadID) {
+			continue
+		}
+		for _, m := range t.Messages {
+			if m.IsAutoReply() && m.ID != msg.ID {
+				continue
+			}
+			req.Messages = append(req.Messages, &replytriage.ThreadMessage{
+				Inbound: m.Direction == types.EmailDirectionInbound, From: m.FromAddress, Subject: m.Subject,
+				SentAt: lo.FromPtr(m.SentAt), Body: lo.FromPtr(m.BodyText),
+			})
+			if m.ID == msg.ID {
+				return req, nil
+			}
+		}
+	}
+	return nil, ierr.NewError("reply is not in its thread").WithHint("The reply could not be found in its thread").Mark(ierr.ErrNotFound)
+}
+
+// record stores the reading under the invoice's conversation lock, then supersedes the invoice's older pending
+// readings. The workflow writes after intake commits, so readings can land out of order: superseding compares the
+// messages, not the writes. Idempotent by the unique (source message, type) index.
+func (s *replyTriageService) record(ctx context.Context, msg *emaillog.EmailLog, r *suggestion.ReplyTriageSuggestion) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockInvoiceConversation(txCtx, s.ServiceParams, msg.EntityID); err != nil {
+			return err
+		}
+		evidence := r.Evidence
+		if _, err := s.SuggestionRepo.Create(txCtx, &suggestion.StoredSuggestion{
+			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
+			EnvironmentID:    types.GetEnvironmentID(txCtx),
+			EntityType:       types.SystemEntityTypeInvoice,
+			EntityID:         msg.EntityID,
+			SourceEmailLogID: lo.ToPtr(msg.ID),
+			SuggestionType:   types.SuggestionTypeReplyTriage,
+			Source:           r.Source,
+			Confidence:       r.Confidence,
+			Evidence:         &evidence,
+			Payload:          r.Payload,
+			ReviewStatus:     types.SuggestionStatusPending,
+			BaseModel:        types.GetDefaultBaseModel(txCtx),
+		}); err != nil {
+			return err
+		}
+		return s.SuggestionRepo.SupersedeOlderPending(txCtx, msg.EntityID)
+	})
+}
+
+// fallbackTriage is the reading a person starts from when Ferry could not read the reply.
+func fallbackTriage(msg *emaillog.EmailLog, reason string) *suggestion.ReplyTriageSuggestion {
+	return &suggestion.ReplyTriageSuggestion{
+		Source:   types.SuggestionSourceRules,
+		Evidence: types.ReplyTriageEvidence{Reason: reason, QuoteStart: -1, QuoteEnd: -1, QuoteStartUTF16: -1, QuoteEndUTF16: -1},
+		Payload: types.ReplyTriagePayload{
+			Intent: types.ReplyIntentUnsure, SuggestedAction: "review", Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}},
+			DraftReply: types.ReplyDraft{Subject: replySubject(msg.Subject)},
+		},
+	}
+}
+
+func replySubject(subject string) string {
+	if strings.HasPrefix(strings.ToLower(subject), "re:") {
+		return subject
+	}
+	return "Re: " + subject
+}
+
+// startReplyTriage has Ferry read a customer reply recorded as emailLogID, once intake has committed it, when the
+// environment turned reply triage on. The workflow id is the message's, so a redelivery starts nothing new.
+func startReplyTriage(ctx context.Context, p ServiceParams, emailLogID string) error {
+	cfg, err := GetSetting[types.CollectionsConfig](NewSettingsService(p).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	if err != nil || !cfg.AIReplyTriageEnabled {
+		return err
+	}
+	temporal := temporalservice.GetGlobalTemporalService()
+	if temporal == nil {
+		return ierr.NewError("temporal service not available").WithHint("Replies cannot be read right now").Mark(ierr.ErrServiceUnavailable)
+	}
+	input := models.ReplyTriageWorkflowInput{
+		EmailLogID: emailLogID, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+	}
+	_, err = temporal.StartUniqueWorkflow(ctx, models.StartWorkflowOptions{
+		ID:        input.WorkflowID(),
+		TaskQueue: types.TemporalReplyTriageWorkflow.TaskQueueName(),
+	}, types.TemporalReplyTriageWorkflow, input)
+	if ierr.IsAlreadyExists(err) {
+		return nil
+	}
+	return err
+}

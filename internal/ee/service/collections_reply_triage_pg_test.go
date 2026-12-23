@@ -6,9 +6,12 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/replytriage"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -111,4 +114,74 @@ func TestAutoReplyIsShownButLeavesTheReplyStateAlone(t *testing.T) {
 	later := f.reply("pthread-lost")
 	require.NoError(t, f.svc.recordNylasMessage(context.Background(), later, false, false))
 	require.True(t, f.board(ctx, t).awaiting, "a person's reply after the auto-reply still counts")
+}
+
+// fakeFerry reads every reply as a promise to pay and records what it was asked.
+type fakeFerry struct {
+	configured bool
+	requests   []*replytriage.ReplyTriageRequest
+}
+
+func (f *fakeFerry) Type() types.SuggestionType { return types.SuggestionTypeReplyTriage }
+func (f *fakeFerry) IsConfigured() bool         { return f.configured }
+func (f *fakeFerry) Suggest(_ context.Context, req *replytriage.ReplyTriageRequest) ([]*suggestion.Suggestion, error) {
+	f.requests = append(f.requests, req)
+	return []*suggestion.Suggestion{{Type: types.SuggestionTypeReplyTriage, ReplyTriage: &suggestion.ReplyTriageSuggestion{
+		Source: types.SuggestionSourceAI, Confidence: 90,
+		Payload: types.ReplyTriagePayload{Intent: types.ReplyIntentPromiseToPay, SuggestedAction: "record_promise",
+			Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}}},
+		Evidence: types.ReplyTriageEvidence{Quote: "pay", QuoteStart: 1, QuoteEnd: 4, QuoteStartUTF16: 1, QuoteEndUTF16: 4},
+	}}}, nil
+}
+
+// readings maps each stored reply_triage suggestion's source message to its source, intent and review status.
+func (f *recoveryFixture) readings(t *testing.T) map[string]string {
+	t.Helper()
+	rows, err := f.raw.Query(`SELECT m.provider_message_id, s.source || '/' || (s.payload->>'intent') || '/' || s.review_status
+		FROM suggestions s JOIN email_logs m ON m.id = s.source_email_log_id
+		WHERE s.tenant_id = $1 AND s.suggestion_type = 'reply_triage'`, f.tenantID)
+	require.NoError(t, err)
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var msg, v string
+		require.NoError(t, rows.Scan(&msg, &v))
+		out[msg] = v
+	}
+	return out
+}
+
+// Ferry reads each reply once, whatever the order its readings land in: an older reply read after a newer one is
+// superseded at once, a second run of the same reply asks nothing, and a reply Ferry cannot read gets the fallback.
+func TestEachReplyIsReadOnceAndTheNewestPendingWins(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	older, newer := f.reply("pthread-lost"), f.reply("pthread-lost")
+	older.Date, older.Body = time.Now().Add(-50*time.Minute).Unix(), "We can pay half now."
+	newer.Date, newer.Body = time.Now().Add(-40*time.Minute).Unix(), "Scratch that, we pay in full on Friday."
+	for _, m := range []*nylas.Message{older, newer} {
+		require.NoError(t, f.svc.recordNylasMessage(context.Background(), m, false, false))
+	}
+	threadID, _ := f.threadState(t)
+	ferry := &fakeFerry{configured: true}
+	svc := NewReplyTriageService(f.svc.ServiceParams, ferry)
+
+	require.NoError(t, svc.SuggestReply(ctx, f.messageID(t, threadID, newer.ID)))
+	require.NoError(t, svc.SuggestReply(ctx, f.messageID(t, threadID, older.ID)))
+	require.Equal(t, map[string]string{newer.ID: "ai/promise_to_pay/pending", older.ID: "ai/promise_to_pay/superseded"}, f.readings(t))
+	bodies := lo.Map(ferry.requests[0].Messages, func(m *replytriage.ThreadMessage, _ int) string { return m.Body })
+	require.Equal(t, []string{"Please let us know when to expect payment.", "We can pay half now.", "Scratch that, we pay in full on Friday."},
+		bodies, "the thread up to the reply, the reply last")
+
+	require.NoError(t, svc.SuggestReply(ctx, f.messageID(t, threadID, newer.ID)))
+	require.NoError(t, svc.RecordReplyFallback(ctx, f.messageID(t, threadID, newer.ID)))
+	require.Len(t, ferry.requests, 2, "a reply already read is not sent to Ferry again")
+	require.Len(t, f.readings(t), 2)
+
+	latest := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), latest, false, false))
+	require.NoError(t, NewReplyTriageService(f.svc.ServiceParams, &fakeFerry{}).SuggestReply(ctx, f.messageID(t, threadID, latest.ID)))
+	require.Equal(t, map[string]string{newer.ID: "ai/promise_to_pay/superseded", older.ID: "ai/promise_to_pay/superseded",
+		latest.ID: "rules/unsure/pending"}, f.readings(t), "without AI a person reads it, starting from unsure")
 }

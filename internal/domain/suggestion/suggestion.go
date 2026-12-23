@@ -6,9 +6,19 @@ import (
 )
 
 type Suggestion struct {
-	Type     types.SuggestionType `json:"type"`
-	Customer *CustomerSuggestion  `json:"customer,omitempty"`
-	Invoice  *InvoiceSuggestion   `json:"invoice,omitempty"`
+	Type        types.SuggestionType   `json:"type"`
+	Customer    *CustomerSuggestion    `json:"customer,omitempty"`
+	Invoice     *InvoiceSuggestion     `json:"invoice,omitempty"`
+	ReplyTriage *ReplyTriageSuggestion `json:"reply_triage,omitempty"`
+}
+
+// ReplyTriageSuggestion is how one customer reply reads: its intent and extracted terms, a drafted answer, and the
+// verified quote the reading rests on.
+type ReplyTriageSuggestion struct {
+	Source     types.SuggestionSource    `json:"source"`
+	Confidence int                       `json:"confidence"`
+	Evidence   types.ReplyTriageEvidence `json:"evidence"`
+	Payload    types.ReplyTriagePayload  `json:"payload"`
 }
 
 // GetCustomer returns the customer suggestion, or nil; nil-safe.

@@ -24,6 +24,7 @@ import (
 	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
+	collectionsActivities "github.com/flexprice/flexprice/internal/temporal/activities/collections"
 	contractActivities "github.com/flexprice/flexprice/internal/temporal/activities/contract"
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	customerActivities "github.com/flexprice/flexprice/internal/temporal/activities/customer"
@@ -99,6 +100,7 @@ func RegisterWorkflowsAndActivities(
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
 	bankTransactions banktransactionsvc.BankTransactionService,
+	replyTriage service.ReplyTriageService,
 	systemEventRepo domainsystemevent.Repository,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
@@ -330,6 +332,7 @@ func RegisterWorkflowsAndActivities(
 		params.Logger,
 	)
 	bankStatementClassificationActivities := bankTransactionActivities.NewClassificationActivities(bankTransactions)
+	replyTriageActivities := collectionsActivities.NewReplyTriageActivities(replyTriage)
 
 	// Customer activities
 	customerActivities := customerActivities.NewCustomerActivities(
@@ -451,6 +454,7 @@ func RegisterWorkflowsAndActivities(
 			tabsInvoiceSyncActivities,
 			contractExtractionActivities,
 			bankStatementClassificationActivities,
+			replyTriageActivities,
 			customerActivities,
 			scheduleBillingActivities,
 			billingActivities,
@@ -510,6 +514,7 @@ func buildWorkerConfig(
 	tabsInvoiceSyncActivities *tabsActivities.InvoiceSyncActivities,
 	contractExtractionActivities *contractActivities.ExtractionActivities,
 	bankStatementClassificationActivities *bankTransactionActivities.ClassificationActivities,
+	replyTriageActivities *collectionsActivities.ReplyTriageActivities,
 	customerActivities *customerActivities.CustomerActivities,
 	scheduleBillingActivities *subscriptionActivities.SubscriptionActivities,
 	billingActivities *subscriptionActivities.BillingActivities,
@@ -556,6 +561,7 @@ func buildWorkerConfig(
 			workflows.TabsInvoiceSyncWorkflow,
 			workflows.ContractExtractionWorkflow,
 			workflows.BankStatementClassificationWorkflow,
+			workflows.ReplyTriageWorkflow,
 			workflows.StripeCustomerSyncWorkflow,
 			workflows.RazorpayCustomerSyncWorkflow,
 			workflows.ChargebeeCustomerSyncWorkflow,
@@ -591,6 +597,8 @@ func buildWorkerConfig(
 			contractExtractionActivities.MarkCustomerMatchUnavailable,
 			bankStatementClassificationActivities.ClassifyBankStatement,
 			bankStatementClassificationActivities.MarkBankStatementSuggestionFailed,
+			replyTriageActivities.SuggestReply,
+			replyTriageActivities.RecordReplyFallback,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,
