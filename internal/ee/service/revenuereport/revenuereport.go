@@ -278,9 +278,9 @@ type balance struct {
 	unbilled decimal.Decimal
 }
 
-// GetWaterfall builds each cell from four sources: actual from the journal, pending and scheduled from recognition dry
-// runs, and month-end balances from the rollforward. Lines without the grouped key collect under a null-key row, so rows
-// add up to totals.
+// GetWaterfall builds each cell from four sources: actual from the journal, pending from the daily run's previews,
+// scheduled from a recognition dry run at the range's end, and month-end balances from the rollforward. Lines without
+// the grouped key collect under a null-key row, so rows add up to totals.
 // e.g. by customer on Mar 15, Jan–Apr: acme [Jan actual 200, Feb actual 200, Mar pending 90.32 + scheduled 109.68, Apr scheduled 100].
 func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.WaterfallRequest) (*dto.WaterfallResponse, error) {
 	if err := req.Validate(); err != nil {
@@ -301,11 +301,11 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 	// e.g. ["2026-01", "2026-02"]
 	periods := lo.Map(utils.Months(start, end), func(month time.Time, _ int) string { return month.Format(periodLayout) })
 
-	actual, err := s.actualRevenue(ctx, req, groupBy, start, end)
+	actual, err := s.postedRevenue(ctx, req, groupBy, start, end, types.DraftAndFinalizedJournalStatuses)
 	if err != nil {
 		return nil, err
 	}
-	pending, scheduled, err := s.forecastRevenue(ctx, req, groupBy, periods, end, now)
+	pending, scheduled, err := s.forecastRevenue(ctx, req, groupBy, periods, start, end, now)
 	if err != nil {
 		return nil, err
 	}
@@ -325,15 +325,15 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 	}, nil
 }
 
-// actualRevenue is the revenue posted in each month of the range, per group.
-// e.g. {acme, 2026-01}: 200, {acme, 2026-02}: 200
-func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, start, end time.Time) (map[cellKey]decimal.Decimal, error) {
+// postedRevenue is the revenue the journal holds in the statuses for each month of the range, per group.
+// e.g. draft and finalized → {acme, 2026-01}: 200, {acme, 2026-02}: 200
+func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, start, end time.Time, statuses []types.JournalEntryStatus) (map[cellKey]decimal.Decimal, error) {
 	sums, err := s.journalRepo.SumLines(ctx, &journalRepo.SumFilter{
 		Currency:        req.Currency,
 		PeriodStart:     start,
 		PeriodEnd:       end,
 		Accounts:        []types.LedgerAccountKey{types.LedgerAccountRevenue},
-		EntryStatuses:   types.DraftAndFinalizedJournalStatuses,
+		EntryStatuses:   statuses,
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,
@@ -345,36 +345,28 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 		return nil, err
 	}
 
-	actual := map[cellKey]decimal.Decimal{}
+	revenue := map[cellKey]decimal.Decimal{}
 	for _, sum := range sums {
 		key := cellKey{group: groupValue(groupBy, sum.CustomerID, sum.ContractID, sum.POBID), period: sum.PeriodStart.Format(periodLayout)}
-		actual[key] = actual[key].Add(sum.Net)
+		revenue[key] = revenue[key].Add(sum.Net)
 	}
-	return actual, nil
+	return revenue, nil
 }
 
-// forecastRevenue is pending, what a recognition run would post now (the open month to date and ended months not posted
-// yet), and scheduled, what a run at the range's end would add on top (invoiced but not yet earned). Scheduled is empty
-// when the range has no open month.
-// e.g. on Mar 15, annual 1,200 from Jan 1: now → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
-func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
+// forecastRevenue is pending, the open month to date as the latest daily run previewed it, and scheduled, what a run at
+// the range's end would add on top (invoiced but not yet earned, and ended months not posted yet). Scheduled is empty
+// when the range ends before now's month.
+// e.g. on Mar 15, annual 1,200 from Jan 1: preview → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
+func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, start, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
 	// With no journal entries and no requested currency there is no single currency to forecast in.
 	if req.Currency == "" {
 		return map[cellKey]decimal.Decimal{}, map[cellKey]decimal.Decimal{}, nil
 	}
 
-	filter := revrecsvc.UnitFilter{
-		Currency:        req.Currency,
-		CustomerIDs:     req.CustomerIDs,
-		ContractIDs:     req.ContractIDs,
-		SubscriptionIDs: req.SubscriptionIDs,
-	}
-
-	nowEntries, err := s.recognitionService.Forecast(ctx, revrecsvc.ForecastRequest{Filter: filter, AsOf: now})
+	pending, err = s.postedRevenue(ctx, req, groupBy, start, end, []types.JournalEntryStatus{types.JournalEntryStatusPreview})
 	if err != nil {
 		return nil, nil, err
 	}
-	pending = revenueByCell(nowEntries, groupBy, periods, req.POBIDs)
 
 	scheduled = map[cellKey]decimal.Decimal{}
 	if !end.After(utils.LastEndedMonth(now)) {
@@ -383,8 +375,13 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 
 	// Noon UTC on the 1st after the range is the 1st in every timezone, so no partial month is added.
 	endEntries, err := s.recognitionService.Forecast(ctx, revrecsvc.ForecastRequest{
-		Filter: filter,
-		AsOf:   end.AddDate(0, 1, 0).Add(12 * time.Hour),
+		Filter: revrecsvc.UnitFilter{
+			Currency:        req.Currency,
+			CustomerIDs:     req.CustomerIDs,
+			ContractIDs:     req.ContractIDs,
+			SubscriptionIDs: req.SubscriptionIDs,
+		},
+		AsOf: end.AddDate(0, 1, 0).Add(12 * time.Hour),
 	})
 	if err != nil {
 		return nil, nil, err

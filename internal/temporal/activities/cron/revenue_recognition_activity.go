@@ -63,6 +63,8 @@ func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Cont
 }
 
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
+	// Billing entries posted by the reconcile just before may not have reached the replica yet.
+	ctx = types.WithForceWriter(ctx)
 	if in.Recalculate {
 		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 		// Recalculation has no resume cursor, so it heartbeats on a timer for its whole run.

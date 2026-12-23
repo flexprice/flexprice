@@ -13,16 +13,17 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainRevrec "github.com/flexprice/flexprice/internal/domain/revrec"
-	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
+
+// idsPerQuery bounds the IDs one query binds, well under Postgres's 65,535 parameters.
+const idsPerQuery = 5000
 
 type invoiceRecognizer struct {
 	invoiceRepo    invoice.Repository
@@ -31,7 +32,6 @@ type invoiceRecognizer struct {
 	contractRepo   contractRepo.Repository
 	journalRepo    journalRepo.Repository
 	periodService  accountingperiodsvc.AccountingPeriodService
-	settingsRepo   settings.Repository
 	timezones      timezones
 }
 
@@ -45,7 +45,6 @@ func NewInvoiceRecognizer(
 	periodService accountingperiodsvc.AccountingPeriodService,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
-	settingsRepo settings.Repository,
 ) Recognizer {
 	return &invoiceRecognizer{
 		invoiceRepo:    invoiceRepo,
@@ -54,7 +53,6 @@ func NewInvoiceRecognizer(
 		contractRepo:   contractRepo,
 		journalRepo:    journalRepo,
 		periodService:  periodService,
-		settingsRepo:   settingsRepo,
 		timezones:      timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
 }
@@ -63,24 +61,38 @@ func (r *invoiceRecognizer) Kind() RecognizerKind {
 	return RecognizerKindInvoice
 }
 
-// Units is every finalized or voided invoice of a subscription with no contract that the filter matches; none when it
-// names contracts. With Since and no customer or subscription, only those that changed since `since` or the start of
-// the previous month, or whose period ended in the last two months (they may still owe their last month).
-// e.g. an invoice issued Apr 15 for January earns at Apr 30, so the May 1 run must still pick it up.
+// Units is every invoice of a subscription with no contract that the filter matches and that has revenue left to post;
+// none when it names contracts. With Since and no customer or subscription, only those changed since `since` or the
+// previous month's start, or whose period ended in the last two months (they may still owe their last month).
+// e.g. an invoice issued Apr 15 for January earns at Apr 30, so the May 1 run still picks it up; a $0 one never does.
 func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]string, error) {
 	if len(filter.ContractIDs) > 0 {
 		return nil, nil
 	}
+	unearnedIDs, err := r.unearnedInvoiceIDs(ctx, filter)
+	if err != nil || len(unearnedIDs) == 0 {
+		return nil, err
+	}
 	list := func(f *types.InvoiceFilter) ([]*invoice.Invoice, error) {
 		f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized, types.InvoiceStatusVoided}
 		f.Currency = filter.Currency
+		f.SkipLineItems = true
 		if len(filter.CustomerIDs) == 1 {
 			f.CustomerID = filter.CustomerIDs[0]
 		}
 		if len(filter.SubscriptionIDs) == 1 {
 			f.SubscriptionID = filter.SubscriptionIDs[0]
 		}
-		return r.invoiceRepo.List(ctx, f)
+		var invoices []*invoice.Invoice
+		for _, ids := range lo.Chunk(unearnedIDs, idsPerQuery) {
+			f.InvoiceIDs = ids
+			page, err := r.invoiceRepo.List(ctx, f)
+			if err != nil {
+				return nil, err
+			}
+			invoices = append(invoices, page...)
+		}
+		return invoices, nil
 	}
 
 	var candidates []*invoice.Invoice
@@ -107,9 +119,7 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 		candidates = lo.UniqBy(append(changedInvoices, recentInvoices...), func(inv *invoice.Invoice) string { return inv.ID })
 	}
 
-	standalone := make(map[string]bool)
-	var ids []string
-	var err error
+	var matched []*invoice.Invoice
 	for _, inv := range candidates {
 		if filter.Currency != "" && inv.Currency != filter.Currency {
 			continue
@@ -125,12 +135,17 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 		if subID == "" || (len(filter.SubscriptionIDs) > 0 && !lo.Contains(filter.SubscriptionIDs, subID)) {
 			continue
 		}
-		if _, ok := standalone[subID]; !ok {
-			if standalone[subID], err = r.isStandalone(ctx, subID); err != nil {
-				return nil, err
-			}
-		}
-		if standalone[subID] {
+		matched = append(matched, inv)
+	}
+
+	subIDs := lo.Uniq(lo.Map(matched, func(inv *invoice.Invoice, _ int) string { return lo.FromPtr(inv.SubscriptionID) }))
+	standalone, err := r.standaloneSubscriptions(ctx, subIDs)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, inv := range matched {
+		if standalone[lo.FromPtr(inv.SubscriptionID)] {
 			ids = append(ids, inv.ID)
 		}
 	}
@@ -138,20 +153,102 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	return ids, nil
 }
 
-// isStandalone reports whether the subscription has no contract. An archived subscription is not, since its invoices
-// never post billing either.
-func (r *invoiceRecognizer) isStandalone(ctx context.Context, subscriptionID string) (bool, error) {
-	if _, err := r.timezones.subRepo.Get(ctx, subscriptionID); err != nil {
-		if ierr.IsNotFound(err) {
-			return false, nil
+// unearnedInvoiceIDs is every invoice the filter matches whose draft and finalized entries have not earned all its
+// billed deferred revenue. Kept despite a zero balance: deferred lines that cancel out (months still earn), a void in a
+// later month with nothing earned yet (earned then reversed), a preview (a run replaces it), and for a recalculation,
+// any draft revenue (it rebuilds those months). e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
+func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) ([]string, error) {
+	sums, err := r.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
+		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
+		EntryStatuses:    append([]types.JournalEntryStatus{types.JournalEntryStatusPreview}, types.DraftAndFinalizedJournalStatuses...),
+		SourceEntityType: types.RevRecEntityTypeInvoice,
+		Currency:         filter.Currency,
+		CustomerIDs:      filter.CustomerIDs,
+		SubscriptionIDs:  filter.SubscriptionIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	type ledger struct {
+		balance                       decimal.Decimal
+		billedOn, voidedOn            time.Time
+		cancelling, earned, previewed bool
+		drafted                       bool
+	}
+	ledgers := map[string]*ledger{}
+	for _, sum := range sums {
+		l, ok := ledgers[sum.SourceEntityID]
+		if !ok {
+			l = &ledger{}
+			ledgers[sum.SourceEntityID] = l
 		}
-		return false, err
+		if sum.EntryStatus == types.JournalEntryStatusPreview {
+			l.previewed = true
+			continue
+		}
+		l.balance = l.balance.Add(sum.Net)
+		switch sum.EventType {
+		case types.JournalEventInvoiceFinalized:
+			l.billedOn, l.cancelling = sum.BusinessDate, sum.Net.IsZero()
+		case types.JournalEventInvoiceVoided:
+			l.voidedOn = sum.BusinessDate
+		case types.JournalEventRevenueEarned:
+			l.earned = true
+			l.drafted = l.drafted || sum.EntryStatus == types.JournalEntryStatusDraft
+		}
 	}
-	_, err := r.contractRepo.GetBySubscriptionID(ctx, subscriptionID)
-	if ierr.IsNotFound(err) {
-		return true, nil
+
+	var ids []string
+	for id, l := range ledgers {
+		voidMonth := time.Date(l.voidedOn.Year(), l.voidedOn.Month(), 1, 0, 0, 0, 0, time.UTC)
+		voidedLater := !l.voidedOn.IsZero() && voidMonth.After(l.billedOn)
+		if !l.balance.IsZero() || l.cancelling || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.drafted) {
+			ids = append(ids, id)
+		}
 	}
-	return false, err
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// standaloneSubscriptions is which of the subscriptions have no contract. An archived subscription is not, since its
+// invoices never post billing either.
+func (r *invoiceRecognizer) standaloneSubscriptions(ctx context.Context, subIDs []string) (map[string]bool, error) {
+	covered := map[string]bool{}
+	for _, ids := range lo.Chunk(subIDs, idsPerQuery) {
+		contracts, err := r.contractRepo.List(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SubscriptionIDs: ids})
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range contracts {
+			sources, err := r.contractRepo.ListAssociations(ctx, c.ID())
+			if err != nil {
+				return nil, err
+			}
+			for _, source := range sources {
+				if source.EntityType() == types.RevRecEntityTypeSubscription {
+					covered[source.EntityID()] = true
+				}
+			}
+		}
+	}
+
+	uncovered := lo.Reject(subIDs, func(id string, _ int) bool { return covered[id] })
+	standalone := map[string]bool{}
+	for _, ids := range lo.Chunk(uncovered, idsPerQuery) {
+		filter := types.NewNoLimitSubscriptionFilter()
+		filter.SubscriptionIDs = ids
+		// List keeps only active subscriptions by default; a cancelled one's invoices still earn.
+		filter.SubscriptionStatus = types.AllSubscriptionStatuses()
+		subs, err := r.timezones.subRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, sub := range subs {
+			standalone[sub.ID] = true
+		}
+	}
+	return standalone, nil
 }
 
 // Recognize is, for each month from the month the invoice was billed, the change in its earned-to-date as Dr deferred /
@@ -162,16 +259,22 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	if err != nil || inv.FinalizedAt == nil {
 		return nil, err
 	}
-	// Revenue comes out of the deferred balance billing posted, so it waits for the invoice's billing entries.
-	billed, err := r.journalRepo.List(ctx, &journalRepo.Filter{
+	invoiceEntries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
-		EventTypes:       []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventInvoiceVoided},
+		EventTypes:       []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventInvoiceVoided, types.JournalEventRevenueEarned},
 		SourceEntityType: types.RevRecEntityTypeInvoice,
 		SourceEntityIDs:  []string{inv.ID},
 	})
 	if err != nil {
 		return nil, err
 	}
+	entries, billed := lo.FilterReject(invoiceEntries, func(e *domainJournal.Entry, _ int) bool {
+		return e.EventType() == types.JournalEventRevenueEarned
+	})
+	entries = lo.Reject(entries, func(e *domainJournal.Entry, _ int) bool {
+		return lo.Contains(opts.ExcludeStatuses, e.EntryStatus())
+	})
+	// Revenue comes out of the deferred balance billing posted, so it waits for the invoice's billing entries.
 	wantBilled := 1
 	if inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil {
 		wantBilled = 2
@@ -204,33 +307,10 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		return nil, err
 	}
 
-	entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
-		QueryFilter:      types.NewNoLimitQueryFilter(),
-		EventTypes:       []types.JournalEventType{types.JournalEventRevenueEarned},
-		SourceEntityType: types.RevRecEntityTypeInvoice,
-		SourceEntityIDs:  []string{inv.ID},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(opts.ExcludeStatuses) > 0 {
-		entries = lo.Reject(entries, func(e *domainJournal.Entry, _ int) bool {
-			return lo.Contains(opts.ExcludeStatuses, e.EntryStatus())
-		})
-	}
-
 	cnEntries, err := r.creditNoteDeferredEntries(ctx, inv.ID, asOf)
 	if err != nil {
 		return nil, err
 	}
-
-	// TODO: snapshot amortization_method on standalone invoices at finalization (or lock changes once JEs exist)
-	// so changing the tenant setting mid-term does not emit per-period true-up deltas for already-recognized periods.
-	cfg, err := settings.GetRevenueRecognitionConfig(ctx, r.settingsRepo)
-	if err != nil {
-		return nil, err
-	}
-	amortization := cfg.EffectiveAmortizationMethod()
 
 	precision := types.GetCurrencyPrecision(inv.Currency)
 	var missing []*domainJournal.Entry
@@ -239,7 +319,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		status := entryStatusForDate(lastDay, openMonthStart)
 		prior := recognizedBy(entries, lastDay)
 		cnDeferred := creditNoteDeferredDebit(cnEntries, lastDay)
-		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, amortization, cnDeferred, prior).Round(precision).Sub(prior)
+		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior).Round(precision).Sub(prior)
 
 		e := domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).

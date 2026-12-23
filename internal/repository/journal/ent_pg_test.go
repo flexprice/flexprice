@@ -452,6 +452,14 @@ func TestSumEntryLines(t *testing.T) {
 			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{ar}, SourceEntityIDs: []string{"inv_" + runID}},
 			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300"},
 		},
+		{
+			name:   "the entry's currency and customer match",
+			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{ar}, Currency: "usd", CustomerIDs: []string{"cust_" + runID}},
+			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300"},
+		},
+		{name: "another currency matches nothing", filter: &EntrySumFilter{Currency: "eur"}, want: []string{}},
+		{name: "another customer matches nothing", filter: &EntrySumFilter{CustomerIDs: []string{"cust_other_" + runID}}, want: []string{}},
+		{name: "a subscription without these invoices matches nothing", filter: &EntrySumFilter{SubscriptionIDs: []string{"subs_" + runID}}, want: []string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

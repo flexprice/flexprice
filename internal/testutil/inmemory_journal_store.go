@@ -86,11 +86,14 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 		EntryStatuses:    f.EntryStatuses,
 		SourceEntityType: f.SourceEntityType,
 		SourceEntityIDs:  f.SourceEntityIDs,
+		CustomerIDs:      f.CustomerIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
-	entries = lo.Filter(entries, func(e *journal.Entry, _ int) bool { return s.owned(ctx, e.ID()) })
+	entries = lo.Filter(entries, func(e *journal.Entry, _ int) bool {
+		return s.owned(ctx, e.ID()) && (f.Currency == "" || e.Currency() == f.Currency)
+	})
 	slices.SortStableFunc(entries, func(a, b *journal.Entry) int { return a.BusinessDate().Compare(b.BusinessDate()) })
 
 	var sums []*journalRepo.EntryLineSum

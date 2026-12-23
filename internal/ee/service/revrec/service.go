@@ -61,11 +61,17 @@ type UnitFilter struct {
 	CustomerIDs []string
 	// SubscriptionIDs keeps standalone subscriptions' invoices; contracts are not matched by subscription.
 	SubscriptionIDs []string
+	// ReplacesDrafts is set by a recalculation, which rebuilds draft revenue, so an invoice with any is a unit even when
+	// its drafts have earned all of it.
+	ReplacesDrafts bool
 }
 
 type RecognizeOptions struct {
 	OpenMonth       bool
 	ExcludeStatuses []types.JournalEntryStatus
+	// Amortization is the environment's setting for standalone invoices, read once per run; contracts' POBs carry their
+	// own. Empty is the default, period_even_prorated.
+	Amortization types.AmortizationMethod
 }
 
 // Recognizer computes the recognition entries the journal is missing for one kind of unit; it never posts them.
@@ -212,7 +218,7 @@ func NewRevenueRecognitionService(
 		db: db,
 		recognizers: []Recognizer{
 			NewContractRecognizer(contractRepo, pobRepo, pobService, periodService, journalRepo, subRepo, customerRepo),
-			NewInvoiceRecognizer(invoiceRepo, creditNoteRepo, taxAppliedRepo, contractRepo, journalRepo, periodService, subRepo, customerRepo, settingsRepo),
+			NewInvoiceRecognizer(invoiceRepo, creditNoteRepo, taxAppliedRepo, contractRepo, journalRepo, periodService, subRepo, customerRepo),
 		},
 		journalService:  journalService,
 		contractService: contractService,
@@ -226,6 +232,11 @@ func NewRevenueRecognitionService(
 }
 
 func (s *revenueRecognitionService) Forecast(ctx context.Context, req ForecastRequest) ([]*domainJournal.Entry, error) {
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
+	if err != nil {
+		return nil, err
+	}
+
 	var all []*domainJournal.Entry
 	for _, rec := range s.recognizers {
 		ids, err := rec.Units(ctx, req.Filter)
@@ -236,6 +247,7 @@ func (s *revenueRecognitionService) Forecast(ctx context.Context, req ForecastRe
 			entries, err := rec.Recognize(ctx, id, req.AsOf, RecognizeOptions{
 				OpenMonth:       true,
 				ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
+				Amortization:    cfg.EffectiveAmortizationMethod(),
 			})
 			if errors.Is(err, errBillingPending) || errors.Is(err, errUnitSkipped) {
 				continue
@@ -255,15 +267,22 @@ func (s *revenueRecognitionService) Recalculate(ctx context.Context, req Recalcu
 		asOf = clock.Now()
 	}
 
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
+	if err != nil {
+		return err
+	}
+
 	var errs []error
 	for _, rec := range s.recognizers {
-		ids, err := rec.Units(ctx, scopeFilter(req.Scope, time.Time{}, asOf))
+		filter := scopeFilter(req.Scope, time.Time{}, asOf)
+		filter.ReplacesDrafts = true
+		ids, err := rec.Units(ctx, filter)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s units: %w", rec.Kind(), err))
 			continue
 		}
 		for _, id := range ids {
-			_, err := s.recalculateUnit(ctx, rec, id, asOf)
+			_, err := s.recalculateUnit(ctx, rec, id, asOf, cfg.EffectiveAmortizationMethod())
 			errs = append(errs, unitError(string(rec.Kind()), id, err))
 		}
 	}
@@ -342,6 +361,11 @@ func (s *revenueRecognitionService) recognizeEnvironment(ctx context.Context, re
 		}
 	}
 
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
+	if err != nil {
+		return err
+	}
+
 	var errs []error
 	for i := startIdx; i < len(s.recognizers); i++ {
 		rec := s.recognizers[i]
@@ -355,7 +379,7 @@ func (s *revenueRecognitionService) recognizeEnvironment(ctx context.Context, re
 			ids = lo.Filter(ids, func(id string, _ int) bool { return id > afterUnit })
 		}
 		for _, id := range ids {
-			_, err := s.recognizeUnit(ctx, rec, id, req.AsOf)
+			_, err := s.recognizeUnit(ctx, rec, id, req.AsOf, cfg.EffectiveAmortizationMethod())
 			errs = append(errs, unitError(string(rec.Kind()), id, err))
 			progress.advance(RecognitionCursor{EnvironmentID: envID, Kind: rec.Kind(), UnitID: id}, err)
 		}
@@ -376,7 +400,7 @@ func scopeFilter(scope domainJournal.Scope, since, asOf time.Time) UnitFilter {
 	return filter
 }
 
-func (s *revenueRecognitionService) recognizeUnit(ctx context.Context, r Recognizer, id string, asOf time.Time) ([]*domainJournal.Entry, error) {
+func (s *revenueRecognitionService) recognizeUnit(ctx context.Context, r Recognizer, id string, asOf time.Time, amortization types.AmortizationMethod) ([]*domainJournal.Entry, error) {
 	var generated []*domainJournal.Entry
 	err := s.db.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.db.LockWithWait(ctx, postgres.LockRequest{Key: unitLockKey(r.Kind(), id)}); err != nil {
@@ -387,6 +411,7 @@ func (s *revenueRecognitionService) recognizeUnit(ctx context.Context, r Recogni
 		generated, err = r.Recognize(ctx, id, asOf, RecognizeOptions{
 			OpenMonth:       true,
 			ExcludeStatuses: previewStatuses,
+			Amortization:    amortization,
 		})
 		if errors.Is(err, errUnitSkipped) {
 			return nil
@@ -405,7 +430,7 @@ func (s *revenueRecognitionService) recognizeUnit(ctx context.Context, r Recogni
 	return generated, err
 }
 
-func (s *revenueRecognitionService) recalculateUnit(ctx context.Context, r Recognizer, id string, asOf time.Time) ([]*domainJournal.Entry, error) {
+func (s *revenueRecognitionService) recalculateUnit(ctx context.Context, r Recognizer, id string, asOf time.Time, amortization types.AmortizationMethod) ([]*domainJournal.Entry, error) {
 	var generated []*domainJournal.Entry
 	err := s.db.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.db.LockWithWait(ctx, postgres.LockRequest{Key: unitLockKey(r.Kind(), id)}); err != nil {
@@ -425,6 +450,7 @@ func (s *revenueRecognitionService) recalculateUnit(ctx context.Context, r Recog
 		generated, err = r.Recognize(ctx, id, asOf, RecognizeOptions{
 			OpenMonth:       openMonth,
 			ExcludeStatuses: nonFinalized,
+			Amortization:    amortization,
 		})
 		if errors.Is(err, errUnitSkipped) {
 			return nil

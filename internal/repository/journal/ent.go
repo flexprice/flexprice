@@ -487,6 +487,19 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 	if len(f.SourceEntityIDs) > 0 {
 		where = append(where, "e.source_entity_id = ANY("+arg(pq.Array(f.SourceEntityIDs))+")")
 	}
+	if f.Currency != "" {
+		where = append(where, "e.currency = "+arg(f.Currency))
+	}
+	if len(f.CustomerIDs) > 0 {
+		where = append(where, "e.customer_id = ANY("+arg(pq.Array(f.CustomerIDs))+")")
+	}
+	if len(f.SubscriptionIDs) > 0 {
+		var sources strings.Builder
+		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
+			sources.WriteString(arg(v))
+		})
+		where = append(where, sources.String())
+	}
 
 	query := fmt.Sprintf(`
 		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
