@@ -20,6 +20,12 @@ import (
 type ReminderService interface {
 	List(ctx context.Context, req *dto.ListRemindersRequest) (*dto.ListRemindersResponse, error)
 	Get(ctx context.Context, invoiceID string) (*dto.InvoiceReminderResponse, error)
+	ListEmailSenders(ctx context.Context) (*dto.ListEmailSendersResponse, error)
+	StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error)
+	EmailSenderOAuthCallback(code, state, providerError string) (string, error)
+	CompleteEmailSenderOAuth(ctx context.Context, req *dto.CompleteEmailSenderOAuthRequest) (*dto.CompleteEmailSenderOAuthResponse, error)
+	UpdateEmailSender(ctx context.Context, id string, req *dto.UpdateEmailSenderRequest) error
+	DeleteEmailSender(ctx context.Context, id string) error
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
 }
