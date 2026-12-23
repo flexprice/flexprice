@@ -396,6 +396,7 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDs() {
 		include *[]string
 		want    []string
 	}{
+		{"omitted attaches the prices on the subscription's cadence", nil, []string{s.td.proBase.ID, support.ID}},
 		{"a list attaches only those prices", &[]string{support.ID}, []string{support.ID}},
 		{"a list can opt into another cadence", &[]string{support.ID, twoMonth.ID}, []string{support.ID, twoMonth.ID}},
 		{"an empty list attaches none", &[]string{}, []string{}},
