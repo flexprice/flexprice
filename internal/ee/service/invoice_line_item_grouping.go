@@ -28,16 +28,17 @@ func (s *invoiceService) formatInvoicesForDisplay(ctx context.Context, invoices 
 	s.applyReportingUnits(ctx, invoices...)
 
 	for _, inv := range invoices {
-		// Whoever typed a one-off invoice chose its order.
-		if inv.InvoiceType == types.InvoiceTypeOneOff {
-			continue
-		}
 		for _, rows := range [][]*dto.InvoiceLineItemResponse{inv.LineItems, inv.GroupedLineItems} {
 			slices.SortStableFunc(rows, func(a, b *dto.InvoiceLineItemResponse) int {
+				// Ids increase as lines are added. Whoever typed a one-off invoice chose that order.
+				added := strings.Compare(a.ID, b.ID)
+				if inv.InvoiceType == types.InvoiceTypeOneOff {
+					return added
+				}
 				return cmp.Or(
 					strings.Compare(strings.ToLower(lo.FromPtr(a.DisplayName)), strings.ToLower(lo.FromPtr(b.DisplayName))),
 					lo.FromPtr(a.PeriodStart).Compare(lo.FromPtr(b.PeriodStart)),
-					strings.Compare(a.ID, b.ID),
+					added,
 				)
 			})
 		}

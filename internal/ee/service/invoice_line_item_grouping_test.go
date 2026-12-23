@@ -377,9 +377,9 @@ func (s *InvoiceServiceSuite) TestRowsShowByNameThenDate() {
 			named("Speech to text", groupingUsage("c", "v2", "minutes", 11, 21, 1, 1)), named("Audio", groupingUsage("b", "v1", "minutes", 1, 11, 1, 1)),
 			named("Seats", groupingFixed("a", "other", 1, 30, 1, 1)),
 		}, "b a c", "a c"},
-		{"a one-off invoice keeps the order it was typed in", types.InvoiceTypeOneOff, []*invoice.InvoiceLineItem{
-			named("Setup", groupingFixed("b", "v1", 1, 30, 1, 1)), named("Extra hours", groupingFixed("a", "other", 1, 30, 1, 1)),
-		}, "b a", ""},
+		{"a one-off invoice keeps the order its lines were added in", types.InvoiceTypeOneOff, []*invoice.InvoiceLineItem{
+			named("Extra hours", groupingFixed("c", "other", 1, 30, 1, 1)), named("Setup", groupingFixed("a", "v1", 1, 30, 1, 1)), named("Kickoff", groupingFixed("b", "hourly_peak", 1, 30, 1, 1)),
+		}, "a b c", ""},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -401,23 +401,23 @@ func (s *InvoiceServiceSuite) TestPDFKeepsEachGroupTogether() {
 	for _, name := range []string{"Voice", "Messaging"} {
 		s.Require().NoError(s.GetStores().GroupRepo.Create(ctx, &group.Group{ID: name, Name: name, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	}
-	groupByCharge := map[string]string{"Dubbing": "Voice", "Email": "Messaging", "SMS": "Messaging", "Seats": "", "Transcription": "Voice"}
-	for name, groupName := range groupByCharge {
-		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{ID: "price_" + name, GroupID: groupName, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	charges := []struct{ name, group string }{{"Transcription", "Voice"}, {"Seats", ""}, {"SMS", "Messaging"}, {"Dubbing", "Voice"}, {"Email", "Messaging"}}
+	for _, charge := range charges {
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{ID: "price_" + charge.name, GroupID: charge.group, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	}
 
 	for invoiceType, want := range map[types.InvoiceType][]string{
-		types.InvoiceTypeSubscription: {"--: Seats", "Messaging: Email", "Messaging: SMS", "Voice: Dubbing", "Voice: Transcription"},
-		types.InvoiceTypeOneOff:       {"Voice: Dubbing", "Messaging: Email", "Messaging: SMS", "--: Seats", "Voice: Transcription"},
+		types.InvoiceTypeSubscription: {": Seats", "Messaging: Email", "Messaging: SMS", "Voice: Dubbing", "Voice: Transcription"},
+		types.InvoiceTypeOneOff:       {"Voice: Transcription", ": Seats", "Messaging: SMS", "Voice: Dubbing", "Messaging: Email"},
 	} {
 		s.Run(string(invoiceType), func() {
 			inv := &invoice.Invoice{
 				ID: "inv_" + string(invoiceType), CustomerID: s.testData.customer.ID, InvoiceType: invoiceType, Currency: "inr",
 				SubscriptionID: lo.ToPtr("sub_archived"), InvoiceStatus: types.InvoiceStatusFinalized, BaseModel: types.GetDefaultBaseModel(ctx),
 			}
-			for name := range groupByCharge {
-				line := groupingFixed(inv.ID+name, "price_"+name, 1, 30, 1, 10)
-				line.DisplayName = lo.ToPtr(name)
+			for i, charge := range charges {
+				line := groupingFixed(fmt.Sprintf("%s_%d", inv.ID, i), "price_"+charge.name, 1, 30, 1, 10)
+				line.DisplayName = lo.ToPtr(charge.name)
 				line.BaseModel = types.GetDefaultBaseModel(ctx)
 				inv.LineItems = append(inv.LineItems, line)
 			}
