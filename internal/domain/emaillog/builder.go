@@ -21,6 +21,7 @@ func NewEmailLogBuilder(e *EmailLog) *emailLogBuilder {
 	cp.ToAddresses = append([]string(nil), e.ToAddresses...)
 	cp.CCAddresses = append([]string(nil), e.CCAddresses...)
 	cp.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
+	cp.Attachments = append([]string(nil), e.Attachments...)
 
 	return &emailLogBuilder{e: &cp}
 }
@@ -52,6 +53,15 @@ func (b *emailLogBuilder) WithDeliveredAt(v time.Time) *emailLogBuilder {
 
 func (b *emailLogBuilder) WithMetadata(key, value string) *emailLogBuilder {
 	b.e.Metadata[key] = value
+	return b
+}
+
+// WithThreadMessage places a sent email in its dunning thread with what the thread shows of it.
+func (b *emailLogBuilder) WithThreadMessage(threadID, fromName, bodyText string, attachments []string) *emailLogBuilder {
+	b.e.EmailThreadID = lo.ToPtr(threadID)
+	b.e.FromName = lo.EmptyableToPtr(fromName)
+	b.e.BodyText = lo.EmptyableToPtr(bodyText)
+	b.e.Attachments = attachments
 	return b
 }
 

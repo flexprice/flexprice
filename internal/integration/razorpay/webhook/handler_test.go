@@ -87,6 +87,9 @@ type webhookTestMappingStore struct{}
 func (webhookTestMappingStore) Create(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
 	return nil
 }
+func (webhookTestMappingStore) CreateIfAbsent(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
+	return nil
+}
 func (webhookTestMappingStore) Get(_ context.Context, _ string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
 	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
 }
