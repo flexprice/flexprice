@@ -1040,17 +1040,6 @@ type InvoiceLineItemResponse struct {
 	LineItemIDs []string `json:"line_item_ids,omitempty"`
 }
 
-// IsCombined reports whether this row stands for several billed line items.
-func (r *InvoiceLineItemResponse) IsCombined() bool {
-	return len(r.LineItemIDs) > 1
-}
-
-// HasMultipleRates reports whether this row combines line items billed at different rates, so
-// amount / quantity is an average nobody was charged.
-func (r *InvoiceLineItemResponse) HasMultipleRates() bool {
-	return r.IsCombined() && r.PriceID == nil
-}
-
 func NewInvoiceLineItemResponse(item *invoice.InvoiceLineItem) *InvoiceLineItemResponse {
 	if item == nil {
 		return nil
@@ -1394,22 +1383,6 @@ type UsageBreakdownItem struct {
 	// The unrounded values behind cost and usage, for summing items.
 	TotalCost  decimal.Decimal `json:"-"`
 	TotalUsage decimal.Decimal `json:"-"`
-}
-
-func NewUsageBreakdownItem(groupedBy map[string]string, cost, usage decimal.Decimal, eventCount int) UsageBreakdownItem {
-	item := UsageBreakdownItem{
-		Cost:       cost.StringFixed(2),
-		GroupedBy:  groupedBy,
-		TotalCost:  cost,
-		TotalUsage: usage,
-	}
-	if !usage.IsZero() {
-		item.Usage = lo.ToPtr(usage.StringFixed(2))
-	}
-	if eventCount > 0 {
-		item.EventCount = lo.ToPtr(eventCount)
-	}
-	return item
 }
 
 // NewInvoiceResponse creates a new invoice response from domain invoice

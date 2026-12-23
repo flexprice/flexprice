@@ -308,7 +308,7 @@ func chargeDetail(li *dto.InvoiceLineItemResponse, money func(decimal.Decimal) s
 		return groupDigits(li.Quantity.String()) + " used"
 	}
 	unit := money(li.Amount.Div(li.Quantity))
-	if li.HasMultipleRates() {
+	if len(li.LineItemIDs) > 0 && li.PriceID == nil {
 		unit = "avg. " + unit
 	}
 	if li.Quantity.Equal(decimal.NewFromInt(1)) {

@@ -170,7 +170,7 @@ func (s *InvoiceServiceSuite) TestGroupLineItems() {
 
 			var rows []string
 			for _, row := range inv.GroupedLineItems {
-				if row.IsCombined() {
+				if len(row.LineItemIDs) > 0 {
 					rows = append(rows, strings.Join(row.LineItemIDs, "+"))
 				} else {
 					rows = append(rows, row.ID)
@@ -203,7 +203,12 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 		line("c", "v3", 21, 30, 50, 200, 30, 5, 3, 7, types.Metadata{"description": "STT", "grant": "3"}),
 	}})
 	breakdown := func(source string, cost, usage string, count int) dto.UsageBreakdownItem {
-		return dto.NewUsageBreakdownItem(map[string]string{"source": source}, decimal.RequireFromString(cost), decimal.RequireFromString(usage), count)
+		totalCost, totalUsage := decimal.RequireFromString(cost), decimal.RequireFromString(usage)
+		return dto.UsageBreakdownItem{
+			GroupedBy: map[string]string{"source": source}, EventCount: lo.ToPtr(count),
+			Cost: totalCost.StringFixed(2), Usage: lo.ToPtr(totalUsage.StringFixed(2)),
+			TotalCost: totalCost, TotalUsage: totalUsage,
+		}
 	}
 	inv.LineItems[0].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("web", "1.004", "60.004", 2)}
 	inv.LineItems[1].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("api", "3", "20", 1), breakdown("web", "1.004", "60.004", 3)}
@@ -226,7 +231,7 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 
 	s.Equal([]string{"a", "b", "c"}, row.LineItemIDs)
 	s.Equal("c", row.ID)
-	s.True(row.HasMultipleRates())
+	s.Nil(row.PriceID, "billed at several rates")
 	s.Nil(row.SubscriptionLineItemID)
 	s.Equal(types.Metadata{"description": "STT"}, row.Metadata, "only what every line agrees on")
 
@@ -239,6 +244,8 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 
 	s.Equal("200", inv.LineItems[0].Amount.String(), "billed lines keep their amounts")
 	s.Equal("3", inv.LineItems[2].Metadata["grant"])
+	s.Equal("20000", inv.LineItems[2].CustomCurrency.Amount.String())
+	s.Equal("200", inv.LineItems[2].FxConversion.Source.Net.String())
 }
 
 // A fixed charge's quantity sums like mergeIntoLineItem's, so one price over several months keeps its rate.
@@ -268,6 +275,7 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 			groupingUsage("a", "v1", "minutes", 1, 10, 100, 0), groupingUsage("b", "v1", "minutes", 10, 20, 80, 240),
 		}, "180", "240", false},
 		{"month with no seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 5, "100")}, "5", "100", true},
+		{"charge without seats, then free seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "20"), month(10, 20, 5, "0")}, "5", "20", true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -279,7 +287,6 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 			row := inv.GroupedLineItems[0]
 			s.Equal(tt.quantity, row.Quantity.String())
 			s.Equal(tt.amount, row.Amount.String())
-			s.Equal(tt.multipleRates, row.HasMultipleRates())
 			s.Equal(tt.multipleRates, row.PriceID == nil)
 			s.Equal("v1", lo.FromPtr(inv.LineItems[0].PriceID), "billed lines keep their price")
 		})

@@ -15,9 +15,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// prepareLineItemDisplay sets the rows and quantities customers see on each invoice. Payment settlement
-// and webhooks read invoices too, so a failed lookup leaves the billed lines to show instead of an error.
-func (s *invoiceService) prepareLineItemDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
+// groupLineItemsAndApplyUnits sets the rows and quantities customers see on each invoice. Payment
+// settlement and webhooks read invoices too, so a failed lookup leaves the billed lines to show instead
+// of an error.
+func (s *invoiceService) groupLineItemsAndApplyUnits(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
 		invoiceIDs := lo.Map(invoices, func(inv *dto.InvoiceResponse, _ int) string { return inv.ID })
 		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err, "invoice_ids", invoiceIDs)
@@ -29,25 +30,44 @@ func (s *invoiceService) prepareLineItemDisplay(ctx context.Context, invoices ..
 // changes and charge periods. LineItems stay as billed, because billing, credit notes and provider
 // syncs read them.
 func (s *invoiceService) groupLineItems(ctx context.Context, invoices ...*dto.InvoiceResponse) error {
+	// Only lines for different periods combine, so most invoices have none and need no lookup.
+	type billed struct{ entityID, meterID string }
 	var candidates []*dto.InvoiceLineItemResponse
 	for _, inv := range invoices {
-		inv.GroupedLineItems = nil
+		linesByBilled := make(map[billed][]*dto.InvoiceLineItemResponse)
 		for _, line := range inv.LineItems {
 			if isGroupableLineItem(line) {
-				candidates = append(candidates, line)
+				key := billed{entityID: lo.FromPtr(line.EntityID), meterID: lo.FromPtr(line.MeterID)}
+				linesByBilled[key] = append(linesByBilled[key], line)
+			}
+		}
+		for _, lines := range linesByBilled {
+			if slices.ContainsFunc(lines, func(line *dto.InvoiceLineItemResponse) bool {
+				return !line.PeriodStart.Equal(*lines[0].PeriodStart)
+			}) {
+				candidates = append(candidates, lines...)
 			}
 		}
 	}
-	if len(candidates) < 2 {
+	if len(candidates) == 0 {
 		return nil
 	}
 
-	grouper, err := s.newLineItemGrouper(ctx, candidates)
+	priceIDs := lo.Map(candidates, func(line *dto.InvoiceLineItemResponse, _ int) string { return lo.FromPtr(line.PriceID) })
+	prices, err := s.PriceRepo.ListByIDs(ctx, priceIDs)
 	if err != nil {
 		return err
 	}
+	meterIDs := lo.Map(candidates, func(line *dto.InvoiceLineItemResponse, _ int) string { return lo.FromPtr(line.MeterID) })
+	meters, err := s.MeterRepo.ListByIDs(ctx, meterIDs)
+	if err != nil {
+		return err
+	}
+
+	pricesByID := lo.KeyBy(prices, func(p *price.Price) string { return p.ID })
+	metersByID := lo.KeyBy(meters, func(m *meter.Meter) string { return m.ID })
 	for _, inv := range invoices {
-		inv.GroupedLineItems = grouper.group(inv.LineItems)
+		inv.GroupedLineItems = combineLinesByCharge(inv.LineItems, pricesByID, metersByID)
 	}
 	return nil
 }
@@ -65,6 +85,65 @@ func isGroupableLineItem(line *dto.InvoiceLineItemResponse) bool {
 	return line.PeriodStart != nil && line.PeriodEnd != nil && line.PeriodEnd.After(*line.PeriodStart)
 }
 
+// combineLinesByCharge returns the lines with every charge that combines at its first line's position,
+// or nil when nothing combines.
+func combineLinesByCharge(
+	lines []*dto.InvoiceLineItemResponse,
+	pricesByID map[string]*price.Price,
+	metersByID map[string]*meter.Meter,
+) []*dto.InvoiceLineItemResponse {
+	linesByCharge := make(map[chargeKey][]*dto.InvoiceLineItemResponse)
+	for _, line := range lines {
+		if !isGroupableLineItem(line) {
+			continue
+		}
+		key, ok := newChargeKey(line, pricesByID[lo.FromPtr(line.PriceID)], metersByID[lo.FromPtr(line.MeterID)])
+		if ok {
+			linesByCharge[key] = append(linesByCharge[key], line)
+		}
+	}
+
+	rowByLine := make(map[*dto.InvoiceLineItemResponse]*dto.InvoiceLineItemResponse)
+	for _, sources := range linesByCharge {
+		slices.SortStableFunc(sources, func(a, b *dto.InvoiceLineItemResponse) int {
+			return a.PeriodStart.Compare(*b.PeriodStart)
+		})
+
+		// Charges over the same days bill the same usage twice, so adding their quantities would overstate it.
+		overlap := false
+		for i := 1; i < len(sources); i++ {
+			if sources[i].PeriodStart.Before(*sources[i-1].PeriodEnd) {
+				overlap = true
+			}
+		}
+		if len(sources) < 2 || overlap {
+			continue
+		}
+
+		row := combineLineItems(sources)
+		for _, line := range sources {
+			rowByLine[line] = row
+		}
+	}
+	if len(rowByLine) == 0 {
+		return nil
+	}
+
+	rows := make([]*dto.InvoiceLineItemResponse, 0, len(lines))
+	shown := make(map[*dto.InvoiceLineItemResponse]bool)
+	for _, line := range lines {
+		row, combined := rowByLine[line]
+		if !combined {
+			row = line
+		}
+		if !shown[row] {
+			rows = append(rows, row)
+			shown[row] = true
+		}
+	}
+	return rows
+}
+
 // chargeKey is one charge on an invoice. Lines sharing it differ only by price version or charge period.
 type chargeKey struct {
 	subscriptionID string
@@ -78,146 +157,37 @@ type chargeKey struct {
 	peakBucket     types.WindowSize // hourly peaks and daily peaks count different things
 }
 
-type lineItemGrouper struct {
-	pricesByID map[string]*price.Price
-	metersByID map[string]*meter.Meter
-}
-
-func (s *invoiceService) newLineItemGrouper(ctx context.Context, lines []*dto.InvoiceLineItemResponse) (*lineItemGrouper, error) {
-	var priceIDs, meterIDs []string
-	for _, line := range lines {
-		priceIDs = append(priceIDs, lo.FromPtr(line.PriceID))
-		meterIDs = append(meterIDs, lo.FromPtr(line.MeterID))
-	}
-
-	prices, err := s.PriceRepo.ListByIDs(ctx, priceIDs)
-	if err != nil {
-		return nil, err
-	}
-	meters, err := s.MeterRepo.ListByIDs(ctx, meterIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	return &lineItemGrouper{
-		pricesByID: lo.KeyBy(prices, func(p *price.Price) string { return p.ID }),
-		metersByID: lo.KeyBy(meters, func(m *meter.Meter) string { return m.ID }),
-	}, nil
-}
-
-// group returns the lines with every mergeable charge combined at its first line's position, or nil
-// when nothing combines.
-func (g *lineItemGrouper) group(lines []*dto.InvoiceLineItemResponse) []*dto.InvoiceLineItemResponse {
-	linesByCharge := make(map[chargeKey][]*dto.InvoiceLineItemResponse)
-	for _, line := range lines {
-		if key, ok := g.chargeKey(line); ok {
-			linesByCharge[key] = append(linesByCharge[key], line)
-		}
-	}
-
-	combinedByCharge := make(map[chargeKey]*dto.InvoiceLineItemResponse)
-	for key, sources := range linesByCharge {
-		if len(sources) < 2 {
-			continue
-		}
-		slices.SortStableFunc(sources, func(a, b *dto.InvoiceLineItemResponse) int {
-			return a.PeriodStart.Compare(*b.PeriodStart)
-		})
-		if !periodsOverlap(sources) {
-			combinedByCharge[key] = combineLineItems(sources)
-		}
-	}
-	if len(combinedByCharge) == 0 {
-		return nil
-	}
-
-	rows := make([]*dto.InvoiceLineItemResponse, 0, len(lines))
-	shown := make(map[chargeKey]bool, len(combinedByCharge))
-	for _, line := range lines {
-		key, _ := g.chargeKey(line)
-		combined, ok := combinedByCharge[key]
-		if !ok {
-			rows = append(rows, line)
-			continue
-		}
-		if !shown[key] {
-			rows = append(rows, combined)
-			shown[key] = true
-		}
-	}
-	return rows
-}
-
-// chargeKey reports the charge a line bills, and false when the line must be shown on its own.
-func (g *lineItemGrouper) chargeKey(line *dto.InvoiceLineItemResponse) (chargeKey, bool) {
-	if !isGroupableLineItem(line) {
-		return chargeKey{}, false
-	}
-
-	chargeID := g.rootPriceID(line)
-	var peakBucket types.WindowSize
-	if lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_USAGE) {
-		if !g.hasAdditiveQuantity(line) {
-			return chargeKey{}, false
-		}
-		chargeID = lo.FromPtr(line.MeterID)
-		peakBucket = g.peakBucket(line)
-	}
-	if chargeID == "" {
-		return chargeKey{}, false
-	}
-
-	return chargeKey{
+// newChargeKey reports the charge a line bills, and false when the line must be shown on its own. The
+// price and meter are nil when they were not found.
+func newChargeKey(line *dto.InvoiceLineItemResponse, p *price.Price, m *meter.Meter) (chargeKey, bool) {
+	key := chargeKey{
 		subscriptionID: lo.FromPtr(line.SubscriptionID),
 		entityType:     lo.FromPtr(line.EntityType),
 		entityID:       lo.FromPtr(line.EntityID),
 		priceType:      lo.FromPtr(line.PriceType),
-		chargeID:       chargeID,
+		chargeID:       lo.FromPtr(line.PriceID),
 		currency:       line.Currency,
 		priceUnit:      lo.FromPtr(line.PriceUnit),
 		isOverage:      line.Metadata[types.MetadataKeyIsOverage],
-		peakBucket:     peakBucket,
-	}, true
-}
-
-// rootPriceID is the price every later version and override of it descends from.
-func (g *lineItemGrouper) rootPriceID(line *dto.InvoiceLineItemResponse) string {
-	priceID := lo.FromPtr(line.PriceID)
-	if p, ok := g.pricesByID[priceID]; ok {
-		return p.GetRootPriceID()
 	}
-	return priceID
-}
-
-// hasAdditiveQuantity reports whether the line's usage can be summed over periods. A peak or a distinct
-// count cannot: 10 unique users in each half of a month may be the same 10.
-func (g *lineItemGrouper) hasAdditiveQuantity(line *dto.InvoiceLineItemResponse) bool {
-	m, ok := g.metersByID[lo.FromPtr(line.MeterID)]
-	if !ok {
-		return false
-	}
-	return m.Aggregation.Type.AdditiveAcrossWindows() || g.peakBucket(line) != ""
-}
-
-// peakBucket is the window a line's peaks are taken over and summed, and empty for any other usage.
-func (g *lineItemGrouper) peakBucket(line *dto.InvoiceLineItemResponse) types.WindowSize {
-	p := g.pricesByID[lo.FromPtr(line.PriceID)]
-	m := g.metersByID[lo.FromPtr(line.MeterID)]
-	if !price.IsBucketedMax(p, m) {
-		return ""
-	}
-	return price.ResolveBucketSize(p, m)
-}
-
-// periodsOverlap takes lines sorted by period start. Charges over the same days bill the same usage
-// twice, so adding their quantities would overstate it.
-func periodsOverlap(lines []*dto.InvoiceLineItemResponse) bool {
-	for i := 1; i < len(lines); i++ {
-		if lines[i].PeriodStart.Before(*lines[i-1].PeriodEnd) {
-			return true
+	if key.priceType != string(types.PRICE_TYPE_USAGE) {
+		if p != nil {
+			key.chargeID = p.GetRootPriceID()
 		}
+		return key, key.chargeID != ""
 	}
-	return false
+
+	if m == nil {
+		return chargeKey{}, false
+	}
+	key.chargeID = m.ID
+	if price.IsBucketedMax(p, m) {
+		key.peakBucket = price.ResolveBucketSize(p, m)
+		return key, true
+	}
+	// Any other peak, or a distinct count, does not add up: 10 unique users in each half of a month may be
+	// the same 10.
+	return key, m.Aggregation.Type.AdditiveAcrossWindows()
 }
 
 // combineLineItems sums lines, sorted by period, into one row named after the latest.
@@ -230,76 +200,60 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 	row.Metadata = maps.Clone(latest.Metadata)
 	row.LineItemIDs = lo.Map(lines, func(line *dto.InvoiceLineItemResponse, _ int) string { return line.ID })
 	row.UsageBreakdown = combineUsageBreakdowns(lines)
+	if latest.CustomCurrency != nil {
+		row.CustomCurrency = lo.ToPtr(*latest.CustomCurrency)
+	}
+	if latest.FxConversion != nil {
+		row.FxConversion = lo.ToPtr(*latest.FxConversion)
+	}
 
+	isFixed := lo.FromPtr(latest.PriceType) == string(types.PRICE_TYPE_FIXED)
+	precision := types.GetCurrencyPrecision(latest.Currency)
 	for _, line := range lines[:len(lines)-1] {
-		addLineItemAmounts(&row, line)
-		row.PriceID = keepIfEqual(row.PriceID, line.PriceID)
-		if lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_FIXED) && !sameUnitRate(line, latest) {
+		row.Amount = row.Amount.Add(line.Amount)
+		// Summed for fixed charges too, as mergeIntoLineItem does: 5 seats over 3 months is 15 seat-months.
+		row.Quantity = row.Quantity.Add(line.Quantity)
+		row.LineItemDiscount = row.LineItemDiscount.Add(line.LineItemDiscount)
+		row.InvoiceLevelDiscount = row.InvoiceLevelDiscount.Add(line.InvoiceLevelDiscount)
+		row.PrepaidCreditsApplied = row.PrepaidCreditsApplied.Add(line.PrepaidCreditsApplied)
+		row.PriceUnitAmount = types.AddDecimalPtr(row.PriceUnitAmount, line.PriceUnitAmount)
+		row.AdjustedEntitlementQuantity = types.AddDecimalPtr(row.AdjustedEntitlementQuantity, line.AdjustedEntitlementQuantity)
+
+		if row.CustomCurrency == nil || line.CustomCurrency == nil {
+			row.CustomCurrency = nil
+		} else {
+			sum, add := row.CustomCurrency, line.CustomCurrency
+			sum.Amount = sum.Amount.Add(add.Amount)
+			sum.LineItemDiscount = sum.LineItemDiscount.Add(add.LineItemDiscount)
+			sum.InvoiceLevelDiscount = sum.InvoiceLevelDiscount.Add(add.InvoiceLevelDiscount)
+			sum.PrepaidCreditsApplied = sum.PrepaidCreditsApplied.Add(add.PrepaidCreditsApplied)
+		}
+		if row.FxConversion == nil || line.FxConversion == nil {
+			row.FxConversion = nil
+		} else {
+			sum, add := &row.FxConversion.Source, line.FxConversion.Source
+			sum.Subtotal = sum.Subtotal.Add(add.Subtotal)
+			sum.TotalDiscount = sum.TotalDiscount.Add(add.TotalDiscount)
+			sum.TotalPrepaidCreditsApplied = sum.TotalPrepaidCreditsApplied.Add(add.TotalPrepaidCreditsApplied)
+			sum.Net = sum.Net.Add(add.Net)
+		}
+
+		// A prorated period of a fixed charge costs less per unit at the same price.
+		sameRate := line.Quantity.IsZero() == latest.Quantity.IsZero()
+		if sameRate && !line.Quantity.IsZero() {
+			lineRate := line.Amount.Div(line.Quantity).Round(precision)
+			latestRate := latest.Amount.Div(latest.Quantity).Round(precision)
+			sameRate = lineRate.Equal(latestRate)
+		}
+		if lo.FromPtr(line.PriceID) != lo.FromPtr(latest.PriceID) || (isFixed && !sameRate) {
 			row.PriceID = nil
 		}
-		row.SubscriptionLineItemID = keepIfEqual(row.SubscriptionLineItemID, line.SubscriptionLineItemID)
+		if lo.FromPtr(line.SubscriptionLineItemID) != lo.FromPtr(latest.SubscriptionLineItemID) {
+			row.SubscriptionLineItemID = nil
+		}
 		maps.DeleteFunc(row.Metadata, func(key, value string) bool { return line.Metadata[key] != value })
 	}
 	return &row
-}
-
-// sameUnitRate reports whether two lines of a fixed charge show the same amount per unit. A prorated
-// period costs less per unit at the same price.
-func sameUnitRate(a, b *dto.InvoiceLineItemResponse) bool {
-	if a.Quantity.IsZero() || b.Quantity.IsZero() {
-		return a.Quantity.Equal(b.Quantity)
-	}
-
-	precision := types.GetCurrencyPrecision(a.Currency)
-	rateA := a.Amount.Div(a.Quantity).Round(precision)
-	rateB := b.Amount.Div(b.Quantity).Round(precision)
-	return rateA.Equal(rateB)
-}
-
-func addLineItemAmounts(row, line *dto.InvoiceLineItemResponse) {
-	row.Amount = row.Amount.Add(line.Amount)
-	// Summed for fixed charges too, as mergeIntoLineItem does: 5 seats over 3 months is 15 seat-months.
-	row.Quantity = row.Quantity.Add(line.Quantity)
-	row.LineItemDiscount = row.LineItemDiscount.Add(line.LineItemDiscount)
-	row.InvoiceLevelDiscount = row.InvoiceLevelDiscount.Add(line.InvoiceLevelDiscount)
-	row.PrepaidCreditsApplied = row.PrepaidCreditsApplied.Add(line.PrepaidCreditsApplied)
-	row.PriceUnitAmount = types.AddDecimalPtr(row.PriceUnitAmount, line.PriceUnitAmount)
-	row.AdjustedEntitlementQuantity = types.AddDecimalPtr(row.AdjustedEntitlementQuantity, line.AdjustedEntitlementQuantity)
-	row.CustomCurrency = addCustomCurrencyAmounts(row.CustomCurrency, line.CustomCurrency)
-	row.FxConversion = addFxSourceAmounts(row.FxConversion, line.FxConversion)
-}
-
-func addCustomCurrencyAmounts(a, b *types.CustomCurrencyLineItem) *types.CustomCurrencyLineItem {
-	if a == nil || b == nil {
-		return nil
-	}
-	return &types.CustomCurrencyLineItem{
-		Amount:                a.Amount.Add(b.Amount),
-		LineItemDiscount:      a.LineItemDiscount.Add(b.LineItemDiscount),
-		InvoiceLevelDiscount:  a.InvoiceLevelDiscount.Add(b.InvoiceLevelDiscount),
-		PrepaidCreditsApplied: a.PrepaidCreditsApplied.Add(b.PrepaidCreditsApplied),
-	}
-}
-
-func addFxSourceAmounts(a, b *types.FxConversion) *types.FxConversion {
-	if a == nil || b == nil {
-		return nil
-	}
-	sum := *a
-	sum.Source = types.FxConversionSource{
-		Subtotal:                   a.Source.Subtotal.Add(b.Source.Subtotal),
-		TotalDiscount:              a.Source.TotalDiscount.Add(b.Source.TotalDiscount),
-		TotalPrepaidCreditsApplied: a.Source.TotalPrepaidCreditsApplied.Add(b.Source.TotalPrepaidCreditsApplied),
-		Net:                        a.Source.Net.Add(b.Source.Net),
-	}
-	return &sum
-}
-
-func keepIfEqual(a, b *string) *string {
-	if lo.FromPtr(a) != lo.FromPtr(b) {
-		return nil
-	}
-	return a
 }
 
 // combineUsageBreakdowns sums the lines' breakdowns by group, in first-seen order.
@@ -315,12 +269,17 @@ func combineUsageBreakdowns(lines []*dto.InvoiceLineItemResponse) []dto.UsageBre
 				combined = append(combined, item)
 				continue
 			}
-			combined[i] = dto.NewUsageBreakdownItem(
-				item.GroupedBy,
-				combined[i].TotalCost.Add(item.TotalCost),
-				combined[i].TotalUsage.Add(item.TotalUsage),
-				lo.FromPtr(combined[i].EventCount)+lo.FromPtr(item.EventCount),
-			)
+
+			sum := &combined[i]
+			sum.TotalCost = sum.TotalCost.Add(item.TotalCost)
+			sum.Cost = sum.TotalCost.StringFixed(2)
+			sum.TotalUsage = sum.TotalUsage.Add(item.TotalUsage)
+			if !sum.TotalUsage.IsZero() {
+				sum.Usage = lo.ToPtr(sum.TotalUsage.StringFixed(2))
+			}
+			if item.EventCount != nil {
+				sum.EventCount = lo.ToPtr(lo.FromPtr(sum.EventCount) + *item.EventCount)
+			}
 		}
 	}
 	return combined
@@ -366,17 +325,4 @@ func combineCouponApplications(
 		out = append(out, &combined)
 	}
 	return out
-}
-
-// coversPartOfRow reports whether a percentage was taken off only some of the lines a row combines, so
-// it does not read as a percentage of the row. Coupons apply before the invoice is converted.
-func coversPartOfRow(app *coupon_application.CouponApplication, row *dto.InvoiceLineItemResponse) bool {
-	if !row.IsCombined() || app.DiscountPercentage == nil {
-		return false
-	}
-	rowAmount := row.Amount
-	if row.FxConversion != nil {
-		rowAmount = row.FxConversion.Source.Subtotal
-	}
-	return app.OriginalPrice.LessThan(rowAmount)
 }

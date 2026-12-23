@@ -987,6 +987,18 @@ func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id stri
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
+	response, err := s.loadInvoiceResponse(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	s.groupLineItemsAndApplyUnits(ctx, response)
+	return response, nil
+}
+
+// loadInvoiceResponse loads an invoice with its subscription, customer, taxes and payments. Its line
+// items are as billed: not grouped, and without reporting units.
+func (s *invoiceService) loadInvoiceResponse(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
 	inv, err := s.getInvoiceWithLineItems(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1043,7 +1055,6 @@ func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.Invoic
 		return nil, err
 	}
 
-	s.prepareLineItemDisplay(ctx, response)
 	return response, nil
 }
 
@@ -1414,7 +1425,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
-	s.prepareLineItemDisplay(ctx, items...)
+	s.groupLineItemsAndApplyUnits(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -3144,7 +3155,9 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 	if inv.Subtotal.IsZero() && !lo.SomeBy(inv.LineItems, func(item *invoice.InvoiceLineItem) bool {
 		return item != nil && !item.Amount.IsZero()
 	}) {
-		return s.newPreviewResponse(ctx, inv), nil
+		response := dto.NewInvoiceResponse(inv)
+		s.groupLineItemsAndApplyUnits(ctx, response)
+		return response, nil
 	}
 
 	taxSvc := NewTaxService(s.ServiceParams)
@@ -3153,7 +3166,9 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 		// Nothing-configured returns a nil error, so anything here is a real failure.
 		s.Logger.Error(ctx, "could not resolve tax rates for invoice preview; quoting untaxed",
 			"error", err, "customer_id", req.CustomerID)
-		return s.newPreviewResponse(ctx, inv), nil
+		response := dto.NewInvoiceResponse(inv)
+		s.groupLineItemsAndApplyUnits(ctx, response)
+		return response, nil
 	}
 
 	// Amounts were built in the request's currency; a real invoice is fiat from here on,
@@ -3165,15 +3180,10 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 	// invoice is never created.
 	taxes := s.previewTax(ctx, inv, rates)
 
-	response := s.newPreviewResponse(ctx, inv)
-	response.WithTaxes(taxes)
-	return response, nil
-}
-
-func (s *invoiceService) newPreviewResponse(ctx context.Context, inv *invoice.Invoice) *dto.InvoiceResponse {
 	response := dto.NewInvoiceResponse(inv)
-	s.prepareLineItemDisplay(ctx, response)
-	return response
+	response.WithTaxes(taxes)
+	s.groupLineItemsAndApplyUnits(ctx, response)
+	return response, nil
 }
 
 // applyPreviewCoupons computes the coupon discounts a preview invoice would carry and sets
@@ -3270,7 +3280,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.prepareLineItemDisplay(ctx, response)
+	s.groupLineItemsAndApplyUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3346,7 +3356,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	s.prepareLineItemDisplay(ctx, response)
+	s.groupLineItemsAndApplyUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -5921,10 +5931,24 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(ctx context.Context, an
 			}
 			maps.Copy(groupedBy, analyticsItem.Properties)
 
-			eventCount := int(analyticsItem.EventCount) // #nosec G115 -- event count bounded by real usage volume
-			breakdownItem := dto.NewUsageBreakdownItem(groupedBy, analyticsItem.TotalCost, analyticsItem.TotalUsage, eventCount)
-			if breakdownItem.Usage != nil {
+			// Create usage breakdown item
+			breakdownItem := dto.UsageBreakdownItem{
+				Cost:       analyticsItem.TotalCost.StringFixed(2),
+				GroupedBy:  groupedBy,
+				TotalCost:  analyticsItem.TotalCost,
+				TotalUsage: analyticsItem.TotalUsage,
+			}
+
+			// Add optional fields
+			if !analyticsItem.TotalUsage.IsZero() {
+				usageStr := analyticsItem.TotalUsage.StringFixed(2)
+				breakdownItem.Usage = &usageStr
 				breakdownItem.UsageDisplay = matches.reportingQuantity(analyticsItem.TotalUsage)
+			}
+
+			if analyticsItem.EventCount > 0 {
+				eventCount := int(analyticsItem.EventCount) // #nosec G115 -- event count bounded by real usage volume
+				breakdownItem.EventCount = &eventCount
 			}
 
 			lineItemUsageBreakdown = append(lineItemUsageBreakdown, breakdownItem)
@@ -5967,7 +5991,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 	}
 
 	// Get the invoice first
-	invoice, err := s.GetInvoice(ctx, req.ID)
+	invoice, err := s.loadInvoiceResponse(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -5986,10 +6010,10 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 		if req.ForceRuntimeRecalculation {
 			s.recalculateInvoiceTotals(invoice)
 		}
-
-		// The breakdown replaced quantities, and maybe amounts, on the line items.
-		s.prepareLineItemDisplay(ctx, invoice)
 	}
+
+	// Last, because the breakdown replaces quantities, and maybe amounts, on the line items.
+	s.groupLineItemsAndApplyUnits(ctx, invoice)
 
 	// Attach per-rate details to each applied tax when the caller asked for it.
 	// GetInvoice always returns `taxes`, but with only IDs + amounts; the tax_rate object
@@ -6227,8 +6251,9 @@ func (s *invoiceService) getAppliedDiscountsForPDF(ctx context.Context, inv *dto
 	if err != nil {
 		return nil, err
 	}
-	displayLineItems := inv.DisplayLineItems()
-	applications = combineCouponApplications(applications, displayLineItems)
+	rows := inv.DisplayLineItems()
+	rowsByID := lo.KeyBy(rows, func(row *dto.InvoiceLineItemResponse) string { return row.ID })
+	applications = combineCouponApplications(applications, rows)
 
 	// Convert to DTOs
 	couponApplications := make([]*dto.CouponApplicationResponse, len(applications))
@@ -6273,20 +6298,19 @@ func (s *invoiceService) getAppliedDiscountsForPDF(ctx context.Context, inv *dto
 
 		// Determine line item reference
 		lineItemRef := "--"
-		if couponApp.InvoiceLineItemID != nil {
-			// Find the line item display name for this line item ID
-			for _, lineItem := range displayLineItems {
-				if lineItem.ID == *couponApp.InvoiceLineItemID {
-					if lineItem.DisplayName != nil && *lineItem.DisplayName != "" {
-						lineItemRef = *lineItem.DisplayName
-					} else if lineItem.PlanDisplayName != nil && *lineItem.PlanDisplayName != "" {
-						lineItemRef = *lineItem.PlanDisplayName
-					}
-					if coversPartOfRow(couponApp.CouponApplication, lineItem) {
-						lineItemRef += " (part of the charge)"
-					}
-					break
-				}
+		if row, ok := rowsByID[lo.FromPtr(couponApp.InvoiceLineItemID)]; ok {
+			if name := lo.CoalesceOrEmpty(lo.FromPtr(row.DisplayName), lo.FromPtr(row.PlanDisplayName)); name != "" {
+				lineItemRef = name
+			}
+
+			// Coupons apply before the invoice is converted.
+			rowAmount := row.Amount
+			if row.FxConversion != nil {
+				rowAmount = row.FxConversion.Source.Subtotal
+			}
+			// A percentage taken off only some of the lines a row combines is not that percentage of the row.
+			if len(row.LineItemIDs) > 0 && couponApp.DiscountPercentage != nil && couponApp.OriginalPrice.LessThan(rowAmount) {
+				lineItemRef += " (part of the charge)"
 			}
 		}
 
