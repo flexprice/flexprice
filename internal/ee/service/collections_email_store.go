@@ -9,26 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-func scanReturnedID(rows interface {
-	Next() bool
-	Scan(...any) error
-	Err() error
-	Close() error
-}, hint string) (string, error) {
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return "", ierr.WithError(err).WithHint(hint).Mark(ierr.ErrDatabase)
-		}
-		return "", ierr.NewError("no row").WithHint(hint).Mark(ierr.ErrNotFound)
-	}
-	var id string
-	if err := rows.Scan(&id); err != nil {
-		return "", ierr.WithError(err).WithHint(hint).Mark(ierr.ErrDatabase)
-	}
-	return id, nil
-}
-
 // nylasClient is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 func nylasClient(p ServiceParams) (*nylas.Client, error) {
 	client, err := nylas.New(nylas.Config{APIKey: p.Config.Email.Nylas.APIKey, BaseURL: p.Config.Email.Nylas.BaseURL})

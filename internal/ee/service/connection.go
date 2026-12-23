@@ -554,8 +554,8 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
+	// The name is left out: a mailbox connection is named after its email address.
 	s.Logger.Debug(ctx, "creating connection",
-		"name", req.Name,
 		"provider_type", req.ProviderType,
 	)
 

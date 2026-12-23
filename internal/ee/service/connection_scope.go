@@ -70,15 +70,7 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + tenantID + ":" + envID + ":" + address}); err != nil {
 		return err
 	}
-	rows, err := p.DB.Writer(ctx).QueryContext(ctx, `
-		SELECT id FROM connections
-		WHERE tenant_id = $1 AND environment_id = $2 AND provider_type = 'nylas' AND status = 'published'
-		  AND lower(metadata->>'email_address') = $3
-		LIMIT 1`, tenantID, envID, address)
-	if err != nil {
-		return ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
-	}
-	existing, err := scanReturnedID(rows, "Failed to check the mailbox")
+	existing, err := p.ConnectionRepo.FindPublishedMailbox(ctx, address)
 	if ierr.IsNotFound(err) {
 		return nil
 	}

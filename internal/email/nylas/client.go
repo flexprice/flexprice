@@ -60,10 +60,26 @@ func New(cfg Config) (*Client, error) {
 	if err := ValidateBaseURL(cfg.BaseURL); err != nil {
 		return nil, err
 	}
-	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second}}, nil
+	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: CheckRedirect}}, nil
 }
 
-// validateBaseURL keeps the API key on HTTPS; plain HTTP is allowed only for a loopback test server.
+// CheckRedirect holds every redirect to ValidateBaseURL, so a downgrade to plain HTTP cannot carry the credentials.
+func CheckRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("nylas request stopped after 10 redirects")
+	}
+	return ValidateBaseURL(req.URL.String())
+}
+
+// TransportError is a failed Nylas round trip without the request URL, which carries the grant ID.
+func TransportError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	return ierr.WithError(err).WithHint("Could not reach Nylas, try again shortly").Mark(ierr.ErrHTTPClient)
+}
+
 // ValidateBaseURL refuses a base URL that would send credentials in the clear: https, or http only to loopback.
 func ValidateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
@@ -390,7 +406,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return TransportError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

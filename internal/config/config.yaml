@@ -703,6 +703,7 @@ email:
     # resume cases), plus grant.expired and grant.deleted. Without the secret, mailbox sending stays off.
     webhook_secret: ""
     base_url: "https://api.us.nylas.com" # Nylas regional v3 API base URL
+    console_url: "" # FLEXPRICE_EMAIL_NYLAS_CONSOLE_URL; merchant console root, e.g. https://admin.flexprice.io
   sender_domain: "mail.flexprice.io"
   sender_local_part: "invoices"
   region_tag: "" # us | ca | in | staging; delivery events tagged with another region are dropped

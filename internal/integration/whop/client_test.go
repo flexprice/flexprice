@@ -117,6 +117,14 @@ func (r *fakeConnectionRepo) HoldsGrantForShare(context.Context, string, string)
 	return false, nil
 }
 
+func (r *fakeConnectionRepo) FindPublishedMailbox(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (r *fakeConnectionRepo) GrantHeldElsewhere(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func mustTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
 	cfg := &config.Configuration{
