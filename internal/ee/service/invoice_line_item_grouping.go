@@ -208,7 +208,7 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 	}
 
 	isFixed := lo.FromPtr(latest.PriceType) == string(types.PRICE_TYPE_FIXED)
-	precision := types.GetCurrencyPrecision(latest.Currency)
+	halfUnit := decimal.New(5, -types.GetCurrencyPrecision(latest.Currency)-1)
 	for _, line := range lines[:len(lines)-1] {
 		row.Amount = row.Amount.Add(line.Amount)
 		// Summed for fixed charges too, as mergeIntoLineItem does: 5 seats over 3 months is 15 seat-months.
@@ -238,12 +238,12 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 			sum.Net = sum.Net.Add(add.Net)
 		}
 
-		// A prorated period of a fixed charge costs less per unit at the same price.
+		// A prorated period of a fixed charge costs less per unit at the same price. Rounding moves each
+		// amount by up to half the currency's smallest unit, so amount / quantity may differ by that much.
 		sameRate := line.Quantity.IsZero() == latest.Quantity.IsZero()
-		if sameRate && !line.Quantity.IsZero() {
-			lineRate := line.Amount.Div(line.Quantity).Round(precision)
-			latestRate := latest.Amount.Div(latest.Quantity).Round(precision)
-			sameRate = lineRate.Equal(latestRate)
+		if sameRate {
+			gap := line.Amount.Mul(latest.Quantity).Sub(latest.Amount.Mul(line.Quantity)).Abs()
+			sameRate = gap.LessThanOrEqual(halfUnit.Mul(line.Quantity.Add(latest.Quantity)))
 		}
 		if lo.FromPtr(line.PriceID) != lo.FromPtr(latest.PriceID) || (isFixed && !sameRate) {
 			row.PriceID = nil
@@ -274,6 +274,7 @@ func combineUsageBreakdowns(lines []*dto.InvoiceLineItemResponse) []dto.UsageBre
 			sum.TotalCost = sum.TotalCost.Add(item.TotalCost)
 			sum.Cost = sum.TotalCost.StringFixed(2)
 			sum.TotalUsage = sum.TotalUsage.Add(item.TotalUsage)
+			sum.Usage, sum.UsageDisplay = nil, ""
 			if !sum.TotalUsage.IsZero() {
 				sum.Usage = lo.ToPtr(sum.TotalUsage.StringFixed(2))
 			}

@@ -210,8 +210,9 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 			TotalCost: totalCost, TotalUsage: totalUsage,
 		}
 	}
-	inv.LineItems[0].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("web", "1.004", "60.004", 2)}
-	inv.LineItems[1].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("api", "3", "20", 1), breakdown("web", "1.004", "60.004", 3)}
+	inv.LineItems[0].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("web", "1.004", "60.004", 2), breakdown("corrected", "1", "10", 1)}
+	inv.LineItems[0].UsageBreakdown[0].UsageDisplay = "1 hour"
+	inv.LineItems[1].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("api", "3", "20", 1), breakdown("web", "1.004", "60.004", 3), breakdown("corrected", "-1", "-10", 1)}
 
 	s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
 
@@ -235,12 +236,14 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 	s.Nil(row.SubscriptionLineItemID)
 	s.Equal(types.Metadata{"description": "STT"}, row.Metadata, "only what every line agrees on")
 
-	s.Require().Len(row.UsageBreakdown, 2)
+	s.Require().Len(row.UsageBreakdown, 3)
 	s.Equal(map[string]string{"source": "web"}, row.UsageBreakdown[0].GroupedBy)
 	s.Equal("120.01", lo.FromPtr(row.UsageBreakdown[0].Usage), "summed before rounding")
 	s.Equal("2.01", row.UsageBreakdown[0].Cost)
 	s.Equal(5, lo.FromPtr(row.UsageBreakdown[0].EventCount))
-	s.Equal("20.00", lo.FromPtr(row.UsageBreakdown[1].Usage))
+	s.Empty(row.UsageBreakdown[0].UsageDisplay, "one period's units do not describe the sum")
+	s.Nil(row.UsageBreakdown[1].Usage, "a correction cancelled it")
+	s.Equal("20.00", lo.FromPtr(row.UsageBreakdown[2].Usage))
 
 	s.Equal("200", inv.LineItems[0].Amount.String(), "billed lines keep their amounts")
 	s.Equal("3", inv.LineItems[2].Metadata["grant"])
@@ -269,6 +272,8 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		{"full months", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "100"), month(20, 30, 5, "100")}, "15", "300", false},
 		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false},
 		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
+		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false},
+		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true},
 		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
 		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true},
 		{"usage partly covered by an entitlement", []*invoice.InvoiceLineItem{
