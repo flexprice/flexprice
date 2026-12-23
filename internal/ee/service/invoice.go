@@ -5799,16 +5799,19 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 		"period_groups_count", len(periodGroups),
 		"total_line_items", len(usageBasedLineItems))
 
-	// Step 3: Make analytics requests for each period group
-	allAnalyticsItems := make([]dto.UsageAnalyticItem, 0)
+	// Step 4: Query and map each period on its own. A price change bills one feature over several
+	// periods, so analytics pooled across them would put the whole invoice's usage on every line.
+	usageBreakdown := make(map[string][]dto.UsageBreakdownItem, len(usageBasedLineItems))
 	meterUsageService := NewMeterUsageService(s.ServiceParams)
 
 	for periodKey, lineItemsInPeriod := range periodGroups {
 		// Collect feature IDs for this period
 		featureIDsForPeriod := make([]string, 0, len(lineItemsInPeriod))
+		featuresInPeriod := make(map[string]invoiceMeterFeatures, len(lineItemsInPeriod))
 		for _, lineItem := range lineItemsInPeriod {
 			if matches, exists := featuresByLine[lineItem.ID]; exists {
 				featureIDsForPeriod = append(featureIDsForPeriod, matches.breakdownFeatureID())
+				featuresInPeriod[lineItem.ID] = matches
 			}
 		}
 
@@ -5843,27 +5846,20 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 			return nil, err
 		}
 
-		// Collect all analytics items
-		allAnalyticsItems = append(allAnalyticsItems, analyticsResponse.Items...)
-
 		s.Logger.Debug(ctx, "retrieved period-specific analytics",
 			"invoice_id", inv.ID,
 			"period_start", periodKey.Start.Format(time.RFC3339),
 			"period_end", periodKey.End.Format(time.RFC3339),
 			"analytics_items_count", len(analyticsResponse.Items))
+
+		periodBreakdown, err := s.mapFlexibleAnalyticsToLineItems(ctx, analyticsResponse, featuresInPeriod, lineItemMetadata, forceRuntimeRecalculation)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(usageBreakdown, periodBreakdown)
 	}
 
-	// Step 4: Create combined response and map to line items
-	combinedResponse := &dto.GetUsageAnalyticsResponse{
-		Items: allAnalyticsItems,
-	}
-
-	s.Logger.Info(ctx, "combined all period analytics",
-		"invoice_id", inv.ID,
-		"total_analytics_items", len(allAnalyticsItems))
-
-	// Step 5: Map results back to line items with flexible grouping
-	return s.mapFlexibleAnalyticsToLineItems(ctx, combinedResponse, featuresByLine, lineItemMetadata, forceRuntimeRecalculation)
+	return usageBreakdown, nil
 }
 
 // mapFlexibleAnalyticsToLineItems maps analytics response to line items with flexible grouping
