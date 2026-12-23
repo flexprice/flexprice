@@ -518,3 +518,69 @@ func (s *SubscriptionTrialProrationSuite) TestFirstPaidPeriodAfterTrial() {
 		})
 	}
 }
+
+// Trial end announces every status change it makes, parent and inherited children alike; ARR recomputes
+// a subscription only on these events.
+func (s *SubscriptionTrialProrationSuite) TestTrialEndPublishesStatusEvents() {
+	cases := []struct {
+		name       string
+		collection types.CollectionMethod
+		behavior   types.PaymentBehavior
+		wantParent []types.WebhookEventName
+	}{
+		{name: "send_invoice default_active activates at trial end", collection: types.CollectionMethodSendInvoice,
+			behavior:   types.PaymentBehaviorDefaultActive,
+			wantParent: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated, types.WebhookEventSubscriptionActivated}},
+		{name: "send_invoice default_incomplete waits for payment", collection: types.CollectionMethodSendInvoice,
+			behavior:   types.PaymentBehaviorDefaultIncomplete,
+			wantParent: []types.WebhookEventName{types.WebhookEventSubscriptionUpdated}},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			ctx := s.GetContext()
+			st := s.GetStores()
+			id := fmt.Sprintf("trial_events_%d", i)
+			s.Require().NoError(st.CustomerRepo.Create(ctx, &customer.Customer{
+				ID: "cust_" + id, ExternalID: "ext_" + id, Name: id, BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			s.Require().NoError(st.PlanRepo.Create(ctx, &plan.Plan{ID: "plan_" + id, Name: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
+			s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{
+				ID: "price_" + id, Amount: decimal.NewFromInt(31), Currency: "usd",
+				EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_" + id, Type: types.PRICE_TYPE_FIXED,
+				BillingCadence: types.BILLING_CADENCE_RECURRING, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE, InvoiceCadence: types.InvoiceCadenceAdvance,
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+
+			start := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+			resp, err := s.subSvc.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+				CustomerID: "cust_" + id, PlanID: "plan_" + id, Currency: "usd", StartDate: &start,
+				BillingCadence: types.BILLING_CADENCE_RECURRING, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1, BillingCycle: types.BillingCycleAnniversary,
+				CollectionMethod: lo.ToPtr(tc.collection), PaymentBehavior: lo.ToPtr(tc.behavior),
+				SubscriptionCreationConfig: dto.SubscriptionCreationConfig{TrialPeriodDays: lo.ToPtr(14)},
+			})
+			s.Require().NoError(err)
+			parent, err := st.SubscriptionRepo.Get(ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Require().Equal(types.SubscriptionStatusTrialing, parent.SubscriptionStatus)
+			parent.SubscriptionType = types.SubscriptionTypeParent
+			s.Require().NoError(st.SubscriptionRepo.Update(ctx, parent))
+
+			child := *parent
+			child.ID = "subs_child_" + id
+			child.SubscriptionType = types.SubscriptionTypeInherited
+			child.ParentSubscriptionID = lo.ToPtr(parent.ID)
+			child.LineItems = nil
+			s.Require().NoError(st.SubscriptionRepo.Create(ctx, &child))
+
+			published := len(s.GetPublishedWebhooks())
+			_, err = s.subSvc.(*subscriptionService).processSubscriptionTrialEnd(ctx, parent, NewInvoiceService(s.params), *parent.TrialEnd)
+			s.Require().NoError(err)
+
+			events := s.GetPublishedWebhooks()[published:]
+			s.Equal(tc.wantParent, subscriptionEventNames(events, parent.ID))
+			s.Equal([]types.WebhookEventName{types.WebhookEventSubscriptionUpdated}, subscriptionEventNames(events, child.ID))
+		})
+	}
+}
