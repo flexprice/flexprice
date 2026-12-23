@@ -94,19 +94,29 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// A discount line defers as much as the charge it offsets, so billing nets to zero, yet its months still earn.
-	cancelling := newInvoice("inv_cancelling", "subs_standalone", "cust_2", asOf)
-	require.NoError(t, invoices.CreateWithLineItems(ctx, cancelling))
-	_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
-		WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, cancelling.ID).WithEntryStatus(types.JournalEntryStatusDraft).
-		WithBusinessDate(jan31).WithCustomerID(cancelling.CustomerID).WithCurrency(cancelling.Currency).
-		WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
-			{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(40)},
-			{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-40)},
-			{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(40)},
-			{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-40)},
-		})).Build())
-	require.NoError(t, err)
+	// +200 for Jan–Feb and −100 for March: once January earns 100 the balance is zero, yet February and March still post.
+	offsetting := newInvoice("inv_offsetting", "subs_standalone", "cust_2", asOf)
+	require.NoError(t, invoices.CreateWithLineItems(ctx, offsetting))
+	for _, e := range []struct {
+		eventType types.JournalEventType
+		postings  []domainJournal.Posting
+	}{
+		{types.JournalEventInvoiceFinalized, []domainJournal.Posting{
+			{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-100)},
+			{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(200)},
+			{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-100)},
+		}},
+		{types.JournalEventRevenueEarned, []domainJournal.Posting{
+			{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-100)},
+			{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(100)},
+		}},
+	} {
+		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
+			WithEventType(e.eventType).WithSource(types.RevRecEntityTypeInvoice, offsetting.ID).WithEntryStatus(types.JournalEntryStatusDraft).
+			WithBusinessDate(jan31).WithCustomerID(offsetting.CustomerID).WithCurrency(offsetting.Currency).
+			WithLines(domainJournal.LinesFrom(e.postings)).Build())
+		require.NoError(t, err)
+	}
 
 	r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, store, periods, subs, testutil.NewInMemoryCustomerStore())
 	weekAgo := asOf.AddDate(0, 0, -7)
@@ -118,7 +128,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		want           []string
 	}{
 		{name: "environment: recent standalone invoices and those changed since last month; not a contract's, an unreadable subscription's, a $0 one, a fully earned one or one voided the month it was billed with no preview",
-			since: weekAgo, want: []string{"inv_cancelling", "inv_late", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
+			since: weekAgo, want: []string{"inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
 		{name: "customer: all of the customer's standalone invoices with revenue left to earn", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
 		{name: "recalculation: also the invoice its drafts have fully earned, since it rebuilds them", scope: domainJournal.Scope{CustomerID: "cust_1"}, replacesDrafts: true,
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},

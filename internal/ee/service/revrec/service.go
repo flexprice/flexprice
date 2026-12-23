@@ -363,6 +363,7 @@ func (s *revenueRecognitionService) recognizeEnvironment(ctx context.Context, re
 
 	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
 	if err != nil {
+		progress.advance(unchanged, err)
 		return err
 	}
 

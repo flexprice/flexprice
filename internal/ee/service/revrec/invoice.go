@@ -154,9 +154,9 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 }
 
 // unearnedInvoiceIDs is every invoice the filter matches whose draft and finalized entries have not earned all its
-// billed deferred revenue. Kept despite a zero balance: deferred lines that cancel out (months still earn), a void in a
-// later month with nothing earned yet (earned then reversed), a preview (a run replaces it), and for a recalculation,
-// any draft revenue (it rebuilds those months). e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
+// billed deferred revenue. Kept despite a zero balance: a negative line (months still earn), a void in a later month
+// with nothing earned yet (earned then reversed), a preview (a run replaces it), and for a recalculation, any draft
+// revenue (it rebuilds those months). e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
 func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) ([]string, error) {
 	sums, err := r.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
@@ -173,7 +173,7 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 	type ledger struct {
 		balance                       decimal.Decimal
 		billedOn, voidedOn            time.Time
-		cancelling, earned, previewed bool
+		offsetting, earned, previewed bool
 		drafted                       bool
 	}
 	ledgers := map[string]*ledger{}
@@ -190,7 +190,9 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		l.balance = l.balance.Add(sum.Net)
 		switch sum.EventType {
 		case types.JournalEventInvoiceFinalized:
-			l.billedOn, l.cancelling = sum.BusinessDate, sum.Net.IsZero()
+			// A negative line bills a debit to deferred: its months earn against the others', so the balance can pass
+			// through zero before the last month.
+			l.billedOn, l.offsetting = sum.BusinessDate, l.offsetting || sum.Debit.IsPositive()
 		case types.JournalEventInvoiceVoided:
 			l.voidedOn = sum.BusinessDate
 		case types.JournalEventRevenueEarned:
@@ -203,7 +205,7 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 	for id, l := range ledgers {
 		voidMonth := time.Date(l.voidedOn.Year(), l.voidedOn.Month(), 1, 0, 0, 0, 0, time.UTC)
 		voidedLater := !l.voidedOn.IsZero() && voidMonth.After(l.billedOn)
-		if !l.balance.IsZero() || l.cancelling || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.drafted) {
+		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.drafted) {
 			ids = append(ids, id)
 		}
 	}

@@ -113,6 +113,9 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 				sums = append(sums, sum)
 			}
 			sum.Net = sum.Net.Add(l.Net())
+			if l.Direction() == types.JournalDirectionDebit {
+				sum.Debit = sum.Debit.Add(l.Amount())
+			}
 		}
 	}
 	return sums, nil
