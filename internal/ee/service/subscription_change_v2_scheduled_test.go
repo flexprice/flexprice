@@ -464,3 +464,49 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceF
 	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
 	s.Nil(s.pendingPlanChange(), "a rejected list must not leave a schedule behind")
 }
+
+// A listed price already set to end by the switch would fail the schedule at the boundary and renew the
+// old plan, so the request that names it is refused.
+func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceEndingBeforeTheSwitch() {
+	ctx := s.GetContext()
+	tests := []struct {
+		name     string
+		endDate  time.Time
+		changeAt types.ScheduleType
+		rejected bool
+	}{
+		{"ends a day before the switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypePeriodEnd, true},
+		{"ends exactly at the switch", s.td.periodEnd, types.ScheduleTypePeriodEnd, true},
+		{"ends a day after the switch", s.td.periodEnd.AddDate(0, 0, 1), types.ScheduleTypePeriodEnd, false},
+		{"still running for an immediate switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypeImmediate, false},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.td.sub = s.paritySubscription()
+			ending := s.createFixedPrice(s.td.pro.ID, "ending", 10)
+			ending.EndDate = &tt.endDate
+			s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, ending, true))
+
+			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
+			req.ChangeAt = lo.ToPtr(tt.changeAt)
+			req.IncludePriceIDs = &[]string{s.td.proBase.ID, ending.ID}
+
+			_, previewErr := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, req)
+			_, executeErr := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
+
+			if !tt.rejected {
+				s.Require().NoError(previewErr)
+				s.Require().NoError(executeErr)
+				return
+			}
+			for _, err := range []error{previewErr, executeErr} {
+				s.Require().Error(err)
+				s.True(ierr.IsValidation(err))
+				s.Contains(err.Error(), ending.ID)
+				s.NotContains(err.Error(), s.td.proBase.ID)
+			}
+			s.Nil(s.pendingPlanChange(), "a rejected list must not leave a schedule behind")
+		})
+	}
+}
