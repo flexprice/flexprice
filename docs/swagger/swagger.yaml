@@ -15336,8 +15336,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     - 3600000000000
     properties:
       unit:
@@ -15346,8 +15346,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
@@ -30883,8 +30883,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when applying a plan change (e.g. upgrade or downgrade). Executes
-        proration and generates invoice or credit as needed.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.
       operationId: executeSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -30926,8 +30928,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when showing a customer the cost of a plan change before they
-        confirm (e.g. upgrade/downgrade preview with proration).
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
       operationId: previewSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -31016,7 +31020,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Execute a plan change (v2, swap in place)
+      summary: Execute a plan change
       tags:
       - Subscriptions
       x-scope: write
@@ -31061,7 +31065,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Preview a plan change (v2, swap in place)
+      summary: Preview a plan change
       tags:
       - Subscriptions
       x-scope: read
