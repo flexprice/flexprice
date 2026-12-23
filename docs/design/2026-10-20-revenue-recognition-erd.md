@@ -359,8 +359,8 @@ A POB is a continuing promise inside a contract, made of one or more subscriptio
 Three reporting categories, one engine (a fourth, extrapolated, is deferred):
 
 - **Actual** — posted recognition journals (Step 6).
-- **Pending** — earned but not yet posted: the open month to date, and ended months the daily run has not posted.
-- **Scheduled** — invoiced but not yet earned (the deferred part of finalized invoice lines).
+- **Pending** — the open month to date, as the latest daily run previewed it.
+- **Scheduled** — invoiced but not yet earned (the deferred part of finalized invoice lines), plus ended months the daily run has not posted yet.
 - **Extrapolated** (deferred) — recurring fixed POBs with no end date only, after the last invoiced period, valued on read by the billing engine. Never persisted.
 
 
@@ -923,7 +923,7 @@ type WaterfallRequest struct {
     ContractIDs []string               `json:"contract_ids"`
     POBIDs      []string               `json:"pob_ids"`
     Details     bool                   `json:"details"`                          // month-end deferred and unbilled balances
-    AsOf        *time.Time             `json:"as_of"`                            // report date: pending and scheduled split here; default now
+    AsOf        *time.Time             `json:"as_of"`                            // report date: decides which months have ended; default now
     Limit       int                    `json:"limit"`
     Offset      int                    `json:"offset"`
 }
@@ -992,8 +992,8 @@ Example, `group_by=customer_id`, Jan–Apr, on Mar 15 (abridged):
 **Waterfall cells**, per POB and month `P`, summed to the requested group:
 
 - `actual` — posted `revenue` lines of `P` (credit − debit). `ONE_OFF` lines with no POB count here at finalize; they group under their contract when subscription-linked, and under a row with null keys otherwise (and always under a null `pob_id`), so rows always add up to `totals`. Credit notes are in `contra_revenue`, not in the waterfall.
-- `pending` — earned but not yet posted: a `Recognize` dry run at `as_of` (default now), with the open month counted up to `as_of`. It covers the open month to date and any ended month the daily run has not posted.
-- `scheduled` — invoiced but not yet earned: `round(earned(P_end)) − round(earned(max(P_start, as_of)))` over finalized invoice lines, for the open and future months. Computed as a second dry run at the first day after `period_end` minus the pending dry run, so it uses the same running totals that later post. Recurring POBs with no end date schedule only to the end of their last invoiced period.
+- `pending` — the open month to date as the latest daily run previewed it: the `preview` revenue lines of `P`. The daily run replaces them each day, so pending is at most a day old.
+- `scheduled` — invoiced but not yet earned, for the open and future months: a dry run at the first day after `period_end` minus pending, so it uses the same running totals that later post. It also holds ended months the daily run has not posted yet. Only a range that reaches past the last month ended by `as_of` runs it; an ended month posted after the last run shows up once that run posts it. Recurring POBs with no end date schedule only to the end of their last invoiced period.
 - Usage (`as_consumed`) is never scheduled; it appears as actual and pending only.
 - `deferred` / `unbilled` — the group's closing balances of those accounts for months ended by `as_of`, computed by the rollforward; 0 when the group has none, empty for later months.
 
