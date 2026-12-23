@@ -4424,21 +4424,10 @@ func filterAddonPricesForSubscription(prices []*dto.PriceResponse, subscription 
 	return validPrices
 }
 
-// filterValidPricesForSubscription filters prices attachable to a subscription.
-//
-// Cadence gating depends on whether the caller passed an explicit include list:
-//   - includeIDs == nil (default): PERIOD-EQUAL cadence — only prices whose
-//     billing_period matches the sub's are attached (mirrors the historical
-//     pre-multi-cadence behavior on main, so callers who omit include_price_ids
-//     see no behavior change). billing_period_count is not compared, matching
-//     the historical check exactly. ONETIME prices always attach. Multi-cadence
-//     attachment (monthly-on-quarterly etc.) requires opt-in via include_price_ids.
-//   - includeIDs == []: attach nothing.
-//   - includeIDs == [X, Y, …]: attach the intersection of {X, Y, …} with the
-//     allowed cadences (IsCadenceAllowed: equal, divides, or a whole multiple).
-//     Callers upstream (ValidateAndFilterPricesForSubscription) must have
-//     already validated that each id resolves to a plan price and is
-//     cadence-compatible, so this loop trusts the include set.
+// filterValidPricesForSubscription filters prices attachable to a subscription. Nil includeIDs keeps ONETIME
+// and prices whose period and count both equal the sub's, as plan price sync does; an unset count means 1.
+// A non-nil list keeps only its members on an allowed cadence (IsCadenceAllowed), so [] keeps nothing.
+// ValidateAndFilterPricesForSubscription has already rejected unknown or incompatible ids.
 func filterValidPricesForSubscription(
 	prices []*dto.PriceResponse,
 	subscription *subscription.Subscription,
@@ -4470,10 +4459,8 @@ func filterValidPricesForSubscription(
 			continue
 		}
 		if include == nil {
-			// Default: match main's period-only equality. Count is intentionally
-			// NOT compared — historical behavior didn't check it, and preserving
-			// that keeps this PR non-breaking for callers who don't opt in.
-			if p.Price.BillingPeriod == subscription.BillingPeriod {
+			if p.Price.BillingPeriod == subscription.BillingPeriod &&
+				max(p.Price.BillingPeriodCount, 1) == max(subscription.BillingPeriodCount, 1) {
 				validPrices = append(validPrices, p)
 			}
 			continue
