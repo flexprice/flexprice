@@ -399,6 +399,10 @@ func (r *emailLogRepository) recordThreadMessage(ctx context.Context, e *domainE
 			return "", false, ierr.WithError(err).WithHint("Failed to record the email").Mark(ierr.ErrValidation)
 		}
 	}
+	metadata, err := json.Marshal(lo.Assign(types.Metadata{}, e.Metadata))
+	if err != nil {
+		return "", false, ierr.WithError(err).WithHint("Failed to record the email").Mark(ierr.ErrValidation)
+	}
 	// Created with the statement's own clock, so messages recorded in one transaction keep their recording order.
 	res, err := r.client.Writer(ctx).ExecContext(ctx, `
 		INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id, template_key,
@@ -406,12 +410,12 @@ func (r *emailLogRepository) recordThreadMessage(ctx context.Context, e *domainE
 		                        delivery_status, sent_at, direction, email_thread_id, connection_id, from_name, body_text,
 		                        attachments, metadata, created_at, updated_at, created_by, updated_by)
 		VALUES ($1, $2, $3, 'published', $4, $5, $6, $7, $8, lower($9), lower($10), $11, $12, $13, NULLIF($14, ''), $15, $16,
-		        $17, $18, NULLIF($19, ''), NULLIF($20, ''), $21, $22::jsonb, '{}', clock_timestamp(), clock_timestamp(), $23, $23)
+		        $17, $18, NULLIF($19, ''), NULLIF($20, ''), $21, $22::jsonb, $24::jsonb, clock_timestamp(), clock_timestamp(), $23, $23)
 		ON CONFLICT DO NOTHING`,
 		e.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), e.EntityType, e.EntityID, e.CustomerID, e.TemplateKey,
 		e.Trigger, e.FromAddress, e.ReplyTo, to, e.Subject, e.Provider, providerMessageID,
 		e.DeliveryStatus, e.SentAt, e.Direction, threadID, lo.FromPtr(e.ConnectionID), lo.FromPtr(e.FromName), lo.FromPtr(e.BodyText),
-		nullableJSON(attachments), types.GetUserID(ctx))
+		nullableJSON(attachments), types.GetUserID(ctx), metadata)
 	if err != nil {
 		return "", false, dbError(err, "Failed to record the email")
 	}

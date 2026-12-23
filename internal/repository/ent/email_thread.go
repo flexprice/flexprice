@@ -128,6 +128,7 @@ func (r *emailThreadRepository) RecomputeReplyState(ctx context.Context, threadI
 		customer AS (
 			SELECT sent_at, created_at FROM m
 			WHERE direction = 'inbound' AND lower(from_address) <> lower($4)
+			  AND metadata->>'`+domainEmailLog.MetaAutoReply+`' IS DISTINCT FROM 'true'
 			ORDER BY sent_at DESC, created_at DESC LIMIT 1),
 		answers AS (
 			SELECT m.sent_at, m.sent_at AS covers_sent_at, m.created_at AS covers_created_at FROM m
@@ -172,7 +173,8 @@ func (r *emailThreadRepository) ListByInvoice(ctx context.Context, invoiceID str
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, `
 		SELECT t.id, t.provider, t.subject, t.thread_status, t.last_message_at,
-		       m.id, m.direction, m.from_address, m.from_name, m.to_addresses, m.subject, m.body_text, m.attachments, m.sent_at
+		       m.id, m.direction, m.from_address, m.from_name, m.to_addresses, m.subject, m.body_text, m.attachments, m.sent_at,
+		       coalesce(m.metadata->>'`+domainEmailLog.MetaAutoReply+`' = 'true', false)
 		FROM email_threads t
 		LEFT JOIN email_logs m ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
 		  AND m.sent_at IS NOT NULL AND m.status = 'published'
@@ -202,8 +204,9 @@ func scanThreadsWithMessages(rows *sql.Rows) ([]*emailthread.ThreadWithMessages,
 		var subject, messageID, direction, fromAddress, fromName, messageSubject, bodyText sql.NullString
 		var lastMessageAt, sentAt sql.NullTime
 		var toAddresses, attachments []byte
+		var autoReply bool
 		if err := rows.Scan(&t.ID, &t.Provider, &subject, &t.ThreadStatus, &lastMessageAt,
-			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &attachments, &sentAt); err != nil {
+			&messageID, &direction, &fromAddress, &fromName, &toAddresses, &messageSubject, &bodyText, &attachments, &sentAt, &autoReply); err != nil {
 			return dbError(err, "Failed to read email threads")
 		}
 		entry, ok := byID[t.ID]
@@ -219,7 +222,10 @@ func scanThreadsWithMessages(rows *sql.Rows) ([]*emailthread.ThreadWithMessages,
 		m := &domainEmailLog.EmailLog{
 			ID: messageID.String, EmailThreadID: &entry.Thread.ID, Direction: types.EmailDirection(direction.String),
 			FromAddress: fromAddress.String, FromName: nullString(fromName), Subject: messageSubject.String,
-			BodyText: nullString(bodyText), SentAt: nullTime(sentAt),
+			BodyText: nullString(bodyText), SentAt: nullTime(sentAt), Metadata: types.Metadata{},
+		}
+		if autoReply {
+			m.Metadata[domainEmailLog.MetaAutoReply] = "true"
 		}
 		if len(toAddresses) > 0 {
 			if err := json.Unmarshal(toAddresses, &m.ToAddresses); err != nil {
@@ -252,11 +258,12 @@ func (r *emailThreadRepository) GetReplyTarget(ctx context.Context, invoiceID, t
 		FROM email_threads t
 		LEFT JOIN connections mb ON mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
 		-- The reply answers the latest message, skipping one that claims the mailbox as sender without having been
-		-- sent by it: its recipients were chosen by whoever forged it.
+		-- sent by it (its recipients were chosen by whoever forged it) and auto-replies, which no one reads.
 		JOIN LATERAL (SELECT id, provider_message_id, direction, from_address, to_addresses FROM email_logs
 		             WHERE email_thread_id = t.id AND tenant_id = t.tenant_id AND environment_id = t.environment_id
 		               AND sent_at IS NOT NULL AND status = 'published'
 		               AND NOT (direction = 'inbound' AND lower(from_address) = lower(coalesce(mb.metadata->>'email_address', '')))
+		               AND metadata->>'`+domainEmailLog.MetaAutoReply+`' IS DISTINCT FROM 'true'
 		             ORDER BY sent_at DESC, created_at DESC LIMIT 1) m ON TRUE
 		WHERE t.entity_type = $5 AND t.entity_id = $1 AND t.id = $2 AND t.tenant_id = $3 AND t.environment_id = $4
 		  AND t.status = 'published'`,
@@ -313,6 +320,7 @@ func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answ
 			SELECT 1 FROM email_logs n
 			WHERE n.tenant_id = $1 AND n.environment_id = $2 AND n.email_thread_id = $3 AND n.status = 'published'
 			  AND n.direction = 'inbound' AND lower(n.from_address) <> lower($5)
+			  AND n.metadata->>'`+domainEmailLog.MetaAutoReply+`' IS DISTINCT FROM 'true'
 			  AND NOT EXISTS (SELECT 1 FROM answered a
 				WHERE (n.sent_at, n.created_at) <= (a.sent_at, a.created_at)))`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, answeredID, mailbox)
@@ -446,6 +454,7 @@ func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, thr
 			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.email_thread_id = $3 AND m.sent_at IS NOT NULL
 			  AND m.status = 'published' AND m.trigger IN ('inbound', 'external')
 			  AND NOT (m.direction = 'inbound' AND lower(m.from_address) = lower($6))
+			  AND m.metadata->>'`+domainEmailLog.MetaAutoReply+`' IS DISTINCT FROM 'true'
 			ORDER BY m.sent_at DESC, m.created_at DESC LIMIT 1`,
 		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, queuedAt, window.Seconds(), mailbox)
 	if err != nil {

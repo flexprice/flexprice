@@ -15,6 +15,14 @@ const MetaSendUncertain = "nylas_send_uncertain"
 // state leaves it out until a settlement releases it.
 const MetaHeldForConsoleReply = "held_for_console_reply"
 
+// MetaAutoReply marks an inbound message the RFC 3834 check found machine-sent: it is shown but never counts as a reply.
+const MetaAutoReply = "auto_reply"
+
+// IsAutoReply reports whether the message was recorded as an auto-reply.
+func (e *EmailLog) IsAutoReply() bool {
+	return e.Metadata[MetaAutoReply] == "true"
+}
+
 // EmailLog records one email sent to a customer and its delivery status, or one received from a customer in a dunning
 // thread. Rows with EmailThreadID and SentAt set are that thread's messages.
 type EmailLog struct {

@@ -254,7 +254,7 @@ func (s *InMemoryEmailLogStore) RecordThreadMessage(ctx context.Context, e *emai
 	next := *e
 	next.EnvironmentID = types.GetEnvironmentID(ctx)
 	next.FromAddress, next.ReplyTo = strings.ToLower(e.FromAddress), strings.ToLower(e.ReplyTo)
-	next.Metadata = types.Metadata{}
+	next.Metadata = lo.Assign(types.Metadata{}, e.Metadata)
 	next.BaseModel = types.GetDefaultBaseModel(ctx)
 	if err := s.store(ctx, &next); err != nil {
 		return "", false, err

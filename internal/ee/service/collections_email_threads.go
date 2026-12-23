@@ -44,5 +44,6 @@ func messageResponse(m *emaillog.EmailLog) dto.EmailMessageResponse {
 	return dto.EmailMessageResponse{
 		ID: m.ID, Direction: string(m.Direction), FromAddress: bareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
 		ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
+		AutoReply: m.IsAutoReply(),
 	}
 }

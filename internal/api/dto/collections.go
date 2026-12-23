@@ -335,6 +335,8 @@ type EmailMessageResponse struct {
 	SentAt      *time.Time `json:"sent_at,omitempty"`
 	// Attachments names the files the email carried, such as the invoice PDF.
 	Attachments []string `json:"attachments,omitempty"`
+	// AutoReply marks a machine-sent message (out of office, bounce): shown, but never counted as a reply.
+	AutoReply bool `json:"auto_reply"`
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.

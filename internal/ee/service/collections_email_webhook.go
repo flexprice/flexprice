@@ -10,6 +10,8 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/email/autoreply"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -91,7 +93,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		return err
 	}
 	grantID := msg.GrantID
-	if truncated || msg.Body == "" {
+	// Webhooks carry no headers, so a message from anyone but the mailbox is read once more for the auto-reply check.
+	fromOther := len(msg.From) == 0 || !strings.EqualFold(msg.From[0].Email, match.MailboxAddress)
+	if truncated || msg.Body == "" || (fromOther && msg.Headers == nil) {
 		if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
 			return err
 		}
@@ -121,6 +125,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	}
 	if fromMailbox && row.Direction == types.EmailDirectionInbound {
 		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
+	}
+	if !fromMailbox && autoreply.Detect(msg.MIMEHeader(), msg.Subject) {
+		row.Metadata[emaillog.MetaAutoReply] = "true"
 	}
 	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
 	if err != nil {
@@ -174,6 +181,9 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if !recorded {
 			return nil
 		}
+		if err := s.recordAutoReplySuggestion(txCtx, row, id); err != nil {
+			return err
+		}
 		return s.applyMessageReplyState(txCtx, row, id, mailbox)
 	})
 	return recorded, err
@@ -197,6 +207,29 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 		}
 	}
 	return s.EmailThreadRepo.RecomputeReplyState(ctx, threadID, mailbox)
+}
+
+// recordAutoReplySuggestion settles an auto-reply recorded as id with a rules suggestion, so it never waits for a
+// person or reaches Ferry. The unique (source message, type) index keeps a redelivery to one row.
+func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *emaillog.EmailLog, id string) error {
+	if row.Direction != types.EmailDirectionInbound || !row.IsAutoReply() {
+		return nil
+	}
+	_, err := s.SuggestionRepo.Create(ctx, &suggestion.StoredSuggestion{
+		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
+		EnvironmentID:    types.GetEnvironmentID(ctx),
+		EntityType:       types.SystemEntityTypeInvoice,
+		EntityID:         row.EntityID,
+		SourceEmailLogID: lo.ToPtr(id),
+		SuggestionType:   types.SuggestionTypeReplyTriage,
+		Source:           types.SuggestionSourceRules,
+		Confidence:       100,
+		Evidence:         &types.ReplyTriageEvidence{Reason: "rfc3834", QuoteStart: -1, QuoteEnd: -1, QuoteStartUTF16: -1, QuoteEndUTF16: -1},
+		Payload:          types.ReplyTriagePayload{Intent: types.ReplyIntentAutoReply, SuggestedAction: "none"},
+		ReviewStatus:     types.SuggestionStatusAutoApplied,
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	})
+	return err
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
@@ -237,6 +270,7 @@ func nylasMessageRow(match *emailthread.GrantThreadMatch, customerID string, msg
 		ConnectionID:      lo.ToPtr(match.ConnectionID),
 		FromName:          lo.EmptyableToPtr(fromName),
 		BodyText:          lo.EmptyableToPtr(reply),
+		Metadata:          types.Metadata{},
 	}
 }
 

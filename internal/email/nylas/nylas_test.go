@@ -262,6 +262,7 @@ func TestListThreadMessagesPageReadsFromTheGivenCursor(t *testing.T) {
 	var tokens []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "pthread", r.URL.Query().Get("thread_id"))
+		require.Equal(t, "include_headers", r.URL.Query().Get("fields"))
 		token := r.URL.Query().Get("page_token")
 		tokens = append(tokens, token)
 		if token == "" {
@@ -284,4 +285,20 @@ func TestListThreadMessagesPageReadsFromTheGivenCursor(t *testing.T) {
 	require.Equal(t, "m2", last.Messages[0].ID)
 	require.Empty(t, last.NextCursor, "the last page")
 	require.Equal(t, []string{"", "page-2"}, tokens)
+}
+
+func TestGetMessageAsksForHeadersAndKeysThemCanonically(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v3/grants/grant/messages/m1", r.URL.Path)
+		require.Equal(t, "include_headers", r.URL.Query().Get("fields"))
+		_, _ = w.Write([]byte(`{"data":{"id":"m1","headers":[{"name":"auto-submitted","value":"auto-replied"}]}}`))
+	}))
+	defer srv.Close()
+	c, err := New(Config{APIKey: "key", BaseURL: srv.URL})
+	require.NoError(t, err)
+
+	msg, err := c.GetMessage(context.Background(), "grant", "m1")
+	require.NoError(t, err)
+	require.NotNil(t, msg.Headers, "a read that asked for headers carries them")
+	require.Equal(t, "auto-replied", msg.MIMEHeader().Get("Auto-Submitted"))
 }

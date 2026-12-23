@@ -101,7 +101,7 @@ func (s *InMemoryEmailThreadStore) RecomputeReplyState(ctx context.Context, thre
 	messages := s.logs.threadMessages(ctx, threadID)
 	var customer *emaillog.EmailLog
 	for _, m := range messages {
-		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) {
+		if customerReply(m, mailbox) {
 			customer = m
 		}
 	}
@@ -131,6 +131,11 @@ func (s *InMemoryEmailThreadStore) RecomputeReplyState(ctx context.Context, thre
 		t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaiting, at, clock.Now()
 	}
 	return nil
+}
+
+// customerReply is an inbound message, not from the mailbox nor an auto-reply, as the repository counts it.
+func customerReply(m *emaillog.EmailLog, mailbox string) bool {
+	return m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) && !m.IsAutoReply()
 }
 
 // answerCovers returns the message up to which m answers the customer: m itself for a mailbox answer not held for a
@@ -182,7 +187,7 @@ func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, a
 		answered = nil
 	}
 	for _, m := range s.logs.threadMessages(ctx, threadID) {
-		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
+		if customerReply(m, mailbox) &&
 			(answered == nil || s.logs.writtenBefore(answered, m)) {
 			return true, nil
 		}
