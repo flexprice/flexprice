@@ -31498,6 +31498,13 @@
                     "description": "line_item_discount is the discount amount in invoice currency applied directly to this line item.",
                     "type": "string"
                 },
+                "line_item_ids": {
+                    "description": "line_item_ids are the line_items combined into this row; set only on combined rows of grouped_line_items",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
                 },
@@ -31848,6 +31855,13 @@
                 "fx_conversion": {
                     "description": "fx_conversion is the frozen fiat→fiat conversion applied at finalize; nil when the invoice was never converted.",
                     "$ref": "#/definitions/types.FxConversion"
+                },
+                "grouped_line_items": {
+                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing\ncombines; show line_items then. Edits and credit notes always work on line_items.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoiceLineItemResponse"
+                    }
                 },
                 "hosted_invoice_url": {
                     "description": "hosted_invoice_url is the page where the customer can view, download and pay this invoice",

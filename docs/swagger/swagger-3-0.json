@@ -33953,6 +33953,13 @@
             "type": "string",
             "description": "line_item_discount is the discount amount in invoice currency applied directly to this line item."
           },
+          "line_item_ids": {
+            "type": "array",
+            "description": "line_item_ids are the line_items combined into this row; set only on combined rows of grouped_line_items",
+            "items": {
+              "type": "string"
+            }
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -34308,6 +34315,13 @@
           },
           "fx_conversion": {
             "$ref": "#/components/schemas/types.FxConversion"
+          },
+          "grouped_line_items": {
+            "type": "array",
+            "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing\ncombines; show line_items then. Edits and credit notes always work on line_items.",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineItemResponse"
+            }
           },
           "hosted_invoice_url": {
             "type": "string",
