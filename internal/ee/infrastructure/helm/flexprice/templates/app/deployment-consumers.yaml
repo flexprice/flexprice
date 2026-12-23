@@ -71,14 +71,14 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
-            {{- /* Upgrades keep the first duplicate; emit each once. */}}
-            {{- include "flexprice.envExcept" (dict "ctx" $ "extra" $cfg.extraEnv) | nindent 12 }}
+            {{- /* Duplicate names break upgrade patches; emit each once. */}}
+            {{- include "flexprice.envWith" (dict "ctx" $ "extra" $cfg.extraEnv) | nindent 12 }}
             - name: FLEXPRICE_DEPLOYMENT_MODE
               value: "consumer"
             - name: TMPDIR
               value: "/tmp"
-            {{- with $cfg.extraEnv }}
-            {{- toYaml . | nindent 12 }}
+            {{- with (include "flexprice.extraEnvRest" (dict "ctx" $ "extra" $cfg.extraEnv)) }}
+            {{- . | nindent 12 }}
             {{- end }}
           {{- if and $cfg.preStop $cfg.preStop.enabled }}
           lifecycle:

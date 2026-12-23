@@ -437,21 +437,38 @@ Usage: include "flexprice.migrationEnv" (dict "ctx" . "pg" true "ch" false)
 {{- end -}}
 
 {{/*
-flexprice.env minus names a workload's extraEnv overrides. Usage:
-  include "flexprice.envExcept" (dict "ctx" $ "extra" .Values.consumer.extraEnv)
+flexprice.env with a workload's extraEnv values written over matching names in
+place, so each name appears once and earlier $(NAME) references still resolve.
+Pair with flexprice.extraEnvRest. Usage:
+  include "flexprice.envWith" (dict "ctx" $ "extra" .Values.consumer.extraEnv)
 */}}
-{{- define "flexprice.envExcept" -}}
-{{- if not .extra -}}
-{{- include "flexprice.env" .ctx -}}
-{{- else -}}
-{{- $drop := dict -}}
-{{- range (.extra | default list) }}{{- $_ := set $drop .name true }}{{- end -}}
+{{- define "flexprice.envWith" -}}
+{{- $repl := dict -}}
+{{- range (.extra | default list) }}{{- $_ := set $repl .name . }}{{- end -}}
+{{- $shared := include "flexprice.env" .ctx -}}
+{{- $hit := false -}}
 {{- $out := list -}}
-{{- range (include "flexprice.env" .ctx | fromYamlArray) -}}
-{{- if not (hasKey $drop .name) }}{{- $out = append $out . }}{{- end -}}
+{{- if $repl -}}
+{{- range ($shared | fromYamlArray) -}}
+{{- if hasKey $repl .name }}{{- $hit = true }}{{- $out = append $out (get $repl .name) }}{{- else }}{{- $out = append $out . }}{{- end -}}
 {{- end -}}
-{{- if $out }}{{ toYaml $out }}{{ end -}}
 {{- end -}}
+{{- if $hit }}{{ toYaml $out }}{{ else }}{{ $shared }}{{ end -}}
+{{- end -}}
+
+{{/*
+A workload's extraEnv minus names flexprice.envWith already placed.
+*/}}
+{{- define "flexprice.extraEnvRest" -}}
+{{- $seen := dict -}}
+{{- if .extra -}}
+{{- range (include "flexprice.env" .ctx | fromYamlArray) }}{{- $_ := set $seen .name true }}{{- end -}}
+{{- end -}}
+{{- $rest := list -}}
+{{- range (.extra | default list) -}}
+{{- if not (hasKey $seen .name) }}{{- $rest = append $rest . }}{{- end -}}
+{{- end -}}
+{{- if $rest }}{{ toYaml $rest }}{{ end -}}
 {{- end -}}
 
 {{/*
