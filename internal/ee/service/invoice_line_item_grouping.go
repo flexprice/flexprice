@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -304,10 +305,13 @@ func keepIfEqual(a, b *string) *string {
 // combineUsageBreakdowns sums the lines' breakdowns by group, in first-seen order.
 func combineUsageBreakdowns(lines []*dto.InvoiceLineItemResponse) []dto.UsageBreakdownItem {
 	var combined []dto.UsageBreakdownItem
+	indexByGroup := make(map[string]int)
 	for _, line := range lines {
 		for _, item := range line.UsageBreakdown {
-			i := slices.IndexFunc(combined, func(c dto.UsageBreakdownItem) bool { return maps.Equal(c.GroupedBy, item.GroupedBy) })
-			if i < 0 {
+			group := fmt.Sprintf("%q", item.GroupedBy) // fmt prints a map in key order
+			i, seen := indexByGroup[group]
+			if !seen {
+				indexByGroup[group] = len(combined)
 				combined = append(combined, item)
 				continue
 			}
