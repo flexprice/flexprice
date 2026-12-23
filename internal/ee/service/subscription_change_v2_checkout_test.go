@@ -136,11 +136,37 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RechecksPendingChecko
 				req = s.deferredRequest(lateral.ID)
 			}
 
-			_, err := s.payFirstService().executePlanChangeWithoutCheckout(s.payFirstContext(), s.td.sub.ID, req, time.Now().UTC())
+			_, err := s.payFirstService().executePlanChangeWithoutCheckout(s.payFirstContext(), s.td.sub.ID, req, time.Now().UTC(), s.td.starter.ID)
 
 			s.True(ierr.IsAlreadyExists(err), "a checkout reserved after the initial read must block final execution: %v", err)
 			s.Equal(s.td.starter.ID, s.subPlanID())
 			s.Nil(s.pendingPlanChange())
+		})
+	}
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_FallbackRejectsChangedSource() {
+	for _, deferred := range []bool{false, true} {
+		s.Run(fmt.Sprint(deferred), func() {
+			s.SetupTest()
+			lateral := s.createPlan("Lateral", "lateral")
+			s.createFixedPrice(lateral.ID, "base_fee", 20)
+			_, err := s.svc.ExecutePlanChange(s.GetContext(), s.td.sub.ID,
+				s.changeRequest(lateral.ID, types.ProrationBehaviorNone), time.Now().UTC())
+			s.Require().NoError(err)
+			invoicesBefore := s.countInvoices()
+			req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
+			if deferred {
+				req = s.deferredRequest(s.td.pro.ID)
+			}
+
+			_, err = s.payFirstService().executePlanChangeWithoutCheckout(
+				s.payFirstContext(), s.td.sub.ID, req, time.Now().UTC(), s.td.starter.ID)
+
+			s.True(ierr.IsInvalidOperation(err), "fallback must reject policies prepared for another plan: %v", err)
+			s.Equal(lateral.ID, s.subPlanID())
+			s.Nil(s.pendingPlanChange())
+			s.Equal(invoicesBefore, s.countInvoices())
 		})
 	}
 }
@@ -361,6 +387,30 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidCheckoutRefusesAS
 			},
 		},
 		{
+			name: "subscription cancelled",
+			meantime: func(ctx context.Context) {
+				sub := s.currentSub()
+				sub.SubscriptionStatus = types.SubscriptionStatusCancelled
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			},
+		},
+		{
+			name: "cancellation scheduled",
+			meantime: func(ctx context.Context) {
+				sub := s.currentSub()
+				sub.CancelAtPeriodEnd = true
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			},
+		},
+		{
+			name: "cancellation date set",
+			meantime: func(ctx context.Context) {
+				sub := s.currentSub()
+				sub.CancelAt = lo.ToPtr(time.Now().UTC().Add(time.Hour))
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			},
+		},
+		{
 			name: "target price changed",
 			meantime: func(ctx context.Context) {
 				proBase, err := s.GetStores().PriceRepo.Get(ctx, s.td.proBase.ID)
@@ -388,6 +438,50 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PaidCheckoutRefusesAS
 			s.True(session.CheckoutStatus.IsTerminal(), "a stale quote fails the session so a late capture can refund")
 		})
 	}
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RejectsMissingQuotedUsagePrice() {
+	ctx := s.GetContext()
+	usage := s.createUsagePriceWithSequence(s.td.pro.ID, 1)
+	sessionID, invoiceID := s.startUpgradeCheckout()
+	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
+	s.Require().NoError(err)
+	s.Require().Contains(session.Configuration.ChangePlanParams.OpeningLineItemIDs, usage.ID)
+	usage.Status = types.StatusArchived
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, usage, false))
+	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
+
+	err = checkoutSvc.CompleteCheckoutSession(ctx, sessionID, &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_missing_usage"})
+
+	s.True(ierr.IsInvalidOperation(err), "the same charge must not conceal a missing usage price: %v", err)
+	s.Equal(s.td.starter.ID, s.subPlanID())
+	session, err = s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
+	s.Require().NoError(err)
+	s.True(session.CheckoutStatus.IsTerminal())
+	inv, err := s.GetStores().InvoiceRepo.Get(ctx, invoiceID)
+	s.Require().NoError(err)
+	s.NotEqual(types.InvoiceStatusFinalized, inv.InvoiceStatus)
+}
+
+func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_PauseRemainsRetriable() {
+	ctx := s.GetContext()
+	sessionID, _ := s.startUpgradeCheckout()
+	sub := s.currentSub()
+	sub.PauseStatus = types.PauseStatusActive
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	checkoutSvc := &checkoutSessionService{ServiceParams: s.payFirstParams()}
+	result := &types.CheckoutProviderResult{ProviderPaymentIntentID: "pi_pause"}
+
+	err := checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result)
+
+	s.True(ierr.IsValidation(err), "pause is recoverable: %v", err)
+	session, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sessionID)
+	s.Require().NoError(err)
+	s.False(session.CheckoutStatus.IsTerminal())
+	sub.PauseStatus = types.PauseStatusNone
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(checkoutSvc.CompleteCheckoutSession(ctx, sessionID, result))
+	s.Equal(s.td.pro.ID, s.subPlanID())
 }
 
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RejectsDelegatedPayerBeforeCheckout() {
