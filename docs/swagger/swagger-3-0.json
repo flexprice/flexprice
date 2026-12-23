@@ -4584,17 +4584,7 @@
           "404": {
             "description": "Resource not found",
             "content": {
-              "application/pdf": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              },
-              "image/png": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              },
-              "image/jpeg": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/errors.ErrorResponse"
                 }
@@ -4604,17 +4594,7 @@
           "500": {
             "description": "Server error",
             "content": {
-              "application/pdf": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              },
-              "image/png": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              },
-              "image/jpeg": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/errors.ErrorResponse"
                 }

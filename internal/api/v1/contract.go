@@ -101,6 +101,7 @@ func (h *ContractHandler) GetContractDocument(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.FileName}))
 	c.Data(http.StatusOK, doc.MediaType, data)
 }

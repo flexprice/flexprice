@@ -212,6 +212,9 @@ func (c *contractIngestService) readFile(ctx context.Context, key string) ([]byt
 		return nil, err
 	}
 	data, err := store.Download(ctx, key)
+	if ierr.IsNotFound(err) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to read the contract file").

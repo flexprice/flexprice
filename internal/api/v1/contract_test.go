@@ -31,6 +31,7 @@ func TestGetContractDocument(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	require.Equal(t, "inline; filename*=utf-8''contract_1%20se%C3%B1al.png", rec.Header().Get("Content-Disposition"))
 	require.Equal(t, []byte("\x89PNG\xff\x00"), rec.Body.Bytes())
 }

@@ -39,6 +39,7 @@ type memStorage struct {
 	objects map[string][]byte
 	types   map[string]string
 	failPut bool
+	failGet bool
 }
 
 func newMemStorage() *memStorage {
@@ -59,9 +60,12 @@ func (m *memStorage) UploadStream(context.Context, *storagetypes.StreamUploadReq
 }
 
 func (m *memStorage) Download(_ context.Context, key string) ([]byte, error) {
+	if m.failGet {
+		return nil, errors.New("get failed")
+	}
 	data, ok := m.objects[key]
 	if !ok {
-		return nil, errors.New("missing object")
+		return nil, ierr.NewError("missing object").Mark(ierr.ErrNotFound)
 	}
 	return data, nil
 }
@@ -221,6 +225,18 @@ func TestDownloadDocument(t *testing.T) {
 	require.Equal(t, "northwind-msa.pdf", doc.FileName)
 	require.Equal(t, contractagent.MediaTypePDF, doc.MediaType)
 	require.Equal(t, pdfBytes, data)
+
+	f.store.failGet = true
+	_, _, err = f.svc.DownloadDocument(ctx, c.ID())
+	require.True(t, ierr.IsHTTPClient(err), "unexpected error: %v", err)
+	f.store.failGet = false
+
+	delete(f.store.objects, doc.Key)
+	_, _, downloadErr := f.svc.DownloadDocument(ctx, c.ID())
+	for _, err := range []error{downloadErr, f.svc.Process(ctx, c.ID())} {
+		require.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+		require.False(t, ierr.IsHTTPClient(err), "a second marker makes the status random: %v", err)
+	}
 
 	require.NoError(t, f.contracts.Update(ctx, newBuilderWithoutDocument(c)))
 	_, _, err = f.svc.DownloadDocument(ctx, c.ID())
