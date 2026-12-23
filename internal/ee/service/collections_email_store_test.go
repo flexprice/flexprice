@@ -80,9 +80,9 @@ func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	require.True(t, ierr.IsNotFound(s.mailboxUsable(ctx, e)), "with the secret, the mailbox itself is checked next")
 }
 
-// A replayed send or webhook finds the thread recorded first and adds no second mapping; a thread first recorded once
-// the invoice is paid starts closed.
-func TestRecordInvoiceThread_MapsTheProviderThreadOnce(t *testing.T) {
+// A replayed send or webhook finds the thread recorded first, which keeps the provider thread id; a thread first
+// recorded once the invoice is paid starts closed.
+func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 	tests := []struct {
 		name       string
 		payment    types.PaymentStatus
@@ -100,8 +100,7 @@ func TestRecordInvoiceThread_MapsTheProviderThreadOnce(t *testing.T) {
 				EnvironmentID: "env_a", BaseModel: types.GetDefaultBaseModel(ctx),
 			}))
 			threads := testutil.NewInMemoryEmailThreadStore(testutil.NewInMemoryEmailLogStore())
-			mappings := testutil.NewInMemoryEntityIntegrationMappingStore()
-			p := ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads, EntityIntegrationMappingRepo: mappings}
+			p := ServiceParams{InvoiceRepo: invoices, EmailThreadRepo: threads}
 
 			record := func() string {
 				id, err := recordInvoiceThread(ctx, p, &emailthread.EmailThread{
@@ -114,18 +113,11 @@ func TestRecordInvoiceThread_MapsTheProviderThreadOnce(t *testing.T) {
 			threadID := record()
 			require.Equal(t, threadID, record(), "a replay reuses the thread")
 
-			got, err := mappings.List(ctx, types.NewNoLimitEntityIntegrationMappingFilter())
-			require.NoError(t, err)
-			require.Len(t, got, 1, "a replay adds no second mapping")
-			require.Equal(t, types.IntegrationEntityTypeEmailThread, got[0].EntityType)
-			require.Equal(t, threadID, got[0].EntityID)
-			require.Equal(t, string(types.EmailProviderNylas), got[0].ProviderType)
-			require.Equal(t, "pthread-1", got[0].ProviderEntityID)
-			require.Equal(t, "conn_1", lo.FromPtr(got[0].ConnectionID))
-
 			listed, err := threads.ListByInvoice(ctx, "inv_1")
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
+			require.Equal(t, threadID, listed[0].Thread.ID)
+			require.Equal(t, "pthread-1", listed[0].Thread.ProviderThreadID)
 			require.Equal(t, tt.wantStatus, listed[0].Thread.ThreadStatus)
 		})
 	}

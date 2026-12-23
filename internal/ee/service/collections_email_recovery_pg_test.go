@@ -121,7 +121,6 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	f.svc = &reminderService{ServiceParams: ServiceParams{
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
-		EntityIntegrationMappingRepo: entrepo.NewEntityIntegrationMappingRepository(db, log, nil),
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
@@ -129,7 +128,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', $4, now(), now())`, f.connID, f.tenantID, recoveryEnv, string(meta))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_threads", "email_logs", "connections", "entity_integration_mappings"} {
+		for _, table := range []string{"email_threads", "email_logs", "connections"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
@@ -207,10 +206,11 @@ func TestReplyToASentEmailWithoutARecordedThreadRecordsTheThread(t *testing.T) {
 	var n int
 	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM email_threads WHERE tenant_id = $1`, f.tenantID).Scan(&n))
 	require.Equal(t, 1, n)
-	require.NoError(t, f.raw.QueryRow(`SELECT count(*) FROM entity_integration_mappings
-		WHERE tenant_id = $1 AND entity_type = 'email_thread' AND entity_id = $2 AND provider_type = 'nylas'
-		  AND provider_entity_id = 'pthread-lost' AND connection_id = $3`, f.tenantID, threadID.String, f.connID).Scan(&n))
-	require.Equal(t, 1, n, "the recorded thread is mapped to its provider thread once")
+	var providerThreadID, connID string
+	require.NoError(t, f.raw.QueryRow(`SELECT provider_thread_id, connection_id FROM email_threads WHERE id = $1`,
+		threadID.String).Scan(&providerThreadID, &connID))
+	require.Equal(t, "pthread-lost", providerThreadID, "the recorded thread keeps its provider thread")
+	require.Equal(t, f.connID, connID)
 }
 
 // A message in an unknown thread while a send from the same mailbox may be out and is not recorded is redelivered by

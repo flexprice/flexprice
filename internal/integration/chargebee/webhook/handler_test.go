@@ -7,11 +7,10 @@ package webhook
 import (
 	"context"
 	"encoding/json"
-	"testing"
-	"time"
-
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/stretchr/testify/require"
+	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/shopspring/decimal"
@@ -43,9 +42,6 @@ type mappingStore struct {
 }
 
 func (mappingStore) Create(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
-	return nil
-}
-func (mappingStore) CreateIfAbsent(_ context.Context, _ *entityintegrationmapping.EntityIntegrationMapping) error {
 	return nil
 }
 func (mappingStore) Get(_ context.Context, _ string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
