@@ -4414,6 +4414,11 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 		lineItems = append(lineItems, lineItem)
 	}
 
+	// The template prints a heading when the group changes and none above ungrouped ("--") rows, so those go first.
+	slices.SortStableFunc(lineItems, func(a, b pdf.LineItemData) int {
+		return strings.Compare(strings.TrimPrefix(a.Group, "--"), strings.TrimPrefix(b.Group, "--"))
+	})
+
 	// Line items contain only actual billable items (subscriptions, addons)
 	// Taxes and discounts are shown in the summary section, not as line items
 

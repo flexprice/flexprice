@@ -1,10 +1,12 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
@@ -15,15 +17,31 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// formatInvoicesForDisplay sets what customers see on each invoice: one row per charge, with quantities in
-// reporting units. Payment settlement and webhooks read invoices too, so a failed lookup leaves the billed
-// lines to show instead of an error.
+// formatInvoicesForDisplay sets what customers see on each invoice: one row per charge, by name and then
+// date, with quantities in reporting units. Payment settlement and webhooks read invoices too, so a failed
+// lookup leaves the billed lines to show instead of an error.
 func (s *invoiceService) formatInvoicesForDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
 		invoiceIDs := lo.Map(invoices, func(inv *dto.InvoiceResponse, _ int) string { return inv.ID })
 		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err, "invoice_ids", invoiceIDs)
 	}
 	s.applyReportingUnits(ctx, invoices...)
+
+	for _, inv := range invoices {
+		// Whoever typed a one-off invoice chose its order.
+		if inv.InvoiceType == types.InvoiceTypeOneOff {
+			continue
+		}
+		for _, rows := range [][]*dto.InvoiceLineItemResponse{inv.LineItems, inv.GroupedLineItems} {
+			slices.SortStableFunc(rows, func(a, b *dto.InvoiceLineItemResponse) int {
+				return cmp.Or(
+					strings.Compare(strings.ToLower(lo.FromPtr(a.DisplayName)), strings.ToLower(lo.FromPtr(b.DisplayName))),
+					lo.FromPtr(a.PeriodStart).Compare(lo.FromPtr(b.PeriodStart)),
+					strings.Compare(a.ID, b.ID),
+				)
+			})
+		}
+	}
 }
 
 // groupLineItems sets GroupedLineItems: one row per usage meter or fixed charge, summed over its price
