@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainRevrec "github.com/flexprice/flexprice/internal/domain/revrec"
@@ -304,31 +305,35 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 			return nil, err
 		}
 		for i, asOf := range asOfs {
-			asOfDay := utils.LocalDay(asOf, loc)
-			// The open month's preview ends at today but counts billing up to now, so today's credits count. On a month's
-			// first day no preview ends today: that day ends the month before, and its credits belong to the new month.
-			countsAsOfDay := asOfDay.Equal(today) && asOfDay.Day() != 1
-			// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
-			credited := map[string]decimal.Decimal{}
-			for _, e := range cnEntries {
-				if e.BusinessDate().After(asOfDay) || (e.BusinessDate().Equal(asOfDay) && !countsAsOfDay) {
-					continue
-				}
-				for _, l := range e.Lines() {
-					if l.Account() == types.LedgerAccountDeferredRevenue {
-						credited[l.POBID()] = credited[l.POBID()].Add(l.Net())
-					}
-				}
-			}
-			for pobID, net := range credited {
-				if cur, ok := earned[i][pobID]; ok {
-					earned[i][pobID] = decimal.Max(cur.Add(net), decimal.Zero)
-				}
-			}
+			subtractCredits(earned[i], cnEntries, utils.LocalDay(asOf, loc), today)
 		}
 	}
 
 	return earned, nil
+}
+
+// subtractCredits takes the credit notes dated before asOfDay off each POB's earned, floored at zero. The open month's
+// preview ends at today but counts billing up to now, so today's credits count too. On a month's first day no preview
+// ends today: that day ends the month before, and its credits belong to the new month.
+func subtractCredits(earned map[string]decimal.Decimal, cnEntries []*domainJournal.Entry, asOfDay, today time.Time) {
+	countsAsOfDay := asOfDay.Equal(today) && asOfDay.Day() != 1
+	// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
+	credited := map[string]decimal.Decimal{}
+	for _, e := range cnEntries {
+		if e.BusinessDate().After(asOfDay) || (e.BusinessDate().Equal(asOfDay) && !countsAsOfDay) {
+			continue
+		}
+		for _, l := range e.Lines() {
+			if l.Account() == types.LedgerAccountDeferredRevenue {
+				credited[l.POBID()] = credited[l.POBID()].Add(l.Net())
+			}
+		}
+	}
+	for pobID, net := range credited {
+		if cur, ok := earned[pobID]; ok {
+			earned[pobID] = decimal.Max(cur.Add(net), decimal.Zero)
+		}
+	}
 }
 
 // earnsAllocation reports whether the POB earns its allocation over its service dates rather than what is billed: every
