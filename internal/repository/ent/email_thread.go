@@ -30,7 +30,7 @@ func NewEmailThreadRepository(client postgres.IClient, log *logger.Logger) email
 }
 
 func (r *emailThreadRepository) UpsertForProviderThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "upsert_email_thread", map[string]interface{}{"entity_type": t.EntityType, "entity_id": t.EntityID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "upsert_email_thread", map[string]interface{}{"entity_type": t.EntityType, "entity_id": t.EntityID})
 	defer FinishSpan(span)
 
 	at := lo.FromPtr(t.LastMessageAt)
@@ -74,22 +74,27 @@ func (r *emailThreadRepository) CloseForEntity(ctx context.Context, entityType t
 }
 
 func (r *emailThreadRepository) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
-	span := StartRepositorySpan(ctx, "email_thread", "touch_email_thread_last_message_at", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "touch_email_thread_last_message_at", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
-	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
+	res, err := r.client.Writer(ctx).ExecContext(ctx, `
 		UPDATE email_threads SET last_message_at = GREATEST(last_message_at, $1), updated_at = now()
 		WHERE id = $2 AND tenant_id = $3 AND environment_id = $4`,
-		at, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)); err != nil {
+		at, threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
 		SetSpanError(span, err)
 		return dbError(err, "Failed to update the email thread")
+	}
+	if err := requireRowAffected(res, "Email thread was not found"); err != nil {
+		SetSpanError(span, err)
+		return err
 	}
 	SetSpanSuccess(span)
 	return nil
 }
 
 func (r *emailThreadRepository) GetInvoiceID(ctx context.Context, threadID string) (string, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "get_email_thread_invoice_id", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "get_email_thread_invoice_id", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx,
@@ -110,12 +115,12 @@ func (r *emailThreadRepository) GetInvoiceID(ctx context.Context, threadID strin
 
 // RecomputeReplyState reads the thread's email logs, but it writes email_threads, so it lives here. A mailbox answer
 // covers the customer's messages written up to it; a console reply, those written up to the message it answered (by
-// sent_at, then recording order). Only a change is written.
+// sent_at, then recording order). Only a change is written; the final SELECT tells a missing thread from an unchanged one.
 func (r *emailThreadRepository) RecomputeReplyState(ctx context.Context, threadID, mailbox string) error {
-	span := StartRepositorySpan(ctx, "email_thread", "recompute_email_thread_reply_state", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "recompute_email_thread_reply_state", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
-	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 		WITH m AS (
 			SELECT direction, trigger, template_key, delivery_status, sent_at, created_at, answered_email_log_id, from_address, metadata
 			FROM email_logs
@@ -137,21 +142,32 @@ func (r *emailThreadRepository) RecomputeReplyState(ctx context.Context, threadI
 			SELECT EXISTS (
 			         SELECT 1 FROM customer c WHERE NOT EXISTS (
 			           SELECT 1 FROM answers x WHERE (x.covers_sent_at, x.covers_created_at) >= (c.sent_at, c.created_at))) AS awaiting,
-			       GREATEST((SELECT sent_at FROM customer), (SELECT max(sent_at) FROM answers)) AS at)
-		UPDATE email_threads t SET awaiting_reply = s.awaiting, last_exchange_at = s.at, updated_at = now()
-		FROM state s
-		WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
-		  AND (t.awaiting_reply IS DISTINCT FROM s.awaiting OR t.last_exchange_at IS DISTINCT FROM s.at)`,
-		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), mailbox); err != nil {
+			       GREATEST((SELECT sent_at FROM customer), (SELECT max(sent_at) FROM answers)) AS at),
+		changed AS (
+			UPDATE email_threads t SET awaiting_reply = s.awaiting, last_exchange_at = s.at, updated_at = now()
+			FROM state s
+			WHERE t.id = $1 AND t.tenant_id = $2 AND t.environment_id = $3
+			  AND (t.awaiting_reply IS DISTINCT FROM s.awaiting OR t.last_exchange_at IS DISTINCT FROM s.at))
+		SELECT EXISTS (SELECT 1 FROM email_threads WHERE id = $1 AND tenant_id = $2 AND environment_id = $3)`,
+		threadID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), mailbox)
+	if err != nil {
 		SetSpanError(span, err)
 		return dbError(err, "Failed to update the email thread")
+	}
+	found, err := scanOneBool(rows, "Failed to update the email thread")
+	if err == nil && !found {
+		err = ierr.NewError("email thread not found").WithHint("Email thread was not found").Mark(ierr.ErrNotFound)
+	}
+	if err != nil {
+		SetSpanError(span, err)
+		return err
 	}
 	SetSpanSuccess(span)
 	return nil
 }
 
 func (r *emailThreadRepository) ListByInvoice(ctx context.Context, invoiceID string) ([]*emailthread.ThreadWithMessages, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "list_email_threads_by_invoice", map[string]interface{}{"invoice_id": invoiceID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "list_email_threads_by_invoice", map[string]interface{}{"invoice_id": invoiceID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, `
@@ -228,7 +244,7 @@ func scanThreadsWithMessages(rows *sql.Rows) ([]*emailthread.ThreadWithMessages,
 }
 
 func (r *emailThreadRepository) GetReplyTarget(ctx context.Context, invoiceID, threadID string) (*emailthread.ReplyTarget, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "get_email_thread_reply_target", map[string]interface{}{"invoice_id": invoiceID, "thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "get_email_thread_reply_target", map[string]interface{}{"invoice_id": invoiceID, "thread_id": threadID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, `
@@ -284,7 +300,7 @@ func scanReplyTarget(rows *sql.Rows, invoiceID, threadID string) (*emailthread.R
 }
 
 func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "inbound_since", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "inbound_since", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
 	// Ordered by when a message was written, as GetReplyTarget picks the answered one; a tie goes by recording order.
@@ -315,7 +331,7 @@ func (r *emailThreadRepository) InboundSince(ctx context.Context, threadID, answ
 
 // FindByGrant is a cross-tenant read: a Nylas notification names only the grant, so the tenant comes from the match.
 func (r *emailThreadRepository) FindByGrant(ctx context.Context, grantHash, providerThreadID string) ([]*emailthread.GrantThreadMatch, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "find_email_threads_by_grant", map[string]interface{}{"provider_thread_id": providerThreadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "find_email_threads_by_grant", map[string]interface{}{"provider_thread_id": providerThreadID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
@@ -351,7 +367,7 @@ func (r *emailThreadRepository) FindByGrant(ctx context.Context, grantHash, prov
 // in between cannot hide; it lives here because it places a provider thread. Each lookup is tenant-scoped through the
 // grant's connections and served by a partial index, so ordinary mail never scans.
 func (r *emailThreadRepository) UnmatchedGrantThread(ctx context.Context, grantHash, providerThreadID string) (*emailthread.UnmatchedGrantThread, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "unmatched_grant_thread", map[string]interface{}{"provider_thread_id": providerThreadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "unmatched_grant_thread", map[string]interface{}{"provider_thread_id": providerThreadID})
 	defer FinishSpan(span)
 
 	state, err := r.unmatchedGrantThread(ctx, grantHash, providerThreadID)
@@ -410,13 +426,13 @@ func (r *emailThreadRepository) unmatchedGrantThread(ctx context.Context, grantH
 
 // LatestUnrecordedMessage walks console reply email logs to bound the chain, but it selects a thread's message, so it
 // lives here.
-func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, threadID string, queuedAt time.Time, window time.Duration) (*emailthread.LatestMessage, error) {
-	span := StartRepositorySpan(ctx, "email_thread", "latest_unrecorded_email_message", map[string]interface{}{"thread_id": threadID})
+func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*emailthread.LatestMessage, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "email_thread", "latest_unrecorded_email_message", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
 	// holders walks back from queuedAt through the thread's console replies, each queued within window of the next.
 	// Only messages from outside Flexprice count: a reminder never answers the customer. One is recorded when stored,
-	// or when filed in Sent.
+	// or when filed in Sent; an inbound copy claiming the mailbox as sender, not confirmed in Sent, is skipped.
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
 			WITH RECURSIVE holders(at) AS (
 				SELECT $4::timestamptz
@@ -429,8 +445,9 @@ func (r *emailThreadRepository) LatestUnrecordedMessage(ctx context.Context, thr
 			FROM email_logs m
 			WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.email_thread_id = $3 AND m.sent_at IS NOT NULL
 			  AND m.status = 'published' AND m.trigger IN ('inbound', 'external')
+			  AND NOT (m.direction = 'inbound' AND lower(m.from_address) = lower($6))
 			ORDER BY m.sent_at DESC, m.created_at DESC LIMIT 1`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, queuedAt, window.Seconds())
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, queuedAt, window.Seconds(), mailbox)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, dbError(err, "Failed to read the email thread")
@@ -467,6 +484,18 @@ func scanOneString(rows *sql.Rows, hint string) (string, error) {
 		return "", dbError(err, hint)
 	}
 	return value, nil
+}
+
+// requireRowAffected returns ErrNotFound when a write by id matched no row.
+func requireRowAffected(res sql.Result, hint string) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return dbError(err, hint)
+	}
+	if n == 0 {
+		return ierr.NewError("no row").WithHint(hint).Mark(ierr.ErrNotFound)
+	}
+	return nil
 }
 
 // scanOneBool reads a single boolean, false when there is no row.

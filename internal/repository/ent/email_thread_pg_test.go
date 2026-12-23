@@ -19,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -60,7 +61,9 @@ func newEmailThreadFixture(t *testing.T) *emailThreadFixture {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "email_logs", "connections"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
+			if _, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id IN ('env_thread', 'env_thread_other')`, f.tenantID); err != nil {
+				t.Errorf("cleanup of %s failed: %v", table, err)
+			}
 		}
 	})
 	return f
@@ -249,7 +252,7 @@ func TestEmailThreadReplyStateConvergesWhateverTheArrivalOrder(t *testing.T) {
 		threadID := f.upsert(f.ctx, t, "pthread-order-0", noon)
 		_, err := f.raw.Exec(`UPDATE email_threads SET awaiting_reply = $2 WHERE id = $1`, threadID, answered)
 		require.NoError(t, err)
-		require.NoError(t, f.repo.RecomputeReplyState(f.other, threadID, "ar@flex.test"))
+		require.True(t, ierr.IsNotFound(f.repo.RecomputeReplyState(f.other, threadID, "ar@flex.test")))
 		awaiting, _ := f.replyState(t, threadID)
 		require.Equal(t, answered, awaiting, "another environment cannot change the thread")
 	}
@@ -321,15 +324,18 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 		// chainLog is how long before now an earlier console reply was queued; zero for none.
 		chainLog time.Duration
 		// latestAs relabels the latest message as a log Flexprice sent with this template.
-		latestAs      types.EmailTemplateKey
-		wantDirection types.EmailDirection
-		wantAfter     bool
+		latestAs types.EmailTemplateKey
+		// unconfirmedCopy adds a newer inbound message claiming the mailbox as sender, never confirmed in Sent.
+		unconfirmedCopy bool
+		wantDirection   types.EmailDirection
+		wantAfter       bool
 	}{
 		{name: "an answer recorded before the reply is not held by it", wantDirection: types.EmailDirectionOutbound},
 		{name: "an earlier reply in the chain extends the hold", chainLog: 5 * time.Minute, wantDirection: types.EmailDirectionOutbound, wantAfter: true},
 		{name: "a reply outside the window is not in the chain", chainLog: 15 * time.Minute, wantDirection: types.EmailDirectionOutbound},
 		{name: "the recorded console reply itself is skipped", latestAs: types.EmailTemplateDunningReply, wantDirection: types.EmailDirectionInbound, wantAfter: true},
 		{name: "a reminder sent during the chain is not an answer", latestAs: types.EmailTemplateInvoicePaymentReminder, wantDirection: types.EmailDirectionInbound, wantAfter: true},
+		{name: "an unconfirmed copy from the mailbox is skipped", chainLog: 5 * time.Minute, unconfirmedCopy: true, wantDirection: types.EmailDirectionOutbound, wantAfter: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -351,14 +357,20 @@ func TestEmailThreadLatestUnrecordedMessageForSettle(t *testing.T) {
 					WHERE id = $1`, latestID, queuedAt, tt.latestAs)
 				require.NoError(t, err)
 			}
+			if tt.unconfirmedCopy {
+				copied := message(f.ctx, threadID, "msg-copy", types.EmailDirectionInbound, now.Add(time.Second))
+				copied.FromAddress, copied.ReplyTo = "AR@flex.test", "AR@flex.test"
+				_, _, err = f.logs.RecordThreadMessage(f.ctx, copied)
+				require.NoError(t, err)
+			}
 
-			latest, err := f.repo.LatestUnrecordedMessage(f.ctx, threadID, queuedAt, window)
+			latest, err := f.repo.LatestUnrecordedMessage(f.ctx, threadID, "ar@flex.test", queuedAt, window)
 			require.NoError(t, err)
 			require.NotNil(t, latest)
 			require.Equal(t, tt.wantDirection, latest.Direction)
 			require.Equal(t, tt.wantAfter, latest.AfterChain)
 
-			none, err := f.repo.LatestUnrecordedMessage(f.other, threadID, queuedAt, window)
+			none, err := f.repo.LatestUnrecordedMessage(f.other, threadID, "ar@flex.test", queuedAt, window)
 			require.NoError(t, err)
 			require.Nil(t, none, "another environment reads nothing")
 		})
@@ -453,4 +465,31 @@ func TestEmailLogThreadMessageIsUniqueInTheDatabase(t *testing.T) {
 	err := insert("nylas")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "emaillog_provider_provider_message_id", "refused by the per-provider index")
+}
+
+// A write naming one thread or message reports ErrNotFound when it is missing or in another environment, while
+// recomputing a thread whose state is already current succeeds without writing.
+func TestEmailThreadWritesByIDReportAMissingRow(t *testing.T) {
+	f := newEmailThreadFixture(t)
+	noon := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	threadID := f.upsert(f.ctx, t, "pthread-missing", noon)
+	msgID := f.record(f.ctx, t, threadID, "msg-missing", types.EmailDirectionInbound, noon)
+	require.NoError(t, f.repo.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"))
+	var updatedAt time.Time
+	readUpdatedAt := func() time.Time {
+		require.NoError(t, f.raw.QueryRow(`SELECT updated_at FROM email_threads WHERE id = $1`, threadID).Scan(&updatedAt))
+		return updatedAt
+	}
+	before := readUpdatedAt()
+	require.NoError(t, f.repo.RecomputeReplyState(f.ctx, threadID, "ar@flex.test"), "an unchanged state is not an error")
+	require.True(t, readUpdatedAt().Equal(before), "an unchanged state is not written")
+
+	for name, ctx := range map[string]context.Context{"missing": f.ctx, "other environment": f.other} {
+		id := lo.Ternary(name == "missing", "thread_missing", threadID)
+		require.True(t, ierr.IsNotFound(f.repo.TouchLastMessageAt(ctx, id, noon)), name)
+		require.True(t, ierr.IsNotFound(f.repo.RecomputeReplyState(ctx, id, "ar@flex.test")), name)
+		require.True(t, ierr.IsNotFound(f.logs.SetAnswerHeld(ctx, id, msgID, true)), name)
+	}
+	require.True(t, ierr.IsNotFound(f.logs.SetAnswerHeld(f.ctx, threadID, "log_missing", true)))
+	require.NoError(t, f.logs.SetAnswerHeld(f.ctx, threadID, msgID, true))
 }

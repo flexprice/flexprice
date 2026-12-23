@@ -52,7 +52,8 @@ type Repository interface {
 	// before the email log that sent it was placed in the thread, and frees its provider id for that log.
 	SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error
 
-	// SetAnswerHeld marks the thread's message id as a mailbox answer held for a console reply, or releases it.
+	// SetAnswerHeld marks the thread's message id as a mailbox answer held for a console reply, or releases it;
+	// ErrNotFound when the thread has no email id.
 	SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error
 
 	// ConsoleReplyInFlight reports a dunning_reply log of the invoice thread queued within window and not marked

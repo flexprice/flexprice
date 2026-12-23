@@ -69,8 +69,13 @@ func (s *InMemoryEmailLogStore) Create(ctx context.Context, e *emaillog.EmailLog
 			return ierr.NewError("automatic email already sent").Mark(ierr.ErrAlreadyExists)
 		}
 	}
+	// The unique key index spans both directions, unlike the outbound-only replay lookup.
 	if e.IdempotencyKey != nil {
-		if _, err := s.GetByIdempotencyKey(ctx, *e.IdempotencyKey); err == nil {
+		all, _ := s.InMemoryStore.List(ctx, nil, nil, nil)
+		if lo.ContainsBy(all, func(x *emaillog.EmailLog) bool {
+			return x.IdempotencyKey != nil && *x.IdempotencyKey == *e.IdempotencyKey &&
+				x.TenantID == e.TenantID && x.EnvironmentID == e.EnvironmentID
+		}) {
 			return ierr.NewError("idempotency key already used").Mark(ierr.ErrAlreadyExists)
 		}
 	}
@@ -109,7 +114,7 @@ func (s *InMemoryEmailLogStore) GetForUpdate(ctx context.Context, id string) (*e
 
 // Update saves only the delivery fields, as the Postgres repository does.
 func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog) error {
-	cur, err := s.InMemoryStore.Get(ctx, e.ID)
+	cur, err := s.Get(ctx, e.ID)
 	if err != nil {
 		return err
 	}
@@ -127,7 +132,7 @@ func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog
 
 // SwitchSender saves the sender fields and metadata, as the Postgres repository does.
 func (s *InMemoryEmailLogStore) SwitchSender(ctx context.Context, e *emaillog.EmailLog) error {
-	cur, err := s.InMemoryStore.Get(ctx, e.ID)
+	cur, err := s.Get(ctx, e.ID)
 	if err != nil {
 		return err
 	}
@@ -190,7 +195,7 @@ func (s *InMemoryEmailLogStore) ListQueued(ctx context.Context, limit int) ([]*e
 func (s *InMemoryEmailLogStore) SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
 	m := s.threadLog(ctx, threadID, id)
 	if m == nil {
-		return nil
+		return ierr.NewError("email log not found").Mark(ierr.ErrNotFound)
 	}
 	next := *m
 	next.Metadata = lo.Assign(types.Metadata{}, m.Metadata)
