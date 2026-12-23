@@ -1043,9 +1043,7 @@ func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.Invoic
 		return nil, err
 	}
 
-	if err := s.prepareLineItemDisplay(ctx, response); err != nil {
-		return nil, err
-	}
+	s.prepareLineItemDisplay(ctx, response)
 	return response, nil
 }
 
@@ -1416,9 +1414,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
-	if err := s.prepareLineItemDisplay(ctx, items...); err != nil {
-		return nil, err
-	}
+	s.prepareLineItemDisplay(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -3148,7 +3144,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 	if inv.Subtotal.IsZero() && !lo.SomeBy(inv.LineItems, func(item *invoice.InvoiceLineItem) bool {
 		return item != nil && !item.Amount.IsZero()
 	}) {
-		return s.newPreviewResponse(ctx, inv)
+		return s.newPreviewResponse(ctx, inv), nil
 	}
 
 	taxSvc := NewTaxService(s.ServiceParams)
@@ -3157,7 +3153,7 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 		// Nothing-configured returns a nil error, so anything here is a real failure.
 		s.Logger.Error(ctx, "could not resolve tax rates for invoice preview; quoting untaxed",
 			"error", err, "customer_id", req.CustomerID)
-		return s.newPreviewResponse(ctx, inv)
+		return s.newPreviewResponse(ctx, inv), nil
 	}
 
 	// Amounts were built in the request's currency; a real invoice is fiat from here on,
@@ -3169,20 +3165,15 @@ func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.Creat
 	// invoice is never created.
 	taxes := s.previewTax(ctx, inv, rates)
 
-	response, err := s.newPreviewResponse(ctx, inv)
-	if err != nil {
-		return nil, err
-	}
+	response := s.newPreviewResponse(ctx, inv)
 	response.WithTaxes(taxes)
 	return response, nil
 }
 
-func (s *invoiceService) newPreviewResponse(ctx context.Context, inv *invoice.Invoice) (*dto.InvoiceResponse, error) {
+func (s *invoiceService) newPreviewResponse(ctx context.Context, inv *invoice.Invoice) *dto.InvoiceResponse {
 	response := dto.NewInvoiceResponse(inv)
-	if err := s.prepareLineItemDisplay(ctx, response); err != nil {
-		return nil, err
-	}
-	return response, nil
+	s.prepareLineItemDisplay(ctx, response)
+	return response
 }
 
 // applyPreviewCoupons computes the coupon discounts a preview invoice would carry and sets
@@ -3279,9 +3270,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	if err := s.prepareLineItemDisplay(ctx, response); err != nil {
-		return nil, err
-	}
+	s.prepareLineItemDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3357,9 +3346,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
-	if err := s.prepareLineItemDisplay(ctx, response); err != nil {
-		return nil, err
-	}
+	s.prepareLineItemDisplay(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -6003,9 +5990,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 		}
 
 		// The breakdown replaced quantities, and maybe amounts, on the line items.
-		if err := s.prepareLineItemDisplay(ctx, invoice); err != nil {
-			return nil, err
-		}
+		s.prepareLineItemDisplay(ctx, invoice)
 	}
 
 	// Attach per-rate details to each applied tax when the caller asked for it.

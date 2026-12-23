@@ -14,13 +14,13 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// prepareLineItemDisplay sets the rows and quantities customers see on each invoice.
-func (s *invoiceService) prepareLineItemDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) error {
+// prepareLineItemDisplay sets the rows and quantities customers see on each invoice. Payment settlement
+// and webhooks read invoices too, so a failed lookup leaves the billed lines to show instead of an error.
+func (s *invoiceService) prepareLineItemDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
-		return err
+		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err)
 	}
 	s.applyReportingUnits(ctx, invoices...)
-	return nil
 }
 
 // groupLineItems sets GroupedLineItems: one row per usage meter or fixed charge, summed over its price
@@ -226,10 +226,26 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 	for _, line := range lines[:len(lines)-1] {
 		addLineItemAmounts(&row, line)
 		row.PriceID = keepIfEqual(row.PriceID, line.PriceID)
+		if lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_FIXED) && !sameUnitRate(line, latest) {
+			row.PriceID = nil
+		}
 		row.SubscriptionLineItemID = keepIfEqual(row.SubscriptionLineItemID, line.SubscriptionLineItemID)
 		maps.DeleteFunc(row.Metadata, func(key, value string) bool { return line.Metadata[key] != value })
 	}
 	return &row
+}
+
+// sameUnitRate reports whether two lines of a fixed charge show the same amount per unit. A prorated
+// period costs less per unit at the same price.
+func sameUnitRate(a, b *dto.InvoiceLineItemResponse) bool {
+	if a.Quantity.IsZero() || b.Quantity.IsZero() {
+		return a.Quantity.Equal(b.Quantity)
+	}
+
+	precision := types.GetCurrencyPrecision(a.Currency)
+	rateA := a.Amount.Div(a.Quantity).Round(precision)
+	rateB := b.Amount.Div(b.Quantity).Round(precision)
+	return rateA.Equal(rateB)
 }
 
 func addLineItemAmounts(row, line *dto.InvoiceLineItemResponse) {

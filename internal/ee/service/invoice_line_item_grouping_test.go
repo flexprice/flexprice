@@ -1,16 +1,21 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
+	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -119,6 +124,14 @@ func (s *InvoiceServiceSuite) TestGroupLineItems() {
 				l.EntityID, l.EntityType = lo.ToPtr("addon"), lo.ToPtr("addon")
 			}),
 		}, ""},
+		{"contract prices that name only the subscription", []*invoice.InvoiceLineItem{
+			with(groupingUsage("a", "v1", "minutes", 1, 11, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.EntityID, l.EntityType = l.SubscriptionID, lo.ToPtr(string(types.SubscriptionLineItemEntityTypeSubscription))
+			}),
+			with(groupingUsage("b", "other", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.EntityID, l.EntityType = l.SubscriptionID, lo.ToPtr(string(types.SubscriptionLineItemEntityTypeSubscription))
+			}),
+		}, "a+b"},
 		{"child subscription", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
 			with(groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) { l.SubscriptionID = lo.ToPtr("child") }),
@@ -221,20 +234,93 @@ func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
 }
 
 // A fixed charge's quantity sums like mergeIntoLineItem's, so one price over several months keeps its rate.
-func (s *InvoiceServiceSuite) TestGroupedFixedRowKeepsOneRate() {
+// A prorated month is charged less per seat, and the row must not average the two. Usage shows no rate
+// worked out from its amount, so it keeps its price.
+func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 	s.setupGroupingCatalog()
-	inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: []*invoice.InvoiceLineItem{
-		groupingFixed("jan", "v1", 1, 10, 5, 100), groupingFixed("feb", "v1", 10, 20, 5, 100), groupingFixed("mar", "v1", 20, 30, 5, 100),
-	}})
+	month := func(from, to int, quantity int64, amount string) *invoice.InvoiceLineItem {
+		line := groupingFixed(fmt.Sprintf("from_%d", from), "v1", from, to, quantity, 0)
+		line.Amount = decimal.RequireFromString(amount)
+		return line
+	}
 
-	s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
+	tests := []struct {
+		name          string
+		lines         []*invoice.InvoiceLineItem
+		quantity      string
+		amount        string
+		multipleRates bool
+	}{
+		{"full months", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "100"), month(20, 30, 5, "100")}, "15", "300", false},
+		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false},
+		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
+		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
+		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true},
+		{"usage partly covered by an entitlement", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 10, 100, 0), groupingUsage("b", "v1", "minutes", 10, 20, 80, 240),
+		}, "180", "240", false},
+		{"month with no seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 5, "100")}, "5", "100", true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: tt.lines})
 
-	s.Require().Len(inv.GroupedLineItems, 1)
-	row := inv.GroupedLineItems[0]
-	s.Equal("15", row.Quantity.String())
-	s.Equal("300", row.Amount.String())
-	s.Equal("v1", lo.FromPtr(row.PriceID))
-	s.False(row.HasMultipleRates())
+			s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
+
+			s.Require().Len(inv.GroupedLineItems, 1)
+			row := inv.GroupedLineItems[0]
+			s.Equal(tt.quantity, row.Quantity.String())
+			s.Equal(tt.amount, row.Amount.String())
+			s.Equal(tt.multipleRates, row.HasMultipleRates())
+			s.Equal(tt.multipleRates, row.PriceID == nil)
+			s.Equal("v1", lo.FromPtr(inv.LineItems[0].PriceID), "billed lines keep their price")
+		})
+	}
+}
+
+type failingPriceList struct {
+	price.Repository
+}
+
+func (failingPriceList) ListByIDs(context.Context, []string) ([]*price.Price, error) {
+	return nil, errors.New("prices unavailable")
+}
+
+// Payment settlement and webhooks read the invoice too, so rows made only for display cannot fail it.
+func (s *InvoiceServiceSuite) TestInvoiceReadSurvivesGroupingFailure() {
+	s.setupGroupingCatalog()
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	s.Require().NoError(svc.FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "speech", MeterID: "minutes", BaseModel: types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("hour", "hours", "60"),
+	}))
+	inv := &invoice.Invoice{
+		ID: "inv_lookup_fails", CustomerID: s.testData.customer.ID, InvoiceType: types.InvoiceTypeOneOff, Currency: "inr",
+		InvoiceStatus: types.InvoiceStatusFinalized, BaseModel: types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 120, 200), groupingUsage("b", "v2", "minutes", 11, 21, 60, 240),
+		},
+	}
+	for _, line := range inv.LineItems {
+		line.BaseModel = types.GetDefaultBaseModel(ctx)
+	}
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, inv))
+
+	noPrices := svc.ServiceParams
+	noPrices.PriceRepo = failingPriceList{Repository: svc.PriceRepo}
+	noSettings := svc.ServiceParams
+	noSettings.SettingsRepo = failingSettingsRepo{Repository: svc.SettingsRepo}
+	for name, params := range map[string]ServiceParams{"prices": noPrices, "settings": noSettings} {
+		s.Run(name, func() {
+			got, err := NewInvoiceService(params).GetInvoice(ctx, inv.ID)
+
+			s.Require().NoError(err)
+			s.Require().Len(got.LineItems, 2)
+			s.Empty(got.GroupedLineItems)
+			s.Equal("2 hours", got.LineItems[0].QuantityDisplay)
+		})
+	}
 }
 
 func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
