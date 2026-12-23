@@ -37,7 +37,6 @@ const earlyCycleInvoiceChangeID = "early-cycle-invoice"
 // 5. Process pending plan changes at period end
 // 6. Update subscription to new current period
 // 7. Trigger invoice workflows for processing (fire-and-forget)
-// Before the period ends, a cycle invoice due early under renewal_invoice_lead_days runs only steps 3 and 7.
 func ProcessSubscriptionBillingWorkflow(
 	ctx workflow.Context,
 	input subscriptionModels.ProcessSubscriptionBillingWorkflowInput,
