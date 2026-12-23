@@ -79,12 +79,20 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 		)
 
 		// If payment succeeded completely, mark subscription as active
-		if result.Success && sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
+		if result.Success {
+			// Payment reconciliation may already have activated it; read what it saved.
+			latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+			if err != nil {
+				return err
+			}
+			if latestSub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+				return nil
+			}
 			s.Logger.Info(ctx, "manual flow payment successful - activating subscription",
 				"subscription_id", sub.ID,
 				"amount_paid", result.AmountPaid,
 			)
-			return s.saveStatus(ctx, sub, types.SubscriptionStatusActive, flowType)
+			return s.saveStatus(ctx, latestSub, types.SubscriptionStatusActive, flowType)
 		}
 
 		// A failed renewal charge marks the subscription incomplete.
@@ -361,14 +369,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 }
 
 // saveStatus persists sub at status and announces a change, since ARR recomputes a subscription only on its
-// events. Creation is skipped: the create and draft-activate paths publish their own event once it commits.
+// events. Creation and cancel are skipped: those flows publish their own event for the status they commit.
 func (s *subscriptionPaymentProcessor) saveStatus(ctx context.Context, sub *subscription.Subscription, status types.SubscriptionStatus, flowType types.InvoiceFlowType) error {
 	changed := sub.SubscriptionStatus != status
 	sub.SubscriptionStatus = status
 	if err := s.SubRepo.Update(ctx, sub); err != nil {
 		return err
 	}
-	if !changed || flowType == types.InvoiceFlowSubscriptionCreation {
+	if !changed || flowType == types.InvoiceFlowSubscriptionCreation || flowType == types.InvoiceFlowCancel {
 		return nil
 	}
 

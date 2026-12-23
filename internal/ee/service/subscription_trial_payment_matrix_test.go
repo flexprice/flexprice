@@ -240,6 +240,16 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			notes:            "A paid manual invoice activates an incomplete subscription.",
 		},
 		{
+			name:             "cancel_send_invoice_default_active_paused",
+			collectionMethod: types.CollectionMethodSendInvoice,
+			paymentBehavior:  types.PaymentBehaviorDefaultActive,
+			amountDue:        decimal.NewFromInt(40),
+			startStatus:      types.SubscriptionStatusPaused,
+			flowType:         types.InvoiceFlowCancel,
+			wantStatus:       types.SubscriptionStatusActive,
+			notes:            "Cancel commits its own status in the same transaction and announces that, not this step's.",
+		},
+		{
 			name:             "creation_send_invoice_default_incomplete",
 			collectionMethod: types.CollectionMethodSendInvoice,
 			paymentBehavior:  types.PaymentBehaviorDefaultIncomplete,
