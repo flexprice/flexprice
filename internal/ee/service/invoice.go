@@ -6284,6 +6284,9 @@ func (s *invoiceService) getAppliedDiscountsForPDF(ctx context.Context, inv *dto
 					} else if lineItem.PlanDisplayName != nil && *lineItem.PlanDisplayName != "" {
 						lineItemRef = *lineItem.PlanDisplayName
 					}
+					if coversPartOfRow(couponApp.CouponApplication, lineItem) {
+						lineItemRef += " (part of the charge)"
+					}
 					break
 				}
 			}

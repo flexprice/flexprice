@@ -60,6 +60,7 @@ func (s *InvoiceServiceSuite) setupGroupingCatalog() {
 		{ID: "v3", ParentPriceID: "v1"},
 		{ID: "other"},
 		{ID: "hourly_peak", BucketSize: types.WindowSizeHour},
+		{ID: "daily_peak", BucketSize: types.WindowSizeDay},
 	} {
 		p.BaseModel = types.GetDefaultBaseModel(ctx)
 		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
@@ -117,6 +118,12 @@ func (s *InvoiceServiceSuite) TestGroupLineItems() {
 		}, ""},
 		{"peak summed over hourly buckets", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "hourly_peak", "peak", 1, 11, 10, 1), groupingUsage("b", "hourly_peak", "peak", 11, 21, 10, 1),
+		}, "a+b"},
+		{"peak whose buckets change from hours to days", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "hourly_peak", "peak", 1, 11, 240, 1), groupingUsage("b", "daily_peak", "peak", 11, 21, 10, 1),
+		}, ""},
+		{"sum whose buckets change from hours to days", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "hourly_peak", "minutes", 1, 11, 240, 1), groupingUsage("b", "daily_peak", "minutes", 11, 21, 10, 1),
 		}, "a+b"},
 		{"plan and add-on", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
@@ -356,4 +363,56 @@ func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
 	s.Require().Len(data.AppliedDiscounts, 1)
 	s.Equal(40.0, data.AppliedDiscounts[0].DiscountAmount)
 	s.Equal("Speech to text", data.AppliedDiscounts[0].LineItemRef)
+}
+
+// A 10% coupon on one of two billed lines is not 10% off the row they make.
+func (s *InvoiceServiceSuite) TestPDFMarksPercentageOffPartOfRow() {
+	s.setupGroupingCatalog()
+	ctx := s.GetContext()
+	converted := func(id, priceID string, from, to int, source int64) *invoice.InvoiceLineItem {
+		line := groupingFixed(id, priceID, from, to, 5, source*80)
+		line.FxConversion = &types.FxConversion{ChargeCurrency: "usd", Source: types.FxConversionSource{Subtotal: decimal.NewFromInt(source)}}
+		return line
+	}
+	billed := func() []*invoice.InvoiceLineItem {
+		return []*invoice.InvoiceLineItem{groupingFixed("a", "v1", 1, 11, 5, 100), groupingFixed("b", "v2", 11, 30, 5, 100)}
+	}
+
+	tests := []struct {
+		name    string
+		lines   []*invoice.InvoiceLineItem
+		applied map[string]int64 // the amount the coupon was taken from, by line
+		want    string
+	}{
+		{"every line", billed(), map[string]int64{"a": 100, "b": 100}, "Seats"},
+		{"one line", billed(), map[string]int64{"a": 100}, "Seats (part of the charge)"},
+		{"the only line that charged anything", []*invoice.InvoiceLineItem{
+			groupingFixed("a", "v1", 1, 11, 5, 0), groupingFixed("b", "v2", 11, 30, 5, 100),
+		}, map[string]int64{"b": 100}, "Seats"},
+		{"a line shown on its own", billed()[:1], map[string]int64{"a": 100}, "Seats"},
+		{"every line, before conversion", []*invoice.InvoiceLineItem{
+			converted("a", "v1", 1, 11, 100), converted("b", "v2", 11, 30, 100),
+		}, map[string]int64{"a": 100, "b": 100}, "Seats"},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := dto.NewInvoiceResponse(&invoice.Invoice{ID: fmt.Sprintf("inv_partial_%d", i), LineItems: tt.lines})
+			for lineID, amount := range tt.applied {
+				s.Require().NoError(s.GetStores().CouponApplicationRepo.Create(ctx, &coupon_application.CouponApplication{
+					ID: inv.ID + lineID, CouponID: "launch", InvoiceID: inv.ID, InvoiceLineItemID: lo.ToPtr(lineID), Currency: "inr",
+					DiscountType: types.CouponTypePercentage, DiscountPercentage: lo.ToPtr(decimal.NewFromInt(10)),
+					OriginalPrice: decimal.NewFromInt(amount), DiscountedAmount: decimal.NewFromInt(amount / 10), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			svc := s.service.(*invoiceService)
+			s.Require().NoError(svc.groupLineItems(ctx, inv))
+
+			discounts, err := svc.getAppliedDiscountsForPDF(ctx, inv)
+
+			s.Require().NoError(err)
+			s.Require().Len(discounts, 1)
+			s.Equal(tt.want, discounts[0].LineItemRef)
+			s.Equal(10.0, discounts[0].Value)
+		})
+	}
 }

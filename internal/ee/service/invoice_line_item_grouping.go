@@ -74,6 +74,7 @@ type chargeKey struct {
 	currency       string
 	priceUnit      string
 	isOverage      string
+	peakBucket     types.WindowSize // hourly peaks and daily peaks count different things
 }
 
 type lineItemGrouper struct {
@@ -153,11 +154,13 @@ func (g *lineItemGrouper) chargeKey(line *dto.InvoiceLineItemResponse) (chargeKe
 	}
 
 	chargeID := g.rootPriceID(line)
+	var peakBucket types.WindowSize
 	if lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_USAGE) {
 		if !g.hasAdditiveQuantity(line) {
 			return chargeKey{}, false
 		}
 		chargeID = lo.FromPtr(line.MeterID)
+		peakBucket = g.peakBucket(line)
 	}
 	if chargeID == "" {
 		return chargeKey{}, false
@@ -172,6 +175,7 @@ func (g *lineItemGrouper) chargeKey(line *dto.InvoiceLineItemResponse) (chargeKe
 		currency:       line.Currency,
 		priceUnit:      lo.FromPtr(line.PriceUnit),
 		isOverage:      line.Metadata[types.MetadataKeyIsOverage],
+		peakBucket:     peakBucket,
 	}, true
 }
 
@@ -191,7 +195,17 @@ func (g *lineItemGrouper) hasAdditiveQuantity(line *dto.InvoiceLineItemResponse)
 	if !ok {
 		return false
 	}
-	return m.Aggregation.Type.AdditiveAcrossWindows() || price.IsBucketedMax(g.pricesByID[lo.FromPtr(line.PriceID)], m)
+	return m.Aggregation.Type.AdditiveAcrossWindows() || g.peakBucket(line) != ""
+}
+
+// peakBucket is the window a line's peaks are taken over and summed, and empty for any other usage.
+func (g *lineItemGrouper) peakBucket(line *dto.InvoiceLineItemResponse) types.WindowSize {
+	p := g.pricesByID[lo.FromPtr(line.PriceID)]
+	m := g.metersByID[lo.FromPtr(line.MeterID)]
+	if !price.IsBucketedMax(p, m) {
+		return ""
+	}
+	return price.ResolveBucketSize(p, m)
 }
 
 // periodsOverlap takes lines sorted by period start. Charges over the same days bill the same usage
@@ -348,4 +362,17 @@ func combineCouponApplications(
 		out = append(out, &combined)
 	}
 	return out
+}
+
+// coversPartOfRow reports whether a percentage was taken off only some of the lines a row combines, so
+// it does not read as a percentage of the row. Coupons apply before the invoice is converted.
+func coversPartOfRow(app *coupon_application.CouponApplication, row *dto.InvoiceLineItemResponse) bool {
+	if !row.IsCombined() || app.DiscountPercentage == nil {
+		return false
+	}
+	rowAmount := row.Amount
+	if row.FxConversion != nil {
+		rowAmount = row.FxConversion.Source.Subtotal
+	}
+	return app.OriginalPrice.LessThan(rowAmount)
 }
