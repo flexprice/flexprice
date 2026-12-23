@@ -40,30 +40,30 @@ LEFT JOIN (
 // Awaiting a reply when the newest exchange across the threads is the customer's, still unanswered.
 const conversationLateralSQL = `
 LEFT JOIN LATERAL (
-  SELECT count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
-            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
-  FROM email_threads t
-  LEFT JOIN email_logs m
-    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
+  SELECT ` + conversationColumnsSQL + `
   WHERE t.tenant_id = i.tenant_id AND t.environment_id = i.environment_id AND t.entity_type = 'invoice' AND t.entity_id = i.id AND t.status = $3
 ) cs ON TRUE`
 
 // conversationSetSQL is conversationLateralSQL read for every invoice of the scope in one pass.
 const conversationSetSQL = `
 LEFT JOIN (
-  SELECT t.entity_id,
-         count(m.id) FILTER (WHERE m.direction = 'inbound') AS reply_count,
-         max(m.sent_at) FILTER (WHERE m.direction = 'inbound') AS last_reply_at,
-         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
-            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
-  FROM email_threads t
-  LEFT JOIN email_logs m
-    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3
+  SELECT t.entity_id, ` + conversationColumnsSQL + `
   WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.entity_type = 'invoice' AND t.status = $3
   GROUP BY t.entity_id
 ) cs ON cs.entity_id = i.id`
+
+// conversationColumnsSQL is what both conversation joins aggregate over threads t. A customer reply is an inbound
+// message not from the thread's mailbox, as RecomputeReplyState counts it: an unconfirmed mailbox copy is stored inbound.
+const conversationColumnsSQL = `count(m.id) FILTER (WHERE ` + customerReplySQL + `) AS reply_count,
+         max(m.sent_at) FILTER (WHERE ` + customerReplySQL + `) AS last_reply_at,
+         (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
+            FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
+  FROM email_threads t
+  LEFT JOIN connections c ON c.id = t.connection_id AND c.tenant_id = t.tenant_id AND c.environment_id = t.environment_id
+  LEFT JOIN email_logs m
+    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3`
+
+const customerReplySQL = `m.direction = 'inbound' AND lower(m.from_address) IS DISTINCT FROM lower(c.metadata->>'email_address')`
 
 // boardSummarySQL totals every board column in one pass.
 // $4 as of, $5 start of the paid window, $6 currency, $7 search pattern, $8 date range start (NULL: none),
