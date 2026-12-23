@@ -27,8 +27,6 @@ const (
 	IntegrationEntityTypeSubscriptionLineItem IntegrationEntityType = "subscription_line_item"
 	// IntegrationEntityTypePaymentMethodSetup maps a customer to their latest provider setup link (e.g. a Razorpay eNACH link).
 	IntegrationEntityTypePaymentMethodSetup IntegrationEntityType = "payment_method_setup"
-	// IntegrationEntityTypeEmailThread maps a dunning email thread to its provider conversation (e.g. a Nylas thread).
-	IntegrationEntityTypeEmailThread IntegrationEntityType = "email_thread"
 )
 
 func (e IntegrationEntityType) String() string {
@@ -50,11 +48,10 @@ func (e IntegrationEntityType) Validate() error {
 		IntegrationEntityTypeInvoiceLineItem,
 		IntegrationEntityTypeSubscriptionLineItem,
 		IntegrationEntityTypePaymentMethodSetup,
-		IntegrationEntityTypeEmailThread,
 	}
 	if !lo.Contains(allowed, e) {
 		return ierr.NewError("invalid entity type").
-			WithHint("Entity type must be one of: customer, plan, invoice, subscription, payment, credit_note, addon, item, item_price, price, invoice_line_item, subscription_line_item, payment_method_setup, email_thread").
+			WithHint("Entity type must be one of: customer, plan, invoice, subscription, payment, credit_note, addon, item, item_price, price, invoice_line_item, subscription_line_item, payment_method_setup").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -75,7 +72,6 @@ const (
 	IntegrationProviderTypeAWSMarketplace   IntegrationProviderType = "aws_marketplace"
 	IntegrationProviderTypeGCPMarketplace   IntegrationProviderType = "gcp_marketplace"
 	IntegrationProviderTypeAzureMarketplace IntegrationProviderType = "azure_marketplace"
-	IntegrationProviderTypeNylas            IntegrationProviderType = "nylas"
 )
 
 func (p IntegrationProviderType) Validate() error {
@@ -91,11 +87,10 @@ func (p IntegrationProviderType) Validate() error {
 		IntegrationProviderTypeAWSMarketplace,
 		IntegrationProviderTypeGCPMarketplace,
 		IntegrationProviderTypeAzureMarketplace,
-		IntegrationProviderTypeNylas,
 	}
 	if !lo.Contains(allowed, p) {
 		return ierr.NewError("invalid provider type").
-			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace, nylas").
+			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
