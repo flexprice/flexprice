@@ -3798,6 +3798,56 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/contracts/{id}/document": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+                "produces": [
+                    "application/pdf",
+                    "image/png",
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract document",
+                "operationId": "getContractDocument",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The uploaded file (PDF, PNG or JPG)",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/contracts/{id}/review": {
             "get": {
                 "security": [

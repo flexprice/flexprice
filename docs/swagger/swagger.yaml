@@ -23955,6 +23955,40 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/document:
+    get:
+      description: Use to open or download the file a contract was uploaded from,
+        exactly as it was uploaded. Contracts that were not uploaded have none.
+      operationId: getContractDocument
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      - image/png
+      - image/jpeg
+      responses:
+        "200":
+          description: The uploaded file (PDF, PNG or JPG)
+          schema:
+            type: file
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract document
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/{id}/review:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's

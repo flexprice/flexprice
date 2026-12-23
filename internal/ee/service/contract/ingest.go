@@ -44,6 +44,7 @@ const (
 
 type ContractIngestService interface {
 	Upload(ctx context.Context, req *UploadRequest) (*domainContract.Contract, error)
+	DownloadDocument(ctx context.Context, contractID string) (*types.ContractDocument, []byte, error)
 	Process(ctx context.Context, contractID string) error
 	MarkFailed(ctx context.Context, contractID, reason string) error
 	MatchCustomer(ctx context.Context, contractID string) error
@@ -186,6 +187,42 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 	return contract, nil
 }
 
+func (c *contractIngestService) DownloadDocument(ctx context.Context, contractID string) (*types.ContractDocument, []byte, error) {
+	contract, err := c.contracts.GetByID(ctx, contractID)
+	if err != nil {
+		return nil, nil, err
+	}
+	doc := contract.Document()
+	if doc == nil || doc.Key == "" {
+		return nil, nil, ierr.NewError("contract has no document").
+			WithHint("This contract was not created from an uploaded file").
+			Mark(ierr.ErrNotFound)
+	}
+
+	data, err := c.readFile(ctx, doc.Key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return doc, data, nil
+}
+
+func (c *contractIngestService) readFile(ctx context.Context, key string) ([]byte, error) {
+	store, err := c.storage.ForPlatform(ctx, storage.PurposeImport)
+	if err != nil {
+		return nil, err
+	}
+	data, err := store.Download(ctx, key)
+	if ierr.IsNotFound(err) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read the contract file").
+			Mark(ierr.ErrHTTPClient)
+	}
+	return data, nil
+}
+
 func (c *contractIngestService) Process(ctx context.Context, contractID string) error {
 	contract, err := c.contracts.GetByID(ctx, contractID)
 	if err != nil {
@@ -209,15 +246,9 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 		return err
 	}
 
-	store, err := c.storage.ForPlatform(ctx, storage.PurposeImport)
+	data, err := c.readFile(ctx, doc.Key)
 	if err != nil {
 		return err
-	}
-	data, err := store.Download(ctx, doc.Key)
-	if err != nil {
-		return ierr.WithError(err).
-			WithHint("Failed to read the contract file").
-			Mark(ierr.ErrHTTPClient)
 	}
 
 	out, err := c.extractor.Extract(ctx, &extraction.ExtractRequest{
