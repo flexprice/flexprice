@@ -755,6 +755,7 @@ func NewRouter(
 		{
 			connections.POST("", write(types.EntityConnection, types.ActionWrite), handlers.Connection.CreateConnection)
 			connections.GET("", read(types.EntityConnection, types.ActionRead), handlers.Connection.ListConnections)
+			connections.POST("/setup", write(types.EntityConnection, types.ActionWrite), handlers.Connection.SetupConnection)
 			connections.GET("/:id", read(types.EntityConnection, types.ActionRead), handlers.Connection.GetConnection)
 			connections.PUT("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.UpdateConnection)
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)

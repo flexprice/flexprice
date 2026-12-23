@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 )
 
 // CreateConnectionRequest represents the request to create a connection
@@ -478,6 +479,26 @@ type ListConnectionsResponse struct {
 	Total       int                  `json:"total"`
 	Limit       int                  `json:"limit"`
 	Offset      int                  `json:"offset"`
+}
+
+// ConnectionSetupRequest asks for the values a provider needs from Flexprice before its connection
+// can be created.
+type ConnectionSetupRequest struct {
+	ProviderType types.SecretProvider `json:"provider_type" validate:"required"`
+}
+
+func (r *ConnectionSetupRequest) Validate() error {
+	if err := validator.ValidateRequest(r); err != nil {
+		return err
+	}
+	return r.ProviderType.Validate()
+}
+
+// ConnectionSetupResponse carries the values Flexprice issued for the requested provider's
+// connection, in that provider's block.
+type ConnectionSetupResponse struct {
+	ProviderType   types.SecretProvider              `json:"provider_type"`
+	AWSMarketplace *types.AWSMarketplaceIssuedValues `json:"aws_marketplace,omitempty"`
 }
 
 // ToConnection converts CreateConnectionRequest to domain Connection

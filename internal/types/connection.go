@@ -522,13 +522,26 @@ func (t *TabsConnectionMetadata) Validate() error {
 	return nil
 }
 
-// AWSMarketplaceConnectionSecrets represents AWS Marketplace connection secrets. Both fields are
-// tenant-provided (the frontend derives ExternalID deterministically from tenant_id and displays it
-// inline with the static IAM/trust policy templates the tenant pastes into their own AWS account) and
-// stored encrypted, so a single decrypt at cron time yields everything AssumeRole needs (design doc
-// FLE-981 §7.1).
+// AWSMarketplaceConnectionSecrets represents AWS Marketplace connection secrets. RoleArn is
+// tenant-provided. ExternalID is the random value Flexprice issued during setup, never taken from
+// the request, so a connection can only assume a role whose trust policy names that value. Both are
+// stored encrypted, so a single decrypt at cron time yields everything AssumeRole needs.
 type AWSMarketplaceConnectionSecrets struct {
-	RoleArn    string `json:"role_arn"`
+	RoleArn string `json:"role_arn"`
+	// Deprecated: ignored when sent on create. Flexprice sets it from the external ID issued by
+	// POST /connections/setup. The field stays because stored connections carry it.
+	ExternalID string `json:"external_id"`
+}
+
+// ConnectionIssuedValues holds the values Flexprice issues for a connection before it is created,
+// in the block of the provider being connected. Creating that connection uses these values, never
+// ones from the request.
+type ConnectionIssuedValues struct {
+	AWSMarketplace *AWSMarketplaceIssuedValues `json:"aws_marketplace,omitempty"`
+}
+
+// AWSMarketplaceIssuedValues holds the external ID the tenant's IAM role trust policy must require.
+type AWSMarketplaceIssuedValues struct {
 	ExternalID string `json:"external_id"`
 }
 

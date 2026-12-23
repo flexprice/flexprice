@@ -158,6 +158,9 @@ const (
 	PrefixUsageRollupEligibility = "usage_rollup_eligibility:v1:"
 	// Kept apart from PrefixEvent dedup keys.
 	PrefixRejectedWebhook = "rejected_webhook:v1:"
+	// PrefixConnectionIssuedValues holds the JSON of types.ConnectionIssuedValues for a connection
+	// not yet created (used with the provider type), until it is created or the values expire.
+	PrefixConnectionIssuedValues = "connection_issued_values:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
 	PrefixUsageRollupQty = "usage_rollup_qty:v1:"
 	PrefixUsageRollupMax = "usage_rollup_max:v1:"

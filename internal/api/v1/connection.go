@@ -99,6 +99,23 @@ func (h *ConnectionHandler) UpdateConnection(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+func (h *ConnectionHandler) SetupConnection(c *gin.Context) {
+	var req dto.ConnectionSetupRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.SetupConnection(c.Request.Context(), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 func (h *ConnectionHandler) DeleteConnection(c *gin.Context) {
 	id := c.Param("id")
 

@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/security"
@@ -24,6 +25,11 @@ import (
 // rejects any durationSeconds below 900 with a ValidationError, so 15m is the floor, not a choice.
 const awsMarketplaceRoleVerificationDuration = 15 * time.Minute
 
+// connectionIssuedValuesTTL is how long values issued at setup stay usable for creating their
+// connection. It covers the tenant's work on the provider side, such as creating an AWS IAM role,
+// including waiting on someone else to approve it.
+const connectionIssuedValuesTTL = time.Hour
+
 const connectionExistsHint = "A published connection for provider '%s' already exists"
 
 // ConnectionService defines the interface for connection operations
@@ -33,6 +39,7 @@ type ConnectionService interface {
 	GetConnections(ctx context.Context, filter *types.ConnectionFilter) (*dto.ListConnectionsResponse, error)
 	UpdateConnection(ctx context.Context, id string, req dto.UpdateConnectionRequest) (*dto.ConnectionResponse, error)
 	DeleteConnection(ctx context.Context, id string) error
+	SetupConnection(ctx context.Context, req dto.ConnectionSetupRequest) (*dto.ConnectionSetupResponse, error)
 }
 
 type connectionService struct {
@@ -587,10 +594,17 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 	// actually report usage.
 	if conn.ProviderType == types.SecretProviderAWSMarketplace {
 		if conn.EncryptedSecretData.AWSMarketplace == nil {
-			return nil, ierr.NewError("aws_marketplace connection requires role_arn and external_id").
-				WithHint("encrypted_secret_data.aws_marketplace with role_arn and external_id is required").
+			return nil, ierr.NewError("aws_marketplace connection requires role_arn").
+				WithHint("encrypted_secret_data.aws_marketplace with role_arn is required").
 				Mark(ierr.ErrValidation)
 		}
+		// Any external_id in the request is ignored: only the value this environment was issued
+		// at setup may be used, so a tenant cannot assume a role set up for another tenant.
+		issued, err := s.getConnectionIssuedValues(ctx, types.SecretProviderAWSMarketplace)
+		if err != nil {
+			return nil, err
+		}
+		conn.EncryptedSecretData.AWSMarketplace.ExternalID = issued.AWSMarketplace.ExternalID
 		if err := conn.EncryptedSecretData.AWSMarketplace.Validate(); err != nil {
 			return nil, err
 		}
@@ -625,9 +639,12 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 				"region", conn.SyncConfig.AWSMarketplace.Region,
 				"error", err)
 			return nil, ierr.WithError(err).
-				WithHint("Could not assume the provided AWS IAM role. Verify the role ARN, trust policy, and external ID before creating this connection.").
+				WithHint("Could not assume the provided AWS IAM role. Verify the role ARN, and that the role's trust policy requires the external ID Flexprice provides for this environment.").
 				Mark(ierr.ErrValidation)
 		}
+		s.Logger.Info(ctx, "aws marketplace connection verified",
+			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID,
+			"region", conn.SyncConfig.AWSMarketplace.Region)
 	}
 
 	// GCP Marketplace: verify the tenant's Workload Identity Federation credentials actually work
@@ -780,6 +797,12 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 
 	s.Logger.Info(ctx, "connection created successfully", "connection_id", conn.ID)
 
+	// The issued values now live on this connection. Dropping them means the next setup issues new
+	// ones, so a recreated connection never reuses a value that may have leaked.
+	if conn.ProviderType == types.SecretProviderAWSMarketplace {
+		s.RedisCache.ForceCacheDelete(ctx, cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, conn.ProviderType))
+	}
+
 	// For QuickBooks connections with auth_code, exchange it immediately for tokens
 	// OAuth 2.0 auth codes expire quickly (typically 10 minutes), so we must exchange them ASAP
 	if conn.ProviderType == types.SecretProviderQuickBooks && s.IntegrationFactory != nil {
@@ -882,6 +905,96 @@ func checkExportDestination(conn *connection.Connection) error {
 			Mark(ierr.ErrValidation)
 	}
 	return nil
+}
+
+// SetupConnection issues the values a provider's connection needs from Flexprice before it can be
+// created. Until they expire every call returns the same values, so whatever the tenant already
+// configured on the provider side stays valid while setup is reopened.
+func (s *connectionService) SetupConnection(ctx context.Context, req dto.ConnectionSetupRequest) (*dto.ConnectionSetupResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	var issued types.ConnectionIssuedValues
+	switch req.ProviderType {
+	case types.SecretProviderAWSMarketplace:
+		// The value has to be unguessable, so it is CSPRNG output, not a ULID, and carries no tenant
+		// or environment ID.
+		externalID, err := generateSecureRandomHex(32)
+		if err != nil {
+			return nil, err
+		}
+		issued.AWSMarketplace = &types.AWSMarketplaceIssuedValues{ExternalID: externalID}
+	default:
+		return nil, ierr.NewErrorf("provider %s needs no connection setup", req.ProviderType).
+			WithHintf("Provider '%s' has no values issued by Flexprice. Create the connection directly.", req.ProviderType).
+			Mark(ierr.ErrValidation)
+	}
+
+	// The issued values must be readable from whichever replica serves the create call, which a
+	// per-process cache cannot promise.
+	if s.RedisCache == nil || !s.RedisCache.IsEnabled() {
+		return nil, ierr.NewError("connection setup requires redis").
+			WithHint("Connection setup is not available on this deployment because Redis is not enabled.").
+			Mark(ierr.ErrSystem)
+	}
+
+	encoded, err := json.Marshal(issued)
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Could not prepare the connection setup. Please try again.").
+			Mark(ierr.ErrSystem)
+	}
+
+	// SetNX keeps values already issued, so a reopened setup or a racing call gets those back
+	// instead of replacing them.
+	issuedKey := cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, req.ProviderType)
+	stored, err := s.RedisCache.TrySetNX(ctx, issuedKey, string(encoded), connectionIssuedValuesTTL)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to store connection issued values", "provider_type", req.ProviderType, "error", err)
+		return nil, ierr.WithError(err).
+			WithHint("Could not prepare the connection setup. Please try again.").
+			Mark(ierr.ErrSystem)
+	}
+
+	if !stored {
+		existing, err := s.getConnectionIssuedValues(ctx, req.ProviderType)
+		if err != nil {
+			return nil, err
+		}
+		issued = *existing
+	}
+
+	return &dto.ConnectionSetupResponse{
+		ProviderType:   req.ProviderType,
+		AWSMarketplace: issued.AWSMarketplace,
+	}, nil
+}
+
+// getConnectionIssuedValues returns the values SetupConnection issued for the provider, or a
+// validation error when setup was never opened or the values have expired.
+func (s *connectionService) getConnectionIssuedValues(ctx context.Context, provider types.SecretProvider) (*types.ConnectionIssuedValues, error) {
+	if s.RedisCache == nil || !s.RedisCache.IsEnabled() {
+		return nil, ierr.NewError("connection setup requires redis").
+			WithHint("Connection setup is not available on this deployment because Redis is not enabled.").
+			Mark(ierr.ErrSystem)
+	}
+
+	value, found := s.RedisCache.ForceCacheGet(ctx, cache.GenerateKey(ctx, cache.PrefixConnectionIssuedValues, provider))
+	encoded, isString := value.(string)
+	if !found || !isString {
+		return nil, ierr.NewErrorf("no issued connection values for provider %s", provider).
+			WithHint("The setup for this connection has expired or was never started. Open the connection setup again to get new values, configure them with the provider, then create the connection.").
+			Mark(ierr.ErrValidation)
+	}
+
+	var issued types.ConnectionIssuedValues
+	if err := json.Unmarshal([]byte(encoded), &issued); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Could not read the connection setup. Open the connection setup again.").
+			Mark(ierr.ErrSystem)
+	}
+	return &issued, nil
 }
 
 func (s *connectionService) GetConnection(ctx context.Context, id string) (*dto.ConnectionResponse, error) {

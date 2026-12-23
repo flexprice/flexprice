@@ -1,6 +1,8 @@
 package service
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -60,6 +62,7 @@ func newConnectionServiceWithRealFactoryForTest(t *testing.T, cfg *config.Config
 		DB:                 testutil.NewMockPostgresClient(log),
 		TenantRepo:         testutil.NewInMemoryTenantStore(),
 		SettingsRepo:       testutil.NewInMemorySettingsStore(),
+		RedisCache:         testutil.NewInMemoryRedis(),
 	}
 
 	return NewConnectionService(params, encSvc), connRepo
@@ -857,6 +860,133 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 			require.Equal(t, !tt.wantOrphaned, repo.settings.Enabled)
 			require.Equal(t, types.StatusPublished, repo.settings.Status)
 			require.Equal(t, tt.wantPaused, handle.paused)
+		})
+	}
+}
+
+// fakeAWSMarketplaceSTS points the AWS SDK's ambient chain at an in-process STS and records the
+// ExternalId each AssumeRole call carries, so the create path runs end to end without AWS.
+func fakeAWSMarketplaceSTS(t *testing.T) *[]string {
+	t.Helper()
+
+	var externalIDs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		externalIDs = append(externalIDs, r.PostForm.Get("ExternalId"))
+
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = w.Write([]byte(`<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>ASIATEST</AccessKeyId>
+      <SecretAccessKey>secret</SecretAccessKey>
+      <SessionToken>token</SessionToken>
+      <Expiration>2099-01-01T00:00:00Z</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+</AssumeRoleResponse>`))
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("AWS_ENDPOINT_URL_STS", srv.URL)
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIATEST")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/missing-config")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/missing-credentials")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+	return &externalIDs
+}
+
+func TestCreateConnection_AWSMarketplace_UsesIssuedExternalID(t *testing.T) {
+	tests := []struct {
+		name              string
+		openSetup         bool
+		requestExternalID string
+		wantErr           bool
+	}{
+		{name: "another tenant's external id in the request is replaced by the issued one", openSetup: true, requestExternalID: "attacker-chosen-id"},
+		{name: "a request without an external id gets the issued one", openSetup: true},
+		{name: "create without an issued external id is rejected before assuming the role", openSetup: false, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stsExternalIDs := fakeAWSMarketplaceSTS(t)
+
+			cfg := &config.Configuration{
+				Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"},
+			}
+			cfg.Marketplace.AWS = config.AWSMarketplaceConfig{Region: "us-east-1", CredentialSource: config.CredentialSourceAmbient}
+			svc, connRepo := newConnectionServiceWithRealFactoryForTest(t, cfg)
+			ctx := testutil.SetupContext()
+
+			issuedExternalID := ""
+			if tt.openSetup {
+				setup, err := svc.SetupConnection(ctx, dto.ConnectionSetupRequest{ProviderType: types.SecretProviderAWSMarketplace})
+				require.NoError(t, err)
+				reopened, err := svc.SetupConnection(ctx, dto.ConnectionSetupRequest{ProviderType: types.SecretProviderAWSMarketplace})
+				require.NoError(t, err)
+				require.Equal(t, setup.AWSMarketplace.ExternalID, reopened.AWSMarketplace.ExternalID, "reopening setup must not change the id the tenant already pasted")
+				issuedExternalID = setup.AWSMarketplace.ExternalID
+				require.Regexp(t, `^[0-9a-f]{64}$`, issuedExternalID, "the external id must be an issued key, not one derived from tenant and environment ids")
+			}
+
+			resp, err := svc.CreateConnection(ctx, dto.CreateConnectionRequest{
+				Name:         "AWS Marketplace",
+				ProviderType: types.SecretProviderAWSMarketplace,
+				EncryptedSecretData: types.ConnectionMetadata{
+					AWSMarketplace: &types.AWSMarketplaceConnectionSecrets{
+						RoleArn:    "arn:aws:iam::123456789012:role/flexprice-marketplace-role",
+						ExternalID: tt.requestExternalID,
+					},
+				},
+				SyncConfig: &types.SyncConfig{AWSMarketplace: &types.AWSMarketplaceSyncConfig{Region: "us-east-1"}},
+			})
+			if tt.wantErr {
+				require.True(t, ierr.IsValidation(err), "got %v", err)
+				require.Empty(t, *stsExternalIDs, "no role may be assumed without an issued external id")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{issuedExternalID}, *stsExternalIDs, "verification must assume the role with the issued external id")
+
+			stored, err := connRepo.Get(ctx, resp.ID)
+			require.NoError(t, err)
+			encSvc, err := security.NewEncryptionService(cfg, logger.NewNoopLogger())
+			require.NoError(t, err)
+			storedExternalID, err := encSvc.Decrypt(stored.EncryptedSecretData.AWSMarketplace.ExternalID)
+			require.NoError(t, err)
+			require.Equal(t, issuedExternalID, storedExternalID, "reporting must use the issued external id")
+
+			next, err := svc.SetupConnection(ctx, dto.ConnectionSetupRequest{ProviderType: types.SecretProviderAWSMarketplace})
+			require.NoError(t, err)
+			require.NotEqual(t, issuedExternalID, next.AWSMarketplace.ExternalID, "a recreated connection must get a new external id")
+		})
+	}
+}
+
+func TestSetupConnection_RejectsProvidersWithoutSetup(t *testing.T) {
+	tests := []struct {
+		name         string
+		providerType types.SecretProvider
+	}{
+		{name: "a provider with no server-issued values", providerType: types.SecretProviderStripe},
+		{name: "a missing provider type", providerType: ""},
+		{name: "an unknown provider type", providerType: "not_a_provider"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &config.Configuration{
+				Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"},
+			}
+			svc, _ := newConnectionServiceWithRealFactoryForTest(t, cfg)
+
+			_, err := svc.SetupConnection(testutil.SetupContext(), dto.ConnectionSetupRequest{ProviderType: tt.providerType})
+			require.True(t, ierr.IsValidation(err), "got %v", err)
 		})
 	}
 }
