@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -100,6 +101,13 @@ func (s *InvoiceServiceSuite) TestGroupLineItems() {
 		}, "a+b"},
 		{"charges over the same days", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 12, 1, 1), groupingUsage("b", "other", "minutes", 11, 21, 1, 1),
+		}, ""},
+		{"one of several charges on a meter over price versions", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "other", "minutes", 1, 30, 3, 3), groupingUsage("b", "v1", "minutes", 1, 11, 1, 1), groupingUsage("c", "v2", "minutes", 11, 30, 2, 2),
+			groupingUsage("d", "deleted", "minutes", 1, 30, 3, 3),
+		}, "a b+c d"},
+		{"versions of one price over the same days", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 12, 1, 1), groupingUsage("b", "v2", "minutes", 11, 21, 1, 1),
 		}, ""},
 		{"overage combines apart from normal usage", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
@@ -344,6 +352,73 @@ func (s *InvoiceServiceSuite) TestInvoiceReadSurvivesGroupingFailure() {
 	s.Require().Len(formatted.GroupedLineItems, 1)
 	failing.formatInvoicesForDisplay(ctx, formatted)
 	s.Empty(formatted.GroupedLineItems, "rows from before the usage breakdown must not outlive it")
+}
+
+func (s *InvoiceServiceSuite) TestRowsShowByNameThenDate() {
+	s.setupGroupingCatalog()
+	named := func(name string, line *invoice.InvoiceLineItem) *invoice.InvoiceLineItem {
+		line.DisplayName = lo.ToPtr(name)
+		return line
+	}
+
+	tests := []struct {
+		name        string
+		invoiceType types.InvoiceType
+		lines       []*invoice.InvoiceLineItem
+		wantLines   string
+		wantRows    string
+	}{
+		{"nothing combines", types.InvoiceTypeSubscription, []*invoice.InvoiceLineItem{
+			named("Storage", groupingUsage("a", "v2", "peak", 11, 21, 1, 1)), named("Seats", groupingFixed("d", "hourly_peak", 1, 30, 1, 1)),
+			named("api calls", groupingUsage("b", "other", "users", 1, 30, 1, 1)), named("Storage", groupingUsage("e", "v1", "peak", 1, 11, 1, 1)),
+			named("Seats", groupingFixed("c", "daily_peak", 1, 30, 1, 1)),
+		}, "b c d e a", ""},
+		{"a combined row goes by its latest name", types.InvoiceTypeSubscription, []*invoice.InvoiceLineItem{
+			named("Speech to text", groupingUsage("c", "v2", "minutes", 11, 21, 1, 1)), named("Audio", groupingUsage("b", "v1", "minutes", 1, 11, 1, 1)),
+			named("Seats", groupingFixed("a", "other", 1, 30, 1, 1)),
+		}, "b a c", "a c"},
+		{"a one-off invoice keeps the order it was typed in", types.InvoiceTypeOneOff, []*invoice.InvoiceLineItem{
+			named("Setup", groupingFixed("b", "v1", 1, 30, 1, 1)), named("Extra hours", groupingFixed("a", "other", 1, 30, 1, 1)),
+		}, "b a", ""},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := dto.NewInvoiceResponse(&invoice.Invoice{InvoiceType: tt.invoiceType, LineItems: tt.lines})
+
+			s.service.(*invoiceService).formatInvoicesForDisplay(s.GetContext(), inv)
+
+			ids := func(line *dto.InvoiceLineItemResponse, _ int) string { return line.ID }
+			s.Equal(tt.wantLines, strings.Join(lo.Map(inv.LineItems, ids), " "))
+			s.Equal(tt.wantRows, strings.Join(lo.Map(inv.GroupedLineItems, ids), " "))
+		})
+	}
+}
+
+// The PDF prints a heading whenever the group changes, and none above ungrouped rows.
+func (s *InvoiceServiceSuite) TestPDFKeepsEachGroupTogether() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().TenantRepo.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Acme"}))
+	inv := &invoice.Invoice{
+		ID: "inv_headings", CustomerID: s.testData.customer.ID, InvoiceType: types.InvoiceTypeSubscription, Currency: "inr",
+		SubscriptionID: lo.ToPtr("sub_archived"), InvoiceStatus: types.InvoiceStatusFinalized, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	for name, groupName := range map[string]string{"Dubbing": "Voice", "Email": "Messaging", "SMS": "Messaging", "Seats": "", "Transcription": "Voice"} {
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{ID: "price_" + name, GroupID: groupName, BaseModel: types.GetDefaultBaseModel(ctx)}))
+		line := groupingFixed("line_"+name, "price_"+name, 1, 30, 1, 10)
+		line.DisplayName = lo.ToPtr(name)
+		line.BaseModel = types.GetDefaultBaseModel(ctx)
+		inv.LineItems = append(inv.LineItems, line)
+	}
+	for _, name := range []string{"Voice", "Messaging"} {
+		s.Require().NoError(s.GetStores().GroupRepo.Create(ctx, &group.Group{ID: name, Name: name, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	}
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, inv))
+
+	data, _, _, err := s.service.(*invoiceService).invoicePDFData(ctx, inv.ID)
+
+	s.Require().NoError(err)
+	rows := lo.Map(data.LineItems, func(item pdf.LineItemData, _ int) string { return item.Group + ": " + item.DisplayName })
+	s.Equal([]string{"--: Seats", "Messaging: Email", "Messaging: SMS", "Voice: Dubbing", "Voice: Transcription"}, rows)
 }
 
 func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
