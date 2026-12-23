@@ -68,8 +68,22 @@ type EmailLog struct {
 	// IdempotencyKey holds the value of the "idempotency_key" field.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 	// Metadata holds the value of the "metadata" field.
-	Metadata     types.Metadata `json:"metadata,omitempty"`
-	selectValues sql.SelectValues
+	Metadata types.Metadata `json:"metadata,omitempty"`
+	// Direction holds the value of the "direction" field.
+	Direction types.EmailDirection `json:"direction,omitempty"`
+	// EmailThreadID holds the value of the "email_thread_id" field.
+	EmailThreadID *string `json:"email_thread_id,omitempty"`
+	// ConnectionID holds the value of the "connection_id" field.
+	ConnectionID *string `json:"connection_id,omitempty"`
+	// FromName holds the value of the "from_name" field.
+	FromName *string `json:"from_name,omitempty"`
+	// BodyText holds the value of the "body_text" field.
+	BodyText *string `json:"body_text,omitempty"`
+	// Attachments holds the value of the "attachments" field.
+	Attachments []string `json:"attachments,omitempty"`
+	// AnsweredEmailLogID holds the value of the "answered_email_log_id" field.
+	AnsweredEmailLogID *string `json:"answered_email_log_id,omitempty"`
+	selectValues       sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -77,9 +91,9 @@ func (*EmailLog) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case emaillog.FieldToAddresses, emaillog.FieldCcAddresses:
+		case emaillog.FieldToAddresses, emaillog.FieldCcAddresses, emaillog.FieldAttachments:
 			values[i] = new([]byte)
-		case emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldStatus, emaillog.FieldCreatedBy, emaillog.FieldUpdatedBy, emaillog.FieldEnvironmentID, emaillog.FieldEntityType, emaillog.FieldEntityID, emaillog.FieldCustomerID, emaillog.FieldTemplateKey, emaillog.FieldTrigger, emaillog.FieldFromAddress, emaillog.FieldReplyTo, emaillog.FieldSubject, emaillog.FieldProvider, emaillog.FieldProviderMessageID, emaillog.FieldDeliveryStatus, emaillog.FieldStatusReason, emaillog.FieldIdempotencyKey:
+		case emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldStatus, emaillog.FieldCreatedBy, emaillog.FieldUpdatedBy, emaillog.FieldEnvironmentID, emaillog.FieldEntityType, emaillog.FieldEntityID, emaillog.FieldCustomerID, emaillog.FieldTemplateKey, emaillog.FieldTrigger, emaillog.FieldFromAddress, emaillog.FieldReplyTo, emaillog.FieldSubject, emaillog.FieldProvider, emaillog.FieldProviderMessageID, emaillog.FieldDeliveryStatus, emaillog.FieldStatusReason, emaillog.FieldIdempotencyKey, emaillog.FieldDirection, emaillog.FieldEmailThreadID, emaillog.FieldConnectionID, emaillog.FieldFromName, emaillog.FieldBodyText, emaillog.FieldAnsweredEmailLogID:
 			values[i] = new(sql.NullString)
 		case emaillog.FieldCreatedAt, emaillog.FieldUpdatedAt, emaillog.FieldSentAt, emaillog.FieldDeliveredAt:
 			values[i] = new(sql.NullTime)
@@ -265,6 +279,55 @@ func (_m *EmailLog) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.Metadata = *value
 			}
+		case emaillog.FieldDirection:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field direction", values[i])
+			} else if value.Valid {
+				_m.Direction = types.EmailDirection(value.String)
+			}
+		case emaillog.FieldEmailThreadID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field email_thread_id", values[i])
+			} else if value.Valid {
+				_m.EmailThreadID = new(string)
+				*_m.EmailThreadID = value.String
+			}
+		case emaillog.FieldConnectionID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field connection_id", values[i])
+			} else if value.Valid {
+				_m.ConnectionID = new(string)
+				*_m.ConnectionID = value.String
+			}
+		case emaillog.FieldFromName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field from_name", values[i])
+			} else if value.Valid {
+				_m.FromName = new(string)
+				*_m.FromName = value.String
+			}
+		case emaillog.FieldBodyText:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field body_text", values[i])
+			} else if value.Valid {
+				_m.BodyText = new(string)
+				*_m.BodyText = value.String
+			}
+		case emaillog.FieldAttachments:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field attachments", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Attachments); err != nil {
+					return fmt.Errorf("unmarshal field attachments: %w", err)
+				}
+			}
+		case emaillog.FieldAnsweredEmailLogID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field answered_email_log_id", values[i])
+			} else if value.Valid {
+				_m.AnsweredEmailLogID = new(string)
+				*_m.AnsweredEmailLogID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -385,6 +448,37 @@ func (_m *EmailLog) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("metadata=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))
+	builder.WriteString(", ")
+	builder.WriteString("direction=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Direction))
+	builder.WriteString(", ")
+	if v := _m.EmailThreadID; v != nil {
+		builder.WriteString("email_thread_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.ConnectionID; v != nil {
+		builder.WriteString("connection_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.FromName; v != nil {
+		builder.WriteString("from_name=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.BodyText; v != nil {
+		builder.WriteString("body_text=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("attachments=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Attachments))
+	builder.WriteString(", ")
+	if v := _m.AnsweredEmailLogID; v != nil {
+		builder.WriteString("answered_email_log_id=")
+		builder.WriteString(*v)
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

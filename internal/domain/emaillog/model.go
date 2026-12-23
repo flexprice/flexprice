@@ -8,7 +8,15 @@ import (
 	"github.com/samber/lo"
 )
 
-// EmailLog records one email sent to a customer and its delivery status.
+// MetaSendUncertain marks a mailbox send an earlier attempt may have completed; the console reply queries read it.
+const MetaSendUncertain = "nylas_send_uncertain"
+
+// MetaHeldForConsoleReply marks a mailbox answer recorded while a console reply held the thread's reply state; the
+// state leaves it out until a settlement releases it.
+const MetaHeldForConsoleReply = "held_for_console_reply"
+
+// EmailLog records one email sent to a customer and its delivery status, or one received from a customer in a dunning
+// thread. Rows with EmailThreadID and SentAt set are that thread's messages.
 type EmailLog struct {
 	ID                string                    `json:"id"`
 	EnvironmentID     string                    `json:"environment_id"`
@@ -30,6 +38,16 @@ type EmailLog struct {
 	DeliveredAt       *time.Time                `json:"delivered_at,omitempty"`
 	IdempotencyKey    *string                   `json:"idempotency_key,omitempty"`
 	Metadata          types.Metadata            `json:"metadata,omitempty"`
+	Direction         types.EmailDirection      `json:"direction"`
+	EmailThreadID     *string                   `json:"email_thread_id,omitempty"`
+	// ConnectionID is the connected mailbox that sent or received the email.
+	ConnectionID *string `json:"connection_id,omitempty"`
+	FromName     *string `json:"from_name,omitempty"`
+	// BodyText is what the sender wrote, without the quoted history.
+	BodyText    *string  `json:"body_text,omitempty"`
+	Attachments []string `json:"attachments,omitempty"`
+	// AnsweredEmailLogID is the thread message a console reply answers.
+	AnsweredEmailLogID *string `json:"answered_email_log_id,omitempty"`
 	types.BaseModel
 }
 
@@ -39,26 +57,33 @@ func FromEnt(e *ent.EmailLog) *EmailLog {
 		return nil
 	}
 	return &EmailLog{
-		ID:                e.ID,
-		EnvironmentID:     e.EnvironmentID,
-		EntityType:        e.EntityType,
-		EntityID:          e.EntityID,
-		CustomerID:        e.CustomerID,
-		TemplateKey:       e.TemplateKey,
-		Trigger:           e.Trigger,
-		FromAddress:       e.FromAddress,
-		ReplyTo:           e.ReplyTo,
-		ToAddresses:       e.ToAddresses,
-		CCAddresses:       e.CcAddresses,
-		Subject:           e.Subject,
-		Provider:          e.Provider,
-		ProviderMessageID: e.ProviderMessageID,
-		DeliveryStatus:    e.DeliveryStatus,
-		StatusReason:      e.StatusReason,
-		SentAt:            e.SentAt,
-		DeliveredAt:       e.DeliveredAt,
-		IdempotencyKey:    e.IdempotencyKey,
-		Metadata:          e.Metadata,
+		ID:                 e.ID,
+		EnvironmentID:      e.EnvironmentID,
+		EntityType:         e.EntityType,
+		EntityID:           e.EntityID,
+		CustomerID:         e.CustomerID,
+		TemplateKey:        e.TemplateKey,
+		Trigger:            e.Trigger,
+		FromAddress:        e.FromAddress,
+		ReplyTo:            e.ReplyTo,
+		ToAddresses:        e.ToAddresses,
+		CCAddresses:        e.CcAddresses,
+		Subject:            e.Subject,
+		Provider:           e.Provider,
+		ProviderMessageID:  e.ProviderMessageID,
+		DeliveryStatus:     e.DeliveryStatus,
+		StatusReason:       e.StatusReason,
+		SentAt:             e.SentAt,
+		DeliveredAt:        e.DeliveredAt,
+		IdempotencyKey:     e.IdempotencyKey,
+		Metadata:           e.Metadata,
+		Direction:          e.Direction,
+		EmailThreadID:      e.EmailThreadID,
+		ConnectionID:       e.ConnectionID,
+		FromName:           e.FromName,
+		BodyText:           e.BodyText,
+		Attachments:        e.Attachments,
+		AnsweredEmailLogID: e.AnsweredEmailLogID,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

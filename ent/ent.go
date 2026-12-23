@@ -43,6 +43,7 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -187,6 +188,7 @@ func checkColumn(t, c string) error {
 			customerdeletioncategory.Table:         customerdeletioncategory.ValidColumn,
 			customerdeletionrequest.Table:          customerdeletionrequest.ValidColumn,
 			emaillog.Table:                         emaillog.ValidColumn,
+			emailthread.Table:                      emailthread.ValidColumn,
 			entitlement.Table:                      entitlement.ValidColumn,
 			entitlementgrant.Table:                 entitlementgrant.ValidColumn,
 			entityintegrationmapping.Table:         entityintegrationmapping.ValidColumn,
