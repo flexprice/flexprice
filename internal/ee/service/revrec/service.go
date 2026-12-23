@@ -61,8 +61,8 @@ type UnitFilter struct {
 	CustomerIDs []string
 	// SubscriptionIDs keeps standalone subscriptions' invoices; contracts are not matched by subscription.
 	SubscriptionIDs []string
-	// ReplacesDrafts is set by a recalculation, which rebuilds draft revenue, so an invoice with any is a unit even when
-	// its drafts have earned all of it.
+	// ReplacesDrafts is set by a recalculation, which rebuilds revenue under the current settings, so an invoice that has
+	// earned anything is a unit even when it has earned all of it.
 	ReplacesDrafts bool
 }
 

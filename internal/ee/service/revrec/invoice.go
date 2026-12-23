@@ -174,7 +174,6 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 		balance                       decimal.Decimal
 		billedOn, voidedOn            time.Time
 		offsetting, earned, previewed bool
-		drafted                       bool
 	}
 	ledgers := map[string]*ledger{}
 	for _, sum := range sums {
@@ -197,7 +196,6 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 			l.voidedOn = sum.BusinessDate
 		case types.JournalEventRevenueEarned:
 			l.earned = true
-			l.drafted = l.drafted || sum.EntryStatus == types.JournalEntryStatusDraft
 		}
 	}
 
@@ -205,7 +203,7 @@ func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitF
 	for id, l := range ledgers {
 		voidMonth := time.Date(l.voidedOn.Year(), l.voidedOn.Month(), 1, 0, 0, 0, 0, time.UTC)
 		voidedLater := !l.voidedOn.IsZero() && voidMonth.After(l.billedOn)
-		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.drafted) {
+		if !l.balance.IsZero() || l.offsetting || (voidedLater && !l.earned) || l.previewed || (filter.ReplacesDrafts && l.earned) {
 			ids = append(ids, id)
 		}
 	}

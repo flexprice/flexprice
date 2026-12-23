@@ -54,13 +54,14 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		late,
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
-		billInvoice(ctx, t, journal, inv, 100, 0)
+		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
-	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed: nothing to recognize.
+	// Recent, but billing posted nothing for it (every amount zero) or it has earned all it billed, in a closed month:
+	// nothing to recognize.
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_zero", "subs_standalone", "cust_1", asOf)))
 	earned := newInvoice("inv_earned", "subs_standalone", "cust_1", asOf)
 	require.NoError(t, invoices.CreateWithLineItems(ctx, earned))
-	billInvoice(ctx, t, journal, earned, 100, 100)
+	billInvoice(ctx, t, journal, earned, 100, 100, types.JournalEntryStatusFinalized)
 	// Billed Jan 31 and voided: in February, January's share is still recognized and then reversed; in January, nothing,
 	// though a preview the run saved before the void still has to be replaced.
 	feb10, jan31 := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
@@ -72,7 +73,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		id, voidedOn := v.id, v.voidedOn
 		voided := newInvoice(id, "subs_standalone", "cust_2", asOf)
 		require.NoError(t, invoices.CreateWithLineItems(ctx, voided))
-		billInvoice(ctx, t, journal, voided, 100, 0)
+		billInvoice(ctx, t, journal, voided, 100, 0, types.JournalEntryStatusDraft)
 		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventInvoiceVoided).WithSource(types.RevRecEntityTypeInvoice, id).WithEntryStatus(types.JournalEntryStatusDraft).
 			WithBusinessDate(voidedOn).WithCustomerID(voided.CustomerID).WithCurrency(voided.Currency).
@@ -130,7 +131,7 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		{name: "environment: recent standalone invoices and those changed since last month; not a contract's, an unreadable subscription's, a $0 one, a fully earned one or one voided the month it was billed with no preview",
 			since: weekAgo, want: []string{"inv_late", "inv_offsetting", "inv_other_customer", "inv_standalone", "inv_voided_later", "inv_voided_previewed"}},
 		{name: "customer: all of the customer's standalone invoices with revenue left to earn", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
-		{name: "recalculation: also the invoice its drafts have fully earned, since it rebuilds them", scope: domainJournal.Scope{CustomerID: "cust_1"}, replacesDrafts: true,
+		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"}, replacesDrafts: true,
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
 		{name: "contract: no standalone invoices", scope: domainJournal.Scope{ContractID: "contract_1"}},
 	}
@@ -299,7 +300,7 @@ func TestRecognizerUnitsFilter(t *testing.T) {
 		{ID: "inv_other", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_other"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
-		billInvoice(ctx, t, journal, inv, 100, 0)
+		billInvoice(ctx, t, journal, inv, 100, 0, types.JournalEntryStatusDraft)
 	}
 
 	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, subs, nil)
@@ -341,12 +342,12 @@ func newBillingJournal() (journalsvc.JournalService, *testutil.InMemoryJournalSt
 	return journalsvc.NewJournalService(store, periods), store, periods
 }
 
-// billInvoice posts the invoice's billing entry deferring billed, then a draft recognition earning earned of it.
-func billInvoice(ctx context.Context, t *testing.T, journal journalsvc.JournalService, inv *invoice.Invoice, billed, earned int64) {
+// billInvoice posts the invoice's billing entry deferring billed, then a recognition earning earned of it, both in status.
+func billInvoice(ctx context.Context, t *testing.T, journal journalsvc.JournalService, inv *invoice.Invoice, billed, earned int64, status types.JournalEntryStatus) {
 	date := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	post := func(eventType types.JournalEventType, postings []domainJournal.Posting) {
 		_, err := journal.Post(ctx, domainJournal.NewBuilder(nil).
-			WithEventType(eventType).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(types.JournalEntryStatusDraft).
+			WithEventType(eventType).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(status).
 			WithBusinessDate(date).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
 			WithLines(domainJournal.LinesFrom(postings)).Build())
 		require.NoError(t, err)
