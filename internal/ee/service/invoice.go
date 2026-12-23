@@ -1469,8 +1469,22 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 		return nil
 	}
 	issueDate := lo.FromPtrOr(lo.CoalesceOrEmpty(invoice.IssueDateFor(types.InvoiceBillingReason(inv.BillingReason), inv.PeriodStart, inv.PeriodEnd), inv.IssueDate), finalizedAt)
+	dueFrom := issueDate
 	if issueDate.After(finalizedAt) {
+		// An early cycle invoice is issued when finalized, but stays due as its renewal at period end is.
+		isEarlyCycleDue := false
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
+			subscriptionService := NewSubscriptionService(params)
+			var err error
+			isEarlyCycleDue, err = subscriptionService.IsEarlyCycleDue(ctx, *inv.SubscriptionID)
+			if err != nil {
+				return err
+			}
+		}
 		issueDate = finalizedAt
+		if !isEarlyCycleDue {
+			dueFrom = finalizedAt
+		}
 	}
 
 	sub, err := params.SubRepo.Get(ctx, *inv.SubscriptionID)
@@ -1483,7 +1497,7 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
 	inv.IssueDate = &issueDate
-	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, issueDate))
+	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, dueFrom))
 	return nil
 }
 
@@ -1749,8 +1763,18 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 		return false, nil
 	}
 
+	// A cycle invoice computed before its period end waits for the period to close, unless it is billed early.
+	earlyCycle := false
 	if inv.LastComputedAt != nil && inv.PeriodEnd != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) && inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
-		return false, nil
+		if inv.SubscriptionID == nil {
+			return false, nil
+		}
+		subscriptionService := NewSubscriptionService(s.ServiceParams)
+		isEarlyCycleDue, err := subscriptionService.IsEarlyCycleDue(ctx, *inv.SubscriptionID)
+		if err != nil || !isEarlyCycleDue {
+			return false, err
+		}
+		earlyCycle = true
 	}
 
 	// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
@@ -1765,7 +1789,8 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 	}
 
 	// Cheap check before the gate queries.
-	if invoiceConfig.FinalizationDelaySeconds > 0 {
+	// An early cycle invoice is finalized when it is created, so the customer pays before the next period.
+	if invoiceConfig.FinalizationDelaySeconds > 0 && !earlyCycle {
 		// Cycle delay counts from period close.
 		anchor := *inv.LastComputedAt
 		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
@@ -4555,6 +4580,11 @@ func (s *invoiceService) RecalculateInvoiceAmounts(ctx context.Context, invoiceI
 	} else if inv.AmountRemaining.Equal(decimal.Zero) {
 		s.Logger.Info(ctx, "invoice is fully paid, updating payment status to succeeded", "invoice_id", inv.ID)
 		inv.PaymentStatus = types.PaymentStatusSucceeded
+	}
+
+	// Voiding an adjustment credit note can leave a settled invoice owing money again.
+	if inv.AmountRemaining.IsPositive() && inv.PaymentStatus.IsSettled() {
+		inv.PaymentStatus = types.PaymentStatusPending
 	}
 
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {

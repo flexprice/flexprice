@@ -646,6 +646,8 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			// Schedule billing activities
 			scheduleBillingActivities.ScheduleBillingActivity,
+			// Early cycle invoice activities
+			scheduleBillingActivities.ScheduleEarlyCycleInvoicesActivity,
 			// Subscription billing period activities
 			billingActivities.CheckDraftSubscriptionActivity,
 			billingActivities.CalculatePeriodsActivity,
