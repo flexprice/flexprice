@@ -234,7 +234,7 @@ func (s *InMemoryEmailLogStore) threadMessage(ctx context.Context, threadID, pro
 }
 
 // RecordThreadMessage drops a provider message the thread holds already, or one stored for the same provider
-// elsewhere, as the two unique indexes on email_logs do.
+// elsewhere, as the unique (provider, provider_message_id) index on email_logs does.
 func (s *InMemoryEmailLogStore) RecordThreadMessage(ctx context.Context, e *emaillog.EmailLog) (string, bool, error) {
 	threadID, providerMessageID := lo.FromPtr(e.EmailThreadID), lo.FromPtr(e.ProviderMessageID)
 	if m := s.threadMessage(ctx, threadID, providerMessageID); m != nil {
