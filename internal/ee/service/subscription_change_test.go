@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	walletdomain "github.com/flexprice/flexprice/internal/domain/wallet"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -540,6 +541,133 @@ func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionLateral() {
 	require.NoError(s.T(), err)
 	assert.NotNil(s.T(), response)
 	assert.Equal(s.T(), types.SubscriptionChangeTypeLateral, response.ChangeType)
+}
+
+func (s *SubscriptionChangeServiceTestSuite) TestPreviewQuotesPricesExecuteAttaches() {
+	type planPrice struct {
+		amount   int64
+		currency string
+		period   types.BillingPeriod
+		count    int
+	}
+
+	tests := []struct {
+		name          string
+		planPrices    []planPrice
+		requestPeriod types.BillingPeriod
+	}{
+		{
+			name: "price on another period is not quoted",
+			planPrices: []planPrice{
+				{amount: 20, currency: "usd", period: types.BILLING_PERIOD_MONTHLY, count: 1},
+				{amount: 200, currency: "usd", period: types.BILLING_PERIOD_ANNUAL, count: 1},
+			},
+			requestPeriod: types.BILLING_PERIOD_MONTHLY,
+		},
+		{
+			name: "requested period is quoted, not the current one",
+			planPrices: []planPrice{
+				{amount: 20, currency: "usd", period: types.BILLING_PERIOD_MONTHLY, count: 1},
+				{amount: 200, currency: "usd", period: types.BILLING_PERIOD_ANNUAL, count: 1},
+			},
+			requestPeriod: types.BILLING_PERIOD_ANNUAL,
+		},
+		{
+			name: "price in another currency is not quoted",
+			planPrices: []planPrice{
+				{amount: 20, currency: "usd", period: types.BILLING_PERIOD_MONTHLY, count: 1},
+				{amount: 18, currency: "eur", period: types.BILLING_PERIOD_MONTHLY, count: 1},
+			},
+			requestPeriod: types.BILLING_PERIOD_MONTHLY,
+		},
+		{
+			name: "multi-year prices follow execute",
+			planPrices: []planPrice{
+				{amount: 20, currency: "usd", period: types.BILLING_PERIOD_MONTHLY, count: 1},
+				{amount: 200, currency: "usd", period: types.BILLING_PERIOD_ANNUAL, count: 1},
+				{amount: 380, currency: "usd", period: types.BILLING_PERIOD_ANNUAL, count: 2},
+				{amount: 540, currency: "usd", period: types.BILLING_PERIOD_ANNUAL, count: 3},
+			},
+			requestPeriod: types.BILLING_PERIOD_ANNUAL,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+
+			targetPlan := &plan.Plan{
+				ID:        types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN),
+				Name:      "Target",
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, targetPlan))
+			for _, planPrice := range tt.planPrices {
+				s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+					ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+					Amount:             decimal.NewFromInt(planPrice.amount),
+					Currency:           planPrice.currency,
+					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+					EntityID:           targetPlan.ID,
+					Type:               types.PRICE_TYPE_FIXED,
+					BillingPeriod:      planPrice.period,
+					BillingPeriodCount: planPrice.count,
+					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+					BillingCadence:     types.BILLING_CADENCE_RECURRING,
+					InvoiceCadence:     types.InvoiceCadenceAdvance,
+					BaseModel:          types.GetDefaultBaseModel(ctx),
+				}))
+			}
+
+			currentPlan := s.createTestPlan("Current", decimal.NewFromInt(10))
+			sub := s.createTestSubscription(currentPlan.ID, s.createTestCustomer().ID)
+			req := s.createSubscriptionChangeRequest(targetPlan.ID, types.ProrationBehaviorNone)
+			req.BillingPeriod = tt.requestPeriod
+
+			preview, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, req)
+			s.Require().NoError(err)
+			executed, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+			s.Require().NoError(err)
+
+			var quoted []string
+			for _, line := range preview.NextInvoicePreview.LineItems {
+				quoted = append(quoted, line.Amount.String())
+			}
+
+			_, attachedLines, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, executed.NewSubscription.ID)
+			s.Require().NoError(err)
+			var attached []string
+			attachedTotal := decimal.Zero
+			for _, line := range attachedLines {
+				attachedPrice, err := s.GetStores().PriceRepo.Get(ctx, line.PriceID)
+				s.Require().NoError(err)
+				attached = append(attached, attachedPrice.Amount.String())
+				attachedTotal = attachedTotal.Add(attachedPrice.Amount)
+			}
+
+			s.Require().NotEmpty(attached)
+			s.ElementsMatch(attached, quoted)
+			s.Equal(attachedTotal.String(), preview.NextInvoicePreview.Total.String())
+		})
+	}
+}
+
+// A change execute refuses must not be quoted.
+func (s *SubscriptionChangeServiceTestSuite) TestPreviewRefusesPlanWithoutMatchingPrice() {
+	ctx := s.GetContext()
+
+	currentPlan := s.createTestPlan("Current", decimal.NewFromInt(10))
+	yearlyPlan := s.createTestPlanWithBilling("Yearly", decimal.NewFromInt(200), types.BILLING_PERIOD_ANNUAL)
+	sub := s.createTestSubscription(currentPlan.ID, s.createTestCustomer().ID)
+	req := s.createSubscriptionChangeRequest(yearlyPlan.ID, types.ProrationBehaviorNone)
+
+	_, previewErr := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, req)
+	_, executeErr := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, sub.ID, req)
+
+	s.Require().True(ierr.IsValidation(executeErr))
+	s.ErrorContains(executeErr, "no prices found for entity")
+	s.EqualError(previewErr, executeErr.Error())
 }
 
 func (s *SubscriptionChangeServiceTestSuite) TestCreateSubscriptionHonoursPreGeneratedID() {
@@ -1668,6 +1796,14 @@ func (s *SubscriptionChangeServiceTestSuite) TestUpgradeWithCreateProrations() {
 	s.Run("preview/next_invoice_total_net_of_credit", func() {
 		require.NotNil(s.T(), previewResp.NextInvoicePreview)
 		s.assertAmountNear(decimal.NewFromFloat(2000).Sub(credit), previewResp.NextInvoicePreview.Total, 1.0, "next invoice total")
+	})
+
+	s.Run("preview/period_end_quotes_full_price", func() {
+		periodEndReq := req
+		periodEndReq.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
+		periodEndPreview, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, sub.ID, periodEndReq)
+		s.Require().NoError(err)
+		s.Equal("2000", periodEndPreview.NextInvoicePreview.Total.String())
 	})
 
 	// --- Execute ---
