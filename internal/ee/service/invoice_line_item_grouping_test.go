@@ -1,0 +1,293 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_application"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+)
+
+func groupingDay(d int) time.Time { return time.Date(2026, 6, d, 0, 0, 0, 0, time.UTC) }
+
+func groupingUsage(id, priceID, meterID string, from, to int, quantity, amount int64) *invoice.InvoiceLineItem {
+	return &invoice.InvoiceLineItem{
+		ID: id, SubscriptionID: lo.ToPtr("sub"), EntityID: lo.ToPtr("plan"), EntityType: lo.ToPtr("plan"),
+		PriceID: lo.ToPtr(priceID), MeterID: lo.ToPtr(meterID), PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+		DisplayName: lo.ToPtr("Speech to text"), Currency: "inr",
+		Quantity: decimal.NewFromInt(quantity), Amount: decimal.NewFromInt(amount),
+		PeriodStart: lo.ToPtr(groupingDay(from)), PeriodEnd: lo.ToPtr(groupingDay(to)),
+	}
+}
+
+func groupingFixed(id, priceID string, from, to int, quantity, amount int64) *invoice.InvoiceLineItem {
+	line := groupingUsage(id, priceID, "", from, to, quantity, amount)
+	line.MeterID = nil
+	line.PriceType = lo.ToPtr(string(types.PRICE_TYPE_FIXED))
+	line.DisplayName = lo.ToPtr("Seats")
+	return line
+}
+
+// setupGroupingCatalog adds a price lineage (v1 is the root, v2 and v3 its versions) and meters whose
+// quantities do and do not add up over time.
+func (s *InvoiceServiceSuite) setupGroupingCatalog() {
+	ctx := s.GetContext()
+	for id, aggregation := range map[string]types.AggregationType{
+		"minutes": types.AggregationSum,
+		"peak":    types.AggregationMax,
+		"users":   types.AggregationCountUnique,
+	} {
+		s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+			ID: id, Aggregation: meter.Aggregation{Type: aggregation}, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	for _, p := range []*price.Price{
+		{ID: "v1"},
+		{ID: "v2", ParentPriceID: "v1"},
+		{ID: "v3", ParentPriceID: "v1"},
+		{ID: "other"},
+		{ID: "hourly_peak", BucketSize: types.WindowSizeHour},
+	} {
+		p.BaseModel = types.GetDefaultBaseModel(ctx)
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
+	}
+}
+
+func (s *InvoiceServiceSuite) TestGroupLineItems() {
+	s.setupGroupingCatalog()
+	with := func(line *invoice.InvoiceLineItem, edit func(*invoice.InvoiceLineItem)) *invoice.InvoiceLineItem {
+		edit(line)
+		return line
+	}
+
+	tests := []struct {
+		name  string
+		lines []*invoice.InvoiceLineItem
+		want  string // rows in order, combined ids joined by "+"; empty when nothing combines
+	}{
+		{"usage over price versions", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 100, 200), groupingUsage("b", "v2", "minutes", 11, 21, 80, 240), groupingUsage("c", "v3", "minutes", 21, 30, 50, 200),
+		}, "a+b+c"},
+		{"usage on one meter under unrelated prices", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1), groupingUsage("b", "other", "minutes", 11, 21, 1, 1),
+		}, "a+b"},
+		{"fixed charge over price versions", []*invoice.InvoiceLineItem{
+			groupingFixed("a", "v1", 1, 11, 5, 50), groupingFixed("b", "v2", 11, 30, 5, 90),
+		}, "a+b"},
+		{"fixed charges with unrelated prices", []*invoice.InvoiceLineItem{
+			groupingFixed("a", "v1", 1, 11, 5, 50), groupingFixed("b", "other", 11, 30, 5, 90),
+		}, ""},
+		{"row takes its first line's place and orders sources by period", []*invoice.InvoiceLineItem{
+			groupingFixed("x", "other", 1, 30, 1, 1), groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), groupingFixed("y", "hourly_peak", 1, 30, 1, 1), groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+		}, "x a+b y"},
+		{"entitlement-covered usage at no charge", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 0, 0), groupingUsage("b", "v2", "minutes", 11, 21, 80, 240),
+		}, "a+b"},
+		{"charges over the same days", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 12, 1, 1), groupingUsage("b", "other", "minutes", 11, 21, 1, 1),
+		}, ""},
+		{"overage combines apart from normal usage", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+			with(groupingUsage("a_over", "v1", "minutes", 1, 11, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.Metadata = types.Metadata{types.MetadataKeyIsOverage: types.MetadataValueTrue}
+			}),
+			groupingUsage("b", "v2", "minutes", 11, 21, 1, 1),
+			with(groupingUsage("b_over", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.Metadata = types.Metadata{types.MetadataKeyIsOverage: types.MetadataValueTrue}
+			}),
+		}, "a+b a_over+b_over"},
+		{"distinct count", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "users", 1, 11, 10, 1), groupingUsage("b", "v2", "users", 11, 21, 10, 1),
+		}, ""},
+		{"peak over the whole period", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "peak", 1, 11, 10, 1), groupingUsage("b", "v2", "peak", 11, 21, 10, 1),
+		}, ""},
+		{"peak summed over hourly buckets", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "hourly_peak", "peak", 1, 11, 10, 1), groupingUsage("b", "hourly_peak", "peak", 11, 21, 10, 1),
+		}, "a+b"},
+		{"plan and add-on", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+			with(groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.EntityID, l.EntityType = lo.ToPtr("addon"), lo.ToPtr("addon")
+			}),
+		}, ""},
+		{"child subscription", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+			with(groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) { l.SubscriptionID = lo.ToPtr("child") }),
+		}, ""},
+		{"line with its own commitment", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+			with(groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) { l.CommitmentInfo = &types.CommitmentInfo{} }),
+		}, ""},
+		{"commitment overage names no commitment", []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
+			with(groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), func(l *invoice.InvoiceLineItem) {
+				l.Metadata = types.Metadata{types.MetadataKeyCommitmentLineKind: string(types.CommitmentLineOverage)}
+			}),
+		}, ""},
+		{"credit", []*invoice.InvoiceLineItem{
+			groupingFixed("a", "v1", 1, 11, 5, 50), groupingFixed("b", "v1", 11, 30, 5, -20),
+		}, ""},
+		{"proration line names no catalogue entity", []*invoice.InvoiceLineItem{
+			groupingFixed("a", "v1", 1, 11, 5, 50),
+			with(groupingFixed("b", "v1", 11, 30, 5, 20), func(l *invoice.InvoiceLineItem) { l.EntityID, l.EntityType = nil, nil }),
+		}, ""},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: tt.lines})
+
+			s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
+
+			var rows []string
+			for _, row := range inv.GroupedLineItems {
+				if row.IsCombined() {
+					rows = append(rows, strings.Join(row.LineItemIDs, "+"))
+				} else {
+					rows = append(rows, row.ID)
+				}
+			}
+			s.Equal(tt.want, strings.Join(rows, " "))
+			s.Len(inv.LineItems, len(tt.lines), "billed lines stay as they are")
+		})
+	}
+}
+
+func (s *InvoiceServiceSuite) TestGroupedRowSumsItsLines() {
+	s.setupGroupingCatalog()
+	line := func(id, priceID string, from, to int, quantity, amount, included, discount, invoiceDiscount, credits int64, metadata types.Metadata) *invoice.InvoiceLineItem {
+		l := groupingUsage(id, priceID, "minutes", from, to, quantity, amount)
+		l.AdjustedEntitlementQuantity = lo.ToPtr(decimal.NewFromInt(included))
+		l.LineItemDiscount = decimal.NewFromInt(discount)
+		l.InvoiceLevelDiscount = decimal.NewFromInt(invoiceDiscount)
+		l.PrepaidCreditsApplied = decimal.NewFromInt(credits)
+		l.PriceUnitAmount = lo.ToPtr(decimal.NewFromInt(amount * 10))
+		l.CustomCurrency = &types.CustomCurrencyLineItem{Amount: decimal.NewFromInt(amount * 100)}
+		l.FxConversion = &types.FxConversion{ChargeCurrency: "usd", Source: types.FxConversionSource{Net: decimal.NewFromInt(amount)}}
+		l.SubscriptionLineItemID = lo.ToPtr("sli_" + id)
+		l.Metadata = metadata
+		return l
+	}
+	inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: []*invoice.InvoiceLineItem{
+		line("a", "v1", 1, 11, 100, 200, 10, 20, 1, 5, types.Metadata{"description": "STT", "grant": "1"}),
+		line("b", "v2", 11, 21, 80, 240, 20, 15, 2, 6, types.Metadata{"description": "STT", "grant": "2"}),
+		line("c", "v3", 21, 30, 50, 200, 30, 5, 3, 7, types.Metadata{"description": "STT", "grant": "3"}),
+	}})
+	breakdown := func(source string, cost, usage string, count int) dto.UsageBreakdownItem {
+		return dto.NewUsageBreakdownItem(map[string]string{"source": source}, decimal.RequireFromString(cost), decimal.RequireFromString(usage), count)
+	}
+	inv.LineItems[0].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("web", "1.004", "60.004", 2)}
+	inv.LineItems[1].UsageBreakdown = []dto.UsageBreakdownItem{breakdown("api", "3", "20", 1), breakdown("web", "1.004", "60.004", 3)}
+
+	s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
+
+	s.Require().Len(inv.GroupedLineItems, 1)
+	row := inv.GroupedLineItems[0]
+	s.Equal("230", row.Quantity.String())
+	s.Equal("640", row.Amount.String())
+	s.Equal("60", row.AdjustedEntitlementQuantity.String())
+	s.Equal("40", row.LineItemDiscount.String())
+	s.Equal("6", row.InvoiceLevelDiscount.String())
+	s.Equal("18", row.PrepaidCreditsApplied.String())
+	s.Equal("6400", row.PriceUnitAmount.String())
+	s.Equal("64000", row.CustomCurrency.Amount.String())
+	s.Equal("640", row.FxConversion.Source.Net.String())
+	s.Equal(groupingDay(1), *row.PeriodStart)
+	s.Equal(groupingDay(30), *row.PeriodEnd)
+
+	s.Equal([]string{"a", "b", "c"}, row.LineItemIDs)
+	s.Equal("c", row.ID)
+	s.True(row.HasMultipleRates())
+	s.Nil(row.SubscriptionLineItemID)
+	s.Equal(types.Metadata{"description": "STT"}, row.Metadata, "only what every line agrees on")
+
+	s.Require().Len(row.UsageBreakdown, 2)
+	s.Equal(map[string]string{"source": "web"}, row.UsageBreakdown[0].GroupedBy)
+	s.Equal("120.01", lo.FromPtr(row.UsageBreakdown[0].Usage), "summed before rounding")
+	s.Equal("2.01", row.UsageBreakdown[0].Cost)
+	s.Equal(5, lo.FromPtr(row.UsageBreakdown[0].EventCount))
+	s.Equal("20.00", lo.FromPtr(row.UsageBreakdown[1].Usage))
+
+	s.Equal("200", inv.LineItems[0].Amount.String(), "billed lines keep their amounts")
+	s.Equal("3", inv.LineItems[2].Metadata["grant"])
+}
+
+// A fixed charge's quantity sums like mergeIntoLineItem's, so one price over several months keeps its rate.
+func (s *InvoiceServiceSuite) TestGroupedFixedRowKeepsOneRate() {
+	s.setupGroupingCatalog()
+	inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: []*invoice.InvoiceLineItem{
+		groupingFixed("jan", "v1", 1, 10, 5, 100), groupingFixed("feb", "v1", 10, 20, 5, 100), groupingFixed("mar", "v1", 20, 30, 5, 100),
+	}})
+
+	s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
+
+	s.Require().Len(inv.GroupedLineItems, 1)
+	row := inv.GroupedLineItems[0]
+	s.Equal("15", row.Quantity.String())
+	s.Equal("300", row.Amount.String())
+	s.Equal("v1", lo.FromPtr(row.PriceID))
+	s.False(row.HasMultipleRates())
+}
+
+func (s *InvoiceServiceSuite) TestInvoiceAndPDFShowOneRowPerCharge() {
+	s.setupGroupingCatalog()
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().TenantRepo.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Acme"}))
+	s.Require().NoError(s.GetStores().CouponRepo.Create(ctx, &coupon.Coupon{ID: "launch", Name: "Launch", Type: types.CouponTypeFixed, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	inv := &invoice.Invoice{
+		ID: "inv_grouped", CustomerID: s.testData.customer.ID, InvoiceType: types.InvoiceTypeOneOff, Currency: "inr",
+		InvoiceStatus: types.InvoiceStatusFinalized, Subtotal: decimal.NewFromInt(640), TotalDiscount: decimal.NewFromInt(40),
+		TotalTax: decimal.NewFromInt(108), Total: decimal.NewFromInt(708), BaseModel: types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{
+			groupingUsage("a", "v1", "minutes", 1, 11, 100, 200), groupingUsage("b", "v2", "minutes", 11, 21, 80, 240), groupingUsage("c", "v3", "minutes", 21, 30, 50, 200),
+		},
+	}
+	for _, line := range inv.LineItems {
+		line.BaseModel = types.GetDefaultBaseModel(ctx)
+	}
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, inv))
+	for lineID, discount := range map[string]int64{"a": 20, "b": 15, "c": 5} {
+		s.Require().NoError(s.GetStores().CouponApplicationRepo.Create(ctx, &coupon_application.CouponApplication{
+			ID: "ca_" + lineID, CouponID: "launch", InvoiceID: inv.ID, InvoiceLineItemID: lo.ToPtr(lineID), Currency: "inr",
+			DiscountType: types.CouponTypeFixed, DiscountedAmount: decimal.NewFromInt(discount), BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	svc := s.service.(*invoiceService)
+
+	got, err := svc.GetInvoice(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Len(got.LineItems, 3)
+	s.Require().Len(got.GroupedLineItems, 1)
+
+	data, _, _, err := svc.invoicePDFData(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Require().Len(data.LineItems, 1)
+	s.Equal(640.0, data.LineItems[0].Amount)
+	s.Equal(230.0, data.LineItems[0].Quantity)
+	s.Equal(640.0, data.Subtotal)
+	s.Require().Len(data.AppliedDiscounts, 1)
+	s.Equal(40.0, data.AppliedDiscounts[0].DiscountAmount)
+	s.Equal("Speech to text", data.AppliedDiscounts[0].LineItemRef)
+
+	settingsSvc := NewSettingsService(svc.ServiceParams).(*settingsService)
+	config, err := svc.getInvoiceConfig(ctx)
+	s.Require().NoError(err)
+	config.GroupLineItems = false
+	s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, config))
+
+	got, err = svc.GetInvoice(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Empty(got.GroupedLineItems)
+	data, _, _, err = svc.invoicePDFData(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Len(data.LineItems, 3)
+	s.Len(data.AppliedDiscounts, 3)
+}

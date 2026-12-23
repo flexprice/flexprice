@@ -52,6 +52,11 @@ func TestInvoiceChargeGroups(t *testing.T) {
 	assert.Equal(t, "$50.00 × 3", groups[1].Lines[0].Detail)
 	assert.Equal(t, "Other charges", groups[2].Name)
 
+	repriced := line("Seats", "Growth", "plan", "FIXED", 125, 10, 0)
+	repriced.LineItemIDs = []string{"before", "after"}
+	groups, _, _ = invoiceChargeGroups([]*dto.InvoiceLineItemResponse{repriced}, money)
+	assert.Equal(t, "Multiple rates × 10", groups[0].Lines[0].Detail, "$12.50 was never a price")
+
 	var many []*dto.InvoiceLineItemResponse
 	for range 12 {
 		many = append(many, line("Seat", "Team", "plan", "FIXED", 10, 1, 0))

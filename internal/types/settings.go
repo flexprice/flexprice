@@ -608,6 +608,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		AutoFinalize:                           true,
 		IncludeZeroValueLineItems:              false,
 		AutoProcess:                            true,
+		GroupLineItems:                         true,
 	}
 
 	defaultSubscriptionConfig := SubscriptionConfig{

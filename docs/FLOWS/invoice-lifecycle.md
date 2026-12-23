@@ -20,6 +20,17 @@ Manual / API-driven issuance, automated billing schedules, PSP webhooks promptin
 - **Due date** counts from the issue date. **`finalized_at`** stays the audit time of finalization.
 - The `invoice_finalized` journal entry and Stripe's `effective_at` use the issue date.
 
+## Billed lines and displayed rows
+
+A charge is billed as one line item per price version and charge period, so a price change adds lines. Customers see one row per charge instead: `InvoiceResponse.grouped_line_items`, computed on read in `internal/ee/service/invoice_line_item_grouping.go` and used by the PDF, the invoice emails and the portal. Nothing is stored.
+
+- Usage combines by meter, fixed charges by root price, within one subscription and plan or add-on. Subscription line items play no part.
+- Amounts, quantities, discounts, prepaid credits and entitlement quantities are summed. A row whose lines have different prices has no `price_id`; never show `amount / quantity` as its rate.
+- These stay as billed: lines whose periods overlap, meters that do not add up over time (peak, latest, average, distinct count), commitment and instalment lines, credits, and proration and one-off lines. Overage combines apart from normal usage.
+- `line_items` stay the record. Credit notes, line edits, revenue recognition, webhooks and provider syncs read those.
+- `invoice_config.group_line_items` (default true) turns it off for an environment. A stored PDF keeps the rows it was rendered with.
+- The subscription's `line_item_grouping` is separate: it decides how many lines are stored for a charge shorter than the billing period.
+
 Temporal integration points noted in hotspots: **`internal/api/v1/invoice`** directly references global Temporal service at certain operations.
 
 ## Modules touched

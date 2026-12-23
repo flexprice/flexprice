@@ -474,6 +474,8 @@ type InvoiceConfig struct {
 	IncludeZeroValueLineItems              bool                `json:"include_zero_value_line_items"`                         // Keep usage line items with zero quantity and zero amount on the invoice. Skipped by default.
 	// When false, period-end drafts are not computed.
 	AutoProcess bool `json:"auto_process"`
+	// When false, invoices, PDFs and emails show every billed line item instead of one row per charge.
+	GroupLineItems bool `json:"group_line_items"`
 }
 
 // Validate implements SettingConfig interface
