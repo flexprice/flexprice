@@ -76,10 +76,12 @@ func (s *InMemoryEmailThreadStore) CloseForEntity(ctx context.Context, entityTyp
 func (s *InMemoryEmailThreadStore) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t, ok := s.threads[threadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		t.LastMessageAt = laterOf(t.LastMessageAt, &at)
-		t.UpdatedAt = clock.Now()
+	t, ok := s.threads[threadID]
+	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+		return errThreadNotFound()
 	}
+	t.LastMessageAt = laterOf(t.LastMessageAt, &at)
+	t.UpdatedAt = clock.Now()
 	return nil
 }
 
@@ -87,11 +89,8 @@ func (s *InMemoryEmailThreadStore) GetInvoiceID(ctx context.Context, threadID st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.threads[threadID]
-	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		return "", ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
-	}
-	if t.EntityType != types.SystemEntityTypeInvoice {
-		return "", ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
+	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.EntityType != types.SystemEntityTypeInvoice {
+		return "", errThreadNotFound()
 	}
 	return t.EntityID, nil
 }
@@ -124,7 +123,11 @@ func (s *InMemoryEmailThreadStore) RecomputeReplyState(ctx context.Context, thre
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t, ok := s.threads[threadID]; ok && threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+	t, ok := s.threads[threadID]
+	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+		return errThreadNotFound()
+	}
+	if t.AwaitingReply != awaiting || !sameTime(t.LastExchangeAt, at) {
 		t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaiting, at, clock.Now()
 	}
 	return nil
@@ -203,8 +206,12 @@ func (s *InMemoryEmailThreadStore) UnmatchedGrantThread(context.Context, string,
 }
 
 // LatestUnrecordedMessage needs the console reply logs; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) LatestUnrecordedMessage(context.Context, string, time.Time, time.Duration) (*emailthread.LatestMessage, error) {
+func (s *InMemoryEmailThreadStore) LatestUnrecordedMessage(context.Context, string, string, time.Time, time.Duration) (*emailthread.LatestMessage, error) {
 	return nil, notEmulated()
+}
+
+func errThreadNotFound() error {
+	return ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
 }
 
 func notEmulated() error {
@@ -216,4 +223,8 @@ func laterOf(a, b *time.Time) *time.Time {
 		return b
 	}
 	return a
+}
+
+func sameTime(a, b *time.Time) bool {
+	return (a == nil) == (b == nil) && (a == nil || a.Equal(*b))
 }

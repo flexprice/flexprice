@@ -226,7 +226,7 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 }
 
 func (r *emailLogRepository) SwitchSender(ctx context.Context, e *domainEmailLog.EmailLog) error {
-	span := StartRepositorySpan(ctx, "email_log", "switch_sender", map[string]interface{}{"email_log_id": e.ID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "switch_sender", map[string]interface{}{"email_log_id": e.ID})
 	defer FinishSpan(span)
 
 	update := r.client.Writer(ctx).EmailLog.UpdateOneID(e.ID).
@@ -369,7 +369,7 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 }
 
 func (r *emailLogRepository) RecordThreadMessage(ctx context.Context, e *domainEmailLog.EmailLog) (string, bool, error) {
-	span := StartRepositorySpan(ctx, "email_log", "record_thread_message", map[string]interface{}{"email_thread_id": lo.FromPtr(e.EmailThreadID)})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "record_thread_message", map[string]interface{}{"email_thread_id": lo.FromPtr(e.EmailThreadID)})
 	defer FinishSpan(span)
 
 	id, recorded, err := r.recordThreadMessage(ctx, e)
@@ -443,7 +443,7 @@ func (r *emailLogRepository) threadMessageID(ctx context.Context, threadID, prov
 
 // MarkMessageSent rewrites the row's kind with its direction, since the stored copy was taken for the customer's.
 func (r *emailLogRepository) MarkMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (bool, error) {
-	span := StartRepositorySpan(ctx, "email_log", "mark_thread_message_sent", map[string]interface{}{"email_thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "mark_thread_message_sent", map[string]interface{}{"email_thread_id": threadID})
 	defer FinishSpan(span)
 
 	res, err := r.client.Writer(ctx).ExecContext(ctx, `
@@ -469,7 +469,7 @@ func (r *emailLogRepository) MarkMessageSent(ctx context.Context, threadID, prov
 }
 
 func (r *emailLogRepository) SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error {
-	span := StartRepositorySpan(ctx, "email_log", "supersede_mailbox_copy", map[string]interface{}{"email_thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "supersede_mailbox_copy", map[string]interface{}{"email_thread_id": threadID})
 	defer FinishSpan(span)
 
 	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
@@ -486,17 +486,22 @@ func (r *emailLogRepository) SupersedeMailboxCopy(ctx context.Context, threadID,
 }
 
 func (r *emailLogRepository) SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
-	span := StartRepositorySpan(ctx, "email_log", "set_thread_answer_held", map[string]interface{}{"email_thread_id": threadID, "held": held})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "set_thread_answer_held", map[string]interface{}{"email_thread_id": threadID, "held": held})
 	defer FinishSpan(span)
 
-	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
+	res, err := r.client.Writer(ctx).ExecContext(ctx, `
 		UPDATE email_logs
 		SET metadata = CASE WHEN $5 THEN coalesce(metadata, '{}'::jsonb) || jsonb_build_object($6::text, 'true')
 		                    ELSE metadata - $6::text END
 		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND id = $4`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, id, held, domainEmailLog.MetaHeldForConsoleReply); err != nil {
+		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, id, held, domainEmailLog.MetaHeldForConsoleReply)
+	if err != nil {
 		SetSpanError(span, err)
 		return dbError(err, "Failed to update the email")
+	}
+	if err := requireRowAffected(res, "Email was not found in the thread"); err != nil {
+		SetSpanError(span, err)
+		return err
 	}
 	SetSpanSuccess(span)
 	return nil
@@ -506,7 +511,7 @@ func (r *emailLogRepository) SetAnswerHeld(ctx context.Context, threadID, id str
 // email logs, so they live here.
 
 func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
-	span := StartRepositorySpan(ctx, "email_log", "console_reply_in_flight", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "console_reply_in_flight", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
@@ -532,7 +537,7 @@ func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID 
 }
 
 func (r *emailLogRepository) UncertainConsoleAnswer(ctx context.Context, threadID string, window time.Duration) (string, bool, error) {
-	span := StartRepositorySpan(ctx, "email_log", "uncertain_console_answer", map[string]interface{}{"thread_id": threadID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "uncertain_console_answer", map[string]interface{}{"thread_id": threadID})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
@@ -561,10 +566,11 @@ func (r *emailLogRepository) UncertainConsoleAnswer(ctx context.Context, threadI
 	return answered, found, nil
 }
 
-// ListUnrecordedThreads is one of the email dispatcher's cross-tenant reads (root AGENTS.md, Multi-tenancy), served
-// by the small partial index on the mark.
+// ListUnrecordedThreads reads ids across tenants for a maintenance sweep, which must scope each follow-up to the
+// row's tenant and environment and join the root AGENTS.md Multi-tenancy list with its caller. Served by the
+// small partial index on the mark.
 func (r *emailLogRepository) ListUnrecordedThreads(ctx context.Context, limit int) ([]*domainEmailLog.EmailLog, error) {
-	span := StartRepositorySpan(ctx, "email_log", "list_unrecorded_threads", map[string]interface{}{"limit": limit})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "list_unrecorded_threads", map[string]interface{}{"limit": limit})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).EmailLog.Query().
@@ -587,9 +593,10 @@ func (r *emailLogRepository) ListUnrecordedThreads(ctx context.Context, limit in
 	return domainEmailLog.FromEntList(rows), nil
 }
 
-// ListStalledConsoleReplies is one of the email dispatcher's cross-tenant reads (root AGENTS.md, Multi-tenancy).
+// ListStalledConsoleReplies reads ids across tenants for a maintenance sweep, under the same rule as
+// ListUnrecordedThreads.
 func (r *emailLogRepository) ListStalledConsoleReplies(ctx context.Context, age time.Duration, limit int) ([]*domainEmailLog.EmailLog, error) {
-	span := StartRepositorySpan(ctx, "email_log", "list_stalled_console_replies", map[string]interface{}{"limit": limit})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "list_stalled_console_replies", map[string]interface{}{"limit": limit})
 	defer FinishSpan(span)
 
 	rows, err := r.client.Writer(ctx).EmailLog.Query().

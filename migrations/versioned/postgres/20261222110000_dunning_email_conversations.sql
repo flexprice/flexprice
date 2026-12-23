@@ -95,9 +95,10 @@ END $$;
 
 -- migrate:down
 --
+-- Destructive once conversations are stored: received emails, bodies, attachments and threads are
+-- dropped, and received rows left behind read as sent. Export them before rolling back.
 -- provider_message_id stays varchar(255): narrowing it fails once a longer id is stored.
--- The old connections index gets its name back only if it still exists,
--- that is when 20261222110020 never dropped it.
+-- The old connections index gets its name back once 20261222110020's down has rebuilt it.
 
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';

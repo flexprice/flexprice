@@ -10,9 +10,16 @@ DROP INDEX CONCURRENTLY IF EXISTS idx_connections_owner_provider_old;
 
 -- migrate:down transaction:false
 --
--- Not recreated: once an owner has several Nylas mailboxes, it cannot be built.
--- To restore it, archive the extra mailboxes, then run this by hand, off the deploy path:
+-- Rebuild the old index before 20261222110010's down drops the new one, so connections never
+-- lose their one-per-owner rule. It cannot be built while an owner has several published Nylas
+-- mailboxes: the rollback then stops here with the new index still enforcing the rule.
+-- Archive the extra mailboxes before retrying.
 --
---   CREATE UNIQUE INDEX CONCURRENTLY idx_connections_owner_provider_old
---     ON connections (tenant_id, environment_id, billing_entity_id, provider_type)
---     WHERE (((status)::text = 'published'::text) AND (billing_entity_id IS NOT NULL));
+-- statement_timeout must be 0: a killed or failed build leaves an INVALID index holding the name.
+-- No IF NOT EXISTS, so a retry fails loudly. To retry, first confirm it is invalid and drop it:
+--   SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_connections_owner_provider_old'::regclass;
+--   DROP INDEX CONCURRENTLY IF EXISTS idx_connections_owner_provider_old;
+
+CREATE UNIQUE INDEX CONCURRENTLY idx_connections_owner_provider_old
+  ON connections (tenant_id, environment_id, billing_entity_id, provider_type)
+  WHERE (((status)::text = 'published'::text) AND (billing_entity_id IS NOT NULL));
