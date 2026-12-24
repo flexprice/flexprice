@@ -21,6 +21,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -4749,6 +4750,10 @@ func (s *invoiceService) reconcileLineItems(
 	inv *invoice.Invoice,
 	newLineItemReqs []dto.CreateInvoiceLineItemRequest,
 ) ([]*invoice.InvoiceLineItem, error) {
+	if err := s.setLineProducts(ctx, newLineItemReqs); err != nil {
+		return nil, err
+	}
+
 	existing := inv.LineItems
 
 	// Determine whether any existing item has sub_line_item_id (update-in-place eligible)
@@ -4905,6 +4910,54 @@ func (s *invoiceService) reconcileLineItems(
 	result = append(result, toUpdate...)
 	result = append(result, toInsert...)
 	return result, nil
+}
+
+// setLineProducts sets each computed line's product: the commitment's on a line that bills a commitment and no
+// subscription line (true-up, instalment, settlement, cancellation fee), the price's on any other line with a price.
+func (s *invoiceService) setLineProducts(ctx context.Context, reqs []dto.CreateInvoiceLineItemRequest) error {
+	var priceIDs, commitmentIDs []string
+	for _, req := range reqs {
+		if req.CommitmentID != nil && req.SubscriptionLineItemID == nil {
+			commitmentIDs = append(commitmentIDs, *req.CommitmentID)
+			continue
+		}
+		if req.PriceID != nil {
+			priceIDs = append(priceIDs, *req.PriceID)
+		}
+	}
+
+	productByPriceID := map[string]string{}
+	if len(priceIDs) > 0 {
+		prices, err := s.PriceRepo.ListByIDs(ctx, lo.Uniq(priceIDs))
+		if err != nil {
+			return err
+		}
+		for _, p := range prices {
+			productByPriceID[p.ID] = p.ProductID
+		}
+	}
+
+	productByCommitmentID := map[string]string{}
+	if len(commitmentIDs) > 0 {
+		filter := commitment.NewNoLimitFilter()
+		filter.IDs = lo.Uniq(commitmentIDs)
+		commitments, err := s.CommitmentRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, c := range commitments {
+			productByCommitmentID[c.ID] = lo.FromPtr(c.ProductID)
+		}
+	}
+
+	for i, req := range reqs {
+		productID := productByPriceID[lo.FromPtr(req.PriceID)]
+		if req.CommitmentID != nil && req.SubscriptionLineItemID == nil {
+			productID = productByCommitmentID[*req.CommitmentID]
+		}
+		reqs[i].ProductID = lo.EmptyableToPtr(productID)
+	}
+	return nil
 }
 
 // RecalculateInvoiceV2 recalculates a draft subscription invoice in-place (replaces line items, reapplies credits/coupons/taxes).

@@ -32034,6 +32034,10 @@ const docTemplate = `{
                 "price_unit_id": {
                     "type": "string"
                 },
+                "product_id": {
+                    "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed.",
+                    "type": "string"
+                },
                 "quantity": {
                     "type": "string"
                 },
@@ -43343,9 +43347,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                7200000000000,
                 604800000000000,
-                3600000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -43356,9 +43360,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -47776,6 +47780,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "price_unit_id": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed.",
                     "type": "string"
                 },
                 "quantity": {

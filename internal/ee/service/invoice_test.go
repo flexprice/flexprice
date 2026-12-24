@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
@@ -4757,4 +4758,177 @@ func (s *InvoiceServiceSuite) TestUsageBreakdownStaysInItsLinePeriod() {
 	s.Equal("180", got.GroupedLineItems[0].Quantity.String(), "the row sums what the breakdown measured, not the stored quantities")
 	s.Require().Len(got.GroupedLineItems[0].UsageBreakdown, 1)
 	s.Equal("180.00", lo.FromPtr(got.GroupedLineItems[0].UsageBreakdown[0].Usage))
+}
+
+func (s *InvoiceServiceSuite) TestReconcileLineItems_Product() {
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	periodStart := s.testData.now.AddDate(0, -1, 0)
+	periodEnd := s.testData.now
+
+	for priceID, productID := range map[string]string{"price_with_product": "prod_price", "price_without_product": ""} {
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+			ID:            priceID,
+			Amount:        decimal.NewFromInt(10),
+			Currency:      "usd",
+			ProductID:     productID,
+			EnvironmentID: types.GetEnvironmentID(ctx),
+			BaseModel:     types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	for commitmentID, productID := range map[string]*string{"commit_with_product": lo.ToPtr("prod_commitment"), "commit_without_product": nil} {
+		_, err := s.GetStores().CommitmentRepo.Create(ctx, &commitment.Commitment{
+			ID:            commitmentID,
+			ProductID:     productID,
+			EnvironmentID: types.GetEnvironmentID(ctx),
+			BaseModel:     types.GetDefaultBaseModel(ctx),
+		})
+		s.Require().NoError(err)
+	}
+
+	inv := &invoice.Invoice{
+		ID:            "inv_line_products",
+		CustomerID:    s.testData.customer.ID,
+		InvoiceType:   types.InvoiceTypeSubscription,
+		InvoiceStatus: types.InvoiceStatusDraft,
+		Currency:      "usd",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+
+	tests := []struct {
+		name          string
+		priceID       *string
+		subLineItemID *string
+		commitmentID  *string
+		want          *string
+	}{
+		{name: "subscription line", priceID: lo.ToPtr("price_with_product"), subLineItemID: lo.ToPtr("sli_fixed"), want: lo.ToPtr("prod_price")},
+		{name: "subscription line on a price without a product", priceID: lo.ToPtr("price_without_product"), subLineItemID: lo.ToPtr("sli_unassigned")},
+		{name: "usage covered by a commitment takes the price's product", priceID: lo.ToPtr("price_with_product"), subLineItemID: lo.ToPtr("sli_usage"), commitmentID: lo.ToPtr("commit_with_product"), want: lo.ToPtr("prod_price")},
+		{name: "true-up takes the commitment's product", commitmentID: lo.ToPtr("commit_with_product"), want: lo.ToPtr("prod_commitment")},
+		{name: "commitment line with a price still takes the commitment's product", priceID: lo.ToPtr("price_with_product"), commitmentID: lo.ToPtr("commit_with_product"), want: lo.ToPtr("prod_commitment")},
+		{name: "true-up on a commitment without a product", commitmentID: lo.ToPtr("commit_without_product")},
+		{name: "line with no price and no commitment"},
+	}
+	reqs := make([]dto.CreateInvoiceLineItemRequest, len(tests))
+	for i, tt := range tests {
+		reqs[i] = dto.CreateInvoiceLineItemRequest{
+			DisplayName:            lo.ToPtr(tt.name),
+			PriceID:                tt.priceID,
+			SubscriptionLineItemID: tt.subLineItemID,
+			CommitmentID:           tt.commitmentID,
+			Amount:                 decimal.NewFromInt(10),
+			Quantity:               decimal.NewFromInt(1),
+			PeriodStart:            &periodStart,
+			PeriodEnd:              &periodEnd,
+			Metadata:               types.Metadata{types.MetadataKeyCommitmentLineKind: tt.name},
+		}
+	}
+
+	created, err := svc.reconcileLineItems(ctx, inv, reqs)
+	s.Require().NoError(err)
+	s.Require().Len(created, len(tests))
+	idByName := map[string]string{}
+	for i, tt := range tests {
+		s.Equal(tt.want, created[i].ProductID, tt.name)
+		idByName[tt.name] = created[i].ID
+	}
+
+	unassigned, err := s.GetStores().PriceRepo.Get(ctx, "price_without_product")
+	s.Require().NoError(err)
+	unassigned.ProductID = "prod_assigned_later"
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, unassigned, false))
+
+	inv.LineItems = created
+	recomputed, err := svc.reconcileLineItems(ctx, inv, reqs)
+	s.Require().NoError(err)
+	s.Require().Len(recomputed, len(tests))
+	recomputedByName := map[string]*invoice.InvoiceLineItem{}
+	for _, line := range recomputed {
+		recomputedByName[lo.FromPtr(line.DisplayName)] = line
+	}
+	for _, tt := range tests {
+		line := recomputedByName[tt.name]
+		s.Require().NotNil(line, tt.name)
+
+		want := tt.want
+		if lo.FromPtr(tt.priceID) == "price_without_product" {
+			want = lo.ToPtr("prod_assigned_later")
+		}
+		if tt.subLineItemID == nil && tt.commitmentID == nil {
+			s.Equal(want, line.ProductID, tt.name)
+			continue
+		}
+
+		s.Equal(idByName[tt.name], line.ID, "a recomputed draft keeps its line: %s", tt.name)
+		stored, err := s.GetStores().InvoiceLineItemRepo.Get(ctx, line.ID)
+		s.Require().NoError(err)
+		s.Equal(want, stored.ProductID, "stored: %s", tt.name)
+	}
+}
+
+func (s *InvoiceServiceSuite) TestInvoiceLineProduct_KeptAfterFinalize() {
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	periodStart := s.testData.now.AddDate(0, -1, 0)
+	periodEnd := s.testData.now
+
+	priced := &price.Price{
+		ID:            "price_finalized_product",
+		Amount:        decimal.NewFromInt(10),
+		Currency:      "usd",
+		ProductID:     "prod_price",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, priced))
+
+	inv := &invoice.Invoice{
+		ID:            "inv_finalized_product",
+		CustomerID:    s.testData.customer.ID,
+		InvoiceType:   types.InvoiceTypeSubscription,
+		InvoiceStatus: types.InvoiceStatusDraft,
+		PaymentStatus: types.PaymentStatusPending,
+		Currency:      "usd",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+
+	lines, err := svc.reconcileLineItems(ctx, inv, []dto.CreateInvoiceLineItemRequest{{
+		PriceID:                lo.ToPtr(priced.ID),
+		SubscriptionLineItemID: lo.ToPtr("sli_finalized"),
+		Amount:                 decimal.NewFromInt(10),
+		Quantity:               decimal.NewFromInt(1),
+		PeriodStart:            &periodStart,
+		PeriodEnd:              &periodEnd,
+	}})
+	s.Require().NoError(err)
+	s.Require().Len(lines, 1)
+
+	inv.InvoiceStatus = types.InvoiceStatusFinalized
+	inv.LineItems = lines
+	s.Require().NoError(s.invoiceRepo.Update(ctx, inv))
+
+	priced.ProductID = "prod_after_finalize"
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, priced, false))
+
+	_, err = s.service.RecalculateInvoiceV2(ctx, inv.ID, true)
+	s.Require().Error(err)
+	finalized, err := s.GetStores().InvoiceLineItemRepo.Get(ctx, lines[0].ID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr("prod_price"), finalized.ProductID, "a finalized line keeps its product")
+
+	draft, err := svc.voidAndRecreateDraftForEdit(ctx, inv)
+	s.Require().NoError(err)
+	s.Require().Len(draft.LineItems, 1)
+	s.Equal(lo.ToPtr("prod_price"), draft.LineItems[0].ProductID, "the copy keeps its line's product")
+
+	_, err = s.service.UpdateLineItem(ctx, draft.ID, draft.LineItems[0].ID, dto.UpdateLineItemRequest{Description: lo.ToPtr("edited")})
+	s.Require().NoError(err)
+	edited, err := s.GetStores().InvoiceLineItemRepo.Get(ctx, draft.LineItems[0].ID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr("prod_price"), edited.ProductID, "an edited line keeps its product")
 }

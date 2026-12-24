@@ -7252,6 +7252,10 @@ definitions:
         type: string
       price_unit_id:
         type: string
+      product_id:
+        description: product_id is the product of the price or commitment this line
+          item bills, as it was when the line was last computed.
+        type: string
       quantity:
         type: string
       quantity_display:
@@ -15344,9 +15348,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 604800000000000
     - 3600000000000
-    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15354,9 +15358,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
-    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -18760,6 +18764,10 @@ definitions:
       price_unit_amount:
         type: string
       price_unit_id:
+        type: string
+      product_id:
+        description: product_id is the product of the price or commitment this line
+          item bills, as it was when the line was last computed.
         type: string
       quantity:
         type: string

@@ -34015,6 +34015,10 @@
           "price_unit_id": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
+          },
           "quantity": {
             "type": "string"
           },
@@ -44885,14 +44889,14 @@
           }
         },
         "enum": [
+          "7200000000000",
           "604800000000000",
-          "3600000000000",
-          "7200000000000"
+          "3600000000000"
         ],
         "x-enum-varnames": [
+          "ExportWorkflowTimeout",
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -49459,6 +49463,10 @@
           },
           "price_unit_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
           },
           "quantity": {
             "type": "string"

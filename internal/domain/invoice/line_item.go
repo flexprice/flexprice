@@ -59,6 +59,9 @@ type InvoiceLineItem struct {
 	// billing_instalment_id links this line item to the billing instalment it bills.
 	BillingInstalmentID *string `json:"billing_instalment_id,omitempty"`
 
+	// product_id is the product of the price or commitment this line item bills, as it was when the line was last computed.
+	ProductID *string `json:"product_id,omitempty"`
+
 	// parent_line_item_id links this line item to the line item it replaced, if it was created by editing
 	// an existing line item. Forms a linked-list chain across edits; nil for line items that were never edited.
 	ParentLineItemID *string `json:"parent_line_item_id,omitempty"`
@@ -111,6 +114,7 @@ func (i *InvoiceLineItem) FromEnt(e *ent.InvoiceLineItem) *InvoiceLineItem {
 		SubscriptionLineItemID:      e.SubscriptionLineItemID,
 		CommitmentID:                e.CommitmentID,
 		BillingInstalmentID:         e.BillingInstalmentID,
+		ProductID:                   e.ProductID,
 		ParentLineItemID:            e.ParentLineItemID,
 		CustomCurrency:              e.CustomCurrency,
 		FxConversion:                e.FxConversion,
