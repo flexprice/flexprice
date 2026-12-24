@@ -28147,6 +28147,14 @@ const docTemplate = `{
                 },
                 "reset_usage": {
                     "$ref": "#/definitions/types.ResetUsage"
+                },
+                "time_filter": {
+                    "description": "TimeFilter limits the meter to events at certain times of day. Omit it to count all day.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.MeterTimeFilter"
+                        }
+                    ]
                 }
             }
         },
@@ -31096,6 +31104,13 @@ const docTemplate = `{
                     "description": "Start time of the events to be fetched in ISO 8601 format\nDefaults to last 7 days from now if not provided",
                     "type": "string",
                     "example": "2024-11-09T00:00:00Z"
+                },
+                "time_filters": {
+                    "description": "Keep only events a meter with these time filters would count. Pass a meter's time_filters unchanged.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.MeterTimeFilter"
+                    }
                 }
             }
         },
@@ -33378,6 +33393,13 @@ const docTemplate = `{
                 "tenant_id": {
                     "type": "string",
                     "example": "tenant123"
+                },
+                "time_filters": {
+                    "description": "TimeFilters is the history of time-of-day filters, oldest first. The last one whose\neffective_from is unset or in the past is in force; a later one is scheduled.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.MeterTimeFilter"
+                    }
                 },
                 "updated_at": {
                     "type": "string",
@@ -39047,6 +39069,14 @@ const docTemplate = `{
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
+                "time_filter": {
+                    "description": "TimeFilter schedules new times of day for the feature's meter. Usage before effective_from\nkeeps the old times. Omit it to leave the times unchanged, or send empty windows to count all day.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.MeterTimeFilter"
+                        }
+                    ]
+                },
                 "unit_plural": {
                     "type": "string"
                 },
@@ -41817,6 +41847,13 @@ const docTemplate = `{
                 "tenant_id": {
                     "type": "string"
                 },
+                "time_filters": {
+                    "description": "TimeFilters is the history of time-of-day filters, oldest first.\nAn empty history counts events at any time of day",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.MeterTimeFilter"
+                    }
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -43384,8 +43421,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -43397,8 +43434,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -49476,6 +49513,32 @@ const docTemplate = `{
                 "MatchClassificationSuggestionFailed"
             ]
         },
+        "types.MeterTimeFilter": {
+            "type": "object",
+            "required": [
+                "timezone",
+                "windows"
+            ],
+            "properties": {
+                "effective_from": {
+                    "description": "EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when\ncreating a meter. On an update it must be at least 15 minutes ahead and defaults to the\nnext midnight in Timezone.",
+                    "type": "string",
+                    "example": "2026-01-01T18:30:00Z"
+                },
+                "timezone": {
+                    "description": "Timezone is the IANA timezone the windows are read in",
+                    "type": "string",
+                    "example": "Asia/Kolkata"
+                },
+                "windows": {
+                    "description": "Windows are the daily times the meter counts. An empty list counts all day.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.TimeWindow"
+                    }
+                }
+            }
+        },
         "types.OutboundOptions": {
             "type": "object",
             "properties": {
@@ -49718,6 +49781,23 @@ const docTemplate = `{
                 "SuggestionTypeCustomer",
                 "SuggestionTypeInvoice"
             ]
+        },
+        "types.TimeWindow": {
+            "type": "object",
+            "required": [
+                "end",
+                "start"
+            ],
+            "properties": {
+                "end": {
+                    "type": "string",
+                    "example": "20:00"
+                },
+                "start": {
+                    "type": "string",
+                    "example": "08:00"
+                }
+            }
         },
         "types.UPIDetails": {
             "type": "object",
