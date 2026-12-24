@@ -34,6 +34,7 @@ func TestMarkWaived(t *testing.T) {
 		{name: "negated structure waiver kept", structure: "Setup fee won't be waived", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "no waiver in structure kept", structure: "No waiver of the setup fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "cannot be waived kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee cannot be waived"), wantConf: 34},
+		{name: "not a waiver kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: $0 (not a waiver)"), wantConf: 34},
 		{name: "curly apostrophe in a negation kept", structure: "Setup fee won’t be waived", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "not waived with a price stays billed", structure: "Monthly fee", charge: "Setup fee", amount: low("10000", "Setup fee $10,000, not waived"), wantConf: 34},
 		{name: "zero without waiver kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},

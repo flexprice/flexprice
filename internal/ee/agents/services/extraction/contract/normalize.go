@@ -17,7 +17,7 @@ const (
 	waivedMarker = "waive"
 )
 
-var negatedWaiver = regexp.MustCompile(`(\bnot|\bcannot|\bnever|\bno|\bwithout|\bnon|n['’]t)[\s-]+(be\s+)?waiv`)
+var negatedWaiver = regexp.MustCompile(`(\bnot|\bcannot|\bnever|\bno|\bwithout|\bnon|n['’]t)[\s-]+(be\s+|a\s+)?waiv`)
 
 var genericChargeWords = map[string]bool{"fee": true, "fees": true, "charge": true, "charges": true}
 
