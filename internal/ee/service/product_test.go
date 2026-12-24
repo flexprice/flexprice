@@ -10,8 +10,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
@@ -50,14 +52,19 @@ func (s *ProductServiceSuite) SetupTest() {
 	s.featureRepo = testutil.NewInMemoryFeatureStore()
 	log := logger.NewNoopLogger()
 	s.params = ServiceParams{
-		ProductRepo:    testutil.NewInMemoryProductStore(),
-		PriceRepo:      s.priceRepo,
-		FeatureRepo:    s.featureRepo,
-		CommitmentRepo: s.commitmentRepo,
-		ContractRepo:   s.contractRepo,
-		SettingsRepo:   testutil.NewInMemorySettingsStore(),
-		Logger:         log,
-		DB:             testutil.NewMockPostgresClient(log),
+		ProductRepo:              testutil.NewInMemoryProductStore(),
+		PriceRepo:                s.priceRepo,
+		FeatureRepo:              s.featureRepo,
+		CommitmentRepo:           s.commitmentRepo,
+		ContractRepo:             s.contractRepo,
+		PlanRepo:                 testutil.NewInMemoryPlanStore(),
+		AddonRepo:                testutil.NewInMemoryAddonStore(),
+		MeterRepo:                testutil.NewInMemoryMeterStore(),
+		SubRepo:                  testutil.NewInMemorySubscriptionStore(),
+		SubscriptionLineItemRepo: testutil.NewInMemorySubscriptionLineItemStore(),
+		SettingsRepo:             testutil.NewInMemorySettingsStore(),
+		Logger:                   log,
+		DB:                       testutil.NewMockPostgresClient(log),
 	}
 	s.productService = NewProductService(s.params)
 	s.priceService = NewPriceService(s.params).(*priceService)
@@ -127,12 +134,25 @@ func (s *ProductServiceSuite) seedFeature(productID string, status types.Status)
 	return f
 }
 
+// seedCommitment stores an open-ended amount commitment, and its subscription when it is new.
 func (s *ProductServiceSuite) seedCommitment(productID, subscriptionID string) *commitment.Commitment {
+	if _, err := s.params.SubRepo.Get(s.ctx, subscriptionID); err != nil {
+		s.Require().NoError(s.params.SubRepo.Create(s.ctx, &subscription.Subscription{
+			ID:                 subscriptionID,
+			CustomerID:         "cust_1",
+			Currency:           "usd",
+			SubscriptionStatus: types.SubscriptionStatusActive,
+			EnvironmentID:      types.GetEnvironmentID(s.ctx),
+			BaseModel:          types.GetDefaultBaseModel(s.ctx),
+		}))
+	}
+
 	c := &commitment.Commitment{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COMMITMENT),
 		SubscriptionID:   subscriptionID,
 		CustomerID:       "cust_1",
 		ProductID:        lo.EmptyableToPtr(productID),
+		Type:             types.COMMITMENT_TYPE_AMOUNT,
 		CommitmentStatus: types.CommitmentStatusActive,
 		EnvironmentID:    types.GetEnvironmentID(s.ctx),
 		BaseModel:        types.GetDefaultBaseModel(s.ctx),
@@ -275,10 +295,89 @@ func (s *ProductServiceSuite) TestReferenceCounts() {
 	})
 }
 
+func (s *ProductServiceSuite) TestReferences() {
+	used := s.createProduct("used")
+	growth := &plan.Plan{ID: "plan_growth", Name: "Growth", EnvironmentID: types.GetEnvironmentID(s.ctx), BaseModel: types.GetDefaultBaseModel(s.ctx)}
+	s.Require().NoError(s.params.PlanRepo.Create(s.ctx, growth))
+
+	for i := 0; i < 21; i++ {
+		s.seedFeature(used.ID, types.StatusPublished)
+	}
+	s.seedFeature(used.ID, types.StatusArchived)
+
+	overridden := s.seedPrice(used.ID, func(p *price.Price) { p.EntityID = growth.ID })
+	for i := 0; i < 3; i++ {
+		s.seedPrice(used.ID, onSubscription("subs_1", overridden.ID))
+	}
+	plain := s.seedPrice(used.ID, func(p *price.Price) { p.EntityID = growth.ID })
+	subscriptionOnly := s.seedPrice(used.ID, onSubscription("subs_1", ""))
+	edited := s.seedPrice(used.ID, onSubscription("subs_1", subscriptionOnly.ID))
+
+	held := s.seedCommitment(used.ID, "subs_1")
+	s.seedCommitment("", "subs_1")
+	signed := s.seedContract(types.ContractStatusActive, used.ID, used.ID)
+	s.seedContract(types.ContractStatusActive)
+
+	s.Run("absent without the expand", func() {
+		got, err := s.productService.GetProduct(s.ctx, used.ID, types.Expand{})
+		s.Require().NoError(err)
+		s.Nil(got.References)
+	})
+
+	s.Run("an unknown expand is refused", func() {
+		_, err := s.productService.GetProduct(s.ctx, used.ID, types.NewExpand("reference_counts"))
+		s.True(ierr.IsValidation(err))
+	})
+
+	s.Run("first page and total of each kind", func() {
+		got, err := s.productService.GetProduct(s.ctx, used.ID, types.NewExpand("references"))
+		s.Require().NoError(err)
+		refs := got.References
+		s.Require().NotNil(refs)
+
+		s.Len(refs.Features.Items, 20)
+		s.Equal(21, refs.Features.Pagination.Total)
+		s.Equal(20, refs.Features.Pagination.Limit)
+
+		pricesByID := lo.KeyBy(refs.Prices.Items, func(p *dto.PriceResponse) string { return p.ID })
+		s.ElementsMatch([]string{overridden.ID, plain.ID, subscriptionOnly.ID, edited.ID}, lo.Keys(pricesByID))
+		s.Equal(4, refs.Prices.Pagination.Total)
+		s.Equal(lo.ToPtr(3), pricesByID[overridden.ID].OverrideCount)
+		s.Nil(pricesByID[plain.ID].OverrideCount)
+		// The edited version of a subscription-only price is its child, not an override of it.
+		s.Nil(pricesByID[subscriptionOnly.ID].OverrideCount)
+		s.Require().NotNil(pricesByID[overridden.ID].Plan)
+		s.Equal("Growth", pricesByID[overridden.ID].Plan.Name)
+
+		s.Require().Len(refs.Commitments.Items, 1)
+		s.Equal(held.ID, refs.Commitments.Items[0].ID)
+		s.Equal(1, refs.Commitments.Pagination.Total)
+
+		s.Require().Len(refs.Contracts.Items, 1)
+		s.Equal(signed.ID(), refs.Contracts.Items[0].ID)
+		s.Equal(1, refs.Contracts.Pagination.Total)
+	})
+
+	s.Run("an archived product still lists what uses it", func() {
+		archived := s.createProduct("archived")
+		s.Require().NoError(s.productService.DeleteProduct(s.ctx, archived.ID))
+		ended := s.seedContract(types.ContractStatusEnded, archived.ID)
+
+		got, err := s.productService.GetProduct(s.ctx, archived.ID, types.NewExpand("references"))
+		s.Require().NoError(err)
+		s.Equal(types.StatusArchived, got.Status)
+		s.Require().Len(got.References.Contracts.Items, 1)
+		s.Equal(ended.ID(), got.References.Contracts.Items[0].ID)
+		s.Zero(got.References.Prices.Pagination.Total)
+		s.Zero(got.References.Features.Pagination.Total)
+		s.Zero(got.References.Commitments.Pagination.Total)
+	})
+}
+
 func (s *ProductServiceSuite) TestCreateAndGet() {
 	created := s.createProduct("api_calls")
 
-	got, err := s.productService.GetProduct(s.ctx, created.ID)
+	got, err := s.productService.GetProduct(s.ctx, created.ID, types.Expand{})
 	s.Require().NoError(err)
 	s.Equal("api_calls", got.LookupKey)
 	s.Equal("API calls", got.Name)
@@ -344,7 +443,7 @@ func (s *ProductServiceSuite) TestDelete() {
 			}
 			s.Require().NoError(err)
 
-			got, err := s.productService.GetProduct(s.ctx, created.ID)
+			got, err := s.productService.GetProduct(s.ctx, created.ID, types.Expand{})
 			s.Require().NoError(err)
 			s.Equal(types.StatusArchived, got.Status)
 

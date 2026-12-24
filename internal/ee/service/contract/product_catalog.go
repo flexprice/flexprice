@@ -50,7 +50,7 @@ func newProductCatalog(products interfaces.ProductService) *productCatalog {
 
 // Get returns a published product, or a not found error.
 func (p *productCatalog) Get(ctx context.Context, id string) (*dto.ProductResponse, error) {
-	resp, err := p.products.GetProduct(ctx, id)
+	resp, err := p.products.GetProduct(ctx, id, types.Expand{})
 	if err != nil {
 		return nil, err
 	}

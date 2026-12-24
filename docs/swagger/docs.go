@@ -12616,6 +12616,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to references to include what uses the product",
+                        "name": "expand",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -34078,6 +34084,10 @@ const docTemplate = `{
                     "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
                     "type": "string"
                 },
+                "override_count": {
+                    "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references.",
+                    "type": "integer"
+                },
                 "override_source": {
                     "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
                     "allOf": [
@@ -34258,6 +34268,23 @@ const docTemplate = `{
                 }
             }
         },
+        "ProductReferences": {
+            "type": "object",
+            "properties": {
+                "commitments": {
+                    "$ref": "#/definitions/ListCommitmentsResponse"
+                },
+                "contracts": {
+                    "$ref": "#/definitions/ListContractsResponse"
+                },
+                "features": {
+                    "$ref": "#/definitions/ListFeaturesResponse"
+                },
+                "prices": {
+                    "$ref": "#/definitions/ListPricesResponse"
+                }
+            }
+        },
         "ProductResponse": {
             "type": "object",
             "properties": {
@@ -34281,6 +34308,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/ProductReferenceCounts"
+                        }
+                    ]
+                },
+                "references": {
+                    "description": "References is set only when the request expands references.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProductReferences"
                         }
                     ]
                 },

@@ -10,12 +10,16 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/product"
+	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+// productReferencesLimit is the page size of each list in a product's references.
+const productReferencesLimit = 20
 
 type ProductService = interfaces.ProductService
 
@@ -39,12 +43,27 @@ func (s *productService) CreateProduct(ctx context.Context, req dto.CreateProduc
 	return dto.NewProductResponse(p), nil
 }
 
-func (s *productService) GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error) {
+func (s *productService) GetProduct(ctx context.Context, id string, expand types.Expand) (*dto.ProductResponse, error) {
+	if err := expand.Validate(types.ExpandConfig{AllowedFields: []types.ExpandableField{types.ExpandReferences}}); err != nil {
+		return nil, err
+	}
+
 	p, err := s.ProductRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewProductResponse(p), nil
+
+	resp := dto.NewProductResponse(p)
+	if !expand.Has(types.ExpandReferences) {
+		return resp, nil
+	}
+
+	features, prices, commitments, contracts := productUsageFilters([]string{id})
+	resp.References, err = s.productReferences(ctx, features, prices, commitments, contracts)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 func (s *productService) GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error) {
@@ -87,22 +106,93 @@ func (s *productService) GetProducts(ctx context.Context, filter *productRepo.Fi
 
 // productUsageFilters are the searches that define what uses any of the products: published features,
 // current prices that are not overrides, commitments, and contracts with an obligation on the product.
+// Each asks for its first productReferencesLimit rows.
 func productUsageFilters(productIDs []string) (*types.FeatureFilter, *types.PriceFilter, *commitment.Filter, *contractRepo.Filter) {
 	features := types.NewDefaultFeatureFilter()
 	features.ProductIDs = productIDs
 	features.Status = lo.ToPtr(types.StatusPublished)
+	features.Limit = lo.ToPtr(productReferencesLimit)
 
 	prices := types.NewPriceFilter()
 	prices.ProductIDs = productIDs
 	prices.ExcludeOverrides = true
+	prices.Limit = lo.ToPtr(productReferencesLimit)
 
 	commitments := commitment.NewDefaultFilter()
 	commitments.ProductIDs = productIDs
+	commitments.Limit = lo.ToPtr(productReferencesLimit)
 
 	contracts := contractRepo.NewFilter()
 	contracts.ProductIDs = productIDs
+	contracts.Limit = lo.ToPtr(productReferencesLimit)
 
 	return features, prices, commitments, contracts
+}
+
+// productReferences runs the four searches and returns the page and total of each. A plan or add-on
+// price carries the number of subscription overrides made from it.
+func (s *productService) productReferences(
+	ctx context.Context,
+	features *types.FeatureFilter,
+	prices *types.PriceFilter,
+	commitments *commitment.Filter,
+	contracts *contractRepo.Filter,
+) (*dto.ProductReferences, error) {
+	featureList, err := NewFeatureService(s.ServiceParams).GetFeatures(ctx, features)
+	if err != nil {
+		return nil, err
+	}
+
+	prices.Expand = lo.ToPtr(string(types.ExpandPlan) + "," + string(types.ExpandAddons))
+	priceList, err := NewPriceService(s.ServiceParams).GetPrices(ctx, prices)
+	if err != nil {
+		return nil, err
+	}
+
+	commitmentList, err := NewCommitmentService(s.ServiceParams).List(ctx, commitments)
+	if err != nil {
+		return nil, err
+	}
+
+	contractList, err := contractsvc.NewContractService(s.ContractRepo).GetContracts(ctx, contracts)
+	if err != nil {
+		return nil, err
+	}
+
+	// A subscription-only price that was edited also has a child on a subscription; that child is not an override.
+	rootPrices := lo.Filter(priceList.Items, func(p *dto.PriceResponse, _ int) bool {
+		return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN || p.EntityType == types.PRICE_ENTITY_TYPE_ADDON
+	})
+	if len(rootPrices) > 0 {
+		overrides := types.NewNoLimitPriceFilter()
+		overrides.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)
+		overrides.Filters = []*types.FilterCondition{{
+			Field:    lo.ToPtr("parent_price_id"),
+			Operator: lo.ToPtr(types.IN),
+			DataType: lo.ToPtr(types.DataTypeArray),
+			Value: &types.Value{Array: lo.Map(rootPrices, func(p *dto.PriceResponse, _ int) string {
+				return p.ID
+			})},
+		}}
+
+		overridesByRoot, err := s.PriceRepo.CountBy(ctx, overrides, "parent_price_id")
+		if err != nil {
+			return nil, err
+		}
+
+		for _, p := range rootPrices {
+			if count := overridesByRoot[p.ID]; count > 0 {
+				p.OverrideCount = lo.ToPtr(count)
+			}
+		}
+	}
+
+	return &dto.ProductReferences{
+		Contracts:   contractList,
+		Features:    featureList,
+		Prices:      priceList,
+		Commitments: commitmentList,
+	}, nil
 }
 
 // setReferenceCounts fills the counts of every product with one grouped query per kind.

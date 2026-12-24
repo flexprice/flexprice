@@ -8730,6 +8730,10 @@ definitions:
           OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
           from. Set only when override_source is MARKUP.
         type: string
+      override_count:
+        description: OverrideCount is the number of subscription overrides of a plan
+          or add-on price. Set only in a product's references.
+        type: integer
       override_source:
         allOf:
         - $ref: '#/definitions/types.PriceOverrideSource'
@@ -8861,6 +8865,17 @@ definitions:
       prices:
         type: integer
     type: object
+  ProductReferences:
+    properties:
+      commitments:
+        $ref: '#/definitions/ListCommitmentsResponse'
+      contracts:
+        $ref: '#/definitions/ListContractsResponse'
+      features:
+        $ref: '#/definitions/ListFeaturesResponse'
+      prices:
+        $ref: '#/definitions/ListPricesResponse'
+    type: object
   ProductResponse:
     properties:
       created_at:
@@ -8877,6 +8892,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/ProductReferenceCounts'
         description: ReferenceCounts is set only when the request expands reference_counts.
+      references:
+        allOf:
+        - $ref: '#/definitions/ProductReferences'
+        description: References is set only when the request expands references.
       status:
         $ref: '#/definitions/types.Status'
       updated_at:
@@ -30014,6 +30033,10 @@ paths:
         in: path
         name: id
         required: true
+        type: string
+      - description: Set to references to include what uses the product
+        in: query
+        name: expand
         type: string
       produces:
       - application/json

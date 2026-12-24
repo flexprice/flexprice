@@ -56,6 +56,8 @@ type ProductResponse struct {
 
 	// ReferenceCounts is set only when the request expands reference_counts.
 	ReferenceCounts *ProductReferenceCounts `json:"reference_counts,omitempty"`
+	// References is set only when the request expands references.
+	References *ProductReferences `json:"references,omitempty"`
 }
 
 // ProductReferenceCounts is how many published items use a product. Prices leave out ended prices and
@@ -65,6 +67,14 @@ type ProductReferenceCounts struct {
 	Features    int `json:"features"`
 	Prices      int `json:"prices"`
 	Commitments int `json:"commitments"`
+}
+
+// ProductReferences is the first page of each search that lists what uses a product, with its total.
+type ProductReferences struct {
+	Contracts   *ListContractsResponse   `json:"contracts"`
+	Features    *ListFeaturesResponse    `json:"features"`
+	Prices      *ListPricesResponse      `json:"prices"`
+	Commitments *ListCommitmentsResponse `json:"commitments"`
 }
 
 func NewProductResponse(p *product.Product) *ProductResponse {

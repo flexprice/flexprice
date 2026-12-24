@@ -14931,6 +14931,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Set to references to include what uses the product",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -35976,6 +35984,10 @@
             "type": "string",
             "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
           },
+          "override_count": {
+            "type": "integer",
+            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references."
+          },
           "override_source": {
             "$ref": "#/components/schemas/types.PriceOverrideSource"
           },
@@ -36150,6 +36162,23 @@
           }
         }
       },
+      "ProductReferences": {
+        "type": "object",
+        "properties": {
+          "commitments": {
+            "$ref": "#/components/schemas/ListCommitmentsResponse"
+          },
+          "contracts": {
+            "$ref": "#/components/schemas/ListContractsResponse"
+          },
+          "features": {
+            "$ref": "#/components/schemas/ListFeaturesResponse"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          }
+        }
+      },
       "ProductResponse": {
         "type": "object",
         "properties": {
@@ -36171,6 +36200,9 @@
           },
           "reference_counts": {
             "$ref": "#/components/schemas/ProductReferenceCounts"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ProductReferences"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"

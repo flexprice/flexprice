@@ -8,6 +8,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -57,13 +58,14 @@ func (h *ProductHandler) CreateProduct(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Product ID"
+// @Param expand query string false "Set to references to include what uses the product"
 // @Success 200 {object} dto.ProductResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /products/{id} [get]
 func (h *ProductHandler) GetProduct(c *gin.Context) {
-	resp, err := h.service.GetProduct(c.Request.Context(), c.Param("id"))
+	resp, err := h.service.GetProduct(c.Request.Context(), c.Param("id"), types.NewExpand(c.Query("expand")))
 	if err != nil {
 		c.Error(err)
 		return
