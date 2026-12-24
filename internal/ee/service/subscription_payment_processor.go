@@ -372,8 +372,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 // events. Creation and cancel are skipped: those flows publish their own event for the status they commit.
 func (s *subscriptionPaymentProcessor) saveStatus(ctx context.Context, sub *subscription.Subscription, status types.SubscriptionStatus, flowType types.InvoiceFlowType) error {
 	changed := sub.SubscriptionStatus != status
-	sub.SubscriptionStatus = status
-	if err := s.SubRepo.Update(ctx, sub); err != nil {
+	var err error
+	if changed && status == types.SubscriptionStatusActive {
+		err = s.SubRepo.Activate(ctx, sub)
+	} else {
+		sub.SubscriptionStatus = status
+		err = s.SubRepo.Update(ctx, sub)
+	}
+	if err != nil {
 		return err
 	}
 	if !changed || flowType == types.InvoiceFlowSubscriptionCreation || flowType == types.InvoiceFlowCancel {

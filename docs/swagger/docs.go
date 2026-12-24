@@ -37289,7 +37289,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "activated_at": {
-                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;\nwith it, a renewal failed.",
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
                     "type": "string"
                 },
                 "active_pause_id": {
@@ -37584,7 +37584,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "activated_at": {
-                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;\nwith it, a renewal failed.",
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
                     "type": "string"
                 },
                 "active_pause_id": {
@@ -43391,8 +43391,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 7200000000000,
+                604800000000000,
                 3600000000000
             ],
             "properties": {
@@ -43404,8 +43404,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration"
             ]
         },

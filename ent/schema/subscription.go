@@ -74,7 +74,7 @@ func (Subscription) Fields() []ent.Field {
 		field.Time("activated_at").
 			Optional().
 			Nillable().
-			Comment("When the subscription first became active; null if it never did"),
+			Comment("When the subscription first became active; null if it never did, or did before this was recorded"),
 		field.Time("cancelled_at").
 			Optional().
 			Nillable(),

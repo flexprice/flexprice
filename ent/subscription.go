@@ -55,7 +55,7 @@ type Subscription struct {
 	CurrentPeriodStart time.Time `json:"current_period_start,omitempty"`
 	// CurrentPeriodEnd holds the value of the "current_period_end" field.
 	CurrentPeriodEnd time.Time `json:"current_period_end,omitempty"`
-	// When the subscription first became active; null if it never did
+	// When the subscription first became active; null if it never did, or did before this was recorded
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 	// CancelledAt holds the value of the "cancelled_at" field.
 	CancelledAt *time.Time `json:"cancelled_at,omitempty"`

@@ -19,7 +19,7 @@ type arrDaySpan struct {
 
 // subscriptionWindow returns the effective [start, end) local-day span for ARR.
 // It stays open-ended until actually cancelled, avoiding flicker if a scheduled cancellation is reverted
-// before it fires. A failed renewal (incomplete) keeps counting; one that never activated has no window.
+// before it fires, or if a failed renewal (incomplete) is paid. Callers first rule out ones that never activated.
 func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arrDaySpan, bool) {
 	if sub == nil || sub.StartDate.IsZero() {
 		return arrDaySpan{}, false
@@ -28,11 +28,6 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 		return arrDaySpan{}, false
 	}
 	if sub.SubscriptionStatus == types.SubscriptionStatusDraft || sub.SubscriptionStatus == types.SubscriptionStatusTrialing {
-		return arrDaySpan{}, false
-	}
-
-	mayNeverHaveStarted := sub.SubscriptionStatus == types.SubscriptionStatusIncomplete || sub.SubscriptionStatus == types.SubscriptionStatusCancelled
-	if mayNeverHaveStarted && sub.ActivatedAt == nil {
 		return arrDaySpan{}, false
 	}
 

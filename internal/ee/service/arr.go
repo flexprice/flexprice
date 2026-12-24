@@ -129,6 +129,14 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 			return err
 		}
 
+		activated, err := s.wasEverActive(txCtx, sub)
+		if err != nil {
+			return err
+		}
+		if !activated {
+			return s.applyARRDiff(txCtx, existing, nil)
+		}
+
 		loc := types.LoadTimezone(sub.Timezone)
 		subWin, ok := subscriptionWindow(sub, loc)
 		if !ok {
@@ -403,6 +411,53 @@ func priceSpanByProduct(
 		addTotal("", legacySubGross, decimal.Zero)
 	}
 	return totalsByProduct
+}
+
+// wasEverActive tells a failed renewal or a real cancellation from a subscription whose first payment never went
+// through. Subscriptions activated before activated_at existed have no date, so their invoices decide.
+func (s *arrService) wasEverActive(ctx context.Context, sub *subscription.Subscription) (bool, error) {
+	cancelled := sub.SubscriptionStatus == types.SubscriptionStatusCancelled
+	if sub.ActivatedAt != nil || (!cancelled && sub.SubscriptionStatus != types.SubscriptionStatusIncomplete) {
+		return true, nil
+	}
+	if cancelled && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return true, nil
+	}
+
+	cancelledAt := lo.FromPtr(sub.CancelledAt)
+	if sub.CancelAt != nil && sub.CancelAt.After(cancelledAt) {
+		cancelledAt = *sub.CancelAt
+	}
+
+	hasOpeningInvoice := false
+	// A child is billed on its parent's invoice.
+	for _, subscriptionID := range lo.Compact([]string{sub.ID, lo.FromPtr(sub.ParentSubscriptionID)}) {
+		filter := types.NewNoLimitInvoiceFilter()
+		filter.SubscriptionID = subscriptionID
+		filter.SkipLineItems = true
+		// Skipped invoices are left out unless asked for.
+		filter.InvoiceStatus = []types.InvoiceStatus{
+			types.InvoiceStatusDraft, types.InvoiceStatusFinalized, types.InvoiceStatusVoided, types.InvoiceStatusSkipped,
+		}
+		invoices, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return false, err
+		}
+		for _, inv := range invoices {
+			reason := types.InvoiceBillingReason(inv.BillingReason)
+			opening := reason == types.InvoiceBillingReasonSubscriptionCreate || reason == types.InvoiceBillingReasonSubscriptionTrialEnd
+			// Paying after the cancellation activates nothing.
+			paid := inv.PaymentStatus.IsSettled() && (!cancelled || inv.PaidAt == nil || !inv.PaidAt.After(cancelledAt)) &&
+				(opening || reason == types.InvoiceBillingReasonSubscriptionUpdate || reason == types.InvoiceBillingReasonSubscriptionCycle)
+			nothingDue := opening && inv.InvoiceStatus == types.InvoiceStatusSkipped
+			if paid || nothingDue {
+				return true, nil
+			}
+			hasOpeningInvoice = hasOpeningInvoice || opening
+		}
+	}
+	// Older zero-amount openings left no invoice at all.
+	return cancelled && sub.TrialEnd == nil && !hasOpeningInvoice, nil
 }
 
 // segmentPlanID derives the plan ID active on day from published plan line items so in-place

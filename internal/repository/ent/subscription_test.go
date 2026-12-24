@@ -21,7 +21,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/lib/pq"
 	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,88 +94,40 @@ func TestSubscriptionUpdate_PersistsTrialBounds(t *testing.T) {
 	}
 }
 
-func TestSubscriptionRepository_ActivatedAtIsSetOnceOnFirstActive(t *testing.T) {
+func TestSubscriptionRepository_ActivatedAt(t *testing.T) {
 	ctx, _, repo := newSubscriptionTestRepository(t)
 	id := types.GenerateUUIDWithPrefix("subs")
 	require.NoError(t, repo.Create(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusIncomplete, nil, nil)))
+	stored, err := repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, stored.ActivatedAt)
 
-	var first *time.Time
-	for _, status := range []types.SubscriptionStatus{
-		types.SubscriptionStatusIncomplete,
-		types.SubscriptionStatusActive,
-		types.SubscriptionStatusIncomplete,
-		types.SubscriptionStatusActive,
-		types.SubscriptionStatusCancelled,
-	} {
-		sub, err := repo.Get(ctx, id)
-		require.NoError(t, err)
-		require.Equal(t, first, sub.ActivatedAt)
+	require.NoError(t, repo.Update(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusActive, nil, nil)))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, stored.ActivatedAt, "saving an undated active subscription must not date it")
 
-		sub.SubscriptionStatus = status
-		require.NoError(t, repo.Update(ctx, sub))
-
-		stored, err := repo.Get(ctx, id)
-		require.NoError(t, err)
-		if first == nil && status == types.SubscriptionStatusActive {
-			require.NotNil(t, stored.ActivatedAt)
-			first = stored.ActivatedAt
-		}
-		require.Equal(t, first, stored.ActivatedAt)
-	}
+	require.NoError(t, repo.Activate(ctx, stored))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ActivatedAt)
+	first := *stored.ActivatedAt
+	require.NoError(t, repo.Update(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusIncomplete, nil, nil)))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ActivatedAt, "a copy without the date must not clear the stored one")
+	require.True(t, first.Equal(*stored.ActivatedAt))
+	require.NoError(t, repo.Activate(ctx, stored))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, types.SubscriptionStatusActive, stored.SubscriptionStatus)
+	require.True(t, first.Equal(*stored.ActivatedAt), "a recovered renewal must keep its first date")
 
 	active := subscriptionTestFixture(ctx, types.GenerateUUIDWithPrefix("subs"), types.SubscriptionStatusActive, nil, nil)
 	require.NoError(t, repo.Create(ctx, active))
-	stored, err := repo.Get(ctx, active.ID)
+	stored, err = repo.Get(ctx, active.ID)
 	require.NoError(t, err)
 	require.NotNil(t, stored.ActivatedAt)
-}
-
-func TestSubscriptionRepository_OverdueSweepDatesUnstampedActivation(t *testing.T) {
-	ctx, database, repo := newSubscriptionTestRepository(t)
-	client := database.Writer(ctx)
-	invoices, customers := *migrate.InvoicesTable, *migrate.CustomersTable
-	invoices.ForeignKeys, customers.ForeignKeys = nil, nil
-	require.NoError(t, migrate.Create(ctx, client.Schema, []*schema.Table{&invoices, &customers}, migrate.WithForeignKeys(false)))
-
-	now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-	start := now.AddDate(0, -2, 0)
-	trialEnd := start.AddDate(0, 0, 14)
-	stamped := trialEnd.AddDate(0, 0, 3)
-	for _, tc := range []struct {
-		name        string
-		activatedAt *time.Time
-		want        time.Time
-	}{
-		{"missing date falls back to trial end", nil, trialEnd},
-		{"existing date is kept", &stamped, stamped},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sub := subscriptionTestFixture(ctx, types.GenerateUUIDWithPrefix("subs"), types.SubscriptionStatusActive, &start, &trialEnd)
-			sub.StartDate, sub.PaymentBehavior, sub.ActivatedAt = start, string(types.PaymentBehaviorAllowIncomplete), tc.activatedAt
-			require.NoError(t, repo.Create(ctx, sub))
-			if tc.activatedAt == nil {
-				require.NoError(t, client.Subscription.UpdateOneID(sub.ID).ClearActivatedAt().Exec(ctx))
-			}
-			require.NoError(t, client.Invoice.Create().
-				SetID(types.GenerateUUIDWithPrefix("inv")).
-				SetTenantID(types.GetTenantID(ctx)).SetEnvironmentID(types.GetEnvironmentID(ctx)).
-				SetCustomerID(sub.CustomerID).SetSubscriptionID(sub.ID).SetCurrency("usd").
-				SetInvoiceType(types.InvoiceTypeSubscription).SetBillingReason(string(types.InvoiceBillingReasonSubscriptionCycle)).
-				SetInvoiceStatus(types.InvoiceStatusFinalized).SetPaymentStatus(types.PaymentStatusFailed).
-				SetAmountDue(decimal.NewFromInt(10)).SetAmountPaid(decimal.Zero).SetAmountRemaining(decimal.NewFromInt(10)).
-				SetDueDate(now.AddDate(0, 0, -1)).
-				Exec(ctx))
-
-			ids, err := repo.MarkOverdueGatedSubscriptionsIncomplete(ctx, now, 7)
-			require.NoError(t, err)
-			require.Equal(t, []string{sub.ID}, ids)
-			stored, err := repo.Get(ctx, sub.ID)
-			require.NoError(t, err)
-			require.Equal(t, types.SubscriptionStatusIncomplete, stored.SubscriptionStatus)
-			require.NotNil(t, stored.ActivatedAt)
-			require.True(t, tc.want.Equal(*stored.ActivatedAt), "got %s", stored.ActivatedAt)
-		})
-	}
 }
 
 // Invalidation must wait for the commit; a delete before it lets a concurrent read re-cache the old row.
@@ -323,9 +274,6 @@ func TestSubscriptionRepository_SetCacheSkipsTransaction(t *testing.T) {
 		return nil
 	}))
 	require.Nil(t, repo.GetCache(ctx, sub.ID))
-	repo.SetCache(ctx, sub)
-	require.Nil(t, repo.GetCache(ctx, sub.ID), "an active entry cached before activated_at existed must be a miss")
-	sub.ActivatedAt = &sub.StartDate
 	repo.SetCache(ctx, sub)
 	require.NotNil(t, repo.GetCache(ctx, sub.ID))
 }

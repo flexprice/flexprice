@@ -1906,6 +1906,7 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription() {
 				s.Equal(s.testData.customer.ID, resp.CustomerID)
 			}
 			s.Equal(tc.input.PlanID, resp.PlanID)
+			s.Equal(resp.SubscriptionStatus == types.SubscriptionStatusActive, resp.ActivatedAt != nil)
 
 			// Verify collection method behavior
 			if tc.input.CollectionMethod != nil {
@@ -9068,6 +9069,9 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_WithAddons_Date
 		StartDate: lo.ToPtr(t1),
 	})
 	s.Require().NoError(err)
+	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	s.Equal(activated.SubscriptionStatus == types.SubscriptionStatusActive, activated.ActivatedAt != nil)
 
 	// Addon line item StartDate must equal T1
 	liFilter := types.NewNoLimitSubscriptionLineItemFilter()
@@ -11276,6 +11280,59 @@ func (s *SubscriptionServiceSuite) createOverdueTestSubscription(ctx context.Con
 	}
 	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
 	return sub
+}
+
+func (s *SubscriptionServiceSuite) TestActivatedAtSetOnlyWhenSubscriptionBecomesActive() {
+	ctx := s.GetContext()
+	svc := s.service.(*subscriptionService)
+	processor := &subscriptionPaymentProcessor{ServiceParams: &svc.ServiceParams}
+	viaUpdate := func(sub *subscription.Subscription) error {
+		_, err := svc.UpdateSubscription(ctx, sub.ID, dto.UpdateSubscriptionRequest{Status: types.SubscriptionStatusActive})
+		return err
+	}
+	viaProcessor := func(sub *subscription.Subscription) error {
+		return processor.saveStatus(ctx, sub, types.SubscriptionStatusActive, types.InvoiceFlowManual)
+	}
+
+	tests := []struct {
+		name     string
+		activate func(*subscription.Subscription) error
+	}{
+		{"update api", viaUpdate},
+		{"payment processor", viaProcessor},
+		{"first invoice paid", func(sub *subscription.Subscription) error { return svc.activateIncompleteSubscription(ctx, sub) }},
+		{"trial conversion", func(sub *subscription.Subscription) error { return svc.completeTrialConversionToActive(ctx, sub) }},
+	}
+	reload := func(id string) *subscription.Subscription {
+		sub, err := s.GetStores().SubscriptionRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Require().Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+		return sub
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+			s.Require().NoError(tt.activate(sub))
+			sub = reload(sub.ID)
+			s.Require().NotNil(sub.ActivatedAt)
+
+			first := *sub.ActivatedAt
+			sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			s.Require().NoError(tt.activate(sub))
+			s.Equal(first, *reload(sub.ID).ActivatedAt, "a recovered renewal keeps the first date")
+		})
+	}
+
+	for name, save := range map[string]func(*subscription.Subscription) error{"update api": viaUpdate, "payment processor": viaProcessor} {
+		s.Run("already active stays undated: "+name, func() {
+			sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+			sub.SubscriptionStatus = types.SubscriptionStatusActive
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			s.Require().NoError(save(sub))
+			s.Nil(reload(sub.ID).ActivatedAt)
+		})
+	}
 }
 
 func (s *SubscriptionServiceSuite) createOverdueTestInvoice(ctx context.Context, subscriptionID string, status types.InvoiceStatus, reason types.InvoiceBillingReason, amountRemaining decimal.Decimal, dueDate time.Time) {

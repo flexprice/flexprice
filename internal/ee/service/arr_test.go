@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -42,6 +44,7 @@ func (s *ARRServiceSuite) SetupTest() {
 		CouponRepo:               s.GetStores().CouponRepo,
 		CouponAssociationRepo:    s.GetStores().CouponAssociationRepo,
 		SettingsRepo:             s.GetStores().SettingsRepo,
+		InvoiceRepo:              s.GetStores().InvoiceRepo,
 		ARRFactRepo:              s.GetStores().ARRFactRepo,
 	})
 }
@@ -402,6 +405,9 @@ func (s *ARRServiceSuite) TestComputeSubscription_UnpaidFirstPaymentCountsOnlyOn
 		if step.status == types.SubscriptionStatusCancelled {
 			sub.CancelledAt = &cancelDay
 		}
+		if step.status == types.SubscriptionStatusActive {
+			sub.ActivatedAt = &trialEnd
+		}
 		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 		s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
 
@@ -412,6 +418,79 @@ func (s *ARRServiceSuite) TestComputeSubscription_UnpaidFirstPaymentCountsOnlyOn
 			s.Equal(trialEnd, facts[0].SegmentStart())
 			s.Equal(step.wantEnd, facts[0].SegmentEnd())
 		}
+	}
+}
+
+func (s *ARRServiceSuite) TestComputeSubscription_UndatedFallsBackToInvoices() {
+	const incomplete, cancelled = types.SubscriptionStatusIncomplete, types.SubscriptionStatusCancelled
+	const gated, notGated = types.PaymentBehaviorAllowIncomplete, types.PaymentBehaviorDefaultActive
+	const created, trialStarted = types.InvoiceBillingReasonSubscriptionCreate, types.InvoiceBillingReasonSubscriptionTrialStart
+	const trialEnded, renewed = types.InvoiceBillingReasonSubscriptionTrialEnd, types.InvoiceBillingReasonSubscriptionCycle
+	const paid, pending, failed = types.PaymentStatusSucceeded, types.PaymentStatusPending, types.PaymentStatusFailed
+	const finalized, skipped = types.InvoiceStatusFinalized, types.InvoiceStatusSkipped
+	type bill struct {
+		reason  types.InvoiceBillingReason
+		status  types.InvoiceStatus
+		payment types.PaymentStatus
+		paidAt  *time.Time
+	}
+	start, cancelDay := arrDate(2026, 1, 1), arrDate(2026, 3, 1)
+	before, after := arrDate(2026, 1, 2), arrDate(2026, 3, 5)
+	trialEnd := arrDate(2026, 1, 15)
+
+	tests := []struct {
+		name     string
+		status   types.SubscriptionStatus
+		behavior types.PaymentBehavior
+		trialEnd *time.Time
+		onParent bool
+		bills    []bill
+		wantARR  bool
+	}{
+		{"first payment failed", incomplete, gated, nil, false, []bill{{created, finalized, failed, nil}}, false},
+		{"zero trial start paid, trial end unpaid", incomplete, gated, &trialEnd, false,
+			[]bill{{trialStarted, finalized, paid, &before}, {trialEnded, finalized, failed, nil}}, false},
+		{"renewal failed", incomplete, gated, nil, false, []bill{{created, finalized, paid, &before}, {renewed, finalized, failed, nil}}, true},
+		{"renewal failed after a skipped zero opening", incomplete, gated, nil, false,
+			[]bill{{created, skipped, pending, nil}, {renewed, finalized, failed, nil}}, true},
+		{"child renewal failed, billed on parent", incomplete, gated, nil, true, []bill{{created, finalized, paid, &before}}, true},
+		{"cancelled unpaid", cancelled, gated, nil, false, []bill{{created, finalized, failed, nil}}, false},
+		{"cancelled, then first invoice paid", cancelled, gated, nil, false, []bill{{created, finalized, paid, &after}}, false},
+		{"cancelled after paying", cancelled, gated, nil, false, []bill{{created, finalized, paid, &before}}, true},
+		{"cancelled with no opening invoice", cancelled, gated, nil, false, nil, true},
+		{"cancelled, not payment-gated, trial end unpaid", cancelled, notGated, &trialEnd, false,
+			[]bill{{trialEnded, finalized, pending, nil}}, true},
+	}
+	p := s.mustCreateFixedPrice("price_undated", "prod_undated", 100)
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			sub := activeMonthlySub(fmt.Sprintf("sub_undated_%d", i), "cus_undated", "plan_undated", start)
+			sub.SubscriptionStatus, sub.PaymentBehavior, sub.TrialEnd = tt.status, string(tt.behavior), tt.trialEnd
+			if tt.status == cancelled {
+				sub.CancelledAt = &cancelDay
+			}
+			billedID := sub.ID
+			if tt.onParent {
+				billedID = sub.ID + "_parent"
+				sub.ParentSubscriptionID = &billedID
+			}
+			s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{fixedLine("li_"+sub.ID, p.ID, 1, start)})
+			for j, b := range tt.bills {
+				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+					ID: fmt.Sprintf("inv_%s_%d", sub.ID, j), CustomerID: sub.CustomerID, SubscriptionID: &billedID, Currency: "usd",
+					InvoiceType: types.InvoiceTypeSubscription, BillingReason: string(b.reason), InvoiceStatus: b.status,
+					PaymentStatus: b.payment, PaidAt: b.paidAt,
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			s.Require().Nil(sub.ActivatedAt)
+
+			s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+			facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.wantARR, len(facts) == 1)
+		})
 	}
 }
 

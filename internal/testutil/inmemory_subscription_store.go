@@ -402,6 +402,12 @@ func (s *InMemorySubscriptionStore) Count(ctx context.Context, filter *types.Sub
 	return count, nil
 }
 
+func (s *InMemorySubscriptionStore) Activate(ctx context.Context, sub *subscription.Subscription) error {
+	sub.SubscriptionStatus = types.SubscriptionStatusActive
+	sub.ActivatedAt = lo.CoalesceOrEmpty(sub.ActivatedAt, lo.ToPtr(clock.Now()))
+	return s.Update(ctx, sub)
+}
+
 func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscription.Subscription) error {
 	if sub == nil {
 		return ierr.NewError("subscription cannot be nil").
@@ -409,14 +415,14 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 			Mark(ierr.ErrValidation)
 	}
 
-	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
-		sub.ActivatedAt = lo.ToPtr(clock.Now())
-	}
-
 	// The ent repository does not write plan_id here (see UpdatePlan); a double
 	// that did would hide a caller writing a stale plan back.
+	existing, getErr := s.InMemoryStore.Get(ctx, sub.ID)
+	if getErr == nil && existing != nil && sub.ActivatedAt == nil {
+		sub.ActivatedAt = existing.ActivatedAt
+	}
 	stored := *sub
-	if existing, getErr := s.InMemoryStore.Get(ctx, sub.ID); getErr == nil && existing != nil {
+	if getErr == nil && existing != nil {
 		stored.PlanID = existing.PlanID
 	}
 

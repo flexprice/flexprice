@@ -269,6 +269,12 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 	return domainSub.GetSubscriptionFromEnt(sub), nil
 }
 
+func (r *subscriptionRepository) Activate(ctx context.Context, sub *domainSub.Subscription) error {
+	sub.SubscriptionStatus = types.SubscriptionStatusActive
+	sub.ActivatedAt = lo.CoalesceOrEmpty(sub.ActivatedAt, lo.ToPtr(clock.Now()))
+	return r.Update(ctx, sub)
+}
+
 func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subscription) error {
 	client := r.client.Writer(ctx)
 	now := clock.Now()
@@ -348,9 +354,6 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 		query.ClearTrialEnd()
 	}
 
-	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
-		sub.ActivatedAt = &now
-	}
 	if sub.ActivatedAt != nil {
 		query.SetActivatedAt(*sub.ActivatedAt)
 	}
@@ -1397,10 +1400,6 @@ func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domai
 	if !ok {
 		return nil
 	}
-	// Cached before activated_at existed; saving it back would replace the stored date.
-	if s.SubscriptionStatus == types.SubscriptionStatusActive && s.ActivatedAt == nil {
-		return nil
-	}
 	// Entries cached before payment_terms_type and payment_terms_days existed carry only payment_terms.
 	if s.PaymentTermsType == nil {
 		s.PaymentTermsType, s.PaymentTermsDays = lo.FromPtr(s.PaymentTerms).Parts()
@@ -1616,8 +1615,7 @@ func (r *subscriptionRepository) ListEnvironmentsForAutoCancellation(ctx context
 // overridden by the subscription's, then the customer's, settings.
 const markOverdueGatedIncompleteQuery = `
 	UPDATE subscriptions s
-	SET subscription_status = 'incomplete', updated_at = $3, updated_by = $4,
-		activated_at = COALESCE(s.activated_at, GREATEST(s.start_date, s.trial_end))
+	SET subscription_status = 'incomplete', updated_at = $3, updated_by = $4
 	WHERE s.tenant_id = $1
 		AND s.environment_id = $2
 		AND s.status = 'published'
