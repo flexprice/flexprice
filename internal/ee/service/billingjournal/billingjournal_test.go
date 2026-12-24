@@ -681,7 +681,7 @@ func TestPostCreditNoteStandalone(t *testing.T) {
 	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	require.ElementsMatch(t, []string{"debit deferred_revenue 10 product=prod_standalone", "credit accounts_receivable 10"}, lineSummary(entries[0]))
+	require.ElementsMatch(t, []string{"debit deferred_revenue 10 product=prod_standalone line=inv_standalone_line", "credit accounts_receivable 10"}, lineSummary(entries[0]))
 }
 func requireReversal(t *testing.T, saved []*domainJournal.Entry, reverse, original types.JournalEventType) {
 	byType := lo.KeyBy(saved, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })

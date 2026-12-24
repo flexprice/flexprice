@@ -2,6 +2,8 @@ package revrec
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,6 +283,221 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 			for acct, bal := range sums {
 				require.True(t, bal.IsZero(), "account %s should be 0, got %s", acct, bal)
 			}
+		})
+	}
+}
+
+// TestStandaloneRecognitionPerLine: outside a contract each subscription line of an invoice earns on its own, and a
+// credit note is split by the credited line's own deferred balance. An invoice finalized before journal lines named
+// their invoice line stays one group.
+func TestStandaloneRecognitionPerLine(t *testing.T) {
+	type line struct {
+		amount int64
+		// from and months are the service period: months whole months from the first of from.
+		from   time.Month
+		months int
+	}
+	type credit struct {
+		line   int
+		amount int64
+		on     time.Time
+	}
+	every := func(v string) string { return strings.TrimSpace(strings.Repeat(v+" ", 12)) }
+	then := func(first string) string { return first + strings.Repeat(" 0", 12-len(strings.Fields(first))) }
+	a1a2 := []line{{amount: 1200, from: time.January, months: 12}, {amount: 300, from: time.January, months: 3}}
+
+	tests := []struct {
+		name    string
+		lines   []line
+		credits []credit
+		voidOn  time.Time
+		// legacy posts the finalize entry as it was before journal lines named their invoice line.
+		legacy bool
+		// wantRevenue is each line's revenue for January to December; the key "" is lines with no invoice line.
+		wantRevenue map[string]string
+		wantTotal   string
+		wantContra  string
+	}{
+		{
+			name:        "one subscription line earns what it did",
+			lines:       []line{{amount: 120, from: time.January, months: 12}},
+			wantRevenue: map[string]string{"line_0": every("10")},
+			wantTotal:   "120", wantContra: "0",
+		},
+		{
+			name:        "an annual line and a January line each earn over their own period",
+			lines:       []line{{amount: 1200, from: time.January, months: 12}, {amount: 100, from: time.January, months: 1}},
+			wantRevenue: map[string]string{"line_0": every("100"), "line_1": then("100")},
+			wantTotal:   "1300", wantContra: "0",
+		},
+		{
+			name:  "two lines of 100 a year each round their own running total",
+			lines: []line{{amount: 100, from: time.January, months: 12}, {amount: 100, from: time.January, months: 12}},
+			wantRevenue: map[string]string{
+				"line_0": "8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33",
+				"line_1": "8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33",
+			},
+			wantTotal: "200", wantContra: "0",
+		},
+		{
+			name:  "three lines of 100 a year add to 24.99, 25.02, 24.99 a month",
+			lines: []line{{amount: 100, from: time.January, months: 12}, {amount: 100, from: time.January, months: 12}, {amount: 100, from: time.January, months: 12}},
+			wantRevenue: map[string]string{
+				"line_0": "8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33",
+				"line_1": "8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33",
+				"line_2": "8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33 8.33 8.34 8.33",
+			},
+			wantTotal: "300", wantContra: "0",
+		},
+		{
+			name:        "a credit lowers only its own line, and one on a fully earned line is contra revenue",
+			lines:       a1a2,
+			credits:     []credit{{line: 0, amount: 600, on: inIST(time.January, 20)}, {line: 1, amount: 100, on: inIST(time.May, 5)}},
+			wantRevenue: map[string]string{"line_0": every("50"), "line_1": then("100 100 100")},
+			wantTotal:   "900", wantContra: "100",
+		},
+		{
+			name:        "a credit above its line's unearned amount takes the rest to contra revenue",
+			lines:       a1a2,
+			credits:     []credit{{line: 1, amount: 200, on: inIST(time.March, 20)}},
+			wantRevenue: map[string]string{"line_0": every("100"), "line_1": then("100 100")},
+			wantTotal:   "1400", wantContra: "100",
+		},
+		{
+			name:        "a swap of -100 and +100 in January posts both lines",
+			lines:       []line{{amount: -100, from: time.January, months: 1}, {amount: 100, from: time.January, months: 1}},
+			wantRevenue: map[string]string{"line_0": then("-100"), "line_1": then("100")},
+			wantTotal:   "0", wantContra: "0",
+		},
+		{
+			name:        "a void in February reverses each line's January",
+			lines:       []line{{amount: 1200, from: time.January, months: 12}, {amount: 100, from: time.January, months: 1}},
+			voidOn:      inIST(time.February, 10),
+			wantRevenue: map[string]string{"line_0": then("100 -100"), "line_1": then("100 -100")},
+			wantTotal:   "0", wantContra: "0",
+		},
+		{
+			name:        "a negative March line does not hold back the other line's March",
+			lines:       []line{{amount: 300, from: time.January, months: 3}, {amount: -100, from: time.March, months: 1}},
+			wantRevenue: map[string]string{"line_0": then("100 100 100"), "line_1": then("0 0 -100")},
+			wantTotal:   "200", wantContra: "0",
+		},
+		{
+			name:        "an invoice finalized before the change keeps one group, the invoice-wide credit split and no invoice line",
+			lines:       a1a2,
+			credits:     []credit{{line: 0, amount: 600, on: inIST(time.January, 20)}, {line: 1, amount: 100, on: inIST(time.May, 5)}},
+			legacy:      true,
+			wantRevenue: map[string]string{"": "120 120 120 60 6.67 53.33 53.33 53.34 53.33 53.33 53.34 53.33"},
+			wantTotal:   "800", wantContra: "0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			base := types.GetDefaultBaseModel(ctx)
+			jan1 := inIST(time.January, 1)
+			inv := subscriptionInvoice(ctx, "inv_lines", types.InvoiceTypeSubscription, 0, jan1, jan1, jan1)
+			inv.SubscriptionID = lo.ToPtr("subs_standalone")
+			inv.LineItems = nil
+			for i, l := range tt.lines {
+				inv.Subtotal, inv.Total = inv.Subtotal.Add(decimal.NewFromInt(l.amount)), inv.Total.Add(decimal.NewFromInt(l.amount))
+				inv.LineItems = append(inv.LineItems, &invoice.InvoiceLineItem{
+					ID: fmt.Sprintf("line_%d", i), SubscriptionLineItemID: lo.ToPtr(fmt.Sprintf("sli_%d", i)), ProductID: lo.ToPtr(fmt.Sprintf("prod_%d", i)),
+					Amount: decimal.NewFromInt(l.amount), PeriodStart: lo.ToPtr(inIST(l.from, 1)), PeriodEnd: lo.ToPtr(inIST(l.from, 1).AddDate(0, l.months, 0)),
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base,
+				})
+			}
+
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
+			if tt.legacy {
+				_, err := st.journal.Post(ctx, domainJournal.NewBuilder(nil).
+					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).
+					WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
+					WithEntryStatus(types.JournalEntryStatusDraft).
+					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+						{Account: types.LedgerAccountReceivable, Amount: inv.Total.Neg()},
+						{Account: types.LedgerAccountDeferredRevenue, Amount: inv.Total},
+					})).Build())
+				require.NoError(t, err)
+			}
+			require.NoError(t, st.billing.PostInvoice(ctx, inv))
+
+			cnRepo := st.svc.recognizers[1].(*invoiceRecognizer).creditNoteRepo
+			credits := tt.credits
+			voidOn := tt.voidOn
+			run := func(asOf time.Time) {
+				for len(credits) > 0 && credits[0].on.Before(asOf) {
+					c := credits[0]
+					credits = credits[1:]
+					id := fmt.Sprintf("cn_%d", len(credits))
+					cn := &creditnote.CreditNote{
+						ID: id, InvoiceID: inv.ID, CustomerID: "cust_1", SubscriptionID: inv.SubscriptionID,
+						CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment,
+						Currency: "usd", TotalAmount: decimal.NewFromInt(c.amount), FinalizedAt: lo.ToPtr(c.on), BaseModel: base,
+						LineItems: []*creditnote.CreditNoteLineItem{{ID: id + "_line", InvoiceLineItemID: inv.LineItems[c.line].ID, Amount: decimal.NewFromInt(c.amount), BaseModel: base}},
+					}
+					require.NoError(t, cnRepo.CreateWithLineItems(ctx, cn))
+					require.NoError(t, st.billing.PostCreditNote(ctx, cn))
+				}
+				if !voidOn.IsZero() && voidOn.Before(asOf) {
+					inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidOn)
+					voidOn = time.Time{}
+					require.NoError(t, st.invoices.Update(ctx, inv))
+					require.NoError(t, st.billing.PostInvoice(ctx, inv))
+				}
+				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: domainJournal.Scope{CustomerID: "cust_1"}}, nil, &progress{}))
+			}
+			for m := time.February; m <= time.December; m++ {
+				run(inIST(m, 1).Add(2 * time.Hour))
+			}
+			yearEnd := jan1.AddDate(1, 0, 0).Add(2 * time.Hour)
+			run(yearEnd)
+
+			standalone := func() []*domainJournal.Entry {
+				entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
+				require.NoError(t, err)
+				return lo.Filter(entries, func(e *domainJournal.Entry, _ int) bool { return e.ContractID() == "" })
+			}
+			entries := standalone()
+			revenue := map[string][]decimal.Decimal{}
+			deferred := map[string]decimal.Decimal{}
+			total, contra := decimal.Zero, decimal.Zero
+			for _, e := range entries {
+				for _, l := range e.Lines() {
+					switch l.Account() {
+					case types.LedgerAccountDeferredRevenue:
+						deferred[l.InvoiceLineItemID()] = deferred[l.InvoiceLineItemID()].Add(l.Net())
+					case types.LedgerAccountContraRevenue:
+						contra = contra.Add(l.Account().NormalBalance(l.Net()))
+					case types.LedgerAccountRevenue:
+						if revenue[l.InvoiceLineItemID()] == nil {
+							revenue[l.InvoiceLineItemID()] = make([]decimal.Decimal, 12)
+						}
+						month := e.BusinessDate().Month() - 1
+						revenue[l.InvoiceLineItemID()][month] = revenue[l.InvoiceLineItemID()][month].Add(l.Net())
+						total = total.Add(l.Net())
+						if !tt.legacy {
+							require.Equal(t, strings.Replace(l.InvoiceLineItemID(), "line", "prod", 1), l.ProductID(), "revenue carries its line's product")
+						}
+					}
+				}
+			}
+			got := lo.MapValues(revenue, func(months []decimal.Decimal, _ string) string {
+				return strings.Join(lo.Map(months, func(d decimal.Decimal, _ int) string { return d.String() }), " ")
+			})
+			require.Equal(t, tt.wantRevenue, got)
+			require.Equal(t, tt.wantTotal, total.String(), "revenue")
+			require.Equal(t, tt.wantContra, contra.String(), "contra revenue")
+			for lineID, balance := range deferred {
+				require.True(t, balance.IsZero(), "deferred revenue of line %q ends at %s", lineID, balance)
+			}
+
+			// A second run writes nothing.
+			ids := lo.Map(entries, func(e *domainJournal.Entry, _ int) string { return e.ID() })
+			run(yearEnd)
+			require.ElementsMatch(t, ids, lo.Map(standalone(), func(e *domainJournal.Entry, _ int) string { return e.ID() }))
 		})
 	}
 }

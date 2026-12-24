@@ -312,6 +312,24 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		return nil, err
 	}
 
+	// An invoice whose finalize entry names its invoice lines earns each subscription line on its own; one finalized
+	// before journal lines carried them stays one group with no invoice line, as it was posted.
+	lineIDs := []string{""}
+	lineProducts := map[string]string{}
+	perLine := lo.SomeBy(billed, func(e *domainJournal.Entry) bool {
+		return lo.SomeBy(e.Lines(), func(l *domainJournal.Line) bool { return l.InvoiceLineItemID() != "" })
+	})
+	if perLine {
+		lineIDs = nil
+		for _, li := range inv.LineItems {
+			if lo.FromPtr(li.SubscriptionLineItemID) == "" {
+				continue
+			}
+			lineIDs = append(lineIDs, li.ID)
+			lineProducts[li.ID] = lo.FromPtr(li.ProductID)
+		}
+	}
+
 	precision := types.GetCurrencyPrecision(inv.Currency)
 	var missing []*domainJournal.Entry
 	for _, monthEnd := range ends {
@@ -322,14 +340,21 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		if status == types.JournalEntryStatusPreview {
 			billingBy = today
 		}
-		prior := recognizedBy(entries, lastDay)
-		earned := decimal.Zero
 		voided := inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(localMidnight(billingBy.AddDate(0, 0, 1), loc))
-		if !voided {
-			cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy)
-			earned = invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior)
+		var postings []domainJournal.Posting
+		for _, lineID := range lineIDs {
+			prior := recognizedBy(entries, lastDay, lineID)
+			earned := decimal.Zero
+			if !voided {
+				cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy, lineID)
+				earned = invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior, lineID)
+			}
+			delta := earned.Round(precision).Sub(prior)
+			postings = append(postings,
+				domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: delta.Neg(), ProductID: lineProducts[lineID], InvoiceLineItemID: lineID},
+				domainJournal.Posting{Account: types.LedgerAccountRevenue, Amount: delta, ProductID: lineProducts[lineID], InvoiceLineItemID: lineID},
+			)
 		}
-		delta := earned.Round(precision).Sub(prior)
 
 		e := domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).
@@ -338,10 +363,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 			WithCustomerID(inv.CustomerID).
 			WithCurrency(inv.Currency).
 			WithEntryStatus(status).
-			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
-				{Account: types.LedgerAccountDeferredRevenue, Amount: delta.Neg()},
-				{Account: types.LedgerAccountRevenue, Amount: delta},
-			})).
+			WithLines(domainJournal.LinesFrom(postings)).
 			Build()
 		if len(e.Lines()) == 0 {
 			continue
@@ -393,14 +415,16 @@ func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoi
 	return entries, nil
 }
 
-func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) decimal.Decimal {
+// creditNoteDeferredDebit is what the credit note entries dated on or before lastDay took out of the deferred revenue of
+// one invoice line; the empty lineID is the lines posted with no invoice line.
+func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time, lineID string) decimal.Decimal {
 	total := decimal.Zero
 	for _, e := range entries {
 		if e.BusinessDate().After(lastDay) {
 			continue
 		}
 		for _, l := range e.Lines() {
-			if l.Account() == types.LedgerAccountDeferredRevenue {
+			if l.Account() == types.LedgerAccountDeferredRevenue && l.InvoiceLineItemID() == lineID {
 				total = total.Sub(l.Net())
 			}
 		}
@@ -408,10 +432,10 @@ func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) 
 	return total
 }
 
-// invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
-// its service period; a top-up earns nothing here. The caller zeroes it from a void on.
+// invoiceEarned is what the invoice's subscription lines, or the one named by lineID, earned before asOf's local day,
+// each line's net ratably over its service period; a top-up earns nothing here. The caller zeroes it from a void on.
 // e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33.
-func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal) decimal.Decimal {
+func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal, lineID string) decimal.Decimal {
 	if inv.Metadata["wallet_transaction_id"] != "" {
 		return decimal.Zero
 	}
@@ -419,7 +443,7 @@ func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf t
 	earned := decimal.Zero
 	totalNet := decimal.Zero
 	for _, li := range inv.LineItems {
-		if lo.FromPtr(li.SubscriptionLineItemID) == "" {
+		if lo.FromPtr(li.SubscriptionLineItemID) == "" || (lineID != "" && li.ID != lineID) {
 			continue
 		}
 		start := lo.FromPtrOr(li.PeriodStart, *inv.FinalizedAt)
@@ -437,15 +461,16 @@ func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf t
 	return earned
 }
 
-// recognizedBy is the revenue credited by the entries dated on or before lastDay.
-func recognizedBy(entries []*domainJournal.Entry, lastDay time.Time) decimal.Decimal {
+// recognizedBy is the revenue credited to one invoice line by the entries dated on or before lastDay; the empty lineID
+// is the lines posted with no invoice line.
+func recognizedBy(entries []*domainJournal.Entry, lastDay time.Time, lineID string) decimal.Decimal {
 	recognized := decimal.Zero
 	for _, e := range entries {
 		if e.BusinessDate().After(lastDay) {
 			continue
 		}
 		for _, l := range e.Lines() {
-			if l.Account() == types.LedgerAccountRevenue {
+			if l.Account() == types.LedgerAccountRevenue && l.InvoiceLineItemID() == lineID {
 				recognized = recognized.Add(l.Net())
 			}
 		}
