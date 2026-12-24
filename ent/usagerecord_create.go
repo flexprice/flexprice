@@ -193,6 +193,12 @@ func (_c *UsageRecordCreate) SetPeriodEnd(v time.Time) *UsageRecordCreate {
 	return _c
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_c *UsageRecordCreate) SetReportingTimestamp(v time.Time) *UsageRecordCreate {
+	_c.mutation.SetReportingTimestamp(v)
+	return _c
+}
+
 // SetSynced sets the "synced" field.
 func (_c *UsageRecordCreate) SetSynced(v bool) *UsageRecordCreate {
 	_c.mutation.SetSynced(v)
@@ -351,6 +357,9 @@ func (_c *UsageRecordCreate) check() error {
 	if _, ok := _c.mutation.PeriodEnd(); !ok {
 		return &ValidationError{Name: "period_end", err: errors.New(`ent: missing required field "UsageRecord.period_end"`)}
 	}
+	if _, ok := _c.mutation.ReportingTimestamp(); !ok {
+		return &ValidationError{Name: "reporting_timestamp", err: errors.New(`ent: missing required field "UsageRecord.reporting_timestamp"`)}
+	}
 	if _, ok := _c.mutation.Synced(); !ok {
 		return &ValidationError{Name: "synced", err: errors.New(`ent: missing required field "UsageRecord.synced"`)}
 	}
@@ -453,6 +462,10 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
 		_node.PeriodEnd = value
+	}
+	if value, ok := _c.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
+		_node.ReportingTimestamp = value
 	}
 	if value, ok := _c.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)
@@ -667,6 +680,18 @@ func (u *UsageRecordUpsert) SetPeriodEnd(v time.Time) *UsageRecordUpsert {
 // UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
 func (u *UsageRecordUpsert) UpdatePeriodEnd() *UsageRecordUpsert {
 	u.SetExcluded(usagerecord.FieldPeriodEnd)
+	return u
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsert) SetReportingTimestamp(v time.Time) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldReportingTimestamp, v)
+	return u
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateReportingTimestamp() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldReportingTimestamp)
 	return u
 }
 
@@ -939,6 +964,20 @@ func (u *UsageRecordUpsertOne) SetPeriodEnd(v time.Time) *UsageRecordUpsertOne {
 func (u *UsageRecordUpsertOne) UpdatePeriodEnd() *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdatePeriodEnd()
+	})
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsertOne) SetReportingTimestamp(v time.Time) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetReportingTimestamp(v)
+	})
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateReportingTimestamp() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateReportingTimestamp()
 	})
 }
 
@@ -1383,6 +1422,20 @@ func (u *UsageRecordUpsertBulk) SetPeriodEnd(v time.Time) *UsageRecordUpsertBulk
 func (u *UsageRecordUpsertBulk) UpdatePeriodEnd() *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdatePeriodEnd()
+	})
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsertBulk) SetReportingTimestamp(v time.Time) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetReportingTimestamp(v)
+	})
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateReportingTimestamp() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateReportingTimestamp()
 	})
 }
 

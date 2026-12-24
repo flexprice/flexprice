@@ -5,6 +5,25 @@ import (
 	"github.com/samber/lo"
 )
 
+// MarketplaceUsagePolicy selects the usage window for a marketplace connection.
+type MarketplaceUsagePolicy string
+
+const (
+	MarketplaceUsagePolicyStandard MarketplaceUsagePolicy = "STANDARD"
+	MarketplaceUsagePolicyDaily    MarketplaceUsagePolicy = "DAILY"
+)
+
+func (p MarketplaceUsagePolicy) Validate() error {
+	switch p {
+	case MarketplaceUsagePolicyStandard, MarketplaceUsagePolicyDaily:
+		return nil
+	default:
+		return ierr.NewError("invalid marketplace usage policy").
+			WithHintf("Set metadata.marketplace_config.policy to %s or %s", MarketplaceUsagePolicyStandard, MarketplaceUsagePolicyDaily).
+			Mark(ierr.ErrValidation)
+	}
+}
+
 // GCPMetricValueType is the value type of a GCP Marketplace usage metric, as the seller defined it in
 // the product's service configuration. services.report rejects a value whose type differs from it.
 type GCPMetricValueType string

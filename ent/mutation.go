@@ -113928,6 +113928,7 @@ type UsageRecordMutation struct {
 	currency             *string
 	period_start         *time.Time
 	period_end           *time.Time
+	reporting_timestamp  *time.Time
 	synced               *bool
 	syncs                *map[string]types.UsageRecordSyncEntry
 	clearedFields        map[string]struct{}
@@ -114668,6 +114669,42 @@ func (m *UsageRecordMutation) ResetPeriodEnd() {
 	m.period_end = nil
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (m *UsageRecordMutation) SetReportingTimestamp(t time.Time) {
+	m.reporting_timestamp = &t
+}
+
+// ReportingTimestamp returns the value of the "reporting_timestamp" field in the mutation.
+func (m *UsageRecordMutation) ReportingTimestamp() (r time.Time, exists bool) {
+	v := m.reporting_timestamp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReportingTimestamp returns the old "reporting_timestamp" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldReportingTimestamp(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReportingTimestamp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReportingTimestamp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReportingTimestamp: %w", err)
+	}
+	return oldValue.ReportingTimestamp, nil
+}
+
+// ResetReportingTimestamp resets all changes to the "reporting_timestamp" field.
+func (m *UsageRecordMutation) ResetReportingTimestamp() {
+	m.reporting_timestamp = nil
+}
+
 // SetSynced sets the "synced" field.
 func (m *UsageRecordMutation) SetSynced(b bool) {
 	m.synced = &b
@@ -114787,7 +114824,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -114836,6 +114873,9 @@ func (m *UsageRecordMutation) Fields() []string {
 	if m.period_end != nil {
 		fields = append(fields, usagerecord.FieldPeriodEnd)
 	}
+	if m.reporting_timestamp != nil {
+		fields = append(fields, usagerecord.FieldReportingTimestamp)
+	}
 	if m.synced != nil {
 		fields = append(fields, usagerecord.FieldSynced)
 	}
@@ -114882,6 +114922,8 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.PeriodStart()
 	case usagerecord.FieldPeriodEnd:
 		return m.PeriodEnd()
+	case usagerecord.FieldReportingTimestamp:
+		return m.ReportingTimestamp()
 	case usagerecord.FieldSynced:
 		return m.Synced()
 	case usagerecord.FieldSyncs:
@@ -114927,6 +114969,8 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldPeriodStart(ctx)
 	case usagerecord.FieldPeriodEnd:
 		return m.OldPeriodEnd(ctx)
+	case usagerecord.FieldReportingTimestamp:
+		return m.OldReportingTimestamp(ctx)
 	case usagerecord.FieldSynced:
 		return m.OldSynced(ctx)
 	case usagerecord.FieldSyncs:
@@ -115051,6 +115095,13 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPeriodEnd(v)
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReportingTimestamp(v)
 		return nil
 	case usagerecord.FieldSynced:
 		v, ok := value.(bool)
@@ -115195,6 +115246,9 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldPeriodEnd:
 		m.ResetPeriodEnd()
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		m.ResetReportingTimestamp()
 		return nil
 	case usagerecord.FieldSynced:
 		m.ResetSynced()
