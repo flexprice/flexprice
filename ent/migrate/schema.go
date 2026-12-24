@@ -2422,6 +2422,7 @@ var (
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "aggregation", Type: field.TypeJSON},
 		{Name: "filters", Type: field.TypeJSON},
+		{Name: "time_filters", Type: field.TypeJSON, Nullable: true},
 		{Name: "reset_usage", Type: field.TypeString, Default: "BILLING_PERIOD", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// MetersTable holds the schema information for the "meters" table.

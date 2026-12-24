@@ -68514,26 +68514,28 @@ func (m *JournalLineMutation) ResetEdge(name string) error {
 // MeterMutation represents an operation that mutates the Meter nodes in the graph.
 type MeterMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *string
-	tenant_id      *string
-	status         *string
-	created_at     *time.Time
-	updated_at     *time.Time
-	created_by     *string
-	updated_by     *string
-	environment_id *string
-	event_name     *string
-	name           *string
-	aggregation    *schema.MeterAggregation
-	filters        *[]schema.MeterFilter
-	appendfilters  []schema.MeterFilter
-	reset_usage    *string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*Meter, error)
-	predicates     []predicate.Meter
+	op                 Op
+	typ                string
+	id                 *string
+	tenant_id          *string
+	status             *string
+	created_at         *time.Time
+	updated_at         *time.Time
+	created_by         *string
+	updated_by         *string
+	environment_id     *string
+	event_name         *string
+	name               *string
+	aggregation        *schema.MeterAggregation
+	filters            *[]schema.MeterFilter
+	appendfilters      []schema.MeterFilter
+	time_filters       *types.MeterTimeFilters
+	appendtime_filters types.MeterTimeFilters
+	reset_usage        *string
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*Meter, error)
+	predicates         []predicate.Meter
 }
 
 var _ ent.Mutation = (*MeterMutation)(nil)
@@ -69090,6 +69092,71 @@ func (m *MeterMutation) ResetFilters() {
 	m.appendfilters = nil
 }
 
+// SetTimeFilters sets the "time_filters" field.
+func (m *MeterMutation) SetTimeFilters(ttf types.MeterTimeFilters) {
+	m.time_filters = &ttf
+	m.appendtime_filters = nil
+}
+
+// TimeFilters returns the value of the "time_filters" field in the mutation.
+func (m *MeterMutation) TimeFilters() (r types.MeterTimeFilters, exists bool) {
+	v := m.time_filters
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTimeFilters returns the old "time_filters" field's value of the Meter entity.
+// If the Meter object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterMutation) OldTimeFilters(ctx context.Context) (v types.MeterTimeFilters, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTimeFilters is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTimeFilters requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTimeFilters: %w", err)
+	}
+	return oldValue.TimeFilters, nil
+}
+
+// AppendTimeFilters adds ttf to the "time_filters" field.
+func (m *MeterMutation) AppendTimeFilters(ttf types.MeterTimeFilters) {
+	m.appendtime_filters = append(m.appendtime_filters, ttf...)
+}
+
+// AppendedTimeFilters returns the list of values that were appended to the "time_filters" field in this mutation.
+func (m *MeterMutation) AppendedTimeFilters() (types.MeterTimeFilters, bool) {
+	if len(m.appendtime_filters) == 0 {
+		return nil, false
+	}
+	return m.appendtime_filters, true
+}
+
+// ClearTimeFilters clears the value of the "time_filters" field.
+func (m *MeterMutation) ClearTimeFilters() {
+	m.time_filters = nil
+	m.appendtime_filters = nil
+	m.clearedFields[meter.FieldTimeFilters] = struct{}{}
+}
+
+// TimeFiltersCleared returns if the "time_filters" field was cleared in this mutation.
+func (m *MeterMutation) TimeFiltersCleared() bool {
+	_, ok := m.clearedFields[meter.FieldTimeFilters]
+	return ok
+}
+
+// ResetTimeFilters resets all changes to the "time_filters" field.
+func (m *MeterMutation) ResetTimeFilters() {
+	m.time_filters = nil
+	m.appendtime_filters = nil
+	delete(m.clearedFields, meter.FieldTimeFilters)
+}
+
 // SetResetUsage sets the "reset_usage" field.
 func (m *MeterMutation) SetResetUsage(s string) {
 	m.reset_usage = &s
@@ -69160,7 +69227,7 @@ func (m *MeterMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeterMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.tenant_id != nil {
 		fields = append(fields, meter.FieldTenantID)
 	}
@@ -69193,6 +69260,9 @@ func (m *MeterMutation) Fields() []string {
 	}
 	if m.filters != nil {
 		fields = append(fields, meter.FieldFilters)
+	}
+	if m.time_filters != nil {
+		fields = append(fields, meter.FieldTimeFilters)
 	}
 	if m.reset_usage != nil {
 		fields = append(fields, meter.FieldResetUsage)
@@ -69227,6 +69297,8 @@ func (m *MeterMutation) Field(name string) (ent.Value, bool) {
 		return m.Aggregation()
 	case meter.FieldFilters:
 		return m.Filters()
+	case meter.FieldTimeFilters:
+		return m.TimeFilters()
 	case meter.FieldResetUsage:
 		return m.ResetUsage()
 	}
@@ -69260,6 +69332,8 @@ func (m *MeterMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldAggregation(ctx)
 	case meter.FieldFilters:
 		return m.OldFilters(ctx)
+	case meter.FieldTimeFilters:
+		return m.OldTimeFilters(ctx)
 	case meter.FieldResetUsage:
 		return m.OldResetUsage(ctx)
 	}
@@ -69348,6 +69422,13 @@ func (m *MeterMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetFilters(v)
 		return nil
+	case meter.FieldTimeFilters:
+		v, ok := value.(types.MeterTimeFilters)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTimeFilters(v)
+		return nil
 	case meter.FieldResetUsage:
 		v, ok := value.(string)
 		if !ok {
@@ -69394,6 +69475,9 @@ func (m *MeterMutation) ClearedFields() []string {
 	if m.FieldCleared(meter.FieldEnvironmentID) {
 		fields = append(fields, meter.FieldEnvironmentID)
 	}
+	if m.FieldCleared(meter.FieldTimeFilters) {
+		fields = append(fields, meter.FieldTimeFilters)
+	}
 	return fields
 }
 
@@ -69416,6 +69500,9 @@ func (m *MeterMutation) ClearField(name string) error {
 		return nil
 	case meter.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case meter.FieldTimeFilters:
+		m.ClearTimeFilters()
 		return nil
 	}
 	return fmt.Errorf("unknown Meter nullable field %s", name)
@@ -69457,6 +69544,9 @@ func (m *MeterMutation) ResetField(name string) error {
 		return nil
 	case meter.FieldFilters:
 		m.ResetFilters()
+		return nil
+	case meter.FieldTimeFilters:
+		m.ResetTimeFilters()
 		return nil
 	case meter.FieldResetUsage:
 		m.ResetResetUsage()

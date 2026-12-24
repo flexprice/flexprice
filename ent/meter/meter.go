@@ -36,6 +36,8 @@ const (
 	FieldAggregation = "aggregation"
 	// FieldFilters holds the string denoting the filters field in the database.
 	FieldFilters = "filters"
+	// FieldTimeFilters holds the string denoting the time_filters field in the database.
+	FieldTimeFilters = "time_filters"
 	// FieldResetUsage holds the string denoting the reset_usage field in the database.
 	FieldResetUsage = "reset_usage"
 	// Table holds the table name of the meter in the database.
@@ -56,6 +58,7 @@ var Columns = []string{
 	FieldName,
 	FieldAggregation,
 	FieldFilters,
+	FieldTimeFilters,
 	FieldResetUsage,
 }
 

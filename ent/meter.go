@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/schema"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // Meter is the model entity for the Meter schema.
@@ -41,6 +42,8 @@ type Meter struct {
 	Aggregation schema.MeterAggregation `json:"aggregation,omitempty"`
 	// Filters holds the value of the "filters" field.
 	Filters []schema.MeterFilter `json:"filters,omitempty"`
+	// TimeFilters holds the value of the "time_filters" field.
+	TimeFilters types.MeterTimeFilters `json:"time_filters,omitempty"`
 	// ResetUsage holds the value of the "reset_usage" field.
 	ResetUsage   string `json:"reset_usage,omitempty"`
 	selectValues sql.SelectValues
@@ -51,7 +54,7 @@ func (*Meter) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case meter.FieldAggregation, meter.FieldFilters:
+		case meter.FieldAggregation, meter.FieldFilters, meter.FieldTimeFilters:
 			values[i] = new([]byte)
 		case meter.FieldID, meter.FieldTenantID, meter.FieldStatus, meter.FieldCreatedBy, meter.FieldUpdatedBy, meter.FieldEnvironmentID, meter.FieldEventName, meter.FieldName, meter.FieldResetUsage:
 			values[i] = new(sql.NullString)
@@ -148,6 +151,14 @@ func (_m *Meter) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field filters: %w", err)
 				}
 			}
+		case meter.FieldTimeFilters:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field time_filters", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.TimeFilters); err != nil {
+					return fmt.Errorf("unmarshal field time_filters: %w", err)
+				}
+			}
 		case meter.FieldResetUsage:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field reset_usage", values[i])
@@ -222,6 +233,9 @@ func (_m *Meter) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("filters=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Filters))
+	builder.WriteString(", ")
+	builder.WriteString("time_filters=")
+	builder.WriteString(fmt.Sprintf("%v", _m.TimeFilters))
 	builder.WriteString(", ")
 	builder.WriteString("reset_usage=")
 	builder.WriteString(_m.ResetUsage)

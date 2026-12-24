@@ -679,6 +679,16 @@ func NameContainsFold(v string) predicate.Meter {
 	return predicate.Meter(sql.FieldContainsFold(FieldName, v))
 }
 
+// TimeFiltersIsNil applies the IsNil predicate on the "time_filters" field.
+func TimeFiltersIsNil() predicate.Meter {
+	return predicate.Meter(sql.FieldIsNull(FieldTimeFilters))
+}
+
+// TimeFiltersNotNil applies the NotNil predicate on the "time_filters" field.
+func TimeFiltersNotNil() predicate.Meter {
+	return predicate.Meter(sql.FieldNotNull(FieldTimeFilters))
+}
+
 // ResetUsageEQ applies the EQ predicate on the "reset_usage" field.
 func ResetUsageEQ(v string) predicate.Meter {
 	return predicate.Meter(sql.FieldEQ(FieldResetUsage, v))

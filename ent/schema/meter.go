@@ -49,6 +49,8 @@ func (Meter) Fields() []ent.Field {
 			}),
 		field.JSON("filters", []MeterFilter{}).
 			Default([]MeterFilter{}),
+		field.JSON("time_filters", types.MeterTimeFilters{}).
+			Optional(),
 		field.String("reset_usage").
 			SchemaType(map[string]string{
 				"postgres": "varchar(20)",
