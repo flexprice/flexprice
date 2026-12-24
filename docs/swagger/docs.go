@@ -3798,6 +3798,56 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/contracts/{id}/document": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+                "produces": [
+                    "application/pdf",
+                    "image/png",
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract document",
+                "operationId": "getContractDocument",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The uploaded file (PDF, PNG or JPG)",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/contracts/{id}/review": {
             "get": {
                 "security": [
@@ -14645,7 +14695,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
+                "description": "Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14657,6 +14707,7 @@ const docTemplate = `{
                 ],
                 "summary": "Execute subscription plan change",
                 "operationId": "executeSubscriptionChange",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -14710,7 +14761,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
+                "description": "Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
                 "consumes": [
                     "application/json"
                 ],
@@ -14722,6 +14773,7 @@ const docTemplate = `{
                 ],
                 "summary": "Preview subscription plan change",
                 "operationId": "previewSubscriptionChange",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -14786,7 +14838,7 @@ const docTemplate = `{
                 "tags": [
                     "Subscriptions"
                 ],
-                "summary": "Execute a plan change (v2, swap in place)",
+                "summary": "Execute a plan change",
                 "operationId": "executeSubscriptionPlanChangeV2",
                 "parameters": [
                     {
@@ -14852,7 +14904,7 @@ const docTemplate = `{
                 "tags": [
                     "Subscriptions"
                 ],
-                "summary": "Preview a plan change (v2, swap in place)",
+                "summary": "Preview a plan change",
                 "operationId": "previewSubscriptionPlanChangeV2",
                 "parameters": [
                     {
@@ -32360,7 +32412,7 @@ const docTemplate = `{
                     ]
                 },
                 "grouped_line_items": {
-                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing\ncombines; show line_items then. Edits and credit notes always work on line_items.",
+                    "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted\nwhen nothing combines; show line_items then. Edits and credit notes always work on line_items.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/InvoiceLineItemResponse"
@@ -43331,8 +43383,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 604800000000000,
+                7200000000000,
                 3600000000000
             ],
             "properties": {
@@ -43344,8 +43396,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration"
             ]
         },

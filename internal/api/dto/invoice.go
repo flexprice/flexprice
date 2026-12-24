@@ -1308,8 +1308,8 @@ type InvoiceResponse struct {
 
 	// grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
 	// however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
-	// has no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing
-	// combines; show line_items then. Edits and credit notes always work on line_items.
+	// has no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted
+	// when nothing combines; show line_items then. Edits and credit notes always work on line_items.
 	GroupedLineItems []*InvoiceLineItemResponse `json:"grouped_line_items,omitempty"`
 
 	// coupon_applications contains the coupon applications associated with this invoice (overrides embedded field)
@@ -1379,6 +1379,10 @@ type UsageBreakdownItem struct {
 
 	// grouped_by contains the grouping field values (e.g., {"source": "api", "org_id": "org123"})
 	GroupedBy map[string]string `json:"grouped_by"`
+
+	// The unrounded values behind cost and usage, for summing items.
+	TotalCost  decimal.Decimal `json:"-"`
+	TotalUsage decimal.Decimal `json:"-"`
 }
 
 // NewInvoiceResponse creates a new invoice response from domain invoice
@@ -1430,6 +1434,14 @@ func (r *InvoiceResponse) WithOverpaidAmount(amount *decimal.Decimal) *InvoiceRe
 func (r *InvoiceResponse) WithLineItems(lineItems []*InvoiceLineItemResponse) *InvoiceResponse {
 	r.LineItems = lineItems
 	return r
+}
+
+// DisplayLineItems are the rows a customer sees: the grouped ones when any line items combined.
+func (r *InvoiceResponse) DisplayLineItems() []*InvoiceLineItemResponse {
+	if len(r.GroupedLineItems) > 0 {
+		return r.GroupedLineItems
+	}
+	return r.LineItems
 }
 
 // WithSubscription adds subscription information to the invoice response

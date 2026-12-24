@@ -7503,8 +7503,8 @@ definitions:
         description: |-
           grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,
           however many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,
-          has no price_id when their prices differ, and reuses the id of its latest source. Omitted when nothing
-          combines; show line_items then. Edits and credit notes always work on line_items.
+          has no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted
+          when nothing combines; show line_items then. Edits and credit notes always work on line_items.
         items:
           $ref: '#/definitions/InvoiceLineItemResponse'
         type: array
@@ -15336,8 +15336,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
+    - 7200000000000
     - 3600000000000
     properties:
       unit:
@@ -15346,8 +15346,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
@@ -23955,6 +23955,40 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/document:
+    get:
+      description: Use to open or download the file a contract was uploaded from,
+        exactly as it was uploaded. Contracts that were not uploaded have none.
+      operationId: getContractDocument
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      - image/png
+      - image/jpeg
+      responses:
+        "200":
+          description: The uploaded file (PDF, PNG or JPG)
+          schema:
+            type: file
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract document
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/{id}/review:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's
@@ -30883,8 +30917,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when applying a plan change (e.g. upgrade or downgrade). Executes
-        proration and generates invoice or credit as needed.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.
       operationId: executeSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -30926,8 +30962,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when showing a customer the cost of a plan change before they
-        confirm (e.g. upgrade/downgrade preview with proration).
+      deprecated: true
+      description: |-
+        Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.
+        Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
       operationId: previewSubscriptionChange
       parameters:
       - description: Subscription ID
@@ -31016,7 +31054,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Execute a plan change (v2, swap in place)
+      summary: Execute a plan change
       tags:
       - Subscriptions
       x-scope: write
@@ -31061,7 +31099,7 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Preview a plan change (v2, swap in place)
+      summary: Preview a plan change
       tags:
       - Subscriptions
       x-scope: read
