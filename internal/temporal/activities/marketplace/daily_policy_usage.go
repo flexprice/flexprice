@@ -27,7 +27,7 @@ func previousLocalDay(at time.Time, timezone string) (time.Time, time.Time, erro
 
 // Compute usage outside the transaction. Serialize only the read/append step,
 // including the first insert when there is no usage row to lock yet.
-func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usagerecord.UsageRecord) error {
+func (a *SnapshotActivities) recordIncrease(ctx context.Context, rec *usagerecord.UsageRecord) error {
 	return a.db.WithTx(ctx, func(tx context.Context) error {
 		sub, err := a.subscriptionRepo.GetForUpdate(tx, rec.SubscriptionID)
 		if err != nil {
@@ -45,7 +45,7 @@ func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usage
 		}
 		rec.ReportingTimestamp = rec.CreatedAt
 		total := rec.Amount.Truncate(types.GetCurrencyPrecision(rec.Currency))
-		rec.Amount = dailyIncrease(tx, a.logger, total, rows, rec.SubscriptionID)
+		rec.Amount = calculateUsageDelta(tx, a.logger, total, rows, rec.SubscriptionID)
 		if !rec.Amount.IsPositive() {
 			return nil
 		}
@@ -55,7 +55,7 @@ func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usage
 
 // Count pending records too: the reporter retries them independently. Truncate
 // the running total before subtraction so fractional cents can accumulate.
-func dailyIncrease(ctx context.Context, log *logger.Logger, total decimal.Decimal, rows []*usagerecord.UsageRecord, subscriptionID string) decimal.Decimal {
+func calculateUsageDelta(ctx context.Context, log *logger.Logger, total decimal.Decimal, rows []*usagerecord.UsageRecord, subscriptionID string) decimal.Decimal {
 	recorded := decimal.Zero
 	for _, row := range rows {
 		recorded = recorded.Add(row.Amount)
@@ -138,7 +138,7 @@ func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.C
 		}
 		rec.Currency = usage.Currency
 		total = total.Truncate(types.GetCurrencyPrecision(rec.Currency))
-		rec.Amount = rec.Amount.Add(dailyIncrease(ctx, a.logger, total, rows, subscriptionID))
+		rec.Amount = rec.Amount.Add(calculateUsageDelta(ctx, a.logger, total, rows, subscriptionID))
 	}
 	if !rec.Amount.IsPositive() {
 		return nil, nil

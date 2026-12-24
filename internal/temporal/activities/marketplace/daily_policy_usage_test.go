@@ -123,7 +123,7 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 			PeriodStart: start, PeriodEnd: end, BaseModel: types.GetDefaultBaseModel(ctx),
 		}
 		rec.CreatedAt = end.Add(time.Duration(i) * 6 * time.Hour)
-		require.NoError(t, snapshot.recordDailyIncrease(ctx, rec))
+		require.NoError(t, snapshot.recordIncrease(ctx, rec))
 		if i == 0 {
 			require.NoError(t, rows.MarkSynced(ctx, rec.ID, nil, true))
 		}

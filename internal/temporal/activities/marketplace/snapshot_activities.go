@@ -315,7 +315,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 	}
 
 	if daily {
-		err = a.recordDailyIncrease(ctx, rec)
+		err = a.recordIncrease(ctx, rec)
 	} else {
 		err = a.usageRecordRepo.Create(ctx, rec)
 	}
