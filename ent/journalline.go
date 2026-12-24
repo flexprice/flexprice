@@ -41,8 +41,12 @@ type JournalLine struct {
 	// Amount holds the value of the "amount" field.
 	Amount decimal.Decimal `json:"amount,omitempty"`
 	// PobID holds the value of the "pob_id" field.
-	PobID        *string `json:"pob_id,omitempty"`
-	selectValues sql.SelectValues
+	PobID *string `json:"pob_id,omitempty"`
+	// ProductID holds the value of the "product_id" field.
+	ProductID *string `json:"product_id,omitempty"`
+	// InvoiceLineItemID holds the value of the "invoice_line_item_id" field.
+	InvoiceLineItemID *string `json:"invoice_line_item_id,omitempty"`
+	selectValues      sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -52,7 +56,7 @@ func (*JournalLine) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case journalline.FieldAmount:
 			values[i] = new(decimal.Decimal)
-		case journalline.FieldID, journalline.FieldTenantID, journalline.FieldStatus, journalline.FieldCreatedBy, journalline.FieldUpdatedBy, journalline.FieldEnvironmentID, journalline.FieldJournalEntryID, journalline.FieldAccount, journalline.FieldDirection, journalline.FieldPobID:
+		case journalline.FieldID, journalline.FieldTenantID, journalline.FieldStatus, journalline.FieldCreatedBy, journalline.FieldUpdatedBy, journalline.FieldEnvironmentID, journalline.FieldJournalEntryID, journalline.FieldAccount, journalline.FieldDirection, journalline.FieldPobID, journalline.FieldProductID, journalline.FieldInvoiceLineItemID:
 			values[i] = new(sql.NullString)
 		case journalline.FieldCreatedAt, journalline.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -150,6 +154,20 @@ func (_m *JournalLine) assignValues(columns []string, values []any) error {
 				_m.PobID = new(string)
 				*_m.PobID = value.String
 			}
+		case journalline.FieldProductID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field product_id", values[i])
+			} else if value.Valid {
+				_m.ProductID = new(string)
+				*_m.ProductID = value.String
+			}
+		case journalline.FieldInvoiceLineItemID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field invoice_line_item_id", values[i])
+			} else if value.Valid {
+				_m.InvoiceLineItemID = new(string)
+				*_m.InvoiceLineItemID = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -221,6 +239,16 @@ func (_m *JournalLine) String() string {
 	builder.WriteString(", ")
 	if v := _m.PobID; v != nil {
 		builder.WriteString("pob_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.ProductID; v != nil {
+		builder.WriteString("product_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.InvoiceLineItemID; v != nil {
+		builder.WriteString("invoice_line_item_id=")
 		builder.WriteString(*v)
 	}
 	builder.WriteByte(')')

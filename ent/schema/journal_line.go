@@ -64,6 +64,21 @@ func (JournalLine) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Immutable(),
+
+		field.String("product_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
+
+		field.String("invoice_line_item_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable().
+			Immutable(),
 	}
 }
 

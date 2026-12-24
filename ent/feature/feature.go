@@ -53,6 +53,8 @@ const (
 	FieldAlertSettings = "alert_settings"
 	// FieldGroupID holds the string denoting the group_id field in the database.
 	FieldGroupID = "group_id"
+	// FieldProductID holds the string denoting the product_id field in the database.
+	FieldProductID = "product_id"
 	// Table holds the table name of the feature in the database.
 	Table = "features"
 )
@@ -80,6 +82,7 @@ var Columns = []string{
 	FieldReportingUnitConversionRate,
 	FieldAlertSettings,
 	FieldGroupID,
+	FieldProductID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -207,4 +210,9 @@ func ByReportingUnitConversionRate(opts ...sql.OrderTermOption) OrderOption {
 // ByGroupID orders the results by the group_id field.
 func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGroupID, opts...).ToFunc()
+}
+
+// ByProductID orders the results by the product_id field.
+func ByProductID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProductID, opts...).ToFunc()
 }

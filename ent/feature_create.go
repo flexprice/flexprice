@@ -265,6 +265,20 @@ func (_c *FeatureCreate) SetNillableGroupID(v *string) *FeatureCreate {
 	return _c
 }
 
+// SetProductID sets the "product_id" field.
+func (_c *FeatureCreate) SetProductID(v string) *FeatureCreate {
+	_c.mutation.SetProductID(v)
+	return _c
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_c *FeatureCreate) SetNillableProductID(v *string) *FeatureCreate {
+	if v != nil {
+		_c.SetProductID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *FeatureCreate) SetID(v string) *FeatureCreate {
 	_c.mutation.SetID(v)
@@ -482,6 +496,10 @@ func (_c *FeatureCreate) createSpec() (*Feature, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.GroupID(); ok {
 		_spec.SetField(feature.FieldGroupID, field.TypeString, value)
 		_node.GroupID = &value
+	}
+	if value, ok := _c.mutation.ProductID(); ok {
+		_spec.SetField(feature.FieldProductID, field.TypeString, value)
+		_node.ProductID = &value
 	}
 	return _node, _spec
 }
@@ -766,6 +784,24 @@ func (u *FeatureUpsert) UpdateGroupID() *FeatureUpsert {
 // ClearGroupID clears the value of the "group_id" field.
 func (u *FeatureUpsert) ClearGroupID() *FeatureUpsert {
 	u.SetNull(feature.FieldGroupID)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *FeatureUpsert) SetProductID(v string) *FeatureUpsert {
+	u.Set(feature.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateProductID() *FeatureUpsert {
+	u.SetExcluded(feature.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *FeatureUpsert) ClearProductID() *FeatureUpsert {
+	u.SetNull(feature.FieldProductID)
 	return u
 }
 
@@ -1105,6 +1141,27 @@ func (u *FeatureUpsertOne) UpdateGroupID() *FeatureUpsertOne {
 func (u *FeatureUpsertOne) ClearGroupID() *FeatureUpsertOne {
 	return u.Update(func(s *FeatureUpsert) {
 		s.ClearGroupID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *FeatureUpsertOne) SetProductID(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateProductID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *FeatureUpsertOne) ClearProductID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearProductID()
 	})
 }
 
@@ -1611,6 +1668,27 @@ func (u *FeatureUpsertBulk) UpdateGroupID() *FeatureUpsertBulk {
 func (u *FeatureUpsertBulk) ClearGroupID() *FeatureUpsertBulk {
 	return u.Update(func(s *FeatureUpsert) {
 		s.ClearGroupID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *FeatureUpsertBulk) SetProductID(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateProductID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *FeatureUpsertBulk) ClearProductID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearProductID()
 	})
 }
 
