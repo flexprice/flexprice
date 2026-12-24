@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	kolkata = "Asia/Kolkata"
-	newYork = "America/New_York"
+	kolkata  = "Asia/Kolkata"
+	newYork  = "America/New_York"
+	santiago = "America/Santiago"
 )
 
 func timeFilter(timezone string, effectiveFrom *time.Time, bounds ...string) MeterTimeFilter {
@@ -118,6 +119,14 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 			MeterTimeFilters{first, timeFilter(kolkata, at("2026-12-26T00:00:00+05:30"), "09:00", "21:00")},
 		},
 		{
+			"starts when clocks change if they skip midnight", MeterTimeFilters{first}, instant(t, "2027-09-04T14:00:00-04:00"), timeFilter(santiago, nil, "09:00", "21:00"),
+			MeterTimeFilters{first, timeFilter(santiago, at("2027-09-05T01:00:00-03:00"), "09:00", "21:00")},
+		},
+		{
+			"defaults to midnight on the day clocks skipped it", MeterTimeFilters{first}, instant(t, "2027-09-05T15:00:00-03:00"), timeFilter(santiago, nil, "09:00", "21:00"),
+			MeterTimeFilters{first, timeFilter(santiago, at("2027-09-06T00:00:00-03:00"), "09:00", "21:00")},
+		},
+		{
 			"drops seconds and resolves the timezone", MeterTimeFilters{first}, now, timeFilter("IST", at("2026-12-24T18:30:42.5Z"), "09:00", "21:00"),
 			MeterTimeFilters{first, next},
 		},
@@ -148,6 +157,11 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 }
 
 func TestMeterTimeFilterValidate(t *testing.T) {
+	// The server image runs in UTC, where Go names the host zone "UTC" instead of "Local".
+	host := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = host })
+
 	change := instant(t, "2026-12-25T00:00:00Z")
 	later := change.Add(time.Hour)
 	for _, tc := range []struct {
@@ -157,6 +171,7 @@ func TestMeterTimeFilterValidate(t *testing.T) {
 	}{
 		{"window over midnight", MeterTimeFilters{timeFilter(kolkata, nil, "20:00", "08:00")}, true},
 		{"ordered history", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "20:00"), timeFilter(kolkata, &change), timeFilter(kolkata, &later, "09:00", "21:00")}, true},
+		{"UTC", MeterTimeFilters{timeFilter("UTC", nil, "08:00", "20:00")}, true},
 		{"equal start and end", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "08:00")}, false},
 		{"24:00", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "24:00")}, false},
 		{"single digit hour", MeterTimeFilters{timeFilter(kolkata, nil, "8:00", "20:00")}, false},

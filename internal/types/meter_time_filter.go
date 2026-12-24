@@ -71,8 +71,8 @@ func minuteOfDay(value string) (int, error) {
 
 func (f MeterTimeFilter) Validate() error {
 	resolved := ResolveTimezone(f.Timezone)
-	// time.LoadLocation accepts "" and "Local", which depend on the host.
-	if resolved == "" || resolved == time.Local.String() || ValidateTimezone(resolved) != nil {
+	// time.LoadLocation also accepts "", as UTC, and "Local", as the host's timezone.
+	if resolved == "" || resolved == "Local" || ValidateTimezone(resolved) != nil {
 		return ierr.NewError("invalid time filter timezone").
 			WithHint("Provide a valid IANA timezone, for example Asia/Kolkata").
 			WithReportableDetails(map[string]any{"timezone": f.Timezone}).
@@ -205,9 +205,24 @@ func (f MeterTimeFilter) sameHours(other MeterTimeFilter) bool {
 }
 
 func nextLocalMidnight(earliest time.Time, timezone string) time.Time {
-	midnight := FloorToStartOfDay(earliest, timezone)
-	if midnight.Before(earliest) {
-		return AdvanceDays(midnight, 1, timezone)
+	local := earliest.In(LoadTimezone(timezone))
+	year, month, day := local.Date()
+	if midnight := startOfLocalDay(year, month, day, local.Location()); !midnight.Before(earliest) {
+		return midnight
 	}
-	return midnight
+	return startOfLocalDay(year, month, day+1, local.Location())
+}
+
+// startOfLocalDay returns the first moment of a day. Where clocks skip midnight that is the
+// moment they change, and time.Date may answer with an hour on either side of it.
+func startOfLocalDay(year int, month time.Month, day int, location *time.Location) time.Time {
+	midnight := time.Date(year, month, day, 0, 0, 0, 0, location)
+	if midnight.Hour() == 0 {
+		return midnight
+	}
+	before, after := midnight.ZoneBounds()
+	if midnight.Hour() > 12 {
+		return after
+	}
+	return before
 }

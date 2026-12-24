@@ -352,18 +352,23 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	if feature.Type == types.FeatureTypeMetered && feature.MeterID != "" {
-		// update meter filters if provided
-		meterService := NewMeterService(s.DB, s.MeterRepo)
-		if req.Filters != nil || req.TimeFilter != nil {
-			meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), TimeFilter: req.TimeFilter}
-			if _, err := meterService.UpdateMeter(ctx, feature.MeterID, meterReq); err != nil {
-				return nil, err
-			}
-		}
+	hasMeter := feature.Type == types.FeatureTypeMetered && feature.MeterID != ""
+	if req.TimeFilter != nil && !hasMeter {
+		return nil, ierr.NewError("time filter requires a metered feature").
+			WithHint("Only a metered feature can have a time filter").
+			Mark(ierr.ErrValidation)
 	}
 
-	if err := s.FeatureRepo.Update(ctx, feature); err != nil {
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if hasMeter && (req.Filters != nil || req.TimeFilter != nil) {
+			meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), TimeFilter: req.TimeFilter}
+			if _, err := NewMeterService(s.DB, s.MeterRepo).UpdateMeter(txCtx, feature.MeterID, meterReq); err != nil {
+				return err
+			}
+		}
+		return s.FeatureRepo.Update(txCtx, feature)
+	})
+	if err != nil {
 		return nil, err
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1075,6 +1076,9 @@ func (s *FeatureServiceSuite) TestUpdateFeature_TimeFilter() {
 	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
 	s.Require().NoError(err)
 	s.Empty(untouched.TimeFilters, "a rejected feature update must not schedule a new window")
+
+	_, err = s.service.UpdateFeature(ctx, s.testData.features.boolean.ID, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
+	s.True(ierr.IsValidation(err), "a feature without a meter cannot have a time filter, got %v", err)
 
 	id, meterID := s.testData.features.apiCalls.ID, s.testData.meters.apiCalls.ID
 	_, err = s.service.UpdateFeature(ctx, id, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
