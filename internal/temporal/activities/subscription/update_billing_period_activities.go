@@ -113,6 +113,20 @@ func (s *BillingActivities) CalculatePeriodsActivity(
 		ShouldProcess: len(periods) > 1,
 	}
 
+	if !output.ShouldProcess {
+		earlyCycle, err := subscriptionService.IsEarlyCycleDue(ctx, input.SubscriptionID)
+		if err != nil {
+			s.logger.Error(ctx, "CalculatePeriodsActivity failed to check early cycle invoice",
+				"error", err,
+				"subscription_id", input.SubscriptionID,
+				"tenant_id", input.TenantID,
+				"environment_id", input.EnvironmentID,
+			)
+			return nil, err
+		}
+		output.EarlyCycle = earlyCycle
+	}
+
 	return output, nil
 }
 
@@ -321,6 +335,10 @@ const processInvoiceStartDelay = 1 * time.Hour
 func invoiceStartDelay(periodEnd *time.Time, now time.Time) time.Duration {
 	if periodEnd == nil {
 		return processInvoiceStartDelay
+	}
+	// A period that has not ended yet is an early cycle invoice, which bills no usage, so it starts at once.
+	if periodEnd.After(now) {
+		return 0
 	}
 	return max(0, periodEnd.Add(processInvoiceStartDelay).Sub(now))
 }

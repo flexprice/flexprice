@@ -93,6 +93,10 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 	if err := classifyBy.Validate(); err != nil {
 		return nil, err
 	}
+	customerView := lo.CoalesceOrEmpty(req.CustomerView, types.ARRWaterfallCustomerViewSubscription)
+	if err := customerView.Validate(); err != nil {
+		return nil, err
+	}
 	if req.Movement != "" {
 		if err := req.Movement.Validate(); err != nil {
 			return nil, err
@@ -134,6 +138,7 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 		Metric:       metric,
 		Discounts:    discounts,
 		ClassifyBy:   classifyBy,
+		CustomerView: customerView,
 		CustomerIDs:  req.CustomerIDs,
 		PlanIDs:      req.PlanIDs,
 		ProductIDs:   req.ProductIDs,

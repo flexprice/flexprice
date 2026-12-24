@@ -1779,6 +1779,64 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemGroupingEndToE
 	}
 }
 
+// A plan with 1, 2 and 3-year prices stores all three as ANNUAL, so only the count tells them apart.
+func (s *SubscriptionServiceSuite) TestCreateSubscription_MultiYearPlanBillsOnlyTheMatchingPrice() {
+	ctx := s.GetContext()
+	planID := "plan_multi_year"
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{ID: planID, Name: "Multi-year", BaseModel: types.GetDefaultBaseModel(ctx)}))
+	amountByYears := map[int]int64{1: 200, 2: 380, 3: 540}
+	for years, amount := range amountByYears {
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+			ID:                 fmt.Sprintf("price_%d_year", years),
+			Amount:             decimal.NewFromInt(amount),
+			Currency:           "usd",
+			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+			EntityID:           planID,
+			Type:               types.PRICE_TYPE_FIXED,
+			BillingCadence:     types.BILLING_CADENCE_RECURRING,
+			BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+			BillingPeriodCount: years,
+			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+			InvoiceCadence:     types.InvoiceCadenceAdvance,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	tests := []struct {
+		name        string
+		periodCount int
+		wantPriceID string
+		wantDue     string
+	}{
+		{"omitted count bills the 1-year price", 0, "price_1_year", "200"},
+		{"2-year subscription bills the 2-year price", 2, "price_2_year", "380"},
+		{"3-year subscription bills the 3-year price", 3, "price_3_year", "540"},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+				CustomerID:         s.testData.customer.ID,
+				PlanID:             planID,
+				Currency:           "usd",
+				BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+				BillingPeriodCount: tt.periodCount,
+				BillingCycle:       types.BillingCycleAnniversary,
+			})
+			s.Require().NoError(err)
+
+			items, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, resp.Subscription)
+			s.Require().NoError(err)
+			s.Require().Len(items, 1)
+			s.Equal(tt.wantPriceID, items[0].PriceID)
+
+			invoices := s.invoicesForSubscription(resp.Subscription.ID)
+			s.Require().Len(invoices, 1)
+			s.Equal(tt.wantDue, invoices[0].AmountDue.String())
+		})
+	}
+}
+
 // An empty include list attaches no plan prices, so a plan without prices can carry a subscription made of
 // line items alone.
 func (s *SubscriptionServiceSuite) TestCreateSubscription_PlanWithoutPricesAndEmptyIncludeList() {
