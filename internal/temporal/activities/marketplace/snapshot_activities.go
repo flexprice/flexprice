@@ -80,6 +80,11 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 	log := activity.GetLogger(ctx)
 	log.Info("Starting MarketplaceUsageSnapshotActivity", "period_start", input.PeriodStart, "period_end", input.PeriodEnd)
 
+	// Older workflow histories carry only the standard window.
+	if input.ScheduledTime.IsZero() {
+		input.ScheduledTime = input.PeriodEnd.Add(4 * time.Hour)
+	}
+
 	run := &snapshotRun{
 		result: &temporalModels.MarketplaceUsageSnapshotWorkflowResult{
 			PeriodStart: input.PeriodStart,
@@ -233,12 +238,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 			return
 		}
 		customerExternalID = cust.ExternalID
-		scheduled := input.ScheduledTime
-		if scheduled.IsZero() {
-			// Older workflow histories carry only the standard window.
-			scheduled = input.PeriodEnd.Add(4 * time.Hour)
-		}
-		input.PeriodStart, input.PeriodEnd, err = previousLocalDay(scheduled, cust.Timezone)
+		input.PeriodStart, input.PeriodEnd, err = previousLocalDay(input.ScheduledTime, cust.Timezone)
 		if err != nil {
 			a.logger.Error(ctx, "invalid daily usage timezone", "subscription_id", sub.ID, "error", err)
 			run.result.Failed++
