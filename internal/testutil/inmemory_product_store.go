@@ -62,10 +62,13 @@ func (s *InMemoryProductStore) List(ctx context.Context, filter *productRepo.Fil
 	if err != nil {
 		return nil, err
 	}
-	return lo.Filter(products, func(p *product.Product, _ int) bool {
-		_, err := s.GetByID(ctx, p.ID())
-		return err == nil
-	}), nil
+	visible := make([]*product.Product, 0, len(products))
+	for _, p := range products {
+		if _, err := s.GetByID(ctx, p.ID()); err == nil {
+			visible = append(visible, p)
+		}
+	}
+	return visible, nil
 }
 
 func (s *InMemoryProductStore) Count(ctx context.Context, filter *productRepo.Filter) (int, error) {

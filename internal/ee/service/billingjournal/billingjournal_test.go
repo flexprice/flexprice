@@ -775,7 +775,8 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (journal
 }
 
 func lineSummary(e *domainJournal.Entry) []string {
-	return lo.Map(e.Lines(), func(l *domainJournal.Line, _ int) string {
+	summaries := make([]string, 0, len(e.Lines()))
+	for _, l := range e.Lines() {
 		summary := strings.TrimSpace(fmt.Sprintf("%s %s %s %s", l.Direction(), l.Account(), l.Amount(), l.POBID()))
 		if l.ProductID() != "" {
 			summary += " product=" + l.ProductID()
@@ -783,8 +784,9 @@ func lineSummary(e *domainJournal.Entry) []string {
 		if l.InvoiceLineItemID() != "" {
 			summary += " line=" + l.InvoiceLineItemID()
 		}
-		return summary
-	})
+		summaries = append(summaries, summary)
+	}
+	return summaries
 }
 
 func inIST(m time.Month, day int) time.Time {

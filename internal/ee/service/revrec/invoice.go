@@ -316,9 +316,12 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	// before journal lines carried them stays one group with no invoice line, as it was posted.
 	lineIDs := []string{""}
 	lineProducts := map[string]string{}
-	perLine := lo.SomeBy(billed, func(e *domainJournal.Entry) bool {
-		return lo.SomeBy(e.Lines(), func(l *domainJournal.Line) bool { return l.InvoiceLineItemID() != "" })
-	})
+	perLine := false
+	for _, e := range billed {
+		for _, l := range e.Lines() {
+			perLine = perLine || l.InvoiceLineItemID() != ""
+		}
+	}
 	if perLine {
 		lineIDs = nil
 		for _, li := range inv.LineItems {

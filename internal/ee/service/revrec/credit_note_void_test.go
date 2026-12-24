@@ -484,9 +484,11 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 					}
 				}
 			}
-			got := lo.MapValues(revenue, func(months []decimal.Decimal, _ string) string {
-				return strings.Join(lo.Map(months, func(d decimal.Decimal, _ int) string { return d.String() }), " ")
-			})
+			got := map[string]string{}
+			for lineID, months := range revenue {
+				amounts := lo.Map(months, func(d decimal.Decimal, _ int) string { return d.String() })
+				got[lineID] = strings.Join(amounts, " ")
+			}
 			require.Equal(t, tt.wantRevenue, got)
 			require.Equal(t, tt.wantTotal, total.String(), "revenue")
 			require.Equal(t, tt.wantContra, contra.String(), "contra revenue")
