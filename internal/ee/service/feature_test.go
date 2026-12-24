@@ -1063,6 +1063,33 @@ func (s *FeatureServiceSuite) TestUpdateFeature() {
 	}
 }
 
+func (s *FeatureServiceSuite) TestUpdateFeature_TimeFilter() {
+	ctx := s.GetContext()
+	timeFilter := dayWindow("08:00", "20:00", nil)
+
+	_, err := s.service.UpdateFeature(ctx, s.testData.features.storage.ID, dto.UpdateFeatureRequest{
+		TimeFilter:   timeFilter,
+		UnitSingular: lo.ToPtr("byte"),
+	})
+	s.Require().Error(err)
+	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
+	s.Require().NoError(err)
+	s.Empty(untouched.TimeFilters, "a rejected feature update must not schedule a new window")
+
+	id, meterID := s.testData.features.apiCalls.ID, s.testData.meters.apiCalls.ID
+	_, err = s.service.UpdateFeature(ctx, id, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
+	s.Require().NoError(err)
+	scheduled, err := s.meterRepo.GetMeter(ctx, meterID)
+	s.Require().NoError(err)
+	s.Require().Len(scheduled.TimeFilters, 1)
+	s.Equal(timeFilter.Windows, scheduled.TimeFilters[0].Windows)
+
+	clone, err := s.service.CloneFeature(ctx, id, dto.CloneFeatureRequest{Name: "Clone", LookupKey: "clone"})
+	s.Require().NoError(err)
+	s.NotEqual(meterID, clone.MeterID)
+	s.Equal([]types.MeterTimeFilter(scheduled.TimeFilters), clone.Meter.TimeFilters)
+}
+
 func (s *FeatureServiceSuite) TestDeleteFeature() {
 	tests := []struct {
 		name      string

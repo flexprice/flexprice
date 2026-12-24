@@ -8,9 +8,11 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/expression"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -20,15 +22,16 @@ type MeterService interface {
 	GetMeters(ctx context.Context, filter *types.MeterFilter) (*dto.ListMetersResponse, error)
 	GetAllMeters(ctx context.Context) (*dto.ListMetersResponse, error)
 	DisableMeter(ctx context.Context, id string) error
-	UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error)
+	UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error)
 }
 
 type meterService struct {
+	db        postgres.IClient
 	meterRepo meter.Repository
 }
 
-func NewMeterService(meterRepo meter.Repository) MeterService {
-	return &meterService{meterRepo: meterRepo}
+func NewMeterService(db postgres.IClient, meterRepo meter.Repository) MeterService {
+	return &meterService{db: db, meterRepo: meterRepo}
 }
 
 func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequest) (*meter.Meter, error) {
@@ -43,6 +46,12 @@ func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequ
 		return nil, ierr.NewError("event_name is required").
 			WithHint("Event name is required").
 			Mark(ierr.ErrValidation)
+	}
+
+	if req.TimeFilter != nil {
+		if err := req.TimeFilter.ValidateInitial(); err != nil {
+			return nil, err
+		}
 	}
 
 	meter := req.ToMeter(types.GetTenantID(ctx), types.GetUserID(ctx))
@@ -145,7 +154,7 @@ func (s *meterService) DisableMeter(ctx context.Context, id string) error {
 	return s.meterRepo.DisableMeter(ctx, id)
 }
 
-func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error) {
+func (s *meterService) UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error) {
 	// Validate input
 	if id == "" {
 		return nil, ierr.NewError("id is required").
@@ -153,13 +162,13 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 			Mark(ierr.ErrValidation)
 	}
 
-	if len(filters) == 0 {
+	if len(req.Filters) == 0 && req.TimeFilter == nil {
 		return nil, ierr.NewError("filters cannot be empty").
-			WithHint("Filters cannot be empty").
+			WithHint("Provide at least one filter or a time filter").
 			Mark(ierr.ErrValidation)
 	}
 
-	for _, filter := range filters {
+	for _, filter := range req.Filters {
 		if !filter.Exclude {
 			continue
 		}
@@ -168,23 +177,32 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 		}
 	}
 
-	// Fetch the existing meter
-	existingMeter, err := s.meterRepo.GetMeter(ctx, id)
+	var updated *meter.Meter
+	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
+		// Both fields extend what is stored, so a stale copy would drop someone else's edit.
+		existingMeter, err := s.meterRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+
+		existingMeter.Filters = mergeFilters(existingMeter.Filters, req.Filters)
+		if req.TimeFilter != nil {
+			existingMeter.TimeFilters, err = existingMeter.TimeFilters.Schedule(*req.TimeFilter, clock.Now())
+			if err != nil {
+				return err
+			}
+			if err := existingMeter.ValidateTimeFilters(); err != nil {
+				return err
+			}
+		}
+
+		updated = existingMeter
+		return s.meterRepo.UpdateMeter(txCtx, existingMeter)
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	// Merge filters
-	mergedFilters := mergeFilters(existingMeter.Filters, filters)
-
-	// Update only the filters field in the database
-	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters); err != nil {
-		return nil, err
-	}
-
-	// Return the updated meter object
-	existingMeter.Filters = mergedFilters
-	return existingMeter, nil
+	return updated, nil
 }
 
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {

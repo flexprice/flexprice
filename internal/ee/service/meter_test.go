@@ -2,13 +2,18 @@ package service
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"testing"
+	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -27,7 +32,7 @@ func TestMeterService(t *testing.T) {
 func (s *MeterServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
 	s.store = testutil.NewInMemoryMeterStore()
-	s.service = NewMeterService(s.store)
+	s.service = NewMeterService(testutil.NewMockPostgresClient(logger.NewNoopLogger()), s.store)
 }
 
 func (s *MeterServiceSuite) TestCreateMeter() {
@@ -68,6 +73,49 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				ResetUsage: types.ResetUsageBillingPeriod,
 			},
 			expectedError: false,
+		},
+		{
+			name: "time filter, stored with the full timezone name",
+			input: &dto.CreateMeterRequest{
+				Name:        "Peak tokens",
+				EventName:   "tokens",
+				Aggregation: meter.Aggregation{Type: types.AggregationCount},
+				TimeFilter:  &types.MeterTimeFilter{Timezone: "IST", Windows: []types.TimeWindow{{Start: "08:00", End: "20:00"}}},
+				ResetUsage:  types.ResetUsageBillingPeriod,
+			},
+		},
+		{
+			name: "time filter with effective_from",
+			input: &dto.CreateMeterRequest{
+				Name:        "Peak tokens",
+				EventName:   "tokens",
+				Aggregation: meter.Aggregation{Type: types.AggregationCount},
+				TimeFilter:  dayWindow("08:00", "20:00", lo.ToPtr(clock.Now().Add(time.Hour))),
+				ResetUsage:  types.ResetUsageBillingPeriod,
+			},
+			expectedError: true,
+		},
+		{
+			name: "time filter without windows",
+			input: &dto.CreateMeterRequest{
+				Name:        "Peak tokens",
+				EventName:   "tokens",
+				Aggregation: meter.Aggregation{Type: types.AggregationCount},
+				TimeFilter:  &types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{}},
+				ResetUsage:  types.ResetUsageBillingPeriod,
+			},
+			expectedError: true,
+		},
+		{
+			name: "time filter on a weighted sum",
+			input: &dto.CreateMeterRequest{
+				Name:        "Peak storage",
+				EventName:   "storage",
+				Aggregation: meter.Aggregation{Type: types.AggregationWeightedSum, Field: "gb"},
+				TimeFilter:  dayWindow("08:00", "20:00", nil),
+				ResetUsage:  types.ResetUsageBillingPeriod,
+			},
+			expectedError: true,
 		},
 		{
 			name:          "nil_meter",
@@ -129,6 +177,9 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				s.Equal(tc.input.Name, stored.Name)
 				s.Equal(tc.input.EventName, stored.EventName)
 				s.Equal(tc.input.Aggregation, stored.Aggregation)
+				if tc.input.TimeFilter != nil {
+					s.Equal(types.MeterTimeFilters{*dayWindow("08:00", "20:00", nil)}, stored.TimeFilters)
+				}
 			}
 		})
 	}
@@ -317,6 +368,92 @@ func (s *MeterServiceSuite) TestDisableMeter() {
 	}
 }
 
+func dayWindow(start, end string, effectiveFrom *time.Time) *types.MeterTimeFilter {
+	return &types.MeterTimeFilter{
+		Timezone:      "Asia/Kolkata",
+		Windows:       []types.TimeWindow{{Start: start, End: end}},
+		EffectiveFrom: effectiveFrom,
+	}
+}
+
+func (s *MeterServiceSuite) TestUpdateMeterTimeFilter() {
+	model := []meter.Filter{{Key: "model", Values: []string{"large"}}}
+	soon := clock.Now().Add(time.Minute)
+	tomorrow := clock.Now().Add(24 * time.Hour).Truncate(time.Minute)
+	first := *dayWindow("08:00", "20:00", nil)
+
+	testCases := []struct {
+		name        string
+		aggregation types.AggregationType
+		req         dto.UpdateMeterRequest
+		wantErr     bool
+		want        types.MeterTimeFilters
+		wantFilters []meter.Filter
+	}{
+		{
+			name:        "keeps the old window as history",
+			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow("09:00", "21:00", &tomorrow)},
+			want:        types.MeterTimeFilters{first, *dayWindow("09:00", "21:00", &tomorrow)},
+			wantFilters: model,
+		},
+		{
+			name: "saves property and time filters together",
+			req: dto.UpdateMeterRequest{
+				Filters:    []meter.Filter{{Key: "region", Values: []string{"in"}}},
+				TimeFilter: dayWindow("09:00", "21:00", &tomorrow),
+			},
+			want:        types.MeterTimeFilters{first, *dayWindow("09:00", "21:00", &tomorrow)},
+			wantFilters: append(slices.Clone(model), meter.Filter{Key: "region", Values: []string{"in"}}),
+		},
+		{
+			name:        "property filters leave the window alone",
+			req:         dto.UpdateMeterRequest{Filters: []meter.Filter{{Key: "model", Values: []string{"small"}}}},
+			want:        types.MeterTimeFilters{first},
+			wantFilters: []meter.Filter{{Key: "model", Values: []string{"large", "small"}}},
+		},
+		{
+			name: "a rejected window leaves the property filters alone",
+			req: dto.UpdateMeterRequest{
+				Filters:    []meter.Filter{{Key: "region", Values: []string{"in"}}},
+				TimeFilter: dayWindow("09:00", "21:00", &soon),
+			},
+			wantErr:     true,
+			want:        types.MeterTimeFilters{first},
+			wantFilters: model,
+		},
+		{
+			name:        "rejected on a weighted sum",
+			aggregation: types.AggregationWeightedSum,
+			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow("09:00", "21:00", &tomorrow)},
+			wantErr:     true,
+			want:        types.MeterTimeFilters{first},
+			wantFilters: model,
+		},
+	}
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER)
+			s.Require().NoError(s.store.CreateMeter(s.ctx, &meter.Meter{
+				ID:          id,
+				Aggregation: meter.Aggregation{Type: tc.aggregation},
+				Filters:     slices.Clone(model),
+				TimeFilters: types.MeterTimeFilters{first},
+			}))
+
+			updated, err := s.service.UpdateMeter(s.ctx, id, tc.req)
+			s.Require().Equal(tc.wantErr, err != nil, "error: %v", err)
+			if !tc.wantErr {
+				s.Equal(tc.want, updated.TimeFilters)
+			}
+
+			stored, err := s.store.GetMeter(s.ctx, id)
+			s.Require().NoError(err)
+			s.Equal(tc.want, stored.TimeFilters)
+			s.Equal(tc.wantFilters, stored.Filters)
+		})
+	}
+}
+
 func (s *MeterServiceSuite) TestUpdateMeter() {
 	testMeter := &meter.Meter{
 		ID:      "test-meter-id",
@@ -413,7 +550,7 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			meter, err := s.service.UpdateMeter(s.ctx, tc.id, tc.filters)
+			meter, err := s.service.UpdateMeter(s.ctx, tc.id, dto.UpdateMeterRequest{Filters: tc.filters})
 			if tc.expectedError {
 				s.Error(err)
 				return

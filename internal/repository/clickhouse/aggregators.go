@@ -279,11 +279,78 @@ func buildFilterConditions(filters, excluded map[string][]string) (string, []int
 func buildTimeConditions(params *events.UsageParams) (string, []interface{}) {
 	conditions, args := parseTimeConditions(params)
 
+	if condition, filterArgs := buildTimeFilterCondition(params.TimeFilters); condition != "" {
+		conditions = append(conditions, condition)
+		args = append(args, filterArgs...)
+	}
+
 	if len(conditions) == 0 {
 		return "", nil
 	}
 
 	return "AND " + strings.Join(conditions, " AND "), args
+}
+
+// buildTimeFilterCondition is the SQL form of types.MeterTimeFilters.Matches: each filter covers
+// the events from its effective_from until the next one's. Returns "" when nothing is excluded.
+func buildTimeFilterCondition(filters types.MeterTimeFilters) (string, []interface{}) {
+	if len(filters) == 0 {
+		return "", nil
+	}
+
+	var periods []string
+	var args []interface{}
+	if first := filters[0].EffectiveFrom; first != nil {
+		periods = append(periods, "timestamp < ?")
+		args = append(args, first.UTC())
+	}
+
+	for i, filter := range filters {
+		var conditions []string
+		if filter.EffectiveFrom != nil {
+			conditions = append(conditions, "timestamp >= ?")
+			args = append(args, filter.EffectiveFrom.UTC())
+		}
+		if i+1 < len(filters) {
+			conditions = append(conditions, "timestamp < ?")
+			args = append(args, filters[i+1].EffectiveFrom.UTC())
+		}
+		if len(filter.Windows) > 0 {
+			windows, windowArgs := buildTimeWindowCondition(filter)
+			conditions = append(conditions, windows)
+			args = append(args, windowArgs...)
+		}
+		if len(conditions) == 0 {
+			return "", nil
+		}
+		periods = append(periods, "("+strings.Join(conditions, " AND ")+")")
+	}
+
+	return "(" + strings.Join(periods, " OR ") + ")", args
+}
+
+func buildTimeWindowCondition(filter types.MeterTimeFilter) (string, []interface{}) {
+	const minuteOfDay = "(toHour(timestamp, ?) * 60 + toMinute(timestamp, ?))"
+
+	timezone := types.ResolveTimezone(filter.Timezone)
+	windows := make([]string, 0, len(filter.Windows))
+	var args []interface{}
+	for _, window := range filter.Windows {
+		start, end, err := window.Minutes()
+		if err != nil {
+			continue
+		}
+		operator := "AND"
+		if start > end {
+			operator = "OR"
+		}
+		windows = append(windows, fmt.Sprintf("(%s >= ? %s %s < ?)", minuteOfDay, operator, minuteOfDay))
+		args = append(args, timezone, timezone, start, timezone, timezone, end)
+	}
+	if len(windows) == 0 {
+		return "0", nil
+	}
+	return "(" + strings.Join(windows, " OR ") + ")", args
 }
 
 // appendArgs concatenates arg groups onto base in order — a small helper to

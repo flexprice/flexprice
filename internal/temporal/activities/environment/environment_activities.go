@@ -3,6 +3,7 @@ package activities
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -216,6 +217,7 @@ func (a *EnvironmentActivities) cloneFeat(
 				EventName:     sourceMeter.EventName,
 				Aggregation:   sourceMeter.Aggregation,
 				Filters:       filtersCopy,
+				TimeFilters:   slices.Clone(sourceMeter.TimeFilters),
 				ResetUsage:    sourceMeter.ResetUsage,
 				EnvironmentID: targetEnvID,
 				BaseModel:     types.GetDefaultBaseModel(txCtx),

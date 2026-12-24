@@ -5,13 +5,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
-
+	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainMeter "github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -21,6 +21,7 @@ import (
 
 // matching meters by event name is a hot path for the single-event and bulk consumers.
 // the in-memory cache is used to avoid hitting the database for repeat lookups.
+// types.MeterTimeFilterMinLeadMinutes must stay longer than this TTL.
 const matchingMetersByEventNameCacheTTL = 10 * time.Minute
 
 type meterRepository struct {
@@ -63,6 +64,7 @@ func (r *meterRepository) CreateMeter(ctx context.Context, m *domainMeter.Meter)
 		SetName(m.Name).
 		SetAggregation(m.ToEntAggregation()).
 		SetFilters(m.ToEntFilters()).
+		SetTimeFilters(m.TimeFilters).
 		SetResetUsage(string(m.ResetUsage)).
 		SetStatus(string(m.Status)).
 		SetCreatedAt(m.CreatedAt).
@@ -353,55 +355,85 @@ func (r *meterRepository) DisableMeter(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []domainMeter.Filter) error {
-	span := StartRepositorySpan(ctx, "meter", "update", map[string]interface{}{
+func (r *meterRepository) GetForUpdate(ctx context.Context, id string) (*domainMeter.Meter, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "meter", "get_for_update", map[string]interface{}{
 		"meter_id": id,
+	})
+	defer FinishSpan(span)
+
+	m, err := r.client.Writer(ctx).Meter.Query().
+		Where(
+			meter.ID(id),
+			meter.TenantID(types.GetTenantID(ctx)),
+			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
+			func(s *sql.Selector) { s.ForUpdate() },
+		).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHint("Meter not found").
+				WithReportableDetails(map[string]any{"meter_id": id}).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to lock meter").
+			WithReportableDetails(map[string]any{"meter_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainMeter.FromEnt(m), nil
+}
+
+func (r *meterRepository) UpdateMeter(ctx context.Context, m *domainMeter.Meter) error {
+	span := StartRepositorySpan(ctx, "meter", "update", map[string]interface{}{
+		"meter_id": m.ID,
 	})
 	defer FinishSpan(span)
 
 	client := r.client.Writer(ctx)
 
 	r.logger.Debug(ctx, "updating meter",
-		"meter_id", id,
+		"meter_id", m.ID,
 		"tenant_id", types.GetTenantID(ctx),
 	)
 
-	m := &domainMeter.Meter{Filters: filters}
-	_, err := client.Meter.Update().
+	updated, err := client.Meter.Update().
 		Where(
-			meter.ID(id),
+			meter.ID(m.ID),
 			meter.TenantID(types.GetTenantID(ctx)),
 			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
 		SetFilters(m.ToEntFilters()).
+		SetTimeFilters(m.TimeFilters).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
-		Save(ctx)
-
+		SaveReturning(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return ierr.WithError(err).
-				WithMessage("meter not found").
-				WithHint("Meter not found").
-				WithReportableDetails(map[string]any{
-					"meter_id":  id,
-					"tenant_id": types.GetTenantID(ctx),
-				}).
-				Mark(ierr.ErrNotFound)
-		}
 		return ierr.WithError(err).
 			WithMessage("failed to update meter").
 			WithHint("Failed to update meter").
 			WithReportableDetails(map[string]any{
-				"meter_id":  id,
+				"meter_id":  m.ID,
 				"tenant_id": types.GetTenantID(ctx),
 			}).
 			Mark(ierr.ErrDatabase)
 	}
+	if len(updated) == 0 {
+		err := ierr.NewError("meter not found").
+			WithHint("Meter not found").
+			WithReportableDetails(map[string]any{"meter_id": m.ID}).
+			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return err
+	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, id)
+	*m = *domainMeter.FromEnt(updated[0])
+	afterCommit(ctx, func() { r.DeleteCache(ctx, m.ID) })
 	return nil
 }
 

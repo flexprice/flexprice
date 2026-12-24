@@ -159,6 +159,10 @@ func (s *InMemoryEventStore) GetUsage(ctx context.Context, params *events.UsageP
 			continue
 		}
 
+		if !params.TimeFilters.Matches(event.Timestamp) {
+			continue
+		}
+
 		// Apply property filters
 		matchesFilters := true
 		for key, expectedValues := range params.Filters {
@@ -488,6 +492,10 @@ func (s *InMemoryEventStore) GetEvents(ctx context.Context, params *events.GetEv
 		}
 
 		if matchesExclusion(event, params.ExcludedPropertyFilters) {
+			continue
+		}
+
+		if !params.TimeFilters.Matches(event.Timestamp) {
 			continue
 		}
 

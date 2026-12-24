@@ -599,7 +599,7 @@ func (s *onboardingService) createDefaultMeters(ctx context.Context) ([]*meter.M
 	s.Logger.Info(ctx, "creating AI-focused meters for hackathon environment")
 
 	// Create a meter service instance
-	meterService := NewMeterService(s.MeterRepo)
+	meterService := NewMeterService(s.DB, s.MeterRepo)
 
 	// Define simple LLM usage meter
 	modelFilters := []meter.Filter{

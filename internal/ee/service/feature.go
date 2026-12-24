@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -37,7 +38,7 @@ func NewFeatureService(params ServiceParams) FeatureService {
 }
 
 func (s *featureService) CreateFeature(ctx context.Context, req dto.CreateFeatureRequest) (*dto.FeatureResponse, error) {
-	meterService := NewMeterService(s.MeterRepo)
+	meterService := NewMeterService(s.DB, s.MeterRepo)
 	err := req.Validate()
 	if err != nil {
 		return nil, err // Validation errors are already properly formatted in the DTO
@@ -344,21 +345,22 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 		feature.AlertSettings = newAlertSettings
 	}
 
-	if feature.Type == types.FeatureTypeMetered && feature.MeterID != "" {
-		// update meter filters if provided
-		meterService := NewMeterService(s.MeterRepo)
-		if req.Filters != nil {
-			if _, err := meterService.UpdateMeter(ctx, feature.MeterID, *req.Filters); err != nil {
-				return nil, err
-			}
-		}
-	}
-
 	// Validate units are set together
 	if (feature.UnitSingular == "" && feature.UnitPlural != "") || (feature.UnitPlural == "" && feature.UnitSingular != "") {
 		return nil, ierr.NewError("unit_singular and unit_plural must be set together").
 			WithHint("Unit singular and unit plural must be set together").
 			Mark(ierr.ErrValidation)
+	}
+
+	if feature.Type == types.FeatureTypeMetered && feature.MeterID != "" {
+		// update meter filters if provided
+		meterService := NewMeterService(s.DB, s.MeterRepo)
+		if req.Filters != nil || req.TimeFilter != nil {
+			meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), TimeFilter: req.TimeFilter}
+			if _, err := meterService.UpdateMeter(ctx, feature.MeterID, meterReq); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if err := s.FeatureRepo.Update(ctx, feature); err != nil {
@@ -535,6 +537,7 @@ func (s *featureService) CloneFeature(ctx context.Context, id string, req dto.Cl
 				EventName:     sourceMeter.EventName,
 				Aggregation:   sourceMeter.Aggregation,
 				Filters:       filtersCopy,
+				TimeFilters:   slices.Clone(sourceMeter.TimeFilters),
 				ResetUsage:    sourceMeter.ResetUsage,
 				EnvironmentID: sourceFeature.EnvironmentID,
 				BaseModel:     types.GetDefaultBaseModel(txCtx),

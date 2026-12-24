@@ -80,19 +80,20 @@ type UsageAnalytic struct {
 }
 
 type UsageParams struct {
-	ExternalCustomerID      string                `json:"external_customer_id"`
-	ExternalCustomerIDs     []string              `json:"-" form:"-"`
-	CustomerID              string                `json:"customer_id"`
-	EventName               string                `json:"event_name" validate:"required"`
-	PropertyName            string                `json:"property_name" validate:"required"`
-	AggregationType         types.AggregationType `json:"aggregation_type" validate:"required"`
-	WindowSize              types.WindowSize      `json:"window_size"`
-	BucketSize              types.WindowSize      `json:"bucket_size,omitempty"` // For windowed MAX aggregation
-	StartTime               time.Time             `json:"start_time" validate:"required"`
-	EndTime                 time.Time             `json:"end_time" validate:"required"`
-	Filters                 map[string][]string   `json:"filters"`
-	ExcludedPropertyFilters map[string][]string   `json:"excluded_property_filters,omitempty"`
-	Multiplier              *decimal.Decimal      `json:"multiplier,omitempty" validate:"omitempty,gt=0"`
+	ExternalCustomerID      string                 `json:"external_customer_id"`
+	ExternalCustomerIDs     []string               `json:"-" form:"-"`
+	CustomerID              string                 `json:"customer_id"`
+	EventName               string                 `json:"event_name" validate:"required"`
+	PropertyName            string                 `json:"property_name" validate:"required"`
+	AggregationType         types.AggregationType  `json:"aggregation_type" validate:"required"`
+	WindowSize              types.WindowSize       `json:"window_size"`
+	BucketSize              types.WindowSize       `json:"bucket_size,omitempty"` // For windowed MAX aggregation
+	StartTime               time.Time              `json:"start_time" validate:"required"`
+	EndTime                 time.Time              `json:"end_time" validate:"required"`
+	Filters                 map[string][]string    `json:"filters"`
+	ExcludedPropertyFilters map[string][]string    `json:"excluded_property_filters,omitempty"`
+	TimeFilters             types.MeterTimeFilters `json:"time_filters,omitempty"`
+	Multiplier              *decimal.Decimal       `json:"multiplier,omitempty" validate:"omitempty,gt=0"`
 	// BillingAnchor enables custom monthly billing periods for usage aggregation.
 	//
 	// Behavior by WindowSize:
@@ -151,21 +152,22 @@ type GetProcessedEventsParams struct {
 type GetEventsParams struct {
 	ExternalCustomerID string `json:"external_customer_id"`
 	// ExternalCustomerIDs limits results to any of these customers.
-	ExternalCustomerIDs     []string            `json:"-"`
-	EventName               string              `json:"event_name" validate:"required"`
-	EventID                 string              `json:"event_id"`
-	StartTime               time.Time           `json:"start_time" validate:"required"`
-	EndTime                 time.Time           `json:"end_time" validate:"required"`
-	IterFirst               *EventIterator      `json:"iter_first"`
-	IterLast                *EventIterator      `json:"iter_last"`
-	PageSize                int                 `json:"page_size"`
-	PropertyFilters         map[string][]string `json:"property_filters,omitempty"`
-	ExcludedPropertyFilters map[string][]string `json:"excluded_property_filters,omitempty"`
-	Offset                  int                 `json:"offset"`
-	Source                  string              `json:"source"`
-	Sort                    *string             `json:"sort"`
-	Order                   *string             `json:"order"`
-	CountTotal              bool                `json:"count_total"`
+	ExternalCustomerIDs     []string               `json:"-"`
+	EventName               string                 `json:"event_name" validate:"required"`
+	EventID                 string                 `json:"event_id"`
+	StartTime               time.Time              `json:"start_time" validate:"required"`
+	EndTime                 time.Time              `json:"end_time" validate:"required"`
+	IterFirst               *EventIterator         `json:"iter_first"`
+	IterLast                *EventIterator         `json:"iter_last"`
+	PageSize                int                    `json:"page_size"`
+	PropertyFilters         map[string][]string    `json:"property_filters,omitempty"`
+	ExcludedPropertyFilters map[string][]string    `json:"excluded_property_filters,omitempty"`
+	TimeFilters             types.MeterTimeFilters `json:"time_filters,omitempty"`
+	Offset                  int                    `json:"offset"`
+	Source                  string                 `json:"source"`
+	Sort                    *string                `json:"sort"`
+	Order                   *string                `json:"order"`
+	CountTotal              bool                   `json:"count_total"`
 }
 
 type UsageResult struct {

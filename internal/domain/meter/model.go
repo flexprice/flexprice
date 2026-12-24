@@ -31,6 +31,10 @@ type Meter struct {
 	// It also defines the possible values on which later the charges will be applied
 	Filters []Filter `db:"filters" json:"filters"`
 
+	// TimeFilters is the history of time-of-day filters, oldest first.
+	// An empty history counts events at any time of day
+	TimeFilters types.MeterTimeFilters `db:"time_filters" json:"time_filters,omitempty"`
+
 	// ResetUsage defines whether the usage should be reset periodically or not
 	// For ex meters tracking total storage used do not get reset but meters tracking
 	// total API requests do.
@@ -121,6 +125,7 @@ func FromEnt(e *ent.Meter) *Meter {
 			GroupBy:    e.Aggregation.GroupBy,
 		},
 		Filters:       filters,
+		TimeFilters:   e.TimeFilters,
 		ResetUsage:    types.ResetUsage(e.ResetUsage),
 		EnvironmentID: e.EnvironmentID,
 		BaseModel: types.BaseModel{
@@ -284,7 +289,21 @@ func (m *Meter) Validate() error {
 			return err
 		}
 	}
-	return nil
+	return m.ValidateTimeFilters()
+}
+
+// ValidateTimeFilters checks the time filters and that the aggregation supports them.
+func (m *Meter) ValidateTimeFilters() error {
+	if len(m.TimeFilters) == 0 {
+		return nil
+	}
+	// A weighted value counts from its event to the period end, so it runs past any window.
+	if m.Aggregation.Type == types.AggregationWeightedSum {
+		return ierr.NewError("time filters are not supported for weighted sum meters").
+			WithHint("A weighted sum meter cannot be limited to a time of day").
+			Mark(ierr.ErrValidation)
+	}
+	return m.TimeFilters.Validate()
 }
 
 // Validate checks that a meter filter specifies a property and at least one value.

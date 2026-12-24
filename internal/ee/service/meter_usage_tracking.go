@@ -344,7 +344,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		eventProducedRecord := false
 		for _, m := range meters {
-			if !checkMeterFilters(evt, m.Filters) {
+			if !checkMeterFilters(evt, m) {
 				continue
 			}
 			qty, err := s.extractQuantity(evt, m)
@@ -524,7 +524,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// Step 2: Match meters by filters, dedup check, and build usage records
 	records := make([]*events.MeterUsage, 0, len(meters))
 	for _, m := range meters {
-		if !checkMeterFilters(event, m.Filters) {
+		if !checkMeterFilters(event, m) {
 			continue
 		}
 
@@ -751,8 +751,8 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 	}
 }
 
-func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
-	for _, filter := range filters {
+func checkMeterFilters(event *events.Event, m *meter.Meter) bool {
+	for _, filter := range m.Filters {
 		if filter.Exclude {
 			if event.MatchesExclusion(filter.Key, filter.Values) {
 				return false
@@ -764,7 +764,7 @@ func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
 			return false
 		}
 	}
-	return true
+	return m.TimeFilters.Matches(event.Timestamp)
 }
 
 // generateUniqueHash returns a SHA-256 hex string used for deduplication.
