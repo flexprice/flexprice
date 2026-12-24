@@ -241,7 +241,7 @@ redis:
 #
 # Production env vars to set in ECS task definition (per-service):
 #   FLEXPRICE_OTEL_ENABLED=true
-#   FLEXPRICE_OTEL_SERVICE_NAME=flexprice-api   # or flexprice-consumer / flexprice-temporal-worker
+#   FLEXPRICE_OTEL_SERVICE_NAME is optional: defaults to flexprice-<deployment.mode>
 #   ENVIRONMENT=production                       # maps to deployment.environment resource attr
 #
 #   FLEXPRICE_OTEL_TRACES_ENABLED=true
@@ -332,8 +332,7 @@ dynamodb:
 logging:
   level: "debug"
   db_level: "error"
-  # Service identity — override via SERVICE_NAME and ENVIRONMENT env vars
-  service_name: "" # e.g., "flexprice-api"
+  # Deployment identity — override via ENVIRONMENT; service.name comes from otel.service_name
   environment: "" # e.g., "production", "staging"
   # DEPRECATED: configure OTLP log export under `otel.logs.*` (top of file).
   # The following keys are still read for back-compat and will be removed in a
