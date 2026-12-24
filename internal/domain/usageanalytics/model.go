@@ -165,17 +165,7 @@ func (q *Query) Validate() error {
 	if n := len(q.GroupBy); n == 0 || n > MaxGroupByKeys {
 		return ierr.Validationf("group_by needs 1 to %d keys", MaxGroupByKeys)
 	}
-	keys := append([]Key{}, q.GroupBy...)
-	if q.Columns != nil {
-		keys = append(keys, *q.Columns)
-	}
-	for _, f := range q.Filters {
-		keys = append(keys, f.Key)
-	}
-	for _, m := range q.Metrics {
-		keys = append(keys, m.Key)
-	}
-	for _, k := range keys {
+	for _, k := range q.Keys() {
 		if !k.valid() {
 			return ierr.Validationf("invalid key %q", k)
 		}
@@ -367,4 +357,27 @@ type Result struct {
 	Items      []Row
 	Totals     Row // Group, Metrics and Points are empty
 	TotalCount uint64
+}
+
+// Keys includes dimensions used only by filters, columns and distinct metrics.
+func (q *Query) Keys() []Key {
+	var keys []Key
+	add := func(k Key) {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range q.GroupBy {
+		add(k)
+	}
+	if q.Columns != nil {
+		add(*q.Columns)
+	}
+	for _, f := range q.Filters {
+		add(f.Key)
+	}
+	for _, m := range q.Metrics {
+		add(m.Key)
+	}
+	return keys
 }

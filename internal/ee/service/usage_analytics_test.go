@@ -97,7 +97,7 @@ func (s *UsageAnalyticsSuite) SetupTest() {
 	}
 	usage := stores.MeterUsageRepo.(*testutil.InMemoryMeterUsageStore)
 	s.params.UsageAnalyticsRepo = testutil.NewInMemoryUsageAnalyticsStore(usage)
-	s.svc = NewUsageAnalyticsService(s.params)
+	s.svc = NewUsageAnalyticsService(s.params, &testutil.InMemoryRollupConfigStore{})
 	s.billing = NewBillingService(s.params)
 	s.seed()
 }
@@ -385,7 +385,7 @@ func (s *UsageAnalyticsSuite) TestOnlyInvoicesReadUsageWithFinal() {
 	recorder := &finalRecorder{InMemoryMeterUsageStore: s.GetStores().MeterUsageRepo.(*testutil.InMemoryMeterUsageStore)}
 	params.MeterUsageRepo = recorder
 
-	_, err := NewUsageAnalyticsService(params).GetBreakdown(ctx, &dto.UsageAnalyticsRequest{
+	_, err := NewUsageAnalyticsService(params, &testutil.InMemoryRollupConfigStore{}).GetBreakdown(ctx, &dto.UsageAnalyticsRequest{
 		ExternalCustomerID: "acme", StartTime: lo.ToPtr(queryOct1), EndTime: lo.ToPtr(queryNov1), MeterIDs: supportedMeters, Limit: 100,
 	})
 	s.NoError(err)
@@ -723,5 +723,36 @@ func TestSplitByBillingPeriod(t *testing.T) {
 	broken.BillingPeriod = "FORTNIGHTLY"
 	if _, err := splitByBillingPeriod(billedSubscription{sub: &broken, owner: &broken, start: cs.start, end: cs.end}); err == nil {
 		t.Fatal("want an error for an invalid billing period")
+	}
+}
+
+func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
+	ctx := s.GetContext()
+	repo := &testutil.InMemoryRollupConfigStore{}
+	cfg := NewAnalyticsRollupConfigService(repo)
+	s.svc = NewUsageAnalyticsService(s.params, repo)
+	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f3": "user"}}
+	_, err := cfg.Create(ctx, req)
+	s.Require().NoError(err)
+	s.Require().NoError(cfg.Delete(ctx))
+	source := func(r *dto.UsageAnalyticsRequest) { r.Sources = []string{"api"} }
+	_, err = s.query(source)
+	s.Require().NoError(err)
+	_, err = cfg.Create(ctx, req)
+	s.Require().NoError(err)
+	result, err := s.query(nil)
+	s.Require().NoError(err)
+	s.Equal("13020.04", result.Totals.Amount)
+	s.Require().NoError(s.params.MeterRepo.CreateMeter(ctx, &meter.Meter{ID: "max_meter", EventName: "max_evt", Aggregation: meter.Aggregation{Type: types.AggregationMax}, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	for _, change := range []func(*dto.UsageAnalyticsRequest){
+		source,
+		func(r *dto.UsageAnalyticsRequest) { r.GroupBy = []string{"properties.project"} },
+		func(r *dto.UsageAnalyticsRequest) {
+			r.Metrics = []dto.UsageAnalyticsMetric{{Type: types.AggregationCountUnique, Key: "properties.project"}}
+		},
+		func(r *dto.UsageAnalyticsRequest) { r.MeterIDs = []string{"max_meter"} },
+	} {
+		_, err = s.query(change)
+		s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
 	}
 }
