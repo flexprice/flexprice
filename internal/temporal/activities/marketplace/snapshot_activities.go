@@ -238,13 +238,7 @@ func (a *SnapshotActivities) recordSnapshot(
 			return
 		}
 		customerExternalID = cust.ExternalID
-		// TODO(FLE-3119): Prevent double billing when a customer changes timezone.
-		periodStart, periodEnd, err = previousLocalDay(input.ScheduledTime, cust.Timezone)
-		if err != nil {
-			a.logger.Error(ctx, "invalid daily usage timezone", "subscription_id", sub.ID, "error", err)
-			run.result.Failed++
-			return
-		}
+		periodStart, periodEnd = previousUTCDay(input.ScheduledTime)
 	} else {
 		// Allow four hours for ingestion before closing the standard six-hour window.
 		periodEnd = input.ScheduledTime.Add(-4 * time.Hour)
@@ -281,7 +275,7 @@ func (a *SnapshotActivities) priceAndStoreSnapshot(
 ) {
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	daily := target.policy == types.MarketplaceUsagePolicyDaily
-	// Keep the full local day as the delta key, but only price usage under the agreement.
+	// Keep the full UTC day as the delta key, but only price usage under the agreement.
 	usageStart := periodStart
 	if daily && target.agreementStart.After(periodStart) {
 		if !target.agreementStart.Before(periodEnd) {

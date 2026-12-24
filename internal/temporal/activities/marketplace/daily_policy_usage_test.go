@@ -45,26 +45,20 @@ func TestMarketplaceUsagePolicy(t *testing.T) {
 	}
 }
 
-func TestPreviousLocalDay(t *testing.T) {
+func TestPreviousUTCDay(t *testing.T) {
 	for _, tt := range []struct {
-		date, zone, start string
-		hours             int
+		at, start, end string
 	}{
-		{"2026-02-02", "", "2026-02-01T00:00:00Z", 24},
-		{"2026-02-02", "Asia/Kolkata", "2026-01-31T18:30:00Z", 24},
-		{"2026-02-02", "America/Los_Angeles", "2026-01-31T08:00:00Z", 24},
-		{"2026-03-10", "America/New_York", "2026-03-08T05:00:00Z", 23},
-		{"2026-11-03", "America/New_York", "2026-11-01T04:00:00Z", 25},
+		{"2026-02-02T03:00:00+05:30", "2026-01-31", "2026-02-01"},
+		{"2026-02-01T22:00:00-08:00", "2026-02-01", "2026-02-02"},
+		{"2026-01-01T00:00:00Z", "2025-12-31", "2026-01-01"},
 	} {
-		at, err := time.Parse(time.DateOnly, tt.date)
+		at, err := time.Parse(time.RFC3339, tt.at)
 		require.NoError(t, err)
-		start, end, err := previousLocalDay(at, tt.zone)
-		require.NoError(t, err)
-		require.Equal(t, tt.start, start.Format(time.RFC3339))
-		require.Equal(t, time.Duration(tt.hours)*time.Hour, end.Sub(start))
+		start, end := previousUTCDay(at)
+		require.Equal(t, tt.start+"T00:00:00Z", start.Format(time.RFC3339))
+		require.Equal(t, tt.end+"T00:00:00Z", end.Format(time.RFC3339))
 	}
-	_, _, err := previousLocalDay(time.Time{}, "Bad/Timezone")
-	require.Error(t, err)
 }
 
 type dailyUsageSource struct {
@@ -100,7 +94,7 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	billing := &dailyBilling{totals: []string{"0", "120", "120", "105", "130", "15"}}
 	snapshot := &SnapshotActivities{db: testutil.NewMockPostgresClient(log), subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows, subscriptionService: source, billingService: billing, logger: log}
 	at := time.Date(2026, 2, 2, 6, 0, 0, 0, time.UTC)
-	start := time.Date(2026, 1, 31, 18, 30, 0, 0, time.UTC)
+	start := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 1)
 	runSnapshot := func() {
 		run := &snapshotRun{result: &models.MarketplaceUsageSnapshotWorkflowResult{}}
@@ -236,7 +230,7 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 func TestSnapshotConnectionPolicy(t *testing.T) {
 	at := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
 	input := models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}
-	end := time.Date(2026, 2, 1, 18, 30, 0, 0, time.UTC)
+	end := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name       string
 		daily      bool
@@ -244,7 +238,7 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 		skip       bool
 	}{
 		{"standard window", false, end.Add(-48 * time.Hour), false},
-		{"full local day", true, end.Add(-24 * time.Hour), false},
+		{"full UTC day", true, end.Add(-24 * time.Hour), false},
 		{"first partial day", true, end.Add(-5 * time.Hour), false},
 		{"registered at day end", true, end, true},
 		{"registered after day end", true, end.Add(time.Hour), true},
@@ -301,8 +295,8 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 				}
 				require.Equal(t, rec.CreatedAt, rec.ReportingTimestamp)
 				require.Equal(t, "5", rec.Amount.String())
-				require.Equal(t, "2026-01-31T18:30:00Z", rec.PeriodStart.Format(time.RFC3339))
-				require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
+				require.Equal(t, "2026-02-01T00:00:00Z", rec.PeriodStart.Format(time.RFC3339))
+				require.Equal(t, "2026-02-02T00:00:00Z", rec.PeriodEnd.Format(time.RFC3339))
 			} else {
 				require.Len(t, source.windows, 1)
 				require.Equal(t, rec.PeriodEnd, rec.ReportingTimestamp)

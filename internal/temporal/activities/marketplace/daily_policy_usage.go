@@ -12,17 +12,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func previousLocalDay(at time.Time, timezone string) (time.Time, time.Time, error) {
-	if timezone == "" {
-		timezone = types.DefaultTimezone
-	}
-	loc, err := time.LoadLocation(timezone)
-	if err != nil {
-		return time.Time{}, time.Time{}, err
-	}
-	y, m, d := at.In(loc).Date()
-	midnight := time.Date(y, m, d, 0, 0, 0, 0, loc)
-	return midnight.AddDate(0, 0, -1).UTC(), midnight.UTC(), nil
+func previousUTCDay(at time.Time) (time.Time, time.Time) {
+	today := at.UTC().Truncate(24 * time.Hour)
+	return today.AddDate(0, 0, -1), today
 }
 
 // Compute usage outside the transaction. Serialize only the read/append step,
@@ -91,10 +83,7 @@ func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.C
 	if err != nil {
 		return nil, err
 	}
-	yesterday, today, err := previousLocalDay(end, cust.Timezone)
-	if err != nil {
-		return nil, err
-	}
+	yesterday, today := previousUTCDay(end)
 	rec := &usagerecord.UsageRecord{
 		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_USAGE_RECORD),
 		SubscriptionID:     sub.ID,
