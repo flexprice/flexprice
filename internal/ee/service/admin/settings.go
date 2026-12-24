@@ -121,7 +121,7 @@ func (s *settingsService) UpdateTenantSetting(ctx context.Context, tenantID, env
 			Mark(ierr.ErrVersionConflict)
 	}
 
-	setting, err := s.settings.UpdateSettingByKey(ctx, key, &dto.UpdateSettingRequest{Value: req.Value})
+	setting, err := s.settings.UpdateSettingByKeyUnchecked(ctx, key, &dto.UpdateSettingRequest{Value: req.Value})
 	if err != nil {
 		return nil, err
 	}

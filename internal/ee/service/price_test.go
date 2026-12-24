@@ -2,25 +2,31 @@ package service
 
 import (
 	"context"
-	cockroachErrors "github.com/cockroachdb/errors"
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	cockroachErrors "github.com/cockroachdb/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
+	"github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
@@ -29,16 +35,18 @@ import (
 
 type PriceServiceSuite struct {
 	suite.Suite
-	ctx           context.Context
-	priceService  PriceService
-	serviceParams ServiceParams
-	priceRepo     *testutil.InMemoryPriceStore
-	meterRepo     *testutil.InMemoryMeterStore
-	planRepo      *testutil.InMemoryPlanStore
-	priceUnitRepo *testutil.InMemoryPriceUnitStore
-	addonRepo     *testutil.InMemoryAddonStore
-	featureRepo   *testutil.InMemoryFeatureStore
-	logger        *logger.Logger
+	ctx              context.Context
+	priceService     PriceService
+	serviceParams    ServiceParams
+	priceRepo        *testutil.InMemoryPriceStore
+	meterRepo        *testutil.InMemoryMeterStore
+	planRepo         *testutil.InMemoryPlanStore
+	priceUnitRepo    *testutil.InMemoryPriceUnitStore
+	addonRepo        *testutil.InMemoryAddonStore
+	featureRepo      *testutil.InMemoryFeatureStore
+	productRepo      *testutil.InMemoryProductStore
+	webhookPublisher *testutil.InMemoryWebhookPublisher
+	logger           *logger.Logger
 }
 
 func TestPriceService(t *testing.T) {
@@ -53,19 +61,23 @@ func (s *PriceServiceSuite) SetupTest() {
 	s.priceUnitRepo = testutil.NewInMemoryPriceUnitStore()
 	s.addonRepo = testutil.NewInMemoryAddonStore()
 	s.featureRepo = testutil.NewInMemoryFeatureStore()
+	s.productRepo = testutil.NewInMemoryProductStore()
+	s.webhookPublisher = testutil.NewInMemoryWebhookPublisher()
 	s.logger = logger.NewNoopLogger()
 
 	serviceParams := ServiceParams{
-		PriceRepo:     s.priceRepo,
-		MeterRepo:     s.meterRepo,
-		PlanRepo:      s.planRepo,
-		AddonRepo:     s.addonRepo,
-		SubRepo:       testutil.NewInMemorySubscriptionStore(),
-		PriceUnitRepo: s.priceUnitRepo,
-		FeatureRepo:   s.featureRepo,
-		SettingsRepo:  testutil.NewInMemorySettingsStore(),
-		Logger:        s.logger,
-		DB:            testutil.NewMockPostgresClient(s.logger),
+		PriceRepo:        s.priceRepo,
+		MeterRepo:        s.meterRepo,
+		PlanRepo:         s.planRepo,
+		AddonRepo:        s.addonRepo,
+		SubRepo:          testutil.NewInMemorySubscriptionStore(),
+		PriceUnitRepo:    s.priceUnitRepo,
+		FeatureRepo:      s.featureRepo,
+		ProductRepo:      s.productRepo,
+		SettingsRepo:     testutil.NewInMemorySettingsStore(),
+		WebhookPublisher: s.webhookPublisher,
+		Logger:           s.logger,
+		DB:               testutil.NewMockPostgresClient(s.logger),
 	}
 	s.serviceParams = serviceParams
 	s.priceService = NewPriceService(serviceParams)
@@ -575,6 +587,54 @@ func (s *PriceServiceSuite) TestUpdatePrice() {
 	s.NotNil(resp)
 	s.Equal(req.Description, resp.Price.Description)
 	s.Equal(req.Metadata, map[string]string(resp.Price.Metadata)) // Convert Metadata for comparison
+}
+
+func (s *PriceServiceSuite) TestUpdatePrice_ProductChangedEvent() {
+	s.Require().NoError(s.productRepo.Create(s.ctx, product.NewBuilder(nil).
+		WithID("prod-1").
+		WithName("Product 1").
+		WithLookupKey("prod-1").
+		WithStatus(types.StatusPublished).
+		Build()))
+
+	s.Require().NoError(s.priceRepo.Create(s.ctx, &price.Price{
+		ID:            "price-assign",
+		Amount:        decimal.NewFromInt(100),
+		Currency:      "usd",
+		EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:      "plan-1",
+		PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
+		BaseModel:     types.GetDefaultBaseModel(s.ctx),
+	}))
+
+	_, err := s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{Description: "no product"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
+
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{ProductID: "prod-1"})
+	s.Require().NoError(err)
+	emitted := s.webhookPublisher.Events()
+	s.Require().Len(emitted, 1)
+	s.Equal(types.WebhookEventPriceProductChanged, emitted[0].EventName)
+	s.Equal(types.SystemEntityTypePrice, emitted[0].EntityType)
+	s.Equal("price-assign", emitted[0].EntityID)
+	var payload webhookDto.InternalPriceProductChangedEvent
+	s.Require().NoError(json.Unmarshal(emitted[0].Payload, &payload))
+	s.Equal(webhookDto.InternalPriceProductChangedEvent{
+		PriceID:    "price-assign",
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:   "plan-1",
+		ProductID:  "prod-1",
+	}, payload)
+
+	s.webhookPublisher.Reset()
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{ProductID: "prod-1"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
+
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{Description: "after assign"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
 }
 
 func (s *PriceServiceSuite) TestUpdatePrice_EffectiveDateValidation() {
@@ -3466,4 +3526,146 @@ func (s *PriceServiceSuite) TestCreatePrice_FixedWithoutStartDateReturnsWarning(
 	s.Require().NoError(err)
 	s.True(resp.Price.StartDate.Equal(start))
 	s.Empty(resp.Warnings)
+}
+
+func (s *PriceServiceSuite) TestLatestPlanPublication() {
+	ctx := s.ctx
+	p := &plan.Plan{
+		ID:            types.GenerateUUIDWithPrefix("plan"),
+		Name:          "Growth",
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+	}
+	s.Require().NoError(s.planRepo.Create(ctx, p))
+	sub := &subscription.Subscription{
+		ID:                 types.GenerateUUIDWithPrefix("subs"),
+		PricingMode:        types.SubscriptionPricingLatest,
+		Currency:           "USD",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+		PlanID:             p.ID,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+		EnvironmentID:      p.EnvironmentID,
+	}
+	now := clock.Now()
+	past := now.Add(-time.Hour)
+	req := dto.CreatePriceRequest{
+		Amount:             lo.ToPtr(decimal.NewFromInt(100)),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           p.ID,
+		Type:               types.PRICE_TYPE_FIXED,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		StartDate:          &past,
+	}
+	existing, err := s.priceService.CreatePrice(ctx, req)
+	s.Require().NoError(err)
+	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
+	_, err = s.priceService.CreatePrice(ctx, req)
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+
+	// Inside the old rate's interval so only the Latest backdating rule rejects it.
+	retroactive := past.Add(30 * time.Minute)
+	_, err = s.priceService.UpdatePrice(ctx, existing.ID, dto.UpdatePriceRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
+		EffectiveFrom: &retroactive,
+	})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	err = s.priceService.DeletePrice(ctx, existing.ID, dto.DeletePriceRequest{EndDate: &retroactive})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+
+	req.StartDate = nil
+	v1, err := s.priceService.CreatePrice(ctx, req)
+	s.Require().NoError(err)
+	s.Require().NotNil(v1.StartDate)
+	s.False(v1.StartDate.Before(now))
+	future := now.AddDate(0, 1, 0)
+	params := s.serviceParams
+	params.GroupRepo = testutil.NewInMemoryGroupStore()
+	change := dto.UpdatePriceRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(160)),
+		EffectiveFrom: &future,
+		GroupID:       lo.ToPtr("missing-group"),
+	}
+	_, err = NewPriceService(params).UpdatePrice(ctx, v1.ID, change)
+	s.Require().ErrorContains(err, "groups not found")
+	original, err := s.priceRepo.Get(ctx, v1.ID)
+	s.Require().NoError(err)
+	s.Require().Nil(original.EndDate)
+	s.Empty(original.GroupID)
+
+	change.GroupID = nil
+	v2, err := s.priceService.UpdatePrice(ctx, v1.ID, change)
+	s.Require().NoError(err)
+	s.Equal(v1.ID, v2.ParentPriceID)
+	s.True(v2.StartDate.Equal(future))
+	history, err := s.priceRepo.Get(ctx, v1.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(history.EndDate)
+	s.True(history.EndDate.Equal(future))
+	s.True(history.Amount.Equal(decimal.NewFromInt(100)))
+}
+
+func (s *PriceServiceSuite) TestLatestBackdatingMatchesBilledPrices() {
+	ctx := s.ctx
+	p := &plan.Plan{
+		ID: types.GenerateUUIDWithPrefix("plan"), Name: "Regional",
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+	}
+	s.Require().NoError(s.planRepo.Create(ctx, p))
+	sub := &subscription.Subscription{
+		ID: types.GenerateUUIDWithPrefix("subs"), PlanID: p.ID, Currency: "USD",
+		PricingMode: types.SubscriptionPricingLatest, SubscriptionStatus: types.SubscriptionStatusDraft,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID,
+	}
+	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
+	past := clock.Now().Add(-time.Hour)
+	for _, tc := range []struct {
+		name     string
+		currency string
+		period   types.BillingPeriod
+		count    int
+		reject   bool
+	}{
+		{"matching recurring", "usd", types.BILLING_PERIOD_MONTHLY, 1, true},
+		{"different currency", "eur", types.BILLING_PERIOD_MONTHLY, 1, false},
+		{"different period", "usd", types.BILLING_PERIOD_QUARTER, 1, false},
+		{"different count", "usd", types.BILLING_PERIOD_MONTHLY, 2, false},
+		{"same currency setup fee", "usd", types.BILLING_PERIOD_ONETIME, 1, true},
+		{"different currency setup fee", "eur", types.BILLING_PERIOD_ONETIME, 1, false},
+	} {
+		s.Run(tc.name, func() {
+			req := dto.CreatePriceRequest{
+				EntityID: p.ID, EntityType: types.PRICE_ENTITY_TYPE_PLAN, Type: types.PRICE_TYPE_FIXED,
+				BillingPeriod: tc.period, BillingPeriodCount: tc.count, Currency: tc.currency,
+				Amount: lo.ToPtr(decimal.NewFromInt(100)), BillingModel: types.BILLING_MODEL_FLAT_FEE,
+				InvoiceCadence: types.InvoiceCadenceAdvance, StartDate: &past,
+			}
+			rate, err := s.priceService.CreatePrice(ctx, req)
+			if tc.reject {
+				s.Require().True(ierr.IsValidation(err), "%v", err)
+				return
+			}
+			s.Require().NoError(err)
+			stale := rate.Price.CopyWith(ctx, nil)
+			end := past.Add(30 * time.Minute)
+			s.Require().NoError(s.priceService.DeletePrice(ctx, rate.ID, dto.DeletePriceRequest{EndDate: &end}))
+
+			// A second request read the open price before the first one committed.
+			err = s.serviceParams.DB.WithTx(ctx, func(txCtx context.Context) error {
+				_, err := s.priceService.(*priceService).checkPlanTermination(txCtx, stale, nil)
+				return err
+			})
+			s.Require().ErrorContains(err, "already terminated")
+			stored, err := s.priceRepo.Get(ctx, rate.ID)
+			s.Require().NoError(err)
+			s.Require().NotNil(stored.EndDate)
+			s.True(stored.EndDate.Equal(end))
+		})
+	}
 }

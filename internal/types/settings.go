@@ -116,6 +116,9 @@ type SubscriptionConfig struct {
 	AutoCancellationEnabled bool `json:"auto_cancellation_enabled"`
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
 	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	// RenewalInvoiceLeadDays bills the cycle invoice this many days before the period ends, for standalone and parent
+	// subscriptions with no usage charges, including grouped children's. Zero bills at period end.
+	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days" validate:"min=0"`
 }
 
 // SettingsOverride holds the environment settings a customer, subscription or billing entity overrides; unset fields inherit.
@@ -613,6 +616,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 	defaultSubscriptionConfig := SubscriptionConfig{
 		GracePeriodDays:         3,
 		AutoCancellationEnabled: false,
+		RenewalInvoiceLeadDays:  0,
 	}
 
 	defaultInvoicePDFConfig := InvoicePDFConfig{
@@ -925,7 +929,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyARRConfig: {
 			Key:          SettingKeyARRConfig,
-			DefaultValue: map[string]interface{}{"enabled": false},
+			DefaultValue: map[string]interface{}{},
 			Description:  "Enable ARR Waterfall analytics",
 		},
 		SettingKeyBrandingConfig: {
@@ -1151,7 +1155,7 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		return cfg.Validate()
 
 	case SettingKeyARRConfig:
-		cfg, err := utils.ToStruct[FeatureConfig](value)
+		cfg, err := utils.ToStruct[ARRConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1343,6 +1347,23 @@ type TransactionsConfig struct {
 }
 
 func (c TransactionsConfig) Validate() error {
+	return nil
+}
+
+// ARRConfig holds per-environment ARR waterfall settings.
+// Enabled is a pointer so a version-only update leaves global feature_configs.arr.enabled inheritance intact.
+// CalcVersion overrides the global arr.calc_version when set, allowing a targeted backfill for one tenant x env.
+type ARRConfig struct {
+	Enabled     *bool `json:"enabled,omitempty"`
+	CalcVersion *int  `json:"calc_version,omitempty"`
+}
+
+func (c ARRConfig) Validate() error {
+	if c.CalcVersion != nil && *c.CalcVersion < 1 {
+		return ierr.NewError("calc_version must be at least 1").
+			WithHint("calc_version must be a positive integer").
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 

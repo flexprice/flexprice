@@ -276,11 +276,10 @@ The chart (`internal/ee/infrastructure/helm/flexprice`, `e2eprobe.*` values,
 inbox token from `e2eprobe.existingSecret`, exposes the listener as a
 ClusterIP service with liveness and readiness probes on `/healthz`, keeps the
 incident snapshot in the pod's `tmp` volume and renders `e2eprobe.suite` into
-a ConfigMap whose checksum rolls the pod when the suite changes. Image: set
-`e2eprobe.fromApp=true` to run `./e2eprobe` from the main app image so the
-probe rolls with the app. The dedicated `ghcr.io/flexprice/e2eprobe` image is
-no longer built; the last published tags remain for deployments that still set
-`e2eprobe.image.*`, and they receive no updates.
+a ConfigMap whose checksum rolls the pod when the suite changes. The pod runs
+`./e2eprobe` from the main app image (`image.*`), so the probe rolls with the
+app; `image.tag` or `image.digest` must be a build that contains
+`/app/e2eprobe`.
 
 The chart sets no API host: pass it through `e2eprobe.env`, and create the
 secret before enabling the component. To cover payments, give the region's
@@ -295,20 +294,20 @@ kubectl create secret generic e2eprobe-secrets -n <namespace> \
   --from-literal=webhook-token=<random string>
 helm upgrade flexprice internal/ee/infrastructure/helm/flexprice -n <namespace> --reuse-values \
   --set e2eprobe.enabled=true \
-  --set e2eprobe.fromApp=true \
+  --set image.tag=<running app tag> \
   --set e2eprobe.env.E2EPROBE_API_HOST=https://<region api>/v1
 ```
 
 The probe runs the release's app image (`image.tag`, or `image.digest`, which
 wins), so that image must contain `/app/e2eprobe`. The chart refuses to render
-when neither is set: pin the app build already running with `--set
-image.tag=<running tag>`, which leaves the app unchanged. If the release pins
-an older `image.digest`, upgrade the app first; any new tag or digest rolls
-every app workload.
+when neither is set; pin the app build already running, which leaves the app
+unchanged. If the release pins an older `image.digest`, upgrade the app first;
+any new tag or digest rolls every app workload.
 
 ## Self-hosted tenants
 
-The probe needs nothing but the API. Run the image with `E2EPROBE_API_HOST`
+The probe needs nothing but the API. Run the app image with `./e2eprobe` as the
+entrypoint, `E2EPROBE_API_HOST`
 and `E2EPROBE_API_KEY`; for the two webhook scenarios, point a webhook endpoint
 on the tenant at `/webhook` with the `X-E2EProbe-Token` header. Slack
 stays off unless configured; the dashboard at `/` is the view.

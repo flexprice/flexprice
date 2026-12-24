@@ -22,6 +22,7 @@ type Handlers struct {
 	Settings           *v1.SettingsHandler
 	DLQ                *v1.DLQHandler
 	RevenueRecognition *v1.RevenueRecognitionHandler
+	ARR                *v1.ARRHandler
 }
 
 // Server is the Gin engine for deployment mode "admin".
@@ -91,8 +92,10 @@ func NewRouter(handlers Handlers, log *logger.Logger, secret string) *Server {
 		{
 			revenueRecognition.POST("/backfill", handlers.RevenueRecognition.StartBackfill)
 			revenueRecognition.POST("/run", handlers.RevenueRecognition.StartRun)
-			revenueRecognition.GET("/runs/:workflow_id", handlers.RevenueRecognition.GetRun)
 		}
+
+		group.POST("/arr/backfill", handlers.ARR.StartBackfill)
+		group.GET("/workflows/:workflow_id", handlers.ARR.GetWorkflowStatus)
 	}
 
 	return &Server{engine: engine}

@@ -403,6 +403,10 @@ temporal:
     queues:
       invoice:
         task_queue_activities_per_second: 20
+      # Each ARR batch recomputes up to 100 subscriptions; these caps bound backfill load on Postgres.
+      arr:
+        max_concurrent_activity_execution_size: 2
+        task_queue_activities_per_second: 10
   connection:
     dial_timeout_seconds: 5
     retry_max_attempts: 5
@@ -755,6 +759,12 @@ email_events:
   consumer_group: "email-events-consumer"
   rate_limit: 10
 
+# Updates arr_facts from contract-change events on webhook.topic.
+arr_events:
+  enabled: true
+  consumer_group: "arr-events-consumer"
+  rate_limit: 50
+
 onboarding_events:
   enabled: true
   topic: "onboarding_events"
@@ -789,6 +799,9 @@ feature_configs:
     enabled: false
 workflows:
   enabled: false  # FLEXPRICE_WORKFLOWS_ENABLED
+
+arr:
+  calc_version: 1
 
 onboarding:
   default_tenant_name: "Flexprice"

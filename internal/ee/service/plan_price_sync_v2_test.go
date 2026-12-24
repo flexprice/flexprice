@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/suite"
@@ -184,6 +186,8 @@ func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesWithoutCommitments(
 		{"v2", s.svc.SyncPlanPricesV2},
 	} {
 		s.Run(tc.name, func() {
+			pub := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+			pub.Reset()
 			events = nil
 			s.createSub(tc.name+"_a", 0)
 			s.createSub(tc.name+"_b", 0)
@@ -195,9 +199,20 @@ func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesWithoutCommitments(
 			s.Contains(s.lineItemEnds(tc.name+"_a"), "price_usage")
 			s.Contains(s.lineItemEnds(tc.name+"_b"), "price_usage")
 
+			emitted := pub.Events()
+			s.Require().Len(emitted, 1)
+			s.Equal(types.WebhookEventPriceSyncCompleted, emitted[0].EventName)
+			s.Equal(types.SystemEntityTypePlan, emitted[0].EntityType)
+			s.Equal("plan_sync", emitted[0].EntityID)
+			var payload webhookDto.InternalPriceSyncEvent
+			s.Require().NoError(json.Unmarshal(emitted[0].Payload, &payload))
+			s.Equal(webhookDto.InternalPriceSyncEvent{EntityType: types.SystemEntityTypePlan, EntityID: "plan_sync"}, payload)
+
+			pub.Reset()
 			retry, err := tc.sync(ctx, "plan_sync")
 			s.Require().NoError(err)
 			s.Zero(retry.Summary.LineItemsCreated)
+			s.Empty(pub.Events())
 		})
 	}
 }
@@ -294,4 +309,46 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 	s.Require().NoError(err)
 	s.Equal(0, resp.Summary.LineItemsCreated)
 	s.Len(copiesOfV2(), 1)
+}
+
+func (s *PlanPriceSyncV2Suite) TestSyncLatestKeepsStoredCopiesOutOfReads() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	s.Require().NoError(stores.PlanRepo.Create(ctx, &plan.Plan{
+		ID: "plan_sync", Name: "Plan",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	priceID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	s.createPrice(priceID, types.PRICE_TYPE_USAGE, 1, nil)
+	for _, tc := range []struct {
+		name string
+		sync func(context.Context, string) (*dto.SyncPlanPricesResponse, error)
+	}{
+		{"v1", s.svc.SyncPlanPrices},
+		{"v2", s.svc.SyncPlanPricesV2},
+	} {
+		s.Run(tc.name, func() {
+			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+			sub := &subscription.Subscription{
+				ID: id, CustomerID: "cust_" + id, PlanID: "plan_sync",
+				SubscriptionStatus: types.SubscriptionStatusActive, SubscriptionType: types.SubscriptionTypeStandalone,
+				PricingMode: types.SubscriptionPricingLatest, Currency: "usd", Timezone: "UTC",
+				BillingAnchor: syncStart, StartDate: syncStart, CurrentPeriodStart: syncStart, CurrentPeriodEnd: oldPriceEnd,
+				BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(stores.SubscriptionRepo.Create(ctx, sub))
+			wantID, err := subscription.ProjectedLineItemID(id, priceID)
+			s.Require().NoError(err)
+			for _, wantCreated := range []int{1, 0} {
+				result, err := tc.sync(ctx, "plan_sync")
+				s.Require().NoError(err)
+				s.Equal(wantCreated, result.Summary.LineItemsCreated)
+				_, lines, err := stores.SubscriptionRepo.GetWithLineItems(ctx, id)
+				s.Require().NoError(err)
+				s.Require().Len(lines, 1)
+				s.Equal(wantID, lines[0].ID)
+			}
+		})
+	}
 }

@@ -97,6 +97,8 @@ type Subscription struct {
 	Timezone string `json:"timezone,omitempty"`
 	// ProrationBehavior holds the value of the "proration_behavior" field.
 	ProrationBehavior types.ProrationBehavior `json:"proration_behavior,omitempty"`
+	// PricingMode holds the value of the "pricing_mode" field.
+	PricingMode types.SubscriptionPricingMode `json:"pricing_mode,omitempty"`
 	// Whether a charge shorter than the billing period bills as one line item per charge period or one per billing period
 	LineItemGrouping types.LineItemGrouping `json:"line_item_grouping,omitempty"`
 	// Enable Commitment True Up Fee
@@ -233,7 +235,7 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case subscription.FieldBillingPeriodCount, subscription.FieldVersion, subscription.FieldSyncedPriceSequence:
 			values[i] = new(sql.NullInt64)
-		case subscription.FieldID, subscription.FieldTenantID, subscription.FieldStatus, subscription.FieldCreatedBy, subscription.FieldUpdatedBy, subscription.FieldEnvironmentID, subscription.FieldLookupKey, subscription.FieldCustomerID, subscription.FieldPlanID, subscription.FieldSubscriptionStatus, subscription.FieldCurrency, subscription.FieldBillingCadence, subscription.FieldBillingPeriod, subscription.FieldPauseStatus, subscription.FieldActivePauseID, subscription.FieldBillingCycle, subscription.FieldCommitmentDuration, subscription.FieldPaymentBehavior, subscription.FieldCollectionMethod, subscription.FieldGatewayPaymentMethodID, subscription.FieldTimezone, subscription.FieldProrationBehavior, subscription.FieldLineItemGrouping, subscription.FieldInvoicingCustomerID, subscription.FieldParentSubscriptionID, subscription.FieldPaymentTerms, subscription.FieldSubscriptionType:
+		case subscription.FieldID, subscription.FieldTenantID, subscription.FieldStatus, subscription.FieldCreatedBy, subscription.FieldUpdatedBy, subscription.FieldEnvironmentID, subscription.FieldLookupKey, subscription.FieldCustomerID, subscription.FieldPlanID, subscription.FieldSubscriptionStatus, subscription.FieldCurrency, subscription.FieldBillingCadence, subscription.FieldBillingPeriod, subscription.FieldPauseStatus, subscription.FieldActivePauseID, subscription.FieldBillingCycle, subscription.FieldCommitmentDuration, subscription.FieldPaymentBehavior, subscription.FieldCollectionMethod, subscription.FieldGatewayPaymentMethodID, subscription.FieldTimezone, subscription.FieldProrationBehavior, subscription.FieldPricingMode, subscription.FieldLineItemGrouping, subscription.FieldInvoicingCustomerID, subscription.FieldParentSubscriptionID, subscription.FieldPaymentTerms, subscription.FieldSubscriptionType:
 			values[i] = new(sql.NullString)
 		case subscription.FieldCreatedAt, subscription.FieldUpdatedAt, subscription.FieldBillingAnchor, subscription.FieldStartDate, subscription.FieldEndDate, subscription.FieldCurrentPeriodStart, subscription.FieldCurrentPeriodEnd, subscription.FieldCancelledAt, subscription.FieldCancelAt, subscription.FieldTrialStart, subscription.FieldTrialEnd:
 			values[i] = new(sql.NullTime)
@@ -496,6 +498,12 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field proration_behavior", values[i])
 			} else if value.Valid {
 				_m.ProrationBehavior = types.ProrationBehavior(value.String)
+			}
+		case subscription.FieldPricingMode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field pricing_mode", values[i])
+			} else if value.Valid {
+				_m.PricingMode = types.SubscriptionPricingMode(value.String)
 			}
 		case subscription.FieldLineItemGrouping:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -771,6 +779,9 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("proration_behavior=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ProrationBehavior))
+	builder.WriteString(", ")
+	builder.WriteString("pricing_mode=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PricingMode))
 	builder.WriteString(", ")
 	builder.WriteString("line_item_grouping=")
 	builder.WriteString(fmt.Sprintf("%v", _m.LineItemGrouping))

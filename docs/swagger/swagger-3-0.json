@@ -4538,6 +4538,78 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/contracts/{id}/document": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract document",
+        "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+        "operationId": "getContractDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The uploaded file (PDF, PNG or JPG)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
     "/contracts/{id}/review": {
       "get": {
         "tags": [
@@ -15692,6 +15764,66 @@
         "x-scope": "read"
       }
     },
+    "/revenue_reports/arr_waterfall": {
+      "post": {
+        "tags": [
+          "Revenue Reports"
+        ],
+        "summary": "Get ARR waterfall",
+        "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.",
+        "operationId": "getArrWaterfall",
+        "requestBody": {
+          "description": "ARR waterfall request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrWaterfallRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrWaterfallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/revenue_reports/invoicing_schedule": {
       "post": {
         "tags": [
@@ -18185,7 +18317,7 @@
           "Subscriptions"
         ],
         "summary": "Execute subscription plan change",
-        "description": "Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
+        "description": "Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
         "operationId": "executeSubscriptionChange",
         "parameters": [
           {
@@ -18251,6 +18383,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []
@@ -18265,7 +18398,7 @@
           "Subscriptions"
         ],
         "summary": "Preview subscription plan change",
-        "description": "Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
+        "description": "Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
         "operationId": "previewSubscriptionChange",
         "parameters": [
           {
@@ -18331,6 +18464,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []
@@ -18345,7 +18479,7 @@
         "tags": [
           "Subscriptions"
         ],
-        "summary": "Execute a plan change (v2, swap in place)",
+        "summary": "Execute a plan change",
         "description": "Change a subscription's plan in place. Subscription id, billing anchor and period bounds are preserved; line items are sliced and settled in one transaction.\n\nchange_at controls timing. Omitted or 'immediate' applies the change now. 'end_of_period' records a pending schedule that executes at the subscription's current period end: the response returns is_scheduled, schedule_id and scheduled_at instead of a completed change, and nothing is swapped or billed until the boundary.\n\nscheduled_at is resolved from the subscription's current period end at request time. If that period end is already in the past (a backdated start date, a resumed pause, or worker downtime can all leave a subscription behind), the change is due immediately and fires on the next billing scan rather than a period away \u2014 inspect scheduled_at to see this.\n\nOnly one plan change may be pending per subscription. By default (on_conflict_policies.on_pending_schedule = 'reject') a second request returns 400; cancel the existing schedule via POST /subscriptions/schedules/{schedule_id}/cancel first. Pending schedules are listable via GET /subscriptions/{id}/schedules.\n\nSet on_conflict_policies.on_pending_schedule to 'supersede' to replace the queued change instead: the pending schedule is cancelled and this request applied in the same transaction, so both land or neither does. The cancelled schedule ids are returned in superseded_schedules, and preview reports the same list without writing.",
         "operationId": "executeSubscriptionPlanChangeV2",
         "parameters": [
@@ -18426,7 +18560,7 @@
         "tags": [
           "Subscriptions"
         ],
-        "summary": "Preview a plan change (v2, swap in place)",
+        "summary": "Preview a plan change",
         "description": "Preview a subscription plan change without writing. Swap-in-place: subscription id, billing anchor and period bounds are preserved.",
         "operationId": "previewSubscriptionPlanChangeV2",
         "parameters": [
@@ -23892,6 +24026,251 @@
         ]
       }
     },
+    "/workflows/runs": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Trigger workflow run",
+        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key again returns the run it created, with 200.",
+        "operationId": "createWorkflowRun",
+        "requestBody": {
+          "description": "Workflow run",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Run already created for this idempotency_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Run accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "workflow_run"
+      }
+    },
+    "/workflows/runs/search": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Query workflow runs",
+        "description": "Use when listing or searching runs, newest first, filtered by workflow, status or creation time.",
+        "operationId": "queryWorkflowRuns",
+        "requestBody": {
+          "description": "Filter",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/types.WorkflowRunFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "filter"
+      }
+    },
+    "/workflows/runs/{id}": {
+      "get": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Get workflow run",
+        "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step and message.",
+        "operationId": "getWorkflowRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workflow run ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated fields to expand: workflow_definition",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
     "/workflows/search": {
       "post": {
         "tags": [
@@ -24368,6 +24747,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkflowDefinitionResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListWorkflowRunsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunResponse"
             }
           },
           "pagination": {
@@ -26259,6 +26652,197 @@
               "items": {
                 "type": "string"
               }
+            }
+          }
+        }
+      },
+      "ArrWaterfallCustomerCounts": {
+        "type": "object",
+        "properties": {
+          "churned": {
+            "type": "integer"
+          },
+          "closing": {
+            "type": "integer"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "opening": {
+            "type": "integer"
+          }
+        }
+      },
+      "ArrWaterfallItem": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "closing": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallMovements": {
+        "type": "object",
+        "properties": {
+          "churn": {
+            "type": "string"
+          },
+          "contraction": {
+            "type": "string"
+          },
+          "expansion": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallPeriodTotal": {
+        "type": "object",
+        "properties": {
+          "closing": {
+            "type": "string"
+          },
+          "customers": {
+            "$ref": "#/components/schemas/ArrWaterfallCustomerCounts"
+          },
+          "movements": {
+            "$ref": "#/components/schemas/ArrWaterfallMovements"
+          },
+          "ndr": {
+            "type": "string"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArrWaterfallRequest": {
+        "type": "object",
+        "properties": {
+          "classify_by": {
+            "$ref": "#/components/schemas/types.ARRWaterfallClassifyBy"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customer_view": {
+            "$ref": "#/components/schemas/types.ARRWaterfallCustomerView"
+          },
+          "discounts": {
+            "$ref": "#/components/schemas/types.ARRWaterfallDiscounts"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today"
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/types.ARRWaterfallGranularity"
+          },
+          "include_items": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMetric"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "plan_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "start_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to 12 months back"
+          }
+        }
+      },
+      "ArrWaterfallResponse": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.ARRWaterfallStatus"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallPeriodTotal"
             }
           }
         }
@@ -30320,7 +30904,7 @@
           },
           "include_price_ids": {
             "type": "array",
-            "description": "IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence\nprices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list\nattaches only those IDs. Each listed ID must belong to the plan, match the subscription\ncurrency, and have a cadence that equals or strictly divides the subscription cadence.\nPointer-slice distinguishes nil from [].\nNOTE: no `dive,required` on this tag \u2014 swaggo misinterprets `required`\ninside `dive` as marking the whole field required, which then shows up\nin the OpenAPI schema and breaks callers that omit the field. Per-element\nnon-emptiness is enforced explicitly in Validate() below.",
+            "description": "IncludePriceIDs selects plan prices to attach. Omitted: those whose billing_period and billing_period_count\nboth match the subscription, plus ONETIME. []: none; line_items still apply. A list: only those IDs, each\nfrom the plan, in the subscription currency, on a cadence that equals, divides or is a whole multiple of\nthe subscription's. No `dive,required` tag: swaggo would mark the whole field required.",
             "items": {
               "type": "string"
             }
@@ -30413,6 +30997,9 @@
           },
           "plan_id": {
             "type": "string"
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -30731,6 +31318,28 @@
           },
           "name": {
             "maxLength": 255,
+            "type": "string"
+          }
+        }
+      },
+      "CreateWorkflowRunRequest": {
+        "required": [
+          "idempotency_key"
+        ],
+        "type": "object",
+        "properties": {
+          "idempotency_key": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
             "type": "string"
           }
         }
@@ -33421,6 +34030,13 @@
             "type": "string",
             "description": "line_item_discount is the discount amount in invoice currency applied directly to this line item."
           },
+          "line_item_ids": {
+            "type": "array",
+            "description": "line_item_ids are the line_items combined into this row; set only on combined rows of grouped_line_items",
+            "items": {
+              "type": "string"
+            }
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -33776,6 +34392,13 @@
           },
           "fx_conversion": {
             "$ref": "#/components/schemas/types.FxConversion"
+          },
+          "grouped_line_items": {
+            "type": "array",
+            "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted\nwhen nothing combines; show line_items then. Edits and credit notes always work on line_items.",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineItemResponse"
+            }
           },
           "hosted_invoice_url": {
             "type": "string",
@@ -37662,6 +38285,13 @@
           "idempotency_key": {
             "type": "string"
           },
+          "include_price_ids": {
+            "type": "array",
+            "description": "IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.\nOmitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.\n[]: none. A list: only those IDs. A deferred change checks the list again when it takes effect and\nfails if a listed price has since ended.",
+            "items": {
+              "type": "string"
+            }
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
@@ -38553,6 +39183,9 @@
             "type": "string",
             "description": "PlanID is the identifier for the plan in our system"
           },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
+          },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
           },
@@ -38808,6 +39441,9 @@
           "plan_prices_out_of_sync": {
             "type": "boolean",
             "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence \u2014 i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items."
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -41429,7 +42065,7 @@
         "properties": {
           "as_of": {
             "type": "string",
-            "description": "report date: pending and scheduled split here; defaults to now"
+            "description": "report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now"
           },
           "contract_ids": {
             "type": "array",
@@ -41723,6 +42359,98 @@
             "type": "string"
           },
           "workflow_type": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowRunDefinitionResponse": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "current_version_id": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lookup_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/WorkflowDefinitionVersionResponse"
+          }
+        }
+      },
+      "WorkflowRunResponse": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output": {
+            "$ref": "#/components/schemas/types.WorkflowRunOutput"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workflow_definition": {
+            "$ref": "#/components/schemas/WorkflowRunDefinitionResponse"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
             "type": "string"
           }
         }
@@ -44219,14 +44947,14 @@
           }
         },
         "enum": [
+          "604800000000000",
           "7200000000000",
-          "3600000000000",
-          "604800000000000"
+          "3600000000000"
         ],
         "x-enum-varnames": [
+          "CollectionsPaidWindow",
           "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -47480,6 +48208,7 @@
           "feature",
           "customer",
           "plan",
+          "addon",
           "subscription",
           "invoice",
           "payment",
@@ -47502,6 +48231,7 @@
           "SystemEntityTypeFeature",
           "SystemEntityTypeCustomer",
           "SystemEntityTypePlan",
+          "SystemEntityTypeAddon",
           "SystemEntityTypeSubscription",
           "SystemEntityTypeInvoice",
           "SystemEntityTypePayment",
@@ -48322,6 +49052,8 @@
           "commitment.created",
           "commitment.updated",
           "commitment.terminated",
+          "workflow_run.completed",
+          "workflow_run.failed",
           "billing_terms.created",
           "billing_terms.updated",
           "billing_instalment.created",
@@ -48385,7 +49117,9 @@
           "marketplace.usage_report.succeeded",
           "marketplace.connection.auth_failed",
           "marketplace.usage_flush.completed",
-          "marketplace.usage_flush.failed"
+          "marketplace.usage_flush.failed",
+          "price_sync.completed",
+          "price.product_changed"
         ],
         "x-enum-varnames": [
           "WebhookEventSubscriptionCreated",
@@ -48409,6 +49143,8 @@
           "WebhookEventCommitmentCreated",
           "WebhookEventCommitmentUpdated",
           "WebhookEventCommitmentTerminated",
+          "WebhookEventWorkflowRunCompleted",
+          "WebhookEventWorkflowRunFailed",
           "WebhookEventBillingTermsCreated",
           "WebhookEventBillingTermsUpdated",
           "WebhookEventBillingInstalmentCreated",
@@ -48472,7 +49208,9 @@
           "WebhookEventMarketplaceUsageReportSucceeded",
           "WebhookEventMarketplaceConnectionAuthFailed",
           "WebhookEventMarketplaceUsageFlushCompleted",
-          "WebhookEventMarketplaceUsageFlushFailed"
+          "WebhookEventMarketplaceUsageFlushFailed",
+          "WebhookEventPriceSyncCompleted",
+          "WebhookEventPriceProductChanged"
         ],
         "x-speakeasy-name-override": "WebhookEventName",
         "x-speakeasy-unknown-values": "allow"
@@ -49750,6 +50488,98 @@
           }
         }
       },
+      "types.ARRWaterfallClassifyBy": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "product"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallClassifyByCustomer",
+          "ARRWaterfallClassifyByProduct"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallClassifyBy"
+      },
+      "types.ARRWaterfallCustomerView": {
+        "type": "string",
+        "enum": [
+          "subscription",
+          "billing"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallCustomerViewSubscription",
+          "ARRWaterfallCustomerViewBilling"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallCustomerView"
+      },
+      "types.ARRWaterfallDiscounts": {
+        "type": "string",
+        "enum": [
+          "included",
+          "excluded"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallDiscountsIncluded",
+          "ARRWaterfallDiscountsExcluded"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallDiscounts"
+      },
+      "types.ARRWaterfallGranularity": {
+        "type": "string",
+        "enum": [
+          "month",
+          "week",
+          "day"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallGranularityMonth",
+          "ARRWaterfallGranularityWeek",
+          "ARRWaterfallGranularityDay"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallGranularity"
+      },
+      "types.ARRWaterfallMetric": {
+        "type": "string",
+        "enum": [
+          "arr",
+          "mrr"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMetricARR",
+          "ARRWaterfallMetricMRR"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMetric"
+      },
+      "types.ARRWaterfallMovement": {
+        "type": "string",
+        "enum": [
+          "new",
+          "expansion",
+          "contraction",
+          "churn"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMovementNew",
+          "ARRWaterfallMovementExpansion",
+          "ARRWaterfallMovementContraction",
+          "ARRWaterfallMovementChurn"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMovement"
+      },
+      "types.ARRWaterfallStatus": {
+        "type": "string",
+        "enum": [
+          "disabled",
+          "preparing",
+          "ready"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallStatusDisabled",
+          "ARRWaterfallStatusPreparing",
+          "ARRWaterfallStatusReady"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallStatus"
+      },
       "types.BankAccountSource": {
         "type": "string",
         "enum": [
@@ -50572,6 +51402,18 @@
         ],
         "x-speakeasy-name-override": "StatementRowStatus"
       },
+      "types.SubscriptionPricingMode": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "latest"
+        ],
+        "x-enum-varnames": [
+          "SubscriptionPricingManual",
+          "SubscriptionPricingLatest"
+        ],
+        "x-speakeasy-name-override": "SubscriptionPricingMode"
+      },
       "types.SuggestionSource": {
         "type": "string",
         "enum": [
@@ -50713,6 +51555,116 @@
           }
         },
         "x-speakeasy-name-override": "WorkflowDefinitionFilter"
+      },
+      "types.WorkflowRunError": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string",
+            "description": "StepID is the failed step; empty when the run stopped outside a step."
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunError"
+      },
+      "types.WorkflowRunFilter": {
+        "type": "object",
+        "properties": {
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expand": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sort": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.WorkflowRunStatus"
+            }
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunFilter"
+      },
+      "types.WorkflowRunOutput": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/types.WorkflowStepResult"
+        },
+        "x-speakeasy-name-override": "WorkflowRunOutput"
+      },
+      "types.WorkflowRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowRunStatusQueued",
+          "WorkflowRunStatusRunning",
+          "WorkflowRunStatusCompleted",
+          "WorkflowRunStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowRunStatus",
+        "x-speakeasy-unknown-values": "allow"
+      },
+      "types.WorkflowStepResult": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowStepStatus"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowStepResult"
+      },
+      "types.WorkflowStepStatus": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowStepStatusSucceeded",
+          "WorkflowStepStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowStepStatus"
       },
       "types.WorkflowTriggerType": {
         "type": "string",
@@ -52440,6 +53392,49 @@
           },
           "wallet": {
             "$ref": "#/components/schemas/webhookDto.Wallet"
+          }
+        },
+        "x-speakeasy-include": true
+      },
+      "webhookDto.WorkflowRunSummary": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
+            "type": "string"
+          }
+        }
+      },
+      "webhookDto.WorkflowRunWebhookPayload": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/types.WebhookEventName"
+          },
+          "workflow_run": {
+            "$ref": "#/components/schemas/webhookDto.WorkflowRunSummary"
           }
         },
         "x-speakeasy-include": true

@@ -146,7 +146,7 @@ type WaterfallRequest struct {
 	// SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.
 	SubscriptionIDs []string   `json:"subscription_ids,omitempty"`
 	Details         bool       `json:"details,omitempty"`                                   // month-end deferred and unbilled balances
-	AsOf            *time.Time `json:"as_of,omitempty"`                                     // report date: pending and scheduled split here; defaults to now
+	AsOf            *time.Time `json:"as_of,omitempty"`                                     // report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now
 	Limit           int        `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // rows per page; totals are never paged
 	Offset          int        `json:"offset,omitempty" validate:"omitempty,min=0"`
 }

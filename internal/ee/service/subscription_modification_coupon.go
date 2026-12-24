@@ -77,32 +77,10 @@ func (s *subscriptionModificationService) executeAddCoupon(
 			Mark(ierr.ErrValidation)
 	}
 
-	// Resolve target: line-item level or subscription level.
-	var lineItemID *string
-	if params.SubscriptionLineItemID != nil {
-		lineItem, err := sp.SubscriptionLineItemRepo.Get(ctx, *params.SubscriptionLineItemID)
-		if err != nil {
-			return nil, err
-		}
-		if lineItem.SubscriptionID != subscriptionID {
-			return nil, ierr.NewError("subscription_line_item_id does not belong to this subscription").
-				WithHint("Ensure the line item belongs to this subscription").
-				WithReportableDetails(map[string]interface{}{
-					"subscription_line_item_id": *params.SubscriptionLineItemID,
-					"subscription_id":           subscriptionID,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-		lineItemID = params.SubscriptionLineItemID
-	} else if params.SubscriptionID != nil && *params.SubscriptionID != subscriptionID {
-		return nil, ierr.NewError("subscription_id does not match the subscription being modified").
-			WithHint("subscription_id must match the subscription in the URL").
-			WithReportableDetails(map[string]interface{}{
-				"provided_subscription_id": *params.SubscriptionID,
-				"subscription_id":          subscriptionID,
-			}).
-			Mark(ierr.ErrValidation)
+	if err := s.validateCouponTarget(ctx, subscriptionID, sub.PricingMode, params); err != nil {
+		return nil, err
 	}
+	lineItemID := params.SubscriptionLineItemID
 
 	startDate := effectiveDate
 	if params.StartDate != nil {
@@ -251,6 +229,37 @@ func (s *subscriptionModificationService) previewCouponModification(
 	}
 }
 
+func (s *subscriptionModificationService) validateCouponTarget(ctx context.Context, subscriptionID string, mode types.SubscriptionPricingMode, params *dto.SubModifyCouponParams) error {
+	if params.SubscriptionLineItemID != nil {
+		if err := mode.RequireManual(types.ManualLineCoupons); err != nil {
+			return err
+		}
+		lineItem, err := s.serviceParams.SubscriptionLineItemRepo.Get(ctx, *params.SubscriptionLineItemID)
+		if err != nil {
+			return err
+		}
+		if lineItem.SubscriptionID != subscriptionID {
+			return ierr.NewError("subscription_line_item_id does not belong to this subscription").
+				WithHint("Ensure the line item belongs to this subscription").
+				WithReportableDetails(map[string]interface{}{
+					"subscription_line_item_id": *params.SubscriptionLineItemID,
+					"subscription_id":           subscriptionID,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+	} else if params.SubscriptionID != nil && *params.SubscriptionID != subscriptionID {
+		return ierr.NewError("subscription_id does not match the subscription being modified").
+			WithHint("subscription_id must match the subscription in the URL").
+			WithReportableDetails(map[string]interface{}{
+				"provided_subscription_id": *params.SubscriptionID,
+				"subscription_id":          subscriptionID,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
+	return nil
+}
+
 func (s *subscriptionModificationService) previewAddCoupon(
 	ctx context.Context,
 	subscriptionID string,
@@ -273,29 +282,13 @@ func (s *subscriptionModificationService) previewAddCoupon(
 	}
 	couponID := c.ID
 
-	// Resolve target: line-item level or subscription level.
-	if params.SubscriptionLineItemID != nil {
-		lineItem, err := sp.SubscriptionLineItemRepo.Get(ctx, *params.SubscriptionLineItemID)
-		if err != nil {
-			return nil, err
-		}
-		if lineItem.SubscriptionID != subscriptionID {
-			return nil, ierr.NewError("subscription_line_item_id does not belong to this subscription").
-				WithHint("Ensure the line item belongs to this subscription").
-				WithReportableDetails(map[string]interface{}{
-					"subscription_line_item_id": *params.SubscriptionLineItemID,
-					"subscription_id":           subscriptionID,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-	} else if params.SubscriptionID != nil && *params.SubscriptionID != subscriptionID {
-		return nil, ierr.NewError("subscription_id does not match the subscription being modified").
-			WithHint("subscription_id must match the subscription in the URL").
-			WithReportableDetails(map[string]interface{}{
-				"provided_subscription_id": *params.SubscriptionID,
-				"subscription_id":          subscriptionID,
-			}).
-			Mark(ierr.ErrValidation)
+	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.validateCouponTarget(ctx, subscriptionID, sub.PricingMode, params); err != nil {
+		return nil, err
 	}
 
 	filter := &types.CouponAssociationFilter{
@@ -318,11 +311,6 @@ func (s *subscriptionModificationService) previewAddCoupon(
 				"effective_date":  effectiveDate,
 			}).
 			Mark(ierr.ErrValidation)
-	}
-
-	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
-	if err != nil {
-		return nil, err
 	}
 
 	return &dto.SubscriptionModifyResponse{

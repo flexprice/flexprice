@@ -94,25 +94,16 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
-	// Plan change v2 does not currently support caller-driven price selection —
-	// pass nil so the strict-equal default applies (matches historical behavior
-	// on this path).
 	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
-		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, nil,
+		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, req.IncludePriceIDs,
 	)
 	if err != nil {
 		return nil, err
 	}
-	if len(targetPrices) == 0 {
-		return nil, ierr.NewError("target plan has no prices compatible with this subscription").
-			WithHint("The target plan must have prices matching the subscription's currency and billing period. Use the v1 change endpoint to change interval or currency.").
-			WithReportableDetails(map[string]any{
-				"subscription_id": sub.ID,
-				"target_plan_id":  toPlan.Plan.ID,
-				"currency":        sub.Currency,
-				"billing_period":  sub.BillingPeriod,
-			}).
-			Mark(ierr.ErrValidation)
+	if req.IncludePriceIDs != nil {
+		if err := rejectPricesEndingBy(effectiveAt, targetPrices); err != nil {
+			return nil, err
+		}
 	}
 
 	r := &planChangeRequest{
@@ -177,6 +168,28 @@ func (s *subscriptionService) resolvePlanChange(
 	}
 
 	return r, nil
+}
+
+// rejectPricesEndingBy refuses listed prices that will have ended when the change takes effect. The price
+// lookup only drops prices that have ended by now, and a deferred change takes effect later.
+func rejectPricesEndingBy(effectiveAt time.Time, prices []*dto.PriceResponse) error {
+	var ending []string
+	for _, p := range prices {
+		if p.Price.EndDate != nil && !p.Price.EndDate.After(effectiveAt) {
+			ending = append(ending, p.Price.ID)
+		}
+	}
+	if len(ending) == 0 {
+		return nil
+	}
+
+	return ierr.NewErrorf("include_price_ids contains prices that end before the plan change takes effect: %v", ending).
+		WithHint("Remove the prices that end before the plan change takes effect, or make the change sooner.").
+		WithReportableDetails(map[string]any{
+			"price_ids":    ending,
+			"effective_at": effectiveAt,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // validatePlanChangeSubscriptionEntitlementGrant refuses a plan change that would break the subscription entitlement grant: a
@@ -596,19 +609,25 @@ func buildPlanChangeLineItem(
 	return item, nil
 }
 
-// Uses recurring amounts (not prorated net) so timing/proration don't change the type.
+// Compares annualized recurring amounts, so neither proration nor a mix of cadences changes the type.
+// One-time prices annualize to zero.
 func planChangeType(r *planChangeRequest) types.SubscriptionChangeType {
 	oldTotal, newTotal := decimal.Zero, decimal.Zero
 	for _, item := range r.closingLineItems {
 		if item.LineItem.EntityType == types.SubscriptionLineItemEntityTypeAddon {
 			continue
 		}
-		oldTotal = oldTotal.Add(item.CurrentPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.CurrentPrice.Amount.Mul(item.LineItem.Quantity)
+		oldTotal = oldTotal.Add(types.Annualize(amount, item.CurrentPrice.BillingPeriod, item.CurrentPrice.BillingPeriodCount))
 	}
 
 	for _, item := range r.openingLineItems {
-		newTotal = newTotal.Add(item.NewPrice.Amount.Mul(item.LineItem.Quantity))
+		amount := item.NewPrice.Amount.Mul(item.LineItem.Quantity)
+		newTotal = newTotal.Add(types.Annualize(amount, item.NewPrice.BillingPeriod, item.NewPrice.BillingPeriodCount))
 	}
+
+	// Annualizing a multi-year price divides, so equal totals can differ in the last digits.
+	oldTotal, newTotal = oldTotal.Round(12), newTotal.Round(12)
 
 	switch {
 	case newTotal.GreaterThan(oldTotal):
@@ -972,6 +991,9 @@ func (s *subscriptionService) loadSubscriptionForChange(
 		sub, err = s.SubRepo.Get(ctx, subscriptionID)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 		return nil, err
 	}
 
@@ -1443,7 +1465,8 @@ func planChangeIdempotencyKey(r *planChangeRequest, document string) string {
 
 func PlanChangeV2RequestFromConfig(config *subscription.PlanChangeV2Configuration) dto.SubscriptionChangeV2Request {
 	req := dto.SubscriptionChangeV2Request{
-		TargetPlanID: config.TargetPlanID,
+		TargetPlanID:    config.TargetPlanID,
+		IncludePriceIDs: config.IncludePriceIDs,
 		// Pinned, not replayed from the blob: a deferred change is only ever
 		// accepted with none, and the boundary invoice already bills the new plan.
 		ProrationBehavior:      types.ProrationBehaviorNone,
@@ -1668,6 +1691,7 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 
 		config := &subscription.PlanChangeV2Configuration{
 			TargetPlanID:           req.TargetPlanID,
+			IncludePriceIDs:        req.IncludePriceIDs,
 			IdempotencyKey:         req.IdempotencyKey,
 			ChangeMetadata:         req.Metadata,
 			BillingPeriodBehaviour: req.BillingPeriodBehaviour,
