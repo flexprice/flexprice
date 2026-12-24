@@ -281,6 +281,7 @@ func NewRouter(
 			meterUsage.POST("/query", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.QueryUsage)
 			meterUsage.POST("/analytics", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.GetAnalytics)
 			meterUsage.POST("/detailed-analytics", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.GetDetailedAnalytics)
+			meterUsage.POST("/filter-preview", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.PreviewMeterFilter)
 			meterUsage.POST("/properties", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.GetPropertyKeys)
 			meterUsage.POST("/properties/values", read(types.EntityEvent, types.ActionRead), handlers.MeterUsage.GetPropertyValues)
 		}

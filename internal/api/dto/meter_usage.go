@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/shopspring/decimal"
@@ -305,4 +306,24 @@ type PropertyKeysResponse struct {
 // PropertyValuesResponse lists a property key's values, most seen first.
 type PropertyValuesResponse struct {
 	Values []string `json:"values"`
+}
+
+// PreviewMeterFilterRequest is the request for POST /v1/meter-usage/filter-preview
+type PreviewMeterFilterRequest struct {
+	EventName        string         `json:"event_name" binding:"required" example:"api_request"`
+	Filters          []meter.Filter `json:"filters,omitempty"`
+	FilterExpression string         `json:"filter_expression,omitempty" example:"region == \"south\""`
+}
+
+// PreviewMeterFilterResponse lists sample events, newest first.
+type PreviewMeterFilterResponse struct {
+	Events []PreviewedEvent `json:"events"`
+}
+
+// PreviewedEvent is a sample event and whether a meter with the previewed filters would count it.
+type PreviewedEvent struct {
+	Event
+	Counted bool `json:"counted"`
+	// Error is why the filter expression could not be evaluated. Such an event is not counted.
+	Error string `json:"error,omitempty"`
 }

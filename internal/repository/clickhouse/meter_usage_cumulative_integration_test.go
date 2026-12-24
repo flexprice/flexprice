@@ -211,3 +211,48 @@ func TestGetUsageByRanges_Integration(t *testing.T) {
 	require.Len(t, counts, 1)
 	require.Equal(t, "2", counts[0].Quantity.String())
 }
+
+func TestGetSampleEvents_Integration(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+	repo := NewMeterUsageRepository(store, log)
+	ctx := context.Background()
+
+	tenantID, meterA, meterB := "test_tenant_"+uuid.NewString(), "meter_a_"+uuid.NewString(), "meter_b_"+uuid.NewString()
+	at := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
+	row := func(id, tenant, meterID string, ts time.Time) *events.MeterUsage {
+		return &events.MeterUsage{MeterID: meterID, QtyTotal: decimal.NewFromInt(1), Event: events.Event{
+			ID: id, TenantID: tenant, EnvironmentID: "env", ExternalCustomerID: "ext", EventName: "llm", Source: "api",
+			Timestamp: ts, Properties: map[string]interface{}{"model": id},
+		}}
+	}
+	require.NoError(t, repo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		row("e1", tenantID, meterA, at), row("e1", tenantID, meterB, at), row("e2", tenantID, meterA, at), row("e3", tenantID, meterB, at),
+		row("too_old", tenantID, meterA, at.Add(-2*time.Hour)), row("other_meter", tenantID, "meter_c", at),
+	}))
+	for _, id := range []string{"e1", "e2", "e3", "e4"} {
+		otherTenant, otherEnv := row(id, tenantID+"_2", meterA, at), row(id, tenantID, meterA, at)
+		otherEnv.EnvironmentID = "other_env"
+		otherTenant.Properties = map[string]interface{}{"model": "another tenant's"}
+		otherEnv.Properties = map[string]interface{}{"model": "another environment's"}
+		require.NoError(t, repo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{otherTenant, otherEnv}))
+	}
+
+	params := &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: "env", MeterIDs: []string{meterA, meterB},
+		StartTime: at.Add(-time.Hour), EndTime: at.Add(time.Hour)}
+	for limit, want := range map[int]int{2: 2, 3: 3, 10: 3} {
+		samples, err := repo.GetSampleEvents(ctx, params, limit)
+		require.NoError(t, err)
+		ids := map[string]bool{}
+		for _, sample := range samples {
+			ids[sample.ID] = true
+			require.Contains(t, []string{"e1", "e2", "e3"}, sample.ID)
+			require.Equal(t, map[string]interface{}{"model": sample.ID}, sample.Properties)
+			require.True(t, at.Equal(sample.Timestamp), "got %s", sample.Timestamp)
+			require.Equal(t, []string{"ext", "llm", "api"}, []string{sample.ExternalCustomerID, sample.EventName, sample.Source})
+		}
+		require.Len(t, samples, want)
+		require.Len(t, ids, want, "an event counted by two meters is one sample")
+	}
+}

@@ -335,4 +335,8 @@ type MeterUsageRepository interface {
 
 	// GetPropertyValues returns the Key's non-empty values starting with Prefix, most seen first, up to Limit.
 	GetPropertyValues(ctx context.Context, params *PropertyLookupParams) ([]string, error)
+
+	// GetSampleEvents returns up to limit distinct events counted by any of the params' MeterIDs, picked
+	// evenly across the window. The same events are picked until the window or its usage changes.
+	GetSampleEvents(ctx context.Context, params *MeterUsageQueryParams, limit int) ([]*Event, error)
 }

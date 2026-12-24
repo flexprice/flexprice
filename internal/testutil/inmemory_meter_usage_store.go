@@ -1424,6 +1424,29 @@ func (s *InMemoryMeterUsageStore) GetPropertyValues(_ context.Context, params *e
 	return values, nil
 }
 
+// GetSampleEvents returns the first events by id, where ClickHouse picks them by its hash.
+func (s *InMemoryMeterUsageStore) GetSampleEvents(_ context.Context, params *events.MeterUsageQueryParams, limit int) ([]*events.Event, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	eventsByID := make(map[string]*events.Event)
+	for _, r := range s.records {
+		if r.TenantID != params.TenantID || r.EnvironmentID != params.EnvironmentID || !lo.Contains(params.MeterIDs, r.MeterID) ||
+			r.Timestamp.Before(params.StartTime) || !r.Timestamp.Before(params.EndTime) {
+			continue
+		}
+		event := r.Event
+		eventsByID[r.ID] = &event
+	}
+
+	samples := lo.Values(eventsByID)
+	sort.Slice(samples, func(i, j int) bool { return samples[i].ID < samples[j].ID })
+	if len(samples) > limit {
+		samples = samples[:limit]
+	}
+	return samples, nil
+}
+
 func matchPropertyLookup(r *events.MeterUsage, params *events.PropertyLookupParams) bool {
 	return r.TenantID == params.TenantID && r.EnvironmentID == params.EnvironmentID &&
 		(params.ExternalCustomerID == "" || r.ExternalCustomerID == params.ExternalCustomerID) && lo.Contains(params.MeterIDs, r.MeterID) &&

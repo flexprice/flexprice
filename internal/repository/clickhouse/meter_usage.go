@@ -1698,3 +1698,81 @@ func (r *MeterUsageRepository) GetPropertyValues(ctx context.Context, params *ev
 	SetSpanSuccess(span)
 	return values, nil
 }
+
+// GetSampleEvents picks rows by the hash of their id. Finding their keys first keeps properties, the
+// widest column, out of the scan.
+func (r *MeterUsageRepository) GetSampleEvents(ctx context.Context, params *events.MeterUsageQueryParams, limit int) ([]*events.Event, error) {
+	if params == nil {
+		return nil, ierr.NewError("params are required").Mark(ierr.ErrValidation)
+	}
+	if len(params.MeterIDs) == 0 {
+		return nil, nil
+	}
+
+	span := StartRepositorySpan(ctx, "meter_usage", "get_sample_events", map[string]interface{}{
+		"meter_count": len(params.MeterIDs),
+		"limit":       limit,
+	})
+	defer FinishSpan(span)
+
+	where, whereArgs := r.qb.BuildWhereClause(params)
+	query := fmt.Sprintf(`
+		SELECT id, external_customer_id, event_name, source, timestamp, properties
+		FROM meter_usage
+		WHERE tenant_id = ? AND environment_id = ?
+			AND (external_customer_id, meter_id, timestamp, id) IN (
+				SELECT external_customer_id, meter_id, timestamp, id
+				FROM meter_usage
+				WHERE %s
+				ORDER BY cityHash64(id)
+				LIMIT ?
+			)
+		ORDER BY cityHash64(id)
+		LIMIT 1 BY id
+		LIMIT ?
+		SETTINGS max_memory_usage = 96636764160
+	`, where)
+
+	// An event has one row per meter it counted towards.
+	args := append([]interface{}{params.TenantID, params.EnvironmentID}, whereArgs...)
+	args = append(args, limit*len(params.MeterIDs), limit)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to query sample events").
+			Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var samples []*events.Event
+	for rows.Next() {
+		var event events.Event
+		var propertiesJSON string
+		if err := rows.Scan(&event.ID, &event.ExternalCustomerID, &event.EventName, &event.Source, &event.Timestamp, &propertiesJSON); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to scan sample event").
+				Mark(ierr.ErrDatabase)
+		}
+		if propertiesJSON != "" {
+			if err := json.Unmarshal([]byte(propertiesJSON), &event.Properties); err != nil {
+				SetSpanError(span, err)
+				return nil, ierr.WithError(err).
+					WithHint("Failed to read the properties of a sample event").
+					Mark(ierr.ErrDatabase)
+			}
+		}
+		samples = append(samples, &event)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Error iterating sample events").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return samples, nil
+}
