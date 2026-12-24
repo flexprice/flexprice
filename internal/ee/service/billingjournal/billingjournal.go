@@ -197,6 +197,7 @@ func (s *billingJournalService) invoiceVoidRevenuePostings(ctx context.Context, 
 	out := make([]domainJournal.Posting, 0, len(reversed))
 	var pobIDs []string
 	pobNet := map[string]decimal.Decimal{}
+	pobProduct := map[string]string{}
 	for _, p := range reversed {
 		if p.Account != types.LedgerAccountDeferredRevenue || p.POBID == "" {
 			out = append(out, p)
@@ -206,13 +207,14 @@ func (s *billingJournalService) invoiceVoidRevenuePostings(ctx context.Context, 
 			pobIDs = append(pobIDs, p.POBID)
 		}
 		pobNet[p.POBID] = pobNet[p.POBID].Add(p.Amount)
+		pobProduct[p.POBID] = p.ProductID
 	}
 
 	for _, pobID := range pobIDs {
 		net := pobNet[pobID]
 		if !net.IsNegative() {
 			if net.IsPositive() {
-				out = append(out, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: net, POBID: pobID})
+				out = append(out, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: net, POBID: pobID, ProductID: pobProduct[pobID]})
 			}
 			continue
 		}
@@ -240,10 +242,10 @@ func (s *billingJournalService) invoiceVoidRevenuePostings(ctx context.Context, 
 		toDeferred := decimal.Min(amount, decimal.Max(balance, decimal.Zero))
 		toUnbilled := amount.Sub(toDeferred)
 		if toDeferred.IsPositive() {
-			out = append(out, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: toDeferred.Neg(), POBID: pobID})
+			out = append(out, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: toDeferred.Neg(), POBID: pobID, ProductID: pobProduct[pobID]})
 		}
 		if toUnbilled.IsPositive() {
-			out = append(out, domainJournal.Posting{Account: types.LedgerAccountUnbilledReceivable, Amount: toUnbilled.Neg(), POBID: pobID})
+			out = append(out, domainJournal.Posting{Account: types.LedgerAccountUnbilledReceivable, Amount: toUnbilled.Neg(), POBID: pobID, ProductID: pobProduct[pobID]})
 		}
 	}
 	return out, nil
@@ -269,6 +271,14 @@ func (s *billingJournalService) invoiceRevenuePostings(ctx context.Context, inv 
 			}
 
 			p.Account, p.POBID = types.LedgerAccountDeferredRevenue, pobID
+		}
+
+		if p.Account != types.LedgerAccountCustomerCredit {
+			p.ProductID = lo.FromPtr(li.ProductID)
+			// A POB already says which line it is; outside one the invoice line does.
+			if p.POBID == "" {
+				p.InvoiceLineItemID = li.ID
+			}
 		}
 
 		postings = append(postings, p)
@@ -393,7 +403,13 @@ func (s *billingJournalService) postingsOf(ctx context.Context, entryID string) 
 		return nil, err
 	}
 	return lo.Map(e.Lines(), func(l *domainJournal.Line, _ int) domainJournal.Posting {
-		return domainJournal.Posting{Account: l.Account(), Amount: l.Net(), POBID: l.POBID()}
+		return domainJournal.Posting{
+			Account:           l.Account(),
+			Amount:            l.Net(),
+			POBID:             l.POBID(),
+			ProductID:         l.ProductID(),
+			InvoiceLineItemID: l.InvoiceLineItemID(),
+		}
 	}), nil
 }
 
@@ -421,6 +437,11 @@ func (s *billingJournalService) creditNoteRevenuePostings(
 		pobID, err := pobFor(ctx, invLine)
 		if err != nil {
 			return nil, err
+		}
+
+		productID := ""
+		if invLine != nil {
+			productID = lo.FromPtr(invLine.ProductID)
 		}
 
 		lineNet := amounts[li.ID]
@@ -456,10 +477,10 @@ func (s *billingJournalService) creditNoteRevenuePostings(
 		}
 
 		if toDeferred.IsPositive() {
-			postings = append(postings, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: toDeferred.Neg(), POBID: pobID})
+			postings = append(postings, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: toDeferred.Neg(), POBID: pobID, ProductID: productID})
 		}
 		if toContra.IsPositive() {
-			postings = append(postings, domainJournal.Posting{Account: types.LedgerAccountContraRevenue, Amount: toContra.Neg(), POBID: pobID})
+			postings = append(postings, domainJournal.Posting{Account: types.LedgerAccountContraRevenue, Amount: toContra.Neg(), POBID: pobID, ProductID: productID})
 		}
 	}
 	return postings, nil

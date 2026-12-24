@@ -210,6 +210,69 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.True(t, ierr.IsNotFound(err))
 	})
 
+	t.Run("a preview with two invoice lines of one product takes new amounts in place, line by line", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{SourceEntityIDs: []string{"inv_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+		preview := func(amountA, amountB int64, productB string) *domainJournal.Entry {
+			a, b := decimal.NewFromInt(amountA), decimal.NewFromInt(amountB)
+			return domainJournal.NewBuilder(nil).
+				WithEventType(types.JournalEventRevenueEarned).
+				WithSource(types.RevRecEntityTypeInvoice, "inv_1").
+				WithBusinessDate(oct31).
+				WithCustomerID("cust_1").
+				WithCurrency("usd").
+				WithEntryStatus(types.JournalEntryStatusPreview).
+				WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+					{Account: types.LedgerAccountDeferredRevenue, Amount: a.Neg(), ProductID: "prod_a", InvoiceLineItemID: "line_a"},
+					{Account: types.LedgerAccountRevenue, Amount: a, ProductID: "prod_a", InvoiceLineItemID: "line_a"},
+					{Account: types.LedgerAccountDeferredRevenue, Amount: b.Neg(), ProductID: productB, InvoiceLineItemID: "line_b"},
+					{Account: types.LedgerAccountRevenue, Amount: b, ProductID: productB, InvoiceLineItemID: "line_b"},
+				})).
+				Build()
+		}
+		amounts := func(e *domainJournal.Entry) map[string]string {
+			return lo.SliceToMap(e.Lines(), func(l *domainJournal.Line) (string, string) {
+				return string(l.Account()) + ":" + l.InvoiceLineItemID() + ":" + l.ProductID(), l.Amount().String()
+			})
+		}
+
+		id, err := svc.Post(ctx, preview(100, 50, "prod_a"))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(120, 30, "prod_a")}))
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID(), "the preview keeps its row")
+		require.Equal(t, map[string]string{
+			"deferred_revenue:line_a:prod_a": "120", "revenue:line_a:prod_a": "120",
+			"deferred_revenue:line_b:prod_a": "30", "revenue:line_b:prod_a": "30",
+		}, amounts(saved[0]))
+		lineIDs := lo.Map(saved[0].Lines(), func(l *domainJournal.Line, _ int) string { return l.ID() })
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(120, 30, "prod_a")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID())
+		require.Equal(t, lineIDs, lo.Map(saved[0].Lines(), func(l *domainJournal.Line, _ int) string { return l.ID() }), "a second run writes nothing")
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(30, 120, "prod_a")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, id, saved[0].ID())
+		require.Equal(t, "30", amounts(saved[0])["revenue:line_a:prod_a"], "amounts swapped between the lines are a change")
+		require.Equal(t, "120", amounts(saved[0])["revenue:line_b:prod_a"])
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{preview(30, 120, "prod_c")}))
+		saved, err = store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.NotEqual(t, id, saved[0].ID(), "a line that changes product is written again, not updated")
+		require.Equal(t, "120", amounts(saved[0])["revenue:line_b:prod_c"])
+	})
+
 	t.Run("replaces a changed draft rather than updating it", func(t *testing.T) {
 		svc, store, _ := setup(t)
 		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}

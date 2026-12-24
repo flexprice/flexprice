@@ -99,6 +99,8 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 				SetDirection(string(l.Direction())).
 				SetAmount(l.Amount()).
 				SetNillablePobID(lo.EmptyableToPtr(l.POBID())).
+				SetNillableProductID(lo.EmptyableToPtr(l.ProductID())).
+				SetNillableInvoiceLineItemID(lo.EmptyableToPtr(l.InvoiceLineItemID())).
 				SetCreatedBy(userID).
 				SetUpdatedBy(userID).
 				SetCreatedAt(e.CreatedAt()).
@@ -503,14 +505,15 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 
 	query := fmt.Sprintf(`
 		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
-			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
+			COALESCE(l.pob_id, ''), COALESCE(l.product_id, ''), COALESCE(l.invoice_line_item_id, ''),
+			SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END),
 			SUM(CASE WHEN l.direction = $4 THEN 0 ELSE l.amount END)
 		FROM journal_lines l
 		JOIN journal_entries e
 			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
 		WHERE %s
-		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-		ORDER BY 6, 1, 7, 8`, strings.Join(where, " AND "))
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+		ORDER BY 6, 1, 7, 8, 9, 10`, strings.Join(where, " AND "))
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
 	if err != nil {
@@ -525,7 +528,7 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 			s                                           EntryLineSum
 			eventType, entryStatus, sourceType, account string
 		)
-		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net, &s.Debit); err != nil {
+		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.ProductID, &s.InvoiceLineItemID, &s.Net, &s.Debit); err != nil {
 			entRepo.SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan journal entry line sum").Mark(ierr.ErrDatabase)
 		}

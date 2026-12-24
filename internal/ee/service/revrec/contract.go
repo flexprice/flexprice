@@ -212,12 +212,12 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 			// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
 			month := []*domainJournal.Entry{
 				entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
+					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID(), ProductID: p.ProductID()},
 				}),
 				entry(types.JournalEventRevenueOffset, lastDay, status, []domainJournal.Posting{
-					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID()},
-					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID()},
+					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID(), ProductID: p.ProductID()},
 				}),
 			}
 			// Billed ahead and fully earned with nothing in unbilled: unbilled would rise and fall by the same amount, so
@@ -225,8 +225,8 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 			if toOffset.Equal(toRecognize) && pos.revenue.Equal(pos.offset) {
 				month = []*domainJournal.Entry{
 					entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
-						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID()},
-						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
+						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID(), ProductID: p.ProductID()},
+						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID(), ProductID: p.ProductID()},
 					}),
 				}
 			}

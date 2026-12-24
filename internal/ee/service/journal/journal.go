@@ -223,9 +223,11 @@ func entrySlot(e *domainJournal.Entry) string {
 	}, "|")
 }
 
-// lineShape is the entry's sorted account:POB pairs; ok is false when a pair repeats, so lines can't be paired by it.
+// lineShape is the entry's sorted account:POB:product:invoice line keys; ok is false when a key repeats, so lines can't be paired by it.
 func lineShape(lines []*domainJournal.Line) (string, bool) {
-	keys := lo.Map(lines, func(l *domainJournal.Line, _ int) string { return string(l.Account()) + ":" + l.POBID() })
+	keys := lo.Map(lines, func(l *domainJournal.Line, _ int) string {
+		return string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
+	})
 	if len(lo.Uniq(keys)) != len(keys) {
 		return "", false
 	}
@@ -233,11 +235,13 @@ func lineShape(lines []*domainJournal.Line) (string, bool) {
 	return strings.Join(keys, ","), true
 }
 
-// withAmountsOf is the existing entry with each line's direction and amount taken from the same account:POB line of next.
+// withAmountsOf is the existing entry with each line's direction and amount taken from the line of next with the same lineShape key.
 func withAmountsOf(existing, next *domainJournal.Entry) *domainJournal.Entry {
-	nextLines := lo.KeyBy(next.Lines(), func(l *domainJournal.Line) string { return string(l.Account()) + ":" + l.POBID() })
+	nextLines := lo.KeyBy(next.Lines(), func(l *domainJournal.Line) string {
+		return string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
+	})
 	lines := lo.Map(existing.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
-		n := nextLines[string(l.Account())+":"+l.POBID()]
+		n := nextLines[string(l.Account())+":"+l.POBID()+":"+l.ProductID()+":"+l.InvoiceLineItemID()]
 		return domainJournal.NewLineBuilder(l).WithDirection(n.Direction()).WithAmount(n.Amount()).Build()
 	})
 	return domainJournal.NewBuilder(existing).WithLines(lines).Build()
@@ -259,6 +263,12 @@ func linesEquivalent(a, b []*domainJournal.Line) bool {
 			if c := cmp.Compare(x.POBID(), y.POBID()); c != 0 {
 				return c
 			}
+			if c := cmp.Compare(x.ProductID(), y.ProductID()); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(x.InvoiceLineItemID(), y.InvoiceLineItemID()); c != 0 {
+				return c
+			}
 			return x.Amount().Cmp(y.Amount())
 		})
 		return out
@@ -268,6 +278,8 @@ func linesEquivalent(a, b []*domainJournal.Line) bool {
 		if sa[i].Account() != sb[i].Account() ||
 			sa[i].Direction() != sb[i].Direction() ||
 			sa[i].POBID() != sb[i].POBID() ||
+			sa[i].ProductID() != sb[i].ProductID() ||
+			sa[i].InvoiceLineItemID() != sb[i].InvoiceLineItemID() ||
 			!sa[i].Amount().Equal(sb[i].Amount()) {
 			return false
 		}
