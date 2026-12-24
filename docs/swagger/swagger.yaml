@@ -4372,11 +4372,6 @@ definitions:
         type: string
       reset_usage:
         $ref: '#/definitions/types.ResetUsage'
-      time_filter:
-        allOf:
-        - $ref: '#/definitions/types.MeterTimeFilter'
-        description: TimeFilter limits the meter to events at certain times of day.
-          Omit it to count all day.
     required:
     - aggregation
     - event_name
@@ -6510,12 +6505,6 @@ definitions:
           Defaults to last 7 days from now if not provided
         example: "2024-11-09T00:00:00Z"
         type: string
-      time_filters:
-        description: Keep only events a meter with these time filters would count.
-          Pass a meter's time_filters unchanged.
-        items:
-          $ref: '#/definitions/types.MeterTimeFilter'
-        type: array
     type: object
   GetEventsResponse:
     properties:
@@ -8193,13 +8182,6 @@ definitions:
       tenant_id:
         example: tenant123
         type: string
-      time_filters:
-        description: |-
-          TimeFilters is the history of time-of-day filters, oldest first. The last one whose
-          effective_from is unset or in the past is in force; a later one is scheduled.
-        items:
-          $ref: '#/definitions/types.MeterTimeFilter'
-        type: array
       updated_at:
         example: "2024-03-20T15:04:05Z"
         type: string
@@ -12280,12 +12262,6 @@ definitions:
         type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
-      time_filter:
-        allOf:
-        - $ref: '#/definitions/types.MeterTimeFilter'
-        description: |-
-          TimeFilter schedules new times of day for the feature's meter. Usage before effective_from
-          keeps the old times. Omit it to leave the times unchanged, or send empty windows to count all day.
       unit_plural:
         type: string
       unit_singular:
@@ -14219,13 +14195,6 @@ definitions:
         $ref: '#/definitions/types.Status'
       tenant_id:
         type: string
-      time_filters:
-        description: |-
-          TimeFilters is the history of time-of-day filters, oldest first.
-          An empty history counts events at any time of day
-        items:
-          $ref: '#/definitions/types.MeterTimeFilter'
-        type: array
       updated_at:
         type: string
       updated_by:
@@ -15368,8 +15337,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 3600000000000
     - 7200000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15378,8 +15347,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -20004,32 +19973,6 @@ definitions:
     - MatchClassificationCurrencyMismatch
     - MatchClassificationNotCustomerPayment
     - MatchClassificationSuggestionFailed
-  types.MeterTimeFilter:
-    properties:
-      effective_from:
-        description: |-
-          EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when
-          creating a meter. On an update it must be at least 15 minutes ahead and defaults to the
-          next midnight in Timezone. Sending the hours already in force without it cancels a
-          scheduled change that is still at least 15 minutes away.
-        example: "2026-01-01T18:30:00Z"
-        type: string
-      timezone:
-        description: |-
-          Timezone is the IANA timezone an event's timestamp is converted to before it is compared
-          with Windows
-        example: Asia/Kolkata
-        type: string
-      windows:
-        description: Windows are the daily times the meter counts. An empty list counts
-          all day.
-        items:
-          $ref: '#/definitions/types.ActiveWindow'
-        type: array
-    required:
-    - timezone
-    - windows
-    type: object
   types.OutboundOptions:
     properties:
       sync_automatically:

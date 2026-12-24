@@ -14,7 +14,6 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/schema"
-	"github.com/flexprice/flexprice/internal/types"
 )
 
 // MeterCreate is the builder for creating a Meter entity.
@@ -147,12 +146,6 @@ func (_c *MeterCreate) SetFilters(v []schema.MeterFilter) *MeterCreate {
 	return _c
 }
 
-// SetTimeFilters sets the "time_filters" field.
-func (_c *MeterCreate) SetTimeFilters(v types.MeterTimeFilters) *MeterCreate {
-	_c.mutation.SetTimeFilters(v)
-	return _c
-}
-
 // SetResetUsage sets the "reset_usage" field.
 func (_c *MeterCreate) SetResetUsage(v string) *MeterCreate {
 	_c.mutation.SetResetUsage(v)
@@ -279,11 +272,6 @@ func (_c *MeterCreate) check() error {
 	if _, ok := _c.mutation.Filters(); !ok {
 		return &ValidationError{Name: "filters", err: errors.New(`ent: missing required field "Meter.filters"`)}
 	}
-	if v, ok := _c.mutation.TimeFilters(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.ResetUsage(); !ok {
 		return &ValidationError{Name: "reset_usage", err: errors.New(`ent: missing required field "Meter.reset_usage"`)}
 	}
@@ -366,10 +354,6 @@ func (_c *MeterCreate) createSpec() (*Meter, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Filters(); ok {
 		_spec.SetField(meter.FieldFilters, field.TypeJSON, value)
 		_node.Filters = value
-	}
-	if value, ok := _c.mutation.TimeFilters(); ok {
-		_spec.SetField(meter.FieldTimeFilters, field.TypeJSON, value)
-		_node.TimeFilters = value
 	}
 	if value, ok := _c.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)
@@ -514,24 +498,6 @@ func (u *MeterUpsert) SetFilters(v []schema.MeterFilter) *MeterUpsert {
 // UpdateFilters sets the "filters" field to the value that was provided on create.
 func (u *MeterUpsert) UpdateFilters() *MeterUpsert {
 	u.SetExcluded(meter.FieldFilters)
-	return u
-}
-
-// SetTimeFilters sets the "time_filters" field.
-func (u *MeterUpsert) SetTimeFilters(v types.MeterTimeFilters) *MeterUpsert {
-	u.Set(meter.FieldTimeFilters, v)
-	return u
-}
-
-// UpdateTimeFilters sets the "time_filters" field to the value that was provided on create.
-func (u *MeterUpsert) UpdateTimeFilters() *MeterUpsert {
-	u.SetExcluded(meter.FieldTimeFilters)
-	return u
-}
-
-// ClearTimeFilters clears the value of the "time_filters" field.
-func (u *MeterUpsert) ClearTimeFilters() *MeterUpsert {
-	u.SetNull(meter.FieldTimeFilters)
 	return u
 }
 
@@ -709,27 +675,6 @@ func (u *MeterUpsertOne) SetFilters(v []schema.MeterFilter) *MeterUpsertOne {
 func (u *MeterUpsertOne) UpdateFilters() *MeterUpsertOne {
 	return u.Update(func(s *MeterUpsert) {
 		s.UpdateFilters()
-	})
-}
-
-// SetTimeFilters sets the "time_filters" field.
-func (u *MeterUpsertOne) SetTimeFilters(v types.MeterTimeFilters) *MeterUpsertOne {
-	return u.Update(func(s *MeterUpsert) {
-		s.SetTimeFilters(v)
-	})
-}
-
-// UpdateTimeFilters sets the "time_filters" field to the value that was provided on create.
-func (u *MeterUpsertOne) UpdateTimeFilters() *MeterUpsertOne {
-	return u.Update(func(s *MeterUpsert) {
-		s.UpdateTimeFilters()
-	})
-}
-
-// ClearTimeFilters clears the value of the "time_filters" field.
-func (u *MeterUpsertOne) ClearTimeFilters() *MeterUpsertOne {
-	return u.Update(func(s *MeterUpsert) {
-		s.ClearTimeFilters()
 	})
 }
 
@@ -1076,27 +1021,6 @@ func (u *MeterUpsertBulk) SetFilters(v []schema.MeterFilter) *MeterUpsertBulk {
 func (u *MeterUpsertBulk) UpdateFilters() *MeterUpsertBulk {
 	return u.Update(func(s *MeterUpsert) {
 		s.UpdateFilters()
-	})
-}
-
-// SetTimeFilters sets the "time_filters" field.
-func (u *MeterUpsertBulk) SetTimeFilters(v types.MeterTimeFilters) *MeterUpsertBulk {
-	return u.Update(func(s *MeterUpsert) {
-		s.SetTimeFilters(v)
-	})
-}
-
-// UpdateTimeFilters sets the "time_filters" field to the value that was provided on create.
-func (u *MeterUpsertBulk) UpdateTimeFilters() *MeterUpsertBulk {
-	return u.Update(func(s *MeterUpsert) {
-		s.UpdateTimeFilters()
-	})
-}
-
-// ClearTimeFilters clears the value of the "time_filters" field.
-func (u *MeterUpsertBulk) ClearTimeFilters() *MeterUpsertBulk {
-	return u.Update(func(s *MeterUpsert) {
-		s.ClearTimeFilters()
 	})
 }
 

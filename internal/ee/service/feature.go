@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -38,7 +37,7 @@ func NewFeatureService(params ServiceParams) FeatureService {
 }
 
 func (s *featureService) CreateFeature(ctx context.Context, req dto.CreateFeatureRequest) (*dto.FeatureResponse, error) {
-	meterService := NewMeterService(s.DB, s.MeterRepo)
+	meterService := NewMeterService(s.MeterRepo)
 	err := req.Validate()
 	if err != nil {
 		return nil, err // Validation errors are already properly formatted in the DTO
@@ -269,13 +268,10 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	existing, err := s.FeatureRepo.Get(ctx, id)
+	feature, err := s.FeatureRepo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-
-	// Get can return the cached feature, which a rejected update must leave as it was.
-	feature := lo.ToPtr(*existing)
 	if req.Description != nil {
 		feature.Description = *req.Description
 	}
@@ -348,6 +344,16 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 		feature.AlertSettings = newAlertSettings
 	}
 
+	if feature.Type == types.FeatureTypeMetered && feature.MeterID != "" {
+		// update meter filters if provided
+		meterService := NewMeterService(s.MeterRepo)
+		if req.Filters != nil {
+			if _, err := meterService.UpdateMeter(ctx, feature.MeterID, *req.Filters); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// Validate units are set together
 	if (feature.UnitSingular == "" && feature.UnitPlural != "") || (feature.UnitPlural == "" && feature.UnitSingular != "") {
 		return nil, ierr.NewError("unit_singular and unit_plural must be set together").
@@ -355,23 +361,7 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	hasMeter := feature.Type == types.FeatureTypeMetered && feature.MeterID != ""
-	if req.TimeFilter != nil && !hasMeter {
-		return nil, ierr.NewError("time filter requires a metered feature").
-			WithHint("Only a metered feature can have a time filter").
-			Mark(ierr.ErrValidation)
-	}
-
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if hasMeter && (req.Filters != nil || req.TimeFilter != nil) {
-			meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), TimeFilter: req.TimeFilter}
-			if _, err := NewMeterService(s.DB, s.MeterRepo).UpdateMeter(txCtx, feature.MeterID, meterReq); err != nil {
-				return err
-			}
-		}
-		return s.FeatureRepo.Update(txCtx, feature)
-	})
-	if err != nil {
+	if err := s.FeatureRepo.Update(ctx, feature); err != nil {
 		return nil, err
 	}
 
@@ -545,7 +535,6 @@ func (s *featureService) CloneFeature(ctx context.Context, id string, req dto.Cl
 				EventName:     sourceMeter.EventName,
 				Aggregation:   sourceMeter.Aggregation,
 				Filters:       filtersCopy,
-				TimeFilters:   slices.Clone(sourceMeter.TimeFilters),
 				ResetUsage:    sourceMeter.ResetUsage,
 				EnvironmentID: sourceFeature.EnvironmentID,
 				BaseModel:     types.GetDefaultBaseModel(txCtx),

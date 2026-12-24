@@ -380,7 +380,7 @@ func (s *priceService) setDisplayName(ctx context.Context, req *dto.CreatePriceR
 	case types.PRICE_TYPE_USAGE:
 		// For USAGE prices, extract meter name
 		if req.MeterID != "" {
-			meterService := NewMeterService(s.DB, s.MeterRepo)
+			meterService := NewMeterService(s.MeterRepo)
 			meter, err := meterService.GetMeter(ctx, req.MeterID)
 			if err == nil && meter != nil {
 				req.DisplayName = meter.Name
@@ -643,7 +643,7 @@ func (s *priceService) GetPrice(ctx context.Context, id string) (*dto.PriceRespo
 	response.EntityID = price.EntityID
 
 	if price.MeterID != "" {
-		meterService := NewMeterService(s.DB, s.MeterRepo)
+		meterService := NewMeterService(s.MeterRepo)
 		meter, err := meterService.GetMeter(ctx, price.MeterID)
 		if err != nil {
 			s.Logger.Info(ctx, "failed to fetch meter", "meter_id", price.MeterID, "error", err)

@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/meter"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1062,39 +1061,6 @@ func (s *FeatureServiceSuite) TestUpdateFeature() {
 			}
 		})
 	}
-}
-
-func (s *FeatureServiceSuite) TestUpdateFeature_TimeFilter() {
-	ctx := s.GetContext()
-	timeFilter := dayWindow(8, 20, nil)
-
-	_, err := s.service.UpdateFeature(ctx, s.testData.features.storage.ID, dto.UpdateFeatureRequest{
-		TimeFilter:   timeFilter,
-		UnitSingular: lo.ToPtr("byte"),
-	})
-	s.Require().Error(err)
-	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
-	s.Require().NoError(err)
-	s.Empty(untouched.TimeFilters, "a rejected feature update must not schedule a new window")
-	storage, err := s.featureRepo.Get(ctx, s.testData.features.storage.ID)
-	s.Require().NoError(err)
-	s.Empty(storage.UnitSingular, "a rejected update must not change the cached feature")
-
-	_, err = s.service.UpdateFeature(ctx, s.testData.features.boolean.ID, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
-	s.True(ierr.IsValidation(err), "a feature without a meter cannot have a time filter, got %v", err)
-
-	id, meterID := s.testData.features.apiCalls.ID, s.testData.meters.apiCalls.ID
-	_, err = s.service.UpdateFeature(ctx, id, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
-	s.Require().NoError(err)
-	scheduled, err := s.meterRepo.GetMeter(ctx, meterID)
-	s.Require().NoError(err)
-	s.Require().Len(scheduled.TimeFilters, 1)
-	s.Equal(timeFilter.Windows, scheduled.TimeFilters[0].Windows)
-
-	clone, err := s.service.CloneFeature(ctx, id, dto.CloneFeatureRequest{Name: "Clone", LookupKey: "clone"})
-	s.Require().NoError(err)
-	s.NotEqual(meterID, clone.MeterID)
-	s.Equal([]types.MeterTimeFilter(scheduled.TimeFilters), clone.Meter.TimeFilters)
 }
 
 func (s *FeatureServiceSuite) TestDeleteFeature() {

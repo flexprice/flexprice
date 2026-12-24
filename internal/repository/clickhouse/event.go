@@ -488,11 +488,6 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 		args = append(args, filterArgs...)
 	}
 
-	if condition, timeFilterArgs := buildTimeFilterCondition(params.TimeFilters); condition != "" {
-		baseQuery += " AND " + condition
-		args = append(args, timeFilterArgs...)
-	}
-
 	// Handle pagination and real-time refresh using composite keys
 	if params.IterFirst != nil {
 		baseQuery += " AND (timestamp, id) > (" + millisParam + ", ?)"

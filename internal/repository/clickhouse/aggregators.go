@@ -279,75 +279,11 @@ func buildFilterConditions(filters, excluded map[string][]string) (string, []int
 func buildTimeConditions(params *events.UsageParams) (string, []interface{}) {
 	conditions, args := parseTimeConditions(params)
 
-	if condition, filterArgs := buildTimeFilterCondition(params.TimeFilters); condition != "" {
-		conditions = append(conditions, condition)
-		args = append(args, filterArgs...)
-	}
-
 	if len(conditions) == 0 {
 		return "", nil
 	}
 
 	return "AND " + strings.Join(conditions, " AND "), args
-}
-
-// microsParam binds an instant exactly; the driver's time.Time binding drops the fraction of a second.
-const microsParam = "fromUnixTimestamp64Micro(?)"
-
-// buildTimeFilterCondition is the SQL form of types.MeterTimeFilters.Matches: each filter covers
-// the events from its effective_from until the next one's. Returns "" when nothing is excluded.
-func buildTimeFilterCondition(filters types.MeterTimeFilters) (string, []interface{}) {
-	if len(filters) == 0 {
-		return "", nil
-	}
-
-	var periods []string
-	var args []interface{}
-	if first := filters[0].EffectiveFrom; first != nil {
-		periods = append(periods, "timestamp < "+microsParam)
-		args = append(args, first.UnixMicro())
-	}
-
-	for i, filter := range filters {
-		var conditions []string
-		if filter.EffectiveFrom != nil {
-			conditions = append(conditions, "timestamp >= "+microsParam)
-			args = append(args, filter.EffectiveFrom.UnixMicro())
-		}
-		if i+1 < len(filters) {
-			conditions = append(conditions, "timestamp < "+microsParam)
-			args = append(args, filters[i+1].EffectiveFrom.UnixMicro())
-		}
-		if len(filter.Windows) > 0 {
-			windows, windowArgs := buildTimeWindowCondition(filter)
-			conditions = append(conditions, windows)
-			args = append(args, windowArgs...)
-		}
-		if len(conditions) == 0 {
-			return "", nil
-		}
-		periods = append(periods, "("+strings.Join(conditions, " AND ")+")")
-	}
-
-	return "(" + strings.Join(periods, " OR ") + ")", args
-}
-
-func buildTimeWindowCondition(filter types.MeterTimeFilter) (string, []interface{}) {
-	const minuteOfDay = "(toHour(timestamp, ?) * 60 + toMinute(timestamp, ?))"
-
-	timezone := types.ResolveTimezone(filter.Timezone)
-	windows := make([]string, 0, len(filter.Windows))
-	var args []interface{}
-	for _, window := range filter.Windows {
-		start, end := window.Start.MinuteOfDay(), window.End.MinuteOfDay()
-		operator := "AND"
-		if start > end {
-			operator = "OR"
-		}
-		windows = append(windows, fmt.Sprintf("(%s >= ? %s %s < ?)", minuteOfDay, operator, minuteOfDay))
-		args = append(args, timezone, timezone, start, timezone, timezone, end)
-	}
-	return "(" + strings.Join(windows, " OR ") + ")", args
 }
 
 // appendArgs concatenates arg groups onto base in order — a small helper to

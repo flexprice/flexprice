@@ -6,12 +6,9 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // maliciousProperty and maliciousValue mirror the live-verified staging PoC:
@@ -189,89 +186,4 @@ func TestCountAggregator_GetQuery_TenantEnvironmentEventNameBound(t *testing.T) 
 	assert.Contains(t, args, maliciousProperty)
 	assert.Contains(t, args, "tenant_injection_test")
 	assert.Contains(t, args, "env_injection_test")
-}
-
-// The consumer decides with MeterTimeFilters.Matches and raw usage queries decide in SQL, so
-// both must agree on every event.
-func TestTimeFilterConditionAgreesWithMatches(t *testing.T) {
-	store := newRealClickHouseTestStore(t)
-	scope := "time_filter_test_" + uuid.NewString()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, scope), scope)
-	repo := NewEventRepository(store, logger.NewNoopLogger())
-
-	// New York skips an hour on 8 March 2026.
-	start := time.Date(2026, 3, 7, 0, 0, 0, 0, time.UTC)
-	end := start.AddDate(0, 0, 3)
-	var timestamps []time.Time
-	for at := start; at.Before(end); at = at.Add(15 * time.Minute) {
-		timestamps = append(timestamps, at, at.Add(-time.Millisecond))
-	}
-	batch := make([]*events.Event, 0, len(timestamps))
-	for _, at := range timestamps {
-		batch = append(batch, events.NewEvent(scope, scope, scope, map[string]any{"value": 1}, at, uuid.NewString(), "", "", scope))
-	}
-	require.NoError(t, repo.BulkInsertEvents(ctx, batch))
-
-	window := func(timezone string, from, to types.Bucket, effectiveFrom *time.Time) types.MeterTimeFilter {
-		return types.MeterTimeFilter{Timezone: timezone, Windows: types.ActiveWindows{{Start: from, End: to}}, EffectiveFrom: effectiveFrom}
-	}
-	first, second := start.Add(20*time.Hour), start.Add(50*time.Hour)
-	justAfterFirst := first.Add(time.Microsecond)
-	allDay := types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{}, EffectiveFrom: &second}
-	twoWindows := window("Asia/Kolkata", types.Bucket{Hour: 9}, types.Bucket{Hour: 12}, nil)
-	twoWindows.Windows = append(twoWindows.Windows, types.ActiveWindow{Start: types.Bucket{Hour: 18}, End: types.Bucket{Hour: 24}})
-
-	for _, tc := range []struct {
-		name    string
-		filters types.MeterTimeFilters
-	}{
-		{"none", nil},
-		{"daytime", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil)}},
-		{"overnight", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 20}, types.Bucket{Hour: 8}, nil)}},
-		{"two windows", types.MeterTimeFilters{twoWindows}},
-		{"daylight saving change", types.MeterTimeFilters{window("America/New_York", types.Bucket{Hour: 1, Minute: 30}, types.Bucket{Hour: 3, Minute: 30}, nil)}},
-		{"starts later", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, &first)}},
-		{"starts a microsecond after an event", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, &justAfterFirst)}},
-		{"moved twice, with a new timezone", types.MeterTimeFilters{
-			window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil),
-			window("America/New_York", types.Bucket{Hour: 20}, types.Bucket{Hour: 8}, &first),
-			window("Asia/Kolkata", types.Bucket{Hour: 9}, types.Bucket{Hour: 21}, &second),
-		}},
-		{"removed", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil), allDay}},
-		{"only all day", types.MeterTimeFilters{{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{}}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var want int64
-			for _, at := range timestamps {
-				if !at.Before(start) && tc.filters.Matches(at) {
-					want++
-				}
-			}
-
-			for _, aggregation := range []types.AggregationType{types.AggregationCount, types.AggregationSum} {
-				usage, err := repo.GetUsage(ctx, &events.UsageParams{
-					EventName: scope, ExternalCustomerID: scope, PropertyName: "value", AggregationType: aggregation,
-					StartTime: start, EndTime: end, TimeFilters: tc.filters,
-				})
-				require.NoError(t, err)
-				require.Equal(t, decimal.NewFromInt(want).String(), usage.Value.String(), aggregation)
-			}
-
-			_, total, err := repo.GetEvents(ctx, &events.GetEventsParams{
-				EventName: scope, StartTime: start, EndTime: end, TimeFilters: tc.filters, PageSize: 1, CountTotal: true,
-			})
-			require.NoError(t, err)
-			require.EqualValues(t, want, total)
-		})
-	}
-}
-
-func TestBuildTimeFilterConditionBindsTimezone(t *testing.T) {
-	condition, args := buildTimeFilterCondition(types.MeterTimeFilters{
-		{Timezone: maliciousValue, Windows: types.ActiveWindows{{Start: types.Bucket{Hour: 8}, End: types.Bucket{Hour: 20}}}},
-	})
-	assert.NotContains(t, condition, maliciousValue)
-	assert.Contains(t, args, maliciousValue)
 }

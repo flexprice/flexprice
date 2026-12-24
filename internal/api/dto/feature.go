@@ -111,10 +111,7 @@ type UpdateFeatureRequest struct {
 	UnitPlural    *string              `json:"unit_plural,omitempty"`
 	ReportingUnit *types.ReportingUnit `json:"reporting_unit,omitempty"`
 	Filters       *[]meter.Filter      `json:"filters,omitempty"`
-	// TimeFilter schedules new times of day for the feature's meter. Usage before effective_from
-	// keeps the old times. Omit it to leave the times unchanged, or send empty windows to count all day.
-	TimeFilter    *types.MeterTimeFilter `json:"time_filter,omitempty"`
-	AlertSettings *types.AlertSettings   `json:"alert_settings,omitempty"`
+	AlertSettings *types.AlertSettings `json:"alert_settings,omitempty"`
 	// GroupID is the id of the group to assign the feature to. Pass empty string to clear.
 	GroupID *string `json:"group_id,omitempty"`
 }

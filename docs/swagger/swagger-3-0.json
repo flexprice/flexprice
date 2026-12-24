@@ -30302,9 +30302,6 @@
           },
           "reset_usage": {
             "$ref": "#/components/schemas/types.ResetUsage"
-          },
-          "time_filter": {
-            "$ref": "#/components/schemas/types.MeterTimeFilter"
           }
         }
       },
@@ -33109,13 +33106,6 @@
             "description": "Start time of the events to be fetched in ISO 8601 format\nDefaults to last 7 days from now if not provided",
             "example": "2024-11-09T00:00:00Z",
             "format": "date-time"
-          },
-          "time_filters": {
-            "type": "array",
-            "description": "Keep only events a meter with these time filters would count. Pass a meter's time_filters unchanged.",
-            "items": {
-              "$ref": "#/components/schemas/types.MeterTimeFilter"
-            }
           }
         }
       },
@@ -35325,13 +35315,6 @@
           "tenant_id": {
             "type": "string",
             "example": "tenant123"
-          },
-          "time_filters": {
-            "type": "array",
-            "description": "TimeFilters is the history of time-of-day filters, oldest first. The last one whose\neffective_from is unset or in the past is in force; a later one is scheduled.",
-            "items": {
-              "$ref": "#/components/schemas/types.MeterTimeFilter"
-            }
           },
           "updated_at": {
             "type": "string",
@@ -40648,9 +40631,6 @@
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
-          "time_filter": {
-            "$ref": "#/components/schemas/types.MeterTimeFilter"
-          },
           "unit_plural": {
             "type": "string"
           },
@@ -43288,13 +43268,6 @@
           "tenant_id": {
             "type": "string"
           },
-          "time_filters": {
-            "type": "array",
-            "description": "TimeFilters is the history of time-of-day filters, oldest first.\nAn empty history counts events at any time of day",
-            "items": {
-              "$ref": "#/components/schemas/types.MeterTimeFilter"
-            }
-          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -44975,13 +44948,13 @@
         },
         "enum": [
           "604800000000000",
-          "3600000000000",
-          "7200000000000"
+          "7200000000000",
+          "3600000000000"
         ],
         "x-enum-varnames": [
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "ExportWorkflowTimeout",
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -51204,33 +51177,6 @@
           "MatchClassificationSuggestionFailed"
         ],
         "x-speakeasy-name-override": "MatchClassification"
-      },
-      "types.MeterTimeFilter": {
-        "required": [
-          "timezone",
-          "windows"
-        ],
-        "type": "object",
-        "properties": {
-          "effective_from": {
-            "type": "string",
-            "description": "EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when\ncreating a meter. On an update it must be at least 15 minutes ahead and defaults to the\nnext midnight in Timezone. Sending the hours already in force without it cancels a\nscheduled change that is still at least 15 minutes away.",
-            "example": "2026-01-01T18:30:00Z"
-          },
-          "timezone": {
-            "type": "string",
-            "description": "Timezone is the IANA timezone an event's timestamp is converted to before it is compared\nwith Windows",
-            "example": "Asia/Kolkata"
-          },
-          "windows": {
-            "type": "array",
-            "description": "Windows are the daily times the meter counts. An empty list counts all day.",
-            "items": {
-              "$ref": "#/components/schemas/types.ActiveWindow"
-            }
-          }
-        },
-        "x-speakeasy-name-override": "MeterTimeFilter"
       },
       "types.OutboundOptions": {
         "type": "object",

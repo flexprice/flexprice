@@ -2,7 +2,6 @@ package testutil
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/domain/meter"
@@ -45,7 +44,6 @@ func copyMeter(m *meter.Meter) *meter.Meter {
 		},
 		Aggregation: m.Aggregation,
 		Filters:     make([]meter.Filter, len(m.Filters)),
-		TimeFilters: slices.Clone(m.TimeFilters),
 		ResetUsage:  m.ResetUsage,
 	}
 
@@ -168,29 +166,20 @@ func (s *InMemoryMeterStore) DisableMeter(ctx context.Context, id string) error 
 	return nil
 }
 
-func (s *InMemoryMeterStore) GetForUpdate(ctx context.Context, id string) (*meter.Meter, error) {
+func (s *InMemoryMeterStore) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) error {
 	m, err := s.GetMeter(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return copyMeter(m), nil
-}
-
-func (s *InMemoryMeterStore) UpdateMeter(ctx context.Context, m *meter.Meter) error {
-	stored, err := s.GetForUpdate(ctx, m.ID)
 	if err != nil {
 		return err
 	}
 
-	stored.Filters = m.Filters
-	stored.TimeFilters = m.TimeFilters
-	err = s.InMemoryStore.Update(ctx, m.ID, stored)
+	m.Filters = filters
+	err = s.InMemoryStore.Update(ctx, m.ID, m)
 	if err != nil {
 		return ierr.WithError(err).
 			WithMessage("failed to update meter").
 			WithHint("Failed to update meter").
 			WithReportableDetails(map[string]any{
-				"meter_id": m.ID,
+				"meter_id": id,
 			}).
 			Mark(ierr.ErrDatabase)
 	}

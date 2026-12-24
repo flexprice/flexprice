@@ -228,49 +228,8 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoFilters() {
 	event := &events.Event{Properties: map[string]interface{}{"key": "val"}}
-	assert.True(s.T(), checkMeterFilters(event, &meter.Meter{}))
-	assert.True(s.T(), checkMeterFilters(event, &meter.Meter{Filters: []meter.Filter{}}))
-}
-
-func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_TimeFilters() {
-	change := time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC) // midnight on the 25th in Kolkata
-	window := func(startHour, endHour int, from *time.Time) types.MeterTimeFilter {
-		return types.MeterTimeFilter{
-			Timezone:      "Asia/Kolkata",
-			Windows:       types.ActiveWindows{{Start: types.Bucket{Hour: startHour}, End: types.Bucket{Hour: endHour}}},
-			EffectiveFrom: from,
-		}
-	}
-	model := []meter.Filter{{Key: "model", Values: []string{"large"}}}
-	peak := &meter.Meter{Filters: model, TimeFilters: types.MeterTimeFilters{
-		window(8, 20, nil), window(9, 21, &change),
-	}}
-	offPeak := &meter.Meter{Filters: model, TimeFilters: types.MeterTimeFilters{
-		window(20, 8, nil), window(21, 9, &change),
-	}}
-
-	for _, tc := range []struct {
-		name          string
-		at            string
-		model         string
-		peak, offPeak bool
-	}{
-		{"peak start", "2026-12-24T08:00:00+05:30", "large", true, false},
-		{"peak end", "2026-12-24T20:00:00+05:30", "large", false, true},
-		{"old off-peak hour before the change", "2026-12-24T20:30:00+05:30", "large", false, true},
-		{"last instant before the change", "2026-12-24T23:59:59.999+05:30", "large", false, true},
-		{"old peak hour after the change", "2026-12-25T08:30:00+05:30", "large", false, true},
-		{"new peak hour after the change", "2026-12-25T20:30:00+05:30", "large", true, false},
-		{"property filters still apply", "2026-12-24T12:00:00+05:30", "small", false, false},
-	} {
-		s.Run(tc.name, func() {
-			at, err := time.Parse(time.RFC3339Nano, tc.at)
-			s.Require().NoError(err)
-			event := &events.Event{Timestamp: at.UTC(), Properties: map[string]any{"model": tc.model}}
-			s.Equal(tc.peak, checkMeterFilters(event, peak), "peak")
-			s.Equal(tc.offPeak, checkMeterFilters(event, offPeak), "off-peak")
-		})
-	}
+	assert.True(s.T(), checkMeterFilters(event, nil))
+	assert.True(s.T(), checkMeterFilters(event, []meter.Filter{}))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Match() {
@@ -284,7 +243,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Match() {
 		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
 		{Key: "tier", Values: []string{"premium"}},
 	}
-	assert.True(s.T(), checkMeterFilters(event, &meter.Meter{Filters: filters}))
+	assert.True(s.T(), checkMeterFilters(event, filters))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_MissingKey() {
@@ -292,7 +251,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_MissingKey() {
 	filters := []meter.Filter{
 		{Key: "tier", Values: []string{"premium"}},
 	}
-	assert.False(s.T(), checkMeterFilters(event, &meter.Meter{Filters: filters}))
+	assert.False(s.T(), checkMeterFilters(event, filters))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
@@ -300,7 +259,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
 	filters := []meter.Filter{
 		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
 	}
-	assert.False(s.T(), checkMeterFilters(event, &meter.Meter{Filters: filters}))
+	assert.False(s.T(), checkMeterFilters(event, filters))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
@@ -323,7 +282,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
 		{"nonmatching exclusion passes", []meter.Filter{{Key: "region", Values: []string{"eu"}, Exclude: true}}, true},
 	} {
 		s.Run(tc.name, func() {
-			s.Equal(tc.want, checkMeterFilters(event, &meter.Meter{Filters: tc.filters}))
+			s.Equal(tc.want, checkMeterFilters(event, tc.filters))
 		})
 	}
 }
@@ -585,19 +544,19 @@ func (s *MeterUsageTrackingSuite) TestProcessEvent_MatchesMeters() {
 	}
 
 	// Verify m1 matches
-	assert.True(s.T(), checkMeterFilters(event, m1))
+	assert.True(s.T(), checkMeterFilters(event, m1.Filters))
 	qty1, err := s.svc.extractQuantity(event, m1)
 	assert.NoError(s.T(), err)
 	assert.True(s.T(), decimal.NewFromFloat(500).Equal(qty1))
 
 	// Verify m2 matches (filter passes)
-	assert.True(s.T(), checkMeterFilters(event, m2))
+	assert.True(s.T(), checkMeterFilters(event, m2.Filters))
 	qty2, err := s.svc.extractQuantity(event, m2)
 	assert.NoError(s.T(), err)
 	assert.True(s.T(), decimal.NewFromInt(1).Equal(qty2))
 
 	// Verify m3 does NOT match (filter fails)
-	assert.False(s.T(), checkMeterFilters(event, m3))
+	assert.False(s.T(), checkMeterFilters(event, m3.Filters))
 
 	// Verify unique hash is field-based for COUNT_UNIQUE
 	hash2 := s.svc.generateUniqueHash(event, m2)

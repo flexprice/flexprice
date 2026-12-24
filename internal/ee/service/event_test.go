@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -530,52 +529,6 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 	s.True(result.Value.Equal(decimal.NewFromInt(100)))
 	s.Equal("api_request", result.EventName)
 	s.Equal(types.AggregationSum, result.Type)
-}
-
-func (s *EventServiceSuite) TestTimeFiltersOnRawEvents() {
-	change := time.Date(2026, 3, 10, 18, 30, 0, 0, time.UTC) // midnight on the 11th in Kolkata
-	peak := types.MeterTimeFilters{*dayWindow(8, 20, nil), *dayWindow(9, 21, &change)}
-	meters := testutil.NewInMemoryMeterStore()
-	s.Require().NoError(meters.CreateMeter(s.ctx, &meter.Meter{
-		ID:          "meter-peak",
-		EventName:   "tokens",
-		Aggregation: meter.Aggregation{Type: types.AggregationCount},
-		TimeFilters: peak,
-		BaseModel:   types.BaseModel{TenantID: types.GetTenantID(s.ctx)},
-	}))
-	service := NewEventService(s.eventRepo, meters, s.publisher, s.logger, s.config, nil, nil)
-
-	counted := []string{"2026-03-10T08:00:00+05:30", "2026-03-11T20:59:59+05:30"}
-	skipped := []string{"2026-03-10T20:30:00+05:30", "2026-03-11T08:30:00+05:30"}
-	for _, value := range append(slices.Clone(counted), skipped...) {
-		at, err := time.Parse(time.RFC3339, value)
-		s.Require().NoError(err)
-		s.Require().NoError(s.eventRepo.InsertEvent(s.ctx, events.NewEvent(
-			"tokens", types.GetTenantID(s.ctx), "cust-peak", nil, at.UTC(), value, "", "", types.GetEnvironmentID(s.ctx),
-		)))
-	}
-	start, end := change.AddDate(0, 0, -2), change.AddDate(0, 0, 2)
-
-	usage, err := service.GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{
-		MeterID: "meter-peak", ExternalCustomerID: "cust-peak", StartTime: start, EndTime: end,
-	})
-	s.Require().NoError(err)
-	s.True(usage.Value.Equal(decimal.NewFromInt(2)), "got %s", usage.Value)
-
-	listed, err := service.GetEvents(s.ctx, &dto.GetEventsRequest{
-		EventName: "tokens", ExternalCustomerID: "cust-peak", StartTime: start, EndTime: end, TimeFilters: peak,
-	})
-	s.Require().NoError(err)
-	ids := make([]string, 0, len(listed.Events))
-	for _, event := range listed.Events {
-		ids = append(ids, event.ID)
-	}
-	s.ElementsMatch(counted, ids)
-
-	_, err = service.GetEvents(s.ctx, &dto.GetEventsRequest{
-		EventName: "tokens", TimeFilters: types.MeterTimeFilters{peak[0], peak[0]},
-	})
-	s.True(ierr.IsValidation(err), "got %v", err)
 }
 
 func (s *EventServiceSuite) TestGetEvents() {

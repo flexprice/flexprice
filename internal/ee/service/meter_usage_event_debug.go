@@ -214,7 +214,7 @@ func (s *meterUsageService) runDebugTracker(ctx context.Context, event *events.E
 	}
 	matchedMeters := make([]dto.MatchedMeter, 0, len(meters))
 	for _, m := range meters {
-		if checkMeterFilters(event, m) {
+		if checkMeterFilters(event, m.Filters) {
 			matchedMeters = append(matchedMeters, dto.MatchedMeter{MeterID: m.ID, EventName: m.EventName, Meter: m})
 		}
 	}

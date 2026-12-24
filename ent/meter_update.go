@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
-	"github.com/flexprice/flexprice/internal/types"
 )
 
 // MeterUpdate is the builder for updating Meter entities.
@@ -125,24 +124,6 @@ func (_u *MeterUpdate) AppendFilters(v []schema.MeterFilter) *MeterUpdate {
 	return _u
 }
 
-// SetTimeFilters sets the "time_filters" field.
-func (_u *MeterUpdate) SetTimeFilters(v types.MeterTimeFilters) *MeterUpdate {
-	_u.mutation.SetTimeFilters(v)
-	return _u
-}
-
-// AppendTimeFilters appends value to the "time_filters" field.
-func (_u *MeterUpdate) AppendTimeFilters(v types.MeterTimeFilters) *MeterUpdate {
-	_u.mutation.AppendTimeFilters(v)
-	return _u
-}
-
-// ClearTimeFilters clears the value of the "time_filters" field.
-func (_u *MeterUpdate) ClearTimeFilters() *MeterUpdate {
-	_u.mutation.ClearTimeFilters()
-	return _u
-}
-
 // SetResetUsage sets the "reset_usage" field.
 func (_u *MeterUpdate) SetResetUsage(v string) *MeterUpdate {
 	_u.mutation.SetResetUsage(v)
@@ -210,11 +191,6 @@ func (_u *MeterUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Meter.name": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TimeFilters(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -264,17 +240,6 @@ func (_u *MeterUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, meter.FieldFilters, value)
 		})
-	}
-	if value, ok := _u.mutation.TimeFilters(); ok {
-		_spec.SetField(meter.FieldTimeFilters, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedTimeFilters(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, meter.FieldTimeFilters, value)
-		})
-	}
-	if _u.mutation.TimeFiltersCleared() {
-		_spec.ClearField(meter.FieldTimeFilters, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)
@@ -393,24 +358,6 @@ func (_u *MeterUpdateOne) AppendFilters(v []schema.MeterFilter) *MeterUpdateOne 
 	return _u
 }
 
-// SetTimeFilters sets the "time_filters" field.
-func (_u *MeterUpdateOne) SetTimeFilters(v types.MeterTimeFilters) *MeterUpdateOne {
-	_u.mutation.SetTimeFilters(v)
-	return _u
-}
-
-// AppendTimeFilters appends value to the "time_filters" field.
-func (_u *MeterUpdateOne) AppendTimeFilters(v types.MeterTimeFilters) *MeterUpdateOne {
-	_u.mutation.AppendTimeFilters(v)
-	return _u
-}
-
-// ClearTimeFilters clears the value of the "time_filters" field.
-func (_u *MeterUpdateOne) ClearTimeFilters() *MeterUpdateOne {
-	_u.mutation.ClearTimeFilters()
-	return _u
-}
-
 // SetResetUsage sets the "reset_usage" field.
 func (_u *MeterUpdateOne) SetResetUsage(v string) *MeterUpdateOne {
 	_u.mutation.SetResetUsage(v)
@@ -491,11 +438,6 @@ func (_u *MeterUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Meter.name": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TimeFilters(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -562,17 +504,6 @@ func (_u *MeterUpdateOne) sqlSave(ctx context.Context) (_node *Meter, err error)
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, meter.FieldFilters, value)
 		})
-	}
-	if value, ok := _u.mutation.TimeFilters(); ok {
-		_spec.SetField(meter.FieldTimeFilters, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedTimeFilters(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, meter.FieldTimeFilters, value)
-		})
-	}
-	if _u.mutation.TimeFiltersCleared() {
-		_spec.ClearField(meter.FieldTimeFilters, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ResetUsage(); ok {
 		_spec.SetField(meter.FieldResetUsage, field.TypeString, value)

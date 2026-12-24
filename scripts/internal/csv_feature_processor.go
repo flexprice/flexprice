@@ -152,7 +152,7 @@ func newCSVFeatureProcessor(tenantID, environmentID, userID string) (*CSVFeature
 	}
 
 	// Create service instances once for reuse
-	meterService := service.NewMeterService(pgClient, meterRepo)
+	meterService := service.NewMeterService(meterRepo)
 	featureService := service.NewFeatureService(serviceParams)
 	priceService := service.NewPriceService(serviceParams)
 	addonService := service.NewAddonService(serviceParams)

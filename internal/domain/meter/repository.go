@@ -16,10 +16,7 @@ type Repository interface {
 	ListAll(ctx context.Context, filter *types.MeterFilter) ([]*Meter, error)
 	Count(ctx context.Context, filter *types.MeterFilter) (int, error)
 	DisableMeter(ctx context.Context, id string) error
-	// GetForUpdate row-locks the meter. Must be called inside a transaction.
-	GetForUpdate(ctx context.Context, id string) (*Meter, error)
-	// UpdateMeter saves the meter's filters and time filters.
-	UpdateMeter(ctx context.Context, meter *Meter) error
+	UpdateMeter(ctx context.Context, id string, filters []Filter) error
 
 	// GetMatchingMetersByEventName returns published meters matching eventName for current tenant/environment.
 	GetMatchingMetersByEventName(ctx context.Context, eventName string) ([]*Meter, error)

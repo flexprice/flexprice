@@ -2375,7 +2375,7 @@ func init() {
 	// meter.DefaultFilters holds the default value on creation for the filters field.
 	meter.DefaultFilters = meterDescFilters.Default.([]schema.MeterFilter)
 	// meterDescResetUsage is the schema descriptor for reset_usage field.
-	meterDescResetUsage := meterFields[6].Descriptor()
+	meterDescResetUsage := meterFields[5].Descriptor()
 	// meter.DefaultResetUsage holds the default value on creation for the reset_usage field.
 	meter.DefaultResetUsage = meterDescResetUsage.Default.(string)
 	meterusagecheckpointMixin := schema.MeterUsageCheckpoint{}.Mixin()
