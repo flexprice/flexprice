@@ -120,14 +120,7 @@ func (h *MeterHandler) UpdateMeter(c *gin.Context) {
 		return
 	}
 
-	if len(req.Filters) == 0 {
-		c.Error(ierr.NewError("filters cannot be empty").
-			WithHint("At least one filter must be provided").
-			Mark(ierr.ErrValidation))
-		return
-	}
-
-	meter, err := h.service.UpdateMeter(ctx, id, req.Filters)
+	meter, err := h.service.UpdateMeter(ctx, id, req)
 	if err != nil {
 		h.log.Error(c.Request.Context(), "Failed to update meter", "error", err)
 		c.Error(err)

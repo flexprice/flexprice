@@ -344,21 +344,24 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 		feature.AlertSettings = newAlertSettings
 	}
 
-	if feature.Type == types.FeatureTypeMetered && feature.MeterID != "" {
-		// update meter filters if provided
-		meterService := NewMeterService(s.MeterRepo)
-		if req.Filters != nil {
-			if _, err := meterService.UpdateMeter(ctx, feature.MeterID, *req.Filters); err != nil {
-				return nil, err
-			}
-		}
-	}
-
 	// Validate units are set together
 	if (feature.UnitSingular == "" && feature.UnitPlural != "") || (feature.UnitPlural == "" && feature.UnitSingular != "") {
 		return nil, ierr.NewError("unit_singular and unit_plural must be set together").
 			WithHint("Unit singular and unit plural must be set together").
 			Mark(ierr.ErrValidation)
+	}
+
+	hasMeter := feature.Type == types.FeatureTypeMetered && feature.MeterID != ""
+	if !hasMeter && req.FilterExpression != nil {
+		return nil, ierr.NewError("filter_expression needs a metered feature").
+			WithHint("Only a metered feature can have a filter expression").
+			Mark(ierr.ErrValidation)
+	}
+	if hasMeter && (req.Filters != nil || req.FilterExpression != nil) {
+		meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), FilterExpression: req.FilterExpression}
+		if _, err := NewMeterService(s.MeterRepo).UpdateMeter(ctx, feature.MeterID, meterReq); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := s.FeatureRepo.Update(ctx, feature); err != nil {
@@ -530,14 +533,15 @@ func (s *featureService) CloneFeature(ctx context.Context, id string, req dto.Cl
 			filtersCopy := make([]meter.Filter, len(sourceMeter.Filters))
 			copy(filtersCopy, sourceMeter.Filters)
 			newMeter := &meter.Meter{
-				ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
-				Name:          sourceMeter.Name,
-				EventName:     sourceMeter.EventName,
-				Aggregation:   sourceMeter.Aggregation,
-				Filters:       filtersCopy,
-				ResetUsage:    sourceMeter.ResetUsage,
-				EnvironmentID: sourceFeature.EnvironmentID,
-				BaseModel:     types.GetDefaultBaseModel(txCtx),
+				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
+				Name:             sourceMeter.Name,
+				EventName:        sourceMeter.EventName,
+				Aggregation:      sourceMeter.Aggregation,
+				Filters:          filtersCopy,
+				FilterExpression: sourceMeter.FilterExpression,
+				ResetUsage:       sourceMeter.ResetUsage,
+				EnvironmentID:    sourceFeature.EnvironmentID,
+				BaseModel:        types.GetDefaultBaseModel(txCtx),
 			}
 			newMeter.Status = types.StatusPublished
 			if err := s.MeterRepo.CreateMeter(txCtx, newMeter); err != nil {

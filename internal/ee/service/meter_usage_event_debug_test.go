@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -195,6 +196,31 @@ func (s *MeterUsageServiceSuite) TestDebugTracker_AttributesActiveMeterAfterMete
 	s.Require().NotNil(tracker.AttributedToCustomer.MeterUsage)
 	s.Equal(fx.newMeter, tracker.AttributedToCustomer.MeterUsage.MeterID)
 	s.Equal("2", tracker.AttributedToCustomer.MeterUsage.QtyTotal)
+}
+
+func (s *MeterUsageServiceSuite) TestDebugTracker_ExplainsFailedFilterExpression() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:               "meter_long_call",
+		EventName:        "call_ended",
+		Aggregation:      meter.Aggregation{Type: types.AggregationCount},
+		FilterExpression: "minutes > 5",
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}))
+	event := &events.Event{
+		ID:                 "evt_text_minutes",
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID,
+		EventName:          "call_ended",
+		Timestamp:          s.periodStart.Add(time.Hour),
+		Properties:         map[string]interface{}{"minutes": "six"},
+	}
+
+	tracker := s.svc.(*meterUsageService).runDebugTracker(ctx, event, nil, windowAround(event.Timestamp))
+	s.Require().NotNil(tracker.FailurePoint)
+	s.Equal(types.FailurePointTypeMeterLookup, tracker.FailurePoint.FailurePointType)
+	s.Contains(tracker.FailurePoint.Error.Message, "filter expression of meter meter_long_call failed")
 }
 
 // The lookup returns the latest row per meter, so a re-ingested event shows its newest quantity.

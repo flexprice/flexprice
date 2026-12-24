@@ -48,7 +48,7 @@ type cacheEntry struct {
 
 // CELEvaluator implements Evaluator using CEL with caching of compiled programs.
 type CELEvaluator struct {
-	cache     sync.Map // expression string -> *cacheEntry
+	cache     sync.Map // expression string or filterKey -> *cacheEntry
 	cacheSize atomic.Int64
 	// mu serializes cache insert and clear.
 	mu     sync.Mutex
@@ -127,7 +127,7 @@ func (e *CELEvaluator) EvaluateQuantity(expr string, properties map[string]any) 
 		return decimal.Zero, fmt.Errorf("expression is empty")
 	}
 
-	entry, err := e.getOrCompile(expr)
+	entry, err := e.getOrCompile(expr, func() (*cacheEntry, error) { return e.compile(expr) })
 	if err != nil {
 		return decimal.Zero, err
 	}
@@ -163,13 +163,17 @@ func (e *CELEvaluator) EvaluateQuantity(expr string, properties map[string]any) 
 // cache: it runs at meter creation, which may be called with many one-off (or
 // invalid) expressions, and caching those would grow the shared cache unbounded.
 func (e *CELEvaluator) Validate(expr string) error {
+	return validate(expr, e.compile)
+}
+
+func validate(expr string, compile func(string) (*cacheEntry, error)) error {
 	if expr == "" {
 		return fmt.Errorf("expression is empty")
 	}
 	if len(expr) > MaxExpressionLength {
 		return fmt.Errorf("expression exceeds maximum length of %d characters", MaxExpressionLength)
 	}
-	entry, err := e.compile(expr)
+	entry, err := compile(expr)
 	if err != nil {
 		return err
 	}
@@ -181,20 +185,20 @@ func (e *CELEvaluator) Validate(expr string) error {
 
 // Identifiers returns the event property names the expression reads.
 func (e *CELEvaluator) Identifiers(expr string) ([]string, error) {
-	entry, err := e.getOrCompile(expr)
+	entry, err := e.getOrCompile(expr, func() (*cacheEntry, error) { return e.compile(expr) })
 	if err != nil {
 		return nil, err
 	}
 	return entry.identifiers, nil
 }
 
-// getOrCompile returns a cached entry or compiles and caches the expression.
-func (e *CELEvaluator) getOrCompile(expr string) (*cacheEntry, error) {
-	if cached, ok := e.cache.Load(expr); ok {
+// getOrCompile returns the entry cached under key or compiles and caches it.
+func (e *CELEvaluator) getOrCompile(key any, compile func() (*cacheEntry, error)) (*cacheEntry, error) {
+	if cached, ok := e.cache.Load(key); ok {
 		return cached.(*cacheEntry), nil
 	}
 
-	entry, err := e.compile(expr)
+	entry, err := compile()
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +209,7 @@ func (e *CELEvaluator) getOrCompile(expr string) (*cacheEntry, error) {
 		e.cache.Clear()
 		e.cacheSize.Store(0)
 	}
-	if _, loaded := e.cache.LoadOrStore(expr, entry); !loaded {
+	if _, loaded := e.cache.LoadOrStore(key, entry); !loaded {
 		e.cacheSize.Add(1)
 	}
 	return entry, nil
@@ -259,6 +263,10 @@ func (e *CELEvaluator) compile(expr string) (*cacheEntry, error) {
 		return nil, fmt.Errorf("compile: %w", iss.Err())
 	}
 
+	return newCacheEntry(env, checked, identifiers)
+}
+
+func newCacheEntry(env *cel.Env, checked *cel.Ast, identifiers []string) (*cacheEntry, error) {
 	prg, err := env.Program(checked,
 		cel.CostLimit(evalCostLimit),
 		cel.InterruptCheckFrequency(evalInterruptCheckFreq),

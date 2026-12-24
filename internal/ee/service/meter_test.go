@@ -5,10 +5,12 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -112,6 +114,27 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 			},
 			expectedError: true,
 		},
+		{
+			name: "filter_expression_saved",
+			input: &dto.CreateMeterRequest{
+				Name:             "Peak API Usage",
+				EventName:        "api_request",
+				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
+				FilterExpression: `event.timestamp.getHours("Asia/Kolkata") >= 18`,
+				ResetUsage:       types.ResetUsageBillingPeriod,
+			},
+		},
+		{
+			name: "invalid_filter_expression",
+			input: &dto.CreateMeterRequest{
+				Name:             "Peak API Usage",
+				EventName:        "api_request",
+				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
+				FilterExpression: `event.timestamp.getHours("Asia/Kolkata")`,
+				ResetUsage:       types.ResetUsageBillingPeriod,
+			},
+			expectedError: true,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -129,6 +152,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				s.Equal(tc.input.Name, stored.Name)
 				s.Equal(tc.input.EventName, stored.EventName)
 				s.Equal(tc.input.Aggregation, stored.Aggregation)
+				s.Equal(tc.input.FilterExpression, stored.FilterExpression)
 			}
 		})
 	}
@@ -413,7 +437,7 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			meter, err := s.service.UpdateMeter(s.ctx, tc.id, tc.filters)
+			meter, err := s.service.UpdateMeter(s.ctx, tc.id, dto.UpdateMeterRequest{Filters: tc.filters})
 			if tc.expectedError {
 				s.Error(err)
 				return
@@ -425,6 +449,81 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 			s.NoError(err)
 
 			s.Equal(tc.expectedFilters, updatedMeter.Filters)
+		})
+	}
+}
+
+func (s *MeterServiceSuite) TestUpdateMeter_FilterExpression() {
+	const peak = `event.timestamp.getHours("Asia/Kolkata") >= 18`
+	region := []meter.Filter{{Key: "region", Values: []string{"us"}}}
+	regions := []meter.Filter{{Key: "region", Values: []string{"us", "eu"}}}
+
+	tests := []struct {
+		name           string
+		req            dto.UpdateMeterRequest
+		wantFilters    []meter.Filter
+		wantExpression string
+		wantErr        bool
+	}{
+		{
+			name:           "replaces the expression and keeps the filters",
+			req:            dto.UpdateMeterRequest{FilterExpression: lo.ToPtr(" is_peak == true\n")},
+			wantFilters:    region,
+			wantExpression: "is_peak == true",
+		},
+		{
+			name:           "filters alone keep the expression",
+			req:            dto.UpdateMeterRequest{Filters: []meter.Filter{{Key: "region", Values: []string{"eu"}}}},
+			wantFilters:    regions,
+			wantExpression: peak,
+		},
+		{
+			name:        "an empty expression removes it",
+			req:         dto.UpdateMeterRequest{FilterExpression: lo.ToPtr("")},
+			wantFilters: region,
+		},
+		{
+			name: "an invalid expression changes nothing",
+			req: dto.UpdateMeterRequest{
+				Filters:          []meter.Filter{{Key: "region", Values: []string{"eu"}}},
+				FilterExpression: lo.ToPtr("event.timestamp.getHours("),
+			},
+			wantFilters:    region,
+			wantExpression: peak,
+			wantErr:        true,
+		},
+		{
+			name:           "an empty update is refused",
+			wantFilters:    region,
+			wantExpression: peak,
+			wantErr:        true,
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.store.Clear()
+			s.Require().NoError(s.store.CreateMeter(s.ctx, &meter.Meter{
+				ID:               "mtr_1",
+				EventName:        "api_request",
+				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
+				Filters:          region,
+				FilterExpression: peak,
+				BaseModel:        types.GetDefaultBaseModel(s.ctx),
+			}))
+
+			updated, err := s.service.UpdateMeter(s.ctx, "mtr_1", tt.req)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "got %v", err)
+			} else {
+				s.Require().NoError(err)
+				s.Equal(tt.wantExpression, updated.FilterExpression)
+				s.Equal(tt.wantFilters, updated.Filters)
+			}
+
+			stored, err := s.store.GetMeter(s.ctx, "mtr_1")
+			s.Require().NoError(err)
+			s.Equal(tt.wantExpression, stored.FilterExpression)
+			s.Equal(tt.wantFilters, stored.Filters)
 		})
 	}
 }

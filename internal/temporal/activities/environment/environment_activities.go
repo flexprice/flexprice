@@ -211,14 +211,15 @@ func (a *EnvironmentActivities) cloneFeat(
 			copy(filtersCopy, sourceMeter.Filters)
 
 			newMeter := &meter.Meter{
-				ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
-				Name:          sourceMeter.Name,
-				EventName:     sourceMeter.EventName,
-				Aggregation:   sourceMeter.Aggregation,
-				Filters:       filtersCopy,
-				ResetUsage:    sourceMeter.ResetUsage,
-				EnvironmentID: targetEnvID,
-				BaseModel:     types.GetDefaultBaseModel(txCtx),
+				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
+				Name:             sourceMeter.Name,
+				EventName:        sourceMeter.EventName,
+				Aggregation:      sourceMeter.Aggregation,
+				Filters:          filtersCopy,
+				FilterExpression: sourceMeter.FilterExpression,
+				ResetUsage:       sourceMeter.ResetUsage,
+				EnvironmentID:    targetEnvID,
+				BaseModel:        types.GetDefaultBaseModel(txCtx),
 			}
 			newMeter.Status = types.StatusPublished
 			if err := a.params.MeterRepo.CreateMeter(txCtx, newMeter); err != nil {

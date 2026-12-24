@@ -28135,6 +28135,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "api_request"
                 },
+                "filter_expression": {
+                    "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.timestamp, event.source, event.external_customer_id, event.properties and property names directly.",
+                    "type": "string",
+                    "example": "event.timestamp.getHours(\"Asia/Kolkata\") \u003e= 18"
+                },
                 "filters": {
                     "type": "array",
                     "items": {
@@ -33353,6 +33358,9 @@ const docTemplate = `{
                 "event_name": {
                     "type": "string",
                     "example": "api_request"
+                },
+                "filter_expression": {
+                    "type": "string"
                 },
                 "filters": {
                     "type": "array",
@@ -39028,6 +39036,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "filter_expression": {
+                    "description": "FilterExpression replaces the filter expression of the feature's meter for events processed from now on.\nOmit it to leave the expression unchanged, or send an empty string to remove it.",
+                    "type": "string"
+                },
                 "filters": {
                     "type": "array",
                     "items": {
@@ -41786,6 +41798,10 @@ const docTemplate = `{
                 },
                 "event_name": {
                     "description": "EventName is the unique identifier for the event that this meter is tracking\nIt is a mandatory field in the events table and hence being used as the primary matching field\nWe can have multiple meters tracking the same event but with different filters and aggregation",
+                    "type": "string"
+                },
+                "filter_expression": {
+                    "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.timestamp.getHours(\"Asia/Kolkata\") \u003e= 18",
                     "type": "string"
                 },
                 "filters": {

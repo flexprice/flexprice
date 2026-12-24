@@ -344,7 +344,15 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		eventProducedRecord := false
 		for _, m := range meters {
-			if !checkMeterFilters(evt, m.Filters) {
+			counted, err := countsTowardsMeter(evt, m)
+			if err != nil {
+				s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
+					"event_id", evt.ID,
+					"meter_id", m.ID,
+					"error", err,
+				)
+			}
+			if !counted {
 				continue
 			}
 			qty, err := s.extractQuantity(evt, m)
@@ -524,7 +532,15 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// Step 2: Match meters by filters, dedup check, and build usage records
 	records := make([]*events.MeterUsage, 0, len(meters))
 	for _, m := range meters {
-		if !checkMeterFilters(event, m.Filters) {
+		counted, err := countsTowardsMeter(event, m)
+		if err != nil {
+			s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
+				"event_id", event.ID,
+				"meter_id", m.ID,
+				"error", err,
+			)
+		}
+		if !counted {
 			continue
 		}
 
@@ -749,6 +765,18 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 		s.Logger.Error(ctx, "failed to publish rejected event webhook",
 			"error", err, "event_id", event.ID, "event_name", event.EventName)
 	}
+}
+
+// countsTowardsMeter reports whether the meter's filters and filter expression let the event through.
+// An event the expression cannot be evaluated for does not count.
+func countsTowardsMeter(event *events.Event, m *meter.Meter) (bool, error) {
+	if !checkMeterFilters(event, m.Filters) {
+		return false, nil
+	}
+	if m.FilterExpression == "" {
+		return true, nil
+	}
+	return expression.NewCELEvaluator().EvaluateFilter(m.FilterExpression, event)
 }
 
 func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
