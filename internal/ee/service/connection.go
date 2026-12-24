@@ -566,6 +566,9 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 
 	// Convert DTO to domain model
 	conn := req.ToConnection()
+	if _, err := conn.MarketplaceUsage(); err != nil {
+		return nil, err
+	}
 
 	// Set required fields
 	conn.ID = req.ID
@@ -989,6 +992,9 @@ func (s *connectionService) UpdateConnection(ctx context.Context, id string, req
 
 	if req.Metadata != nil {
 		conn.Metadata = req.Metadata
+		if _, err := conn.MarketplaceUsage(); err != nil {
+			return nil, err
+		}
 		changed = true
 	}
 

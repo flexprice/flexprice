@@ -51,8 +51,9 @@ func MarketplaceUsageSnapshotWorkflow(ctx workflow.Context, _ models.Marketplace
 	ctx = workflow.WithActivityOptions(ctx, ao)
 
 	activityInput := models.MarketplaceUsageSnapshotActivityInput{
-		PeriodStart: periodStart,
-		PeriodEnd:   periodEnd,
+		ScheduledTime: scheduledTime,
+		PeriodStart:   periodStart,
+		PeriodEnd:     periodEnd,
 	}
 
 	var result models.MarketplaceUsageSnapshotWorkflowResult

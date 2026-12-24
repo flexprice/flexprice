@@ -15,8 +15,9 @@ type MarketplaceUsageSnapshotWorkflowInput struct{}
 
 // MarketplaceUsageSnapshotActivityInput carries the reporting window computed by the workflow.
 type MarketplaceUsageSnapshotActivityInput struct {
-	PeriodStart time.Time `json:"period_start"`
-	PeriodEnd   time.Time `json:"period_end"`
+	ScheduledTime time.Time `json:"scheduled_time,omitempty"`
+	PeriodStart   time.Time `json:"period_start"`
+	PeriodEnd     time.Time `json:"period_end"`
 }
 
 // MarketplaceUsageSnapshotWorkflowResult captures outcome metrics. Total counts distinct
@@ -77,6 +78,7 @@ type MarketplaceSubscriptionFinalUsageFlushWorkflowInput struct {
 // MarketplaceSubscriptionFinalUsageFlushActivityInput mirrors the workflow input; kept as a separate type so
 // the activity signature doesn't change if the workflow input grows fields the activity doesn't need.
 type MarketplaceSubscriptionFinalUsageFlushActivityInput struct {
+	AllowDelay     bool      `json:"allow_delay,omitempty"`
 	SubscriptionID string    `json:"subscription_id"`
 	CancelAt       time.Time `json:"cancel_at"`
 	TenantID       string    `json:"tenant_id"`
@@ -85,7 +87,9 @@ type MarketplaceSubscriptionFinalUsageFlushActivityInput struct {
 
 // MarketplaceSubscriptionFinalUsageFlushWorkflowResult captures what one flush did.
 type MarketplaceSubscriptionFinalUsageFlushWorkflowResult struct {
-	SubscriptionID string `json:"subscription_id"`
+	// Only returned by the initial activity before any usage has been read or sent.
+	DeferUntil     *time.Time `json:"defer_until,omitempty"`
+	SubscriptionID string     `json:"subscription_id"`
 
 	// The final usage record covering the span up to cancellation, whether this run created it or
 	// found one an earlier attempt had already written. PeriodEnd is the true cancellation instant;

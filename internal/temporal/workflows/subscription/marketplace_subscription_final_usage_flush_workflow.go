@@ -44,12 +44,26 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 
 	webhookVersion := workflow.GetVersion(ctx, marketplaceFlushWebhookChangeID, workflow.DefaultVersion, 1)
 	var result models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
-	err := workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, models.MarketplaceSubscriptionFinalUsageFlushActivityInput{
+	flush := models.MarketplaceSubscriptionFinalUsageFlushActivityInput{
+		AllowDelay:     true,
 		SubscriptionID: input.SubscriptionID,
 		CancelAt:       input.CancelAt,
 		TenantID:       input.TenantID,
 		EnvironmentID:  input.EnvironmentID,
-	}).Get(ctx, &result)
+	}
+	err := workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, flush).Get(ctx, &result)
+	if err == nil && result.DeferUntil != nil {
+		// A timer releases the worker while the partner sends sealed usage.
+		// Use the absolute target so queue time never extends the wait.
+		if wait := result.DeferUntil.Sub(workflow.Now(ctx)); wait > 0 {
+			if err := workflow.Sleep(ctx, wait); err != nil {
+				return nil, err
+			}
+		}
+		flush.AllowDelay = false
+		result = models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{}
+		err = workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, flush).Get(ctx, &result)
+	}
 	if webhookVersion == 1 {
 		publishMarketplaceFlushOutcome(ctx, input, result, err)
 	}

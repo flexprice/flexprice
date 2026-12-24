@@ -41,6 +41,10 @@ const (
 	FieldQuantity = "quantity"
 	// FieldAmount holds the string denoting the amount field in the database.
 	FieldAmount = "amount"
+	// FieldCumulativeAmount holds the string denoting the cumulative_amount field in the database.
+	FieldCumulativeAmount = "cumulative_amount"
+	// FieldIsFinal holds the string denoting the is_final field in the database.
+	FieldIsFinal = "is_final"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldPeriodStart holds the string denoting the period_start field in the database.
@@ -71,6 +75,8 @@ var Columns = []string{
 	FieldPlanID,
 	FieldQuantity,
 	FieldAmount,
+	FieldCumulativeAmount,
+	FieldIsFinal,
 	FieldCurrency,
 	FieldPeriodStart,
 	FieldPeriodEnd,
@@ -111,6 +117,10 @@ var (
 	DefaultQuantity decimal.Decimal
 	// DefaultAmount holds the default value on creation for the "amount" field.
 	DefaultAmount decimal.Decimal
+	// DefaultCumulativeAmount holds the default value on creation for the "cumulative_amount" field.
+	DefaultCumulativeAmount decimal.Decimal
+	// DefaultIsFinal holds the default value on creation for the "is_final" field.
+	DefaultIsFinal bool
 	// CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	CurrencyValidator func(string) error
 	// DefaultSynced holds the default value on creation for the "synced" field.
@@ -190,6 +200,16 @@ func ByQuantity(opts ...sql.OrderTermOption) OrderOption {
 // ByAmount orders the results by the amount field.
 func ByAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAmount, opts...).ToFunc()
+}
+
+// ByCumulativeAmount orders the results by the cumulative_amount field.
+func ByCumulativeAmount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCumulativeAmount, opts...).ToFunc()
+}
+
+// ByIsFinal orders the results by the is_final field.
+func ByIsFinal(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsFinal, opts...).ToFunc()
 }
 
 // ByCurrency orders the results by the currency field.

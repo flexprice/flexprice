@@ -3887,16 +3887,24 @@ func init() {
 	usagerecordDescAmount := usagerecordFields[6].Descriptor()
 	// usagerecord.DefaultAmount holds the default value on creation for the amount field.
 	usagerecord.DefaultAmount = usagerecordDescAmount.Default.(decimal.Decimal)
+	// usagerecordDescCumulativeAmount is the schema descriptor for cumulative_amount field.
+	usagerecordDescCumulativeAmount := usagerecordFields[7].Descriptor()
+	// usagerecord.DefaultCumulativeAmount holds the default value on creation for the cumulative_amount field.
+	usagerecord.DefaultCumulativeAmount = usagerecordDescCumulativeAmount.Default.(decimal.Decimal)
+	// usagerecordDescIsFinal is the schema descriptor for is_final field.
+	usagerecordDescIsFinal := usagerecordFields[8].Descriptor()
+	// usagerecord.DefaultIsFinal holds the default value on creation for the is_final field.
+	usagerecord.DefaultIsFinal = usagerecordDescIsFinal.Default.(bool)
 	// usagerecordDescCurrency is the schema descriptor for currency field.
-	usagerecordDescCurrency := usagerecordFields[7].Descriptor()
+	usagerecordDescCurrency := usagerecordFields[9].Descriptor()
 	// usagerecord.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	usagerecord.CurrencyValidator = usagerecordDescCurrency.Validators[0].(func(string) error)
 	// usagerecordDescSynced is the schema descriptor for synced field.
-	usagerecordDescSynced := usagerecordFields[10].Descriptor()
+	usagerecordDescSynced := usagerecordFields[12].Descriptor()
 	// usagerecord.DefaultSynced holds the default value on creation for the synced field.
 	usagerecord.DefaultSynced = usagerecordDescSynced.Default.(bool)
 	// usagerecordDescSyncs is the schema descriptor for syncs field.
-	usagerecordDescSyncs := usagerecordFields[11].Descriptor()
+	usagerecordDescSyncs := usagerecordFields[13].Descriptor()
 	// usagerecord.DefaultSyncs holds the default value on creation for the syncs field.
 	usagerecord.DefaultSyncs = usagerecordDescSyncs.Default.(map[string]types.UsageRecordSyncEntry)
 	userMixin := schema.User{}.Mixin()

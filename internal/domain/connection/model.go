@@ -1,6 +1,8 @@
 package connection
 
 import (
+	"time"
+
 	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -479,4 +481,51 @@ func (c *Connection) IsPaymentInboundEnabled() bool {
 func (c *Connection) IsPaymentOutboundEnabled() bool {
 	config := c.GetSyncConfig()
 	return config.Payment != nil && config.Payment.Outbound
+}
+
+// MarketplaceUsagePolicy is read from the connection's non-secret metadata.
+type MarketplaceUsagePolicy struct {
+	Daily           bool
+	FinalFlushDelay time.Duration
+}
+
+// MarketplaceUsage defaults to immediate standard reporting. Leave at least
+// half of the cancellation hour available for reporting and retries.
+func (c *Connection) MarketplaceUsage() (MarketplaceUsagePolicy, error) {
+	var standard MarketplaceUsagePolicy
+	raw, configured := c.Metadata["marketplace_config"]
+	if !configured || c.ProviderType != types.SecretProviderAWSMarketplace {
+		return standard, nil
+	}
+	config, ok := raw.(map[string]any)
+	policy, present := config["policy"]
+	if !ok || (present && policy != "STANDARD" && policy != "DAILY") {
+		return standard, ierr.NewError("invalid AWS Marketplace configuration").
+			WithHint("Set metadata.marketplace_config.policy to STANDARD or DAILY").
+			Mark(ierr.ErrValidation)
+	}
+	daily := policy == "DAILY"
+	minutes := 0
+	if daily {
+		minutes = 30
+	}
+	if value, set := config["final_flush_delay_minutes"]; set {
+		switch v := value.(type) {
+		case int:
+			minutes = v
+		case float64:
+			minutes = int(v)
+			if float64(minutes) != v {
+				minutes = -1
+			}
+		default:
+			minutes = -1
+		}
+		if minutes < 0 || minutes > 30 || (!daily && minutes != 0) {
+			return standard, ierr.NewError("invalid marketplace final flush delay").
+				WithHint("Use whole minutes from 0 to 30 for DAILY, or 0 for STANDARD").
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return MarketplaceUsagePolicy{Daily: daily, FinalFlushDelay: time.Duration(minutes) * time.Minute}, nil
 }

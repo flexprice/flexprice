@@ -46,6 +46,10 @@ type UsageRecord struct {
 	Quantity decimal.Decimal `json:"quantity,omitempty"`
 	// Amount holds the value of the "amount" field.
 	Amount decimal.Decimal `json:"amount,omitempty"`
+	// CumulativeAmount holds the value of the "cumulative_amount" field.
+	CumulativeAmount decimal.Decimal `json:"cumulative_amount,omitempty"`
+	// IsFinal holds the value of the "is_final" field.
+	IsFinal bool `json:"is_final,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
 	// PeriodStart holds the value of the "period_start" field.
@@ -66,9 +70,9 @@ func (*UsageRecord) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case usagerecord.FieldSyncs:
 			values[i] = new([]byte)
-		case usagerecord.FieldQuantity, usagerecord.FieldAmount:
+		case usagerecord.FieldQuantity, usagerecord.FieldAmount, usagerecord.FieldCumulativeAmount:
 			values[i] = new(decimal.Decimal)
-		case usagerecord.FieldSynced:
+		case usagerecord.FieldIsFinal, usagerecord.FieldSynced:
 			values[i] = new(sql.NullBool)
 		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldCurrency:
 			values[i] = new(sql.NullString)
@@ -172,6 +176,18 @@ func (_m *UsageRecord) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field amount", values[i])
 			} else if value != nil {
 				_m.Amount = *value
+			}
+		case usagerecord.FieldCumulativeAmount:
+			if value, ok := values[i].(*decimal.Decimal); !ok {
+				return fmt.Errorf("unexpected type %T for field cumulative_amount", values[i])
+			} else if value != nil {
+				_m.CumulativeAmount = *value
+			}
+		case usagerecord.FieldIsFinal:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_final", values[i])
+			} else if value.Valid {
+				_m.IsFinal = value.Bool
 			}
 		case usagerecord.FieldCurrency:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -279,6 +295,12 @@ func (_m *UsageRecord) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Amount))
+	builder.WriteString(", ")
+	builder.WriteString("cumulative_amount=")
+	builder.WriteString(fmt.Sprintf("%v", _m.CumulativeAmount))
+	builder.WriteString(", ")
+	builder.WriteString("is_final=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsFinal))
 	builder.WriteString(", ")
 	builder.WriteString("currency=")
 	builder.WriteString(_m.Currency)

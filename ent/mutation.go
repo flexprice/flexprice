@@ -113925,6 +113925,8 @@ type UsageRecordMutation struct {
 	plan_id              *string
 	quantity             *decimal.Decimal
 	amount               *decimal.Decimal
+	cumulative_amount    *decimal.Decimal
+	is_final             *bool
 	currency             *string
 	period_start         *time.Time
 	period_end           *time.Time
@@ -114560,6 +114562,78 @@ func (m *UsageRecordMutation) ResetAmount() {
 	m.amount = nil
 }
 
+// SetCumulativeAmount sets the "cumulative_amount" field.
+func (m *UsageRecordMutation) SetCumulativeAmount(d decimal.Decimal) {
+	m.cumulative_amount = &d
+}
+
+// CumulativeAmount returns the value of the "cumulative_amount" field in the mutation.
+func (m *UsageRecordMutation) CumulativeAmount() (r decimal.Decimal, exists bool) {
+	v := m.cumulative_amount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCumulativeAmount returns the old "cumulative_amount" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldCumulativeAmount(ctx context.Context) (v decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCumulativeAmount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCumulativeAmount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCumulativeAmount: %w", err)
+	}
+	return oldValue.CumulativeAmount, nil
+}
+
+// ResetCumulativeAmount resets all changes to the "cumulative_amount" field.
+func (m *UsageRecordMutation) ResetCumulativeAmount() {
+	m.cumulative_amount = nil
+}
+
+// SetIsFinal sets the "is_final" field.
+func (m *UsageRecordMutation) SetIsFinal(b bool) {
+	m.is_final = &b
+}
+
+// IsFinal returns the value of the "is_final" field in the mutation.
+func (m *UsageRecordMutation) IsFinal() (r bool, exists bool) {
+	v := m.is_final
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsFinal returns the old "is_final" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldIsFinal(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsFinal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsFinal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsFinal: %w", err)
+	}
+	return oldValue.IsFinal, nil
+}
+
+// ResetIsFinal resets all changes to the "is_final" field.
+func (m *UsageRecordMutation) ResetIsFinal() {
+	m.is_final = nil
+}
+
 // SetCurrency sets the "currency" field.
 func (m *UsageRecordMutation) SetCurrency(s string) {
 	m.currency = &s
@@ -114787,7 +114861,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 20)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -114826,6 +114900,12 @@ func (m *UsageRecordMutation) Fields() []string {
 	}
 	if m.amount != nil {
 		fields = append(fields, usagerecord.FieldAmount)
+	}
+	if m.cumulative_amount != nil {
+		fields = append(fields, usagerecord.FieldCumulativeAmount)
+	}
+	if m.is_final != nil {
+		fields = append(fields, usagerecord.FieldIsFinal)
 	}
 	if m.currency != nil {
 		fields = append(fields, usagerecord.FieldCurrency)
@@ -114876,6 +114956,10 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.Quantity()
 	case usagerecord.FieldAmount:
 		return m.Amount()
+	case usagerecord.FieldCumulativeAmount:
+		return m.CumulativeAmount()
+	case usagerecord.FieldIsFinal:
+		return m.IsFinal()
 	case usagerecord.FieldCurrency:
 		return m.Currency()
 	case usagerecord.FieldPeriodStart:
@@ -114921,6 +115005,10 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldQuantity(ctx)
 	case usagerecord.FieldAmount:
 		return m.OldAmount(ctx)
+	case usagerecord.FieldCumulativeAmount:
+		return m.OldCumulativeAmount(ctx)
+	case usagerecord.FieldIsFinal:
+		return m.OldIsFinal(ctx)
 	case usagerecord.FieldCurrency:
 		return m.OldCurrency(ctx)
 	case usagerecord.FieldPeriodStart:
@@ -115030,6 +115118,20 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAmount(v)
+		return nil
+	case usagerecord.FieldCumulativeAmount:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCumulativeAmount(v)
+		return nil
+	case usagerecord.FieldIsFinal:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsFinal(v)
 		return nil
 	case usagerecord.FieldCurrency:
 		v, ok := value.(string)
@@ -115186,6 +115288,12 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldAmount:
 		m.ResetAmount()
+		return nil
+	case usagerecord.FieldCumulativeAmount:
+		m.ResetCumulativeAmount()
+		return nil
+	case usagerecord.FieldIsFinal:
+		m.ResetIsFinal()
 		return nil
 	case usagerecord.FieldCurrency:
 		m.ResetCurrency()

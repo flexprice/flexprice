@@ -136,6 +136,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	connectionResolutionFailed := false
 	var failureReason types.MarketplaceFailureReason
 	var providerErrorCode string
+	daily := false
 	for _, m := range subMappings {
 		conn, err := a.mappingConnection(ctx, m)
 		if err != nil {
@@ -152,6 +153,21 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 				AgreementID: m.ProviderEntityID,
 			})
 			continue
+		}
+		policy, configErr := conn.MarketplaceUsage()
+		if configErr != nil {
+			return nil, configErr
+		}
+		if policy.Daily && len(subMappings) > 1 {
+			return nil, ierr.NewError("daily marketplace flush requires a single AWS agreement").Mark(ierr.ErrValidation)
+		}
+		daily = policy.Daily
+		if input.AllowDelay && policy.FinalFlushDelay > 0 {
+			until := input.CancelAt.Add(policy.FinalFlushDelay)
+			if until.After(clock.Now()) {
+				result.DeferUntil = &until
+				return result, nil
+			}
 		}
 		prepared, err := a.mktplaceReporter.prepareMarketplaceConnection(connection.WithOwner(ctx, conn), conn)
 		if err != nil {
@@ -188,7 +204,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	// an older row can no longer be accepted by any provider, and above by cancelAt, which excludes
 	// the final record — phase 2 owns that one, and reporting it here would send it without the
 	// timestamp margin the providers require.
-	backlog, err := a.usageRecordRepo.List(ctx, &types.UsageRecordFilter{
+	backlogFilter := &types.UsageRecordFilter{
 		QueryFilter: &types.QueryFilter{
 			Sort:  lo.ToPtr("period_end"),
 			Order: lo.ToPtr(types.OrderAsc),
@@ -209,7 +225,15 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 				Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
 			},
 		},
-	})
+	}
+	if daily {
+		// Daily rows use their creation time for metering, including retries.
+		cutoff := clock.Now().Add(-backlogSubmissionWindow)
+		backlogFilter.Filters = nil
+		backlogFilter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: &cutoff}
+		backlogFilter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
+	}
+	backlog, err := a.usageRecordRepo.List(ctx, backlogFilter)
 	if err != nil {
 		a.logger.Error(ctx, "marketplace subscription flush: failed to list backlog usage records",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", input.SubscriptionID,
@@ -218,6 +242,9 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	}
 
 	for _, rec := range backlog {
+		if daily && (rec.IsFinal || rec.PeriodEnd.After(cancelAt)) {
+			continue
+		}
 		if !a.mktplaceReporter.isEligibleForReport(ctx, rec) {
 			continue
 		}
@@ -228,18 +255,18 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		}
 	}
 
-	// Phase 2: the single record covering everything from the last computed point up to cancellation.
-	computedThrough, err := a.lastComputedPeriodEnd(ctx, input.SubscriptionID, subMappings)
-	if err != nil {
-		a.logger.Error(ctx, "marketplace subscription flush: failed to determine last computed period",
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", input.SubscriptionID,
-			"error", err, "stage", "last_computed_period_end")
-		return nil, temporal.NewApplicationErrorWithCause(err.Error(), string(types.MarketplaceFailureReasonFlushFailed), err, result)
+	var finalUsageFlush *usagerecord.UsageRecord
+	if daily {
+		finalUsageFlush, err = a.dailyFinalRecord(ctx, input.SubscriptionID, cancelAt, subMappings[0].CreatedAt)
+	} else {
+		var computedThrough time.Time
+		computedThrough, err = a.lastComputedPeriodEnd(ctx, input.SubscriptionID, subMappings)
+		if err == nil {
+			finalUsageFlush, err = a.finalUsageRecord(ctx, input.SubscriptionID, computedThrough, cancelAt, environmentID)
+		}
 	}
-
-	finalUsageFlush, err := a.finalUsageRecord(ctx, input.SubscriptionID, computedThrough, cancelAt, environmentID)
 	if err != nil {
-		// already logged inside finalUsageRecord at the stage that failed
+		a.logger.Error(ctx, "marketplace subscription flush: failed to prepare final usage", "subscription_id", input.SubscriptionID, "error", err)
 		return nil, temporal.NewApplicationErrorWithCause(err.Error(), string(types.MarketplaceFailureReasonFlushFailed), err, result)
 	}
 
@@ -332,7 +359,10 @@ func (a *FlushActivities) reportRecord(
 	}
 
 	reportedRec := *rec
-	reportedRec.PeriodEnd = reportPeriodEnd
+	// Daily final records apply the same safety margin on the regular retry path.
+	if !rec.IsFinal {
+		reportedRec.PeriodEnd = reportPeriodEnd
+	}
 	reportedMarketplaces, failures := a.mktplaceReporter.reportRecordToMarketplaces(ctx, &reportedRec, reportableConns)
 	rec.Syncs = reportedRec.Syncs
 	rec.Synced = reportedRec.Synced

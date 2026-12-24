@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -11,22 +12,16 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
 	temporalModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/activity"
 )
 
-// SnapshotActivities creates the usage records that will later be reported to a marketplace. For
-// every published marketplace connection (AWS, GCP or Azure) it computes the usage of each subscription
-// holding an agreement on that marketplace
-// for the reporting window, using the same commitment- and overage-aware computation as real
-// invoicing, and writes one usage record per subscription in the subscription's own billing currency
-// — marketplace-mandated currency conversion (both AWS and GCP require USD) happens per-marketplace
-// at report time, not here. A record is provider-agnostic: it does not pin a connection_id, so if a
-// subscription is mapped to more than one marketplace, the unique index on (subscription_id,
-// period_start, period_end) collapses every connection's attempt into the same one row — the
-// reporting cron fans that single row out to every mapped marketplace itself.
+// SnapshotActivities prices each mapped subscription once. The reporter fans
+// the resulting records out to the subscription's connected marketplaces.
 type SnapshotActivities struct {
+	db                           postgres.IClient
 	subscriptionService          service.SubscriptionService
 	billingService               service.BillingService
 	connectionRepo               connection.Repository
@@ -41,6 +36,7 @@ type SnapshotActivities struct {
 // NewInvoiceSyncActivities and friends) — every dependency below already lives on it.
 func NewSnapshotActivities(params service.ServiceParams, log *logger.Logger) *SnapshotActivities {
 	return &SnapshotActivities{
+		db:                           params.DB,
 		subscriptionService:          service.NewSubscriptionService(params),
 		billingService:               service.NewBillingService(params),
 		connectionRepo:               params.ConnectionRepo,
@@ -52,13 +48,22 @@ func NewSnapshotActivities(params service.ServiceParams, log *logger.Logger) *Sn
 	}
 }
 
+type snapshotTarget struct {
+	conn           *connection.Connection
+	subscriptionID string
+	customers      map[string]bool
+}
+
 // snapshotRun is the state one MarketplaceUsageSnapshotActivity invocation accumulates across every
 // connection and provider it processes. It is created fresh per invocation and passed down the call
 // tree — never stored on SnapshotActivities itself, which is a long-lived singleton shared across
 // concurrent and successive activity invocations; a field there would leak counts between runs and
 // race across concurrent ones.
 type snapshotRun struct {
-	result *temporalModels.MarketplaceUsageSnapshotWorkflowResult
+	targets   []snapshotTarget
+	daily     map[string]bool
+	conflicts map[string]bool
+	result    *temporalModels.MarketplaceUsageSnapshotWorkflowResult
 	// seen holds the subscription IDs already counted in this run. A subscription mapped to more than
 	// one marketplace connection is walked once per connection, but must only ever be counted and
 	// processed once — Total/Succeeded then reflect distinct subscriptions snapshotted, matching the
@@ -66,9 +71,8 @@ type snapshotRun struct {
 	seen map[string]bool
 }
 
-// MarketplaceUsageSnapshotActivity is the activity entrypoint. The reporting window
-// (PeriodStart/PeriodEnd) is computed by the workflow and passed in unchanged. It processes every
-// tenant/environment that has a published marketplace connection: AWS, GCP or Azure.
+// MarketplaceUsageSnapshotActivity uses the workflow's standard window or
+// derives a customer-local day from its scheduled time for daily connections.
 func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 	ctx context.Context,
 	input temporalModels.MarketplaceUsageSnapshotActivityInput,
@@ -81,7 +85,9 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 			PeriodStart: input.PeriodStart,
 			PeriodEnd:   input.PeriodEnd,
 		},
-		seen: make(map[string]bool),
+		seen:      make(map[string]bool),
+		daily:     make(map[string]bool),
+		conflicts: make(map[string]bool),
 	}
 
 	for _, providerType := range types.MarketplaceProviders {
@@ -95,8 +101,18 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 			ctx := types.SetTenantID(ctx, conn.TenantID)
 			ctx = types.SetEnvironmentID(ctx, conn.EnvironmentID)
 			ctx = connection.WithOwner(ctx, conn)
-			a.processConnection(ctx, conn, input, run)
+			a.collectTargets(ctx, conn, run)
 		}
+	}
+
+	// A usage record is shared across providers. Reject mixed policies before
+	// writing anything so provider iteration order cannot change a charge.
+	for _, target := range run.targets {
+		conn := target.conn
+		scoped := types.SetTenantID(ctx, conn.TenantID)
+		scoped = types.SetEnvironmentID(scoped, conn.EnvironmentID)
+		scoped = connection.WithOwner(scoped, conn)
+		a.snapshotSubscription(scoped, conn.TenantID, conn.EnvironmentID, target.subscriptionID, target.customers, input, run)
 	}
 
 	// Emitted through the structured logger, not the workflow logger, so a completed run is greppable
@@ -108,18 +124,9 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 	return run.result, nil
 }
 
-// processConnection writes a usage record for each subscription holding an agreement on this
-// connection's marketplace. It resolves that marketplace's mapped customers first, then snapshots
-// each such subscription that
-// belongs to one of them. Subscriptions are scoped to this connection's own provider_type — not "any
-// marketplace" — but the resulting row itself is provider-agnostic: if the same subscription is also
-// mapped to a different marketplace, that marketplace's own pass over this loop resolves to the same
-// (subscription_id, period_start, period_end) and is absorbed by run.seen/ExistsForPeriod in
-// snapshotSubscription below, rather than writing a second row or double-counting the result.
-func (a *SnapshotActivities) processConnection(
+func (a *SnapshotActivities) collectTargets(
 	ctx context.Context,
 	conn *connection.Connection,
-	input temporalModels.MarketplaceUsageSnapshotActivityInput,
 	run *snapshotRun,
 ) {
 	tenantID := conn.TenantID
@@ -157,8 +164,14 @@ func (a *SnapshotActivities) processConnection(
 		return
 	}
 
-	for _, subMapping := range subscriptionMappings {
-		a.snapshotSubscription(ctx, tenantID, environmentID, subMapping.EntityID, mappedCustomerIDs, input, run)
+	policy, policyErr := conn.MarketplaceUsage()
+	for _, m := range subscriptionMappings {
+		id := m.EntityID
+		if previous, ok := run.daily[id]; policyErr != nil || (ok && previous != policy.Daily) {
+			run.conflicts[id] = true
+		}
+		run.daily[id] = policy.Daily
+		run.targets = append(run.targets, snapshotTarget{conn: conn, subscriptionID: id, customers: mappedCustomerIDs})
 	}
 }
 
@@ -205,21 +218,49 @@ func (a *SnapshotActivities) snapshotSubscription(
 
 	run.result.Total++
 
-	// The reporting window is deterministic per scheduled run, so a matching row means an earlier
-	// Temporal attempt for this exact activity call already wrote it (activity retries re-run the
-	// whole loop, including subscriptions a prior attempt already finished). Skip re-computing and
-	// re-inserting it — this is what makes the activity safe to retry.
-	alreadyExists, err := a.usageRecordRepo.ExistsForPeriod(ctx, sub.ID, input.PeriodStart, input.PeriodEnd)
-	if err != nil {
-		a.logger.Error(ctx, "marketplace usage snapshot: failed to check for an existing usage record",
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "check_existing")
+	if run.conflicts[sub.ID] {
+		a.logger.Error(ctx, "cannot calculate marketplace usage", "subscription_id", sub.ID, "error", "invalid or conflicting marketplace policies")
 		run.result.Failed++
 		return
 	}
-	if alreadyExists {
-		run.result.Succeeded++
-		return
+	daily := run.daily[sub.ID]
+	customerExternalID := ""
+	if daily {
+		cust, err := a.customerRepo.Get(ctx, sub.CustomerID)
+		if err != nil || cust == nil {
+			a.logger.Error(ctx, "cannot determine daily usage customer", "subscription_id", sub.ID, "error", err)
+			run.result.Failed++
+			return
+		}
+		customerExternalID = cust.ExternalID
+		scheduled := input.ScheduledTime
+		if scheduled.IsZero() {
+			// Older workflow histories carry only the standard window.
+			scheduled = input.PeriodEnd.Add(4 * time.Hour)
+		}
+		input.PeriodStart, input.PeriodEnd, err = previousLocalDay(scheduled, cust.Timezone)
+		if err != nil {
+			a.logger.Error(ctx, "invalid daily usage timezone", "subscription_id", sub.ID, "error", err)
+			run.result.Failed++
+			return
+		}
+	} else {
+		// The reporting window is deterministic per scheduled run, so a matching row means an earlier
+		// Temporal attempt for this exact activity call already wrote it (activity retries re-run the
+		// whole loop, including subscriptions a prior attempt already finished). Skip re-computing and
+		// re-inserting it — this is what makes the activity safe to retry.
+		alreadyExists, err := a.usageRecordRepo.ExistsForPeriod(ctx, sub.ID, input.PeriodStart, input.PeriodEnd)
+		if err != nil {
+			a.logger.Error(ctx, "marketplace usage snapshot: failed to check for an existing usage record",
+				"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
+				"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "check_existing")
+			run.result.Failed++
+			return
+		}
+		if alreadyExists {
+			run.result.Succeeded++
+			return
+		}
 	}
 
 	usageResp, err := a.subscriptionService.GetMeterUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
@@ -251,9 +292,10 @@ func (a *SnapshotActivities) snapshotSubscription(
 	// UsageRecord stores the subscription's native currency as the source of truth — this table is
 	// shared across marketplaces (AWS/Azure/GCP), so any marketplace-mandated currency conversion
 	// (AWS and GCP both require USD) happens per-marketplace at report time, not here.
-	customerExternalID := ""
-	if cust, custErr := a.customerRepo.Get(ctx, sub.CustomerID); custErr == nil && cust != nil {
-		customerExternalID = cust.ExternalID
+	if !daily {
+		if cust, custErr := a.customerRepo.Get(ctx, sub.CustomerID); custErr == nil && cust != nil {
+			customerExternalID = cust.ExternalID
+		}
 	}
 
 	rec := &usagerecord.UsageRecord{
@@ -271,7 +313,12 @@ func (a *SnapshotActivities) snapshotSubscription(
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
 
-	if err := a.usageRecordRepo.Create(ctx, rec); err != nil {
+	if daily {
+		err = a.recordDailyIncrease(ctx, rec)
+	} else {
+		err = a.usageRecordRepo.Create(ctx, rec)
+	}
+	if err != nil {
 		a.logger.Error(ctx, "marketplace usage snapshot: failed to create usage record",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
 			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "create_usage_record")

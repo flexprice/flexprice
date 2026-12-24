@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
@@ -11,7 +12,8 @@ import (
 
 // InMemoryUsageRecordStore is an in-memory implementation of usagerecord.Repository for tests.
 type InMemoryUsageRecordStore struct {
-	store *InMemoryStore[*usagerecord.UsageRecord]
+	createMu sync.Mutex
+	store    *InMemoryStore[*usagerecord.UsageRecord]
 }
 
 func NewInMemoryUsageRecordStore() *InMemoryUsageRecordStore {
@@ -31,10 +33,18 @@ func (s *InMemoryUsageRecordStore) Create(ctx context.Context, rec *usagerecord.
 		rec.Syncs = map[string]types.UsageRecordSyncEntry{}
 	}
 
-	// Enforces the table's unique key on (tenant, environment, subscription, period_start,
-	// period_end), so callers relying on the already-exists error behave as they do against Postgres.
-	exists, _ := s.ExistsForPeriod(ctx, rec.SubscriptionID, rec.PeriodStart, rec.PeriodEnd)
-	if exists {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	filter := types.NewNoLimitUsageRecordFilter()
+	filter.SubscriptionID, filter.PeriodStart, filter.PeriodEnd = rec.SubscriptionID, &rec.PeriodStart, &rec.PeriodEnd
+	records, err := s.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	for _, prev := range records {
+		if !prev.CumulativeAmount.Equal(rec.CumulativeAmount) {
+			continue
+		}
 		return ierr.NewError("usage record already exists for this subscription and period").
 			WithReportableDetails(map[string]any{
 				"subscription_id": rec.SubscriptionID,
@@ -74,7 +84,7 @@ func (s *InMemoryUsageRecordStore) ListUnsynced(ctx context.Context, tenantID, e
 			r.EnvironmentID == environmentID &&
 			!r.Synced &&
 			r.Status == types.StatusPublished &&
-			!r.PeriodEnd.Before(cutoff)
+			!r.AWSUsageTime().Before(cutoff)
 	}
 	items, err := s.store.List(ctx, nil, filterFn, nil)
 	if err != nil {
@@ -242,6 +252,8 @@ func copyUsageRecord(r *usagerecord.UsageRecord) *usagerecord.UsageRecord {
 		SubscriptionID:     r.SubscriptionID,
 		PlanID:             r.PlanID,
 		Quantity:           r.Quantity,
+		CumulativeAmount:   r.CumulativeAmount,
+		IsFinal:            r.IsFinal,
 		Amount:             r.Amount,
 		Currency:           r.Currency,
 		PeriodStart:        r.PeriodStart,

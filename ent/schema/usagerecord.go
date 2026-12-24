@@ -76,6 +76,13 @@ func (UsageRecord) Fields() []ent.Field {
 			}).
 			Default(decimal.Zero),
 
+		// Daily increases carry the running billable total. Zero preserves one
+		// published record per window for standard snapshots and final flushes.
+		field.Other("cumulative_amount", decimal.Decimal{}).
+			SchemaType(map[string]string{"postgres": "numeric(20,8)"}).
+			Default(decimal.Zero).
+			Annotations(entsql.Default("0")),
+		field.Bool("is_final").Default(false),
 		field.String("currency").
 			SchemaType(map[string]string{
 				"postgres": "varchar(10)",
@@ -110,7 +117,8 @@ func (UsageRecord) Indexes() []ent.Index {
 		// The reporting cron's hot query: this tenant's unsynced rows.
 		index.Fields("tenant_id", "environment_id", "synced"),
 		// The snapshot cron's idempotency guarantee.
-		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end").
+		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end", "cumulative_amount").
+			StorageKey("usage_records_published_window_total").
 			Unique().
 			Annotations(entsql.IndexWhere("((status)::text = 'published'::text)")),
 	}

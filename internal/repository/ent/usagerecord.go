@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
@@ -64,6 +66,8 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		SetPlanID(rec.PlanID).
 		SetQuantity(rec.Quantity).
 		SetAmount(rec.Amount).
+		SetCumulativeAmount(rec.CumulativeAmount).
+		SetIsFinal(rec.IsFinal).
 		SetCurrency(rec.Currency).
 		SetPeriodStart(rec.PeriodStart).
 		SetPeriodEnd(rec.PeriodEnd).
@@ -143,13 +147,17 @@ func (r *usageRecordRepository) ListUnsynced(ctx context.Context, tenantID, envi
 	})
 	defer FinishSpan(span)
 
+	cutoff := clock.Now().Add(-submissionWindow)
 	records, err := client.UsageRecord.Query().
 		Where(
 			usagerecord.TenantID(tenantID),
 			usagerecord.EnvironmentID(environmentID),
 			usagerecord.Synced(false),
 			usagerecord.StatusEQ(string(types.StatusPublished)),
-			usagerecord.PeriodEndGTE(clock.Now().Add(-submissionWindow)),
+			usagerecord.Or(
+				usagerecord.And(usagerecord.CumulativeAmountEQ(decimal.Zero), usagerecord.PeriodEndGTE(cutoff)),
+				usagerecord.And(usagerecord.CumulativeAmountNEQ(decimal.Zero), usagerecord.CreatedAtGT(cutoff)),
+			),
 		).
 		All(ctx)
 

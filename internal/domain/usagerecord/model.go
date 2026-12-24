@@ -20,6 +20,8 @@ type UsageRecord struct {
 	CustomerExternalID string                                `db:"customer_external_id" json:"customer_external_id"`
 	SubscriptionID     string                                `db:"subscription_id" json:"subscription_id"`
 	PlanID             string                                `db:"plan_id" json:"plan_id"`
+	CumulativeAmount   decimal.Decimal                       `db:"cumulative_amount" json:"-"`
+	IsFinal            bool                                  `db:"is_final" json:"-"`
 	Quantity           decimal.Decimal                       `db:"quantity" json:"quantity" swaggertype:"string"`
 	Amount             decimal.Decimal                       `db:"amount" json:"amount" swaggertype:"string"`
 	Currency           string                                `db:"currency" json:"currency"`
@@ -29,6 +31,18 @@ type UsageRecord struct {
 	Syncs              map[string]types.UsageRecordSyncEntry `db:"syncs" json:"syncs"`
 	EnvironmentID      string                                `db:"environment_id" json:"environment_id"`
 	types.BaseModel
+}
+
+// AWSUsageTime depends on the persisted record, so retries keep the original
+// metering hour even if the connection policy changes.
+func (r *UsageRecord) AWSUsageTime() time.Time {
+	if r.IsFinal {
+		return r.PeriodEnd.Add(-time.Second)
+	}
+	if r.CumulativeAmount.IsPositive() {
+		return r.CreatedAt
+	}
+	return r.PeriodEnd
 }
 
 // FromEnt converts an ent.UsageRecord to the domain UsageRecord.
@@ -46,6 +60,8 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 		CustomerExternalID: e.CustomerExternalID,
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
+		CumulativeAmount:   e.CumulativeAmount,
+		IsFinal:            e.IsFinal,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,
 		Currency:           e.Currency,
