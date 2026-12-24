@@ -109,6 +109,16 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 			timeFilter(kolkata, next.EffectiveFrom, "08:00", "20:00"),
 			MeterTimeFilters{first, imminent, timeFilter(kolkata, next.EffectiveFrom, "08:00", "20:00")},
 		},
+		{
+			"schedules the same times in another timezone after a change about to apply", MeterTimeFilters{first, imminent}, now,
+			timeFilter(newYork, nil, "08:00", "20:00"),
+			MeterTimeFilters{first, imminent, timeFilter(newYork, at("2026-12-25T00:00:00-05:00"), "08:00", "20:00")},
+		},
+		{
+			"stores the hours in force written another way", MeterTimeFilters{first, pending}, now,
+			timeFilter(kolkata, nil, "08:00", "12:00", "12:00", "20:00"),
+			MeterTimeFilters{first, timeFilter(kolkata, next.EffectiveFrom, "08:00", "12:00", "12:00", "20:00")},
+		},
 		{"the filter in force cancels a pending change", MeterTimeFilters{first, pending}, now, timeFilter(kolkata, nil, "08:00", "20:00"), MeterTimeFilters{first}},
 		{"all day cancels a first pending change", MeterTimeFilters{pending}, now, timeFilter(kolkata, nil), MeterTimeFilters{}},
 		{
@@ -156,6 +166,13 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 		{"windows left out", MeterTimeFilters{first}, MeterTimeFilter{Timezone: kolkata}},
 		{"cancelling a change about to apply", MeterTimeFilters{first, imminent}, timeFilter(kolkata, nil, "08:00", "20:00")},
 		{"cancelling a first change about to apply", MeterTimeFilters{imminent}, timeFilter(kolkata, nil)},
+		{
+			"cancelling a change about to apply with the windows reordered",
+			MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "12:00", "18:00", "20:00"), imminent},
+			timeFilter(kolkata, nil, "18:00", "20:00", "08:00", "12:00"),
+		},
+		{"cancelling a change about to apply with a window split", MeterTimeFilters{first, imminent}, timeFilter(kolkata, nil, "08:00", "12:00", "12:00", "20:00")},
+		{"cancelling a first change about to apply with windows for all day", MeterTimeFilters{imminent}, timeFilter(kolkata, nil, "00:00", "12:00", "12:00", "00:00")},
 	} {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
 			_, err := tc.history.Schedule(tc.next, now)

@@ -108,11 +108,14 @@ func (f MeterTimeFilter) ValidateInitial() error {
 }
 
 func (f MeterTimeFilter) matches(t time.Time) bool {
+	local := t.In(LoadTimezone(f.Timezone))
+	return f.countsMinute(local.Hour()*60 + local.Minute())
+}
+
+func (f MeterTimeFilter) countsMinute(minute int) bool {
 	if len(f.Windows) == 0 {
 		return true
 	}
-	local := t.In(LoadTimezone(f.Timezone))
-	minute := local.Hour()*60 + local.Minute()
 	for _, window := range f.Windows {
 		start, end, err := window.Minutes()
 		if err != nil {
@@ -194,10 +197,11 @@ func (fs MeterTimeFilters) Schedule(next MeterTimeFilter, now time.Time) (MeterT
 		}
 	}
 
-	if kept.inForceAt(effectiveFrom).sameHours(next) {
+	upcoming := kept.inForceAt(effectiveFrom)
+	if upcoming.sameWindows(next) {
 		return kept, nil
 	}
-	if undated && fs.inForceAt(now).sameHours(next) {
+	if undated && fs.inForceAt(now).sameHours(next) && !upcoming.sameHours(next) {
 		return nil, ierr.NewError("scheduled time filter change can no longer be cancelled").
 			WithHint("The scheduled change starts in less than 15 minutes, so it can no longer be cancelled. To return to the current hours after it, set the date they apply from.").
 			WithReportableDetails(map[string]any{"earliest": earliest}).
@@ -206,11 +210,24 @@ func (fs MeterTimeFilters) Schedule(next MeterTimeFilter, now time.Time) (MeterT
 	return append(kept, next), nil
 }
 
-func (f MeterTimeFilter) sameHours(other MeterTimeFilter) bool {
+func (f MeterTimeFilter) sameWindows(other MeterTimeFilter) bool {
 	if len(f.Windows) == 0 && len(other.Windows) == 0 {
 		return true
 	}
 	return f.Timezone == other.Timezone && slices.Equal(f.Windows, other.Windows)
+}
+
+// sameHours reports whether both filters count the same minutes, however their windows are written.
+func (f MeterTimeFilter) sameHours(other MeterTimeFilter) bool {
+	allDay := true
+	for minute := range minutesPerDay {
+		counts := f.countsMinute(minute)
+		if counts != other.countsMinute(minute) {
+			return false
+		}
+		allDay = allDay && counts
+	}
+	return allDay || f.Timezone == other.Timezone
 }
 
 func nextLocalMidnight(earliest time.Time, timezone string) time.Time {
