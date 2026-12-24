@@ -236,53 +236,80 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 func TestSnapshotConnectionPolicy(t *testing.T) {
 	at := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
 	input := models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}
-	for _, daily := range []bool{false, true} {
-		f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, nil, nil, nil)
-		f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
-		if daily {
-			f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": types.MarketplaceUsagePolicyDaily}}
-		}
-		require.NoError(t, f.connStore.Update(f.ctx, f.conn))
-		customers := testutil.NewInMemoryCustomerStore()
-		require.NoError(t, customers.Create(f.ctx, &customer.Customer{
-			ID: "cust_1", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(f.ctx),
-		}))
-		log := logger.NewNoopLogger()
-		source := &dailyUsageSource{}
-		store := testutil.NewInMemoryUsageRecordStore()
-		a := &SnapshotActivities{
-			db:                           testutil.NewMockPostgresClient(log),
-			logger:                       log,
-			connectionRepo:               f.connStore,
-			entityIntegrationMappingRepo: f.mappingStore,
-			subscriptionRepo:             f.subStore,
-			customerRepo:                 customers,
-			usageRecordRepo:              store,
-			subscriptionService:          source,
-			billingService:               &dailyBilling{totals: []string{"5", "5"}},
-		}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		env.RegisterActivity(a.MarketplaceUsageSnapshotActivity)
-		for range 2 {
-			_, err := env.ExecuteActivity(a.MarketplaceUsageSnapshotActivity, input)
+	end := time.Date(2026, 2, 1, 18, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name       string
+		daily      bool
+		registered time.Time
+		skip       bool
+	}{
+		{"standard window", false, end.Add(-48 * time.Hour), false},
+		{"full local day", true, end.Add(-24 * time.Hour), false},
+		{"first partial day", true, end.Add(-5 * time.Hour), false},
+		{"registered at day end", true, end, true},
+		{"registered after day end", true, end.Add(time.Hour), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, nil, nil, nil)
+			f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
+			mapping, err := f.mappingStore.Get(f.ctx, "eim_subs_1")
 			require.NoError(t, err)
-		}
-		records, err := store.List(f.ctx, types.NewNoLimitUsageRecordFilter())
-		require.NoError(t, err)
-		require.Len(t, records, 1)
-		rec := records[0]
-		if daily {
-			require.Len(t, source.windows, 2)
-			require.Equal(t, rec.CreatedAt, rec.ReportingTimestamp)
-			require.Equal(t, "5", rec.Amount.String())
-			require.Equal(t, "2026-01-31T18:30:00Z", rec.PeriodStart.Format(time.RFC3339))
-			require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
-		} else {
-			require.Len(t, source.windows, 1)
-			require.Equal(t, rec.PeriodEnd, rec.ReportingTimestamp)
-			require.Equal(t, "2026-02-02T02:00:00Z", rec.PeriodStart.Format(time.RFC3339))
-			require.Equal(t, "2026-02-02T08:00:00Z", rec.PeriodEnd.Format(time.RFC3339))
-		}
+			mapping.CreatedAt = tc.registered
+			require.NoError(t, f.mappingStore.Update(f.ctx, mapping))
+			if tc.daily {
+				f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": types.MarketplaceUsagePolicyDaily}}
+			}
+			require.NoError(t, f.connStore.Update(f.ctx, f.conn))
+			customers := testutil.NewInMemoryCustomerStore()
+			require.NoError(t, customers.Create(f.ctx, &customer.Customer{
+				ID: "cust_1", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(f.ctx),
+			}))
+			log := logger.NewNoopLogger()
+			source := &dailyUsageSource{}
+			store := testutil.NewInMemoryUsageRecordStore()
+			a := &SnapshotActivities{
+				db:                           testutil.NewMockPostgresClient(log),
+				logger:                       log,
+				connectionRepo:               f.connStore,
+				entityIntegrationMappingRepo: f.mappingStore,
+				subscriptionRepo:             f.subStore,
+				customerRepo:                 customers,
+				usageRecordRepo:              store,
+				subscriptionService:          source,
+				billingService:               &dailyBilling{totals: []string{"5", "5"}},
+			}
+			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
+			env.RegisterActivity(a.MarketplaceUsageSnapshotActivity)
+			for range 2 {
+				_, err := env.ExecuteActivity(a.MarketplaceUsageSnapshotActivity, input)
+				require.NoError(t, err)
+			}
+			records, err := store.List(f.ctx, types.NewNoLimitUsageRecordFilter())
+			require.NoError(t, err)
+			if tc.skip {
+				require.Empty(t, source.windows)
+				require.Empty(t, records)
+				return
+			}
+			require.Len(t, records, 1)
+			rec := records[0]
+			if tc.daily {
+				require.Len(t, source.windows, 2)
+				for _, window := range source.windows {
+					require.Equal(t, tc.registered, window[0])
+					require.Equal(t, end, window[1])
+				}
+				require.Equal(t, rec.CreatedAt, rec.ReportingTimestamp)
+				require.Equal(t, "5", rec.Amount.String())
+				require.Equal(t, "2026-01-31T18:30:00Z", rec.PeriodStart.Format(time.RFC3339))
+				require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
+			} else {
+				require.Len(t, source.windows, 1)
+				require.Equal(t, rec.PeriodEnd, rec.ReportingTimestamp)
+				require.Equal(t, "2026-02-02T02:00:00Z", rec.PeriodStart.Format(time.RFC3339))
+				require.Equal(t, "2026-02-02T08:00:00Z", rec.PeriodEnd.Format(time.RFC3339))
+			}
+		})
 	}
 }
 
