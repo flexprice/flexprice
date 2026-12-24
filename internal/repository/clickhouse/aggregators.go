@@ -301,19 +301,19 @@ func buildTimeFilterCondition(filters types.MeterTimeFilters) (string, []interfa
 	var periods []string
 	var args []interface{}
 	if first := filters[0].EffectiveFrom; first != nil {
-		periods = append(periods, "timestamp < ?")
-		args = append(args, first.UTC())
+		periods = append(periods, "timestamp < "+millisParam)
+		args = append(args, first.UnixMilli())
 	}
 
 	for i, filter := range filters {
 		var conditions []string
 		if filter.EffectiveFrom != nil {
-			conditions = append(conditions, "timestamp >= ?")
-			args = append(args, filter.EffectiveFrom.UTC())
+			conditions = append(conditions, "timestamp >= "+millisParam)
+			args = append(args, filter.EffectiveFrom.UnixMilli())
 		}
 		if i+1 < len(filters) {
-			conditions = append(conditions, "timestamp < ?")
-			args = append(args, filters[i+1].EffectiveFrom.UTC())
+			conditions = append(conditions, "timestamp < "+millisParam)
+			args = append(args, filters[i+1].EffectiveFrom.UnixMilli())
 		}
 		if len(filter.Windows) > 0 {
 			windows, windowArgs := buildTimeWindowCondition(filter)

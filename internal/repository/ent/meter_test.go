@@ -31,7 +31,7 @@ func TestMeterUpdateReadsLockedRow(t *testing.T) {
 	created := &domainMeter.Meter{
 		ID:          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
 		Name:        "Peak tokens",
-		EventName:   "tokens",
+		EventName:   types.GenerateUUID(),
 		Aggregation: domainMeter.Aggregation{Type: types.AggregationCount},
 		TimeFilters: types.MeterTimeFilters{window("08:00", "20:00", nil)},
 		ResetUsage:  types.ResetUsageBillingPeriod,
@@ -62,7 +62,7 @@ func TestMeterUpdateReadsLockedRow(t *testing.T) {
 		return repo.UpdateMeter(txCtx, locked)
 	}))
 
-	matching, err := repo.GetMatchingMetersByEventName(ctx, "tokens")
+	matching, err := repo.GetMatchingMetersByEventName(ctx, created.EventName)
 	require.NoError(t, err)
 	require.Len(t, matching, 1)
 	require.Equal(t, want, matching[0].TimeFilters)
