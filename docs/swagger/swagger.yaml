@@ -17857,6 +17857,7 @@ definitions:
     - checkout_session
     - payment_method
     - price
+    - product
     - event
     - commitment
     - billing_term
@@ -17880,6 +17881,7 @@ definitions:
     - SystemEntityTypeCheckoutSession
     - SystemEntityTypePaymentMethod
     - SystemEntityTypePrice
+    - SystemEntityTypeProduct
     - SystemEntityTypeEvent
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
