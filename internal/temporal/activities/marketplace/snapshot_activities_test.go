@@ -20,7 +20,7 @@ import (
 func TestSnapshotSubscription_SkipsCancelled(t *testing.T) {
 	const customerID = "cust_snapshot"
 	periodStart := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
-	input := temporalModels.MarketplaceUsageSnapshotActivityInput{PeriodStart: periodStart, PeriodEnd: periodStart.Add(6 * time.Hour)}
+	input := temporalModels.MarketplaceUsageSnapshotActivityInput{ScheduledTime: periodStart.Add(10 * time.Hour)}
 
 	tests := []struct {
 		name          string
@@ -48,8 +48,8 @@ func TestSnapshotSubscription_SkipsCancelled(t *testing.T) {
 			require.NoError(t, usageRecordStore.Create(ctx, &usagerecord.UsageRecord{
 				ID:             "rec_" + subscriptionID,
 				SubscriptionID: subscriptionID,
-				PeriodStart:    input.PeriodStart,
-				PeriodEnd:      input.PeriodEnd,
+				PeriodStart:    periodStart,
+				PeriodEnd:      periodStart.Add(6 * time.Hour),
 				EnvironmentID:  types.GetEnvironmentID(ctx),
 				BaseModel:      types.GetDefaultBaseModel(ctx),
 			}))
@@ -109,10 +109,10 @@ func TestSnapshotTargetAcrossConnections(t *testing.T) {
 			}
 			store := testutil.NewInMemoryUsageRecordStore()
 			end := time.Date(2026, 12, 15, 6, 0, 0, 0, time.UTC)
-			input := temporalModels.MarketplaceUsageSnapshotActivityInput{PeriodStart: end.Add(-6 * time.Hour), PeriodEnd: end}
+			input := temporalModels.MarketplaceUsageSnapshotActivityInput{ScheduledTime: end.Add(4 * time.Hour)}
 			require.NoError(t, store.Create(f.ctx, &usagerecord.UsageRecord{
 				ID: "existing", SubscriptionID: "subs_1", BaseModel: types.GetDefaultBaseModel(f.ctx),
-				PeriodStart: input.PeriodStart, PeriodEnd: end,
+				PeriodStart: end.Add(-6 * time.Hour), PeriodEnd: end,
 			}))
 			a := &SnapshotActivities{
 				subscriptionRepo: f.subStore, entityIntegrationMappingRepo: f.mappingStore,

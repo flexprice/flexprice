@@ -16,6 +16,7 @@ import (
 	temporalModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 )
 
 // SnapshotActivities prices each mapped subscription once. The reporter fans
@@ -66,25 +67,18 @@ type snapshotRun struct {
 	result  *temporalModels.MarketplaceUsageSnapshotWorkflowResult
 }
 
-// MarketplaceUsageSnapshotActivity uses the workflow's standard window or
-// derives a customer-local day from its scheduled time for daily connections.
+// MarketplaceUsageSnapshotActivity resolves each subscription's window from its connection policy.
 func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 	ctx context.Context,
 	input temporalModels.MarketplaceUsageSnapshotActivityInput,
 ) (*temporalModels.MarketplaceUsageSnapshotWorkflowResult, error) {
-	log := activity.GetLogger(ctx)
-	log.Info("Starting MarketplaceUsageSnapshotActivity", "period_start", input.PeriodStart, "period_end", input.PeriodEnd)
-
-	// Older workflow histories carry only the standard window.
 	if input.ScheduledTime.IsZero() {
-		input.ScheduledTime = input.PeriodEnd.Add(4 * time.Hour)
+		return nil, temporal.NewNonRetryableApplicationError("marketplace snapshot requires scheduled_time", "InvalidInput", nil)
 	}
+	activity.GetLogger(ctx).Info("Starting MarketplaceUsageSnapshotActivity", "scheduled_time", input.ScheduledTime)
 
 	run := &snapshotRun{
-		result: &temporalModels.MarketplaceUsageSnapshotWorkflowResult{
-			PeriodStart: input.PeriodStart,
-			PeriodEnd:   input.PeriodEnd,
-		},
+		result:  &temporalModels.MarketplaceUsageSnapshotWorkflowResult{ScheduledTime: input.ScheduledTime},
 		targets: make(map[string]*snapshotTarget),
 	}
 
@@ -113,7 +107,7 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 	// under the same prefix as this activity's failures. Without it a healthy run produces no
 	// marketplace-prefixed line at all, since every other line here is an error.
 	a.logger.Info(ctx, "marketplace usage snapshot: completed",
-		"period_start", input.PeriodStart, "period_end", input.PeriodEnd,
+		"scheduled_time", input.ScheduledTime,
 		"total", run.result.Total, "succeeded", run.result.Succeeded, "failed", run.result.Failed)
 	return run.result, nil
 }
@@ -192,7 +186,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 		if err != nil {
 			a.logger.Error(scoped, "marketplace usage snapshot: failed to load subscription",
 				"tenant_id", conn.TenantID, "environment_id", conn.EnvironmentID, "subscription_id", subscriptionID,
-				"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "get_subscription")
+				"scheduled_time", input.ScheduledTime, "error", err, "stage", "get_subscription")
 			loadFailed = true
 			continue
 		}
@@ -204,7 +198,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 		if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 			a.logger.Info(scoped, "marketplace usage snapshot: skipping cancelled subscription",
 				"tenant_id", conn.TenantID, "environment_id", conn.EnvironmentID, "subscription_id", sub.ID,
-				"period_start", input.PeriodStart, "period_end", input.PeriodEnd)
+				"scheduled_time", input.ScheduledTime)
 			return
 		}
 
@@ -231,6 +225,7 @@ func (a *SnapshotActivities) recordSnapshot(
 	run *snapshotRun,
 ) {
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	var periodStart, periodEnd time.Time
 	daily := policy == types.MarketplaceUsagePolicyDaily
 	customerExternalID := ""
 	if daily {
@@ -241,22 +236,26 @@ func (a *SnapshotActivities) recordSnapshot(
 			return
 		}
 		customerExternalID = cust.ExternalID
-		input.PeriodStart, input.PeriodEnd, err = previousLocalDay(input.ScheduledTime, cust.Timezone)
+		periodStart, periodEnd, err = previousLocalDay(input.ScheduledTime, cust.Timezone)
 		if err != nil {
 			a.logger.Error(ctx, "invalid daily usage timezone", "subscription_id", sub.ID, "error", err)
 			run.result.Failed++
 			return
 		}
 	} else {
+		// Allow four hours for ingestion before closing the standard six-hour window.
+		periodEnd = input.ScheduledTime.Add(-4 * time.Hour)
+		periodStart = periodEnd.Add(-6 * time.Hour)
+
 		// The reporting window is deterministic per scheduled run, so a matching row means an earlier
 		// Temporal attempt for this exact activity call already wrote it (activity retries re-run the
 		// whole loop, including subscriptions a prior attempt already finished). Skip re-computing and
 		// re-inserting it — this is what makes the activity safe to retry.
-		alreadyExists, err := a.usageRecordRepo.ExistsForPeriod(ctx, sub.ID, input.PeriodStart, input.PeriodEnd)
+		alreadyExists, err := a.usageRecordRepo.ExistsForPeriod(ctx, sub.ID, periodStart, periodEnd)
 		if err != nil {
 			a.logger.Error(ctx, "marketplace usage snapshot: failed to check for an existing usage record",
 				"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
-				"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "check_existing")
+				"period_start", periodStart, "period_end", periodEnd, "error", err, "stage", "check_existing")
 			run.result.Failed++
 			return
 		}
@@ -266,28 +265,41 @@ func (a *SnapshotActivities) recordSnapshot(
 		}
 	}
 
+	a.priceAndStoreSnapshot(ctx, sub, policy, customerExternalID, periodStart, periodEnd, run)
+}
+
+func (a *SnapshotActivities) priceAndStoreSnapshot(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	policy types.MarketplaceUsagePolicy,
+	customerExternalID string,
+	periodStart, periodEnd time.Time,
+	run *snapshotRun,
+) {
+	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	daily := policy == types.MarketplaceUsagePolicyDaily
 	usageResp, err := a.subscriptionService.GetMeterUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
 		SubscriptionID: sub.ID,
-		StartTime:      input.PeriodStart,
-		EndTime:        input.PeriodEnd,
+		StartTime:      periodStart,
+		EndTime:        periodEnd,
 		Source:         string(types.UsageSourceInvoiceCreation),
 	})
 	if err != nil {
 		a.logger.Error(ctx, "marketplace usage snapshot: failed to compute meter usage",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "get_meter_usage")
+			"period_start", periodStart, "period_end", periodEnd, "error", err, "stage", "get_meter_usage")
 		run.result.Failed++
 		return
 	}
 
 	_, totalAmount, err := a.billingService.CalculateMeterUsageCharges(
-		ctx, sub, usageResp, input.PeriodStart, input.PeriodEnd, types.UsageSourceInvoiceCreation,
+		ctx, sub, usageResp, periodStart, periodEnd, types.UsageSourceInvoiceCreation,
 		nil,
 	)
 	if err != nil {
 		a.logger.Error(ctx, "marketplace usage snapshot: failed to calculate charges",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "calculate_charges")
+			"period_start", periodStart, "period_end", periodEnd, "error", err, "stage", "calculate_charges")
 		run.result.Failed++
 		return
 	}
@@ -309,9 +321,9 @@ func (a *SnapshotActivities) recordSnapshot(
 		PlanID:             sub.PlanID,
 		Amount:             totalAmount,
 		Currency:           usageResp.Currency,
-		PeriodStart:        input.PeriodStart,
-		PeriodEnd:          input.PeriodEnd,
-		ReportingTimestamp: input.PeriodEnd,
+		PeriodStart:        periodStart,
+		PeriodEnd:          periodEnd,
+		ReportingTimestamp: periodEnd,
 		Synced:             false,
 		EnvironmentID:      environmentID,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
@@ -325,7 +337,7 @@ func (a *SnapshotActivities) recordSnapshot(
 	if err != nil {
 		a.logger.Error(ctx, "marketplace usage snapshot: failed to create usage record",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID, "customer_id", sub.CustomerID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "create_usage_record")
+			"period_start", periodStart, "period_end", periodEnd, "error", err, "stage", "create_usage_record")
 		run.result.Failed++
 		return
 	}

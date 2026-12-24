@@ -235,11 +235,7 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 
 func TestSnapshotConnectionPolicy(t *testing.T) {
 	at := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
-	input := models.MarketplaceUsageSnapshotActivityInput{
-		ScheduledTime: at,
-		PeriodStart:   at.Add(-10 * time.Hour),
-		PeriodEnd:     at.Add(-4 * time.Hour),
-	}
+	input := models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}
 	for _, daily := range []bool{false, true} {
 		f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, nil, nil, nil)
 		f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
@@ -279,11 +275,13 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 			require.Len(t, source.windows, 2)
 			require.Equal(t, rec.CreatedAt, rec.ReportingTimestamp)
 			require.Equal(t, "5", rec.Amount.String())
+			require.Equal(t, "2026-01-31T18:30:00Z", rec.PeriodStart.Format(time.RFC3339))
 			require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
 		} else {
 			require.Len(t, source.windows, 1)
 			require.Equal(t, rec.PeriodEnd, rec.ReportingTimestamp)
-			require.Equal(t, input.PeriodEnd, rec.PeriodEnd)
+			require.Equal(t, "2026-02-02T02:00:00Z", rec.PeriodStart.Format(time.RFC3339))
+			require.Equal(t, "2026-02-02T08:00:00Z", rec.PeriodEnd.Format(time.RFC3339))
 		}
 	}
 }

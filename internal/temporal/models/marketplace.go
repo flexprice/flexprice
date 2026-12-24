@@ -9,32 +9,20 @@ import (
 
 // ===================== MarketplaceUsageSnapshot (Cron A, every 6h) =====================
 
-// MarketplaceUsageSnapshotWorkflowInput is the input for the snapshot cron. It is empty: the
-// reporting window is derived inside the workflow from the run's scheduled time.
+// MarketplaceUsageSnapshotWorkflowInput is empty because Temporal supplies the schedule.
 type MarketplaceUsageSnapshotWorkflowInput struct{}
 
-// MarketplaceUsageSnapshotActivityInput carries the reporting window computed by the workflow.
+// MarketplaceUsageSnapshotActivityInput anchors all policy windows to the same run.
 type MarketplaceUsageSnapshotActivityInput struct {
-	ScheduledTime time.Time `json:"scheduled_time,omitempty"`
-	PeriodStart   time.Time `json:"period_start"`
-	PeriodEnd     time.Time `json:"period_end"`
+	ScheduledTime time.Time `json:"scheduled_time"`
 }
 
-// MarketplaceUsageSnapshotWorkflowResult captures outcome metrics. Total counts distinct
-// subscriptions walked; Succeeded counts those that now have a usage record for the window (whether
-// this run wrote it or found one already there); Failed counts those that could not be snapshotted.
-// The window is echoed back so a run's output is self-describing in the Temporal UI without having
-// to cross-reference the schedule's fire time.
-//
-// Counts only, no id lists: a run walks every marketplace subscription in the deployment, so naming
-// them would write an unbounded list into Temporal's workflow history. The per-subscription detail
-// lives in the logs, keyed by subscription_id.
+// MarketplaceUsageSnapshotWorkflowResult summarizes a run across different reporting windows.
 type MarketplaceUsageSnapshotWorkflowResult struct {
-	Total       int       `json:"total"`
-	Succeeded   int       `json:"succeeded"`
-	Failed      int       `json:"failed"`
-	PeriodStart time.Time `json:"period_start"`
-	PeriodEnd   time.Time `json:"period_end"`
+	Total         int       `json:"total"`
+	Succeeded     int       `json:"succeeded"`
+	Failed        int       `json:"failed"`
+	ScheduledTime time.Time `json:"scheduled_time"`
 }
 
 // MarketplaceUsageReportWorkflowInput is the input for MarketplaceUsageReportWorkflow. It is
