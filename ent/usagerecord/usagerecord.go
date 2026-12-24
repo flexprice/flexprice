@@ -41,16 +41,14 @@ const (
 	FieldQuantity = "quantity"
 	// FieldAmount holds the string denoting the amount field in the database.
 	FieldAmount = "amount"
-	// FieldUsagePolicy holds the string denoting the usage_policy field in the database.
-	FieldUsagePolicy = "usage_policy"
-	// FieldCumulativeAmount holds the string denoting the cumulative_amount field in the database.
-	FieldCumulativeAmount = "cumulative_amount"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldPeriodStart holds the string denoting the period_start field in the database.
 	FieldPeriodStart = "period_start"
 	// FieldPeriodEnd holds the string denoting the period_end field in the database.
 	FieldPeriodEnd = "period_end"
+	// FieldReportingTimestamp holds the string denoting the reporting_timestamp field in the database.
+	FieldReportingTimestamp = "reporting_timestamp"
 	// FieldSynced holds the string denoting the synced field in the database.
 	FieldSynced = "synced"
 	// FieldSyncs holds the string denoting the syncs field in the database.
@@ -75,11 +73,10 @@ var Columns = []string{
 	FieldPlanID,
 	FieldQuantity,
 	FieldAmount,
-	FieldUsagePolicy,
-	FieldCumulativeAmount,
 	FieldCurrency,
 	FieldPeriodStart,
 	FieldPeriodEnd,
+	FieldReportingTimestamp,
 	FieldSynced,
 	FieldSyncs,
 }
@@ -117,10 +114,6 @@ var (
 	DefaultQuantity decimal.Decimal
 	// DefaultAmount holds the default value on creation for the "amount" field.
 	DefaultAmount decimal.Decimal
-	// DefaultUsagePolicy holds the default value on creation for the "usage_policy" field.
-	DefaultUsagePolicy types.MarketplaceUsagePolicy
-	// DefaultCumulativeAmount holds the default value on creation for the "cumulative_amount" field.
-	DefaultCumulativeAmount decimal.Decimal
 	// CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	CurrencyValidator func(string) error
 	// DefaultSynced holds the default value on creation for the "synced" field.
@@ -202,16 +195,6 @@ func ByAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAmount, opts...).ToFunc()
 }
 
-// ByUsagePolicy orders the results by the usage_policy field.
-func ByUsagePolicy(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUsagePolicy, opts...).ToFunc()
-}
-
-// ByCumulativeAmount orders the results by the cumulative_amount field.
-func ByCumulativeAmount(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCumulativeAmount, opts...).ToFunc()
-}
-
 // ByCurrency orders the results by the currency field.
 func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
@@ -225,6 +208,11 @@ func ByPeriodStart(opts ...sql.OrderTermOption) OrderOption {
 // ByPeriodEnd orders the results by the period_end field.
 func ByPeriodEnd(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPeriodEnd, opts...).ToFunc()
+}
+
+// ByReportingTimestamp orders the results by the reporting_timestamp field.
+func ByReportingTimestamp(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldReportingTimestamp, opts...).ToFunc()
 }
 
 // BySynced orders the results by the synced field.

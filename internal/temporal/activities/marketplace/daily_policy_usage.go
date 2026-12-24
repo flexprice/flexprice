@@ -43,13 +43,13 @@ func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usage
 		if err != nil {
 			return err
 		}
-		rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
-		rec.CumulativeAmount = rec.Amount.Truncate(types.GetCurrencyPrecision(rec.Currency))
-		rec.Amount = dailyIncrease(tx, a.logger, rec.CumulativeAmount, rows, rec.SubscriptionID)
+		rec.ReportingTimestamp = rec.CreatedAt
+		total := rec.Amount.Truncate(types.GetCurrencyPrecision(rec.Currency))
+		rec.Amount = dailyIncrease(tx, a.logger, total, rows, rec.SubscriptionID)
 		if !rec.Amount.IsPositive() {
 			return nil
 		}
-		return createDailyRecord(tx, a.usageRecordRepo, rec, rec.AWSUsageTime())
+		return createDailyRecord(tx, a.usageRecordRepo, rec)
 	})
 }
 
@@ -102,13 +102,11 @@ func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.C
 		CustomerID:         sub.CustomerID,
 		CustomerExternalID: cust.ExternalID,
 		EnvironmentID:      types.GetEnvironmentID(ctx),
-		UsagePolicy:        types.MarketplaceUsagePolicyDaily,
+		ReportingTimestamp: end.Add(-reportTimestampSafetyMargin),
 		PeriodStart:        yesterday,
 		PeriodEnd:          end,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
-	// Store the cancellation instant even when the workflow waited for usage.
-	rec.CreatedAt = end
 	if agreementStart.After(rec.PeriodStart) {
 		rec.PeriodStart = agreementStart
 	}
@@ -146,32 +144,31 @@ func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.C
 		return nil, nil
 	}
 
-	if err := createDailyRecord(ctx, a.usageRecordRepo, rec, end.Add(-reportTimestampSafetyMargin)); err != nil {
+	if err := createDailyRecord(ctx, a.usageRecordRepo, rec); err != nil {
 		return nil, err
 	}
 	return rec, nil
 }
 
-// At midnight a scheduled increase may end at cancellation too. Only daily
-// increases carry a positive cumulative amount.
+// A regular midnight snapshot can have the same period end. Only the
+// cancellation charge uses the instant just before that boundary.
 func isDailyPolicyCancellationRecord(rec *usagerecord.UsageRecord, cancelAt time.Time) bool {
-	return rec.UsagePolicy == types.MarketplaceUsagePolicyDaily && rec.PeriodEnd.Equal(cancelAt) &&
-		rec.CreatedAt.Equal(cancelAt) && rec.CumulativeAmount.IsZero()
+	return rec.PeriodEnd.Equal(cancelAt) && rec.ReportingTimestamp.Equal(cancelAt.Add(-reportTimestampSafetyMargin))
 }
 
-func createDailyRecord(ctx context.Context, repo usagerecord.Repository, rec *usagerecord.UsageRecord, reportAt time.Time) error {
+func createDailyRecord(ctx context.Context, repo usagerecord.Repository, rec *usagerecord.UsageRecord) error {
 	// AWS cannot amend an occupied metering hour, even when the amounts
 	// happen to be identical. Surface the conflict instead of claiming success.
-	hour := reportAt.UTC().Truncate(time.Hour)
+	hour := rec.ReportingTimestamp.UTC().Truncate(time.Hour)
 	filter := types.NewNoLimitUsageRecordFilter()
 	filter.SubscriptionID = rec.SubscriptionID
-	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: &hour}
+	filter.ReportingSince = &hour
 	recent, err := repo.List(ctx, filter)
 	if err != nil {
 		return err
 	}
 	for _, row := range recent {
-		if row.AWSUsageTime().UTC().Truncate(time.Hour).Equal(hour) {
+		if row.ReportingTimestamp.UTC().Truncate(time.Hour).Equal(hour) {
 			return ierr.NewError("AWS metering hour already occupied").
 				WithReportableDetails(map[string]any{"subscription_id": rec.SubscriptionID, "usage_record_id": row.ID, "amount": rec.Amount}).
 				Mark(ierr.ErrAlreadyExists)

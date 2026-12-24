@@ -175,34 +175,6 @@ func (_c *UsageRecordCreate) SetNillableAmount(v *decimal.Decimal) *UsageRecordC
 	return _c
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (_c *UsageRecordCreate) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordCreate {
-	_c.mutation.SetUsagePolicy(v)
-	return _c
-}
-
-// SetNillableUsagePolicy sets the "usage_policy" field if the given value is not nil.
-func (_c *UsageRecordCreate) SetNillableUsagePolicy(v *types.MarketplaceUsagePolicy) *UsageRecordCreate {
-	if v != nil {
-		_c.SetUsagePolicy(*v)
-	}
-	return _c
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (_c *UsageRecordCreate) SetCumulativeAmount(v decimal.Decimal) *UsageRecordCreate {
-	_c.mutation.SetCumulativeAmount(v)
-	return _c
-}
-
-// SetNillableCumulativeAmount sets the "cumulative_amount" field if the given value is not nil.
-func (_c *UsageRecordCreate) SetNillableCumulativeAmount(v *decimal.Decimal) *UsageRecordCreate {
-	if v != nil {
-		_c.SetCumulativeAmount(*v)
-	}
-	return _c
-}
-
 // SetCurrency sets the "currency" field.
 func (_c *UsageRecordCreate) SetCurrency(v string) *UsageRecordCreate {
 	_c.mutation.SetCurrency(v)
@@ -218,6 +190,12 @@ func (_c *UsageRecordCreate) SetPeriodStart(v time.Time) *UsageRecordCreate {
 // SetPeriodEnd sets the "period_end" field.
 func (_c *UsageRecordCreate) SetPeriodEnd(v time.Time) *UsageRecordCreate {
 	_c.mutation.SetPeriodEnd(v)
+	return _c
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_c *UsageRecordCreate) SetReportingTimestamp(v time.Time) *UsageRecordCreate {
+	_c.mutation.SetReportingTimestamp(v)
 	return _c
 }
 
@@ -306,14 +284,6 @@ func (_c *UsageRecordCreate) defaults() {
 		v := usagerecord.DefaultAmount
 		_c.mutation.SetAmount(v)
 	}
-	if _, ok := _c.mutation.UsagePolicy(); !ok {
-		v := usagerecord.DefaultUsagePolicy
-		_c.mutation.SetUsagePolicy(v)
-	}
-	if _, ok := _c.mutation.CumulativeAmount(); !ok {
-		v := usagerecord.DefaultCumulativeAmount
-		_c.mutation.SetCumulativeAmount(v)
-	}
 	if _, ok := _c.mutation.Synced(); !ok {
 		v := usagerecord.DefaultSynced
 		_c.mutation.SetSynced(v)
@@ -373,17 +343,6 @@ func (_c *UsageRecordCreate) check() error {
 	if _, ok := _c.mutation.Amount(); !ok {
 		return &ValidationError{Name: "amount", err: errors.New(`ent: missing required field "UsageRecord.amount"`)}
 	}
-	if _, ok := _c.mutation.UsagePolicy(); !ok {
-		return &ValidationError{Name: "usage_policy", err: errors.New(`ent: missing required field "UsageRecord.usage_policy"`)}
-	}
-	if v, ok := _c.mutation.UsagePolicy(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "usage_policy", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.usage_policy": %w`, err)}
-		}
-	}
-	if _, ok := _c.mutation.CumulativeAmount(); !ok {
-		return &ValidationError{Name: "cumulative_amount", err: errors.New(`ent: missing required field "UsageRecord.cumulative_amount"`)}
-	}
 	if _, ok := _c.mutation.Currency(); !ok {
 		return &ValidationError{Name: "currency", err: errors.New(`ent: missing required field "UsageRecord.currency"`)}
 	}
@@ -397,6 +356,9 @@ func (_c *UsageRecordCreate) check() error {
 	}
 	if _, ok := _c.mutation.PeriodEnd(); !ok {
 		return &ValidationError{Name: "period_end", err: errors.New(`ent: missing required field "UsageRecord.period_end"`)}
+	}
+	if _, ok := _c.mutation.ReportingTimestamp(); !ok {
+		return &ValidationError{Name: "reporting_timestamp", err: errors.New(`ent: missing required field "UsageRecord.reporting_timestamp"`)}
 	}
 	if _, ok := _c.mutation.Synced(); !ok {
 		return &ValidationError{Name: "synced", err: errors.New(`ent: missing required field "UsageRecord.synced"`)}
@@ -489,14 +451,6 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 		_spec.SetField(usagerecord.FieldAmount, field.TypeOther, value)
 		_node.Amount = value
 	}
-	if value, ok := _c.mutation.UsagePolicy(); ok {
-		_spec.SetField(usagerecord.FieldUsagePolicy, field.TypeString, value)
-		_node.UsagePolicy = value
-	}
-	if value, ok := _c.mutation.CumulativeAmount(); ok {
-		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
-		_node.CumulativeAmount = value
-	}
 	if value, ok := _c.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
@@ -508,6 +462,10 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
 		_node.PeriodEnd = value
+	}
+	if value, ok := _c.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
+		_node.ReportingTimestamp = value
 	}
 	if value, ok := _c.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)
@@ -689,30 +647,6 @@ func (u *UsageRecordUpsert) UpdateAmount() *UsageRecordUpsert {
 	return u
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (u *UsageRecordUpsert) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsert {
-	u.Set(usagerecord.FieldUsagePolicy, v)
-	return u
-}
-
-// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
-func (u *UsageRecordUpsert) UpdateUsagePolicy() *UsageRecordUpsert {
-	u.SetExcluded(usagerecord.FieldUsagePolicy)
-	return u
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (u *UsageRecordUpsert) SetCumulativeAmount(v decimal.Decimal) *UsageRecordUpsert {
-	u.Set(usagerecord.FieldCumulativeAmount, v)
-	return u
-}
-
-// UpdateCumulativeAmount sets the "cumulative_amount" field to the value that was provided on create.
-func (u *UsageRecordUpsert) UpdateCumulativeAmount() *UsageRecordUpsert {
-	u.SetExcluded(usagerecord.FieldCumulativeAmount)
-	return u
-}
-
 // SetCurrency sets the "currency" field.
 func (u *UsageRecordUpsert) SetCurrency(v string) *UsageRecordUpsert {
 	u.Set(usagerecord.FieldCurrency, v)
@@ -746,6 +680,18 @@ func (u *UsageRecordUpsert) SetPeriodEnd(v time.Time) *UsageRecordUpsert {
 // UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
 func (u *UsageRecordUpsert) UpdatePeriodEnd() *UsageRecordUpsert {
 	u.SetExcluded(usagerecord.FieldPeriodEnd)
+	return u
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsert) SetReportingTimestamp(v time.Time) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldReportingTimestamp, v)
+	return u
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateReportingTimestamp() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldReportingTimestamp)
 	return u
 }
 
@@ -979,34 +925,6 @@ func (u *UsageRecordUpsertOne) UpdateAmount() *UsageRecordUpsertOne {
 	})
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (u *UsageRecordUpsertOne) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetUsagePolicy(v)
-	})
-}
-
-// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
-func (u *UsageRecordUpsertOne) UpdateUsagePolicy() *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateUsagePolicy()
-	})
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (u *UsageRecordUpsertOne) SetCumulativeAmount(v decimal.Decimal) *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetCumulativeAmount(v)
-	})
-}
-
-// UpdateCumulativeAmount sets the "cumulative_amount" field to the value that was provided on create.
-func (u *UsageRecordUpsertOne) UpdateCumulativeAmount() *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateCumulativeAmount()
-	})
-}
-
 // SetCurrency sets the "currency" field.
 func (u *UsageRecordUpsertOne) SetCurrency(v string) *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
@@ -1046,6 +964,20 @@ func (u *UsageRecordUpsertOne) SetPeriodEnd(v time.Time) *UsageRecordUpsertOne {
 func (u *UsageRecordUpsertOne) UpdatePeriodEnd() *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdatePeriodEnd()
+	})
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsertOne) SetReportingTimestamp(v time.Time) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetReportingTimestamp(v)
+	})
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateReportingTimestamp() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateReportingTimestamp()
 	})
 }
 
@@ -1451,34 +1383,6 @@ func (u *UsageRecordUpsertBulk) UpdateAmount() *UsageRecordUpsertBulk {
 	})
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (u *UsageRecordUpsertBulk) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetUsagePolicy(v)
-	})
-}
-
-// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
-func (u *UsageRecordUpsertBulk) UpdateUsagePolicy() *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateUsagePolicy()
-	})
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (u *UsageRecordUpsertBulk) SetCumulativeAmount(v decimal.Decimal) *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetCumulativeAmount(v)
-	})
-}
-
-// UpdateCumulativeAmount sets the "cumulative_amount" field to the value that was provided on create.
-func (u *UsageRecordUpsertBulk) UpdateCumulativeAmount() *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateCumulativeAmount()
-	})
-}
-
 // SetCurrency sets the "currency" field.
 func (u *UsageRecordUpsertBulk) SetCurrency(v string) *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
@@ -1518,6 +1422,20 @@ func (u *UsageRecordUpsertBulk) SetPeriodEnd(v time.Time) *UsageRecordUpsertBulk
 func (u *UsageRecordUpsertBulk) UpdatePeriodEnd() *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdatePeriodEnd()
+	})
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (u *UsageRecordUpsertBulk) SetReportingTimestamp(v time.Time) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetReportingTimestamp(v)
+	})
+}
+
+// UpdateReportingTimestamp sets the "reporting_timestamp" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateReportingTimestamp() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateReportingTimestamp()
 	})
 }
 

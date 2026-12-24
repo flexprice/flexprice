@@ -23,11 +23,8 @@ func NewInMemoryUsageRecordStore() *InMemoryUsageRecordStore {
 }
 
 func (s *InMemoryUsageRecordStore) Create(ctx context.Context, rec *usagerecord.UsageRecord) error {
-	if rec.UsagePolicy == "" {
-		rec.UsagePolicy = types.MarketplaceUsagePolicyStandard
-	}
-	if err := rec.UsagePolicy.Validate(); err != nil {
-		return err
+	if rec.ReportingTimestamp.IsZero() {
+		rec.ReportingTimestamp = rec.PeriodEnd
 	}
 	if rec.EnvironmentID == "" {
 		rec.EnvironmentID = types.GetEnvironmentID(ctx)
@@ -48,7 +45,7 @@ func (s *InMemoryUsageRecordStore) Create(ctx context.Context, rec *usagerecord.
 		return err
 	}
 	for _, prev := range records {
-		if !prev.CumulativeAmount.Equal(rec.CumulativeAmount) {
+		if !prev.ReportingTimestamp.Equal(rec.ReportingTimestamp) {
 			continue
 		}
 		return ierr.NewError("usage record already exists for this subscription and period").
@@ -90,7 +87,7 @@ func (s *InMemoryUsageRecordStore) ListUnsynced(ctx context.Context, tenantID, e
 			r.EnvironmentID == environmentID &&
 			!r.Synced &&
 			r.Status == types.StatusPublished &&
-			!r.AWSUsageTime().Before(cutoff)
+			!r.ReportingTimestamp.Before(cutoff)
 	}
 	items, err := s.store.List(ctx, nil, filterFn, nil)
 	if err != nil {
@@ -139,6 +136,9 @@ func usageRecordFilterFn(filter *types.UsageRecordFilter) func(ctx context.Conte
 			return false
 		}
 		if filter.PeriodEnd != nil && !r.PeriodEnd.Equal(*filter.PeriodEnd) {
+			return false
+		}
+		if filter.ReportingSince != nil && r.ReportingTimestamp.Before(*filter.ReportingSince) {
 			return false
 		}
 		if filter.Synced != nil && r.Synced != *filter.Synced {
@@ -258,8 +258,7 @@ func copyUsageRecord(r *usagerecord.UsageRecord) *usagerecord.UsageRecord {
 		SubscriptionID:     r.SubscriptionID,
 		PlanID:             r.PlanID,
 		Quantity:           r.Quantity,
-		UsagePolicy:        r.UsagePolicy,
-		CumulativeAmount:   r.CumulativeAmount,
+		ReportingTimestamp: r.ReportingTimestamp,
 		Amount:             r.Amount,
 		Currency:           r.Currency,
 		PeriodStart:        r.PeriodStart,

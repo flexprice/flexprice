@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -135,28 +136,27 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	}
 	records, err := rows.List(ctx, types.NewNoLimitUsageRecordFilter())
 	require.NoError(t, err)
-	amounts := map[string]string{}
+	var amounts []string
 	for _, r := range records {
 		require.Equal(t, start, r.PeriodStart)
 		require.Equal(t, end, r.PeriodEnd)
-		require.Equal(t, r.CreatedAt, r.AWSUsageTime())
-		amounts[r.CumulativeAmount.String()] = r.Amount.String()
+		require.Equal(t, r.CreatedAt, r.ReportingTimestamp)
+		amounts = append(amounts, r.Amount.String())
 	}
-	require.Equal(t, map[string]string{"100": "100", "110": "10", "120": "10"}, amounts)
+	require.ElementsMatch(t, []string{"100", "10", "10"}, amounts)
 	flush := &FlushActivities{subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows, subscriptionService: source, billingService: billing, logger: log}
 	final, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", at, start)
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "25", final.Amount.String())
-	require.Equal(t, types.MarketplaceUsagePolicyDaily, final.UsagePolicy)
-	require.Equal(t, at, final.CreatedAt)
+	require.NotEqual(t, at, final.CreatedAt)
 	require.Equal(t, at, final.PeriodEnd)
-	require.Equal(t, at, final.AWSUsageTime())
+	require.Equal(t, at.Add(-time.Second), final.ReportingTimestamp)
 	require.Equal(t, [][2]time.Time{{start, end}, {end, at}}, source.windows[4:])
 	retry, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", at, start)
 	require.NoError(t, err)
 	require.Equal(t, final.ID, retry.ID)
-	require.Equal(t, final.AWSUsageTime(), retry.AWSUsageTime())
+	require.Equal(t, final.ReportingTimestamp, retry.ReportingTimestamp)
 }
 
 func TestDailyRetryWindow(t *testing.T) {
@@ -166,9 +166,7 @@ func TestDailyRetryWindow(t *testing.T) {
 	for _, id := range []string{"daily", "standard"} {
 		rec := &usagerecord.UsageRecord{ID: id, SubscriptionID: id, PeriodEnd: base.CreatedAt.Add(-25 * time.Hour), BaseModel: base}
 		if id == "daily" {
-			rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
-		} else {
-			rec.CumulativeAmount = decimal.NewFromInt(5)
+			rec.ReportingTimestamp = rec.CreatedAt
 		}
 		require.NoError(t, store.Create(ctx, rec))
 	}
@@ -188,22 +186,18 @@ func TestDailyAWSMeteringTimestamp(t *testing.T) {
 	conn, err := f.reporter.prepareMarketplaceConnection(f.ctx, f.conn)
 	require.NoError(t, err)
 	rec := f.rec
-	dailyCreated := rec.PeriodEnd.Add(7 * time.Hour)
-	rec.CreatedAt = dailyCreated
-	rec.UsagePolicy = types.MarketplaceUsagePolicyStandard
-	rec.CumulativeAmount = rec.Amount
-	_, failure := f.reporter.reportAWSRecord(f.ctx, rec, conn)
-	require.Nil(t, failure)
-	rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
-	rec.CumulativeAmount = decimal.Zero
-	for range 2 {
-		_, failure = f.reporter.reportAWSRecord(f.ctx, rec, conn)
-		require.Nil(t, failure)
+	// The period and creation time stay fixed. Both first attempts and retries
+	// must send the saved timestamp, including at an hour boundary.
+	rec.CreatedAt = rec.PeriodEnd.Add(7 * time.Hour)
+	for _, timestamp := range []time.Time{rec.PeriodEnd, rec.CreatedAt, rec.PeriodEnd.Add(-time.Second)} {
+		rec.ReportingTimestamp = timestamp
+		for range 2 {
+			_, failure := f.reporter.reportAWSRecord(f.ctx, rec, conn)
+			require.Nil(t, failure)
+		}
+		require.Equal(t, []time.Time{timestamp, timestamp}, sent)
+		sent = nil
 	}
-	rec.CreatedAt = rec.PeriodEnd
-	_, failure = f.reporter.reportAWSRecord(f.ctx, rec, conn)
-	require.Nil(t, failure)
-	require.Equal(t, []time.Time{rec.PeriodEnd, dailyCreated, dailyCreated, rec.PeriodEnd}, sent)
 }
 
 func TestDailyFinalMeteringHourConflict(t *testing.T) {
@@ -216,11 +210,12 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 	end := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
 	today := end.Truncate(24 * time.Hour)
 	previous := &usagerecord.UsageRecord{
-		UsagePolicy: types.MarketplaceUsagePolicyDaily, ID: "prior", SubscriptionID: "sub", PeriodStart: today.AddDate(0, 0, -1), PeriodEnd: today,
-		Amount: decimal.NewFromInt(10), CumulativeAmount: decimal.NewFromInt(10),
+		ID: "prior", SubscriptionID: "sub", PeriodStart: today.AddDate(0, 0, -1), PeriodEnd: today,
+		Amount:    decimal.NewFromInt(10),
 		BaseModel: types.GetDefaultBaseModel(ctx), Synced: true,
 	}
 	previous.CreatedAt = end.Add(-20 * time.Minute)
+	previous.ReportingTimestamp = previous.CreatedAt
 	require.NoError(t, rows.Create(ctx, previous))
 	flush := &FlushActivities{
 		subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows,
@@ -279,13 +274,12 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 		rec := records[0]
 		if daily {
 			require.Len(t, source.windows, 2)
-			require.Equal(t, types.MarketplaceUsagePolicyDaily, rec.UsagePolicy)
-			require.Equal(t, "5", rec.CumulativeAmount.String())
+			require.Equal(t, rec.CreatedAt, rec.ReportingTimestamp)
+			require.Equal(t, "5", rec.Amount.String())
 			require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
 		} else {
 			require.Len(t, source.windows, 1)
-			require.Equal(t, types.MarketplaceUsagePolicyStandard, rec.UsagePolicy)
-			require.True(t, rec.CumulativeAmount.IsZero())
+			require.Equal(t, rec.PeriodEnd, rec.ReportingTimestamp)
 			require.Equal(t, input.PeriodEnd, rec.PeriodEnd)
 		}
 	}
@@ -396,8 +390,8 @@ func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
 	start := end.AddDate(0, 0, -1)
 	base.CreatedAt = end
 	prior := &usagerecord.UsageRecord{
-		UsagePolicy: types.MarketplaceUsagePolicyDaily, ID: "snapshot", SubscriptionID: "sub", PeriodStart: start, PeriodEnd: end, BaseModel: base,
-		Amount: decimal.NewFromInt(10), CumulativeAmount: decimal.NewFromInt(10), Currency: "usd",
+		ID: "snapshot", SubscriptionID: "sub", PeriodStart: start, PeriodEnd: end, BaseModel: base,
+		Amount: decimal.NewFromInt(10), Currency: "usd",
 	}
 	require.NoError(t, rows.Create(ctx, prior))
 	flush := &FlushActivities{
@@ -408,7 +402,7 @@ func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "5", final.Amount.String())
-	require.Equal(t, end, final.CreatedAt)
+	require.Equal(t, end.Add(-time.Second), final.ReportingTimestamp)
 	require.Equal(t, end, final.PeriodEnd)
 	retry, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", end, start)
 	require.NoError(t, err)
@@ -416,4 +410,36 @@ func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
 	stored, err := rows.List(ctx, types.NewNoLimitUsageRecordFilter())
 	require.NoError(t, err)
 	require.Len(t, stored, 2)
+}
+
+func TestCancellationRetryKeepsAWSReportingHour(t *testing.T) {
+	var sent []time.Time
+	aws := &fakeAWSClient{meterFn: func(in awsmarketplace.UsageRecordInput) (*awsmarketplace.BatchMeterUsageResult, error) {
+		sent = append(sent, in.Timestamp)
+		if len(sent) == 1 {
+			return nil, errors.New("timeout after sending")
+		}
+		return &awsmarketplace.BatchMeterUsageResult{Status: awsmarketplace.StatusSuccess}, nil
+	}}
+	f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, aws, nil, nil)
+	conn, err := f.reporter.prepareMarketplaceConnection(f.ctx, f.conn)
+	require.NoError(t, err)
+	conns := []*marketplaceConnection{conn}
+	store := testutil.NewInMemoryUsageRecordStore()
+	rec := f.rec
+	end := clock.Now().Truncate(time.Hour).Add(-time.Hour)
+	rec.PeriodStart = end.Add(-24 * time.Hour)
+	rec.PeriodEnd = end
+	rec.ReportingTimestamp = end.Add(-time.Second)
+	rec.BaseModel = types.GetDefaultBaseModel(f.ctx)
+	require.NoError(t, store.Create(f.ctx, rec))
+	flush := &FlushActivities{mktplaceReporter: f.reporter, usageRecordRepo: store, logger: logger.NewNoopLogger()}
+	failed, _ := flush.reportRecord(f.ctx, rec, rec.ReportingTimestamp, conns, &models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{})
+	require.True(t, failed)
+	pending, err := store.ListUnsynced(f.ctx, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx))
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	cron := &ReportActivities{reporter: f.reporter, usageRecordRepo: store, logger: logger.NewNoopLogger()}
+	cron.reportRecord(f.ctx, pending[0], conns, &models.MarketplaceUsageReportWorkflowResult{})
+	require.Equal(t, []time.Time{end.Add(-time.Second), end.Add(-time.Second)}, sent)
 }

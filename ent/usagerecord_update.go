@@ -160,34 +160,6 @@ func (_u *UsageRecordUpdate) SetNillableAmount(v *decimal.Decimal) *UsageRecordU
 	return _u
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (_u *UsageRecordUpdate) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpdate {
-	_u.mutation.SetUsagePolicy(v)
-	return _u
-}
-
-// SetNillableUsagePolicy sets the "usage_policy" field if the given value is not nil.
-func (_u *UsageRecordUpdate) SetNillableUsagePolicy(v *types.MarketplaceUsagePolicy) *UsageRecordUpdate {
-	if v != nil {
-		_u.SetUsagePolicy(*v)
-	}
-	return _u
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (_u *UsageRecordUpdate) SetCumulativeAmount(v decimal.Decimal) *UsageRecordUpdate {
-	_u.mutation.SetCumulativeAmount(v)
-	return _u
-}
-
-// SetNillableCumulativeAmount sets the "cumulative_amount" field if the given value is not nil.
-func (_u *UsageRecordUpdate) SetNillableCumulativeAmount(v *decimal.Decimal) *UsageRecordUpdate {
-	if v != nil {
-		_u.SetCumulativeAmount(*v)
-	}
-	return _u
-}
-
 // SetCurrency sets the "currency" field.
 func (_u *UsageRecordUpdate) SetCurrency(v string) *UsageRecordUpdate {
 	_u.mutation.SetCurrency(v)
@@ -226,6 +198,20 @@ func (_u *UsageRecordUpdate) SetPeriodEnd(v time.Time) *UsageRecordUpdate {
 func (_u *UsageRecordUpdate) SetNillablePeriodEnd(v *time.Time) *UsageRecordUpdate {
 	if v != nil {
 		_u.SetPeriodEnd(*v)
+	}
+	return _u
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_u *UsageRecordUpdate) SetReportingTimestamp(v time.Time) *UsageRecordUpdate {
+	_u.mutation.SetReportingTimestamp(v)
+	return _u
+}
+
+// SetNillableReportingTimestamp sets the "reporting_timestamp" field if the given value is not nil.
+func (_u *UsageRecordUpdate) SetNillableReportingTimestamp(v *time.Time) *UsageRecordUpdate {
+	if v != nil {
+		_u.SetReportingTimestamp(*v)
 	}
 	return _u
 }
@@ -314,11 +300,6 @@ func (_u *UsageRecordUpdate) check() error {
 			return &ValidationError{Name: "plan_id", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.plan_id": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.UsagePolicy(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "usage_policy", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.usage_policy": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Currency(); ok {
 		if err := usagerecord.CurrencyValidator(v); err != nil {
 			return &ValidationError{Name: "currency", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.currency": %w`, err)}
@@ -378,12 +359,6 @@ func (_u *UsageRecordUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.Amount(); ok {
 		_spec.SetField(usagerecord.FieldAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.UsagePolicy(); ok {
-		_spec.SetField(usagerecord.FieldUsagePolicy, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.CumulativeAmount(); ok {
-		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
-	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)
 	}
@@ -392,6 +367,9 @@ func (_u *UsageRecordUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)
@@ -552,34 +530,6 @@ func (_u *UsageRecordUpdateOne) SetNillableAmount(v *decimal.Decimal) *UsageReco
 	return _u
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (_u *UsageRecordUpdateOne) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpdateOne {
-	_u.mutation.SetUsagePolicy(v)
-	return _u
-}
-
-// SetNillableUsagePolicy sets the "usage_policy" field if the given value is not nil.
-func (_u *UsageRecordUpdateOne) SetNillableUsagePolicy(v *types.MarketplaceUsagePolicy) *UsageRecordUpdateOne {
-	if v != nil {
-		_u.SetUsagePolicy(*v)
-	}
-	return _u
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (_u *UsageRecordUpdateOne) SetCumulativeAmount(v decimal.Decimal) *UsageRecordUpdateOne {
-	_u.mutation.SetCumulativeAmount(v)
-	return _u
-}
-
-// SetNillableCumulativeAmount sets the "cumulative_amount" field if the given value is not nil.
-func (_u *UsageRecordUpdateOne) SetNillableCumulativeAmount(v *decimal.Decimal) *UsageRecordUpdateOne {
-	if v != nil {
-		_u.SetCumulativeAmount(*v)
-	}
-	return _u
-}
-
 // SetCurrency sets the "currency" field.
 func (_u *UsageRecordUpdateOne) SetCurrency(v string) *UsageRecordUpdateOne {
 	_u.mutation.SetCurrency(v)
@@ -618,6 +568,20 @@ func (_u *UsageRecordUpdateOne) SetPeriodEnd(v time.Time) *UsageRecordUpdateOne 
 func (_u *UsageRecordUpdateOne) SetNillablePeriodEnd(v *time.Time) *UsageRecordUpdateOne {
 	if v != nil {
 		_u.SetPeriodEnd(*v)
+	}
+	return _u
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (_u *UsageRecordUpdateOne) SetReportingTimestamp(v time.Time) *UsageRecordUpdateOne {
+	_u.mutation.SetReportingTimestamp(v)
+	return _u
+}
+
+// SetNillableReportingTimestamp sets the "reporting_timestamp" field if the given value is not nil.
+func (_u *UsageRecordUpdateOne) SetNillableReportingTimestamp(v *time.Time) *UsageRecordUpdateOne {
+	if v != nil {
+		_u.SetReportingTimestamp(*v)
 	}
 	return _u
 }
@@ -719,11 +683,6 @@ func (_u *UsageRecordUpdateOne) check() error {
 			return &ValidationError{Name: "plan_id", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.plan_id": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.UsagePolicy(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "usage_policy", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.usage_policy": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Currency(); ok {
 		if err := usagerecord.CurrencyValidator(v); err != nil {
 			return &ValidationError{Name: "currency", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.currency": %w`, err)}
@@ -800,12 +759,6 @@ func (_u *UsageRecordUpdateOne) sqlSave(ctx context.Context) (_node *UsageRecord
 	if value, ok := _u.mutation.Amount(); ok {
 		_spec.SetField(usagerecord.FieldAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.UsagePolicy(); ok {
-		_spec.SetField(usagerecord.FieldUsagePolicy, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.CumulativeAmount(); ok {
-		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
-	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)
 	}
@@ -814,6 +767,9 @@ func (_u *UsageRecordUpdateOne) sqlSave(ctx context.Context) (_node *UsageRecord
 	}
 	if value, ok := _u.mutation.PeriodEnd(); ok {
 		_spec.SetField(usagerecord.FieldPeriodEnd, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ReportingTimestamp(); ok {
+		_spec.SetField(usagerecord.FieldReportingTimestamp, field.TypeTime, value)
 	}
 	if value, ok := _u.mutation.Synced(); ok {
 		_spec.SetField(usagerecord.FieldSynced, field.TypeBool, value)

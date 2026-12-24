@@ -308,6 +308,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 		Currency:           usageResp.Currency,
 		PeriodStart:        input.PeriodStart,
 		PeriodEnd:          input.PeriodEnd,
+		ReportingTimestamp: input.PeriodEnd,
 		Synced:             false,
 		EnvironmentID:      environmentID,
 		BaseModel:          types.GetDefaultBaseModel(ctx),

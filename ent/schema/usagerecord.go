@@ -76,18 +76,6 @@ func (UsageRecord) Fields() []ent.Field {
 			}).
 			Default(decimal.Zero),
 
-		// Pin the policy at creation so retries survive connection changes.
-		field.String("usage_policy").
-			SchemaType(map[string]string{"postgres": "varchar(50)"}).
-			Default(string(types.MarketplaceUsagePolicyStandard)).
-			GoType(types.MarketplaceUsagePolicy("")),
-
-		// Daily increases carry the running billable total. Zero preserves one
-		// published record per window for standard snapshots and final flushes.
-		field.Other("cumulative_amount", decimal.Decimal{}).
-			SchemaType(map[string]string{"postgres": "numeric(20,8)"}).
-			Default(decimal.Zero).
-			Annotations(entsql.Default("0")),
 		field.String("currency").
 			SchemaType(map[string]string{
 				"postgres": "varchar(10)",
@@ -97,6 +85,9 @@ func (UsageRecord) Fields() []ent.Field {
 		field.Time("period_start"),
 
 		field.Time("period_end"),
+
+		// The metering time stays fixed across reporting attempts.
+		field.Time("reporting_timestamp"),
 
 		// Synced is the single retry signal: false means "still needs reporting to at least one
 		// relevant connection," and the reporting cron picks it up again on its next run. It is set
@@ -121,9 +112,10 @@ func (UsageRecord) Indexes() []ent.Index {
 	return []ent.Index{
 		// The reporting cron's hot query: this tenant's unsynced rows.
 		index.Fields("tenant_id", "environment_id", "synced"),
-		// The snapshot cron's idempotency guarantee.
-		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end", "cumulative_amount").
-			StorageKey("usage_records_published_window_total").
+		// Standard windows and cancellation retries have deterministic timestamps.
+		// Later daily increases can share a window with an earlier charge.
+		index.Fields("tenant_id", "environment_id", "subscription_id", "period_start", "period_end", "reporting_timestamp").
+			StorageKey("usage_records_published_window_timestamp").
 			Unique().
 			Annotations(entsql.IndexWhere("((status)::text = 'published'::text)")),
 	}

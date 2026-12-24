@@ -20,8 +20,7 @@ type UsageRecord struct {
 	CustomerExternalID string                                `db:"customer_external_id" json:"customer_external_id"`
 	SubscriptionID     string                                `db:"subscription_id" json:"subscription_id"`
 	PlanID             string                                `db:"plan_id" json:"plan_id"`
-	UsagePolicy        types.MarketplaceUsagePolicy          `db:"usage_policy" json:"-"`
-	CumulativeAmount   decimal.Decimal                       `db:"cumulative_amount" json:"-"`
+	ReportingTimestamp time.Time                             `db:"reporting_timestamp" json:"-"`
 	Quantity           decimal.Decimal                       `db:"quantity" json:"quantity" swaggertype:"string"`
 	Amount             decimal.Decimal                       `db:"amount" json:"amount" swaggertype:"string"`
 	Currency           string                                `db:"currency" json:"currency"`
@@ -31,15 +30,6 @@ type UsageRecord struct {
 	Syncs              map[string]types.UsageRecordSyncEntry `db:"syncs" json:"syncs"`
 	EnvironmentID      string                                `db:"environment_id" json:"environment_id"`
 	types.BaseModel
-}
-
-// AWSUsageTime uses the policy saved with the rollup, even if the connection
-// is reconfigured before the first report or a retry.
-func (r *UsageRecord) AWSUsageTime() time.Time {
-	if r.UsagePolicy == types.MarketplaceUsagePolicyDaily {
-		return r.CreatedAt
-	}
-	return r.PeriodEnd
 }
 
 // FromEnt converts an ent.UsageRecord to the domain UsageRecord.
@@ -57,8 +47,7 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 		CustomerExternalID: e.CustomerExternalID,
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
-		UsagePolicy:        e.UsagePolicy,
-		CumulativeAmount:   e.CumulativeAmount,
+		ReportingTimestamp: e.ReportingTimestamp,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,
 		Currency:           e.Currency,

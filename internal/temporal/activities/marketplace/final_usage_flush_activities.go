@@ -27,13 +27,7 @@ import (
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
-// reportTimestampSafetyMargin is subtracted from the final record's period_end when it is reported,
-// never when it is stored. GCP requires the reported timestamp to be strictly earlier than the
-// cancellation instant it holds, and cancelAt is exactly that instant, so a second satisfies the
-// comparison without materially under-billing. Applied to every provider rather than branched.
-//
-// Storing the exact cancelAt keeps the record's window identical on every attempt, so a retry finds
-// the same row rather than computing a second one a second wide.
+// Keep the full usage window and meter its final charge just before cancellation.
 const reportTimestampSafetyMargin = 1 * time.Second
 
 // backlogSubmissionWindow bounds the backlog to rows a marketplace can still accept. None of the
@@ -200,39 +194,13 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 
 	cancelAt := input.CancelAt.UTC()
 
-	// Phase 1: the backlog written by earlier snapshots. Bounded below by the submission window, since
-	// an older row can no longer be accepted by any provider, and above by cancelAt, which excludes
-	// the final record — phase 2 owns that one, and reporting it here would send it without the
-	// timestamp margin the providers require.
-	backlogFilter := &types.UsageRecordFilter{
-		QueryFilter: &types.QueryFilter{
-			Sort:  lo.ToPtr("period_end"),
-			Order: lo.ToPtr(types.OrderAsc),
-		},
-		SubscriptionID: input.SubscriptionID,
-		Synced:         lo.ToPtr(false),
-		Filters: []*types.FilterCondition{
-			{
-				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.AFTER),
-				DataType: lo.ToPtr(types.DataTypeDate),
-				Value:    &types.Value{Date: lo.ToPtr(clock.Now().Add(-backlogSubmissionWindow))},
-			},
-			{
-				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.BEFORE),
-				DataType: lo.ToPtr(types.DataTypeDate),
-				Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
-			},
-		},
-	}
-	if daily {
-		// Daily rows use their creation time for metering, including retries.
-		cutoff := clock.Now().Add(-backlogSubmissionWindow)
-		backlogFilter.Filters = nil
-		backlogFilter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: &cutoff}
-		backlogFilter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
-	}
+	// Use the same metering time as the reporting job for the submission cutoff.
+	backlogFilter := types.NewNoLimitUsageRecordFilter()
+	backlogFilter.SubscriptionID = input.SubscriptionID
+	backlogFilter.Synced = lo.ToPtr(false)
+	backlogFilter.QueryFilter.Sort = lo.ToPtr("period_end")
+	backlogFilter.Order = lo.ToPtr(types.OrderAsc)
+	backlogFilter.ReportingSince = lo.ToPtr(clock.Now().Add(-backlogSubmissionWindow))
 	backlog, err := a.usageRecordRepo.List(ctx, backlogFilter)
 	if err != nil {
 		a.logger.Error(ctx, "marketplace subscription flush: failed to list backlog usage records",
@@ -242,7 +210,9 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	}
 
 	for _, rec := range backlog {
-		if daily && (isDailyPolicyCancellationRecord(rec, cancelAt) || rec.PeriodEnd.After(cancelAt)) {
+		// The final charge is handled separately below. At midnight a daily
+		// increase can also end at cancellation and still need reporting.
+		if rec.PeriodEnd.After(cancelAt) || (rec.PeriodEnd.Equal(cancelAt) && (!daily || isDailyPolicyCancellationRecord(rec, cancelAt))) {
 			continue
 		}
 		if !a.mktplaceReporter.isEligibleForReport(ctx, rec) {
@@ -359,11 +329,7 @@ func (a *FlushActivities) reportRecord(
 	}
 
 	reportedRec := *rec
-	// Only the final submission overrides the stored timestamp. Leave daily
-	// backlog records at their original creation time.
-	if !reportPeriodEnd.Equal(rec.PeriodEnd) {
-		reportedRec.CreatedAt = reportPeriodEnd
-	}
+	// GCP and Azure consume the adjusted end. AWS uses the saved timestamp.
 	reportedRec.PeriodEnd = reportPeriodEnd
 	reportedMarketplaces, failures := a.mktplaceReporter.reportRecordToMarketplaces(ctx, &reportedRec, reportableConns)
 	rec.Syncs = reportedRec.Syncs
@@ -529,6 +495,7 @@ func (a *FlushActivities) finalUsageRecord(ctx context.Context, subscriptionID s
 		Currency:           usageResp.Currency,
 		PeriodStart:        windowStart,
 		PeriodEnd:          cancelAt,
+		ReportingTimestamp: cancelAt.Add(-reportTimestampSafetyMargin),
 		EnvironmentID:      environmentID,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}

@@ -46,16 +46,14 @@ type UsageRecord struct {
 	Quantity decimal.Decimal `json:"quantity,omitempty"`
 	// Amount holds the value of the "amount" field.
 	Amount decimal.Decimal `json:"amount,omitempty"`
-	// UsagePolicy holds the value of the "usage_policy" field.
-	UsagePolicy types.MarketplaceUsagePolicy `json:"usage_policy,omitempty"`
-	// CumulativeAmount holds the value of the "cumulative_amount" field.
-	CumulativeAmount decimal.Decimal `json:"cumulative_amount,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
 	// PeriodStart holds the value of the "period_start" field.
 	PeriodStart time.Time `json:"period_start,omitempty"`
 	// PeriodEnd holds the value of the "period_end" field.
 	PeriodEnd time.Time `json:"period_end,omitempty"`
+	// ReportingTimestamp holds the value of the "reporting_timestamp" field.
+	ReportingTimestamp time.Time `json:"reporting_timestamp,omitempty"`
 	// Synced holds the value of the "synced" field.
 	Synced bool `json:"synced,omitempty"`
 	// Syncs holds the value of the "syncs" field.
@@ -70,13 +68,13 @@ func (*UsageRecord) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case usagerecord.FieldSyncs:
 			values[i] = new([]byte)
-		case usagerecord.FieldQuantity, usagerecord.FieldAmount, usagerecord.FieldCumulativeAmount:
+		case usagerecord.FieldQuantity, usagerecord.FieldAmount:
 			values[i] = new(decimal.Decimal)
 		case usagerecord.FieldSynced:
 			values[i] = new(sql.NullBool)
-		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldUsagePolicy, usagerecord.FieldCurrency:
+		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldCurrency:
 			values[i] = new(sql.NullString)
-		case usagerecord.FieldCreatedAt, usagerecord.FieldUpdatedAt, usagerecord.FieldPeriodStart, usagerecord.FieldPeriodEnd:
+		case usagerecord.FieldCreatedAt, usagerecord.FieldUpdatedAt, usagerecord.FieldPeriodStart, usagerecord.FieldPeriodEnd, usagerecord.FieldReportingTimestamp:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -177,18 +175,6 @@ func (_m *UsageRecord) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.Amount = *value
 			}
-		case usagerecord.FieldUsagePolicy:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field usage_policy", values[i])
-			} else if value.Valid {
-				_m.UsagePolicy = types.MarketplaceUsagePolicy(value.String)
-			}
-		case usagerecord.FieldCumulativeAmount:
-			if value, ok := values[i].(*decimal.Decimal); !ok {
-				return fmt.Errorf("unexpected type %T for field cumulative_amount", values[i])
-			} else if value != nil {
-				_m.CumulativeAmount = *value
-			}
 		case usagerecord.FieldCurrency:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field currency", values[i])
@@ -206,6 +192,12 @@ func (_m *UsageRecord) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field period_end", values[i])
 			} else if value.Valid {
 				_m.PeriodEnd = value.Time
+			}
+		case usagerecord.FieldReportingTimestamp:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field reporting_timestamp", values[i])
+			} else if value.Valid {
+				_m.ReportingTimestamp = value.Time
 			}
 		case usagerecord.FieldSynced:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -296,12 +288,6 @@ func (_m *UsageRecord) String() string {
 	builder.WriteString("amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Amount))
 	builder.WriteString(", ")
-	builder.WriteString("usage_policy=")
-	builder.WriteString(fmt.Sprintf("%v", _m.UsagePolicy))
-	builder.WriteString(", ")
-	builder.WriteString("cumulative_amount=")
-	builder.WriteString(fmt.Sprintf("%v", _m.CumulativeAmount))
-	builder.WriteString(", ")
 	builder.WriteString("currency=")
 	builder.WriteString(_m.Currency)
 	builder.WriteString(", ")
@@ -310,6 +296,9 @@ func (_m *UsageRecord) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("period_end=")
 	builder.WriteString(_m.PeriodEnd.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("reporting_timestamp=")
+	builder.WriteString(_m.ReportingTimestamp.Format(time.ANSIC))
 	builder.WriteString(", ")
 	builder.WriteString("synced=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Synced))

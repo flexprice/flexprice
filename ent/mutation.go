@@ -113925,11 +113925,10 @@ type UsageRecordMutation struct {
 	plan_id              *string
 	quantity             *decimal.Decimal
 	amount               *decimal.Decimal
-	usage_policy         *types.MarketplaceUsagePolicy
-	cumulative_amount    *decimal.Decimal
 	currency             *string
 	period_start         *time.Time
 	period_end           *time.Time
+	reporting_timestamp  *time.Time
 	synced               *bool
 	syncs                *map[string]types.UsageRecordSyncEntry
 	clearedFields        map[string]struct{}
@@ -114562,78 +114561,6 @@ func (m *UsageRecordMutation) ResetAmount() {
 	m.amount = nil
 }
 
-// SetUsagePolicy sets the "usage_policy" field.
-func (m *UsageRecordMutation) SetUsagePolicy(tup types.MarketplaceUsagePolicy) {
-	m.usage_policy = &tup
-}
-
-// UsagePolicy returns the value of the "usage_policy" field in the mutation.
-func (m *UsageRecordMutation) UsagePolicy() (r types.MarketplaceUsagePolicy, exists bool) {
-	v := m.usage_policy
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUsagePolicy returns the old "usage_policy" field's value of the UsageRecord entity.
-// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *UsageRecordMutation) OldUsagePolicy(ctx context.Context) (v types.MarketplaceUsagePolicy, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUsagePolicy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUsagePolicy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUsagePolicy: %w", err)
-	}
-	return oldValue.UsagePolicy, nil
-}
-
-// ResetUsagePolicy resets all changes to the "usage_policy" field.
-func (m *UsageRecordMutation) ResetUsagePolicy() {
-	m.usage_policy = nil
-}
-
-// SetCumulativeAmount sets the "cumulative_amount" field.
-func (m *UsageRecordMutation) SetCumulativeAmount(d decimal.Decimal) {
-	m.cumulative_amount = &d
-}
-
-// CumulativeAmount returns the value of the "cumulative_amount" field in the mutation.
-func (m *UsageRecordMutation) CumulativeAmount() (r decimal.Decimal, exists bool) {
-	v := m.cumulative_amount
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCumulativeAmount returns the old "cumulative_amount" field's value of the UsageRecord entity.
-// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *UsageRecordMutation) OldCumulativeAmount(ctx context.Context) (v decimal.Decimal, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCumulativeAmount is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCumulativeAmount requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCumulativeAmount: %w", err)
-	}
-	return oldValue.CumulativeAmount, nil
-}
-
-// ResetCumulativeAmount resets all changes to the "cumulative_amount" field.
-func (m *UsageRecordMutation) ResetCumulativeAmount() {
-	m.cumulative_amount = nil
-}
-
 // SetCurrency sets the "currency" field.
 func (m *UsageRecordMutation) SetCurrency(s string) {
 	m.currency = &s
@@ -114740,6 +114667,42 @@ func (m *UsageRecordMutation) OldPeriodEnd(ctx context.Context) (v time.Time, er
 // ResetPeriodEnd resets all changes to the "period_end" field.
 func (m *UsageRecordMutation) ResetPeriodEnd() {
 	m.period_end = nil
+}
+
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (m *UsageRecordMutation) SetReportingTimestamp(t time.Time) {
+	m.reporting_timestamp = &t
+}
+
+// ReportingTimestamp returns the value of the "reporting_timestamp" field in the mutation.
+func (m *UsageRecordMutation) ReportingTimestamp() (r time.Time, exists bool) {
+	v := m.reporting_timestamp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReportingTimestamp returns the old "reporting_timestamp" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldReportingTimestamp(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReportingTimestamp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReportingTimestamp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReportingTimestamp: %w", err)
+	}
+	return oldValue.ReportingTimestamp, nil
+}
+
+// ResetReportingTimestamp resets all changes to the "reporting_timestamp" field.
+func (m *UsageRecordMutation) ResetReportingTimestamp() {
+	m.reporting_timestamp = nil
 }
 
 // SetSynced sets the "synced" field.
@@ -114861,7 +114824,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -114901,12 +114864,6 @@ func (m *UsageRecordMutation) Fields() []string {
 	if m.amount != nil {
 		fields = append(fields, usagerecord.FieldAmount)
 	}
-	if m.usage_policy != nil {
-		fields = append(fields, usagerecord.FieldUsagePolicy)
-	}
-	if m.cumulative_amount != nil {
-		fields = append(fields, usagerecord.FieldCumulativeAmount)
-	}
 	if m.currency != nil {
 		fields = append(fields, usagerecord.FieldCurrency)
 	}
@@ -114915,6 +114872,9 @@ func (m *UsageRecordMutation) Fields() []string {
 	}
 	if m.period_end != nil {
 		fields = append(fields, usagerecord.FieldPeriodEnd)
+	}
+	if m.reporting_timestamp != nil {
+		fields = append(fields, usagerecord.FieldReportingTimestamp)
 	}
 	if m.synced != nil {
 		fields = append(fields, usagerecord.FieldSynced)
@@ -114956,16 +114916,14 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.Quantity()
 	case usagerecord.FieldAmount:
 		return m.Amount()
-	case usagerecord.FieldUsagePolicy:
-		return m.UsagePolicy()
-	case usagerecord.FieldCumulativeAmount:
-		return m.CumulativeAmount()
 	case usagerecord.FieldCurrency:
 		return m.Currency()
 	case usagerecord.FieldPeriodStart:
 		return m.PeriodStart()
 	case usagerecord.FieldPeriodEnd:
 		return m.PeriodEnd()
+	case usagerecord.FieldReportingTimestamp:
+		return m.ReportingTimestamp()
 	case usagerecord.FieldSynced:
 		return m.Synced()
 	case usagerecord.FieldSyncs:
@@ -115005,16 +114963,14 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldQuantity(ctx)
 	case usagerecord.FieldAmount:
 		return m.OldAmount(ctx)
-	case usagerecord.FieldUsagePolicy:
-		return m.OldUsagePolicy(ctx)
-	case usagerecord.FieldCumulativeAmount:
-		return m.OldCumulativeAmount(ctx)
 	case usagerecord.FieldCurrency:
 		return m.OldCurrency(ctx)
 	case usagerecord.FieldPeriodStart:
 		return m.OldPeriodStart(ctx)
 	case usagerecord.FieldPeriodEnd:
 		return m.OldPeriodEnd(ctx)
+	case usagerecord.FieldReportingTimestamp:
+		return m.OldReportingTimestamp(ctx)
 	case usagerecord.FieldSynced:
 		return m.OldSynced(ctx)
 	case usagerecord.FieldSyncs:
@@ -115119,20 +115075,6 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAmount(v)
 		return nil
-	case usagerecord.FieldUsagePolicy:
-		v, ok := value.(types.MarketplaceUsagePolicy)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUsagePolicy(v)
-		return nil
-	case usagerecord.FieldCumulativeAmount:
-		v, ok := value.(decimal.Decimal)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCumulativeAmount(v)
-		return nil
 	case usagerecord.FieldCurrency:
 		v, ok := value.(string)
 		if !ok {
@@ -115153,6 +115095,13 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPeriodEnd(v)
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReportingTimestamp(v)
 		return nil
 	case usagerecord.FieldSynced:
 		v, ok := value.(bool)
@@ -115289,12 +115238,6 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 	case usagerecord.FieldAmount:
 		m.ResetAmount()
 		return nil
-	case usagerecord.FieldUsagePolicy:
-		m.ResetUsagePolicy()
-		return nil
-	case usagerecord.FieldCumulativeAmount:
-		m.ResetCumulativeAmount()
-		return nil
 	case usagerecord.FieldCurrency:
 		m.ResetCurrency()
 		return nil
@@ -115303,6 +115246,9 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldPeriodEnd:
 		m.ResetPeriodEnd()
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		m.ResetReportingTimestamp()
 		return nil
 	case usagerecord.FieldSynced:
 		m.ResetSynced()

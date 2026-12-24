@@ -348,7 +348,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 		ProductCode:          productCode,
 		Dimension:            plan.dimension,
 		Quantity:             int32(quantity), // #nosec G115 -- bounds checked above
-		Timestamp:            rec.AWSUsageTime(),
+		Timestamp:            rec.ReportingTimestamp,
 	})
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: aws batch meter usage call failed", "marketplace", string(marketplaceConn.conn.ProviderType),
