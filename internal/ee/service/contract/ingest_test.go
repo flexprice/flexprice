@@ -610,6 +610,34 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
 }
 
+func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {
+	onDelivery := platformPOB(0)
+	onDelivery.RecognitionMethod = types.RecognitionMethodPointInTime
+	tests := []struct {
+		name   string
+		charge dto.CreateContractChargeRequest
+		pob    dto.CreatePOBRequest
+	}{
+		{name: "monthly charge on delivery", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: onDelivery},
+		{name: "one-time fee evenly", charge: platformCharge("500", "", 0, onceFixed("500")), pob: platformPOB(0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false, tt.pob)
+			req.Charges = []dto.CreateContractChargeRequest{tt.charge}
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+			created, err := f.pobs.List(ctx, nil)
+			require.NoError(t, err)
+			require.Len(t, created, 1)
+			require.Equal(t, tt.pob.RecognitionMethod, created[0].RecognitionMethod())
+		})
+	}
+}
+
 func TestCompleteDraft_OmittedTimezone(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -784,7 +812,7 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.ContractValue = decimal.NewFromInt(120)
 		}},
 		{name: "charge without a performance obligation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Charges = append(r.Charges, platformCharge("500", "", 0, onceFixed("500")))
+			r.PerformanceObligations = nil
 		}},
 		{name: "monthly charge with only an as-consumed POB", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			p := platformPOB(0)

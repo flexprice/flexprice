@@ -450,23 +450,30 @@ func (s *performanceObligationService) pobsByPrice(ctx context.Context, pobs []*
 
 	pricePOBs := make(map[string]*domainPOB.PerformanceObligation, len(prices))
 	for _, pr := range prices {
-		if p, ok := byKey[key{productID: pr.ProductID, method: RecognitionMethod(pr.Type, pr.BillingPeriod)}]; ok && pr.ProductID != "" {
-			pricePOBs[pr.ID] = p
+		if pr.ProductID == "" {
+			continue
+		}
+		for _, method := range RecognitionMethods(pr.Type, pr.BillingPeriod) {
+			if p, ok := byKey[key{productID: pr.ProductID, method: method}]; ok {
+				pricePOBs[pr.ID] = p
+				break
+			}
 		}
 	}
 	return pricePOBs, nil
 }
 
-// RecognitionMethod is how a price's charge earns: usage as consumed, a one-time charge at a point in time, else
-// straight line. An invoice line's POB is the contract's POB with the price's product and this method.
-func RecognitionMethod(priceType types.PriceType, billingPeriod types.BillingPeriod) types.RecognitionMethod {
+// RecognitionMethods are the ways a price's charge can earn, preferred first. An invoice line's POB is the contract's
+// POB with the price's product and the first of these it has.
+// e.g. a monthly charge earns evenly, or on delivery when that is its product's only fixed POB.
+func RecognitionMethods(priceType types.PriceType, billingPeriod types.BillingPeriod) []types.RecognitionMethod {
 	switch {
 	case priceType == types.PRICE_TYPE_USAGE:
-		return types.RecognitionMethodAsConsumed
+		return []types.RecognitionMethod{types.RecognitionMethodAsConsumed}
 	case billingPeriod == types.BILLING_PERIOD_ONETIME:
-		return types.RecognitionMethodPointInTime
+		return []types.RecognitionMethod{types.RecognitionMethodPointInTime, types.RecognitionMethodStraightLine}
 	default:
-		return types.RecognitionMethodStraightLine
+		return []types.RecognitionMethod{types.RecognitionMethodStraightLine, types.RecognitionMethodPointInTime}
 	}
 }
 

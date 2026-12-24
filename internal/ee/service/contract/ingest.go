@@ -746,14 +746,13 @@ func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []d
 		resolved = append(resolved, req)
 	}
 
-	// e.g. a monthly platform charge needs a straight_line POB for the platform product; a one-time setup term needs a
-	// point_in_time one.
+	// e.g. a monthly platform charge needs a straight_line or a point_in_time POB for the platform product.
 	for _, li := range lineItems {
-		method := pobsvc.RecognitionMethod(li.Price.Type, li.Price.BillingPeriod)
-		if !seen[li.Price.ProductID+":"+string(method)] {
+		methods := pobsvc.RecognitionMethods(li.Price.Type, li.Price.BillingPeriod)
+		if !lo.SomeBy(methods, func(m types.RecognitionMethod) bool { return seen[li.Price.ProductID+":"+string(m)] }) {
 			return nil, ierr.NewError("a charge has no performance obligation for its product and recognition method").
 				WithHint("Add a performance obligation with the charge's product and recognition method").
-				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_method": method}).
+				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_methods": methods}).
 				Mark(ierr.ErrValidation)
 		}
 	}
