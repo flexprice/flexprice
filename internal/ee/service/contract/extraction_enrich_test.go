@@ -27,7 +27,13 @@ func northwind() *extraction.Result {
 		ContractValue: read("196000", 95, 9, "Total fees US$196,000"),
 		Customer: extraction.Customer{
 			LegalName:      read("Northwind Health, Inc.", 99, 1, "Northwind Health, Inc."),
-			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA 98101", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101"),
+			AddressLine1:   read("1200 Harbor Boulevard", 96, 1, "1200 Harbor Boulevard"),
+			AddressLine2:   missing(),
+			City:           read("Seattle", 96, 1, "Seattle, WA 98101"),
+			State:          read("WA", 96, 1, "Seattle, WA 98101"),
+			PostalCode:     read("98101", 96, 1, "Seattle, WA 98101"),
+			Country:        read("US", 96, 1, "United States"),
+			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA, 98101, US", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101, United States"),
 			PrimaryContact: read("Dana Whitfield, Chief Financial Officer", 97, 14, "Dana Whitfield, Chief Financial Officer"),
 			BillingEmail:   read("ap@northwindhealth.org", 94, 4, "ap@northwindhealth.org"),
 		},
@@ -184,6 +190,16 @@ func TestNeedsCheck(t *testing.T) {
 	require.True(t, enricher().needsCheck(extraction.Term{Page: 2, Options: []string{"a", "b"}, Confidence: 95}, 90))
 	require.False(t, enricher().needsCheck(missing(), 90))
 	require.False(t, enricher().needsCheck(enricher().derivedTerm("2027-01-01", 10), 90))
+}
+
+func TestCountToCheck_Address(t *testing.T) {
+	r := northwind()
+	before := enricher().countToCheck(r, DefaultReviewThreshold, nil)
+	r.Customer.City.Confidence, r.Customer.BillingAddress.Confidence = 40, 40
+
+	got := enricher().countToCheck(r, DefaultReviewThreshold, nil)
+	require.Equal(t, before.Customer+1, got.Customer, "the doubtful part, not the joined address as well")
+	require.Equal(t, before.Total+1, got.Total)
 }
 
 func TestDeriveEndsWhereBillingDoes(t *testing.T) {

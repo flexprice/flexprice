@@ -59,6 +59,13 @@ func TestExtract_MapsCitedFieldsToTerms(t *testing.T) {
 	require.Equal(t, []extraction.Box{{Page: 1, Left: 0.1, Top: 0.2, Width: 0.3, Height: 0.01}}, name.Boxes)
 	require.Equal(t, []string{}, name.Options)
 
+	box := extraction.Box{Page: 1, Left: 0.1, Top: 0.2, Width: 0.3, Height: 0.01}
+	require.Equal(t, "Seattle", r.Customer.City.Value)
+	require.Equal(t, "US", r.Customer.Country.Value)
+	require.Equal(t, extraction.Term{Value: "1200 Harbor Boulevard, Seattle, WA, 98101, US", Confidence: 91, Page: 1,
+		Quote: "1200 Harbor Boulevard, Seattle, WA 98101, United States", Options: []string{}, Boxes: []extraction.Box{box}},
+		r.Customer.BillingAddress, "the parts on one line, as sure as the weakest")
+
 	require.Equal(t, extraction.Term{Options: []string{}}, r.Customer.BillingEmail, "a missing field carries no evidence")
 	require.Equal(t, "12", r.Term.RenewalTermMonths.Value, "numbers become strings")
 	require.Equal(t, "true", r.Term.AutoRenew.Value)

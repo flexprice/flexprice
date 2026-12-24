@@ -6,6 +6,7 @@ const systemPrompt = `You read a signed commercial contract and extract the term
 - Read the whole file. One file can hold several documents (master agreement, order form, purchase order, amendment, statement of work, renewal); list each in documents with its page range.
 - When an order form or amendment does not state a term, use the agreement it sits under.
 - customer is the party being billed, never the provider issuing the contract.
+  Split its address into address_line1, address_line2, city, state, postal_code and country, and put each piece in one field only. country is the two-letter ISO 3166-1 code (e.g. "United Kingdom" is GB).
 - contract_type is "new" for a fresh agreement, "amendment" when it changes an existing contract, "renewal" when it extends one.
 - contract_value is the total of the fixed fees over the initial term, as stated (e.g. "Total Investment"). When only a yearly total is stated, multiply it by the years in the term. Leave it empty when no total is stated.
 - charges: one entry per fixed fee that gets billed. kind is recurring_fixed (platform, license or subscription fees, and a usage bank or committed spend paid each period) or one_time (implementation, setup).

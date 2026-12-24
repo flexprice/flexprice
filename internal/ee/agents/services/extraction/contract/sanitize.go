@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"golang.org/x/text/language"
 )
 
 type termVisitor func(path string, t *extraction.Term, allowed []string)
@@ -18,6 +19,12 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 	c := &r.Customer
 	visit("customer.legal_name", &c.LegalName, nil)
+	visit("customer.address_line1", &c.AddressLine1, nil)
+	visit("customer.address_line2", &c.AddressLine2, nil)
+	visit("customer.city", &c.City, nil)
+	visit("customer.state", &c.State, nil)
+	visit("customer.postal_code", &c.PostalCode, nil)
+	visit("customer.country", &c.Country, nil)
 	visit("customer.billing_address", &c.BillingAddress, nil)
 	visit("customer.primary_contact", &c.PrimaryContact, nil)
 	visit("customer.billing_email", &c.BillingEmail, nil)
@@ -81,6 +88,15 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil || *termsType != types.PaymentTermsTypeDays {
 			s.rejectValue(pt)
 			pt.Confidence, pt.Page, pt.Quote, pt.Boxes = 0, 0, "", nil
+		}
+	}
+	s.joinAddress(&r.Customer)
+	if country := &r.Customer.Country; country.Value != "" {
+		if region, err := language.ParseRegion(country.Value); err == nil && region.IsCountry() {
+			country.Value = region.Canonicalize().String()
+		} else {
+			s.rejectValue(country)
+			country.Page, country.Quote, country.Boxes = 0, "", nil
 		}
 	}
 

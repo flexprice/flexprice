@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"golang.org/x/text/language"
 )
 
 const (
@@ -778,6 +779,9 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validTiming(value)
 	case "contract_type":
 		return value == contractagent.ContractTypeNew || value == contractagent.ContractTypeAmendment || value == contractagent.ContractTypeRenewal
+	case "country":
+		region, err := language.ParseRegion(value)
+		return err == nil && region.IsCountry() && region.Canonicalize().String() == value
 	case "currency":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
 	}

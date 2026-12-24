@@ -107,6 +107,23 @@ func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
 	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
 }
 
+func TestSaveReviewStep_Address(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	id := extractedContract(t, ctx, f)
+
+	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{
+		"customer.address_line2": "Suite 4", "customer.city": "Berlin", "customer.country": "DE",
+		"customer.billing_address": "9 Pier Road, Tacoma", "customer.primary_contact": "Dana"}, Confirmed: []string{"customer.billing_address"}})
+	require.NoError(t, err, "the current portal saves and confirms the one-line address and the contact")
+	require.Equal(t, "1200 Harbor Boulevard", got.Result.Customer.AddressLine1.Value)
+	require.Equal(t, "Suite 4", got.Result.Customer.AddressLine2.Value)
+	require.Equal(t, "Berlin", got.Result.Customer.City.Value)
+	require.Equal(t, "DE", got.Result.Customer.Country.Value)
+	require.Equal(t, "9 Pier Road, Tacoma", got.Result.Customer.BillingAddress.Value)
+	require.Equal(t, "Dana", got.Result.Customer.PrimaryContact.Value)
+}
+
 type laggingContracts struct {
 	*testutil.InMemoryContractStore
 	snapshot *domainContract.Contract
@@ -222,6 +239,10 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"bad date", stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
 		{"bad currency", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
 		{"bad billing timing", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
+		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "Germany"}}},
+		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "DEU"}}},
+		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "UK"}}},
+		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.city": "Berlin"}}},
 		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
 		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
 		{"contract type on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},

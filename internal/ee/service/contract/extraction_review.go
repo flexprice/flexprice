@@ -33,7 +33,8 @@ func (c *contractIngestService) countToCheck(r *extraction.Result, threshold int
 	}
 	tc := &extraction.ToCheck{}
 	c.eachTerm(r, func(path string, t *extraction.Term) {
-		if settled(path) || !c.needsCheck(*t, threshold) {
+		// billing_address is the address parts joined, and each part is counted itself.
+		if path == "customer.billing_address" || settled(path) || !c.needsCheck(*t, threshold) {
 			return
 		}
 		switch c.stepFor(path) {
@@ -89,6 +90,12 @@ func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path stri
 	fn("contract_value", &r.ContractValue)
 
 	fn("customer.legal_name", &r.Customer.LegalName)
+	fn("customer.address_line1", &r.Customer.AddressLine1)
+	fn("customer.address_line2", &r.Customer.AddressLine2)
+	fn("customer.city", &r.Customer.City)
+	fn("customer.state", &r.Customer.State)
+	fn("customer.postal_code", &r.Customer.PostalCode)
+	fn("customer.country", &r.Customer.Country)
 	fn("customer.billing_address", &r.Customer.BillingAddress)
 	fn("customer.primary_contact", &r.Customer.PrimaryContact)
 	fn("customer.billing_email", &r.Customer.BillingEmail)

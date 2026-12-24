@@ -80,8 +80,50 @@ func TestResponseSchema_Shape(t *testing.T) {
 	}
 	charge := props["charges"].(map[string]any)["items"].(map[string]any)
 	require.Equal(t, []any{ChargeKindRecurringFixed, ChargeKindOneTime}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	customer := props["customer"].(map[string]any)["properties"].(map[string]any)
+	for _, k := range []string{"address_line1", "address_line2", "city", "state", "postal_code", "country", "primary_contact"} {
+		require.Contains(t, customer, k)
+	}
+	require.NotContains(t, customer, "billing_address")
 	for _, k := range []string{"included_quantity", "unit", "tier_mode", "tiers"} {
 		require.NotContains(t, charge["properties"], k)
+	}
+}
+
+func TestSanitize_Address(t *testing.T) {
+	sure := func(v string) extraction.Term {
+		return extraction.Term{Value: v, Confidence: 95, Page: 2, Quote: v + ","}
+	}
+	tests := []struct {
+		name        string
+		in          extraction.Customer
+		wantCountry string
+		wantJoined  string
+		wantConf    int
+	}{
+		{name: "full", in: extraction.Customer{AddressLine1: sure("1200 Harbor Boulevard"), AddressLine2: sure("Suite 4"), City: sure("Seattle"), State: sure("WA"), PostalCode: sure("98101"), Country: sure("US")},
+			wantCountry: "US", wantJoined: "1200 Harbor Boulevard, Suite 4, Seattle, WA, 98101, US", wantConf: 95},
+		{name: "partial", in: extraction.Customer{City: sure("Berlin"), Country: sure("DE")}, wantCountry: "DE", wantJoined: "Berlin, DE", wantConf: 95},
+		{name: "missing", in: extraction.Customer{LegalName: sure("Northwind Health, Inc.")}},
+		{name: "three-letter country", in: extraction.Customer{Country: sure("usa")}, wantCountry: "US", wantJoined: "usa", wantConf: 95},
+		{name: "UK is GB", in: extraction.Customer{Country: sure("UK")}, wantCountry: "GB", wantJoined: "UK", wantConf: 95},
+		{name: "country name cleared but kept in the joined address", in: extraction.Customer{City: sure("Berlin"), Country: sure("Germany")}, wantJoined: "Berlin, Germany", wantConf: 95},
+		{name: "region that is no country cleared", in: extraction.Customer{Country: sure("EU")}, wantJoined: "EU", wantConf: 95},
+		{name: "a part without a citation does not lower the confidence", in: extraction.Customer{City: sure("Seattle"), Country: extraction.Term{Value: "US"}}, wantCountry: "US", wantJoined: "Seattle, US", wantConf: 95},
+		{name: "as sure as the least certain part", in: extraction.Customer{City: sure("Seattle"), PostalCode: extraction.Term{Value: "98101", Confidence: 40, Page: 2}}, wantJoined: "Seattle, 98101", wantConf: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &extraction.Result{Customer: tt.in}
+			extractor().sanitize(r)
+			require.Equal(t, tt.wantCountry, r.Customer.Country.Value)
+			require.Equal(t, tt.wantJoined, r.Customer.BillingAddress.Value)
+			require.Equal(t, tt.wantConf, r.Customer.BillingAddress.Confidence)
+			require.NotContains(t, r.Customer.BillingAddress.Quote, ",,")
+			if tt.in.Country.IsSet() && tt.wantCountry == "" {
+				require.Contains(t, r.Customer.Country.Note, "not an allowed value")
+			}
+		})
 	}
 }
 

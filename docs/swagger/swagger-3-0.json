@@ -42661,16 +42661,34 @@
       "extraction.Customer": {
         "type": "object",
         "properties": {
+          "address_line1": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line2": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "billing_address": {
             "$ref": "#/components/schemas/extraction.Term"
           },
           "billing_email": {
             "$ref": "#/components/schemas/extraction.Term"
           },
+          "city": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "country": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "legal_name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
+          "postal_code": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "primary_contact": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "state": {
             "$ref": "#/components/schemas/extraction.Term"
           }
         }

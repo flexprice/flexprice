@@ -68,7 +68,15 @@ type Document struct {
 }
 
 type Customer struct {
-	LegalName      Term `json:"legal_name"`
+	LegalName    Term `json:"legal_name"`
+	AddressLine1 Term `json:"address_line1"`
+	AddressLine2 Term `json:"address_line2"`
+	City         Term `json:"city"`
+	State        Term `json:"state"`
+	PostalCode   Term `json:"postal_code"`
+	// Country is a two-letter ISO 3166-1 code.
+	Country Term `json:"country"`
+	// BillingAddress is the address parts on one line.
 	BillingAddress Term `json:"billing_address"`
 	PrimaryContact Term `json:"primary_contact"`
 	BillingEmail   Term `json:"billing_email"`

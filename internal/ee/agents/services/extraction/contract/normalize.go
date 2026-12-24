@@ -21,6 +21,32 @@ var negatedWaiver = regexp.MustCompile(`(\bnot|\bnever|\bno|\bwithout|\bnon|n't)
 
 var genericChargeWords = map[string]bool{"fee": true, "fees": true, "charge": true, "charges": true}
 
+// joinAddress writes the address parts on one line, e.g. "1200 Harbor Boulevard, Seattle, WA, 98101, US".
+// It is as sure as its least certain part.
+func (s *ContractExtractionService) joinAddress(c *extraction.Customer) {
+	joined := extraction.Term{Options: []string{}}
+	values, quotes := []string{}, []string{}
+	for _, part := range []extraction.Term{c.AddressLine1, c.AddressLine2, c.City, c.State, c.PostalCode, c.Country} {
+		if !part.IsSet() {
+			continue
+		}
+		values = append(values, part.Value)
+		if part.Page == 0 {
+			continue
+		}
+		if joined.Page == 0 {
+			joined.Page, joined.Confidence = part.Page, part.Confidence
+		}
+		joined.Confidence = min(joined.Confidence, part.Confidence)
+		joined.Boxes = append(joined.Boxes, part.Boxes...)
+		quotes = append(quotes, strings.TrimRight(part.Quote, ", "))
+	}
+	joined.Value = strings.Join(values, ", ")
+	joined.Quote = strings.Join(lo.Uniq(quotes), ", ")
+	joined.Boxes = lo.Uniq(joined.Boxes)
+	c.BillingAddress = joined
+}
+
 // markWaived raises the confidence of a zero amount when the contract says the fee is waived,
 // either in the charge's own evidence or in the overall billing structure.
 func (s *ContractExtractionService) markWaived(r *extraction.Result) {

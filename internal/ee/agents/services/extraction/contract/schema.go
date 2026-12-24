@@ -22,7 +22,12 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 		"contract_value": s.str("Total value of the fixed fees over the initial term, as a plain decimal"),
 		"customer": s.object(map[string]any{
 			"legal_name":      s.str("Legal name of the party being billed, never the provider"),
-			"billing_address": s.str("Billing or registered address of the customer"),
+			"address_line1":   s.str("Customer's billing or registered address: street and number only"),
+			"address_line2":   s.str("Suite, floor, unit or building of that address"),
+			"city":            s.str("City of that address"),
+			"state":           s.str("State, province or region of that address, as written"),
+			"postal_code":     s.str("Postal or ZIP code of that address"),
+			"country":         s.str("Country of that address as a two-letter ISO 3166-1 code, e.g. US"),
 			"primary_contact": s.str("Customer's primary or signing contact"),
 			"billing_email":   s.str("Email address invoices go to"),
 		}),

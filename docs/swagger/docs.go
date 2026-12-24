@@ -41194,16 +41194,44 @@ const docTemplate = `{
         "extraction.Customer": {
             "type": "object",
             "properties": {
-                "billing_address": {
+                "address_line1": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "address_line2": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_address": {
+                    "description": "BillingAddress is the address parts on one line.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
                 },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
                 },
+                "city": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "country": {
+                    "description": "Country is a two-letter ISO 3166-1 code.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
                 "legal_name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
+                "postal_code": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
                 "primary_contact": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "state": {
                     "$ref": "#/definitions/extraction.Term"
                 }
             }
