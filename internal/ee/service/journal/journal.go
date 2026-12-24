@@ -235,16 +235,21 @@ func lineShape(lines []*domainJournal.Line) (string, bool) {
 	return strings.Join(keys, ","), true
 }
 
-// withAmountsOf is the existing entry with each line's direction and amount taken from the line of next with the same lineShape key.
+// withAmountsOf is the existing entry with only the lines whose direction or amount change, each taken from the line of
+// next with the same lineShape key, so an update writes just those rows.
 func withAmountsOf(existing, next *domainJournal.Entry) *domainJournal.Entry {
 	nextLines := lo.KeyBy(next.Lines(), func(l *domainJournal.Line) string {
 		return string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
 	})
-	lines := lo.Map(existing.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
+	var changed []*domainJournal.Line
+	for _, l := range existing.Lines() {
 		n := nextLines[string(l.Account())+":"+l.POBID()+":"+l.ProductID()+":"+l.InvoiceLineItemID()]
-		return domainJournal.NewLineBuilder(l).WithDirection(n.Direction()).WithAmount(n.Amount()).Build()
-	})
-	return domainJournal.NewBuilder(existing).WithLines(lines).Build()
+		if n.Direction() == l.Direction() && n.Amount().Equal(l.Amount()) {
+			continue
+		}
+		changed = append(changed, domainJournal.NewLineBuilder(l).WithDirection(n.Direction()).WithAmount(n.Amount()).Build())
+	}
+	return domainJournal.NewBuilder(existing).WithLines(changed).Build()
 }
 
 func linesEquivalent(a, b []*domainJournal.Line) bool {
