@@ -67,10 +67,10 @@ func dailyIncrease(ctx context.Context, log *logger.Logger, total decimal.Decima
 	return total.Sub(recorded)
 }
 
-// dailyFinalRecord combines the previous day's missing increase and today's
+// createOrGetDailyPolicyCancellationRecord combines the previous day's missing increase and today's
 // partial charge into one AWS submission. The final record is immutable on
 // retry, even if more events arrive after termination.
-func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID string, end, agreementStart time.Time) (*usagerecord.UsageRecord, error) {
+func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.Context, subscriptionID string, end, agreementStart time.Time) (*usagerecord.UsageRecord, error) {
 	filter := types.NewNoLimitUsageRecordFilter()
 	filter.SubscriptionID, filter.PeriodEnd = subscriptionID, &end
 	existing, err := a.usageRecordRepo.List(ctx, filter)
@@ -78,7 +78,7 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 		return nil, err
 	}
 	for _, row := range existing {
-		if isDailyFlushRecord(row, end) {
+		if isDailyPolicyCancellationRecord(row, end) {
 			return row, nil
 		}
 	}
@@ -154,7 +154,7 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 
 // At midnight a scheduled increase may end at cancellation too. Only daily
 // increases carry a positive cumulative amount.
-func isDailyFlushRecord(rec *usagerecord.UsageRecord, cancelAt time.Time) bool {
+func isDailyPolicyCancellationRecord(rec *usagerecord.UsageRecord, cancelAt time.Time) bool {
 	return rec.UsagePolicy == types.MarketplaceUsagePolicyDaily && rec.PeriodEnd.Equal(cancelAt) &&
 		rec.CreatedAt.Equal(cancelAt) && rec.CumulativeAmount.IsZero()
 }

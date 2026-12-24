@@ -242,7 +242,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	}
 
 	for _, rec := range backlog {
-		if daily && (isDailyFlushRecord(rec, cancelAt) || rec.PeriodEnd.After(cancelAt)) {
+		if daily && (isDailyPolicyCancellationRecord(rec, cancelAt) || rec.PeriodEnd.After(cancelAt)) {
 			continue
 		}
 		if !a.mktplaceReporter.isEligibleForReport(ctx, rec) {
@@ -257,7 +257,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 
 	var finalUsageFlush *usagerecord.UsageRecord
 	if daily {
-		finalUsageFlush, err = a.dailyFinalRecord(ctx, input.SubscriptionID, cancelAt, subMappings[0].CreatedAt)
+		finalUsageFlush, err = a.createOrGetDailyPolicyCancellationRecord(ctx, input.SubscriptionID, cancelAt, subMappings[0].CreatedAt)
 	} else {
 		var computedThrough time.Time
 		computedThrough, err = a.lastComputedPeriodEnd(ctx, input.SubscriptionID, subMappings)

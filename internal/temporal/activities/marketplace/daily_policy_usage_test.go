@@ -144,7 +144,7 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	}
 	require.Equal(t, map[string]string{"100": "100", "110": "10", "120": "10"}, amounts)
 	flush := &FlushActivities{subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows, subscriptionService: source, billingService: billing, logger: log}
-	final, err := flush.dailyFinalRecord(ctx, "sub", at, start)
+	final, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", at, start)
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "25", final.Amount.String())
@@ -153,7 +153,7 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	require.Equal(t, at, final.PeriodEnd)
 	require.Equal(t, at, final.AWSUsageTime())
 	require.Equal(t, [][2]time.Time{{start, end}, {end, at}}, source.windows[4:])
-	retry, err := flush.dailyFinalRecord(ctx, "sub", at, start)
+	retry, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", at, start)
 	require.NoError(t, err)
 	require.Equal(t, final.ID, retry.ID)
 	require.Equal(t, final.AWSUsageTime(), retry.AWSUsageTime())
@@ -227,7 +227,7 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 		subscriptionService: &dailyUsageSource{}, billingService: &dailyBilling{totals: []string{"10", "15"}},
 		logger: logger.NewNoopLogger(),
 	}
-	final, err := flush.dailyFinalRecord(ctx, "sub", end, previous.PeriodStart)
+	final, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", end, previous.PeriodStart)
 	require.ErrorContains(t, err, "metering hour already occupied")
 	require.Nil(t, final)
 	stored, err := rows.List(ctx, types.NewNoLimitUsageRecordFilter())
@@ -404,13 +404,13 @@ func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
 		subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows, logger: logger.NewNoopLogger(),
 		subscriptionService: &dailyUsageSource{}, billingService: &dailyBilling{totals: []string{"15"}},
 	}
-	final, err := flush.dailyFinalRecord(ctx, "sub", end, start)
+	final, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", end, start)
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "5", final.Amount.String())
 	require.Equal(t, end, final.CreatedAt)
 	require.Equal(t, end, final.PeriodEnd)
-	retry, err := flush.dailyFinalRecord(ctx, "sub", end, start)
+	retry, err := flush.createOrGetDailyPolicyCancellationRecord(ctx, "sub", end, start)
 	require.NoError(t, err)
 	require.Equal(t, final.ID, retry.ID)
 	stored, err := rows.List(ctx, types.NewNoLimitUsageRecordFilter())
