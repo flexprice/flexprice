@@ -115,6 +115,7 @@ func (a *FlushActivities) createOrGetDailyPolicyCancellationRecord(ctx context.C
 		if !stop.After(start) || !stop.After(agreementStart) {
 			continue
 		}
+		// TODO(FLE-3119): Account for full-day rollups when a backdated cancellation falls within that day.
 		filter.PeriodStart, filter.PeriodEnd = &start, &stop
 		rows, err := a.usageRecordRepo.List(ctx, filter)
 		if err != nil {

@@ -56,9 +56,10 @@ type snapshotConnection struct {
 }
 
 type snapshotTarget struct {
-	policy      types.MarketplaceUsagePolicy
-	conflict    bool
-	connections []*snapshotConnection
+	agreementStart time.Time
+	policy         types.MarketplaceUsagePolicy
+	conflict       bool
+	connections    []*snapshotConnection
 }
 
 // Each run processes one target per subscription, even with multiple agreements.
@@ -157,9 +158,10 @@ func (a *SnapshotActivities) collectTargets(
 	for _, m := range subscriptionMappings {
 		target := run.targets[m.EntityID]
 		if target == nil {
-			target = &snapshotTarget{policy: config.Policy}
+			target = &snapshotTarget{policy: config.Policy, agreementStart: m.CreatedAt}
 			run.targets[m.EntityID] = target
 		}
+		// TODO(FLE-3119): Reject conflicting policies across active subscription mappings at registration and policy update.
 		if policyErr != nil || target.policy != config.Policy {
 			target.conflict = true
 		}
@@ -209,7 +211,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 			run.result.Failed++
 			return
 		}
-		a.recordSnapshot(scoped, sub, target.policy, input, run)
+		a.recordSnapshot(scoped, sub, target, input, run)
 		return
 	}
 	if loadFailed {
@@ -220,13 +222,13 @@ func (a *SnapshotActivities) snapshotSubscription(
 func (a *SnapshotActivities) recordSnapshot(
 	ctx context.Context,
 	sub *subscription.Subscription,
-	policy types.MarketplaceUsagePolicy,
+	target *snapshotTarget,
 	input temporalModels.MarketplaceUsageSnapshotActivityInput,
 	run *snapshotRun,
 ) {
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	var periodStart, periodEnd time.Time
-	daily := policy == types.MarketplaceUsagePolicyDaily
+	daily := target.policy == types.MarketplaceUsagePolicyDaily
 	customerExternalID := ""
 	if daily {
 		cust, err := a.customerRepo.Get(ctx, sub.CustomerID)
@@ -236,6 +238,7 @@ func (a *SnapshotActivities) recordSnapshot(
 			return
 		}
 		customerExternalID = cust.ExternalID
+		// TODO(FLE-3119): Prevent double billing when a customer changes timezone.
 		periodStart, periodEnd, err = previousLocalDay(input.ScheduledTime, cust.Timezone)
 		if err != nil {
 			a.logger.Error(ctx, "invalid daily usage timezone", "subscription_id", sub.ID, "error", err)
@@ -265,22 +268,31 @@ func (a *SnapshotActivities) recordSnapshot(
 		}
 	}
 
-	a.priceAndStoreSnapshot(ctx, sub, policy, customerExternalID, periodStart, periodEnd, run)
+	a.priceAndStoreSnapshot(ctx, sub, target, customerExternalID, periodStart, periodEnd, run)
 }
 
 func (a *SnapshotActivities) priceAndStoreSnapshot(
 	ctx context.Context,
 	sub *subscription.Subscription,
-	policy types.MarketplaceUsagePolicy,
+	target *snapshotTarget,
 	customerExternalID string,
 	periodStart, periodEnd time.Time,
 	run *snapshotRun,
 ) {
 	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	daily := policy == types.MarketplaceUsagePolicyDaily
+	daily := target.policy == types.MarketplaceUsagePolicyDaily
+	// Keep the full local day as the delta key, but only price usage under the agreement.
+	usageStart := periodStart
+	if daily && target.agreementStart.After(periodStart) {
+		if !target.agreementStart.Before(periodEnd) {
+			run.result.Succeeded++
+			return
+		}
+		usageStart = target.agreementStart
+	}
 	usageResp, err := a.subscriptionService.GetMeterUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
 		SubscriptionID: sub.ID,
-		StartTime:      periodStart,
+		StartTime:      usageStart,
 		EndTime:        periodEnd,
 		Source:         string(types.UsageSourceInvoiceCreation),
 	})
@@ -293,7 +305,7 @@ func (a *SnapshotActivities) priceAndStoreSnapshot(
 	}
 
 	_, totalAmount, err := a.billingService.CalculateMeterUsageCharges(
-		ctx, sub, usageResp, periodStart, periodEnd, types.UsageSourceInvoiceCreation,
+		ctx, sub, usageResp, usageStart, periodEnd, types.UsageSourceInvoiceCreation,
 		nil,
 	)
 	if err != nil {
