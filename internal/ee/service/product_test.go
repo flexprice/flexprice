@@ -403,42 +403,101 @@ func (s *ProductServiceSuite) TestUpdateKeepsLookupKey() {
 }
 
 func (s *ProductServiceSuite) TestDelete() {
+	// onContract puts the subscription under an ended contract that has no obligation on the product.
+	onContract := func(subscriptionID string) {
+		ended := s.seedContract(types.ContractStatusEnded)
+		s.Require().NoError(s.contractRepo.CreateAssociation(s.ctx, contract.NewAssociationBuilder(nil).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+			WithContractID(ended.ID()).
+			WithEntityType(types.RevRecEntityTypeSubscription).
+			WithEntityID(subscriptionID).
+			WithStatus(types.StatusPublished).
+			Build()))
+	}
+	contractIn := func(status types.ContractStatus) func(string) string {
+		return func(productID string) string { return s.seedContract(status, productID).ID() }
+	}
+	featureIn := func(status types.Status) func(string) string {
+		return func(productID string) string { return s.seedFeature(productID, status).ID }
+	}
+
+	// seed makes one thing that points at the product and returns its id; blockedBy is the kind expected in
+	// the error's references, empty when the product must archive.
 	tests := []struct {
-		name          string
-		withPrice     bool
-		featureStatus types.Status
-		featureEnv    string
-		wantErr       bool
+		name      string
+		seed      func(productID string) string
+		blockedBy string
 	}{
-		{name: "archives an unused product"},
-		{name: "blocked while a published price references it", withPrice: true, wantErr: true},
-		{name: "blocked while a published feature has it", featureStatus: types.StatusPublished, wantErr: true},
-		{name: "an archived feature does not block", featureStatus: types.StatusArchived},
-		{name: "a deleted feature does not block", featureStatus: types.StatusDeleted},
-		{name: "a feature in another environment does not block", featureStatus: types.StatusPublished, featureEnv: "env_other"},
+		{name: "an unused product archives"},
+		{name: "a published feature blocks", seed: featureIn(types.StatusPublished), blockedBy: "features"},
+		{name: "an archived feature does not block", seed: featureIn(types.StatusArchived)},
+		{name: "a deleted feature does not block", seed: featureIn(types.StatusDeleted)},
+		{name: "a feature in another environment does not block", seed: func(productID string) string {
+			f := &feature.Feature{
+				ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_FEATURE),
+				Name:          "elsewhere",
+				Type:          types.FeatureTypeBoolean,
+				ProductID:     productID,
+				EnvironmentID: "env_other",
+				BaseModel:     types.GetDefaultBaseModel(s.ctx),
+			}
+			s.Require().NoError(s.featureRepo.Create(s.ctx, f))
+			return f.ID
+		}},
+		{name: "a plan price blocks", seed: func(productID string) string { return s.seedPrice(productID).ID }, blockedBy: "prices"},
+		{name: "a subscription-only price blocks", seed: func(productID string) string {
+			return s.seedPrice(productID, onSubscription("subs_plain", "")).ID
+		}, blockedBy: "prices"},
+		{name: "an ended price does not block", seed: func(productID string) string {
+			return s.seedPrice(productID, func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().Add(-time.Hour)) }).ID
+		}},
+		{name: "an override does not block", seed: func(productID string) string {
+			return s.seedPrice(productID, onSubscription("subs_plain", s.seedPrice("").ID)).ID
+		}},
+		{name: "a price on a contract's subscription does not block", seed: func(productID string) string {
+			onContract("subs_price_contract")
+			return s.seedPrice(productID, onSubscription("subs_price_contract", "")).ID
+		}},
+		{name: "a commitment blocks", seed: func(productID string) string {
+			return s.seedCommitment(productID, "subs_plain").ID
+		}, blockedBy: "commitments"},
+		{name: "a commitment on a contract's subscription does not block", seed: func(productID string) string {
+			onContract("subs_commitment_contract")
+			return s.seedCommitment(productID, "subs_commitment_contract").ID
+		}},
+		{name: "a draft contract blocks", seed: contractIn(types.ContractStatusDraft), blockedBy: "contracts"},
+		{name: "an active contract blocks", seed: contractIn(types.ContractStatusActive), blockedBy: "contracts"},
+		{name: "an ended contract does not block", seed: contractIn(types.ContractStatusEnded)},
+		{name: "a cancelled contract does not block", seed: contractIn(types.ContractStatusCancelled)},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			created := s.createProduct(tt.name)
-			if tt.withPrice {
-				s.createPrice(created.ID)
-			}
-			if tt.featureStatus != "" {
-				f := &feature.Feature{
-					ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_FEATURE),
-					Name:          tt.name,
-					Type:          types.FeatureTypeBoolean,
-					ProductID:     created.ID,
-					EnvironmentID: lo.CoalesceOrEmpty(tt.featureEnv, types.GetEnvironmentID(s.ctx)),
-					BaseModel:     types.GetDefaultBaseModel(s.ctx),
-				}
-				f.Status = tt.featureStatus
-				s.Require().NoError(s.priceService.FeatureRepo.Create(s.ctx, f))
+			seededID := ""
+			if tt.seed != nil {
+				seededID = tt.seed(created.ID)
 			}
 
 			err := s.productService.DeleteProduct(s.ctx, created.ID)
-			if tt.wantErr {
-				s.True(ierr.IsValidation(err))
+			if tt.blockedBy != "" {
+				s.Require().True(ierr.IsValidation(err), "got %v", err)
+				s.Equal("This product is still in use", ierr.Hint(err))
+
+				// Only the blocking kind has a row, and it is the item that was seeded.
+				references := ierr.ReportableDetails(err)["references"].(map[string]any)
+				for _, kind := range []string{"contracts", "features", "prices", "commitments"} {
+					items := references[kind].(map[string]any)["items"].([]any)
+					if kind != tt.blockedBy {
+						s.Empty(items, kind)
+						continue
+					}
+					s.Require().Len(items, 1, kind)
+					s.Equal(seededID, items[0].(map[string]any)["id"])
+				}
+
+				got, err := s.productService.GetProduct(s.ctx, created.ID, types.Expand{})
+				s.Require().NoError(err)
+				s.Equal(types.StatusPublished, got.Status)
 				return
 			}
 			s.Require().NoError(err)

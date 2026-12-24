@@ -168,7 +168,7 @@ func (h *ProductHandler) UpdateProduct(c *gin.Context) {
 
 // @Summary Delete product
 // @ID deleteProduct
-// @Description Use when retiring a product. Fails while any published price references it.
+// @Description Use when retiring a product. Fails with the references in the error details while a feature, price, commitment, or draft or active contract uses it.
 // @Tags Products
 // @Produce json
 // @Security ApiKeyAuth

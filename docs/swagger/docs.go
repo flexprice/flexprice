@@ -12720,7 +12720,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when retiring a product. Fails while any published price references it.",
+                "description": "Use when retiring a product. Fails with the references in the error details while a feature, price, commitment, or draft or active contract uses it.",
                 "produces": [
                     "application/json"
                 ],

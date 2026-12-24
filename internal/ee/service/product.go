@@ -256,42 +256,32 @@ func (s *productService) UpdateProduct(ctx context.Context, id string, req dto.U
 	return dto.NewProductResponse(updated), nil
 }
 
-// DeleteProduct archives a product that no published price or feature references.
+// DeleteProduct archives a product that nothing uses.
 func (s *productService) DeleteProduct(ctx context.Context, id string) error {
 	if _, err := s.ProductRepo.GetByID(ctx, id); err != nil {
 		return err
 	}
 
-	filter := types.NewNoLimitPriceFilter()
-	filter.ProductIDs = []string{id}
-	filter.AllowExpiredPrices = true
-	count, err := s.PriceRepo.Count(ctx, filter)
+	// An ended or cancelled contract keeps its product for good, and so do the charges of any contract's
+	// subscription, so neither may block: the product could never be archived.
+	features, prices, commitments, contracts := productUsageFilters([]string{id})
+	prices.ExcludeContractCharges = true
+	commitments.ExcludeContractCharges = true
+	contracts.ContractStatuses = []types.ContractStatus{types.ContractStatusDraft, types.ContractStatusActive}
+
+	references, err := s.productReferences(ctx, features, prices, commitments, contracts)
 	if err != nil {
 		return err
-	}
-	if count > 0 {
-		return ierr.NewError("product is referenced by prices").
-			WithHint("Delete every price that references this product before deleting it").
-			WithReportableDetails(map[string]interface{}{
-				"product_id":  id,
-				"price_count": count,
-			}).
-			Mark(ierr.ErrValidation)
 	}
 
-	featureFilter := types.NewNoLimitFeatureFilter()
-	featureFilter.ProductIDs = []string{id}
-	featureFilter.Status = lo.ToPtr(types.StatusPublished)
-	featureCount, err := s.FeatureRepo.Count(ctx, featureFilter)
-	if err != nil {
-		return err
-	}
-	if featureCount > 0 {
-		return ierr.NewError("product is referenced by features").
-			WithHint("Delete every feature that references this product before deleting it").
+	inUse := references.Contracts.Pagination.Total+references.Features.Pagination.Total+
+		references.Prices.Pagination.Total+references.Commitments.Pagination.Total > 0
+	if inUse {
+		return ierr.NewError("product is still in use").
+			WithHint("This product is still in use").
 			WithReportableDetails(map[string]interface{}{
-				"product_id":    id,
-				"feature_count": featureCount,
+				"product_id": id,
+				"references": references,
 			}).
 			Mark(ierr.ErrValidation)
 	}
