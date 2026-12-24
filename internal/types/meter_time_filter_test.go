@@ -115,8 +115,13 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 			MeterTimeFilters{first, imminent, timeFilter(newYork, at("2026-12-25T00:00:00-05:00"), "08:00", "20:00")},
 		},
 		{
-			"stores the hours in force written another way", MeterTimeFilters{first, pending}, now,
+			"the hours in force written another way cancel a pending change", MeterTimeFilters{first, pending}, now,
 			timeFilter(kolkata, nil, "08:00", "12:00", "12:00", "20:00"),
+			MeterTimeFilters{first},
+		},
+		{
+			"rewrites the hours in force on a given date", MeterTimeFilters{first}, now,
+			timeFilter(kolkata, next.EffectiveFrom, "08:00", "12:00", "12:00", "20:00"),
 			MeterTimeFilters{first, timeFilter(kolkata, next.EffectiveFrom, "08:00", "12:00", "12:00", "20:00")},
 		},
 		{"the filter in force cancels a pending change", MeterTimeFilters{first, pending}, now, timeFilter(kolkata, nil, "08:00", "20:00"), MeterTimeFilters{first}},

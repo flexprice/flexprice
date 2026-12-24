@@ -201,7 +201,10 @@ func (fs MeterTimeFilters) Schedule(next MeterTimeFilter, now time.Time) (MeterT
 	if upcoming.sameWindows(next) {
 		return kept, nil
 	}
-	if undated && fs.inForceAt(now).sameHours(next) && !upcoming.sameHours(next) {
+	if undated && fs.inForceAt(now).sameHours(next) {
+		if upcoming.sameHours(next) {
+			return kept, nil
+		}
 		return nil, ierr.NewError("scheduled time filter change can no longer be cancelled").
 			WithHint("The scheduled change starts in less than 15 minutes, so it can no longer be cancelled. To return to the current hours after it, set the date they apply from.").
 			WithReportableDetails(map[string]any{"earliest": earliest}).
