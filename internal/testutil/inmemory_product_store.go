@@ -58,7 +58,14 @@ func (s *InMemoryProductStore) List(ctx context.Context, filter *productRepo.Fil
 	if filter == nil {
 		filter = productRepo.NewFilter()
 	}
-	return s.InMemoryStore.List(ctx, filter, productFilterFn, nil)
+	products, err := s.InMemoryStore.List(ctx, filter, productFilterFn, nil)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Filter(products, func(p *product.Product, _ int) bool {
+		_, err := s.GetByID(ctx, p.ID())
+		return err == nil
+	}), nil
 }
 
 func (s *InMemoryProductStore) Count(ctx context.Context, filter *productRepo.Filter) (int, error) {

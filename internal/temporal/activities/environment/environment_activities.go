@@ -199,6 +199,11 @@ func (a *EnvironmentActivities) cloneFeat(
 			}
 		}
 
+		if srcFeat.ProductID != "" {
+			// Product unreachable: clear rather than point at another environment.
+			newFeature.ProductID, _ = a.resolveOrCreateProduct(sourceCtx, txCtx, srcFeat.ProductID)
+		}
+
 		// Clone meter for metered features
 		if srcFeat.Type == types.FeatureTypeMetered && srcFeat.MeterID != "" {
 			sourceMeter, err := a.params.MeterRepo.GetMeter(sourceCtx, srcFeat.MeterID)
