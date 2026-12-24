@@ -8579,6 +8579,157 @@ definitions:
       price_id:
         type: string
     type: object
+  PortalCheckoutParams:
+    properties:
+      cancel_url:
+        type: string
+      entity_creation_options:
+        $ref: '#/definitions/EntityCreationOptions'
+      failure_url:
+        type: string
+      idempotency_key:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      payment_provider:
+        $ref: '#/definitions/types.PaymentGatewayType'
+      success_url:
+        type: string
+      use_saved_method:
+        description: |-
+          Authorisation for this one payment, given while the customer is present.
+          Deliberately not persisted. When false, checkout uses a payment link
+          (send_invoice). When true, the customer must already have a chargeable
+          saved method; a declined charge still surfaces a link via payment_action.
+        type: boolean
+    type: object
+  PortalCheckoutSessionResponse:
+    properties:
+      cancelled_at:
+        type: string
+      checkout_invoice_id:
+        type: string
+      checkout_payment_id:
+        type: string
+      checkout_status:
+        $ref: '#/definitions/types.CheckoutStatus'
+      completed_at:
+        type: string
+      entity_creation_result:
+        $ref: '#/definitions/EntityCreationResult'
+      expires_at:
+        type: string
+      failure_reason:
+        type: string
+      id:
+        type: string
+      next_poll_after_ms:
+        description: NextPollAfterMs is how long to wait before reading again. Zero
+          means stop.
+        type: integer
+      payment_action:
+        $ref: '#/definitions/types.PaymentAction'
+      payment_provider:
+        $ref: '#/definitions/types.PaymentGatewayType'
+      stale:
+        description: |-
+          Stale reports that this response is stored state that was not checked against
+          the payment provider on this request — the read was debounced, or the gateway
+          did not answer. Show "still checking" rather than presenting it as final.
+        type: boolean
+      terminal:
+        description: |-
+          Terminal reports whether the session has finished. Poll until it is true
+          rather than hardcoding the status set.
+        type: boolean
+    type: object
+  PortalPlanChangeRequest:
+    properties:
+      checkout:
+        $ref: '#/definitions/PortalCheckoutParams'
+      idempotency_key:
+        type: string
+      target_plan_id:
+        type: string
+    required:
+    - target_plan_id
+    type: object
+  PortalPlanChangeResponse:
+    properties:
+      change_type:
+        $ref: '#/definitions/types.SubscriptionChangeType'
+      changed_resources:
+        $ref: '#/definitions/ChangedResources'
+      checkout_session:
+        $ref: '#/definitions/PortalCheckoutSessionResponse'
+      effective_at:
+        type: string
+      from_plan:
+        $ref: '#/definitions/PlanSummary'
+      is_scheduled:
+        type: boolean
+      schedule_id:
+        type: string
+      scheduled_at:
+        type: string
+      superseded_schedules:
+        items:
+          type: string
+        type: array
+      timing:
+        $ref: '#/definitions/types.PlanChangeTiming'
+      to_plan:
+        $ref: '#/definitions/PlanSummary'
+      warnings:
+        items:
+          type: string
+        type: array
+    type: object
+  PortalPlanOption:
+    properties:
+      blocked_reason:
+        $ref: '#/definitions/types.PlanChangeBlockedReason'
+      change_type:
+        $ref: '#/definitions/types.SubscriptionChangeType'
+      is_current:
+        type: boolean
+      plan:
+        $ref: '#/definitions/PlanSummary'
+      prices:
+        items:
+          $ref: '#/definitions/PriceResponse'
+        type: array
+      tier:
+        type: integer
+      timing:
+        $ref: '#/definitions/types.PlanChangeTiming'
+    type: object
+  PortalPlanOptionsResponse:
+    properties:
+      current_plan_id:
+        type: string
+      options:
+        items:
+          $ref: '#/definitions/PortalPlanOption'
+        type: array
+      scheduled_change:
+        $ref: '#/definitions/PortalScheduledPlanChange'
+      subscription_id:
+        type: string
+    type: object
+  PortalScheduledPlanChange:
+    properties:
+      cancellable:
+        type: boolean
+      schedule_id:
+        type: string
+      scheduled_at:
+        type: string
+      target_plan_id:
+        type: string
+    type: object
   PortalSessionResponse:
     properties:
       expires_at:
@@ -20095,6 +20246,30 @@ definitions:
     - PaymentViewNeedsReview
     - PaymentViewMatched
     - PaymentViewExcluded
+  types.PlanChangeBlockedReason:
+    enum:
+    - not_allowed
+    - change_scheduled
+    - subscription_not_eligible
+    type: string
+    x-enum-varnames:
+    - PlanChangeBlockedReasonNotAllowed
+    - PlanChangeBlockedReasonChangeScheduled
+    - PlanChangeBlockedReasonNotEligible
+  types.PlanChangeTiming:
+    enum:
+    - now_prorated
+    - now
+    - now_with_credit
+    - at_renewal
+    - not_allowed
+    type: string
+    x-enum-varnames:
+    - PlanChangeTimingNowProrated
+    - PlanChangeTimingNow
+    - PlanChangeTimingNowWithCredit
+    - PlanChangeTimingAtRenewal
+    - PlanChangeTimingNotAllowed
   types.PriceOverrideSource:
     enum:
     - MANUAL
@@ -25146,6 +25321,220 @@ paths:
       summary: Void credit note
       tags:
       - Credit Notes
+  /customer/portal/subscriptions/{id}/change/execute:
+    post:
+      consumes:
+      - application/json
+      description: Apply or schedule a plan change for the session customer's subscription,
+        returning a checkout session when payment is required.
+      operationId: changeCustomerPortalPlan
+      parameters:
+      - description: Customer portal session token
+        in: header
+        name: X-Session-Token
+        required: true
+        type: string
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Plan change request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/PortalPlanChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PortalPlanChangeResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "401":
+          description: Invalid or expired session token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Plan change is not permitted
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Subscription or plan not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A plan change or checkout session is already pending
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      summary: Change customer portal subscription plan
+      tags:
+      - Customer Portal
+  /customer/portal/subscriptions/{id}/change/preview:
+    post:
+      consumes:
+      - application/json
+      description: Preview a plan change for the session customer's subscription without
+        applying it.
+      operationId: previewCustomerPortalPlanChange
+      parameters:
+      - description: Customer portal session token
+        in: header
+        name: X-Session-Token
+        required: true
+        type: string
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Plan change preview request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/PortalPlanChangeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PortalPlanChangeResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "401":
+          description: Invalid or expired session token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Plan change is not permitted
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Subscription or plan not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A plan change is already scheduled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      summary: Preview customer portal plan change
+      tags:
+      - Customer Portal
+      x-scope: read
+  /customer/portal/subscriptions/{id}/change/scheduled:
+    delete:
+      description: Cancel the scheduled plan change for the session customer's subscription.
+      operationId: cancelCustomerPortalScheduledPlanChange
+      parameters:
+      - description: Customer portal session token
+        in: header
+        name: X-Session-Token
+        required: true
+        type: string
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Scheduled plan change cancelled
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "401":
+          description: Invalid or expired session token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Cancellation is not permitted
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Subscription or scheduled plan change not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      summary: Cancel customer portal scheduled plan change
+      tags:
+      - Customer Portal
+  /customer/portal/subscriptions/{id}/plan-options:
+    get:
+      description: List available plans and any scheduled plan change for the session
+        customer's subscription.
+      operationId: listCustomerPortalPlanOptions
+      parameters:
+      - description: Customer portal session token
+        in: header
+        name: X-Session-Token
+        required: true
+        type: string
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PortalPlanOptionsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "401":
+          description: Invalid or expired session token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Plan changes are not permitted
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Subscription not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      summary: List customer portal plan options
+      tags:
+      - Customer Portal
   /customers:
     post:
       consumes:

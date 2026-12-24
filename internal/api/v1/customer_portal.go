@@ -478,3 +478,132 @@ func (h *CustomerPortalHandler) SetDefaultPaymentMethod(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, resp)
 }
+
+// @Summary List customer portal plan options
+// @ID listCustomerPortalPlanOptions
+// @Description List available plans and any scheduled plan change for the session customer's subscription.
+// @Tags Customer Portal
+// @Produce json
+// @Param X-Session-Token header string true "Customer portal session token"
+// @Param id path string true "Subscription ID"
+// @Success 200 {object} dto.PortalPlanOptionsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 401 {object} map[string]string "Invalid or expired session token"
+// @Failure 403 {object} ierr.ErrorResponse "Plan changes are not permitted"
+// @Failure 404 {object} ierr.ErrorResponse "Subscription not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customer/portal/subscriptions/{id}/plan-options [get]
+func (h *CustomerPortalHandler) ListPlanOptions(c *gin.Context) {
+	subscriptionID := c.Param("id")
+	if subscriptionID == "" {
+		c.Error(ierr.NewError("subscription_id is required").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.portalService.ListPlanOptions(c.Request.Context(), subscriptionID)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Preview customer portal plan change
+// @ID previewCustomerPortalPlanChange
+// @Description Preview a plan change for the session customer's subscription without applying it.
+// @Tags Customer Portal
+// @x-scope "read"
+// @Accept json
+// @Produce json
+// @Param X-Session-Token header string true "Customer portal session token"
+// @Param id path string true "Subscription ID"
+// @Param request body dto.PortalPlanChangeRequest true "Plan change preview request"
+// @Success 200 {object} dto.PortalPlanChangeResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 401 {object} map[string]string "Invalid or expired session token"
+// @Failure 403 {object} ierr.ErrorResponse "Plan change is not permitted"
+// @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A plan change is already scheduled"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customer/portal/subscriptions/{id}/change/preview [post]
+func (h *CustomerPortalHandler) PreviewPlanChange(c *gin.Context) {
+	subscriptionID := c.Param("id")
+	if subscriptionID == "" {
+		c.Error(ierr.NewError("subscription_id is required").Mark(ierr.ErrValidation))
+		return
+	}
+	var req dto.PortalPlanChangeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("target_plan_id is required").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.portalService.PreviewPlanChange(c.Request.Context(), subscriptionID, &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Change customer portal subscription plan
+// @ID changeCustomerPortalPlan
+// @Description Apply or schedule a plan change for the session customer's subscription, returning a checkout session when payment is required.
+// @Tags Customer Portal
+// @Accept json
+// @Produce json
+// @Param X-Session-Token header string true "Customer portal session token"
+// @Param id path string true "Subscription ID"
+// @Param request body dto.PortalPlanChangeRequest true "Plan change request"
+// @Success 200 {object} dto.PortalPlanChangeResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 401 {object} map[string]string "Invalid or expired session token"
+// @Failure 403 {object} ierr.ErrorResponse "Plan change is not permitted"
+// @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A plan change or checkout session is already pending"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customer/portal/subscriptions/{id}/change/execute [post]
+func (h *CustomerPortalHandler) ChangePlan(c *gin.Context) {
+	subscriptionID := c.Param("id")
+	if subscriptionID == "" {
+		c.Error(ierr.NewError("subscription_id is required").Mark(ierr.ErrValidation))
+		return
+	}
+	var req dto.PortalPlanChangeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("target_plan_id is required; checkout is needed when the change has a charge").
+			Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.portalService.ChangePlan(c.Request.Context(), subscriptionID, &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Cancel customer portal scheduled plan change
+// @ID cancelCustomerPortalScheduledPlanChange
+// @Description Cancel the scheduled plan change for the session customer's subscription.
+// @Tags Customer Portal
+// @Produce json
+// @Param X-Session-Token header string true "Customer portal session token"
+// @Param id path string true "Subscription ID"
+// @Success 204 "Scheduled plan change cancelled"
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 401 {object} map[string]string "Invalid or expired session token"
+// @Failure 403 {object} ierr.ErrorResponse "Cancellation is not permitted"
+// @Failure 404 {object} ierr.ErrorResponse "Subscription or scheduled plan change not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customer/portal/subscriptions/{id}/change/scheduled [delete]
+func (h *CustomerPortalHandler) CancelScheduledPlanChange(c *gin.Context) {
+	subscriptionID := c.Param("id")
+	if subscriptionID == "" {
+		c.Error(ierr.NewError("subscription_id is required").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := h.portalService.CancelScheduledPlanChange(c.Request.Context(), subscriptionID); err != nil {
+		c.Error(err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
