@@ -80,6 +80,7 @@ func TestResponseSchema_Shape(t *testing.T) {
 	}
 	charge := props["charges"].(map[string]any)["items"].(map[string]any)
 	require.Equal(t, []any{ChargeKindRecurringFixed, ChargeKindOneTime}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	require.Contains(t, charge["properties"], "list_amount")
 	customer := props["customer"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"address_line1", "address_line2", "city", "state", "postal_code", "country", "primary_contact"} {
 		require.Contains(t, customer, k)

@@ -52,6 +52,7 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 		ch, p := &r.Charges[i], "charges["+strconv.Itoa(i)+"]."
 		visit(p+"name", &ch.Name, nil)
 		visit(p+"amount", &ch.Amount, nil)
+		visit(p+"list_amount", &ch.ListAmount, nil)
 		visit(p+"amount_period", &ch.AmountPeriod, billingPeriods)
 		visit(p+"billing_period", &ch.BillingPeriod, billingPeriods)
 		visit(p+"billing_timing", &ch.BillingTiming, billingTimings)

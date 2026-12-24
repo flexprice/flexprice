@@ -86,7 +86,7 @@ func northwindCited() map[string]any {
 		"charges": []any{
 			map[string]any{
 				"kind": cited("recurring_fixed", 9, "Platform Fee", 0.95), "name": cited("Platform Fee", 9, "Platform Fee", 0.95),
-				"amount": cited("184000", 9, "US$184,000 per year", 0.95), "amount_period": cited("ANNUAL", 9, "per year", 0.95),
+				"amount": cited("184000", 9, "US$184,000 per year", 0.95), "list_amount": cited("200000", 9, "US$200,000", 0.92), "amount_period": cited("ANNUAL", 9, "per year", 0.95),
 				"billing_period": cited("QUARTERLY", 9, "invoiced quarterly in advance", 0.88), "billing_timing": cited("advance", 9, "in advance", 0.88),
 				"trigger": empty(), "revenue_recognition": cited("Evenly over the term", 9, "Platform Fee", 0.8),
 			},
@@ -95,6 +95,10 @@ func northwindCited() map[string]any {
 				"amount": cited("25000", 9, "US$25,000", 0.93), "amount_period": cited("ONETIME", 9, "one-time", 0.93),
 				"billing_period": cited("ONETIME", 9, "one-time", 0.93), "billing_timing": empty(),
 				"trigger": cited("Go-live", 9, "upon go-live", 0.9), "revenue_recognition": cited("At go-live", 9, "upon go-live", 0.9),
+			},
+			map[string]any{
+				"kind": cited("one_time", 9, "Setup Fee", 0.93), "name": cited("Setup Fee", 9, "Setup Fee", 0.93),
+				"amount": cited("0", 9, "0.00", 0.9), "waived": cited(true, 9, "Waived", 0.9),
 			},
 		},
 		"credits": []any{map[string]any{"amount": cited("10000", 10, "US$10,000", 0.97), "kind": cited("onboarding", 10, "onboarding credit", 0.97), "expiry": cited("2027-01-31", 10, "January 31, 2027", 0.97)}},

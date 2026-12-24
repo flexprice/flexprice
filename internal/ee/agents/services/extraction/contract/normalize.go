@@ -17,7 +17,7 @@ const (
 	waivedMarker = "waive"
 )
 
-var negatedWaiver = regexp.MustCompile(`(\bnot|\bnever|\bno|\bwithout|\bnon|n't)[\s-]+(be\s+)?waiv`)
+var negatedWaiver = regexp.MustCompile(`(\bnot|\bcannot|\bnever|\bno|\bwithout|\bnon|n['’]t)[\s-]+(be\s+)?waiv`)
 
 var genericChargeWords = map[string]bool{"fee": true, "fees": true, "charge": true, "charges": true}
 
@@ -47,7 +47,7 @@ func (s *ContractExtractionService) joinAddress(c *extraction.Customer) {
 	c.BillingAddress = joined
 }
 
-// markWaived raises the confidence of a zero amount when the contract says the fee is waived,
+// markWaived marks a zero amount as waived and raises its confidence when the contract says the fee is waived,
 // either in the charge's own evidence or in the overall billing structure.
 func (s *ContractExtractionService) markWaived(r *extraction.Result) {
 	structureWaivers := s.waiverClauses(r.Billing.Structure.Value, r.Billing.Structure.Quote)
@@ -55,12 +55,14 @@ func (s *ContractExtractionService) markWaived(r *extraction.Result) {
 		ch := &r.Charges[i]
 		amount, err := decimal.NewFromString(ch.Amount.Value)
 		if err != nil || !amount.IsZero() {
+			ch.Waived = false
 			continue
 		}
 		ownWaiver := len(s.waiverClauses(ch.Amount.Quote, ch.Name.Quote, ch.Name.Value)) > 0
 		if !ownWaiver && !s.namesCharge(structureWaivers, ch.Name.Value) {
 			continue
 		}
+		ch.Waived = true
 		ch.Amount.Confidence = max(ch.Amount.Confidence, highLabelConfidence)
 		ch.Amount.Options = []string{}
 		if !strings.Contains(ch.Amount.Note, noteWaived) {

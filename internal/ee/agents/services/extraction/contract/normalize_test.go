@@ -17,32 +17,41 @@ func TestMarkWaived(t *testing.T) {
 		return extraction.Term{Value: v, Confidence: 34, Page: 1, Quote: quote, Options: []string{}}
 	}
 	tests := []struct {
-		name      string
-		structure string
-		charge    string
-		amount    extraction.Term
-		wantConf  int
-		wantNote  string
+		name       string
+		structure  string
+		charge     string
+		amount     extraction.Term
+		readWaived bool
+		wantConf   int
+		wantNote   string
+		wantWaived bool
 	}{
-		{name: "waived in billing structure", structure: "Monthly annual usage fee; setup/platform fees waived", charge: "Platform fee", amount: low("0", "$0"), wantConf: highLabelConfidence, wantNote: noteWaived},
+		{name: "waived in billing structure", structure: "Monthly annual usage fee; setup/platform fees waived", charge: "Platform fee", amount: low("0", "$0"), wantConf: highLabelConfidence, wantNote: noteWaived, wantWaived: true},
 		{name: "structure waiver for another charge kept", structure: "Monthly annual usage fee; setup/platform fees waived", charge: "Usage fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "structure waiver without a charge name kept", structure: "Setup fees waived", amount: low("0", "$0"), wantConf: 34},
-		{name: "waived in own quote", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: waived"), wantConf: highLabelConfidence, wantNote: noteWaived},
+		{name: "waived in own quote", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: waived"), wantConf: highLabelConfidence, wantNote: noteWaived, wantWaived: true},
 		{name: "not waived in own quote kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: not waived"), wantConf: 34},
 		{name: "negated structure waiver kept", structure: "Setup fee won't be waived", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "no waiver in structure kept", structure: "No waiver of the setup fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
+		{name: "cannot be waived kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee cannot be waived"), wantConf: 34},
+		{name: "curly apostrophe in a negation kept", structure: "Setup fee won’t be waived", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
+		{name: "not waived with a price stays billed", structure: "Monthly fee", charge: "Setup fee", amount: low("10000", "Setup fee $10,000, not waived"), wantConf: 34},
 		{name: "zero without waiver kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
+		{name: "read as waived with only a zero quoted, still to check", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), readWaived: true, wantConf: 34, wantWaived: true},
+		{name: "read as waived with a price stays billed", structure: "Monthly fee", charge: "Setup fee", amount: low("500", "$500"), readWaived: true, wantConf: 34},
 		{name: "non-zero untouched", structure: "setup fees waived", charge: "Setup fee", amount: low("500", "$500"), wantConf: 34},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &extraction.Result{
 				Billing: extraction.Billing{Structure: term(tt.structure)},
-				Charges: []extraction.Charge{{Kind: ChargeKindRecurringFixed, Name: term(tt.charge), Amount: tt.amount}},
+				Charges: []extraction.Charge{{Kind: ChargeKindRecurringFixed, Name: term(tt.charge), Amount: tt.amount, Waived: tt.readWaived}},
 			}
 			extractor().markWaived(r)
 			require.Equal(t, tt.wantConf, r.Charges[0].Amount.Confidence)
 			require.Equal(t, tt.wantNote, r.Charges[0].Amount.Note)
+			require.Equal(t, tt.wantWaived, r.Charges[0].Waived)
+			require.Equal(t, tt.amount.Value, r.Charges[0].Amount.Value)
 		})
 	}
 }

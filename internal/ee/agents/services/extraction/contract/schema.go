@@ -54,6 +54,8 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 			"kind":                s.enumString("Kind of charge", chargeKinds...),
 			"name":                s.str("Name of the charge as written"),
 			"amount":              s.str("Fee as a plain decimal, 0 if waived"),
+			"list_amount":         s.str("Original price that is struck through or discounted from, as a plain decimal, for the same period as amount; empty when there is none"),
+			"waived":              map[string]any{"type": "boolean", "description": "true only when the contract says this fee is waived; false for a fee that is merely zero, free or included"},
 			"amount_period":       s.enumString("Period the fee is quoted for", billingPeriods...),
 			"billing_period":      s.enumString("How often it is invoiced", billingPeriods...),
 			"billing_timing":      s.enumString("Invoiced in advance or in arrears; empty unless the contract says", billingTimings...),

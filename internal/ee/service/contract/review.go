@@ -191,6 +191,11 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *revi
 			t.Value = value
 		}
 	}
+	// A price set on the review ends the waiver; set back to zero, the charge is waived again.
+	for i := range r.Charges {
+		amount, err := decimal.NewFromString(r.Charges[i].Amount.Value)
+		r.Charges[i].Waived = r.Charges[i].Waived && err == nil && amount.IsZero()
+	}
 	for _, path := range doc.RemovedCharges {
 		if i, ok := c.chargeIndex(path, len(r.Charges)); ok {
 			r.Charges[i].Removed = true
@@ -202,7 +207,7 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *revi
 func (c *contractIngestService) blankCharge(kind string) extraction.Charge {
 	empty := extraction.Term{Options: []string{}}
 	return extraction.Charge{
-		Kind: kind, Name: empty, Amount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
+		Kind: kind, Name: empty, Amount: empty, ListAmount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
 		IncludedQuantity: empty, Unit: empty, Tiers: []extraction.Tier{}, Trigger: empty, RevenueRecognition: empty,
 		PromiseName: empty, ServiceStart: empty, ServiceEnd: empty, ServiceMonths: empty, DeliveryDate: empty,
 		Added: true,
@@ -771,7 +776,7 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validCount(value)
 	case "auto_renew":
 		return value == "true" || value == "false"
-	case "amount", "included_quantity", "contract_value":
+	case "amount", "list_amount", "included_quantity", "contract_value":
 		return c.validAmount(value)
 	case "amount_period", "billing_period", "period":
 		return c.validPeriod(value)

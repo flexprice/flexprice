@@ -42560,6 +42560,9 @@
           "kind": {
             "type": "string"
           },
+          "list_amount": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -42592,6 +42595,10 @@
           },
           "unit": {
             "$ref": "#/components/schemas/extraction.Term"
+          },
+          "waived": {
+            "type": "boolean",
+            "description": "Waived marks a zero amount the contract says is waived."
           }
         }
       },

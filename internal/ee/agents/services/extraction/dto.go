@@ -104,9 +104,13 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind               string `json:"kind"`
-	Name               Term   `json:"name"`
-	Amount             Term   `json:"amount"`
+	Kind   string `json:"kind"`
+	Name   Term   `json:"name"`
+	Amount Term   `json:"amount"`
+	// ListAmount is the struck-out price the amount replaces.
+	ListAmount Term `json:"list_amount"`
+	// Waived marks a zero amount the contract says is waived.
+	Waived             bool   `json:"waived"`
 	AmountPeriod       Term   `json:"amount_period"`
 	BillingPeriod      Term   `json:"billing_period"`
 	BillingTiming      Term   `json:"billing_timing"`

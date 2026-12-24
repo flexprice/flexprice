@@ -13691,6 +13691,10 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       kind:
         type: string
+      list_amount:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: ListAmount is the struck-out price the amount replaces.
       name:
         $ref: '#/definitions/extraction.Term'
       promise_name:
@@ -13719,6 +13723,9 @@ definitions:
         $ref: '#/definitions/extraction.Term'
       unit:
         $ref: '#/definitions/extraction.Term'
+      waived:
+        description: Waived marks a zero amount the contract says is waived.
+        type: boolean
     type: object
   extraction.Commitment:
     properties:

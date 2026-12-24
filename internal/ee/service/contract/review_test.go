@@ -107,7 +107,7 @@ func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
 	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
 }
 
-func TestSaveReviewStep_Address(t *testing.T) {
+func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
@@ -122,6 +122,39 @@ func TestSaveReviewStep_Address(t *testing.T) {
 	require.Equal(t, "DE", got.Result.Customer.Country.Value)
 	require.Equal(t, "9 Pier Road, Tacoma", got.Result.Customer.BillingAddress.Value)
 	require.Equal(t, "Dana", got.Result.Customer.PrimaryContact.Value)
+
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200000"}})
+	require.NoError(t, err)
+	require.Equal(t, "200000", got.Result.Charges[0].ListAmount.Value)
+	require.Equal(t, "184000", got.Result.Charges[0].Amount.Value)
+}
+
+func TestSaveReviewStep_WaivedFollowsThePrice(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	charges := f.extractor.out.Result.Charges
+	charges[1].Amount, charges[1].Waived = read("0", 95, 9, "Setup fee: waived"), true
+	charges[2].Amount = read("0", 95, 9, "$0")
+	id := extractedContract(t, ctx, f)
+
+	steps := []struct {
+		name   string
+		values map[string]string
+		want   []bool
+	}{
+		{"name and terms edited", map[string]string{"charges[1].name": "Onboarding", "charges[1].billing_period": "MONTHLY", "charges[1].list_amount": "900"}, []bool{false, true, false}},
+		{"price set", map[string]string{"charges[1].amount": "500"}, []bool{false, false, false}},
+		{"name edited while priced", map[string]string{"charges[1].name": "Setup"}, []bool{false, false, false}},
+		{"price back to zero", map[string]string{"charges[1].amount": "0.00"}, []bool{false, true, false}},
+		{"zero on a charge never waived", map[string]string{"charges[0].amount": "0"}, []bool{false, true, false}},
+	}
+	for _, step := range steps {
+		_, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: step.values})
+		require.NoError(t, err, step.name)
+		got, err := f.svc.GetReview(ctx, id)
+		require.NoError(t, err, step.name)
+		require.Equal(t, step.want, []bool{got.Result.Charges[0].Waived, got.Result.Charges[1].Waived, got.Result.Charges[2].Waived}, step.name)
+	}
 }
 
 type laggingContracts struct {
@@ -243,6 +276,7 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "DEU"}}},
 		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "UK"}}},
 		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.city": "Berlin"}}},
+		{"list amount that is not a number", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
 		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
 		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
 		{"contract type on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},

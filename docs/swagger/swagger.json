@@ -40035,6 +40035,10 @@
                 "kind": {
                     "type": "string"
                 },
+                "list_amount": {
+                    "description": "ListAmount is the struck-out price the amount replaces.",
+                    "$ref": "#/definitions/extraction.Term"
+                },
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -40069,6 +40073,10 @@
                 },
                 "unit": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "waived": {
+                    "description": "Waived marks a zero amount the contract says is waived.",
+                    "type": "boolean"
                 }
             }
         },

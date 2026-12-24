@@ -123,6 +123,7 @@ func (c *contractIngestService) eachTerm(r *extraction.Result, fn func(path stri
 		ch, p := &r.Charges[i], "charges["+strconv.Itoa(i)+"]."
 		fn(p+"name", &ch.Name)
 		fn(p+"amount", &ch.Amount)
+		fn(p+"list_amount", &ch.ListAmount)
 		fn(p+"amount_period", &ch.AmountPeriod)
 		fn(p+"billing_period", &ch.BillingPeriod)
 		fn(p+"billing_timing", &ch.BillingTiming)

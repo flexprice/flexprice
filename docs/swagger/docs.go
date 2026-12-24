@@ -41083,6 +41083,14 @@ const docTemplate = `{
                 "kind": {
                     "type": "string"
                 },
+                "list_amount": {
+                    "description": "ListAmount is the struck-out price the amount replaces.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -41125,6 +41133,10 @@ const docTemplate = `{
                 },
                 "unit": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "waived": {
+                    "description": "Waived marks a zero amount the contract says is waived.",
+                    "type": "boolean"
                 }
             }
         },

@@ -192,14 +192,16 @@ func TestNeedsCheck(t *testing.T) {
 	require.False(t, enricher().needsCheck(enricher().derivedTerm("2027-01-01", 10), 90))
 }
 
-func TestCountToCheck_Address(t *testing.T) {
+func TestCountToCheck_AddressAndListAmount(t *testing.T) {
 	r := northwind()
 	before := enricher().countToCheck(r, DefaultReviewThreshold, nil)
 	r.Customer.City.Confidence, r.Customer.BillingAddress.Confidence = 40, 40
+	r.Charges[0].ListAmount = read("200000", 40, 9, "US$200,000")
 
 	got := enricher().countToCheck(r, DefaultReviewThreshold, nil)
 	require.Equal(t, before.Customer+1, got.Customer, "the doubtful part, not the joined address as well")
-	require.Equal(t, before.Total+1, got.Total)
+	require.Equal(t, before.Charges+1, got.Charges)
+	require.Equal(t, before.Total+2, got.Total)
 }
 
 func TestDeriveEndsWhereBillingDoes(t *testing.T) {
