@@ -33,7 +33,8 @@ type MeterTimeFilter struct {
 
 	// EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when
 	// creating a meter. On an update it must be at least 15 minutes ahead and defaults to the
-	// next midnight in Timezone.
+	// next midnight in Timezone. Sending the hours already in force without it cancels a
+	// scheduled change that is still at least 15 minutes away.
 	EffectiveFrom *time.Time `json:"effective_from,omitempty" example:"2026-01-01T18:30:00Z"`
 }
 
@@ -148,12 +149,17 @@ func (fs MeterTimeFilters) Validate() error {
 
 // Matches reports whether an event at t counts. Events before the first filter count all day.
 func (fs MeterTimeFilters) Matches(t time.Time) bool {
+	return fs.inForceAt(t).matches(t)
+}
+
+// inForceAt returns the filter that applies at t: the zero filter, all day, before the first.
+func (fs MeterTimeFilters) inForceAt(t time.Time) MeterTimeFilter {
 	for _, filter := range slices.Backward(fs) {
 		if filter.EffectiveFrom == nil || !t.Before(*filter.EffectiveFrom) {
-			return filter.matches(t)
+			return filter
 		}
 	}
-	return true
+	return MeterTimeFilter{}
 }
 
 // Schedule returns the history with next added. It replaces a change that is still far enough
@@ -165,7 +171,8 @@ func (fs MeterTimeFilters) Schedule(next MeterTimeFilter, now time.Time) (MeterT
 	next.Timezone = ResolveTimezone(next.Timezone)
 
 	earliest := now.Add(MeterTimeFilterMinLeadMinutes * time.Minute)
-	if next.EffectiveFrom == nil {
+	undated := next.EffectiveFrom == nil
+	if undated {
 		next.EffectiveFrom = lo.ToPtr(nextLocalMidnight(earliest, next.Timezone))
 	}
 	effectiveFrom := next.EffectiveFrom.UTC().Truncate(time.Minute)
@@ -187,12 +194,14 @@ func (fs MeterTimeFilters) Schedule(next MeterTimeFilter, now time.Time) (MeterT
 		}
 	}
 
-	inForce := MeterTimeFilter{}
-	if len(kept) > 0 {
-		inForce = kept[len(kept)-1]
-	}
-	if inForce.sameHours(next) {
+	if kept.inForceAt(effectiveFrom).sameHours(next) {
 		return kept, nil
+	}
+	if undated && fs.inForceAt(now).sameHours(next) {
+		return nil, ierr.NewError("scheduled time filter change can no longer be cancelled").
+			WithHint("The scheduled change starts in less than 15 minutes, so it can no longer be cancelled. To return to the current hours after it, set the date they apply from.").
+			WithReportableDetails(map[string]any{"earliest": earliest}).
+			Mark(ierr.ErrValidation)
 	}
 	return append(kept, next), nil
 }

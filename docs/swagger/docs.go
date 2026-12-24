@@ -49521,7 +49521,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "effective_from": {
-                    "description": "EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when\ncreating a meter. On an update it must be at least 15 minutes ahead and defaults to the\nnext midnight in Timezone.",
+                    "description": "EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when\ncreating a meter. On an update it must be at least 15 minutes ahead and defaults to the\nnext midnight in Timezone. Sending the hours already in force without it cancels a\nscheduled change that is still at least 15 minutes away.",
                     "type": "string",
                     "example": "2026-01-01T18:30:00Z"
                 },

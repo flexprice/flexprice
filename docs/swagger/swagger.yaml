@@ -20010,7 +20010,8 @@ definitions:
         description: |-
           EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when
           creating a meter. On an update it must be at least 15 minutes ahead and defaults to the
-          next midnight in Timezone.
+          next midnight in Timezone. Sending the hours already in force without it cancels a
+          scheduled change that is still at least 15 minutes away.
         example: "2026-01-01T18:30:00Z"
         type: string
       timezone:

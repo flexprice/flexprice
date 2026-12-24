@@ -104,6 +104,11 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 		{"starts a history on a meter without one", nil, now, next, MeterTimeFilters{next}},
 		{"replaces a pending change, even with an earlier one", MeterTimeFilters{first, pending}, now, next, MeterTimeFilters{first, next}},
 		{"keeps a change that is about to apply", MeterTimeFilters{first, imminent}, now, next, MeterTimeFilters{first, imminent, next}},
+		{
+			"goes back to the filter in force after a change about to apply, on a given date", MeterTimeFilters{first, imminent}, now,
+			timeFilter(kolkata, next.EffectiveFrom, "08:00", "20:00"),
+			MeterTimeFilters{first, imminent, timeFilter(kolkata, next.EffectiveFrom, "08:00", "20:00")},
+		},
 		{"the filter in force cancels a pending change", MeterTimeFilters{first, pending}, now, timeFilter(kolkata, nil, "08:00", "20:00"), MeterTimeFilters{first}},
 		{"all day cancels a first pending change", MeterTimeFilters{pending}, now, timeFilter(kolkata, nil), MeterTimeFilters{}},
 		{
@@ -142,15 +147,18 @@ func TestMeterTimeFiltersSchedule(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name string
-		next MeterTimeFilter
+		name    string
+		history MeterTimeFilters
+		next    MeterTimeFilter
 	}{
-		{"in the past", timeFilter(kolkata, at("2026-12-24T09:00:00Z"), "09:00", "21:00")},
-		{"inside the lead time", timeFilter(kolkata, at("2026-12-24T10:15:00Z"), "09:00", "21:00")},
-		{"windows left out", MeterTimeFilter{Timezone: kolkata}},
+		{"in the past", MeterTimeFilters{first}, timeFilter(kolkata, at("2026-12-24T09:00:00Z"), "09:00", "21:00")},
+		{"inside the lead time", MeterTimeFilters{first}, timeFilter(kolkata, at("2026-12-24T10:15:00Z"), "09:00", "21:00")},
+		{"windows left out", MeterTimeFilters{first}, MeterTimeFilter{Timezone: kolkata}},
+		{"cancelling a change about to apply", MeterTimeFilters{first, imminent}, timeFilter(kolkata, nil, "08:00", "20:00")},
+		{"cancelling a first change about to apply", MeterTimeFilters{imminent}, timeFilter(kolkata, nil)},
 	} {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
-			_, err := MeterTimeFilters{first}.Schedule(tc.next, now)
+			_, err := tc.history.Schedule(tc.next, now)
 			require.True(t, ierr.IsValidation(err), "got %v", err)
 		})
 	}
