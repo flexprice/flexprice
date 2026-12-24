@@ -27852,9 +27852,9 @@
                     "example": "api_request"
                 },
                 "filter_expression": {
-                    "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.timestamp, event.source, event.external_customer_id, event.properties and property names directly.",
+                    "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.timestamp, event.source, event.external_customer_id, event.properties and property names directly.\nThe functions on event.timestamp, such as getHours, getMinutes and getDayOfWeek, are always in UTC.",
                     "type": "string",
-                    "example": "event.timestamp.getHours(\"Asia/Kolkata\") \u003e= 18"
+                    "example": "event.timestamp.getHours() \u003e= 18"
                 },
                 "filters": {
                     "type": "array",
@@ -40729,7 +40729,7 @@
                     "type": "string"
                 },
                 "filter_expression": {
-                    "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.timestamp.getHours(\"Asia/Kolkata\") \u003e= 18",
+                    "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.timestamp.getHours() \u003e= 18, in UTC",
                     "type": "string"
                 },
                 "filters": {

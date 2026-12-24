@@ -10,7 +10,6 @@ import (
 	celast "github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/operators"
 	"github.com/google/cel-go/common/types"
-	"github.com/google/cel-go/common/types/ref"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
 )
@@ -132,8 +131,8 @@ func compileError(message string, at *common.Error) error {
 	return fmt.Errorf("%s at line %d, character %d", message, at.Location.Line(), at.Location.Column()+1)
 }
 
-// checkEventReads refuses an unknown event field, which CEL reports as an unknown event, and a
-// misspelled timezone, which it reports only when the call runs.
+// checkEventReads refuses an unknown event field, which CEL reports as an unknown event, and a timezone,
+// which CEL accepts: every hour and date a filter reads is in UTC.
 func checkEventReads(root celast.Expr) error {
 	var invalid error
 	celast.PostOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
@@ -147,19 +146,15 @@ func checkEventReads(root celast.Expr) error {
 
 		case celast.CallKind:
 			call := e.AsCall()
-			if len(call.Args()) != 1 || call.Args()[0].Kind() != celast.LiteralKind {
-				return
-			}
-			timezone := call.Args()[0].AsLiteral()
-			if readsTimezone(call.FunctionName(), types.String("UTC")) && !readsTimezone(call.FunctionName(), timezone) {
-				invalid = fmt.Errorf("%s has an unknown timezone: %v", call.FunctionName(), timezone)
+			if call.IsMemberFunction() && len(call.Args()) > 0 && readsTimestamp(call.FunctionName()) {
+				invalid = fmt.Errorf("%s takes no timezone because it is always in UTC: write %s()", call.FunctionName(), call.FunctionName())
 			}
 		}
 	}))
 	return invalid
 }
 
-// readsTimezone reports whether function is a timestamp function, such as getHours, that accepts the timezone.
-func readsTimezone(function string, timezone ref.Val) bool {
-	return !types.IsError(types.Timestamp{}.Receive(function, "", []ref.Val{timezone}))
+// readsTimestamp reports whether function reads a part of a timestamp, as getHours does.
+func readsTimestamp(function string) bool {
+	return !types.IsError(types.Timestamp{}.Receive(function, "", nil))
 }

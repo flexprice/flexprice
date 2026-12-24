@@ -4367,7 +4367,8 @@ definitions:
         description: |-
           FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.
           It reads event.timestamp, event.source, event.external_customer_id, event.properties and property names directly.
-        example: event.timestamp.getHours("Asia/Kolkata") >= 18
+          The functions on event.timestamp, such as getHours, getMinutes and getDayOfWeek, are always in UTC.
+        example: event.timestamp.getHours() >= 18
         type: string
       filters:
         items:
@@ -14187,7 +14188,7 @@ definitions:
       filter_expression:
         description: |-
           FilterExpression is an optional CEL expression over the whole event that must be true, on top
-          of the filters, for the event to count. For ex event.timestamp.getHours("Asia/Kolkata") >= 18
+          of the filters, for the event to count. For ex event.timestamp.getHours() >= 18, in UTC
         type: string
       filters:
         description: |-

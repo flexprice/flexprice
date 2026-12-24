@@ -120,7 +120,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:             "Peak API Usage",
 				EventName:        "api_request",
 				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
-				FilterExpression: `event.timestamp.getHours("Asia/Kolkata") >= 18`,
+				FilterExpression: `event.timestamp.getHours() >= 18`,
 				ResetUsage:       types.ResetUsageBillingPeriod,
 			},
 		},
@@ -130,7 +130,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:             "Peak API Usage",
 				EventName:        "api_request",
 				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
-				FilterExpression: `event.timestamp.getHours("Asia/Kolkata")`,
+				FilterExpression: `event.timestamp.getHours()`,
 				ResetUsage:       types.ResetUsageBillingPeriod,
 			},
 			expectedError: true,
@@ -454,7 +454,7 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 }
 
 func (s *MeterServiceSuite) TestUpdateMeter_FilterExpression() {
-	const peak = `event.timestamp.getHours("Asia/Kolkata") >= 18`
+	const peak = `event.timestamp.getHours() >= 18`
 	region := []meter.Filter{{Key: "region", Values: []string{"us"}}}
 	regions := []meter.Filter{{Key: "region", Values: []string{"us", "eu"}}}
 

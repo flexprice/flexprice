@@ -32,7 +32,7 @@ type Meter struct {
 	Filters []Filter `db:"filters" json:"filters"`
 
 	// FilterExpression is an optional CEL expression over the whole event that must be true, on top
-	// of the filters, for the event to count. For ex event.timestamp.getHours("Asia/Kolkata") >= 18
+	// of the filters, for the event to count. For ex event.timestamp.getHours() >= 18, in UTC
 	FilterExpression string `db:"filter_expression" json:"filter_expression,omitempty"`
 
 	// ResetUsage defines whether the usage should be reset periodically or not

@@ -1062,8 +1062,8 @@ func TestBulkConsumerUsageRollup(t *testing.T) {
 // Both consumers must record an event only for the meters whose filters and expression let it through,
 // and an expression that fails must not cost the other meters the event.
 func TestConsumersApplyFilterExpression(t *testing.T) {
-	const peak = `event.timestamp.getHours("Asia/Kolkata") >= 18 || event.timestamp.getHours("Asia/Kolkata") < 5`
-	const offPeak = `event.timestamp.getHours("Asia/Kolkata") >= 5 && event.timestamp.getHours("Asia/Kolkata") < 18`
+	const peak = `event.timestamp.getHours() >= 18 || event.timestamp.getHours() < 5`
+	const offPeak = `event.timestamp.getHours() >= 5 && event.timestamp.getHours() < 18`
 	at := func(hour, minute int) time.Time { return time.Date(2026, 3, 10, hour, minute, 0, 0, time.UTC) }
 
 	tests := []struct {
@@ -1072,12 +1072,12 @@ func TestConsumersApplyFilterExpression(t *testing.T) {
 		properties map[string]interface{}
 		want       []string
 	}{
-		{name: "17:59 in Kolkata", timestamp: at(12, 29), want: []string{"mtr_off_peak"}},
-		{name: "18:00 in Kolkata", timestamp: at(12, 30), want: []string{"mtr_peak"}},
-		{name: "past midnight in Kolkata", timestamp: at(19, 0), want: []string{"mtr_peak"}},
+		{name: "minute before the first hour", timestamp: at(17, 59), want: []string{"mtr_off_peak"}},
+		{name: "first hour", timestamp: at(18, 0), want: []string{"mtr_peak"}},
+		{name: "past midnight", timestamp: at(2, 0), want: []string{"mtr_peak"}},
 		{
 			name:       "filters and expression must both match",
-			timestamp:  at(12, 30),
+			timestamp:  at(18, 0),
 			properties: map[string]interface{}{"model": "large"},
 			want:       []string{"mtr_peak", "mtr_peak_large"},
 		},

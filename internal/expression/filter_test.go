@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	peakHours    = `event.timestamp.getHours("Asia/Kolkata") >= 18 || event.timestamp.getHours("Asia/Kolkata") < 5`
-	offPeakHours = `event.timestamp.getHours("Asia/Kolkata") >= 5 && event.timestamp.getHours("Asia/Kolkata") < 18`
-	afterHalfSix = `event.timestamp.getHours("Asia/Kolkata") * 60 + event.timestamp.getMinutes("Asia/Kolkata") >= 18 * 60 + 30`
+	peakHours    = `event.timestamp.getHours() >= 18 || event.timestamp.getHours() < 5`
+	offPeakHours = `event.timestamp.getHours() >= 5 && event.timestamp.getHours() < 18`
+	// 18:00 to 05:00 in India is 12:30 to 23:30 in UTC.
+	indiaNight = `event.timestamp.getHours() * 60 + event.timestamp.getMinutes() >= 12 * 60 + 30 && ` +
+		`event.timestamp.getHours() * 60 + event.timestamp.getMinutes() < 23 * 60 + 30`
 )
 
 func TestCELEvaluator_EvaluateFilter(t *testing.T) {
@@ -24,19 +26,20 @@ func TestCELEvaluator_EvaluateFilter(t *testing.T) {
 		properties map[string]any
 		want       bool
 	}{
-		{name: "just before the first hour", expr: peakHours, timestamp: "2026-12-24T17:59:59.999+05:30", want: false},
-		{name: "first hour", expr: peakHours, timestamp: "2026-12-24T18:00:00+05:30", want: true},
-		{name: "past midnight", expr: peakHours, timestamp: "2026-12-25T04:59:59+05:30", want: true},
-		{name: "after the last hour", expr: peakHours, timestamp: "2026-12-25T05:00:00+05:30", want: false},
-		{name: "minute before half past", expr: afterHalfSix, timestamp: "2026-12-24T18:29:59+05:30", want: false},
-		{name: "half past", expr: afterHalfSix, timestamp: "2026-12-24T18:30:00+05:30", want: true},
-		{name: "hour without a timezone is UTC", expr: `event.timestamp.getHours() == 13`, timestamp: "2026-12-24T18:30:00+05:30", want: true},
-		{name: "hour follows daylight saving in summer", expr: `event.timestamp.getHours("America/New_York") == 9`, timestamp: "2026-07-01T13:00:00Z", want: true},
-		{name: "hour follows daylight saving in winter", expr: `event.timestamp.getHours("America/New_York") == 9`, timestamp: "2026-12-01T13:00:00Z", want: false},
-		{name: "weekday is the local one", expr: `event.timestamp.getDayOfWeek("Asia/Kolkata") in [0, 6]`, timestamp: "2026-12-25T19:00:00Z", want: true},
-		{name: "date is the local one", expr: `event.timestamp.getDate("Asia/Kolkata") == 25`, timestamp: "2026-12-24T18:30:00Z", want: true},
-		{name: "hour and properties", expr: `(` + peakHours + `) && region == "south" && minutes > 5`, timestamp: "2026-12-24T20:00:00+05:30", properties: map[string]any{"region": "south", "minutes": 6.0}, want: true},
-		{name: "hour matches but a property does not", expr: `(` + peakHours + `) && region == "south"`, timestamp: "2026-12-24T20:00:00+05:30", properties: map[string]any{"region": "north"}, want: false},
+		{name: "just before the first hour", expr: peakHours, timestamp: "2026-12-24T17:59:59.999Z", want: false},
+		{name: "first hour", expr: peakHours, timestamp: "2026-12-24T18:00:00Z", want: true},
+		{name: "past midnight", expr: peakHours, timestamp: "2026-12-25T04:59:59Z", want: true},
+		{name: "after the last hour", expr: peakHours, timestamp: "2026-12-25T05:00:00Z", want: false},
+		{name: "just before a half hour", expr: indiaNight, timestamp: "2026-12-24T17:59:59+05:30", want: false},
+		{name: "from a half hour", expr: indiaNight, timestamp: "2026-12-24T18:00:00+05:30", want: true},
+		{name: "just before the last half hour", expr: indiaNight, timestamp: "2026-12-25T04:59:59+05:30", want: true},
+		{name: "after the last half hour", expr: indiaNight, timestamp: "2026-12-25T05:00:00+05:30", want: false},
+		{name: "hour of a timestamp with an offset is the UTC one", expr: `event.timestamp.getHours() == 13`, timestamp: "2026-12-24T18:30:00+05:30", want: true},
+		{name: "weekday of a timestamp with an offset is the UTC one", expr: `event.timestamp.getDayOfWeek() == 5`, timestamp: "2026-12-26T01:00:00+05:30", want: true},
+		{name: "date of a timestamp with an offset is the UTC one", expr: `event.timestamp.getDate() == 24`, timestamp: "2026-12-25T01:00:00+05:30", want: true},
+		{name: "hour of a shifted timestamp", expr: `(event.timestamp + duration("5h30m")).getHours() == 18`, timestamp: "2026-12-24T12:30:00Z", want: true},
+		{name: "hour and properties", expr: `(` + peakHours + `) && region == "south" && minutes > 5`, timestamp: "2026-12-24T20:00:00Z", properties: map[string]any{"region": "south", "minutes": 6.0}, want: true},
+		{name: "hour matches but a property does not", expr: `(` + peakHours + `) && region == "south"`, timestamp: "2026-12-24T20:00:00Z", properties: map[string]any{"region": "north"}, want: false},
 		{name: "whole number equals a JSON number", expr: `minutes == 6`, timestamp: noon, properties: map[string]any{"minutes": 6.0}, want: true},
 		{name: "arithmetic on a property", expr: `minutes * 60 + 30 > 300`, timestamp: noon, properties: map[string]any{"minutes": 6.5}, want: true},
 		{name: "arithmetic on a property read by key", expr: `event.properties["bytes"] / 1024 / 1024 >= 1.5`, timestamp: noon, properties: map[string]any{"bytes": 1572864.0}, want: true},
@@ -101,14 +104,15 @@ func TestCELEvaluator_ValidateFilter(t *testing.T) {
 		wantErr string
 	}{
 		{name: "hours", expr: peakHours},
-		{name: "offset instead of a timezone", expr: `event.timestamp.getHours("+05:30") >= 18`},
 		{name: "empty", expr: "", wantErr: "empty"},
 		{name: "syntax", expr: `region ==`, wantErr: "syntax error at line 1, character 10"},
-		{name: "number", expr: `event.timestamp.getHours("Asia/Kolkata")`, wantErr: "must be true or false"},
-		{name: "misspelled event field", expr: `event.timstamp.getHours("Asia/Kolkata") > 5`, wantErr: "event has no field timstamp"},
-		{name: "misspelled function", expr: `event.timestamp.getHour("Asia/Kolkata") > 5`, wantErr: "undeclared reference to 'getHour' at line 1, character 24"},
-		{name: "misspelled timezone", expr: `event.source == "api" || event.timestamp.getHours("Asia/Kolkatta") > 5`, wantErr: "unknown timezone: Asia/Kolkatta"},
-		{name: "half past written as a fraction of an hour", expr: `event.timestamp.getHours("Asia/Kolkata") >= 18.5`, wantErr: "no matching overload"},
+		{name: "number", expr: `event.timestamp.getHours()`, wantErr: "must be true or false"},
+		{name: "misspelled event field", expr: `event.timstamp.getHours() > 5`, wantErr: "event has no field timstamp"},
+		{name: "misspelled function", expr: `event.timestamp.getHour() > 5`, wantErr: "undeclared reference to 'getHour' at line 1, character 24"},
+		{name: "timezone", expr: `event.source == "api" || event.timestamp.getHours("Asia/Kolkata") > 5`, wantErr: "getHours takes no timezone because it is always in UTC: write getHours()"},
+		{name: "offset instead of a timezone", expr: `event.timestamp.getMinutes("+05:30") > 5`, wantErr: "getMinutes takes no timezone"},
+		{name: "timezone from a property", expr: `event.timestamp.getDayOfWeek(customer_timezone) == 0`, wantErr: "getDayOfWeek takes no timezone"},
+		{name: "half past written as a fraction of an hour", expr: `event.timestamp.getHours() >= 18.5`, wantErr: "no matching overload"},
 		{name: "minutes added to an hour", expr: `event.timestamp.getHours() * 60 + minutes > 5`, wantErr: "no matching overload"},
 		{name: "text compared with a number", expr: `event.source > 5`, wantErr: "no matching overload"},
 	}
