@@ -270,6 +270,12 @@ func (s *Service) baseResourceAttrs() []attribute.KeyValue {
 	return attrs
 }
 
+// pinServiceName re-applies our service.name after WithFromEnv, so OTEL_SERVICE_NAME
+// cannot override FLEXPRICE_OTEL_SERVICE_NAME; other env keys still win.
+func (s *Service) pinServiceName() resource.Option {
+	return resource.WithAttributes(semconv.ServiceName(s.cfg.Otel.ResolveServiceName(s.cfg)))
+}
+
 func (s *Service) newResource(ctx context.Context) (*resource.Resource, error) {
 	return resource.New(ctx,
 		resource.WithAttributes(s.baseResourceAttrs()...),
@@ -282,6 +288,7 @@ func (s *Service) newResource(ctx context.Context) (*resource.Resource, error) {
 		// Merge OTEL_RESOURCE_ATTRIBUTES env var (standard OTel SDK mechanism for
 		// injecting per-deployment attributes without code changes).
 		resource.WithFromEnv(),
+		s.pinServiceName(),
 	)
 }
 
@@ -292,6 +299,7 @@ func (s *Service) newMetricResource(ctx context.Context) (*resource.Resource, er
 	return resource.New(ctx,
 		resource.WithAttributes(s.baseResourceAttrs()...),
 		resource.WithFromEnv(),
+		s.pinServiceName(),
 	)
 }
 

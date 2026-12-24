@@ -2,6 +2,7 @@ package logger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -169,9 +170,12 @@ func NewLogger(cfg *config.Configuration) (*Logger, error) {
 		finalLogger = zap.New(zapcore.NewTee(zapLogger.Core(), otelTeeCore), zap.WithCaller(true))
 	}
 
-	// service.name, deployment.environment and cloud.region are OTel resource
-	// attributes (logResourceAttrs); repeating them per line duplicates the keys.
+	// With OTLP, identity lives on the resource (logResourceAttrs); per-line copies
+	// duplicate the keys. Stdout-only logs have no resource, so they keep them.
 	sugar := finalLogger.Sugar()
+	if otelLogProvider == nil {
+		sugar = sugar.With(identityFields(cfg)...)
+	}
 
 	return &Logger{
 		SugaredLogger:     sugar,
@@ -236,6 +240,32 @@ func resolveOtelLogsConfig(cfg *config.Configuration) (config.OtelLogsConfig, ma
 }
 
 // logResourceAttrs builds service.name, deployment.environment, and cloud.region.
+// logResource orders options like the trace and metric resources: env merges over
+// our attrs, then service.name is pinned so OTEL_SERVICE_NAME cannot override it.
+// A partial resource (bad OTEL_RESOURCE_ATTRIBUTES entry) is still used.
+func logResource(ctx context.Context, cfg *config.Configuration) (*resource.Resource, error) {
+	res, err := resource.New(ctx,
+		resource.WithAttributes(logResourceAttrs(cfg)...),
+		resource.WithFromEnv(),
+		resource.WithAttributes(semconv.ServiceName(cfg.Otel.ResolveServiceName(cfg))),
+	)
+	if err != nil && !errors.Is(err, resource.ErrPartialResource) {
+		return nil, err
+	}
+	return res, nil
+}
+
+func identityFields(cfg *config.Configuration) []interface{} {
+	fields := []interface{}{"service.name", cfg.Otel.ResolveServiceName(cfg)}
+	if cfg.Logging.Environment != "" {
+		fields = append(fields, "deployment.environment", cfg.Logging.Environment)
+	}
+	if cfg.Logging.Region != "" {
+		fields = append(fields, "cloud.region", cfg.Logging.Region)
+	}
+	return fields
+}
+
 func logResourceAttrs(cfg *config.Configuration) []attribute.KeyValue {
 	attrs := []attribute.KeyValue{
 		semconv.ServiceName(cfg.Otel.ResolveServiceName(cfg)),
@@ -298,10 +328,7 @@ func newOtelLogProvider(ctx context.Context, cfg *config.Configuration, logsCfg 
 		return nil, err
 	}
 
-	res, err := resource.New(ctx,
-		resource.WithAttributes(logResourceAttrs(cfg)...),
-		resource.WithFromEnv(), // same OTEL_* env overrides as the trace and metric resources
-	)
+	res, err := logResource(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
