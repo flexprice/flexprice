@@ -109,7 +109,7 @@ func TestCELEvaluator_ValidateFilter(t *testing.T) {
 		{name: "number", expr: `event.timestamp.getHours()`, wantErr: "must be true or false"},
 		{name: "misspelled event field", expr: `event.timstamp.getHours() > 5`, wantErr: "event has no field timstamp"},
 		{name: "misspelled function", expr: `event.timestamp.getHour() > 5`, wantErr: "undeclared reference to 'getHour' at line 1, character 24"},
-		{name: "timezone", expr: `event.source == "api" || event.timestamp.getHours("Asia/Kolkata") > 5`, wantErr: "getHours takes no timezone because it is always in UTC: write getHours()"},
+		{name: "timezone", expr: `event.source == "api" || event.timestamp.getHours("Asia/Kolkata") > 5`, wantErr: "event times are always in UTC, so getHours takes no timezone: write getHours()"},
 		{name: "offset instead of a timezone", expr: `event.timestamp.getMinutes("+05:30") > 5`, wantErr: "getMinutes takes no timezone"},
 		{name: "timezone from a property", expr: `event.timestamp.getDayOfWeek(customer_timezone) == 0`, wantErr: "getDayOfWeek takes no timezone"},
 		{name: "half past written as a fraction of an hour", expr: `event.timestamp.getHours() >= 18.5`, wantErr: "no matching overload"},

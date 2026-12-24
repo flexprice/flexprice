@@ -147,7 +147,7 @@ func checkEventReads(root celast.Expr) error {
 		case celast.CallKind:
 			call := e.AsCall()
 			if call.IsMemberFunction() && len(call.Args()) > 0 && readsTimestamp(call.FunctionName()) {
-				invalid = fmt.Errorf("%s takes no timezone because it is always in UTC: write %s()", call.FunctionName(), call.FunctionName())
+				invalid = fmt.Errorf("event times are always in UTC, so %s takes no timezone: write %s()", call.FunctionName(), call.FunctionName())
 			}
 		}
 	}))
