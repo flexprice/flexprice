@@ -50,7 +50,7 @@ func (s *ContractExtractionService) joinAddress(c *extraction.Customer) {
 // markWaived marks a zero amount as waived and raises its confidence when the contract says the fee is waived,
 // either in the charge's own evidence or in the overall billing structure.
 func (s *ContractExtractionService) markWaived(r *extraction.Result) {
-	structureWaivers := s.waiverClauses(r.Billing.Structure.Value, r.Billing.Structure.Quote)
+	structureWaivers, structureDenials := s.waiverClauses(r.Billing.Structure.Value, r.Billing.Structure.Quote)
 	for i := range r.Charges {
 		ch := &r.Charges[i]
 		amount, err := decimal.NewFromString(ch.Amount.Value)
@@ -58,8 +58,11 @@ func (s *ContractExtractionService) markWaived(r *extraction.Result) {
 			ch.Waived = false
 			continue
 		}
-		ownWaiver := len(s.waiverClauses(ch.Amount.Quote, ch.Name.Quote, ch.Name.Value)) > 0
-		if !ownWaiver && !s.namesCharge(structureWaivers, ch.Name.Value) {
+		ownWaivers, ownDenials := s.waiverClauses(ch.Amount.Quote, ch.Name.Quote, ch.Name.Value)
+		if len(ownDenials) > 0 || s.namesCharge(structureDenials, ch.Name.Value) {
+			ch.Waived = false
+		}
+		if len(ownWaivers) == 0 && !s.namesCharge(structureWaivers, ch.Name.Value) {
 			continue
 		}
 		ch.Waived = true
@@ -86,16 +89,19 @@ func (s *ContractExtractionService) assumeAdvance(r *extraction.Result) {
 	}
 }
 
-func (s *ContractExtractionService) waiverClauses(texts ...string) []string {
-	clauses := []string{}
+// waiverClauses returns the clauses that say a fee is waived and those that say it is not.
+func (s *ContractExtractionService) waiverClauses(texts ...string) (waivers, denials []string) {
 	for _, t := range texts {
 		for _, clause := range strings.FieldsFunc(strings.ToLower(t), func(r rune) bool { return r == ';' || r == '.' || r == '\n' }) {
-			if strings.Contains(clause, waivedMarker) && !negatedWaiver.MatchString(clause) {
-				clauses = append(clauses, clause)
+			switch {
+			case negatedWaiver.MatchString(clause):
+				denials = append(denials, clause)
+			case strings.Contains(clause, waivedMarker):
+				waivers = append(waivers, clause)
 			}
 		}
 	}
-	return clauses
+	return waivers, denials
 }
 
 func (s *ContractExtractionService) namesCharge(clauses []string, name string) bool {

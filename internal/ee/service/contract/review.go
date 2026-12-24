@@ -15,9 +15,9 @@ import (
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
-	"golang.org/x/text/language"
 )
 
 const (
@@ -785,8 +785,7 @@ func (c *contractIngestService) validValue(path, value string) bool {
 	case "contract_type":
 		return value == contractagent.ContractTypeNew || value == contractagent.ContractTypeAmendment || value == contractagent.ContractTypeRenewal
 	case "country":
-		region, err := language.ParseRegion(value)
-		return err == nil && region.IsCountry() && region.Canonicalize().String() == value
+		return validator.GetValidator().Var(value, "iso3166_1_alpha2") == nil
 	case "currency":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
 	}

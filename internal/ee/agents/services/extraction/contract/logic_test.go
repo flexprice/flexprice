@@ -110,6 +110,7 @@ func TestSanitize_Address(t *testing.T) {
 		{name: "UK is GB", in: extraction.Customer{Country: sure("UK")}, wantCountry: "GB", wantJoined: "UK", wantConf: 95},
 		{name: "country name cleared but kept in the joined address", in: extraction.Customer{City: sure("Berlin"), Country: sure("Germany")}, wantJoined: "Berlin, Germany", wantConf: 95},
 		{name: "region that is no country cleared", in: extraction.Customer{Country: sure("EU")}, wantJoined: "EU", wantConf: 95},
+		{name: "code customer creation refuses cleared", in: extraction.Customer{Country: sure("AC")}, wantJoined: "AC", wantConf: 95},
 		{name: "a part without a citation does not lower the confidence", in: extraction.Customer{City: sure("Seattle"), Country: extraction.Term{Value: "US"}}, wantCountry: "US", wantJoined: "Seattle, US", wantConf: 95},
 		{name: "as sure as the least certain part", in: extraction.Customer{City: sure("Seattle"), PostalCode: extraction.Term{Value: "98101", Confidence: 40, Page: 2}}, wantJoined: "Seattle, 98101", wantConf: 40},
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
 	"golang.org/x/text/language"
 )
@@ -93,8 +94,11 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	}
 	s.joinAddress(&r.Customer)
 	if country := &r.Customer.Country; country.Value != "" {
-		if region, err := language.ParseRegion(country.Value); err == nil && region.IsCountry() {
-			country.Value = region.Canonicalize().String()
+		// The code must be one that customer creation accepts.
+		region, err := language.ParseRegion(country.Value)
+		code := region.Canonicalize().String()
+		if err == nil && validator.GetValidator().Var(code, "iso3166_1_alpha2") == nil {
+			country.Value = code
 		} else {
 			s.rejectValue(country)
 			country.Page, country.Quote, country.Boxes = 0, "", nil

@@ -275,6 +275,7 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "Germany"}}},
 		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "DEU"}}},
 		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "UK"}}},
+		{"region code that is not an ISO country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "AC"}}},
 		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.city": "Berlin"}}},
 		{"list amount that is not a number", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
 		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},

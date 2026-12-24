@@ -38,6 +38,9 @@ func TestMarkWaived(t *testing.T) {
 		{name: "not waived with a price stays billed", structure: "Monthly fee", charge: "Setup fee", amount: low("10000", "Setup fee $10,000, not waived"), wantConf: 34},
 		{name: "zero without waiver kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "read as waived with only a zero quoted, still to check", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), readWaived: true, wantConf: 34, wantWaived: true},
+		{name: "read as waived against its own quote", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "The setup fee is $0 and is not waived"), readWaived: true, wantConf: 34},
+		{name: "read as waived against the billing structure", structure: "Setup fee won't be waived", charge: "Setup fee", amount: low("0", "$0"), readWaived: true, wantConf: 34},
+		{name: "read as waived, another charge is not", structure: "Usage fee is not waived", charge: "Setup fee", amount: low("0", "$0"), readWaived: true, wantConf: 34, wantWaived: true},
 		{name: "read as waived with a price stays billed", structure: "Monthly fee", charge: "Setup fee", amount: low("500", "$500"), readWaived: true, wantConf: 34},
 		{name: "non-zero untouched", structure: "setup fees waived", charge: "Setup fee", amount: low("500", "$500"), wantConf: 34},
 	}
