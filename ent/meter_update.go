@@ -210,6 +210,11 @@ func (_u *MeterUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Meter.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.TimeFilters(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -484,6 +489,11 @@ func (_u *MeterUpdateOne) check() error {
 	if v, ok := _u.mutation.Name(); ok {
 		if err := meter.NameValidator(v); err != nil {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Meter.name": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TimeFilters(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
 		}
 	}
 	return nil

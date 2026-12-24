@@ -279,6 +279,11 @@ func (_c *MeterCreate) check() error {
 	if _, ok := _c.mutation.Filters(); !ok {
 		return &ValidationError{Name: "filters", err: errors.New(`ent: missing required field "Meter.filters"`)}
 	}
+	if v, ok := _c.mutation.TimeFilters(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "time_filters", err: fmt.Errorf(`ent: validator failed for field "Meter.time_filters": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ResetUsage(); !ok {
 		return &ValidationError{Name: "reset_usage", err: errors.New(`ent: missing required field "Meter.reset_usage"`)}
 	}
