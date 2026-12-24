@@ -1066,7 +1066,7 @@ func (s *FeatureServiceSuite) TestUpdateFeature() {
 
 func (s *FeatureServiceSuite) TestUpdateFeature_TimeFilter() {
 	ctx := s.GetContext()
-	timeFilter := dayWindow("08:00", "20:00", nil)
+	timeFilter := dayWindow(8, 20, nil)
 
 	_, err := s.service.UpdateFeature(ctx, s.testData.features.storage.ID, dto.UpdateFeatureRequest{
 		TimeFilter:   timeFilter,

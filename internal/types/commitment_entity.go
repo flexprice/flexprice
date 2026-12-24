@@ -121,7 +121,7 @@ func validateEnum[T ~string](field string, v T, allowed []T) error {
 
 const minutesPerDay = 24 * 60
 
-// ActiveWindow is a half-open [Start, End) UTC time-of-day range; End before Start wraps past midnight.
+// ActiveWindow is a half-open [Start, End) time-of-day range; End before Start wraps past midnight.
 type ActiveWindow struct {
 	Start Bucket `json:"start"`
 	End   Bucket `json:"end"`
@@ -140,6 +140,10 @@ func (w ActiveWindow) Validate() error {
 
 	if w.Start.MinuteOfDay() == w.End.MinuteOfDay() {
 		return fmt.Errorf("window start equals end")
+	}
+
+	if start, end := w.span(); start == end {
+		return fmt.Errorf("window from 24:00 to 00:00 is empty")
 	}
 
 	return nil
@@ -161,7 +165,7 @@ func (ws ActiveWindows) Validate() error {
 	for _, w := range ws {
 		if err := w.Validate(); err != nil {
 			return ierr.WithError(err).
-				WithHint("active_windows entries need a valid start and end, with start different from end").
+				WithHint("Each time window needs a valid start and end, with start different from end").
 				Mark(ierr.ErrValidation)
 		}
 
@@ -169,8 +173,8 @@ func (ws ActiveWindows) Validate() error {
 		for m := start; m < end; m++ {
 			slot := m % minutesPerDay
 			if covered[slot] {
-				return ierr.NewError("active_windows overlap").
-					WithHint("ranges within one commitment must not overlap").
+				return ierr.NewError("time windows overlap").
+					WithHint("Time windows must not overlap").
 					Mark(ierr.ErrValidation)
 			}
 
@@ -183,12 +187,17 @@ func (ws ActiveWindows) Validate() error {
 
 // Contains reports whether t, read in UTC, falls in any window. Empty windows mean all day.
 func (ws ActiveWindows) Contains(t time.Time) bool {
+	return ws.ContainsIn(t, time.UTC)
+}
+
+// ContainsIn is Contains with t read in location.
+func (ws ActiveWindows) ContainsIn(t time.Time, location *time.Location) bool {
 	if len(ws) == 0 {
 		return true
 	}
 
-	utc := t.UTC()
-	cur := Bucket{Hour: utc.Hour(), Minute: utc.Minute()}.MinuteOfDay()
+	local := t.In(location)
+	cur := Bucket{Hour: local.Hour(), Minute: local.Minute()}.MinuteOfDay()
 	for _, w := range ws {
 		if w.Validate() != nil {
 			continue

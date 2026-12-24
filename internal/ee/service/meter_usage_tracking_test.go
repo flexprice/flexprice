@@ -234,19 +234,19 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoFilters() {
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_TimeFilters() {
 	change := time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC) // midnight on the 25th in Kolkata
-	window := func(start, end string, from *time.Time) types.MeterTimeFilter {
+	window := func(startHour, endHour int, from *time.Time) types.MeterTimeFilter {
 		return types.MeterTimeFilter{
 			Timezone:      "Asia/Kolkata",
-			Windows:       []types.TimeWindow{{Start: start, End: end}},
+			Windows:       types.ActiveWindows{{Start: types.Bucket{Hour: startHour}, End: types.Bucket{Hour: endHour}}},
 			EffectiveFrom: from,
 		}
 	}
 	model := []meter.Filter{{Key: "model", Values: []string{"large"}}}
 	peak := &meter.Meter{Filters: model, TimeFilters: types.MeterTimeFilters{
-		window("08:00", "20:00", nil), window("09:00", "21:00", &change),
+		window(8, 20, nil), window(9, 21, &change),
 	}}
 	offPeak := &meter.Meter{Filters: model, TimeFilters: types.MeterTimeFilters{
-		window("20:00", "08:00", nil), window("21:00", "09:00", &change),
+		window(20, 8, nil), window(21, 9, &change),
 	}}
 
 	for _, tc := range []struct {

@@ -25,15 +25,15 @@ func TestMeterUpdateReadsLockedRow(t *testing.T) {
 	repo := NewMeterRepository(client, logger.NewNoopLogger(), inMemory)
 
 	change := time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC)
-	window := func(start, end string, from *time.Time) types.MeterTimeFilter {
-		return types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{{Start: start, End: end}}, EffectiveFrom: from}
+	window := func(startHour, endHour int, from *time.Time) types.MeterTimeFilter {
+		return types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{{Start: types.Bucket{Hour: startHour}, End: types.Bucket{Hour: endHour}}}, EffectiveFrom: from}
 	}
 	created := &domainMeter.Meter{
 		ID:          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
 		Name:        "Peak tokens",
 		EventName:   types.GenerateUUID(),
 		Aggregation: domainMeter.Aggregation{Type: types.AggregationCount},
-		TimeFilters: types.MeterTimeFilters{window("08:00", "20:00", nil)},
+		TimeFilters: types.MeterTimeFilters{window(8, 20, nil)},
 		ResetUsage:  types.ResetUsageBillingPeriod,
 		BaseModel:   types.GetDefaultBaseModel(ctx),
 	}
@@ -47,7 +47,7 @@ func TestMeterUpdateReadsLockedRow(t *testing.T) {
 	stale.TimeFilters = nil
 	inMemory.ForceCacheSet(ctx, cache.GenerateKey(ctx, cache.PrefixMeter, created.ID), &stale, time.Minute)
 
-	want := types.MeterTimeFilters{window("08:00", "20:00", nil), window("09:00", "21:00", &change)}
+	want := types.MeterTimeFilters{window(8, 20, nil), window(9, 21, &change)}
 	require.NoError(t, client.WithTx(ctx, func(txCtx context.Context) error {
 		locked, err := repo.GetForUpdate(txCtx, created.ID)
 		require.NoError(t, err)

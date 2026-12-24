@@ -214,33 +214,33 @@ func TestTimeFilterConditionAgreesWithMatches(t *testing.T) {
 	}
 	require.NoError(t, repo.BulkInsertEvents(ctx, batch))
 
-	window := func(timezone, from, to string, effectiveFrom *time.Time) types.MeterTimeFilter {
-		return types.MeterTimeFilter{Timezone: timezone, Windows: []types.TimeWindow{{Start: from, End: to}}, EffectiveFrom: effectiveFrom}
+	window := func(timezone string, from, to types.Bucket, effectiveFrom *time.Time) types.MeterTimeFilter {
+		return types.MeterTimeFilter{Timezone: timezone, Windows: types.ActiveWindows{{Start: from, End: to}}, EffectiveFrom: effectiveFrom}
 	}
 	first, second := start.Add(20*time.Hour), start.Add(50*time.Hour)
 	justAfterFirst := first.Add(time.Microsecond)
-	allDay := types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{}, EffectiveFrom: &second}
-	twoWindows := window("Asia/Kolkata", "09:00", "12:00", nil)
-	twoWindows.Windows = append(twoWindows.Windows, types.TimeWindow{Start: "18:00", End: "00:00"})
+	allDay := types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{}, EffectiveFrom: &second}
+	twoWindows := window("Asia/Kolkata", types.Bucket{Hour: 9}, types.Bucket{Hour: 12}, nil)
+	twoWindows.Windows = append(twoWindows.Windows, types.ActiveWindow{Start: types.Bucket{Hour: 18}, End: types.Bucket{Hour: 24}})
 
 	for _, tc := range []struct {
 		name    string
 		filters types.MeterTimeFilters
 	}{
 		{"none", nil},
-		{"daytime", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", nil)}},
-		{"overnight", types.MeterTimeFilters{window("Asia/Kolkata", "20:00", "08:00", nil)}},
+		{"daytime", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil)}},
+		{"overnight", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 20}, types.Bucket{Hour: 8}, nil)}},
 		{"two windows", types.MeterTimeFilters{twoWindows}},
-		{"daylight saving change", types.MeterTimeFilters{window("America/New_York", "01:30", "03:30", nil)}},
-		{"starts later", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", &first)}},
-		{"starts a microsecond after an event", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", &justAfterFirst)}},
+		{"daylight saving change", types.MeterTimeFilters{window("America/New_York", types.Bucket{Hour: 1, Minute: 30}, types.Bucket{Hour: 3, Minute: 30}, nil)}},
+		{"starts later", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, &first)}},
+		{"starts a microsecond after an event", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, &justAfterFirst)}},
 		{"moved twice, with a new timezone", types.MeterTimeFilters{
-			window("Asia/Kolkata", "08:00", "20:00", nil),
-			window("America/New_York", "20:00", "08:00", &first),
-			window("Asia/Kolkata", "09:00", "21:00", &second),
+			window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil),
+			window("America/New_York", types.Bucket{Hour: 20}, types.Bucket{Hour: 8}, &first),
+			window("Asia/Kolkata", types.Bucket{Hour: 9}, types.Bucket{Hour: 21}, &second),
 		}},
-		{"removed", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", nil), allDay}},
-		{"only all day", types.MeterTimeFilters{{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{}}}},
+		{"removed", types.MeterTimeFilters{window("Asia/Kolkata", types.Bucket{Hour: 8}, types.Bucket{Hour: 20}, nil), allDay}},
+		{"only all day", types.MeterTimeFilters{{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var want int64
@@ -270,7 +270,7 @@ func TestTimeFilterConditionAgreesWithMatches(t *testing.T) {
 
 func TestBuildTimeFilterConditionBindsTimezone(t *testing.T) {
 	condition, args := buildTimeFilterCondition(types.MeterTimeFilters{
-		{Timezone: maliciousValue, Windows: []types.TimeWindow{{Start: "08:00", End: "20:00"}}},
+		{Timezone: maliciousValue, Windows: types.ActiveWindows{{Start: types.Bucket{Hour: 8}, End: types.Bucket{Hour: 20}}}},
 	})
 	assert.NotContains(t, condition, maliciousValue)
 	assert.Contains(t, args, maliciousValue)

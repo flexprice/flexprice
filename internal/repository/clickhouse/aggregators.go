@@ -339,19 +339,13 @@ func buildTimeWindowCondition(filter types.MeterTimeFilter) (string, []interface
 	windows := make([]string, 0, len(filter.Windows))
 	var args []interface{}
 	for _, window := range filter.Windows {
-		start, end, err := window.Minutes()
-		if err != nil {
-			continue
-		}
+		start, end := window.Start.MinuteOfDay(), window.End.MinuteOfDay()
 		operator := "AND"
 		if start > end {
 			operator = "OR"
 		}
 		windows = append(windows, fmt.Sprintf("(%s >= ? %s %s < ?)", minuteOfDay, operator, minuteOfDay))
 		args = append(args, timezone, timezone, start, timezone, timezone, end)
-	}
-	if len(windows) == 0 {
-		return "0", nil
 	}
 	return "(" + strings.Join(windows, " OR ") + ")", args
 }

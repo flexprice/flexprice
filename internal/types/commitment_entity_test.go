@@ -32,6 +32,7 @@ func TestActiveWindows_Validate(t *testing.T) {
 		{"hour 24 with minutes", ActiveWindows{window(9, 0, 24, 30)}, true},
 		{"minute 60", ActiveWindows{window(9, 60, 10, 0)}, true},
 		{"start equals end", ActiveWindows{window(9, 0, 9, 0)}, true},
+		{"end of day to midnight", ActiveWindows{window(24, 0, 0, 0)}, true},
 		{"overlapping ranges", ActiveWindows{window(9, 0, 12, 0), window(11, 0, 13, 0)}, true},
 		{"wrap overlaps morning range", ActiveWindows{window(22, 0, 6, 0), window(5, 0, 7, 0)}, true},
 		{"whole day overlaps any range", ActiveWindows{window(0, 0, 24, 0), window(5, 0, 7, 0)}, true},

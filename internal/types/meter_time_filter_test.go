@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -17,11 +18,17 @@ const (
 )
 
 func timeFilter(timezone string, effectiveFrom *time.Time, bounds ...string) MeterTimeFilter {
-	filter := MeterTimeFilter{Timezone: timezone, Windows: []TimeWindow{}, EffectiveFrom: effectiveFrom}
+	filter := MeterTimeFilter{Timezone: timezone, Windows: ActiveWindows{}, EffectiveFrom: effectiveFrom}
 	for i := 0; i < len(bounds); i += 2 {
-		filter.Windows = append(filter.Windows, TimeWindow{Start: bounds[i], End: bounds[i+1]})
+		filter.Windows = append(filter.Windows, ActiveWindow{Start: clockBucket(bounds[i]), End: clockBucket(bounds[i+1])})
 	}
 	return filter
+}
+
+func clockBucket(value string) Bucket {
+	hour, _ := strconv.Atoi(value[:2])
+	minute, _ := strconv.Atoi(value[3:])
+	return Bucket{Hour: hour, Minute: minute}
 }
 
 func instant(t *testing.T, value string) time.Time {
@@ -35,6 +42,7 @@ func TestMeterTimeFiltersMatches(t *testing.T) {
 	day := MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "20:00")}
 	night := MeterTimeFilters{timeFilter(kolkata, nil, "20:00", "08:00")}
 	split := MeterTimeFilters{timeFilter(kolkata, nil, "09:00", "12:00", "18:00", "00:00")}
+	endOfDay := MeterTimeFilters{timeFilter(kolkata, nil, "18:00", "24:00")}
 	springForward := MeterTimeFilters{timeFilter(newYork, nil, "01:00", "03:30")}
 
 	change := instant(t, "2026-12-25T00:00:00+05:30")
@@ -66,6 +74,8 @@ func TestMeterTimeFiltersMatches(t *testing.T) {
 		{"second window", split, "2026-12-24T23:59:59+05:30", true},
 		{"between two windows", split, "2026-12-24T15:00:00+05:30", false},
 		{"window ending at midnight", split, "2026-12-25T00:00:00+05:30", false},
+		{"last instant before 24:00", endOfDay, "2026-12-24T23:59:59.999+05:30", true},
+		{"window ending at 24:00", endOfDay, "2026-12-25T00:00:00+05:30", false},
 		{"before a skipped hour", springForward, "2026-03-08T01:59:59-05:00", true},
 		{"after a skipped hour", springForward, "2026-03-08T03:29:59-04:00", true},
 		{"window end after a skipped hour", springForward, "2026-03-08T03:30:00-04:00", false},
@@ -203,9 +213,8 @@ func TestMeterTimeFilterValidate(t *testing.T) {
 		{"ordered history", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "20:00"), timeFilter(kolkata, &change), timeFilter(kolkata, &later, "09:00", "21:00")}, true},
 		{"UTC", MeterTimeFilters{timeFilter("UTC", nil, "08:00", "20:00")}, true},
 		{"equal start and end", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "08:00")}, false},
-		{"24:00", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "24:00")}, false},
-		{"single digit hour", MeterTimeFilters{timeFilter(kolkata, nil, "8:00", "20:00")}, false},
-		{"seconds", MeterTimeFilters{timeFilter(kolkata, nil, "08:00:00", "20:00")}, false},
+		{"hour past the end of the day", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "25:00")}, false},
+		{"overlapping windows", MeterTimeFilters{timeFilter(kolkata, nil, "08:00", "20:00", "19:00", "22:00")}, false},
 		{"missing timezone", MeterTimeFilters{timeFilter("", nil, "08:00", "20:00")}, false},
 		{"host timezone", MeterTimeFilters{timeFilter("Local", nil, "08:00", "20:00")}, false},
 		{"unknown timezone", MeterTimeFilters{timeFilter("Mars/Olympus", nil, "08:00", "20:00")}, false},

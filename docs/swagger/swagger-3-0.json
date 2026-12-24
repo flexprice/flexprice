@@ -51219,14 +51219,14 @@
           },
           "timezone": {
             "type": "string",
-            "description": "Timezone is the IANA timezone the windows are read in",
+            "description": "Timezone is the IANA timezone an event's timestamp is converted to before it is compared\nwith Windows",
             "example": "Asia/Kolkata"
           },
           "windows": {
             "type": "array",
             "description": "Windows are the daily times the meter counts. An empty list counts all day.",
             "items": {
-              "$ref": "#/components/schemas/types.TimeWindow"
+              "$ref": "#/components/schemas/types.ActiveWindow"
             }
           }
         },
@@ -51491,24 +51491,6 @@
           "SuggestionTypeInvoice"
         ],
         "x-speakeasy-name-override": "SuggestionType"
-      },
-      "types.TimeWindow": {
-        "required": [
-          "end",
-          "start"
-        ],
-        "type": "object",
-        "properties": {
-          "end": {
-            "type": "string",
-            "example": "20:00"
-          },
-          "start": {
-            "type": "string",
-            "example": "08:00"
-          }
-        },
-        "x-speakeasy-name-override": "TimeWindow"
       },
       "types.UPIDetails": {
         "type": "object",

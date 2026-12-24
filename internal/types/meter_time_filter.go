@@ -14,22 +14,14 @@ import (
 // classify events that the new rules already cover.
 const MeterTimeFilterMinLeadMinutes = 15
 
-const timeOfDayLayout = "15:04"
-
-// TimeWindow is a daily range of local time, from Start up to but not including End.
-// An End earlier than Start falls on the next day.
-type TimeWindow struct {
-	Start string `json:"start" validate:"required" example:"08:00"`
-	End   string `json:"end" validate:"required" example:"20:00"`
-}
-
 // MeterTimeFilter limits a meter to events whose local time of day is in one of Windows.
 type MeterTimeFilter struct {
-	// Timezone is the IANA timezone the windows are read in
+	// Timezone is the IANA timezone an event's timestamp is converted to before it is compared
+	// with Windows
 	Timezone string `json:"timezone" validate:"required" example:"Asia/Kolkata"`
 
 	// Windows are the daily times the meter counts. An empty list counts all day.
-	Windows []TimeWindow `json:"windows" validate:"required"`
+	Windows ActiveWindows `json:"windows" validate:"required"`
 
 	// EffectiveFrom is when the filter starts to apply, by event timestamp. Not allowed when
 	// creating a meter. On an update it must be at least 15 minutes ahead and defaults to the
@@ -41,34 +33,6 @@ type MeterTimeFilter struct {
 // MeterTimeFilters is every time filter a meter has had, oldest first. An event is matched
 // against the one in force at its own timestamp, so an edit never reclassifies old usage.
 type MeterTimeFilters []MeterTimeFilter
-
-// Minutes returns the window's bounds as minutes since local midnight.
-func (w TimeWindow) Minutes() (start, end int, err error) {
-	if start, err = minuteOfDay(w.Start); err != nil {
-		return 0, 0, err
-	}
-	if end, err = minuteOfDay(w.End); err != nil {
-		return 0, 0, err
-	}
-	if start == end {
-		return 0, 0, ierr.NewError("time window start and end are equal").
-			WithHint("A time window must start and end at different times. Remove the time filter to count all day.").
-			WithReportableDetails(map[string]any{"start": w.Start, "end": w.End}).
-			Mark(ierr.ErrValidation)
-	}
-	return start, end, nil
-}
-
-func minuteOfDay(value string) (int, error) {
-	parsed, err := time.Parse(timeOfDayLayout, value)
-	if err != nil || len(value) != len(timeOfDayLayout) {
-		return 0, ierr.NewError("invalid time of day").
-			WithHint("Times must use the 24-hour HH:MM format, from 00:00 to 23:59").
-			WithReportableDetails(map[string]any{"time": value}).
-			Mark(ierr.ErrValidation)
-	}
-	return parsed.Hour()*60 + parsed.Minute(), nil
-}
 
 func (f MeterTimeFilter) Validate() error {
 	resolved := ResolveTimezone(f.Timezone)
@@ -84,12 +48,7 @@ func (f MeterTimeFilter) Validate() error {
 			WithHint("Provide the time windows to count, or an empty list to count all day").
 			Mark(ierr.ErrValidation)
 	}
-	for _, window := range f.Windows {
-		if _, _, err := window.Minutes(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return f.Windows.Validate()
 }
 
 // ValidateInitial checks the filter a meter is created with.
@@ -111,21 +70,7 @@ func (f MeterTimeFilter) matches(t time.Time) bool {
 	if len(f.Windows) == 0 {
 		return true
 	}
-	local := t.In(LoadTimezone(f.Timezone))
-	minute := local.Hour()*60 + local.Minute()
-	for _, window := range f.Windows {
-		start, end, err := window.Minutes()
-		if err != nil {
-			continue
-		}
-		if start < end && minute >= start && minute < end {
-			return true
-		}
-		if start > end && (minute >= start || minute < end) {
-			return true
-		}
-	}
-	return false
+	return f.Windows.ContainsIn(t, LoadTimezone(f.Timezone))
 }
 
 // Validate checks each filter and that they are in order. Only the first may apply from the start.
@@ -235,12 +180,9 @@ func (f MeterTimeFilter) countedMinutes() [minutesPerDay]bool {
 		}
 	}
 	for _, window := range f.Windows {
-		start, end, err := window.Minutes()
-		if err != nil {
-			continue
-		}
-		for minute := start; minute != end; minute = (minute + 1) % minutesPerDay {
-			counted[minute] = true
+		start, end := window.span()
+		for minute := start; minute < end; minute++ {
+			counted[minute%minutesPerDay] = true
 		}
 	}
 	return counted

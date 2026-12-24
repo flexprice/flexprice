@@ -534,7 +534,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 
 func (s *EventServiceSuite) TestTimeFiltersOnRawEvents() {
 	change := time.Date(2026, 3, 10, 18, 30, 0, 0, time.UTC) // midnight on the 11th in Kolkata
-	peak := types.MeterTimeFilters{*dayWindow("08:00", "20:00", nil), *dayWindow("09:00", "21:00", &change)}
+	peak := types.MeterTimeFilters{*dayWindow(8, 20, nil), *dayWindow(9, 21, &change)}
 	meters := testutil.NewInMemoryMeterStore()
 	s.Require().NoError(meters.CreateMeter(s.ctx, &meter.Meter{
 		ID:          "meter-peak",

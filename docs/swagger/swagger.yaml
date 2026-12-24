@@ -20015,14 +20015,16 @@ definitions:
         example: "2026-01-01T18:30:00Z"
         type: string
       timezone:
-        description: Timezone is the IANA timezone the windows are read in
+        description: |-
+          Timezone is the IANA timezone an event's timestamp is converted to before it is compared
+          with Windows
         example: Asia/Kolkata
         type: string
       windows:
         description: Windows are the daily times the meter counts. An empty list counts
           all day.
         items:
-          $ref: '#/definitions/types.TimeWindow'
+          $ref: '#/definitions/types.ActiveWindow'
         type: array
     required:
     - timezone
@@ -20209,18 +20211,6 @@ definitions:
     x-enum-varnames:
     - SuggestionTypeCustomer
     - SuggestionTypeInvoice
-  types.TimeWindow:
-    properties:
-      end:
-        example: "20:00"
-        type: string
-      start:
-        example: "08:00"
-        type: string
-    required:
-    - end
-    - start
-    type: object
   types.UPIDetails:
     properties:
       vpa:

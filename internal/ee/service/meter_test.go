@@ -80,7 +80,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:        "Peak tokens",
 				EventName:   "tokens",
 				Aggregation: meter.Aggregation{Type: types.AggregationCount},
-				TimeFilter:  &types.MeterTimeFilter{Timezone: "IST", Windows: []types.TimeWindow{{Start: "08:00", End: "20:00"}}},
+				TimeFilter:  &types.MeterTimeFilter{Timezone: "IST", Windows: types.ActiveWindows{{Start: types.Bucket{Hour: 8}, End: types.Bucket{Hour: 20}}}},
 				ResetUsage:  types.ResetUsageBillingPeriod,
 			},
 		},
@@ -90,7 +90,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:        "Peak tokens",
 				EventName:   "tokens",
 				Aggregation: meter.Aggregation{Type: types.AggregationCount},
-				TimeFilter:  dayWindow("08:00", "20:00", lo.ToPtr(clock.Now().Add(time.Hour))),
+				TimeFilter:  dayWindow(8, 20, lo.ToPtr(clock.Now().Add(time.Hour))),
 				ResetUsage:  types.ResetUsageBillingPeriod,
 			},
 			expectedError: true,
@@ -101,7 +101,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:        "Peak tokens",
 				EventName:   "tokens",
 				Aggregation: meter.Aggregation{Type: types.AggregationCount},
-				TimeFilter:  &types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{}},
+				TimeFilter:  &types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: types.ActiveWindows{}},
 				ResetUsage:  types.ResetUsageBillingPeriod,
 			},
 			expectedError: true,
@@ -112,7 +112,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:        "Peak storage",
 				EventName:   "storage",
 				Aggregation: meter.Aggregation{Type: types.AggregationWeightedSum, Field: "gb"},
-				TimeFilter:  dayWindow("08:00", "20:00", nil),
+				TimeFilter:  dayWindow(8, 20, nil),
 				ResetUsage:  types.ResetUsageBillingPeriod,
 			},
 			expectedError: true,
@@ -178,7 +178,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				s.Equal(tc.input.EventName, stored.EventName)
 				s.Equal(tc.input.Aggregation, stored.Aggregation)
 				if tc.input.TimeFilter != nil {
-					s.Equal(types.MeterTimeFilters{*dayWindow("08:00", "20:00", nil)}, stored.TimeFilters)
+					s.Equal(types.MeterTimeFilters{*dayWindow(8, 20, nil)}, stored.TimeFilters)
 				}
 			}
 		})
@@ -368,10 +368,10 @@ func (s *MeterServiceSuite) TestDisableMeter() {
 	}
 }
 
-func dayWindow(start, end string, effectiveFrom *time.Time) *types.MeterTimeFilter {
+func dayWindow(startHour, endHour int, effectiveFrom *time.Time) *types.MeterTimeFilter {
 	return &types.MeterTimeFilter{
 		Timezone:      "Asia/Kolkata",
-		Windows:       []types.TimeWindow{{Start: start, End: end}},
+		Windows:       types.ActiveWindows{{Start: types.Bucket{Hour: startHour}, End: types.Bucket{Hour: endHour}}},
 		EffectiveFrom: effectiveFrom,
 	}
 }
@@ -380,7 +380,7 @@ func (s *MeterServiceSuite) TestUpdateMeterTimeFilter() {
 	model := []meter.Filter{{Key: "model", Values: []string{"large"}}}
 	soon := clock.Now().Add(time.Minute)
 	tomorrow := clock.Now().Add(24 * time.Hour).Truncate(time.Minute)
-	first := *dayWindow("08:00", "20:00", nil)
+	first := *dayWindow(8, 20, nil)
 
 	testCases := []struct {
 		name        string
@@ -392,17 +392,17 @@ func (s *MeterServiceSuite) TestUpdateMeterTimeFilter() {
 	}{
 		{
 			name:        "keeps the old window as history",
-			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow("09:00", "21:00", &tomorrow)},
-			want:        types.MeterTimeFilters{first, *dayWindow("09:00", "21:00", &tomorrow)},
+			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow(9, 21, &tomorrow)},
+			want:        types.MeterTimeFilters{first, *dayWindow(9, 21, &tomorrow)},
 			wantFilters: model,
 		},
 		{
 			name: "saves property and time filters together",
 			req: dto.UpdateMeterRequest{
 				Filters:    []meter.Filter{{Key: "region", Values: []string{"in"}}},
-				TimeFilter: dayWindow("09:00", "21:00", &tomorrow),
+				TimeFilter: dayWindow(9, 21, &tomorrow),
 			},
-			want:        types.MeterTimeFilters{first, *dayWindow("09:00", "21:00", &tomorrow)},
+			want:        types.MeterTimeFilters{first, *dayWindow(9, 21, &tomorrow)},
 			wantFilters: append(slices.Clone(model), meter.Filter{Key: "region", Values: []string{"in"}}),
 		},
 		{
@@ -415,7 +415,7 @@ func (s *MeterServiceSuite) TestUpdateMeterTimeFilter() {
 			name: "a rejected window leaves the property filters alone",
 			req: dto.UpdateMeterRequest{
 				Filters:    []meter.Filter{{Key: "region", Values: []string{"in"}}},
-				TimeFilter: dayWindow("09:00", "21:00", &soon),
+				TimeFilter: dayWindow(9, 21, &soon),
 			},
 			wantErr:     true,
 			want:        types.MeterTimeFilters{first},
@@ -424,7 +424,7 @@ func (s *MeterServiceSuite) TestUpdateMeterTimeFilter() {
 		{
 			name:        "rejected on a weighted sum",
 			aggregation: types.AggregationWeightedSum,
-			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow("09:00", "21:00", &tomorrow)},
+			req:         dto.UpdateMeterRequest{TimeFilter: dayWindow(9, 21, &tomorrow)},
 			wantErr:     true,
 			want:        types.MeterTimeFilters{first},
 			wantFilters: model,

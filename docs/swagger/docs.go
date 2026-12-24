@@ -49526,7 +49526,7 @@ const docTemplate = `{
                     "example": "2026-01-01T18:30:00Z"
                 },
                 "timezone": {
-                    "description": "Timezone is the IANA timezone the windows are read in",
+                    "description": "Timezone is the IANA timezone an event's timestamp is converted to before it is compared\nwith Windows",
                     "type": "string",
                     "example": "Asia/Kolkata"
                 },
@@ -49534,7 +49534,7 @@ const docTemplate = `{
                     "description": "Windows are the daily times the meter counts. An empty list counts all day.",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/types.TimeWindow"
+                        "$ref": "#/definitions/types.ActiveWindow"
                     }
                 }
             }
@@ -49781,23 +49781,6 @@ const docTemplate = `{
                 "SuggestionTypeCustomer",
                 "SuggestionTypeInvoice"
             ]
-        },
-        "types.TimeWindow": {
-            "type": "object",
-            "required": [
-                "end",
-                "start"
-            ],
-            "properties": {
-                "end": {
-                    "type": "string",
-                    "example": "20:00"
-                },
-                "start": {
-                    "type": "string",
-                    "example": "08:00"
-                }
-            }
         },
         "types.UPIDetails": {
             "type": "object",
