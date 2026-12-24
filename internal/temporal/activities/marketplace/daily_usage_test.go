@@ -24,20 +24,23 @@ import (
 	"go.temporal.io/sdk/testsuite"
 )
 
-func TestDailyMarketplacePolicy(t *testing.T) {
+func TestMarketplaceUsagePolicy(t *testing.T) {
 	conn := &connection.Connection{ProviderType: types.SecretProviderAWSMarketplace}
-	daily, err := conn.MarketplaceUsage()
+	cfg, err := conn.MarketplaceUsage()
 	require.NoError(t, err)
-	require.False(t, daily.Daily)
-	for _, policy := range []any{"STANDARD", "DAILY", "INVALID", 42, []string{"DAILY"}} {
-		conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": policy}}
-		daily, err = conn.MarketplaceUsage()
-		if policy != "DAILY" && policy != "STANDARD" {
-			require.Error(t, err)
-			continue
+	require.Equal(t, types.MarketplaceUsagePolicyStandard, cfg.Policy)
+	for _, policy := range []types.MarketplaceUsagePolicy{types.MarketplaceUsagePolicyStandard, types.MarketplaceUsagePolicyDaily} {
+		for _, value := range []any{policy, string(policy)} {
+			conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": value}}
+			cfg, err = conn.MarketplaceUsage()
+			require.NoError(t, err)
+			require.Equal(t, policy, cfg.Policy)
 		}
-		require.NoError(t, err)
-		require.Equal(t, policy == "DAILY", daily.Daily)
+	}
+	for _, invalid := range []any{"INVALID", "", 42, nil, []string{string(types.MarketplaceUsagePolicyDaily)}} {
+		conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": invalid}}
+		_, err = conn.MarketplaceUsage()
+		require.Error(t, err)
 	}
 }
 
@@ -100,9 +103,9 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	end := start.AddDate(0, 0, 1)
 	runSnapshot := func() {
 		run := &snapshotRun{
-			seen:   map[string]bool{},
-			daily:  map[string]bool{"sub": true},
-			result: &models.MarketplaceUsageSnapshotWorkflowResult{},
+			seen:     map[string]bool{},
+			policies: map[string]types.MarketplaceUsagePolicy{"sub": types.MarketplaceUsagePolicyDaily},
+			result:   &models.MarketplaceUsageSnapshotWorkflowResult{},
 		}
 		snapshot.snapshotSubscription(ctx, "tenant", "env", "sub", map[string]bool{"cust": true}, models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}, run)
 		require.EqualValues(t, 1, run.result.Succeeded)
@@ -238,7 +241,7 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 		f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, nil, nil, nil)
 		f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
 		if daily {
-			f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": "DAILY"}}
+			f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": types.MarketplaceUsagePolicyDaily}}
 		}
 		require.NoError(t, f.connStore.Update(f.ctx, f.conn))
 		customers := testutil.NewInMemoryCustomerStore()
@@ -284,7 +287,7 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 func TestDailyFlushDelay(t *testing.T) {
 	f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, nil, nil, nil)
 	f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
-	config := map[string]any{"policy": "DAILY"}
+	config := map[string]any{"policy": types.MarketplaceUsagePolicyDaily}
 	f.conn.Metadata = map[string]any{"marketplace_config": config}
 	require.NoError(t, f.connStore.Update(f.ctx, f.conn))
 	flush := &FlushActivities{
@@ -312,7 +315,7 @@ func TestDailyFlushDelay(t *testing.T) {
 }
 
 func TestMarketplaceFinalFlushDelayConfig(t *testing.T) {
-	config := map[string]any{"policy": "DAILY"}
+	config := map[string]any{"policy": types.MarketplaceUsagePolicyDaily}
 	conn := &connection.Connection{ProviderType: types.SecretProviderAWSMarketplace, Metadata: map[string]any{"marketplace_config": config}}
 	for _, invalid := range []any{-1, 31, 1.5, "5", nil, true} {
 		config["final_flush_delay_minutes"] = invalid
@@ -320,18 +323,18 @@ func TestMarketplaceFinalFlushDelayConfig(t *testing.T) {
 		require.Error(t, err)
 	}
 	config["final_flush_delay_minutes"] = 0
-	policy, err := conn.MarketplaceUsage()
+	cfg, err := conn.MarketplaceUsage()
 	require.NoError(t, err)
-	require.True(t, policy.Daily)
-	require.Zero(t, policy.FinalFlushDelay)
-	config["policy"] = "STANDARD"
+	require.Equal(t, types.MarketplaceUsagePolicyDaily, cfg.Policy)
+	require.Zero(t, cfg.FinalFlushDelay)
+	config["policy"] = types.MarketplaceUsagePolicyStandard
 	config["final_flush_delay_minutes"] = 5
 	_, err = conn.MarketplaceUsage()
 	require.Error(t, err)
 	delete(config, "final_flush_delay_minutes")
-	policy, err = conn.MarketplaceUsage()
+	cfg, err = conn.MarketplaceUsage()
 	require.NoError(t, err)
-	require.Zero(t, policy.FinalFlushDelay)
+	require.Zero(t, cfg.FinalFlushDelay)
 }
 
 func TestDailyCancellationReceivesUsageDuringWait(t *testing.T) {
@@ -343,7 +346,7 @@ func TestDailyCancellationReceivesUsageDuringWait(t *testing.T) {
 	}}
 	f := newWebhookFixture(t, types.SecretProviderAWSMarketplace, aws, nil, nil)
 	f.conn.EnvironmentID = types.GetEnvironmentID(f.ctx)
-	f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": "DAILY"}}
+	f.conn.Metadata = map[string]any{"marketplace_config": map[string]any{"policy": types.MarketplaceUsagePolicyDaily}}
 	require.NoError(t, f.connStore.Update(f.ctx, f.conn))
 	mapping, err := f.mappingStore.Get(f.ctx, "eim_subs_1")
 	require.NoError(t, err)

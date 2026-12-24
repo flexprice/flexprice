@@ -61,7 +61,7 @@ type snapshotTarget struct {
 // race across concurrent ones.
 type snapshotRun struct {
 	targets   []snapshotTarget
-	daily     map[string]bool
+	policies  map[string]types.MarketplaceUsagePolicy
 	conflicts map[string]bool
 	result    *temporalModels.MarketplaceUsageSnapshotWorkflowResult
 	// seen holds the subscription IDs already counted in this run. A subscription mapped to more than
@@ -91,7 +91,7 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 			PeriodEnd:   input.PeriodEnd,
 		},
 		seen:      make(map[string]bool),
-		daily:     make(map[string]bool),
+		policies:  make(map[string]types.MarketplaceUsagePolicy),
 		conflicts: make(map[string]bool),
 	}
 
@@ -169,13 +169,13 @@ func (a *SnapshotActivities) collectTargets(
 		return
 	}
 
-	policy, policyErr := conn.MarketplaceUsage()
+	config, policyErr := conn.MarketplaceUsage()
 	for _, m := range subscriptionMappings {
 		id := m.EntityID
-		if previous, ok := run.daily[id]; policyErr != nil || (ok && previous != policy.Daily) {
+		if previous, ok := run.policies[id]; policyErr != nil || (ok && previous != config.Policy) {
 			run.conflicts[id] = true
 		}
-		run.daily[id] = policy.Daily
+		run.policies[id] = config.Policy
 		run.targets = append(run.targets, snapshotTarget{conn: conn, subscriptionID: id, customers: mappedCustomerIDs})
 	}
 }
@@ -228,7 +228,7 @@ func (a *SnapshotActivities) snapshotSubscription(
 		run.result.Failed++
 		return
 	}
-	daily := run.daily[sub.ID]
+	daily := run.policies[sub.ID] == types.MarketplaceUsagePolicyDaily
 	customerExternalID := ""
 	if daily {
 		cust, err := a.customerRepo.Get(ctx, sub.CustomerID)

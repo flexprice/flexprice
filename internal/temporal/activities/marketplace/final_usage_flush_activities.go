@@ -154,16 +154,16 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 			})
 			continue
 		}
-		policy, configErr := conn.MarketplaceUsage()
+		config, configErr := conn.MarketplaceUsage()
 		if configErr != nil {
 			return nil, configErr
 		}
-		if policy.Daily && len(subMappings) > 1 {
+		daily = config.Policy == types.MarketplaceUsagePolicyDaily
+		if daily && len(subMappings) > 1 {
 			return nil, ierr.NewError("daily marketplace flush requires a single AWS agreement").Mark(ierr.ErrValidation)
 		}
-		daily = policy.Daily
-		if input.AllowDelay && policy.FinalFlushDelay > 0 {
-			until := input.CancelAt.Add(policy.FinalFlushDelay)
+		if input.AllowDelay && config.FinalFlushDelay > 0 {
+			until := input.CancelAt.Add(config.FinalFlushDelay)
 			if until.After(clock.Now()) {
 				result.DeferUntil = &until
 				return result, nil
