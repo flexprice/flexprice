@@ -2,13 +2,19 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
+	"github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -22,6 +28,11 @@ type ProductServiceSuite struct {
 	productService ProductService
 	priceService   *priceService
 	priceRepo      *testutil.InMemoryPriceStore
+	featureRepo    *testutil.InMemoryFeatureStore
+	commitmentRepo *testutil.InMemoryCommitmentStore
+	contractRepo   *testutil.InMemoryContractStore
+	pobRepo        *testutil.InMemoryPOBStore
+	params         ServiceParams
 }
 
 func TestProductService(t *testing.T) {
@@ -30,18 +41,26 @@ func TestProductService(t *testing.T) {
 
 func (s *ProductServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
+	s.contractRepo = testutil.NewInMemoryContractStore()
+	s.pobRepo = testutil.NewInMemoryPOBStore(s.contractRepo)
 	s.priceRepo = testutil.NewInMemoryPriceStore()
+	s.priceRepo.Contracts = s.contractRepo
+	s.commitmentRepo = testutil.NewInMemoryCommitmentStore()
+	s.commitmentRepo.Contracts = s.contractRepo
+	s.featureRepo = testutil.NewInMemoryFeatureStore()
 	log := logger.NewNoopLogger()
-	params := ServiceParams{
-		ProductRepo:  testutil.NewInMemoryProductStore(),
-		PriceRepo:    s.priceRepo,
-		FeatureRepo:  testutil.NewInMemoryFeatureStore(),
-		SettingsRepo: testutil.NewInMemorySettingsStore(),
-		Logger:       log,
-		DB:           testutil.NewMockPostgresClient(log),
+	s.params = ServiceParams{
+		ProductRepo:    testutil.NewInMemoryProductStore(),
+		PriceRepo:      s.priceRepo,
+		FeatureRepo:    s.featureRepo,
+		CommitmentRepo: s.commitmentRepo,
+		ContractRepo:   s.contractRepo,
+		SettingsRepo:   testutil.NewInMemorySettingsStore(),
+		Logger:         log,
+		DB:             testutil.NewMockPostgresClient(log),
 	}
-	s.productService = NewProductService(params)
-	s.priceService = NewPriceService(params).(*priceService)
+	s.productService = NewProductService(s.params)
+	s.priceService = NewPriceService(s.params).(*priceService)
 }
 
 func (s *ProductServiceSuite) createProduct(lookupKey string) *dto.ProductResponse {
@@ -63,6 +82,197 @@ func (s *ProductServiceSuite) createPrice(productID string) *price.Price {
 	}
 	s.Require().NoError(s.priceRepo.Create(s.ctx, p))
 	return p
+}
+
+// seedPrice stores a price of the product; opts change what kind of price it is.
+func (s *ProductServiceSuite) seedPrice(productID string, opts ...func(*price.Price)) *price.Price {
+	p := &price.Price{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+		Amount:        decimal.NewFromInt(10),
+		Currency:      "usd",
+		Type:          types.PRICE_TYPE_FIXED,
+		BillingModel:  types.BILLING_MODEL_FLAT_FEE,
+		PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
+		EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:      "plan_1",
+		ProductID:     productID,
+		BaseModel:     types.GetDefaultBaseModel(s.ctx),
+	}
+	for _, opt := range opts {
+		opt(p)
+	}
+	s.Require().NoError(s.priceRepo.Create(s.ctx, p))
+	return p
+}
+
+func onSubscription(subscriptionID, parentPriceID string) func(*price.Price) {
+	return func(p *price.Price) {
+		p.EntityType = types.PRICE_ENTITY_TYPE_SUBSCRIPTION
+		p.EntityID = subscriptionID
+		p.ParentPriceID = parentPriceID
+	}
+}
+
+func (s *ProductServiceSuite) seedFeature(productID string, status types.Status) *feature.Feature {
+	f := &feature.Feature{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_FEATURE),
+		Name:          "feature",
+		Type:          types.FeatureTypeBoolean,
+		ProductID:     productID,
+		EnvironmentID: types.GetEnvironmentID(s.ctx),
+		BaseModel:     types.GetDefaultBaseModel(s.ctx),
+	}
+	f.Status = status
+	s.Require().NoError(s.featureRepo.Create(s.ctx, f))
+	return f
+}
+
+func (s *ProductServiceSuite) seedCommitment(productID, subscriptionID string) *commitment.Commitment {
+	c := &commitment.Commitment{
+		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COMMITMENT),
+		SubscriptionID:   subscriptionID,
+		CustomerID:       "cust_1",
+		ProductID:        lo.EmptyableToPtr(productID),
+		CommitmentStatus: types.CommitmentStatusActive,
+		EnvironmentID:    types.GetEnvironmentID(s.ctx),
+		BaseModel:        types.GetDefaultBaseModel(s.ctx),
+	}
+	_, err := s.commitmentRepo.Create(s.ctx, c)
+	s.Require().NoError(err)
+	return c
+}
+
+// seedContract stores a contract with one performance obligation per product id given.
+func (s *ProductServiceSuite) seedContract(status types.ContractStatus, productIDs ...string) *contract.Contract {
+	c := contract.NewBuilder(nil).
+		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+		WithContractStatus(status).
+		WithStatus(types.StatusPublished).
+		Build()
+	s.Require().NoError(s.contractRepo.Create(s.ctx, c))
+	for _, productID := range productIDs {
+		s.Require().NoError(s.pobRepo.Create(s.ctx, pob.NewBuilder(nil).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PERFORMANCE_OBLIGATION)).
+			WithContractID(c.ID()).
+			WithProductID(productID).
+			WithStatus(types.StatusPublished).
+			Build()))
+	}
+	return c
+}
+
+type groupedCountCalls struct {
+	testutil.InMemoryPriceStore
+	calls int
+}
+
+func (g *groupedCountCalls) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
+	g.calls++
+	return g.InMemoryPriceStore.CountBy(ctx, filter, column)
+}
+
+func (g *groupedCountCalls) Count(ctx context.Context, filter *types.PriceFilter) (int, error) {
+	g.calls++
+	return g.InMemoryPriceStore.Count(ctx, filter)
+}
+
+func (s *ProductServiceSuite) TestReferenceCounts() {
+	used, other, unused := s.createProduct("used"), s.createProduct("other"), s.createProduct("unused")
+
+	s.seedFeature(used.ID, types.StatusPublished)
+	s.seedFeature(used.ID, types.StatusArchived)
+	s.seedFeature(other.ID, types.StatusPublished)
+
+	planPrice := s.seedPrice(used.ID)
+	s.seedPrice(used.ID, func(p *price.Price) { p.ParentPriceID = planPrice.ID })
+	s.seedPrice(used.ID, onSubscription("subs_1", planPrice.ID))
+	subscriptionOnly := s.seedPrice(used.ID, onSubscription("subs_1", ""))
+	s.seedPrice(used.ID, onSubscription("subs_1", subscriptionOnly.ID))
+	s.seedPrice(used.ID, func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().Add(-time.Hour)) })
+	s.seedPrice("")
+
+	s.seedCommitment(used.ID, "subs_1")
+	s.seedCommitment("", "subs_1")
+
+	s.seedContract(types.ContractStatusActive, used.ID, used.ID)
+	s.seedContract(types.ContractStatusEnded, used.ID, other.ID)
+
+	search := func(expand string) map[string]*dto.ProductReferenceCounts {
+		filter := productRepo.NewFilter()
+		if expand != "" {
+			filter.Expand = lo.ToPtr(expand)
+		}
+		list, err := s.productService.GetProducts(s.ctx, filter)
+		s.Require().NoError(err)
+		s.Require().Len(list.Items, 3)
+		return lo.SliceToMap(list.Items, func(p *dto.ProductResponse) (string, *dto.ProductReferenceCounts) {
+			return p.ID, p.ReferenceCounts
+		})
+	}
+
+	s.Run("absent without the expand", func() {
+		for _, counts := range search("") {
+			s.Nil(counts)
+		}
+	})
+
+	s.Run("every product gets its counts, zeros included", func() {
+		counts := search("reference_counts")
+		// An archived feature, an override, an ended price and a second obligation of one contract are not counted.
+		s.Equal(&dto.ProductReferenceCounts{Contracts: 2, Features: 1, Prices: 4, Commitments: 1}, counts[used.ID])
+		s.Equal(&dto.ProductReferenceCounts{Contracts: 1, Features: 1}, counts[other.ID])
+		s.Equal(&dto.ProductReferenceCounts{}, counts[unused.ID])
+	})
+
+	s.Run("each count is the total of its search", func() {
+		counts := search("reference_counts")
+		for _, productID := range []string{used.ID, other.ID, unused.ID} {
+			features, prices, commitments, contracts := productUsageFilters([]string{productID})
+
+			featureTotal, err := s.featureRepo.Count(s.ctx, features)
+			s.Require().NoError(err)
+			priceTotal, err := s.priceRepo.Count(s.ctx, prices)
+			s.Require().NoError(err)
+			commitmentTotal, err := s.commitmentRepo.Count(s.ctx, commitments)
+			s.Require().NoError(err)
+			contractTotal, err := s.contractRepo.Count(s.ctx, contracts)
+			s.Require().NoError(err)
+
+			s.Equal(&dto.ProductReferenceCounts{
+				Contracts: contractTotal, Features: featureTotal, Prices: priceTotal, Commitments: commitmentTotal,
+			}, counts[productID])
+		}
+	})
+
+	s.Run("an unknown expand is refused", func() {
+		filter := productRepo.NewFilter()
+		filter.Expand = lo.ToPtr("prices")
+		_, err := s.productService.GetProducts(s.ctx, filter)
+		s.True(ierr.IsValidation(err))
+	})
+
+	s.Run("one price query for any number of products", func() {
+		params := s.params
+		prices := &groupedCountCalls{InMemoryPriceStore: *s.priceRepo}
+		params.PriceRepo = prices
+		service := NewProductService(params)
+		for i := 0; i < 50; i++ {
+			_, err := service.CreateProduct(s.ctx, dto.CreateProductRequest{Name: "p", LookupKey: fmt.Sprintf("bulk_%d", i)})
+			s.Require().NoError(err)
+		}
+
+		for _, limit := range []int{1, 50} {
+			prices.calls = 0
+			filter := productRepo.NewFilter()
+			filter.Expand = lo.ToPtr("reference_counts")
+			filter.Limit = lo.ToPtr(limit)
+
+			list, err := service.GetProducts(s.ctx, filter)
+			s.Require().NoError(err)
+			s.Len(list.Items, limit)
+			s.Equal(1, prices.calls)
+		}
+	})
 }
 
 func (s *ProductServiceSuite) TestCreateAndGet() {

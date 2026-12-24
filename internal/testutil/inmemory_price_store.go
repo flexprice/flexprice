@@ -207,6 +207,33 @@ func (s *InMemoryPriceStore) List(ctx context.Context, filter *types.PriceFilter
 	return prices, nil
 }
 
+func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, p *price.Price, _ interface{}) bool {
+		return s.filterFn(ctx, p, filter)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByValue := map[string]int{}
+	for _, p := range matching {
+		value := ""
+		switch column {
+		case "product_id":
+			value = p.ProductID
+		case "parent_price_id":
+			value = p.ParentPriceID
+		default:
+			return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory price count", column).
+				Mark(ierr.ErrValidation)
+		}
+		if value != "" {
+			countByValue[value]++
+		}
+	}
+	return countByValue, nil
+}
+
 func (s *InMemoryPriceStore) Count(ctx context.Context, filter *types.PriceFilter) (int, error) {
 	count, err := s.InMemoryStore.Count(ctx, filter, s.filterFn)
 	if err != nil {

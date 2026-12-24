@@ -181,8 +181,30 @@ func TestProductFilters(t *testing.T) {
 				count, err := repo.Count(ctx, &filter)
 				require.NoError(t, err)
 				require.Equal(t, len(tc.want), count)
+
+				grouped, err := repo.CountBy(ctx, &filter, "product_id")
+				require.NoError(t, err)
+				withProduct := lo.Filter(got, func(p *price.Price, _ int) bool { return p.ProductID != "" })
+				require.Equal(t, lo.CountValuesBy(withProduct, func(p *price.Price) string { return p.ProductID }), grouped)
 			})
 		}
+
+		t.Run("overrides per root price", func(t *testing.T) {
+			filter := types.PriceFilter{
+				QueryFilter: types.NewNoLimitQueryFilter(),
+				EntityType:  &subscription,
+				Filters: []*types.FilterCondition{{
+					Field:    lo.ToPtr("parent_price_id"),
+					Operator: lo.ToPtr(types.IN),
+					DataType: lo.ToPtr(types.DataTypeArray),
+					Value:    &types.Value{Array: ids("plan_p1", "plan_none", "addon_p2", "subonly")},
+				}},
+			}
+			grouped, err := repo.CountBy(ctx, &filter, "parent_price_id")
+			require.NoError(t, err)
+			// plan_v2 is a new version of plan_none, not an override of it; subonly's edited version is on a subscription.
+			require.Equal(t, map[string]int{id("plan_p1"): 1, id("plan_none"): 1, id("addon_p2"): 1, id("subonly"): 1}, grouped)
+		})
 
 		t.Run("pages cover the result once", func(t *testing.T) {
 			var seen []string
@@ -226,6 +248,11 @@ func TestProductFilters(t *testing.T) {
 				count, err := repo.Count(ctx, &filter)
 				require.NoError(t, err)
 				require.Equal(t, len(tc.want), count)
+
+				grouped, err := repo.CountBy(ctx, &filter, "product_id")
+				require.NoError(t, err)
+				withProduct := lo.Filter(got, func(f *feature.Feature, _ int) bool { return f.ProductID != "" })
+				require.Equal(t, lo.CountValuesBy(withProduct, func(f *feature.Feature) string { return f.ProductID }), grouped)
 			})
 		}
 	})
@@ -260,6 +287,11 @@ func TestProductFilters(t *testing.T) {
 				count, err := repo.Count(ctx, &filter)
 				require.NoError(t, err)
 				require.Equal(t, len(tc.want), count)
+
+				grouped, err := repo.CountBy(ctx, &filter, "product_id")
+				require.NoError(t, err)
+				withProduct := lo.Filter(got, func(c *commitment.Commitment, _ int) bool { return c.ProductID != nil })
+				require.Equal(t, lo.CountValuesBy(withProduct, func(c *commitment.Commitment) string { return *c.ProductID }), grouped)
 			})
 		}
 	})

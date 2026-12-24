@@ -8850,6 +8850,17 @@ definitions:
       updated_by:
         type: string
     type: object
+  ProductReferenceCounts:
+    properties:
+      commitments:
+        type: integer
+      contracts:
+        type: integer
+      features:
+        type: integer
+      prices:
+        type: integer
+    type: object
   ProductResponse:
     properties:
       created_at:
@@ -8862,6 +8873,10 @@ definitions:
         type: string
       name:
         type: string
+      reference_counts:
+        allOf:
+        - $ref: '#/definitions/ProductReferenceCounts'
+        description: ReferenceCounts is set only when the request expands reference_counts.
       status:
         $ref: '#/definitions/types.Status'
       updated_at:

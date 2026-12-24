@@ -140,6 +140,22 @@ func (s *InMemoryContractStore) Count(ctx context.Context, filter *contractRepo.
 	return s.InMemoryStore.Count(ctx, filter, s.filterFn)
 }
 
+func (s *InMemoryContractStore) CountByProduct(ctx context.Context, filter *contractRepo.Filter) (map[string]int, error) {
+	countByProduct := map[string]int{}
+	for _, productID := range filter.ProductIDs {
+		one := *filter
+		one.ProductIDs = []string{productID}
+		count, err := s.InMemoryStore.Count(ctx, &one, s.filterFn)
+		if err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			countByProduct[productID] = count
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contract, filter interface{}) bool {
 	f, ok := filter.(*contractRepo.Filter)
 	if !ok {

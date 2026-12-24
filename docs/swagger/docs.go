@@ -34241,6 +34241,23 @@ const docTemplate = `{
                 }
             }
         },
+        "ProductReferenceCounts": {
+            "type": "object",
+            "properties": {
+                "commitments": {
+                    "type": "integer"
+                },
+                "contracts": {
+                    "type": "integer"
+                },
+                "features": {
+                    "type": "integer"
+                },
+                "prices": {
+                    "type": "integer"
+                }
+            }
+        },
         "ProductResponse": {
             "type": "object",
             "properties": {
@@ -34258,6 +34275,14 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "reference_counts": {
+                    "description": "ReferenceCounts is set only when the request expands reference_counts.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProductReferenceCounts"
+                        }
+                    ]
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"

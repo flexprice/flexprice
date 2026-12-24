@@ -78,18 +78,19 @@ func TestContractProductFilter(t *testing.T) {
 
 	repo := NewRepository(client, log)
 	for _, tc := range []struct {
-		name   string
-		filter Filter
-		want   []string
+		name      string
+		filter    Filter
+		want      []string
+		byProduct map[string]int
 	}{
 		{"two obligations on one product return the contract once, at any contract status",
-			Filter{ProductIDs: []string{p1}}, []string{id("two_obligations"), id("ended")}},
+			Filter{ProductIDs: []string{p1}}, []string{id("two_obligations"), id("ended")}, map[string]int{p1: 2}},
 		{"several products", Filter{ProductIDs: []string{p1, p2}},
-			[]string{id("two_obligations"), id("ended"), id("second_product")}},
+			[]string{id("two_obligations"), id("ended"), id("second_product")}, map[string]int{p1: 2, p2: 1}},
 		{"product with another filter",
-			Filter{ProductIDs: []string{p1}, ContractStatuses: []types.ContractStatus{types.ContractStatusActive}},
-			[]string{id("two_obligations")}},
-		{"unknown product", Filter{ProductIDs: []string{"prod_missing"}}, nil},
+			Filter{ProductIDs: []string{p1, p2}, ContractStatuses: []types.ContractStatus{types.ContractStatusEnded}},
+			[]string{id("ended")}, map[string]int{p1: 1}},
+		{"unknown product", Filter{ProductIDs: []string{"prod_missing"}}, nil, map[string]int{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			filter := tc.filter
@@ -101,6 +102,10 @@ func TestContractProductFilter(t *testing.T) {
 			count, err := repo.Count(ctx, &filter)
 			require.NoError(t, err)
 			require.Equal(t, len(tc.want), count)
+
+			grouped, err := repo.CountByProduct(ctx, &filter)
+			require.NoError(t, err)
+			require.Equal(t, tc.byProduct, grouped)
 		})
 	}
 }

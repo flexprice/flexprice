@@ -45,6 +45,7 @@ const (
 	ExpandPayment                   ExpandableField = "payment"
 	ExpandSummary                   ExpandableField = "summary"
 	ExpandWorkflowDefinition        ExpandableField = "workflow_definition"
+	ExpandReferenceCounts           ExpandableField = "reference_counts"
 )
 
 // ExpandConfig defines which fields can be expanded and their nested expansions

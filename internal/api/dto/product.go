@@ -53,6 +53,18 @@ type ProductResponse struct {
 	Status      types.Status `json:"status"`
 	CreatedAt   time.Time    `json:"created_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
+
+	// ReferenceCounts is set only when the request expands reference_counts.
+	ReferenceCounts *ProductReferenceCounts `json:"reference_counts,omitempty"`
+}
+
+// ProductReferenceCounts is how many published items use a product. Prices leave out ended prices and
+// subscription overrides of a plan or add-on price.
+type ProductReferenceCounts struct {
+	Contracts   int `json:"contracts"`
+	Features    int `json:"features"`
+	Prices      int `json:"prices"`
+	Commitments int `json:"commitments"`
 }
 
 func NewProductResponse(p *product.Product) *ProductResponse {

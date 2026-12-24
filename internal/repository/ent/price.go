@@ -266,6 +266,52 @@ func (r *priceRepository) Count(ctx context.Context, filter *types.PriceFilter) 
 	return count, nil
 }
 
+func (r *priceRepository) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !price.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in price count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, r.client.Reader(ctx).Price.Query())
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to apply price filters").
+			Mark(ierr.ErrValidation)
+	}
+	query = ApplyBaseFilters(ctx, query, filter, r.queryOpts)
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := query.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count prices").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
+}
+
 func (r *priceRepository) ListAll(ctx context.Context, filter *types.PriceFilter) ([]*domainPrice.Price, error) {
 	if filter == nil {
 		filter = types.NewNoLimitPriceFilter()

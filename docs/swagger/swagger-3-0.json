@@ -36133,6 +36133,23 @@
           }
         }
       },
+      "ProductReferenceCounts": {
+        "type": "object",
+        "properties": {
+          "commitments": {
+            "type": "integer"
+          },
+          "contracts": {
+            "type": "integer"
+          },
+          "features": {
+            "type": "integer"
+          },
+          "prices": {
+            "type": "integer"
+          }
+        }
+      },
       "ProductResponse": {
         "type": "object",
         "properties": {
@@ -36151,6 +36168,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "reference_counts": {
+            "$ref": "#/components/schemas/ProductReferenceCounts"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"

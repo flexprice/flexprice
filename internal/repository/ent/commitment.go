@@ -365,6 +365,53 @@ func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter)
 	return n, nil
 }
 
+func (r *commitmentRepository) CountBy(ctx context.Context, filter *domain.Filter, column string) (map[string]int, error) {
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+
+	span := StartRepositorySpan(ctx, "commitment", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !entcommitment.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in commitment count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := q.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count commitments").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
+}
+
 func applyCommitmentFilter(ctx context.Context, q *ent.CommitmentQuery, f *domain.Filter) (*ent.CommitmentQuery, error) {
 	preds := []predicate.Commitment{}
 	if len(f.IDs) > 0 {

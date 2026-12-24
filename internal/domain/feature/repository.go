@@ -13,6 +13,8 @@ type Repository interface {
 	List(ctx context.Context, filter *types.FeatureFilter) ([]*Feature, error)
 	ListAll(ctx context.Context, filter *types.FeatureFilter) ([]*Feature, error)
 	Count(ctx context.Context, filter *types.FeatureFilter) (int, error)
+	// CountBy returns the Count of the filter per value of one column, e.g. product_id; features with no value are left out.
+	CountBy(ctx context.Context, filter *types.FeatureFilter, column string) (map[string]int, error)
 	Update(ctx context.Context, feature *Feature) error
 	Delete(ctx context.Context, id string) error
 	ListByIDs(ctx context.Context, featureIDs []string) ([]*Feature, error)

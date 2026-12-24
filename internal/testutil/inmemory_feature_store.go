@@ -183,6 +183,29 @@ func (s *InMemoryFeatureStore) List(ctx context.Context, filter *types.FeatureFi
 	return features, nil
 }
 
+func (s *InMemoryFeatureStore) CountBy(ctx context.Context, filter *types.FeatureFilter, column string) (map[string]int, error) {
+	if column != "product_id" {
+		return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory feature count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	// The filter is closed over, not passed, so the store does not page the result.
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, f *feature.Feature, _ interface{}) bool {
+		return featureFilterFn(ctx, f, filter)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByProduct := map[string]int{}
+	for _, f := range matching {
+		if f.ProductID != "" {
+			countByProduct[f.ProductID]++
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryFeatureStore) Count(ctx context.Context, filter *types.FeatureFilter) (int, error) {
 	count, err := s.InMemoryStore.Count(ctx, filter, featureFilterFn)
 	if err != nil {

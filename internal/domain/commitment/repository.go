@@ -17,4 +17,6 @@ type Repository interface {
 	// ListTrueUpCustomerIDs returns distinct customers with binding per-period commitments overlapping [start, end).
 	ListTrueUpCustomerIDs(ctx context.Context, start, end time.Time) ([]string, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
+	// CountBy returns the Count of the filter per value of one column, e.g. product_id; commitments with no value are left out.
+	CountBy(ctx context.Context, filter *Filter, column string) (map[string]int, error)
 }

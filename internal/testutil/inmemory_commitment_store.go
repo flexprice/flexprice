@@ -192,6 +192,28 @@ func (s *InMemoryCommitmentStore) ListTrueUpCustomerIDs(ctx context.Context, sta
 	return lo.Uniq(ids), nil
 }
 
+func (s *InMemoryCommitmentStore) CountBy(ctx context.Context, f *commitment.Filter, column string) (map[string]int, error) {
+	if column != "product_id" {
+		return nil, errors.NewErrorf("unsupported column '%s' in the in-memory commitment count", column).
+			Mark(errors.ErrValidation)
+	}
+
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, c *commitment.Commitment, _ interface{}) bool {
+		return s.filterFn(ctx, c, f)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByProduct := map[string]int{}
+	for _, c := range matching {
+		if c.ProductID != nil {
+			countByProduct[*c.ProductID]++
+		}
+	}
+	return countByProduct, nil
+}
+
 func (s *InMemoryCommitmentStore) Count(ctx context.Context, f *commitment.Filter) (int, error) {
 	if f == nil {
 		f = commitment.NewNoLimitFilter()

@@ -8,9 +8,11 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/product"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -52,6 +54,10 @@ func (s *productService) GetProducts(ctx context.Context, filter *productRepo.Fi
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
+	expand := filter.GetExpand()
+	if err := expand.Validate(types.ExpandConfig{AllowedFields: []types.ExpandableField{types.ExpandReferenceCounts}}); err != nil {
+		return nil, err
+	}
 
 	products, err := s.ProductRepo.List(ctx, filter)
 	if err != nil {
@@ -66,10 +72,73 @@ func (s *productService) GetProducts(ctx context.Context, filter *productRepo.Fi
 		}
 	}
 
+	items := lo.Map(products, func(p *product.Product, _ int) *dto.ProductResponse { return dto.NewProductResponse(p) })
+	if expand.Has(types.ExpandReferenceCounts) && len(items) > 0 {
+		if err := s.setReferenceCounts(ctx, items); err != nil {
+			return nil, err
+		}
+	}
+
 	return &dto.ListProductsResponse{
-		Items:      lo.Map(products, func(p *product.Product, _ int) *dto.ProductResponse { return dto.NewProductResponse(p) }),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
+}
+
+// productUsageFilters are the searches that define what uses any of the products: published features,
+// current prices that are not overrides, commitments, and contracts with an obligation on the product.
+func productUsageFilters(productIDs []string) (*types.FeatureFilter, *types.PriceFilter, *commitment.Filter, *contractRepo.Filter) {
+	features := types.NewDefaultFeatureFilter()
+	features.ProductIDs = productIDs
+	features.Status = lo.ToPtr(types.StatusPublished)
+
+	prices := types.NewPriceFilter()
+	prices.ProductIDs = productIDs
+	prices.ExcludeOverrides = true
+
+	commitments := commitment.NewDefaultFilter()
+	commitments.ProductIDs = productIDs
+
+	contracts := contractRepo.NewFilter()
+	contracts.ProductIDs = productIDs
+
+	return features, prices, commitments, contracts
+}
+
+// setReferenceCounts fills the counts of every product with one grouped query per kind.
+func (s *productService) setReferenceCounts(ctx context.Context, items []*dto.ProductResponse) error {
+	productIDs := lo.Map(items, func(p *dto.ProductResponse, _ int) string { return p.ID })
+	features, prices, commitments, contracts := productUsageFilters(productIDs)
+
+	featureCounts, err := s.FeatureRepo.CountBy(ctx, features, "product_id")
+	if err != nil {
+		return err
+	}
+
+	priceCounts, err := s.PriceRepo.CountBy(ctx, prices, "product_id")
+	if err != nil {
+		return err
+	}
+
+	commitmentCounts, err := s.CommitmentRepo.CountBy(ctx, commitments, "product_id")
+	if err != nil {
+		return err
+	}
+
+	contractCounts, err := s.ContractRepo.CountByProduct(ctx, contracts)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range items {
+		item.ReferenceCounts = &dto.ProductReferenceCounts{
+			Contracts:   contractCounts[item.ID],
+			Features:    featureCounts[item.ID],
+			Prices:      priceCounts[item.ID],
+			Commitments: commitmentCounts[item.ID],
+		}
+	}
+	return nil
 }
 
 func (s *productService) UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error) {
