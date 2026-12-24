@@ -108,14 +108,11 @@ func (f MeterTimeFilter) ValidateInitial() error {
 }
 
 func (f MeterTimeFilter) matches(t time.Time) bool {
-	local := t.In(LoadTimezone(f.Timezone))
-	return f.countsMinute(local.Hour()*60 + local.Minute())
-}
-
-func (f MeterTimeFilter) countsMinute(minute int) bool {
 	if len(f.Windows) == 0 {
 		return true
 	}
+	local := t.In(LoadTimezone(f.Timezone))
+	minute := local.Hour()*60 + local.Minute()
 	for _, window := range f.Windows {
 		start, end, err := window.Minutes()
 		if err != nil {
@@ -222,15 +219,31 @@ func (f MeterTimeFilter) sameWindows(other MeterTimeFilter) bool {
 
 // sameHours reports whether both filters count the same minutes, however their windows are written.
 func (f MeterTimeFilter) sameHours(other MeterTimeFilter) bool {
-	allDay := true
-	for minute := range minutesPerDay {
-		counts := f.countsMinute(minute)
-		if counts != other.countsMinute(minute) {
-			return false
-		}
-		allDay = allDay && counts
+	counted := f.countedMinutes()
+	if counted != other.countedMinutes() {
+		return false
 	}
+	allDay := !slices.Contains(counted[:], false)
 	return allDay || f.Timezone == other.Timezone
+}
+
+func (f MeterTimeFilter) countedMinutes() [minutesPerDay]bool {
+	var counted [minutesPerDay]bool
+	if len(f.Windows) == 0 {
+		for minute := range counted {
+			counted[minute] = true
+		}
+	}
+	for _, window := range f.Windows {
+		start, end, err := window.Minutes()
+		if err != nil {
+			continue
+		}
+		for minute := start; minute != end; minute = (minute + 1) % minutesPerDay {
+			counted[minute] = true
+		}
+	}
+	return counted
 }
 
 func nextLocalMidnight(earliest time.Time, timezone string) time.Time {
