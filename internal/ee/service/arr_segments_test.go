@@ -88,6 +88,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusCancelled,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				TrialEnd:           lo.ToPtr(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)),
 				CancelledAt:        lo.ToPtr(time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)),
 			},
@@ -99,6 +100,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusCancelled,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				CancelledAt:        lo.ToPtr(time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)),
 				EndDate:            lo.ToPtr(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)),
 			},
@@ -112,6 +114,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusCancelled,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				CancelledAt:        lo.ToPtr(time.Date(2026, 3, 20, 9, 0, 0, 0, time.UTC)),
 				CancelAt:           lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
 				EndDate:            lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
@@ -126,6 +129,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusCancelled,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				CancelAtPeriodEnd:  true,
 				CancelledAt:        lo.ToPtr(time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)),
 				CancelAt:           lo.ToPtr(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)),
@@ -151,10 +155,11 @@ func TestSubscriptionWindow(t *testing.T) {
 			wantEnd:   nil,
 		},
 		{
-			name: "incomplete caps end at UpdatedAt",
+			name: "failed renewal stays open-ended",
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusIncomplete,
 				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				BaseModel: types.BaseModel{
 					UpdatedAt: time.Date(2026, 2, 10, 9, 0, 0, 0, time.UTC),
 				},
@@ -162,16 +167,27 @@ func TestSubscriptionWindow(t *testing.T) {
 			loc:       time.UTC,
 			wantOK:    true,
 			wantStart: arrDate(2026, 1, 1),
-			wantEnd:   arrDatePtr(2026, 2, 10),
+			wantEnd:   nil,
 		},
 		{
-			name: "incomplete on start day drops zero-length window",
+			name: "incomplete that never activated has no window",
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusIncomplete,
-				StartDate:          time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC),
+				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				TrialEnd:           lo.ToPtr(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)),
 				BaseModel: types.BaseModel{
-					UpdatedAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
+					UpdatedAt: time.Date(2026, 2, 10, 9, 0, 0, 0, time.UTC),
 				},
+			},
+			loc:    time.UTC,
+			wantOK: false,
+		},
+		{
+			name: "cancelled without ever activating has no window",
+			sub: &subscription.Subscription{
+				SubscriptionStatus: types.SubscriptionStatusCancelled,
+				StartDate:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				CancelledAt:        lo.ToPtr(time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)),
 			},
 			loc:    time.UTC,
 			wantOK: false,
@@ -181,6 +197,7 @@ func TestSubscriptionWindow(t *testing.T) {
 			sub: &subscription.Subscription{
 				SubscriptionStatus: types.SubscriptionStatusCancelled,
 				StartDate:          time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC),
+				ActivatedAt:        lo.ToPtr(time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)),
 				CancelledAt:        lo.ToPtr(time.Date(2026, 1, 1, 20, 0, 0, 0, time.UTC)),
 			},
 			loc:    time.UTC,

@@ -10945,6 +10945,11 @@ definitions:
     type: object
   SubscriptionResponse:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;
+          with it, a renewal failed.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -11182,6 +11187,11 @@ definitions:
     type: object
   SubscriptionResponseV2:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;
+          with it, a renewal failed.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration

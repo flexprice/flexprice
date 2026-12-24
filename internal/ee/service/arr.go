@@ -53,7 +53,7 @@ func NewARRService(params ServiceParams) ARRService {
 }
 
 // CalcVersion returns the effective ARR calculation version for the ctx tenant and environment:
-// per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version (default 1).
+// per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version.
 func (s *arrService) CalcVersion(ctx context.Context) (int, error) {
 	version, err := s.arrConfigCalcVersion(ctx)
 	if err != nil {
@@ -132,10 +132,6 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 		loc := types.LoadTimezone(sub.Timezone)
 		subWin, ok := subscriptionWindow(sub, loc)
 		if !ok {
-			return s.applyARRDiff(txCtx, existing, nil)
-		}
-		subWin, closed := clampIncompleteARRWindow(sub, subWin, existing)
-		if closed {
 			return s.applyARRDiff(txCtx, existing, nil)
 		}
 
@@ -407,41 +403,6 @@ func priceSpanByProduct(
 		addTotal("", legacySubGross, decimal.Zero)
 	}
 	return totalsByProduct
-}
-
-// clampIncompleteARRWindow preserves an already-closed cutoff on an incomplete subscription:
-// subscriptions have no incomplete_at column, so a later metadata edit bumping UpdatedAt must
-// not extend the window past the last closed segment. Returns true when every prior segment
-// already ends at or before the window start, i.e. the subscription was fully closed.
-func clampIncompleteARRWindow(sub *subscription.Subscription, subWin arrDaySpan, existing []*arrfact.ARRFact) (arrDaySpan, bool) {
-	if sub.SubscriptionStatus != types.SubscriptionStatusIncomplete || subWin.end == nil {
-		return subWin, false
-	}
-	prevEnd := latestClosedSegmentEnd(existing)
-	if prevEnd == nil || !prevEnd.Before(*subWin.end) {
-		return subWin, false
-	}
-	if !prevEnd.After(subWin.start) {
-		return arrDaySpan{}, true
-	}
-	subWin.end = prevEnd
-	return subWin, false
-}
-
-func latestClosedSegmentEnd(existing []*arrfact.ARRFact) *time.Time {
-	var latest *time.Time
-	for _, f := range existing {
-		end := f.SegmentEnd()
-		if end == nil {
-			// An open segment means the subscription has not been closed yet; don't clamp to an earlier segment boundary.
-			return nil
-		}
-		if latest == nil || end.After(*latest) {
-			t := *end
-			latest = &t
-		}
-	}
-	return latest
 }
 
 // segmentPlanID derives the plan ID active on day from published plan line items so in-place

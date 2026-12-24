@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -172,6 +173,10 @@ func (s *InMemorySubscriptionStore) Create(ctx context.Context, sub *subscriptio
 	// Set environment ID from context if not already set
 	if sub.EnvironmentID == "" {
 		sub.EnvironmentID = types.GetEnvironmentID(ctx)
+	}
+
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
+		sub.ActivatedAt = lo.ToPtr(clock.Now())
 	}
 
 	err := s.InMemoryStore.Create(ctx, sub.ID, sub)
@@ -402,6 +407,10 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 		return ierr.NewError("subscription cannot be nil").
 			WithHint("Subscription data is required").
 			Mark(ierr.ErrValidation)
+	}
+
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
+		sub.ActivatedAt = lo.ToPtr(clock.Now())
 	}
 
 	// The ent repository does not write plan_id here (see UpdatePlan); a double

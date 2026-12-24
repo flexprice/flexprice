@@ -71,6 +71,10 @@ func (Subscription) Fields() []ent.Field {
 			Default(time.Now),
 		field.Time("current_period_end").
 			Default(time.Now),
+		field.Time("activated_at").
+			Optional().
+			Nillable().
+			Comment("When the subscription first became active; null if it never did"),
 		field.Time("cancelled_at").
 			Optional().
 			Nillable(),

@@ -37288,6 +37288,10 @@ const docTemplate = `{
         "SubscriptionResponse": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;\nwith it, a renewal failed.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -37579,6 +37583,10 @@ const docTemplate = `{
         "SubscriptionResponseV2": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription without it never paid;\nwith it, a renewal failed.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"

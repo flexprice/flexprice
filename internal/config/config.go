@@ -1520,7 +1520,7 @@ type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
 
 // ARRConfig holds global ARR waterfall settings; calc_version can be overridden per tenant x env via arr_config.
 type ARRConfig struct {
-	CalcVersion int `mapstructure:"calc_version" default:"1"`
+	CalcVersion int `mapstructure:"calc_version" default:"2"`
 }
 
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
@@ -1649,7 +1649,7 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("arr_events.enabled", true)
 	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
 	v.SetDefault("arr_events.rate_limit", 50)
-	v.SetDefault("arr.calc_version", 1)
+	v.SetDefault("arr.calc_version", 2)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {

@@ -364,7 +364,8 @@ func (s *ARRServiceSuite) TestComputeSubscription_ScheduledCancelAndIncompleteRe
 	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
 	facts, err = s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
 	s.Require().NoError(err)
-	s.Equal(&feb10, facts[0].SegmentEnd())
+	s.Require().Len(facts, 1)
+	s.Nil(facts[0].SegmentEnd())
 
 	origID := facts[0].ID()
 	sub.SubscriptionStatus = types.SubscriptionStatusActive
@@ -374,6 +375,44 @@ func (s *ARRServiceSuite) TestComputeSubscription_ScheduledCancelAndIncompleteRe
 	s.Require().NoError(err)
 	s.Equal(origID, facts[0].ID())
 	s.Nil(facts[0].SegmentEnd())
+}
+
+func (s *ARRServiceSuite) TestComputeSubscription_UnpaidFirstPaymentCountsOnlyOnceActive() {
+	ctx := s.GetContext()
+	p := s.mustCreateFixedPrice("price_unpaid", "prod_unpaid", 100)
+	start, trialEnd, cancelDay := arrDate(2026, 1, 1), arrDate(2026, 1, 15), arrDate(2026, 5, 1)
+
+	sub := activeMonthlySub("sub_unpaid", "cus_unpaid", "plan_unpaid", start)
+	sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+	sub.TrialEnd = &trialEnd
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{fixedLine("li_unpaid", p.ID, 1, start)})
+
+	steps := []struct {
+		status  types.SubscriptionStatus
+		wantLen int
+		wantEnd *time.Time
+	}{
+		{types.SubscriptionStatusIncomplete, 0, nil},
+		{types.SubscriptionStatusActive, 1, nil},
+		{types.SubscriptionStatusIncomplete, 1, nil},
+		{types.SubscriptionStatusCancelled, 1, &cancelDay},
+	}
+	for _, step := range steps {
+		sub.SubscriptionStatus = step.status
+		if step.status == types.SubscriptionStatusCancelled {
+			sub.CancelledAt = &cancelDay
+		}
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+		s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+
+		facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+		s.Require().NoError(err)
+		s.Require().Len(facts, step.wantLen)
+		if step.wantLen > 0 {
+			s.Equal(trialEnd, facts[0].SegmentStart())
+			s.Equal(step.wantEnd, facts[0].SegmentEnd())
+		}
+	}
 }
 
 func (s *ARRServiceSuite) TestComputeSubscription_SubCouponRespreadsWhenSecondLineStarts() {
