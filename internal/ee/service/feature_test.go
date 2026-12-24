@@ -1076,6 +1076,9 @@ func (s *FeatureServiceSuite) TestUpdateFeature_TimeFilter() {
 	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
 	s.Require().NoError(err)
 	s.Empty(untouched.TimeFilters, "a rejected feature update must not schedule a new window")
+	storage, err := s.featureRepo.Get(ctx, s.testData.features.storage.ID)
+	s.Require().NoError(err)
+	s.Empty(storage.UnitSingular, "a rejected update must not change the cached feature")
 
 	_, err = s.service.UpdateFeature(ctx, s.testData.features.boolean.ID, dto.UpdateFeatureRequest{TimeFilter: timeFilter})
 	s.True(ierr.IsValidation(err), "a feature without a meter cannot have a time filter, got %v", err)

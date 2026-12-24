@@ -218,7 +218,7 @@ func TestTimeFilterConditionAgreesWithMatches(t *testing.T) {
 		return types.MeterTimeFilter{Timezone: timezone, Windows: []types.TimeWindow{{Start: from, End: to}}, EffectiveFrom: effectiveFrom}
 	}
 	first, second := start.Add(20*time.Hour), start.Add(50*time.Hour)
-	midSecond := first.Add(500 * time.Millisecond)
+	justAfterFirst := first.Add(time.Microsecond)
 	allDay := types.MeterTimeFilter{Timezone: "Asia/Kolkata", Windows: []types.TimeWindow{}, EffectiveFrom: &second}
 	twoWindows := window("Asia/Kolkata", "09:00", "12:00", nil)
 	twoWindows.Windows = append(twoWindows.Windows, types.TimeWindow{Start: "18:00", End: "00:00"})
@@ -233,7 +233,7 @@ func TestTimeFilterConditionAgreesWithMatches(t *testing.T) {
 		{"two windows", types.MeterTimeFilters{twoWindows}},
 		{"daylight saving change", types.MeterTimeFilters{window("America/New_York", "01:30", "03:30", nil)}},
 		{"starts later", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", &first)}},
-		{"starts within a second", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", &midSecond)}},
+		{"starts a microsecond after an event", types.MeterTimeFilters{window("Asia/Kolkata", "08:00", "20:00", &justAfterFirst)}},
 		{"moved twice, with a new timezone", types.MeterTimeFilters{
 			window("Asia/Kolkata", "08:00", "20:00", nil),
 			window("America/New_York", "20:00", "08:00", &first),

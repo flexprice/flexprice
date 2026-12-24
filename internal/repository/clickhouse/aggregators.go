@@ -291,6 +291,9 @@ func buildTimeConditions(params *events.UsageParams) (string, []interface{}) {
 	return "AND " + strings.Join(conditions, " AND "), args
 }
 
+// microsParam binds an instant exactly; the driver's time.Time binding drops the fraction of a second.
+const microsParam = "fromUnixTimestamp64Micro(?)"
+
 // buildTimeFilterCondition is the SQL form of types.MeterTimeFilters.Matches: each filter covers
 // the events from its effective_from until the next one's. Returns "" when nothing is excluded.
 func buildTimeFilterCondition(filters types.MeterTimeFilters) (string, []interface{}) {
@@ -301,19 +304,19 @@ func buildTimeFilterCondition(filters types.MeterTimeFilters) (string, []interfa
 	var periods []string
 	var args []interface{}
 	if first := filters[0].EffectiveFrom; first != nil {
-		periods = append(periods, "timestamp < "+millisParam)
-		args = append(args, first.UnixMilli())
+		periods = append(periods, "timestamp < "+microsParam)
+		args = append(args, first.UnixMicro())
 	}
 
 	for i, filter := range filters {
 		var conditions []string
 		if filter.EffectiveFrom != nil {
-			conditions = append(conditions, "timestamp >= "+millisParam)
-			args = append(args, filter.EffectiveFrom.UnixMilli())
+			conditions = append(conditions, "timestamp >= "+microsParam)
+			args = append(args, filter.EffectiveFrom.UnixMicro())
 		}
 		if i+1 < len(filters) {
-			conditions = append(conditions, "timestamp < "+millisParam)
-			args = append(args, filters[i+1].EffectiveFrom.UnixMilli())
+			conditions = append(conditions, "timestamp < "+microsParam)
+			args = append(args, filters[i+1].EffectiveFrom.UnixMicro())
 		}
 		if len(filter.Windows) > 0 {
 			windows, windowArgs := buildTimeWindowCondition(filter)

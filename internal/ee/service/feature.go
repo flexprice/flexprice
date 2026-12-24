@@ -269,10 +269,13 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	feature, err := s.FeatureRepo.Get(ctx, id)
+	existing, err := s.FeatureRepo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+
+	// Get can return the cached feature, which a rejected update must leave as it was.
+	feature := lo.ToPtr(*existing)
 	if req.Description != nil {
 		feature.Description = *req.Description
 	}
