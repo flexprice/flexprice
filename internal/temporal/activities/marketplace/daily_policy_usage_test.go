@@ -103,12 +103,15 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	start := time.Date(2026, 1, 31, 18, 30, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 1)
 	runSnapshot := func() {
-		run := &snapshotRun{
-			seen:     map[string]bool{},
-			policies: map[string]types.MarketplaceUsagePolicy{"sub": types.MarketplaceUsagePolicyDaily},
-			result:   &models.MarketplaceUsageSnapshotWorkflowResult{},
+		run := &snapshotRun{result: &models.MarketplaceUsageSnapshotWorkflowResult{}}
+		target := &snapshotTarget{
+			policy: types.MarketplaceUsagePolicyDaily,
+			connections: []*snapshotConnection{{
+				conn:      &connection.Connection{BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: "env"},
+				customers: map[string]bool{"cust": true},
+			}},
 		}
-		snapshot.snapshotSubscription(ctx, "tenant", "env", "sub", map[string]bool{"cust": true}, models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}, run)
+		snapshot.snapshotSubscription(ctx, "sub", target, models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: at}, run)
 		require.EqualValues(t, 1, run.result.Succeeded)
 	}
 	runSnapshot()

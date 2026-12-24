@@ -48,27 +48,22 @@ func NewSnapshotActivities(params service.ServiceParams, log *logger.Logger) *Sn
 	}
 }
 
-type snapshotTarget struct {
-	conn           *connection.Connection
-	subscriptionID string
-	customers      map[string]bool
+// Each connection shares its customer lookup across all its subscriptions.
+type snapshotConnection struct {
+	conn      *connection.Connection
+	customers map[string]bool
 }
 
-// snapshotRun is the state one MarketplaceUsageSnapshotActivity invocation accumulates across every
-// connection and provider it processes. It is created fresh per invocation and passed down the call
-// tree — never stored on SnapshotActivities itself, which is a long-lived singleton shared across
-// concurrent and successive activity invocations; a field there would leak counts between runs and
-// race across concurrent ones.
+type snapshotTarget struct {
+	policy      types.MarketplaceUsagePolicy
+	conflict    bool
+	connections []*snapshotConnection
+}
+
+// Each run processes one target per subscription, even with multiple agreements.
 type snapshotRun struct {
-	targets   []snapshotTarget
-	policies  map[string]types.MarketplaceUsagePolicy
-	conflicts map[string]bool
-	result    *temporalModels.MarketplaceUsageSnapshotWorkflowResult
-	// seen holds the subscription IDs already counted in this run. A subscription mapped to more than
-	// one marketplace connection is walked once per connection, but must only ever be counted and
-	// processed once — Total/Succeeded then reflect distinct subscriptions snapshotted, matching the
-	// rows actually written, not the number of (connection, subscription) pairs walked to get there.
-	seen map[string]bool
+	targets map[string]*snapshotTarget
+	result  *temporalModels.MarketplaceUsageSnapshotWorkflowResult
 }
 
 // MarketplaceUsageSnapshotActivity uses the workflow's standard window or
@@ -90,9 +85,7 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 			PeriodStart: input.PeriodStart,
 			PeriodEnd:   input.PeriodEnd,
 		},
-		seen:      make(map[string]bool),
-		policies:  make(map[string]types.MarketplaceUsagePolicy),
-		conflicts: make(map[string]bool),
+		targets: make(map[string]*snapshotTarget),
 	}
 
 	for _, providerType := range types.MarketplaceProviders {
@@ -112,12 +105,8 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 
 	// A usage record is shared across providers. Reject mixed policies before
 	// writing anything so provider iteration order cannot change a charge.
-	for _, target := range run.targets {
-		conn := target.conn
-		scoped := types.SetTenantID(ctx, conn.TenantID)
-		scoped = types.SetEnvironmentID(scoped, conn.EnvironmentID)
-		scoped = connection.WithOwner(scoped, conn)
-		a.snapshotSubscription(scoped, conn.TenantID, conn.EnvironmentID, target.subscriptionID, target.customers, input, run)
+	for subscriptionID, target := range run.targets {
+		a.snapshotSubscription(ctx, subscriptionID, target, input, run)
 	}
 
 	// Emitted through the structured logger, not the workflow logger, so a completed run is greppable
@@ -170,65 +159,79 @@ func (a *SnapshotActivities) collectTargets(
 	}
 
 	config, policyErr := conn.MarketplaceUsage()
+	mapping := &snapshotConnection{conn: conn, customers: mappedCustomerIDs}
 	for _, m := range subscriptionMappings {
-		id := m.EntityID
-		if previous, ok := run.policies[id]; policyErr != nil || (ok && previous != config.Policy) {
-			run.conflicts[id] = true
+		target := run.targets[m.EntityID]
+		if target == nil {
+			target = &snapshotTarget{policy: config.Policy}
+			run.targets[m.EntityID] = target
 		}
-		run.policies[id] = config.Policy
-		run.targets = append(run.targets, snapshotTarget{conn: conn, subscriptionID: id, customers: mappedCustomerIDs})
+		if policyErr != nil || target.policy != config.Policy {
+			target.conflict = true
+		}
+		target.connections = append(target.connections, mapping)
 	}
 }
 
-// snapshotSubscription computes one subscription's usage for the window and writes a usage record.
+// A subscription can have several agreements. Use the first connection that
+// also maps the customer, keeping the billing entity scope of that connection.
 func (a *SnapshotActivities) snapshotSubscription(
 	ctx context.Context,
-	tenantID, environmentID, subscriptionID string,
-	mappedCustomerIDs map[string]bool,
+	subscriptionID string,
+	target *snapshotTarget,
 	input temporalModels.MarketplaceUsageSnapshotActivityInput,
 	run *snapshotRun,
 ) {
-	// CalculateMeterUsageCharges iterates sub.LineItems to drive its per-line-item recalculation
-	sub, _, err := a.subscriptionRepo.GetWithLineItems(ctx, subscriptionID)
-	if err != nil {
-		a.logger.Error(ctx, "marketplace usage snapshot: failed to load subscription",
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", subscriptionID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "get_subscription")
+	loadFailed := false
+	for _, mapping := range target.connections {
+		conn := mapping.conn
+		scoped := types.SetTenantID(ctx, conn.TenantID)
+		scoped = types.SetEnvironmentID(scoped, conn.EnvironmentID)
+		scoped = connection.WithOwner(scoped, conn)
+		sub, _, err := a.subscriptionRepo.GetWithLineItems(scoped, subscriptionID)
+		if err != nil {
+			a.logger.Error(scoped, "marketplace usage snapshot: failed to load subscription",
+				"tenant_id", conn.TenantID, "environment_id", conn.EnvironmentID, "subscription_id", subscriptionID,
+				"period_start", input.PeriodStart, "period_end", input.PeriodEnd, "error", err, "stage", "get_subscription")
+			loadFailed = true
+			continue
+		}
+		if !mapping.customers[sub.CustomerID] {
+			continue
+		}
+		// The cancellation flush reports a cancelled subscription's usage up to its cancellation. A
+		// snapshot window over the same span would be reported a second time.
+		if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+			a.logger.Info(scoped, "marketplace usage snapshot: skipping cancelled subscription",
+				"tenant_id", conn.TenantID, "environment_id", conn.EnvironmentID, "subscription_id", sub.ID,
+				"period_start", input.PeriodStart, "period_end", input.PeriodEnd)
+			return
+		}
+
+		run.result.Total++
+
+		if target.conflict {
+			a.logger.Error(scoped, "cannot calculate marketplace usage", "subscription_id", sub.ID, "error", "invalid or conflicting marketplace policies")
+			run.result.Failed++
+			return
+		}
+		a.recordSnapshot(scoped, sub, target.policy, input, run)
+		return
+	}
+	if loadFailed {
 		run.result.Failed++
-		return
 	}
+}
 
-	// Only report subscriptions whose customer also has a marketplace mapping for this connection's provider.
-	if !mappedCustomerIDs[sub.CustomerID] {
-		return
-	}
-
-	// The cancellation flush reports a cancelled subscription's usage up to its cancellation. A
-	// snapshot window over the same span would be reported a second time.
-	if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
-		a.logger.Info(ctx, "marketplace usage snapshot: skipping cancelled subscription",
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID,
-			"period_start", input.PeriodStart, "period_end", input.PeriodEnd)
-		return
-	}
-
-	// A subscription mapped to more than one marketplace reaches this point once per
-	// connection. It is only ever counted and processed on the first of those passes in this run —
-	// the second pass would only rediscover the same row via ExistsForPeriod below, contributing
-	// nothing new, so it is skipped before counting rather than counted again after finding nothing.
-	if run.seen[sub.ID] {
-		return
-	}
-	run.seen[sub.ID] = true
-
-	run.result.Total++
-
-	if run.conflicts[sub.ID] {
-		a.logger.Error(ctx, "cannot calculate marketplace usage", "subscription_id", sub.ID, "error", "invalid or conflicting marketplace policies")
-		run.result.Failed++
-		return
-	}
-	daily := run.policies[sub.ID] == types.MarketplaceUsagePolicyDaily
+func (a *SnapshotActivities) recordSnapshot(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	policy types.MarketplaceUsagePolicy,
+	input temporalModels.MarketplaceUsageSnapshotActivityInput,
+	run *snapshotRun,
+) {
+	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	daily := policy == types.MarketplaceUsagePolicyDaily
 	customerExternalID := ""
 	if daily {
 		cust, err := a.customerRepo.Get(ctx, sub.CustomerID)
