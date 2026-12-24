@@ -25298,6 +25298,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract."
+          },
           "expand": {
             "type": "string"
           },
@@ -25318,6 +25322,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches commitments with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -25328,6 +25336,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "scope_entity_ids": {
             "type": "array",
@@ -25418,6 +25432,13 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "description": "ProductIDs matches contracts with a performance obligation on any of the products.",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -45612,6 +45633,10 @@
           "name_contains": {
             "type": "string"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches features with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -45622,6 +45647,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -46913,6 +46944,14 @@
           "entity_type": {
             "$ref": "#/components/schemas/types.PriceEntityType"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out prices of a subscription that belongs to a contract."
+          },
+          "exclude_overrides": {
+            "type": "boolean",
+            "description": "ExcludeOverrides leaves out subscription prices that override a plan or add-on price."
+          },
           "expand": {
             "type": "string"
           },
@@ -46933,6 +46972,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches prices with no product. It can not be combined with product_ids."
           },
           "offset": {
             "minimum": 0,

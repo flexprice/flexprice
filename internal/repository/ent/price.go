@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"entgo.io/ent/dialect/sql"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/lib/pq"
@@ -628,7 +630,7 @@ func (o PriceQueryOptions) GetFieldName(field string) string {
 	return ""
 }
 
-func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.PriceFilter, query PriceQuery) (PriceQuery, error) {
+func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types.PriceFilter, query PriceQuery) (PriceQuery, error) {
 	if f == nil {
 		return query, nil
 	}
@@ -656,6 +658,23 @@ func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.P
 
 	if len(f.ProductIDs) > 0 {
 		query = query.Where(price.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		query = query.Where(price.ProductIDIsNil())
+	}
+
+	if f.ExcludeOverrides {
+		query = query.Where(notOverridePredicate(ctx))
+	}
+
+	if f.ExcludeContractCharges {
+		query = query.Where(func(s *sql.Selector) {
+			s.Where(sql.Or(
+				sql.NEQ(s.C(price.FieldEntityType), string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)),
+				sql.NotIn(s.C(price.FieldEntityID), contractSubscriptionIDs(ctx)),
+			))
+		})
 	}
 
 	// meter id filter
@@ -715,6 +734,28 @@ func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.P
 	}
 
 	return query, nil
+}
+
+// notOverridePredicate drops subscription prices whose root price belongs to a plan or add-on.
+// The root ids are an uncorrelated subquery: the correlated EXISTS form does not finish on large environments.
+func notOverridePredicate(ctx context.Context) predicate.Price {
+	return func(s *sql.Selector) {
+		root := sql.Table(price.Table).As("root_prices")
+		s.Where(sql.Or(
+			sql.NEQ(s.C(price.FieldEntityType), string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)),
+			sql.IsNull(s.C(price.FieldParentPriceID)),
+			sql.NotIn(s.C(price.FieldParentPriceID),
+				sql.Select(root.C(price.FieldID)).
+					From(root).
+					Where(sql.And(
+						sql.EQ(root.C(price.FieldTenantID), types.GetTenantID(ctx)),
+						sql.EQ(root.C(price.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+						sql.In(root.C(price.FieldEntityType),
+							string(types.PRICE_ENTITY_TYPE_PLAN), string(types.PRICE_ENTITY_TYPE_ADDON)),
+					)),
+			),
+		))
+	}
 }
 
 func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {

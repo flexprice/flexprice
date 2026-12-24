@@ -272,7 +272,7 @@ func (r *commitmentRepository) List(ctx context.Context, filter *domain.Filter) 
 		return nil, err
 	}
 
-	q, err := applyCommitmentFilter(r.scoped(ctx), filter)
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
@@ -347,7 +347,7 @@ func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter)
 	span := StartRepositorySpan(ctx, "commitment", "count", map[string]interface{}{})
 	defer FinishSpan(span)
 
-	q, err := applyCommitmentFilter(r.scoped(ctx), filter)
+	q, err := applyCommitmentFilter(ctx, r.scoped(ctx), filter)
 	if err != nil {
 		SetSpanError(span, err)
 		return 0, err
@@ -365,7 +365,7 @@ func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter)
 	return n, nil
 }
 
-func applyCommitmentFilter(q *ent.CommitmentQuery, f *domain.Filter) (*ent.CommitmentQuery, error) {
+func applyCommitmentFilter(ctx context.Context, q *ent.CommitmentQuery, f *domain.Filter) (*ent.CommitmentQuery, error) {
 	preds := []predicate.Commitment{}
 	if len(f.IDs) > 0 {
 		preds = append(preds, entcommitment.IDIn(f.IDs...))
@@ -389,6 +389,20 @@ func applyCommitmentFilter(q *ent.CommitmentQuery, f *domain.Filter) (*ent.Commi
 
 	if len(f.ScopeIDs) > 0 {
 		preds = append(preds, entcommitment.ScopeEntityIDIn(f.ScopeIDs...))
+	}
+
+	if len(f.ProductIDs) > 0 {
+		preds = append(preds, entcommitment.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		preds = append(preds, entcommitment.ProductIDIsNil())
+	}
+
+	if f.ExcludeContractCharges {
+		preds = append(preds, func(s *sql.Selector) {
+			s.Where(sql.NotIn(s.C(entcommitment.FieldSubscriptionID), contractSubscriptionIDs(ctx)))
+		})
 	}
 
 	if f.ActiveFrom != nil {

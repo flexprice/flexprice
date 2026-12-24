@@ -22940,6 +22940,10 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "exclude_contract_charges": {
+                    "description": "ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract.",
+                    "type": "boolean"
+                },
                 "expand": {
                     "type": "string"
                 },
@@ -22960,6 +22964,10 @@ const docTemplate = `{
                     "maximum": 1000,
                     "minimum": 1
                 },
+                "no_product": {
+                    "description": "NoProduct matches commitments with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
+                },
                 "offset": {
                     "type": "integer",
                     "minimum": 0
@@ -22970,6 +22978,12 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "scope_entity_ids": {
                     "type": "array",
@@ -23057,6 +23071,13 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "description": "ProductIDs matches contracts with a performance obligation on any of the products.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "sort": {
                     "type": "array",
@@ -44045,6 +44066,10 @@ const docTemplate = `{
                 "name_contains": {
                     "type": "string"
                 },
+                "no_product": {
+                    "description": "NoProduct matches features with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
+                },
                 "offset": {
                     "type": "integer",
                     "minimum": 0
@@ -44055,6 +44080,12 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "sort": {
                     "type": "array",
@@ -45296,6 +45327,14 @@ const docTemplate = `{
                 "entity_type": {
                     "$ref": "#/definitions/types.PriceEntityType"
                 },
+                "exclude_contract_charges": {
+                    "description": "ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.",
+                    "type": "boolean"
+                },
+                "exclude_overrides": {
+                    "description": "ExcludeOverrides leaves out subscription prices that override a plan or add-on price.",
+                    "type": "boolean"
+                },
                 "expand": {
                     "type": "string"
                 },
@@ -45316,6 +45355,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "no_product": {
+                    "description": "NoProduct matches prices with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
                 },
                 "offset": {
                     "type": "integer",

@@ -721,6 +721,10 @@ definitions:
         type: array
       end_time:
         type: string
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out commitments of a subscription
+          that belongs to a contract.
+        type: boolean
       expand:
         type: string
       filters:
@@ -735,6 +739,10 @@ definitions:
         maximum: 1000
         minimum: 1
         type: integer
+      no_product:
+        description: NoProduct matches commitments with no product. It can not be
+          combined with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -743,6 +751,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       scope_entity_ids:
         items:
           type: string
@@ -802,6 +814,12 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        description: ProductIDs matches contracts with a performance obligation on
+          any of the products.
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -15873,6 +15891,10 @@ definitions:
         type: array
       name_contains:
         type: string
+      no_product:
+        description: NoProduct matches features with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -15881,6 +15903,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -16856,6 +16882,14 @@ definitions:
         type: array
       entity_type:
         $ref: '#/definitions/types.PriceEntityType'
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out prices of a subscription that
+          belongs to a contract.
+        type: boolean
+      exclude_overrides:
+        description: ExcludeOverrides leaves out subscription prices that override
+          a plan or add-on price.
+        type: boolean
       expand:
         type: string
       filters:
@@ -16871,6 +16905,10 @@ definitions:
         items:
           type: string
         type: array
+      no_product:
+        description: NoProduct matches prices with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer

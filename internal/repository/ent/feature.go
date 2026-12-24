@@ -660,6 +660,10 @@ func (o FeatureQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 		query = query.Where(feature.ProductIDIn(f.ProductIDs...))
 	}
 
+	if f.NoProduct {
+		query = query.Where(feature.ProductIDIsNil())
+	}
+
 	// Apply key filter if specified
 	if f.LookupKey != "" {
 		query = query.Where(feature.LookupKey(f.LookupKey))

@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
 	entContractAssociation "github.com/flexprice/flexprice/ent/contractassociation"
+	entPOB "github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -512,6 +513,9 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if len(f.SubscriptionIDs) > 0 {
 		query = query.Where(subscriptionsPredicate(ctx, f.SubscriptionIDs))
 	}
+	if len(f.ProductIDs) > 0 {
+		query = query.Where(productsPredicate(ctx, f.ProductIDs))
+	}
 	if f.EndedAtGTE != nil {
 		query = query.Where(entContract.EndedAtGTE(*f.EndedAtGTE))
 	}
@@ -564,6 +568,23 @@ func subscriptionsPredicate(ctx context.Context, subscriptionIDs []string) predi
 					sql.EQ(t.C(entContractAssociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
 					sql.EQ(t.C(entContractAssociation.FieldStatus), string(types.StatusPublished)),
 					sql.In(t.C(entContractAssociation.FieldEntityID), lo.ToAnySlice(subscriptionIDs)...),
+				)),
+		))
+	}
+}
+
+// productsPredicate matches contracts with a published performance obligation on any of the products.
+func productsPredicate(ctx context.Context, productIDs []string) predicate.Contract {
+	return func(s *sql.Selector) {
+		t := sql.Table(entPOB.Table)
+		s.Where(sql.In(s.C(entContract.FieldID),
+			sql.Select(t.C(entPOB.FieldContractID)).
+				From(t).
+				Where(sql.And(
+					sql.EQ(t.C(entPOB.FieldTenantID), types.GetTenantID(ctx)),
+					sql.EQ(t.C(entPOB.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+					sql.EQ(t.C(entPOB.FieldStatus), string(types.StatusPublished)),
+					sql.In(t.C(entPOB.FieldProductID), lo.ToAnySlice(productIDs)...),
 				)),
 		))
 	}
