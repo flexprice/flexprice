@@ -873,8 +873,11 @@ func TestChargeLineItems(t *testing.T) {
 			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 2, "200", termStart, &termEnd}}},
 		{name: "annual", charge: platformCharge("1200", types.BILLING_PERIOD_ANNUAL, 1, recurringRemainder()),
 			want: []wantItem{{types.BILLING_PERIOD_ANNUAL, 1, "1200", termStart, &termEnd}}},
-		{name: "remainder rounds to the currency", charge: platformCharge("1000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
-			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "83.33", termStart, &termEnd}}},
+		{name: "remainder keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
+		{name: "fixed term keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
+			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(100000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear)}),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
 		{name: "quarterly from april", charge: platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, func() dto.BillingTermInput {
 			term := recurringRemainder()
 			term.StartDate = lo.ToPtr(apr)

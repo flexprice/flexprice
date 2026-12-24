@@ -817,7 +817,8 @@ func periodsTo(req *dto.CompleteDraftRequest, t time.Time, period types.BillingP
 }
 
 // chargeLineItems turns each of the charge's billing terms into a line item with a new fixed price of the product.
-// A term's value is its total, split evenly over its instalments, e.g. 10,000 over a year, quarterly → 2,500.
+// A term's value is its total, split evenly over its instalments and not rounded, e.g. 100,000 over a year, monthly →
+// 8,333.3333…; invoices round it.
 func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.CreateContractChargeRequest, productID string) ([]dto.CreateSubscriptionLineItemRequest, error) {
 	total := charge.TotalAmount
 	if !total.IsPositive() || !total.Equal(types.RoundToCurrencyPrecision(total, req.Currency)) {
@@ -869,7 +870,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 			remainder, remainderInstalments = j, instalments
 			continue
 		}
-		items[j].Price.Amount = lo.ToPtr(types.RoundToCurrencyPrecision(in.Value.Div(decimal.NewFromInt(int64(instalments))), req.Currency))
+		items[j].Price.Amount = lo.ToPtr(in.Value.Div(decimal.NewFromInt(int64(instalments))))
 		billed = billed.Add(*in.Value)
 	}
 
@@ -882,7 +883,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 
 	// The remainder term gets what the fixed terms leave, evenly over its instalments.
 	left := total.Sub(billed)
-	amount := types.RoundToCurrencyPrecision(left.Div(decimal.NewFromInt(int64(remainderInstalments))), req.Currency)
+	amount := left.Div(decimal.NewFromInt(int64(remainderInstalments)))
 	if !amount.IsPositive() {
 		return nil, ierr.Validationf("charges[%d].billing_terms[%d].value_type: the other terms leave %s of the total_amount of %s for the remainder", index, remainder, left, total)
 	}
