@@ -82,7 +82,6 @@ func (UsageRecord) Fields() []ent.Field {
 			SchemaType(map[string]string{"postgres": "numeric(20,8)"}).
 			Default(decimal.Zero).
 			Annotations(entsql.Default("0")),
-		field.Bool("is_final").Default(false),
 		field.String("currency").
 			SchemaType(map[string]string{
 				"postgres": "varchar(10)",

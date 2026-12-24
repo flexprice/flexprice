@@ -174,20 +174,6 @@ func (_u *UsageRecordUpdate) SetNillableCumulativeAmount(v *decimal.Decimal) *Us
 	return _u
 }
 
-// SetIsFinal sets the "is_final" field.
-func (_u *UsageRecordUpdate) SetIsFinal(v bool) *UsageRecordUpdate {
-	_u.mutation.SetIsFinal(v)
-	return _u
-}
-
-// SetNillableIsFinal sets the "is_final" field if the given value is not nil.
-func (_u *UsageRecordUpdate) SetNillableIsFinal(v *bool) *UsageRecordUpdate {
-	if v != nil {
-		_u.SetIsFinal(*v)
-	}
-	return _u
-}
-
 // SetCurrency sets the "currency" field.
 func (_u *UsageRecordUpdate) SetCurrency(v string) *UsageRecordUpdate {
 	_u.mutation.SetCurrency(v)
@@ -376,9 +362,6 @@ func (_u *UsageRecordUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.CumulativeAmount(); ok {
 		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.IsFinal(); ok {
-		_spec.SetField(usagerecord.FieldIsFinal, field.TypeBool, value)
-	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)
 	}
@@ -557,20 +540,6 @@ func (_u *UsageRecordUpdateOne) SetCumulativeAmount(v decimal.Decimal) *UsageRec
 func (_u *UsageRecordUpdateOne) SetNillableCumulativeAmount(v *decimal.Decimal) *UsageRecordUpdateOne {
 	if v != nil {
 		_u.SetCumulativeAmount(*v)
-	}
-	return _u
-}
-
-// SetIsFinal sets the "is_final" field.
-func (_u *UsageRecordUpdateOne) SetIsFinal(v bool) *UsageRecordUpdateOne {
-	_u.mutation.SetIsFinal(v)
-	return _u
-}
-
-// SetNillableIsFinal sets the "is_final" field if the given value is not nil.
-func (_u *UsageRecordUpdateOne) SetNillableIsFinal(v *bool) *UsageRecordUpdateOne {
-	if v != nil {
-		_u.SetIsFinal(*v)
 	}
 	return _u
 }
@@ -792,9 +761,6 @@ func (_u *UsageRecordUpdateOne) sqlSave(ctx context.Context) (_node *UsageRecord
 	}
 	if value, ok := _u.mutation.CumulativeAmount(); ok {
 		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
-	}
-	if value, ok := _u.mutation.IsFinal(); ok {
-		_spec.SetField(usagerecord.FieldIsFinal, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)

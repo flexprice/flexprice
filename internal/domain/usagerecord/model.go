@@ -21,7 +21,6 @@ type UsageRecord struct {
 	SubscriptionID     string                                `db:"subscription_id" json:"subscription_id"`
 	PlanID             string                                `db:"plan_id" json:"plan_id"`
 	CumulativeAmount   decimal.Decimal                       `db:"cumulative_amount" json:"-"`
-	IsFinal            bool                                  `db:"is_final" json:"-"`
 	Quantity           decimal.Decimal                       `db:"quantity" json:"quantity" swaggertype:"string"`
 	Amount             decimal.Decimal                       `db:"amount" json:"amount" swaggertype:"string"`
 	Currency           string                                `db:"currency" json:"currency"`
@@ -33,12 +32,9 @@ type UsageRecord struct {
 	types.BaseModel
 }
 
-// AWSUsageTime depends on the persisted record, so retries keep the original
-// metering hour even if the connection policy changes.
+// AWSUsageTime uses creation time for daily increases. The cancellation
+// workflow adjusts PeriodEnd on its reporting copy before calling this.
 func (r *UsageRecord) AWSUsageTime() time.Time {
-	if r.IsFinal {
-		return r.PeriodEnd.Add(-time.Second)
-	}
 	if r.CumulativeAmount.IsPositive() {
 		return r.CreatedAt
 	}
@@ -61,7 +57,6 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
 		CumulativeAmount:   e.CumulativeAmount,
-		IsFinal:            e.IsFinal,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,
 		Currency:           e.Currency,

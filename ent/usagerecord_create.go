@@ -189,20 +189,6 @@ func (_c *UsageRecordCreate) SetNillableCumulativeAmount(v *decimal.Decimal) *Us
 	return _c
 }
 
-// SetIsFinal sets the "is_final" field.
-func (_c *UsageRecordCreate) SetIsFinal(v bool) *UsageRecordCreate {
-	_c.mutation.SetIsFinal(v)
-	return _c
-}
-
-// SetNillableIsFinal sets the "is_final" field if the given value is not nil.
-func (_c *UsageRecordCreate) SetNillableIsFinal(v *bool) *UsageRecordCreate {
-	if v != nil {
-		_c.SetIsFinal(*v)
-	}
-	return _c
-}
-
 // SetCurrency sets the "currency" field.
 func (_c *UsageRecordCreate) SetCurrency(v string) *UsageRecordCreate {
 	_c.mutation.SetCurrency(v)
@@ -310,10 +296,6 @@ func (_c *UsageRecordCreate) defaults() {
 		v := usagerecord.DefaultCumulativeAmount
 		_c.mutation.SetCumulativeAmount(v)
 	}
-	if _, ok := _c.mutation.IsFinal(); !ok {
-		v := usagerecord.DefaultIsFinal
-		_c.mutation.SetIsFinal(v)
-	}
 	if _, ok := _c.mutation.Synced(); !ok {
 		v := usagerecord.DefaultSynced
 		_c.mutation.SetSynced(v)
@@ -375,9 +357,6 @@ func (_c *UsageRecordCreate) check() error {
 	}
 	if _, ok := _c.mutation.CumulativeAmount(); !ok {
 		return &ValidationError{Name: "cumulative_amount", err: errors.New(`ent: missing required field "UsageRecord.cumulative_amount"`)}
-	}
-	if _, ok := _c.mutation.IsFinal(); !ok {
-		return &ValidationError{Name: "is_final", err: errors.New(`ent: missing required field "UsageRecord.is_final"`)}
 	}
 	if _, ok := _c.mutation.Currency(); !ok {
 		return &ValidationError{Name: "currency", err: errors.New(`ent: missing required field "UsageRecord.currency"`)}
@@ -487,10 +466,6 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CumulativeAmount(); ok {
 		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
 		_node.CumulativeAmount = value
-	}
-	if value, ok := _c.mutation.IsFinal(); ok {
-		_spec.SetField(usagerecord.FieldIsFinal, field.TypeBool, value)
-		_node.IsFinal = value
 	}
 	if value, ok := _c.mutation.Currency(); ok {
 		_spec.SetField(usagerecord.FieldCurrency, field.TypeString, value)
@@ -693,18 +668,6 @@ func (u *UsageRecordUpsert) SetCumulativeAmount(v decimal.Decimal) *UsageRecordU
 // UpdateCumulativeAmount sets the "cumulative_amount" field to the value that was provided on create.
 func (u *UsageRecordUpsert) UpdateCumulativeAmount() *UsageRecordUpsert {
 	u.SetExcluded(usagerecord.FieldCumulativeAmount)
-	return u
-}
-
-// SetIsFinal sets the "is_final" field.
-func (u *UsageRecordUpsert) SetIsFinal(v bool) *UsageRecordUpsert {
-	u.Set(usagerecord.FieldIsFinal, v)
-	return u
-}
-
-// UpdateIsFinal sets the "is_final" field to the value that was provided on create.
-func (u *UsageRecordUpsert) UpdateIsFinal() *UsageRecordUpsert {
-	u.SetExcluded(usagerecord.FieldIsFinal)
 	return u
 }
 
@@ -985,20 +948,6 @@ func (u *UsageRecordUpsertOne) SetCumulativeAmount(v decimal.Decimal) *UsageReco
 func (u *UsageRecordUpsertOne) UpdateCumulativeAmount() *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateCumulativeAmount()
-	})
-}
-
-// SetIsFinal sets the "is_final" field.
-func (u *UsageRecordUpsertOne) SetIsFinal(v bool) *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetIsFinal(v)
-	})
-}
-
-// UpdateIsFinal sets the "is_final" field to the value that was provided on create.
-func (u *UsageRecordUpsertOne) UpdateIsFinal() *UsageRecordUpsertOne {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateIsFinal()
 	})
 }
 
@@ -1457,20 +1406,6 @@ func (u *UsageRecordUpsertBulk) SetCumulativeAmount(v decimal.Decimal) *UsageRec
 func (u *UsageRecordUpsertBulk) UpdateCumulativeAmount() *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateCumulativeAmount()
-	})
-}
-
-// SetIsFinal sets the "is_final" field.
-func (u *UsageRecordUpsertBulk) SetIsFinal(v bool) *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.SetIsFinal(v)
-	})
-}
-
-// UpdateIsFinal sets the "is_final" field to the value that was provided on create.
-func (u *UsageRecordUpsertBulk) UpdateIsFinal() *UsageRecordUpsertBulk {
-	return u.Update(func(s *UsageRecordUpsert) {
-		s.UpdateIsFinal()
 	})
 }
 

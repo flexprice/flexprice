@@ -242,7 +242,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	}
 
 	for _, rec := range backlog {
-		if daily && (rec.IsFinal || rec.PeriodEnd.After(cancelAt)) {
+		if daily && (isDailyFlushRecord(rec, cancelAt) || rec.PeriodEnd.After(cancelAt)) {
 			continue
 		}
 		if !a.mktplaceReporter.isEligibleForReport(ctx, rec) {
@@ -359,10 +359,7 @@ func (a *FlushActivities) reportRecord(
 	}
 
 	reportedRec := *rec
-	// Daily final records apply the same safety margin on the regular retry path.
-	if !rec.IsFinal {
-		reportedRec.PeriodEnd = reportPeriodEnd
-	}
+	reportedRec.PeriodEnd = reportPeriodEnd
 	reportedMarketplaces, failures := a.mktplaceReporter.reportRecordToMarketplaces(ctx, &reportedRec, reportableConns)
 	rec.Syncs = reportedRec.Syncs
 	rec.Synced = reportedRec.Synced

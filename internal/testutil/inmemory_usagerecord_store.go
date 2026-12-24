@@ -253,7 +253,6 @@ func copyUsageRecord(r *usagerecord.UsageRecord) *usagerecord.UsageRecord {
 		PlanID:             r.PlanID,
 		Quantity:           r.Quantity,
 		CumulativeAmount:   r.CumulativeAmount,
-		IsFinal:            r.IsFinal,
 		Amount:             r.Amount,
 		Currency:           r.Currency,
 		PeriodStart:        r.PeriodStart,

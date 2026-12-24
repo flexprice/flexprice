@@ -135,11 +135,6 @@ func CumulativeAmount(v decimal.Decimal) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldCumulativeAmount, v))
 }
 
-// IsFinal applies equality check predicate on the "is_final" field. It's identical to IsFinalEQ.
-func IsFinal(v bool) predicate.UsageRecord {
-	return predicate.UsageRecord(sql.FieldEQ(FieldIsFinal, v))
-}
-
 // Currency applies equality check predicate on the "currency" field. It's identical to CurrencyEQ.
 func Currency(v string) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldCurrency, v))
@@ -983,16 +978,6 @@ func CumulativeAmountLT(v decimal.Decimal) predicate.UsageRecord {
 // CumulativeAmountLTE applies the LTE predicate on the "cumulative_amount" field.
 func CumulativeAmountLTE(v decimal.Decimal) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldLTE(FieldCumulativeAmount, v))
-}
-
-// IsFinalEQ applies the EQ predicate on the "is_final" field.
-func IsFinalEQ(v bool) predicate.UsageRecord {
-	return predicate.UsageRecord(sql.FieldEQ(FieldIsFinal, v))
-}
-
-// IsFinalNEQ applies the NEQ predicate on the "is_final" field.
-func IsFinalNEQ(v bool) predicate.UsageRecord {
-	return predicate.UsageRecord(sql.FieldNEQ(FieldIsFinal, v))
 }
 
 // CurrencyEQ applies the EQ predicate on the "currency" field.

@@ -67,7 +67,6 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		SetQuantity(rec.Quantity).
 		SetAmount(rec.Amount).
 		SetCumulativeAmount(rec.CumulativeAmount).
-		SetIsFinal(rec.IsFinal).
 		SetCurrency(rec.Currency).
 		SetPeriodStart(rec.PeriodStart).
 		SetPeriodEnd(rec.PeriodEnd).

@@ -48,7 +48,7 @@ func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usage
 		if !rec.Amount.IsPositive() {
 			return nil
 		}
-		return createDailyRecord(tx, a.usageRecordRepo, rec)
+		return createDailyRecord(tx, a.usageRecordRepo, rec, rec.AWSUsageTime())
 	})
 }
 
@@ -77,7 +77,7 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 		return nil, err
 	}
 	for _, row := range existing {
-		if row.IsFinal {
+		if isDailyFlushRecord(row, end) {
 			return row, nil
 		}
 	}
@@ -103,9 +103,10 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 		EnvironmentID:      types.GetEnvironmentID(ctx),
 		PeriodStart:        yesterday,
 		PeriodEnd:          end,
-		IsFinal:            true,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
+	// Store the cancellation instant even when the workflow waited for usage.
+	rec.CreatedAt = end
 	if agreementStart.After(rec.PeriodStart) {
 		rec.PeriodStart = agreementStart
 	}
@@ -143,16 +144,22 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 		return nil, nil
 	}
 
-	if err := createDailyRecord(ctx, a.usageRecordRepo, rec); err != nil {
+	if err := createDailyRecord(ctx, a.usageRecordRepo, rec, end.Add(-reportTimestampSafetyMargin)); err != nil {
 		return nil, err
 	}
 	return rec, nil
 }
 
-func createDailyRecord(ctx context.Context, repo usagerecord.Repository, rec *usagerecord.UsageRecord) error {
+// At midnight a scheduled increase may end at cancellation too. Only daily
+// increases carry a positive cumulative amount.
+func isDailyFlushRecord(rec *usagerecord.UsageRecord, cancelAt time.Time) bool {
+	return rec.PeriodEnd.Equal(cancelAt) && rec.CreatedAt.Equal(cancelAt) && rec.CumulativeAmount.IsZero()
+}
+
+func createDailyRecord(ctx context.Context, repo usagerecord.Repository, rec *usagerecord.UsageRecord, reportAt time.Time) error {
 	// AWS cannot amend an occupied metering hour, even when the amounts
 	// happen to be identical. Surface the conflict instead of claiming success.
-	hour := rec.AWSUsageTime().UTC().Truncate(time.Hour)
+	hour := reportAt.UTC().Truncate(time.Hour)
 	filter := types.NewNoLimitUsageRecordFilter()
 	filter.SubscriptionID = rec.SubscriptionID
 	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: &hour}

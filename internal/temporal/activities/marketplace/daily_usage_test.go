@@ -145,7 +145,9 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "25", final.Amount.String())
-	require.Equal(t, at.Add(-time.Second), final.AWSUsageTime())
+	require.Equal(t, at, final.CreatedAt)
+	require.Equal(t, at, final.PeriodEnd)
+	require.Equal(t, at, final.AWSUsageTime())
 	require.Equal(t, [][2]time.Time{{start, end}, {end, at}}, source.windows[4:])
 	retry, err := flush.dailyFinalRecord(ctx, "sub", at, start)
 	require.NoError(t, err)
@@ -180,7 +182,8 @@ func TestDailyAWSMeteringTimestamp(t *testing.T) {
 	conn, err := f.reporter.prepareMarketplaceConnection(f.ctx, f.conn)
 	require.NoError(t, err)
 	rec := f.rec
-	rec.CreatedAt = rec.PeriodEnd.Add(7 * time.Hour)
+	dailyCreated := rec.PeriodEnd.Add(7 * time.Hour)
+	rec.CreatedAt = dailyCreated
 	_, failure := f.reporter.reportAWSRecord(f.ctx, rec, conn)
 	require.Nil(t, failure)
 	rec.CumulativeAmount = rec.Amount
@@ -189,10 +192,10 @@ func TestDailyAWSMeteringTimestamp(t *testing.T) {
 		require.Nil(t, failure)
 	}
 	rec.CumulativeAmount = decimal.Zero
-	rec.IsFinal = true
+	rec.CreatedAt = rec.PeriodEnd
 	_, failure = f.reporter.reportAWSRecord(f.ctx, rec, conn)
 	require.Nil(t, failure)
-	require.Equal(t, []time.Time{rec.PeriodEnd, rec.CreatedAt, rec.CreatedAt, rec.PeriodEnd.Add(-time.Second)}, sent)
+	require.Equal(t, []time.Time{rec.PeriodEnd, dailyCreated, dailyCreated, rec.PeriodEnd}, sent)
 }
 
 func TestDailyFinalMeteringHourConflict(t *testing.T) {
@@ -202,7 +205,7 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 	rows := testutil.NewInMemoryUsageRecordStore()
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "sub", CustomerID: "cust", EnvironmentID: "env", BaseModel: types.GetDefaultBaseModel(ctx)}))
-	end := time.Date(2026, 2, 2, 12, 30, 0, 0, time.UTC)
+	end := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
 	today := end.Truncate(24 * time.Hour)
 	previous := &usagerecord.UsageRecord{
 		ID: "prior", SubscriptionID: "sub", PeriodStart: today.AddDate(0, 0, -1), PeriodEnd: today,
@@ -369,4 +372,38 @@ func TestDailyCancellationReceivesUsageDuringWait(t *testing.T) {
 	require.Len(t, sent, 1)
 	require.EqualValues(t, 1234, sent[0].Quantity)
 	require.True(t, sent[0].Timestamp.Equal(cancelAt.Add(-time.Second)))
+}
+
+func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant"), "env")
+	subs := testutil.NewInMemorySubscriptionStore()
+	customers := testutil.NewInMemoryCustomerStore()
+	rows := testutil.NewInMemoryUsageRecordStore()
+	base := types.GetDefaultBaseModel(ctx)
+	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust", Timezone: "UTC", BaseModel: base}))
+	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "sub", CustomerID: "cust", EnvironmentID: "env", BaseModel: base}))
+	end := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
+	start := end.AddDate(0, 0, -1)
+	base.CreatedAt = end
+	prior := &usagerecord.UsageRecord{
+		ID: "snapshot", SubscriptionID: "sub", PeriodStart: start, PeriodEnd: end, BaseModel: base,
+		Amount: decimal.NewFromInt(10), CumulativeAmount: decimal.NewFromInt(10), Currency: "usd",
+	}
+	require.NoError(t, rows.Create(ctx, prior))
+	flush := &FlushActivities{
+		subscriptionRepo: subs, customerRepo: customers, usageRecordRepo: rows, logger: logger.NewNoopLogger(),
+		subscriptionService: &dailyUsageSource{}, billingService: &dailyBilling{totals: []string{"15"}},
+	}
+	final, err := flush.dailyFinalRecord(ctx, "sub", end, start)
+	require.NoError(t, err)
+	require.NotNil(t, final)
+	require.Equal(t, "5", final.Amount.String())
+	require.Equal(t, end, final.CreatedAt)
+	require.Equal(t, end, final.PeriodEnd)
+	retry, err := flush.dailyFinalRecord(ctx, "sub", end, start)
+	require.NoError(t, err)
+	require.Equal(t, final.ID, retry.ID)
+	stored, err := rows.List(ctx, types.NewNoLimitUsageRecordFilter())
+	require.NoError(t, err)
+	require.Len(t, stored, 2)
 }
