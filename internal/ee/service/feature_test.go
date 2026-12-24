@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -70,6 +73,7 @@ func (s *FeatureServiceSuite) setupService() {
 		MeterRepo:        s.meterRepo,
 		EntitlementRepo:  s.entitlementRepo,
 		GroupRepo:        s.groupRepo,
+		ProductRepo:      s.GetStores().ProductRepo,
 		WebhookPublisher: s.GetWebhookPublisher(),
 	})
 }
@@ -388,6 +392,78 @@ func (s *FeatureServiceSuite) TestCreateFeature_WithGroupID() {
 	s.Equal(grp.ID, resp.Group.ID)
 	s.Equal(grp.Name, resp.Group.Name)
 	s.Equal(string(grp.EntityType), resp.Group.EntityType)
+}
+
+func (s *FeatureServiceSuite) TestCreateFeature_Product() {
+	ctx := s.GetContext()
+	productService := NewProductService(ServiceParams{ProductRepo: s.GetStores().ProductRepo, PriceRepo: s.GetStores().PriceRepo, FeatureRepo: s.featureRepo})
+	published, err := productService.CreateProduct(ctx, dto.CreateProductRequest{Name: "Platform", LookupKey: "platform"})
+	s.Require().NoError(err)
+	archived, err := productService.CreateProduct(ctx, dto.CreateProductRequest{Name: "Old", LookupKey: "old"})
+	s.Require().NoError(err)
+	s.Require().NoError(productService.DeleteProduct(ctx, archived.ID))
+	otherEnv, err := productService.CreateProduct(context.WithValue(ctx, types.CtxEnvironmentID, "env_other"),
+		dto.CreateProductRequest{Name: "Other", LookupKey: "other_env"})
+	s.Require().NoError(err)
+
+	tests := []struct {
+		name      string
+		productID string
+		wantErr   bool
+	}{
+		{name: "no product", productID: ""},
+		{name: "valid product is stored and returned", productID: published.ID},
+		{name: "unknown product", productID: "product_missing", wantErr: true},
+		{name: "archived product", productID: archived.ID, wantErr: true},
+		{name: "product of another environment", productID: otherEnv.ID, wantErr: true},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			lookupKey := fmt.Sprintf("product_feature_%d", i)
+			resp, err := s.service.CreateFeature(ctx, dto.CreateFeatureRequest{
+				Name:      tt.name,
+				LookupKey: lookupKey,
+				Type:      types.FeatureTypeBoolean,
+				ProductID: tt.productID,
+			})
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err))
+				s.Contains(err.Error(), "product not found")
+				filter := types.NewNoLimitFeatureFilter()
+				filter.LookupKey = lookupKey
+				stored, listErr := s.featureRepo.List(ctx, filter)
+				s.Require().NoError(listErr)
+				s.Empty(stored, "a rejected product leaves no feature behind")
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tt.productID, resp.ProductID)
+
+			stored, err := s.featureRepo.Get(ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.productID, stored.ProductID)
+		})
+	}
+
+	s.Run("update keeps the product and clone copies it", func() {
+		created, err := s.service.CreateFeature(ctx, dto.CreateFeatureRequest{
+			Name:      "With product",
+			LookupKey: "with_product",
+			Type:      types.FeatureTypeBoolean,
+			ProductID: published.ID,
+		})
+		s.Require().NoError(err)
+
+		updated, err := s.service.UpdateFeature(ctx, created.ID, dto.UpdateFeatureRequest{Name: lo.ToPtr("Renamed")})
+		s.Require().NoError(err)
+		s.Equal(published.ID, updated.ProductID)
+
+		clone, err := s.service.CloneFeature(ctx, created.ID, dto.CloneFeatureRequest{Name: "Copy", LookupKey: "with_product_copy"})
+		s.Require().NoError(err)
+		stored, err := s.featureRepo.Get(ctx, clone.ID)
+		s.Require().NoError(err)
+		s.Equal(published.ID, stored.ProductID)
+	})
 }
 
 func (s *FeatureServiceSuite) TestGetFeature() {

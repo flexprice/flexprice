@@ -27753,6 +27753,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "product_id": {
+                    "description": "ProductID is the product a new usage price on this feature takes when it is created without one",
+                    "type": "string"
+                },
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
@@ -30674,6 +30678,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "product_id": {
                     "type": "string"
                 },
                 "reporting_unit": {
@@ -41687,6 +41694,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "product_id": {
+                    "type": "string"
+                },
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
@@ -43334,8 +43344,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -43347,8 +43357,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {

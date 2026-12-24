@@ -90,6 +90,12 @@ func (s *featureService) CreateFeature(ctx context.Context, req dto.CreateFeatur
 			}
 		}
 
+		if featureModel.ProductID != "" {
+			if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, featureModel.ProductID); err != nil {
+				return err
+			}
+		}
+
 		if err := s.FeatureRepo.Create(ctx, featureModel); err != nil {
 			return err
 		}
@@ -514,6 +520,7 @@ func (s *featureService) CloneFeature(ctx context.Context, id string, req dto.Cl
 		ReportingUnit: sourceFeature.ReportingUnit,
 		AlertSettings: sourceFeature.AlertSettings,
 		GroupID:       sourceFeature.GroupID,
+		ProductID:     sourceFeature.ProductID,
 		EnvironmentID: sourceFeature.EnvironmentID,
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}

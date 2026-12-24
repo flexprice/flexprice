@@ -4089,6 +4089,10 @@ definitions:
         type: string
       name:
         type: string
+      product_id:
+        description: ProductID is the product a new usage price on this feature takes
+          when it is created without one
+        type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
       type:
@@ -6226,6 +6230,8 @@ definitions:
       meter_id:
         type: string
       name:
+        type: string
+      product_id:
         type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
@@ -14133,6 +14139,8 @@ definitions:
         type: string
       name:
         type: string
+      product_id:
+        type: string
       reporting_unit:
         $ref: '#/definitions/types.ReportingUnit'
       status:
@@ -15337,8 +15345,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15347,8 +15355,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second

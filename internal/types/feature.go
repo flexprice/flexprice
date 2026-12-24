@@ -63,6 +63,7 @@ type FeatureFilter struct {
 	// Feature specific filters
 	FeatureIDs   []string `form:"feature_ids" json:"feature_ids"`
 	MeterIDs     []string `form:"meter_ids" json:"meter_ids"`
+	ProductIDs   []string `form:"-" json:"-"`
 	LookupKey    string   `form:"lookup_key" json:"lookup_key"`
 	LookupKeys   []string `form:"lookup_keys" json:"lookup_keys"`
 	NameContains string   `form:"name_contains" json:"name_contains"`
