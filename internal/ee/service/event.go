@@ -42,6 +42,7 @@ type EventService interface {
 
 type eventService struct {
 	eventRepo      events.Repository
+	meterUsageRepo events.MeterUsageRepository
 	meterRepo      meter.Repository
 	publisher      publisher.EventPublisher
 	logger         *logger.Logger
@@ -52,6 +53,7 @@ type eventService struct {
 
 func NewEventService(
 	eventRepo events.Repository,
+	meterUsageRepo events.MeterUsageRepository,
 	meterRepo meter.Repository,
 	publisher publisher.EventPublisher,
 	logger *logger.Logger,
@@ -61,6 +63,7 @@ func NewEventService(
 ) EventService {
 	return &eventService{
 		eventRepo:      eventRepo,
+		meterUsageRepo: meterUsageRepo,
 		meterRepo:      meterRepo,
 		publisher:      publisher,
 		logger:         logger,
@@ -261,7 +264,12 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 		getUsageRequest.GroupBy = []string{"properties." + m.Aggregation.GroupBy}
 	}
 
-	usage, err := s.GetUsage(ctx, &getUsageRequest)
+	getUsage := s.GetUsage
+	if m.UsesExpression() {
+		getUsage = s.getMeteredUsage
+	}
+
+	usage, err := getUsage(ctx, &getUsageRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +280,7 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 		getHistoricUsageRequest.EndTime = req.StartTime
 		getHistoricUsageRequest.WindowSize = ""
 
-		historicUsage, err := s.GetUsage(ctx, &getHistoricUsageRequest)
+		historicUsage, err := getUsage(ctx, &getHistoricUsageRequest)
 		if err != nil {
 			return nil, err
 		}
@@ -280,6 +288,67 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 		return s.combineResults(historicUsage, usage, m), nil
 	}
 	return usage, nil
+}
+
+// getMeteredUsage is GetUsage from meter_usage, where the meter's expressions are already applied.
+func (s *eventService) getMeteredUsage(ctx context.Context, req *dto.GetUsageRequest) (*events.AggregationResult, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if req.CustomerID != "" && len(req.ExternalCustomerIDs) == 0 {
+		return nil, ierr.NewError("external_customer_id is required").
+			WithHint("Use external_customer_id to read the usage of a meter with an expression").
+			Mark(ierr.ErrValidation)
+	}
+
+	params := &events.MeterUsageQueryParams{
+		TenantID:            types.GetTenantID(ctx),
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		ExternalCustomerIDs: req.ExternalCustomerIDs,
+		MeterID:             req.MeterID,
+		StartTime:           req.StartTime,
+		EndTime:             req.EndTime,
+		AggregationType:     req.AggregationType,
+		WindowSize:          req.WindowSize,
+		BillingAnchor:       req.BillingAnchor,
+		Timezone:            req.Timezone,
+		GroupBy:             req.GroupBy,
+		PropertyFilters:     req.Filters,
+		UseFinal:            true,
+	}
+
+	if req.BucketSize != "" {
+		params.WindowSize = req.BucketSize
+		result, err := s.meterUsageRepo.GetUsageForBucketedMeters(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		result.EventName = req.EventName
+		result.PriceID = req.PriceID
+		return result, nil
+	}
+
+	usage, err := s.meterUsageRepo.GetUsage(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &events.AggregationResult{
+		Value:      usage.TotalValue,
+		EventCount: usage.EventCount,
+		EventName:  req.EventName,
+		Type:       req.AggregationType,
+		MeterID:    req.MeterID,
+		PriceID:    req.PriceID,
+	}
+	for _, point := range usage.Points {
+		result.Results = append(result.Results, events.UsageResult{
+			WindowSize: point.WindowStart,
+			Value:      point.Value,
+			EventCount: point.EventCount,
+		})
+	}
+	return result, nil
 }
 
 // BulkGetUsageByMeter gets usage for multiple meters in parallel using the conc library
