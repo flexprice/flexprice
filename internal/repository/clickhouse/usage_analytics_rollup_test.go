@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,18 @@ func TestUsageRollupSources(t *testing.T) {
 	require.Len(t, reads[1].slices, 2)
 	require.Equal(t, oct1.AddDate(0, 0, 1).Unix(), reads[0].slices[0].start)
 	require.Equal(t, nov1.Unix(), reads[0].slices[0].end)
+}
+
+func TestColumnBreakdownPricesDailyRowsDirectly(t *testing.T) {
+	p := rollupParams(oct1, nov1.Add(time.Hour), time.UTC)
+	p.Query.Columns = &keyApp
+	sql := buildBreakdownSQL(p).query
+	require.Contains(t, sql, "mu.quantity AS qty")
+	require.Contains(t, sql, "toUInt64(mu.event_count) AS events")
+	require.Contains(t, sql, "sum(toDecimal128(mu.qty_total, 15)) AS qty")
+	require.Equal(t, 1, strings.Count(sql, "GROUP BY l.line_id"))
+	p.Query.Columns = nil
+	require.Equal(t, 2, strings.Count(buildBreakdownSQL(p).query, "GROUP BY l.line_id"))
 }
 
 func TestUsageRollupMixed_Integration(t *testing.T) {

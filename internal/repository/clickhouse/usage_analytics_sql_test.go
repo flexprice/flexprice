@@ -166,6 +166,19 @@ func TestLinesCTEBindsPrimaryAsArray(t *testing.T) {
 	require.Equal(t, []int64{1}, boundArg(t, built, "line_primary"))
 }
 
+func TestBuildPointsSQL_SingleGroupKey(t *testing.T) {
+	q := testQuery(func(q *usageanalytics.Query) { q.WindowSize = types.WindowSizeDay })
+	params := &usageanalytics.QueryParams{
+		TenantID: "tenant_1", EnvironmentID: "env_1", Query: q,
+		Lines: []usageanalytics.LineWindow{testLine("li_1", "m_tokens", oct1, nov1, "0.002")},
+	}
+	built := buildPointsSQL(params, [][]string{{"O'Brien"}, {""}})
+	requireSQLInvariants(t, built, false)
+	require.Contains(t, built.query, "WHERE k0 IN @page_groups")
+	require.NotContains(t, built.query, "O'Brien")
+	require.Equal(t, []string{"O'Brien", ""}, boundArg(t, built, "page_groups"))
+}
+
 func TestBuildPointsSQL_Invariants(t *testing.T) {
 	ist, err := time.LoadLocation("Asia/Kolkata")
 	require.NoError(t, err)
