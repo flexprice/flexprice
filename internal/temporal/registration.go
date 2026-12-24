@@ -75,6 +75,7 @@ type cronActivityBundle struct {
 	dailyDraftAndCompute         *cronActivities.DailyDraftAndComputeActivities
 	revenueRollup                *cronActivities.RevenueRollupActivities
 	meterUsageOptimize           *cronActivities.MeterUsageOptimizeActivities
+	analyticsBackfill            *service.AnalyticsBackfillActivities
 	revenueRecognition           *cronActivities.RevenueRecognitionActivities
 	selfBillingHourly            *cronActivities.SelfBillingHourlyActivities
 	usageCheckpoint              *cronActivities.UsageCheckpointActivities
@@ -369,6 +370,7 @@ func RegisterWorkflowsAndActivities(
 	marketplaceFlushActivities := marketplaceActivities.NewFlushActivities(params, mktplaceReporter, entityScope, params.Logger)
 
 	cronBundle := &cronActivityBundle{
+		analyticsBackfill:            &service.AnalyticsBackfillActivities{Params: params},
 		creditGrant:                  cronActivities.NewCreditGrantActivities(creditGrantService, params.Logger),
 		subscription:                 cronActivities.NewSubscriptionCronActivities(subscriptionService, params.Logger),
 		walletCreditExpiry:           cronActivities.NewWalletCreditExpiryActivities(walletService, tenantService, environmentService, params.Logger),
@@ -719,6 +721,8 @@ func buildWorkerConfig(
 			cronWorkflows.MeterUsageOptimizeWorkflow,
 			cronWorkflows.RevenueRecognitionWorkflow,
 			cronWorkflows.RevenueRecognitionBackfillWorkflow,
+			cronWorkflows.AnalyticsBackfillWorkflow,
+			cronWorkflows.AnalyticsRollupRebuildWorkflow,
 			cronWorkflows.SelfBillingHourlyWorkflow,
 			cronWorkflows.UsageCheckpointWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
@@ -749,6 +753,12 @@ func buildWorkerConfig(
 			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
+			cron.analyticsBackfill.ListMeterUsageDaysToBackfill,
+			cron.analyticsBackfill.ListDailyRollupPartitionsToRebuild,
+			cron.analyticsBackfill.RebuildDailyRollupPartition,
+			cron.analyticsBackfill.BackfillExpandedMeterUsageForDay,
+			cron.analyticsBackfill.LoadAnalyticsBackfillConfig,
+			cron.analyticsBackfill.MarkAnalyticsBackfillComplete,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
 			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,

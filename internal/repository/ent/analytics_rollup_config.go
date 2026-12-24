@@ -17,35 +17,48 @@ const rollupConfigTTL = 10 * time.Minute
 
 type rollupConfigRepository struct {
 	client postgres.IClient
-	cache  cache.InMemoryCache
+	cache  cache.BaseCache
 }
 
-func NewRollupConfigRepository(client postgres.IClient, memory cache.InMemoryCache) usageanalytics.RollupConfigRepository {
-	return &rollupConfigRepository{client: client, cache: memory}
+func NewRollupConfigRepository(client postgres.IClient, shared cache.BaseCache) usageanalytics.RollupConfigRepository {
+	return &rollupConfigRepository{client: client, cache: shared}
 }
+
+type rollupCacheEntry struct{ Config *usageanalytics.RollupConfig }
 
 func (r *rollupConfigRepository) LookupForIngestion(ctx context.Context) (*usageanalytics.RollupConfig, error) {
-	if r.client.TxFromContext(ctx) != nil {
+	if r.cache == nil || r.client.TxFromContext(ctx) != nil {
 		return r.Lookup(ctx)
 	}
 	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
-	if value, found := r.cache.ForceCacheGet(ctx, key); found {
-		if config, ok := value.(*usageanalytics.RollupConfig); ok {
-			return config, nil
+	cacheCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if value, found := r.cache.Get(cacheCtx, key); found {
+		if config, ok := cache.UnmarshalCacheValue[rollupCacheEntry](value); ok {
+			return config.Config, nil
 		}
 	}
 	config, err := r.Lookup(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Cache typed nils too, so unconfigured environments avoid a lookup per batch.
-	r.cache.ForceCacheSet(ctx, key, config, rollupConfigTTL)
+	// The envelope also represents a cached miss when serialized by Redis.
+	if cacheCtx.Err() == nil {
+		r.cache.Set(cacheCtx, key, rollupCacheEntry{Config: config}, rollupConfigTTL)
+	}
 	return config, nil
 }
 
 func (r *rollupConfigRepository) invalidateAfterCommit(ctx context.Context) {
 	key := cache.GenerateKey(ctx, cache.PrefixAnalyticsRollupConfig)
-	afterCommit(ctx, func() { r.cache.ForceCacheDelete(ctx, key) })
+	if r.cache == nil {
+		return
+	}
+	afterCommit(ctx, func() {
+		purge, cancel := context.WithTimeout(context.WithoutCancel(ctx), 200*time.Millisecond)
+		defer cancel()
+		r.cache.Delete(purge, key)
+	})
 }
 
 func (r *rollupConfigRepository) Lookup(ctx context.Context) (*usageanalytics.RollupConfig, error) {
@@ -71,7 +84,7 @@ func (r *rollupConfigRepository) Create(ctx context.Context, c *usageanalytics.R
 	defer FinishSpan(span)
 	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.Create().
 		SetID(c.ID).SetTenantID(types.GetTenantID(ctx)).SetEnvironmentID(types.GetEnvironmentID(ctx)).
-		SetPropertySlots(c.PropertySlots).
+		SetPropertySlots(c.PropertySlots).SetNillableLiveIngestionFrom(c.LiveIngestionFrom).
 		SetCreatedBy(c.CreatedBy).SetUpdatedBy(c.UpdatedBy).SetCreatedAt(c.CreatedAt).SetUpdatedAt(c.UpdatedAt).Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
@@ -90,6 +103,7 @@ func (r *rollupConfigRepository) SetLifecycle(ctx context.Context, c *usageanaly
 	defer FinishSpan(span)
 	row, err := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(c.ID).
 		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(c.Version)).
+		SetNillableLiveIngestionFrom(c.LiveIngestionFrom).SetBackfillComplete(false).
 		SetUpdatedBy(c.UpdatedBy).SetUpdatedAt(c.UpdatedAt).SetStatus(string(c.Status)).AddVersion(1).Save(ctx)
 	if err != nil {
 		SetSpanError(span, err)
@@ -101,4 +115,22 @@ func (r *rollupConfigRepository) SetLifecycle(ctx context.Context, c *usageanaly
 	r.invalidateAfterCommit(ctx)
 	SetSpanSuccess(span)
 	return usageanalytics.RollupConfigFromEnt(row), nil
+}
+
+func (r *rollupConfigRepository) MarkBackfilled(ctx context.Context, id string, version int64) error {
+	span := StartRepositorySpan(ctx, "analytics_rollup_config", "mark_backfilled", nil)
+	defer FinishSpan(span)
+	err := r.client.Writer(ctx).AnalyticsRollupConfig.UpdateOneID(id).
+		Where(cfg.TenantID(types.GetTenantID(ctx)), cfg.EnvironmentID(types.GetEnvironmentID(ctx)), cfg.Version(version), cfg.Status(string(types.StatusPublished))).
+		SetBackfillComplete(true).Exec(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return ierr.ErrVersionConflict
+		}
+		return ierr.WithError(err).WithHint("Failed to publish analytics backfill").Mark(ierr.ErrDatabase)
+	}
+	r.invalidateAfterCommit(ctx)
+	SetSpanSuccess(span)
+	return nil
 }

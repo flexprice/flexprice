@@ -383,8 +383,12 @@ func init() {
 	analyticsrollupconfigDescEnvironmentID := analyticsrollupconfigMixinFields1[0].Descriptor()
 	// analyticsrollupconfig.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	analyticsrollupconfig.DefaultEnvironmentID = analyticsrollupconfigDescEnvironmentID.Default.(string)
+	// analyticsrollupconfigDescBackfillComplete is the schema descriptor for backfill_complete field.
+	analyticsrollupconfigDescBackfillComplete := analyticsrollupconfigFields[3].Descriptor()
+	// analyticsrollupconfig.DefaultBackfillComplete holds the default value on creation for the backfill_complete field.
+	analyticsrollupconfig.DefaultBackfillComplete = analyticsrollupconfigDescBackfillComplete.Default.(bool)
 	// analyticsrollupconfigDescVersion is the schema descriptor for version field.
-	analyticsrollupconfigDescVersion := analyticsrollupconfigFields[2].Descriptor()
+	analyticsrollupconfigDescVersion := analyticsrollupconfigFields[4].Descriptor()
 	// analyticsrollupconfig.DefaultVersion holds the default value on creation for the version field.
 	analyticsrollupconfig.DefaultVersion = analyticsrollupconfigDescVersion.Default.(int64)
 	analyticsviewMixin := schema.AnalyticsView{}.Mixin()

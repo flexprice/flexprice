@@ -252,8 +252,18 @@ type MeterRangeTotal struct {
 	Quantity decimal.Decimal
 }
 
+// BackfillCursor identifies the last event version read within one UTC event day.
+type BackfillCursor struct {
+	IngestedAt          time.Time
+	Customer, Meter, ID string
+	Timestamp           time.Time
+}
+
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
 type MeterUsageRepository interface {
+	ListMeterUsageDaysToBackfill(ctx context.Context, liveIngestionFrom time.Time) ([]time.Time, error)
+	ReadMeterUsagePage(ctx context.Context, eventDay, liveIngestionFrom time.Time, cursor *BackfillCursor) ([]*MeterUsage, *BackfillCursor, error)
+
 	// BulkInsertMeterUsage inserts multiple meter usage records in batches
 	BulkInsertMeterUsage(ctx context.Context, records []*MeterUsage) error
 

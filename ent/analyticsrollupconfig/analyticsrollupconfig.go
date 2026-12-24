@@ -29,6 +29,10 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldPropertySlots holds the string denoting the property_slots field in the database.
 	FieldPropertySlots = "property_slots"
+	// FieldLiveIngestionFrom holds the string denoting the live_ingestion_from field in the database.
+	FieldLiveIngestionFrom = "live_ingestion_from"
+	// FieldBackfillComplete holds the string denoting the backfill_complete field in the database.
+	FieldBackfillComplete = "backfill_complete"
 	// FieldVersion holds the string denoting the version field in the database.
 	FieldVersion = "version"
 	// Table holds the table name of the analyticsrollupconfig in the database.
@@ -46,6 +50,8 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldPropertySlots,
+	FieldLiveIngestionFrom,
+	FieldBackfillComplete,
 	FieldVersion,
 }
 
@@ -72,6 +78,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// DefaultBackfillComplete holds the default value on creation for the "backfill_complete" field.
+	DefaultBackfillComplete bool
 	// DefaultVersion holds the default value on creation for the "version" field.
 	DefaultVersion int64
 )
@@ -117,6 +125,16 @@ func ByUpdatedBy(opts ...sql.OrderTermOption) OrderOption {
 // ByEnvironmentID orders the results by the environment_id field.
 func ByEnvironmentID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEnvironmentID, opts...).ToFunc()
+}
+
+// ByLiveIngestionFrom orders the results by the live_ingestion_from field.
+func ByLiveIngestionFrom(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLiveIngestionFrom, opts...).ToFunc()
+}
+
+// ByBackfillComplete orders the results by the backfill_complete field.
+func ByBackfillComplete(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBackfillComplete, opts...).ToFunc()
 }
 
 // ByVersion orders the results by the version field.

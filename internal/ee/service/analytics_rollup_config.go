@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -78,7 +79,12 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	if err != nil {
 		return nil, err
 	}
+	cutover := clock.Now().Add(15 * time.Minute).Truncate(time.Second)
 	if prev != nil {
+		// Repeated requests preserve the original ingestion cutover.
+		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, req.PropertySlots) {
+			return prev, nil
+		}
 		if prev.Status != types.StatusArchived {
 			return nil, ierr.NewError("rollup configuration already exists").Mark(ierr.ErrAlreadyExists)
 		}
@@ -86,12 +92,13 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 			return nil, ierr.Validationf("restoring a rollup configuration requires the original property slots")
 		}
 		prev.Status = types.StatusPublished
+		prev.LiveIngestionFrom = &cutover
 		return s.saveLifecycle(ctx, prev)
 	}
 	return s.repo.Create(ctx, &usageanalytics.RollupConfig{
 		ID: types.GenerateUUIDWithPrefix(types.UUIDPrefixAnalyticsRollupConfig), EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
-		PropertySlots: maps.Clone(req.PropertySlots),
+		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(req.PropertySlots),
 	})
 }
 

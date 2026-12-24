@@ -738,8 +738,11 @@ func (s *UsageAnalyticsSuite) TestRollupConfiguration() {
 	source := func(r *dto.UsageAnalyticsRequest) { r.Sources = []string{"api"} }
 	_, err = s.query(source)
 	s.Require().NoError(err)
-	_, err = cfg.Create(ctx, req)
+	restored, err := cfg.Create(ctx, req)
 	s.Require().NoError(err)
+	_, err = s.query(source)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.MarkBackfilled(ctx, restored.ID, restored.Version))
 	result, err := s.query(nil)
 	s.Require().NoError(err)
 	s.Equal("13020.04", result.Totals.Amount)

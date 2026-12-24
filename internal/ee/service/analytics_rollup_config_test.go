@@ -26,7 +26,10 @@ func TestAnalyticsRollupConfig(t *testing.T) {
 	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "user"}}
 	c, err := svc.Create(ctx, req)
 	require.NoError(t, err)
-	_, err = svc.Create(ctx, req)
+	retry, err := svc.Create(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, c.ID, retry.ID)
+	_, err = svc.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "other"}})
 	require.True(t, ierr.IsAlreadyExists(err))
 	for _, other := range []context.Context{types.SetEnvironmentID(ctx, "other"), context.WithValue(ctx, types.CtxTenantID, "other")} {
 		_, err = svc.Get(other)
@@ -51,7 +54,7 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	svc.InMemoryCache = cache.NewInMemoryCache()
 	svc.rollupConfigs = &testutil.InMemoryRollupConfigStore{}
 	sink := &testutil.InMemoryExpandedUsageStore{}
-	svc.expandedUsage = sink
+	svc.MeterUsageExpandedRepo = sink
 	cfg := NewAnalyticsRollupConfigService(svc.rollupConfigs)
 	t.Cleanup(func() {
 		svc.InMemoryCache.Delete(ctx, cache.GenerateKey(ctx, "analytics_customer_timezone", "cust_1"))
@@ -60,6 +63,14 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("absent", 2, false)))
 	require.Empty(t, sink.Batches)
 	_, err := cfg.Create(ctx, dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "tokens", "f3": "flag", "f8": "absent"}})
+	require.NoError(t, err)
+	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("before-cutover", 1, false)))
+	require.Empty(t, sink.Batches)
+	c, err := cfg.Get(ctx)
+	require.NoError(t, err)
+	past := time.Now().Add(-time.Minute)
+	c.LiveIngestionFrom = &past
+	_, err = svc.rollupConfigs.SetLifecycle(ctx, c)
 	require.NoError(t, err)
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("reprocess", 1, true)))
 	require.Len(t, sink.Batches, 1)
@@ -85,4 +96,28 @@ func TestExpandedUsageConsumer(t *testing.T) {
 	require.NoError(t, cfg.Delete(ctx))
 	require.NoError(t, svc.processEvent(ctx, usageRollupEvent("archived", 3, false)))
 	require.Len(t, sink.Batches, 3)
+}
+
+func TestAnalyticsRollupConfigManualBackfill(t *testing.T) {
+	ctx := usageRollupCtx()
+	repo := &testutil.InMemoryRollupConfigStore{}
+	svc := NewAnalyticsRollupConfigService(repo)
+	req := dto.CreateAnalyticsRollupConfig{PropertySlots: map[string]string{"f1": "project"}}
+	pending, err := svc.Create(ctx, req)
+	require.NoError(t, err)
+	require.False(t, pending.BackfillComplete)
+	require.NotNil(t, pending.LiveIngestionFrom)
+	retry, err := svc.Create(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, pending.LiveIngestionFrom, retry.LiveIngestionFrom)
+	require.NoError(t, repo.MarkBackfilled(ctx, pending.ID, pending.Version))
+	ready, err := svc.Get(ctx)
+	require.NoError(t, err)
+	require.True(t, ready.BackfillComplete)
+	require.NoError(t, svc.Delete(ctx))
+	restored, err := svc.Create(ctx, req)
+	require.NoError(t, err)
+	require.False(t, restored.BackfillComplete)
+	require.NoError(t, svc.Delete(ctx))
+	require.Error(t, repo.MarkBackfilled(ctx, restored.ID, restored.Version))
 }

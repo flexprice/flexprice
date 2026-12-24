@@ -18,7 +18,7 @@ func NewAnalyticsRollupConfigHandler(svc service.AnalyticsRollupConfigService) *
 }
 
 // @Summary Create the environment's usage rollup configuration
-// @Description Property mappings are immutable. Restoring an archived configuration requires the original mapping.
+// @Description Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.
 // @ID createAnalyticsRollupConfig
 // @Tags Analytics
 // @Security ApiKeyAuth

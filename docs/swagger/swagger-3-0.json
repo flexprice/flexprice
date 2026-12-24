@@ -1380,7 +1380,7 @@
           "Analytics"
         ],
         "summary": "Create the environment's usage rollup configuration",
-        "description": "Property mappings are immutable. Restoring an archived configuration requires the original mapping.",
+        "description": "Saves the mapping and ingestion cutover. Reads stay on canonical usage until a manually started backfill passes verification. Restoring requires the original mapping.",
         "operationId": "createAnalyticsRollupConfig",
         "requestBody": {
           "description": "Configuration",
@@ -50944,6 +50944,9 @@
       "usageanalytics.RollupConfig": {
         "type": "object",
         "properties": {
+          "backfill_complete": {
+            "type": "boolean"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -50955,6 +50958,9 @@
             "type": "string"
           },
           "id": {
+            "type": "string"
+          },
+          "live_ingestion_from": {
             "type": "string"
           },
           "property_slots": {

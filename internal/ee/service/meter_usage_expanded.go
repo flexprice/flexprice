@@ -33,7 +33,20 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 		return
 	}
 
-	zones := s.expandedUsageTimezones(ctx, records)
+	// Use the same millisecond precision as the canonical ClickHouse column.
+	if cfg.LiveIngestionFrom != nil {
+		live := make([]*events.MeterUsage, 0, len(records))
+		for _, m := range records {
+			if m.IngestedAt.UnixMilli() >= cfg.LiveIngestionFrom.UnixMilli() {
+				live = append(live, m)
+			}
+		}
+		records = live
+		if len(records) == 0 {
+			return
+		}
+	}
+	zones := expandedUsageTimezones(ctx, s.ServiceParams, records)
 	rows := make([]usageanalytics.ExpandedUsage, 0, len(records))
 	for _, m := range records {
 		zone := zones[m.ExternalCustomerID]
@@ -41,24 +54,22 @@ func (s *meterUsageTrackingService) recordExpandedUsage(ctx context.Context, rec
 			s.Logger.Error(ctx, "expanded usage requires repair", "event_id", m.ID, "error", errors.New("customer timezone unavailable"))
 			continue
 		}
-		row := usageanalytics.ExpandedUsage{Record: m, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC()}
-		slots, err := flattenUsage(m, cfg)
+		row, err := expandUsage(m, cfg, zone)
 		if err != nil {
 			s.Logger.Error(ctx, "expanded usage invalid properties", "event_id", m.ID, "error", err)
 			continue
 		}
-		row.Slots = slots
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		return
 	}
-	if err := s.expandedUsage.BulkInsert(ctx, rows); err != nil {
+	if err := s.MeterUsageExpandedRepo.BulkInsert(ctx, rows); err != nil {
 		s.Logger.Error(ctx, "expanded usage insert requires repair", "error", err, "record_count", len(rows), "first_event_id", rows[0].Record.ID)
 	}
 }
 
-func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, records []*events.MeterUsage) map[string]string {
+func expandedUsageTimezones(ctx context.Context, s ServiceParams, records []*events.MeterUsage) map[string]string {
 	zones := make(map[string]string)
 	var missing []string
 	for _, m := range records {
@@ -93,6 +104,14 @@ func (s *meterUsageTrackingService) expandedUsageTimezones(ctx context.Context, 
 		}
 	}
 	return zones
+}
+
+func expandUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig, zone string) (usageanalytics.ExpandedUsage, error) {
+	slots, err := flattenUsage(m, cfg)
+	if err != nil {
+		return usageanalytics.ExpandedUsage{}, err
+	}
+	return usageanalytics.ExpandedUsage{Record: m, LocalDayStart: types.FloorToStartOfDay(m.Timestamp, zone).UTC(), Slots: slots}, nil
 }
 
 func flattenUsage(m *events.MeterUsage, cfg *usageanalytics.RollupConfig) ([8]string, error) {

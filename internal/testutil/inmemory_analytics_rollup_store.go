@@ -2,8 +2,10 @@ package testutil
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -62,10 +64,22 @@ func (s *InMemoryRollupConfigStore) SetLifecycle(ctx context.Context, c *usagean
 	}
 	next := cloneRollup(old)
 	next.Status = c.Status
+	next.LiveIngestionFrom, next.BackfillComplete = c.LiveIngestionFrom, false
 	next.UpdatedAt, next.UpdatedBy = c.UpdatedAt, c.UpdatedBy
 	next.Version++
 	s.configs[key] = next
 	return cloneRollup(next), nil
+}
+
+func (s *InMemoryRollupConfigStore) MarkBackfilled(ctx context.Context, id string, version int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.configs[rollupScope(ctx)]
+	if c == nil || c.ID != id || c.Version != version || c.Status != types.StatusPublished {
+		return ierr.ErrVersionConflict
+	}
+	c.BackfillComplete = true
+	return nil
 }
 
 type InMemoryExpandedUsageStore struct {
@@ -76,4 +90,12 @@ type InMemoryExpandedUsageStore struct {
 func (s *InMemoryExpandedUsageStore) BulkInsert(_ context.Context, rows []usageanalytics.ExpandedUsage) error {
 	s.Batches = append(s.Batches, rows)
 	return s.Err
+}
+
+// The ingestion test store has no ClickHouse rollup partitions.
+func (*InMemoryExpandedUsageStore) ListDailyRollupPartitionsToRebuild(context.Context) ([]time.Time, error) {
+	return nil, errors.ErrUnsupported
+}
+func (*InMemoryExpandedUsageStore) RebuildDailyRollupPartition(context.Context, time.Time) error {
+	return errors.ErrUnsupported
 }

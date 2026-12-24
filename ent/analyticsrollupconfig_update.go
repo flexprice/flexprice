@@ -74,6 +74,40 @@ func (_u *AnalyticsRollupConfigUpdate) SetPropertySlots(v map[string]string) *An
 	return _u
 }
 
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (_u *AnalyticsRollupConfigUpdate) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigUpdate {
+	_u.mutation.SetLiveIngestionFrom(v)
+	return _u
+}
+
+// SetNillableLiveIngestionFrom sets the "live_ingestion_from" field if the given value is not nil.
+func (_u *AnalyticsRollupConfigUpdate) SetNillableLiveIngestionFrom(v *time.Time) *AnalyticsRollupConfigUpdate {
+	if v != nil {
+		_u.SetLiveIngestionFrom(*v)
+	}
+	return _u
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (_u *AnalyticsRollupConfigUpdate) ClearLiveIngestionFrom() *AnalyticsRollupConfigUpdate {
+	_u.mutation.ClearLiveIngestionFrom()
+	return _u
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (_u *AnalyticsRollupConfigUpdate) SetBackfillComplete(v bool) *AnalyticsRollupConfigUpdate {
+	_u.mutation.SetBackfillComplete(v)
+	return _u
+}
+
+// SetNillableBackfillComplete sets the "backfill_complete" field if the given value is not nil.
+func (_u *AnalyticsRollupConfigUpdate) SetNillableBackfillComplete(v *bool) *AnalyticsRollupConfigUpdate {
+	if v != nil {
+		_u.SetBackfillComplete(*v)
+	}
+	return _u
+}
+
 // SetVersion sets the "version" field.
 func (_u *AnalyticsRollupConfigUpdate) SetVersion(v int64) *AnalyticsRollupConfigUpdate {
 	_u.mutation.ResetVersion()
@@ -166,6 +200,15 @@ func (_u *AnalyticsRollupConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
 	}
+	if value, ok := _u.mutation.LiveIngestionFrom(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)
+	}
+	if _u.mutation.LiveIngestionFromCleared() {
+		_spec.ClearField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime)
+	}
+	if value, ok := _u.mutation.BackfillComplete(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldBackfillComplete, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)
 	}
@@ -235,6 +278,40 @@ func (_u *AnalyticsRollupConfigUpdateOne) ClearUpdatedBy() *AnalyticsRollupConfi
 // SetPropertySlots sets the "property_slots" field.
 func (_u *AnalyticsRollupConfigUpdateOne) SetPropertySlots(v map[string]string) *AnalyticsRollupConfigUpdateOne {
 	_u.mutation.SetPropertySlots(v)
+	return _u
+}
+
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (_u *AnalyticsRollupConfigUpdateOne) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigUpdateOne {
+	_u.mutation.SetLiveIngestionFrom(v)
+	return _u
+}
+
+// SetNillableLiveIngestionFrom sets the "live_ingestion_from" field if the given value is not nil.
+func (_u *AnalyticsRollupConfigUpdateOne) SetNillableLiveIngestionFrom(v *time.Time) *AnalyticsRollupConfigUpdateOne {
+	if v != nil {
+		_u.SetLiveIngestionFrom(*v)
+	}
+	return _u
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (_u *AnalyticsRollupConfigUpdateOne) ClearLiveIngestionFrom() *AnalyticsRollupConfigUpdateOne {
+	_u.mutation.ClearLiveIngestionFrom()
+	return _u
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (_u *AnalyticsRollupConfigUpdateOne) SetBackfillComplete(v bool) *AnalyticsRollupConfigUpdateOne {
+	_u.mutation.SetBackfillComplete(v)
+	return _u
+}
+
+// SetNillableBackfillComplete sets the "backfill_complete" field if the given value is not nil.
+func (_u *AnalyticsRollupConfigUpdateOne) SetNillableBackfillComplete(v *bool) *AnalyticsRollupConfigUpdateOne {
+	if v != nil {
+		_u.SetBackfillComplete(*v)
+	}
 	return _u
 }
 
@@ -359,6 +436,15 @@ func (_u *AnalyticsRollupConfigUpdateOne) sqlSave(ctx context.Context) (_node *A
 	}
 	if value, ok := _u.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.LiveIngestionFrom(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)
+	}
+	if _u.mutation.LiveIngestionFromCleared() {
+		_spec.ClearField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime)
+	}
+	if value, ok := _u.mutation.BackfillComplete(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldBackfillComplete, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -1697,4 +1698,71 @@ func (r *MeterUsageRepository) GetPropertyValues(ctx context.Context, params *ev
 
 	SetSpanSuccess(span)
 	return values, nil
+}
+
+func backfillQuery(ctx context.Context) context.Context {
+	return ch.Context(ctx, ch.WithSettings(ch.Settings{
+		"max_threads":                                 2,
+		"max_execution_time":                          90,
+		"max_memory_usage":                            int64(90_000_000_000),
+		"max_bytes_before_external_group_by":          512 << 20,
+		"max_bytes_before_external_sort":              512 << 20,
+		"do_not_merge_across_partitions_select_final": 1,
+	}))
+}
+
+// Only scan days present in canonical usage, including future-dated events.
+func (r *MeterUsageRepository) ListMeterUsageDaysToBackfill(ctx context.Context, liveIngestionFrom time.Time) ([]time.Time, error) {
+	const query = `SELECT arraySort(groupUniqArray(toStartOfDay(timestamp, 'UTC')))
+ FROM meter_usage WHERE tenant_id=? AND environment_id=? AND ingested_at < ?`
+	var eventDays []time.Time
+	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), liveIngestionFrom).Scan(&eventDays)
+	return eventDays, err
+}
+
+const backfillPageSize = 10000
+
+// ReadMeterUsagePage includes the version in the cursor so a newer version
+// on the next page survives. The rollup rebuild deduplicates expanded rows.
+func (r *MeterUsageRepository) ReadMeterUsagePage(ctx context.Context, day, cutover time.Time, cursor *events.BackfillCursor) ([]*events.MeterUsage, *events.BackfillCursor, error) {
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	end := day.Add(24 * time.Hour)
+	query := `SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,properties
+ FROM meter_usage WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?`
+	args := []any{tenant, env, day, end, cutover}
+	if cursor != nil {
+		query += ` AND (external_customer_id,meter_id,timestamp,id,ingested_at) > (?,?,?,?,fromUnixTimestamp64Milli(?))`
+		args = append(args, cursor.Customer, cursor.Meter, cursor.Timestamp, cursor.ID, cursor.IngestedAt.UnixMilli())
+	}
+	query += ` ORDER BY external_customer_id,meter_id,timestamp,id,ingested_at LIMIT ?`
+	rows, err := r.store.GetConn().Query(backfillQuery(ctx), query, append(args, backfillPageSize)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var records []*events.MeterUsage
+	for rows.Next() {
+		m := &events.MeterUsage{Event: events.Event{TenantID: tenant, EnvironmentID: env}}
+		var props string
+		if err := rows.Scan(&m.ExternalCustomerID, &m.MeterID, &m.Timestamp, &m.ID, &m.IngestedAt, &m.QtyTotal, &props); err != nil {
+			return nil, nil, err
+		}
+		if props != "" {
+			if err := json.Unmarshal([]byte(props), &m.Properties); err != nil {
+				return nil, nil, err
+			}
+		}
+		records = append(records, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if len(records) < backfillPageSize {
+		return records, nil, nil
+	}
+	last := records[len(records)-1]
+	return records, &events.BackfillCursor{
+		Customer: last.ExternalCustomerID, Meter: last.MeterID, Timestamp: last.Timestamp.UTC(),
+		ID: last.ID, IngestedAt: last.IngestedAt.UTC(),
+	}, nil
 }

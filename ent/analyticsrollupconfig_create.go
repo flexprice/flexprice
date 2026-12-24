@@ -119,6 +119,34 @@ func (_c *AnalyticsRollupConfigCreate) SetPropertySlots(v map[string]string) *An
 	return _c
 }
 
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (_c *AnalyticsRollupConfigCreate) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigCreate {
+	_c.mutation.SetLiveIngestionFrom(v)
+	return _c
+}
+
+// SetNillableLiveIngestionFrom sets the "live_ingestion_from" field if the given value is not nil.
+func (_c *AnalyticsRollupConfigCreate) SetNillableLiveIngestionFrom(v *time.Time) *AnalyticsRollupConfigCreate {
+	if v != nil {
+		_c.SetLiveIngestionFrom(*v)
+	}
+	return _c
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (_c *AnalyticsRollupConfigCreate) SetBackfillComplete(v bool) *AnalyticsRollupConfigCreate {
+	_c.mutation.SetBackfillComplete(v)
+	return _c
+}
+
+// SetNillableBackfillComplete sets the "backfill_complete" field if the given value is not nil.
+func (_c *AnalyticsRollupConfigCreate) SetNillableBackfillComplete(v *bool) *AnalyticsRollupConfigCreate {
+	if v != nil {
+		_c.SetBackfillComplete(*v)
+	}
+	return _c
+}
+
 // SetVersion sets the "version" field.
 func (_c *AnalyticsRollupConfigCreate) SetVersion(v int64) *AnalyticsRollupConfigCreate {
 	_c.mutation.SetVersion(v)
@@ -190,6 +218,10 @@ func (_c *AnalyticsRollupConfigCreate) defaults() {
 		v := analyticsrollupconfig.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
+	if _, ok := _c.mutation.BackfillComplete(); !ok {
+		v := analyticsrollupconfig.DefaultBackfillComplete
+		_c.mutation.SetBackfillComplete(v)
+	}
 	if _, ok := _c.mutation.Version(); !ok {
 		v := analyticsrollupconfig.DefaultVersion
 		_c.mutation.SetVersion(v)
@@ -217,6 +249,9 @@ func (_c *AnalyticsRollupConfigCreate) check() error {
 	}
 	if _, ok := _c.mutation.PropertySlots(); !ok {
 		return &ValidationError{Name: "property_slots", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.property_slots"`)}
+	}
+	if _, ok := _c.mutation.BackfillComplete(); !ok {
+		return &ValidationError{Name: "backfill_complete", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.backfill_complete"`)}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "AnalyticsRollupConfig.version"`)}
@@ -288,6 +323,14 @@ func (_c *AnalyticsRollupConfigCreate) createSpec() (*AnalyticsRollupConfig, *sq
 	if value, ok := _c.mutation.PropertySlots(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldPropertySlots, field.TypeJSON, value)
 		_node.PropertySlots = value
+	}
+	if value, ok := _c.mutation.LiveIngestionFrom(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldLiveIngestionFrom, field.TypeTime, value)
+		_node.LiveIngestionFrom = &value
+	}
+	if value, ok := _c.mutation.BackfillComplete(); ok {
+		_spec.SetField(analyticsrollupconfig.FieldBackfillComplete, field.TypeBool, value)
+		_node.BackfillComplete = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(analyticsrollupconfig.FieldVersion, field.TypeInt64, value)
@@ -396,6 +439,36 @@ func (u *AnalyticsRollupConfigUpsert) SetPropertySlots(v map[string]string) *Ana
 // UpdatePropertySlots sets the "property_slots" field to the value that was provided on create.
 func (u *AnalyticsRollupConfigUpsert) UpdatePropertySlots() *AnalyticsRollupConfigUpsert {
 	u.SetExcluded(analyticsrollupconfig.FieldPropertySlots)
+	return u
+}
+
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsert) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigUpsert {
+	u.Set(analyticsrollupconfig.FieldLiveIngestionFrom, v)
+	return u
+}
+
+// UpdateLiveIngestionFrom sets the "live_ingestion_from" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsert) UpdateLiveIngestionFrom() *AnalyticsRollupConfigUpsert {
+	u.SetExcluded(analyticsrollupconfig.FieldLiveIngestionFrom)
+	return u
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsert) ClearLiveIngestionFrom() *AnalyticsRollupConfigUpsert {
+	u.SetNull(analyticsrollupconfig.FieldLiveIngestionFrom)
+	return u
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (u *AnalyticsRollupConfigUpsert) SetBackfillComplete(v bool) *AnalyticsRollupConfigUpsert {
+	u.Set(analyticsrollupconfig.FieldBackfillComplete, v)
+	return u
+}
+
+// UpdateBackfillComplete sets the "backfill_complete" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsert) UpdateBackfillComplete() *AnalyticsRollupConfigUpsert {
+	u.SetExcluded(analyticsrollupconfig.FieldBackfillComplete)
 	return u
 }
 
@@ -537,6 +610,41 @@ func (u *AnalyticsRollupConfigUpsertOne) SetPropertySlots(v map[string]string) *
 func (u *AnalyticsRollupConfigUpsertOne) UpdatePropertySlots() *AnalyticsRollupConfigUpsertOne {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.UpdatePropertySlots()
+	})
+}
+
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsertOne) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigUpsertOne {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.SetLiveIngestionFrom(v)
+	})
+}
+
+// UpdateLiveIngestionFrom sets the "live_ingestion_from" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertOne) UpdateLiveIngestionFrom() *AnalyticsRollupConfigUpsertOne {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.UpdateLiveIngestionFrom()
+	})
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsertOne) ClearLiveIngestionFrom() *AnalyticsRollupConfigUpsertOne {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.ClearLiveIngestionFrom()
+	})
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (u *AnalyticsRollupConfigUpsertOne) SetBackfillComplete(v bool) *AnalyticsRollupConfigUpsertOne {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.SetBackfillComplete(v)
+	})
+}
+
+// UpdateBackfillComplete sets the "backfill_complete" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertOne) UpdateBackfillComplete() *AnalyticsRollupConfigUpsertOne {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.UpdateBackfillComplete()
 	})
 }
 
@@ -848,6 +956,41 @@ func (u *AnalyticsRollupConfigUpsertBulk) SetPropertySlots(v map[string]string) 
 func (u *AnalyticsRollupConfigUpsertBulk) UpdatePropertySlots() *AnalyticsRollupConfigUpsertBulk {
 	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
 		s.UpdatePropertySlots()
+	})
+}
+
+// SetLiveIngestionFrom sets the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsertBulk) SetLiveIngestionFrom(v time.Time) *AnalyticsRollupConfigUpsertBulk {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.SetLiveIngestionFrom(v)
+	})
+}
+
+// UpdateLiveIngestionFrom sets the "live_ingestion_from" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertBulk) UpdateLiveIngestionFrom() *AnalyticsRollupConfigUpsertBulk {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.UpdateLiveIngestionFrom()
+	})
+}
+
+// ClearLiveIngestionFrom clears the value of the "live_ingestion_from" field.
+func (u *AnalyticsRollupConfigUpsertBulk) ClearLiveIngestionFrom() *AnalyticsRollupConfigUpsertBulk {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.ClearLiveIngestionFrom()
+	})
+}
+
+// SetBackfillComplete sets the "backfill_complete" field.
+func (u *AnalyticsRollupConfigUpsertBulk) SetBackfillComplete(v bool) *AnalyticsRollupConfigUpsertBulk {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.SetBackfillComplete(v)
+	})
+}
+
+// UpdateBackfillComplete sets the "backfill_complete" field to the value that was provided on create.
+func (u *AnalyticsRollupConfigUpsertBulk) UpdateBackfillComplete() *AnalyticsRollupConfigUpsertBulk {
+	return u.Update(func(s *AnalyticsRollupConfigUpsert) {
+		s.UpdateBackfillComplete()
 	})
 }
 
