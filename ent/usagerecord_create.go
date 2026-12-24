@@ -175,6 +175,20 @@ func (_c *UsageRecordCreate) SetNillableAmount(v *decimal.Decimal) *UsageRecordC
 	return _c
 }
 
+// SetUsagePolicy sets the "usage_policy" field.
+func (_c *UsageRecordCreate) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordCreate {
+	_c.mutation.SetUsagePolicy(v)
+	return _c
+}
+
+// SetNillableUsagePolicy sets the "usage_policy" field if the given value is not nil.
+func (_c *UsageRecordCreate) SetNillableUsagePolicy(v *types.MarketplaceUsagePolicy) *UsageRecordCreate {
+	if v != nil {
+		_c.SetUsagePolicy(*v)
+	}
+	return _c
+}
+
 // SetCumulativeAmount sets the "cumulative_amount" field.
 func (_c *UsageRecordCreate) SetCumulativeAmount(v decimal.Decimal) *UsageRecordCreate {
 	_c.mutation.SetCumulativeAmount(v)
@@ -292,6 +306,10 @@ func (_c *UsageRecordCreate) defaults() {
 		v := usagerecord.DefaultAmount
 		_c.mutation.SetAmount(v)
 	}
+	if _, ok := _c.mutation.UsagePolicy(); !ok {
+		v := usagerecord.DefaultUsagePolicy
+		_c.mutation.SetUsagePolicy(v)
+	}
 	if _, ok := _c.mutation.CumulativeAmount(); !ok {
 		v := usagerecord.DefaultCumulativeAmount
 		_c.mutation.SetCumulativeAmount(v)
@@ -354,6 +372,14 @@ func (_c *UsageRecordCreate) check() error {
 	}
 	if _, ok := _c.mutation.Amount(); !ok {
 		return &ValidationError{Name: "amount", err: errors.New(`ent: missing required field "UsageRecord.amount"`)}
+	}
+	if _, ok := _c.mutation.UsagePolicy(); !ok {
+		return &ValidationError{Name: "usage_policy", err: errors.New(`ent: missing required field "UsageRecord.usage_policy"`)}
+	}
+	if v, ok := _c.mutation.UsagePolicy(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "usage_policy", err: fmt.Errorf(`ent: validator failed for field "UsageRecord.usage_policy": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.CumulativeAmount(); !ok {
 		return &ValidationError{Name: "cumulative_amount", err: errors.New(`ent: missing required field "UsageRecord.cumulative_amount"`)}
@@ -462,6 +488,10 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Amount(); ok {
 		_spec.SetField(usagerecord.FieldAmount, field.TypeOther, value)
 		_node.Amount = value
+	}
+	if value, ok := _c.mutation.UsagePolicy(); ok {
+		_spec.SetField(usagerecord.FieldUsagePolicy, field.TypeString, value)
+		_node.UsagePolicy = value
 	}
 	if value, ok := _c.mutation.CumulativeAmount(); ok {
 		_spec.SetField(usagerecord.FieldCumulativeAmount, field.TypeOther, value)
@@ -656,6 +686,18 @@ func (u *UsageRecordUpsert) SetAmount(v decimal.Decimal) *UsageRecordUpsert {
 // UpdateAmount sets the "amount" field to the value that was provided on create.
 func (u *UsageRecordUpsert) UpdateAmount() *UsageRecordUpsert {
 	u.SetExcluded(usagerecord.FieldAmount)
+	return u
+}
+
+// SetUsagePolicy sets the "usage_policy" field.
+func (u *UsageRecordUpsert) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldUsagePolicy, v)
+	return u
+}
+
+// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateUsagePolicy() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldUsagePolicy)
 	return u
 }
 
@@ -934,6 +976,20 @@ func (u *UsageRecordUpsertOne) SetAmount(v decimal.Decimal) *UsageRecordUpsertOn
 func (u *UsageRecordUpsertOne) UpdateAmount() *UsageRecordUpsertOne {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetUsagePolicy sets the "usage_policy" field.
+func (u *UsageRecordUpsertOne) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUsagePolicy(v)
+	})
+}
+
+// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateUsagePolicy() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUsagePolicy()
 	})
 }
 
@@ -1392,6 +1448,20 @@ func (u *UsageRecordUpsertBulk) SetAmount(v decimal.Decimal) *UsageRecordUpsertB
 func (u *UsageRecordUpsertBulk) UpdateAmount() *UsageRecordUpsertBulk {
 	return u.Update(func(s *UsageRecordUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetUsagePolicy sets the "usage_policy" field.
+func (u *UsageRecordUpsertBulk) SetUsagePolicy(v types.MarketplaceUsagePolicy) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUsagePolicy(v)
+	})
+}
+
+// UpdateUsagePolicy sets the "usage_policy" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateUsagePolicy() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUsagePolicy()
 	})
 }
 

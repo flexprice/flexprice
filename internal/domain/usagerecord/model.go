@@ -20,6 +20,7 @@ type UsageRecord struct {
 	CustomerExternalID string                                `db:"customer_external_id" json:"customer_external_id"`
 	SubscriptionID     string                                `db:"subscription_id" json:"subscription_id"`
 	PlanID             string                                `db:"plan_id" json:"plan_id"`
+	UsagePolicy        types.MarketplaceUsagePolicy          `db:"usage_policy" json:"-"`
 	CumulativeAmount   decimal.Decimal                       `db:"cumulative_amount" json:"-"`
 	Quantity           decimal.Decimal                       `db:"quantity" json:"quantity" swaggertype:"string"`
 	Amount             decimal.Decimal                       `db:"amount" json:"amount" swaggertype:"string"`
@@ -32,10 +33,10 @@ type UsageRecord struct {
 	types.BaseModel
 }
 
-// AWSUsageTime uses creation time for daily increases. The cancellation
-// workflow adjusts PeriodEnd on its reporting copy before calling this.
+// AWSUsageTime uses the policy saved with the rollup, even if the connection
+// is reconfigured before the first report or a retry.
 func (r *UsageRecord) AWSUsageTime() time.Time {
-	if r.CumulativeAmount.IsPositive() {
+	if r.UsagePolicy == types.MarketplaceUsagePolicyDaily {
 		return r.CreatedAt
 	}
 	return r.PeriodEnd
@@ -56,6 +57,7 @@ func FromEnt(e *ent.UsageRecord) *UsageRecord {
 		CustomerExternalID: e.CustomerExternalID,
 		SubscriptionID:     e.SubscriptionID,
 		PlanID:             e.PlanID,
+		UsagePolicy:        e.UsagePolicy,
 		CumulativeAmount:   e.CumulativeAmount,
 		Quantity:           e.Quantity,
 		Amount:             e.Amount,

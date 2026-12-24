@@ -148,6 +148,7 @@ func TestDailySnapshotAndFinalFlush(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	require.Equal(t, "25", final.Amount.String())
+	require.Equal(t, types.MarketplaceUsagePolicyDaily, final.UsagePolicy)
 	require.Equal(t, at, final.CreatedAt)
 	require.Equal(t, at, final.PeriodEnd)
 	require.Equal(t, at, final.AWSUsageTime())
@@ -165,6 +166,8 @@ func TestDailyRetryWindow(t *testing.T) {
 	for _, id := range []string{"daily", "standard"} {
 		rec := &usagerecord.UsageRecord{ID: id, SubscriptionID: id, PeriodEnd: base.CreatedAt.Add(-25 * time.Hour), BaseModel: base}
 		if id == "daily" {
+			rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
+		} else {
 			rec.CumulativeAmount = decimal.NewFromInt(5)
 		}
 		require.NoError(t, store.Create(ctx, rec))
@@ -187,14 +190,16 @@ func TestDailyAWSMeteringTimestamp(t *testing.T) {
 	rec := f.rec
 	dailyCreated := rec.PeriodEnd.Add(7 * time.Hour)
 	rec.CreatedAt = dailyCreated
+	rec.UsagePolicy = types.MarketplaceUsagePolicyStandard
+	rec.CumulativeAmount = rec.Amount
 	_, failure := f.reporter.reportAWSRecord(f.ctx, rec, conn)
 	require.Nil(t, failure)
-	rec.CumulativeAmount = rec.Amount
+	rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
+	rec.CumulativeAmount = decimal.Zero
 	for range 2 {
 		_, failure = f.reporter.reportAWSRecord(f.ctx, rec, conn)
 		require.Nil(t, failure)
 	}
-	rec.CumulativeAmount = decimal.Zero
 	rec.CreatedAt = rec.PeriodEnd
 	_, failure = f.reporter.reportAWSRecord(f.ctx, rec, conn)
 	require.Nil(t, failure)
@@ -211,7 +216,7 @@ func TestDailyFinalMeteringHourConflict(t *testing.T) {
 	end := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
 	today := end.Truncate(24 * time.Hour)
 	previous := &usagerecord.UsageRecord{
-		ID: "prior", SubscriptionID: "sub", PeriodStart: today.AddDate(0, 0, -1), PeriodEnd: today,
+		UsagePolicy: types.MarketplaceUsagePolicyDaily, ID: "prior", SubscriptionID: "sub", PeriodStart: today.AddDate(0, 0, -1), PeriodEnd: today,
 		Amount: decimal.NewFromInt(10), CumulativeAmount: decimal.NewFromInt(10),
 		BaseModel: types.GetDefaultBaseModel(ctx), Synced: true,
 	}
@@ -274,10 +279,12 @@ func TestSnapshotConnectionPolicy(t *testing.T) {
 		rec := records[0]
 		if daily {
 			require.Len(t, source.windows, 2)
+			require.Equal(t, types.MarketplaceUsagePolicyDaily, rec.UsagePolicy)
 			require.Equal(t, "5", rec.CumulativeAmount.String())
 			require.Equal(t, "2026-02-01T18:30:00Z", rec.PeriodEnd.Format(time.RFC3339))
 		} else {
 			require.Len(t, source.windows, 1)
+			require.Equal(t, types.MarketplaceUsagePolicyStandard, rec.UsagePolicy)
 			require.True(t, rec.CumulativeAmount.IsZero())
 			require.Equal(t, input.PeriodEnd, rec.PeriodEnd)
 		}
@@ -389,7 +396,7 @@ func TestDailyMidnightFlushReusesOnlyCancellationCharge(t *testing.T) {
 	start := end.AddDate(0, 0, -1)
 	base.CreatedAt = end
 	prior := &usagerecord.UsageRecord{
-		ID: "snapshot", SubscriptionID: "sub", PeriodStart: start, PeriodEnd: end, BaseModel: base,
+		UsagePolicy: types.MarketplaceUsagePolicyDaily, ID: "snapshot", SubscriptionID: "sub", PeriodStart: start, PeriodEnd: end, BaseModel: base,
 		Amount: decimal.NewFromInt(10), CumulativeAmount: decimal.NewFromInt(10), Currency: "usd",
 	}
 	require.NoError(t, rows.Create(ctx, prior))

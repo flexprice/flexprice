@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
@@ -57,6 +55,12 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		rec.Syncs = map[string]types.UsageRecordSyncEntry{}
 	}
 
+	if rec.UsagePolicy == "" {
+		rec.UsagePolicy = types.MarketplaceUsagePolicyStandard
+	}
+	if err := rec.UsagePolicy.Validate(); err != nil {
+		return err
+	}
 	created, err := client.UsageRecord.Create().
 		SetID(rec.ID).
 		SetTenantID(rec.TenantID).
@@ -66,6 +70,7 @@ func (r *usageRecordRepository) Create(ctx context.Context, rec *domainUsageReco
 		SetPlanID(rec.PlanID).
 		SetQuantity(rec.Quantity).
 		SetAmount(rec.Amount).
+		SetUsagePolicy(rec.UsagePolicy).
 		SetCumulativeAmount(rec.CumulativeAmount).
 		SetCurrency(rec.Currency).
 		SetPeriodStart(rec.PeriodStart).
@@ -154,8 +159,8 @@ func (r *usageRecordRepository) ListUnsynced(ctx context.Context, tenantID, envi
 			usagerecord.Synced(false),
 			usagerecord.StatusEQ(string(types.StatusPublished)),
 			usagerecord.Or(
-				usagerecord.And(usagerecord.CumulativeAmountEQ(decimal.Zero), usagerecord.PeriodEndGTE(cutoff)),
-				usagerecord.And(usagerecord.CumulativeAmountNEQ(decimal.Zero), usagerecord.CreatedAtGT(cutoff)),
+				usagerecord.And(usagerecord.UsagePolicyEQ(types.MarketplaceUsagePolicyStandard), usagerecord.PeriodEndGTE(cutoff)),
+				usagerecord.And(usagerecord.UsagePolicyEQ(types.MarketplaceUsagePolicyDaily), usagerecord.CreatedAtGT(cutoff)),
 			),
 		).
 		All(ctx)

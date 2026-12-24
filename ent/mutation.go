@@ -113925,6 +113925,7 @@ type UsageRecordMutation struct {
 	plan_id              *string
 	quantity             *decimal.Decimal
 	amount               *decimal.Decimal
+	usage_policy         *types.MarketplaceUsagePolicy
 	cumulative_amount    *decimal.Decimal
 	currency             *string
 	period_start         *time.Time
@@ -114561,6 +114562,42 @@ func (m *UsageRecordMutation) ResetAmount() {
 	m.amount = nil
 }
 
+// SetUsagePolicy sets the "usage_policy" field.
+func (m *UsageRecordMutation) SetUsagePolicy(tup types.MarketplaceUsagePolicy) {
+	m.usage_policy = &tup
+}
+
+// UsagePolicy returns the value of the "usage_policy" field in the mutation.
+func (m *UsageRecordMutation) UsagePolicy() (r types.MarketplaceUsagePolicy, exists bool) {
+	v := m.usage_policy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUsagePolicy returns the old "usage_policy" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldUsagePolicy(ctx context.Context) (v types.MarketplaceUsagePolicy, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUsagePolicy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUsagePolicy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUsagePolicy: %w", err)
+	}
+	return oldValue.UsagePolicy, nil
+}
+
+// ResetUsagePolicy resets all changes to the "usage_policy" field.
+func (m *UsageRecordMutation) ResetUsagePolicy() {
+	m.usage_policy = nil
+}
+
 // SetCumulativeAmount sets the "cumulative_amount" field.
 func (m *UsageRecordMutation) SetCumulativeAmount(d decimal.Decimal) {
 	m.cumulative_amount = &d
@@ -114824,7 +114861,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 20)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -114863,6 +114900,9 @@ func (m *UsageRecordMutation) Fields() []string {
 	}
 	if m.amount != nil {
 		fields = append(fields, usagerecord.FieldAmount)
+	}
+	if m.usage_policy != nil {
+		fields = append(fields, usagerecord.FieldUsagePolicy)
 	}
 	if m.cumulative_amount != nil {
 		fields = append(fields, usagerecord.FieldCumulativeAmount)
@@ -114916,6 +114956,8 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.Quantity()
 	case usagerecord.FieldAmount:
 		return m.Amount()
+	case usagerecord.FieldUsagePolicy:
+		return m.UsagePolicy()
 	case usagerecord.FieldCumulativeAmount:
 		return m.CumulativeAmount()
 	case usagerecord.FieldCurrency:
@@ -114963,6 +115005,8 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldQuantity(ctx)
 	case usagerecord.FieldAmount:
 		return m.OldAmount(ctx)
+	case usagerecord.FieldUsagePolicy:
+		return m.OldUsagePolicy(ctx)
 	case usagerecord.FieldCumulativeAmount:
 		return m.OldCumulativeAmount(ctx)
 	case usagerecord.FieldCurrency:
@@ -115074,6 +115118,13 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAmount(v)
+		return nil
+	case usagerecord.FieldUsagePolicy:
+		v, ok := value.(types.MarketplaceUsagePolicy)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUsagePolicy(v)
 		return nil
 	case usagerecord.FieldCumulativeAmount:
 		v, ok := value.(decimal.Decimal)
@@ -115237,6 +115288,9 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldAmount:
 		m.ResetAmount()
+		return nil
+	case usagerecord.FieldUsagePolicy:
+		m.ResetUsagePolicy()
 		return nil
 	case usagerecord.FieldCumulativeAmount:
 		m.ResetCumulativeAmount()

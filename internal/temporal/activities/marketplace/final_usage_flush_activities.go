@@ -359,6 +359,11 @@ func (a *FlushActivities) reportRecord(
 	}
 
 	reportedRec := *rec
+	// Only the final submission overrides the stored timestamp. Leave daily
+	// backlog records at their original creation time.
+	if !reportPeriodEnd.Equal(rec.PeriodEnd) {
+		reportedRec.CreatedAt = reportPeriodEnd
+	}
 	reportedRec.PeriodEnd = reportPeriodEnd
 	reportedMarketplaces, failures := a.mktplaceReporter.reportRecordToMarketplaces(ctx, &reportedRec, reportableConns)
 	rec.Syncs = reportedRec.Syncs

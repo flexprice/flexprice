@@ -3887,20 +3887,24 @@ func init() {
 	usagerecordDescAmount := usagerecordFields[6].Descriptor()
 	// usagerecord.DefaultAmount holds the default value on creation for the amount field.
 	usagerecord.DefaultAmount = usagerecordDescAmount.Default.(decimal.Decimal)
+	// usagerecordDescUsagePolicy is the schema descriptor for usage_policy field.
+	usagerecordDescUsagePolicy := usagerecordFields[7].Descriptor()
+	// usagerecord.DefaultUsagePolicy holds the default value on creation for the usage_policy field.
+	usagerecord.DefaultUsagePolicy = types.MarketplaceUsagePolicy(usagerecordDescUsagePolicy.Default.(string))
 	// usagerecordDescCumulativeAmount is the schema descriptor for cumulative_amount field.
-	usagerecordDescCumulativeAmount := usagerecordFields[7].Descriptor()
+	usagerecordDescCumulativeAmount := usagerecordFields[8].Descriptor()
 	// usagerecord.DefaultCumulativeAmount holds the default value on creation for the cumulative_amount field.
 	usagerecord.DefaultCumulativeAmount = usagerecordDescCumulativeAmount.Default.(decimal.Decimal)
 	// usagerecordDescCurrency is the schema descriptor for currency field.
-	usagerecordDescCurrency := usagerecordFields[8].Descriptor()
+	usagerecordDescCurrency := usagerecordFields[9].Descriptor()
 	// usagerecord.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	usagerecord.CurrencyValidator = usagerecordDescCurrency.Validators[0].(func(string) error)
 	// usagerecordDescSynced is the schema descriptor for synced field.
-	usagerecordDescSynced := usagerecordFields[11].Descriptor()
+	usagerecordDescSynced := usagerecordFields[12].Descriptor()
 	// usagerecord.DefaultSynced holds the default value on creation for the synced field.
 	usagerecord.DefaultSynced = usagerecordDescSynced.Default.(bool)
 	// usagerecordDescSyncs is the schema descriptor for syncs field.
-	usagerecordDescSyncs := usagerecordFields[12].Descriptor()
+	usagerecordDescSyncs := usagerecordFields[13].Descriptor()
 	// usagerecord.DefaultSyncs holds the default value on creation for the syncs field.
 	usagerecord.DefaultSyncs = usagerecordDescSyncs.Default.(map[string]types.UsageRecordSyncEntry)
 	userMixin := schema.User{}.Mixin()

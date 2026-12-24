@@ -46,6 +46,8 @@ type UsageRecord struct {
 	Quantity decimal.Decimal `json:"quantity,omitempty"`
 	// Amount holds the value of the "amount" field.
 	Amount decimal.Decimal `json:"amount,omitempty"`
+	// UsagePolicy holds the value of the "usage_policy" field.
+	UsagePolicy types.MarketplaceUsagePolicy `json:"usage_policy,omitempty"`
 	// CumulativeAmount holds the value of the "cumulative_amount" field.
 	CumulativeAmount decimal.Decimal `json:"cumulative_amount,omitempty"`
 	// Currency holds the value of the "currency" field.
@@ -72,7 +74,7 @@ func (*UsageRecord) scanValues(columns []string) ([]any, error) {
 			values[i] = new(decimal.Decimal)
 		case usagerecord.FieldSynced:
 			values[i] = new(sql.NullBool)
-		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldCurrency:
+		case usagerecord.FieldID, usagerecord.FieldTenantID, usagerecord.FieldStatus, usagerecord.FieldCreatedBy, usagerecord.FieldUpdatedBy, usagerecord.FieldEnvironmentID, usagerecord.FieldCustomerID, usagerecord.FieldCustomerExternalID, usagerecord.FieldSubscriptionID, usagerecord.FieldPlanID, usagerecord.FieldUsagePolicy, usagerecord.FieldCurrency:
 			values[i] = new(sql.NullString)
 		case usagerecord.FieldCreatedAt, usagerecord.FieldUpdatedAt, usagerecord.FieldPeriodStart, usagerecord.FieldPeriodEnd:
 			values[i] = new(sql.NullTime)
@@ -174,6 +176,12 @@ func (_m *UsageRecord) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field amount", values[i])
 			} else if value != nil {
 				_m.Amount = *value
+			}
+		case usagerecord.FieldUsagePolicy:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field usage_policy", values[i])
+			} else if value.Valid {
+				_m.UsagePolicy = types.MarketplaceUsagePolicy(value.String)
 			}
 		case usagerecord.FieldCumulativeAmount:
 			if value, ok := values[i].(*decimal.Decimal); !ok {
@@ -287,6 +295,9 @@ func (_m *UsageRecord) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Amount))
+	builder.WriteString(", ")
+	builder.WriteString("usage_policy=")
+	builder.WriteString(fmt.Sprintf("%v", _m.UsagePolicy))
 	builder.WriteString(", ")
 	builder.WriteString("cumulative_amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.CumulativeAmount))

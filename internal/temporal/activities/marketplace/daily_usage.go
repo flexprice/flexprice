@@ -43,6 +43,7 @@ func (a *SnapshotActivities) recordDailyIncrease(ctx context.Context, rec *usage
 		if err != nil {
 			return err
 		}
+		rec.UsagePolicy = types.MarketplaceUsagePolicyDaily
 		rec.CumulativeAmount = rec.Amount.Truncate(types.GetCurrencyPrecision(rec.Currency))
 		rec.Amount = dailyIncrease(tx, a.logger, rec.CumulativeAmount, rows, rec.SubscriptionID)
 		if !rec.Amount.IsPositive() {
@@ -101,6 +102,7 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 		CustomerID:         sub.CustomerID,
 		CustomerExternalID: cust.ExternalID,
 		EnvironmentID:      types.GetEnvironmentID(ctx),
+		UsagePolicy:        types.MarketplaceUsagePolicyDaily,
 		PeriodStart:        yesterday,
 		PeriodEnd:          end,
 		BaseModel:          types.GetDefaultBaseModel(ctx),
@@ -153,7 +155,8 @@ func (a *FlushActivities) dailyFinalRecord(ctx context.Context, subscriptionID s
 // At midnight a scheduled increase may end at cancellation too. Only daily
 // increases carry a positive cumulative amount.
 func isDailyFlushRecord(rec *usagerecord.UsageRecord, cancelAt time.Time) bool {
-	return rec.PeriodEnd.Equal(cancelAt) && rec.CreatedAt.Equal(cancelAt) && rec.CumulativeAmount.IsZero()
+	return rec.UsagePolicy == types.MarketplaceUsagePolicyDaily && rec.PeriodEnd.Equal(cancelAt) &&
+		rec.CreatedAt.Equal(cancelAt) && rec.CumulativeAmount.IsZero()
 }
 
 func createDailyRecord(ctx context.Context, repo usagerecord.Repository, rec *usagerecord.UsageRecord, reportAt time.Time) error {

@@ -41,6 +41,8 @@ const (
 	FieldQuantity = "quantity"
 	// FieldAmount holds the string denoting the amount field in the database.
 	FieldAmount = "amount"
+	// FieldUsagePolicy holds the string denoting the usage_policy field in the database.
+	FieldUsagePolicy = "usage_policy"
 	// FieldCumulativeAmount holds the string denoting the cumulative_amount field in the database.
 	FieldCumulativeAmount = "cumulative_amount"
 	// FieldCurrency holds the string denoting the currency field in the database.
@@ -73,6 +75,7 @@ var Columns = []string{
 	FieldPlanID,
 	FieldQuantity,
 	FieldAmount,
+	FieldUsagePolicy,
 	FieldCumulativeAmount,
 	FieldCurrency,
 	FieldPeriodStart,
@@ -114,6 +117,8 @@ var (
 	DefaultQuantity decimal.Decimal
 	// DefaultAmount holds the default value on creation for the "amount" field.
 	DefaultAmount decimal.Decimal
+	// DefaultUsagePolicy holds the default value on creation for the "usage_policy" field.
+	DefaultUsagePolicy types.MarketplaceUsagePolicy
 	// DefaultCumulativeAmount holds the default value on creation for the "cumulative_amount" field.
 	DefaultCumulativeAmount decimal.Decimal
 	// CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
@@ -195,6 +200,11 @@ func ByQuantity(opts ...sql.OrderTermOption) OrderOption {
 // ByAmount orders the results by the amount field.
 func ByAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAmount, opts...).ToFunc()
+}
+
+// ByUsagePolicy orders the results by the usage_policy field.
+func ByUsagePolicy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldUsagePolicy, opts...).ToFunc()
 }
 
 // ByCumulativeAmount orders the results by the cumulative_amount field.

@@ -76,6 +76,12 @@ func (UsageRecord) Fields() []ent.Field {
 			}).
 			Default(decimal.Zero),
 
+		// Pin the policy at creation so retries survive connection changes.
+		field.String("usage_policy").
+			SchemaType(map[string]string{"postgres": "varchar(50)"}).
+			Default(string(types.MarketplaceUsagePolicyStandard)).
+			GoType(types.MarketplaceUsagePolicy("")),
+
 		// Daily increases carry the running billable total. Zero preserves one
 		// published record per window for standard snapshots and final flushes.
 		field.Other("cumulative_amount", decimal.Decimal{}).

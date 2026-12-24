@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -128,6 +129,12 @@ func Quantity(v decimal.Decimal) predicate.UsageRecord {
 // Amount applies equality check predicate on the "amount" field. It's identical to AmountEQ.
 func Amount(v decimal.Decimal) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldEQ(FieldAmount, v))
+}
+
+// UsagePolicy applies equality check predicate on the "usage_policy" field. It's identical to UsagePolicyEQ.
+func UsagePolicy(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldEQ(FieldUsagePolicy, vc))
 }
 
 // CumulativeAmount applies equality check predicate on the "cumulative_amount" field. It's identical to CumulativeAmountEQ.
@@ -938,6 +945,90 @@ func AmountLT(v decimal.Decimal) predicate.UsageRecord {
 // AmountLTE applies the LTE predicate on the "amount" field.
 func AmountLTE(v decimal.Decimal) predicate.UsageRecord {
 	return predicate.UsageRecord(sql.FieldLTE(FieldAmount, v))
+}
+
+// UsagePolicyEQ applies the EQ predicate on the "usage_policy" field.
+func UsagePolicyEQ(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldEQ(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyNEQ applies the NEQ predicate on the "usage_policy" field.
+func UsagePolicyNEQ(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldNEQ(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyIn applies the In predicate on the "usage_policy" field.
+func UsagePolicyIn(vs ...types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.UsageRecord(sql.FieldIn(FieldUsagePolicy, v...))
+}
+
+// UsagePolicyNotIn applies the NotIn predicate on the "usage_policy" field.
+func UsagePolicyNotIn(vs ...types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.UsageRecord(sql.FieldNotIn(FieldUsagePolicy, v...))
+}
+
+// UsagePolicyGT applies the GT predicate on the "usage_policy" field.
+func UsagePolicyGT(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldGT(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyGTE applies the GTE predicate on the "usage_policy" field.
+func UsagePolicyGTE(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldGTE(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyLT applies the LT predicate on the "usage_policy" field.
+func UsagePolicyLT(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldLT(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyLTE applies the LTE predicate on the "usage_policy" field.
+func UsagePolicyLTE(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldLTE(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyContains applies the Contains predicate on the "usage_policy" field.
+func UsagePolicyContains(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldContains(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyHasPrefix applies the HasPrefix predicate on the "usage_policy" field.
+func UsagePolicyHasPrefix(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldHasPrefix(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyHasSuffix applies the HasSuffix predicate on the "usage_policy" field.
+func UsagePolicyHasSuffix(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldHasSuffix(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyEqualFold applies the EqualFold predicate on the "usage_policy" field.
+func UsagePolicyEqualFold(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldEqualFold(FieldUsagePolicy, vc))
+}
+
+// UsagePolicyContainsFold applies the ContainsFold predicate on the "usage_policy" field.
+func UsagePolicyContainsFold(v types.MarketplaceUsagePolicy) predicate.UsageRecord {
+	vc := string(v)
+	return predicate.UsageRecord(sql.FieldContainsFold(FieldUsagePolicy, vc))
 }
 
 // CumulativeAmountEQ applies the EQ predicate on the "cumulative_amount" field.

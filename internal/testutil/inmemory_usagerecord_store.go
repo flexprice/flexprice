@@ -23,6 +23,12 @@ func NewInMemoryUsageRecordStore() *InMemoryUsageRecordStore {
 }
 
 func (s *InMemoryUsageRecordStore) Create(ctx context.Context, rec *usagerecord.UsageRecord) error {
+	if rec.UsagePolicy == "" {
+		rec.UsagePolicy = types.MarketplaceUsagePolicyStandard
+	}
+	if err := rec.UsagePolicy.Validate(); err != nil {
+		return err
+	}
 	if rec.EnvironmentID == "" {
 		rec.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
@@ -252,6 +258,7 @@ func copyUsageRecord(r *usagerecord.UsageRecord) *usagerecord.UsageRecord {
 		SubscriptionID:     r.SubscriptionID,
 		PlanID:             r.PlanID,
 		Quantity:           r.Quantity,
+		UsagePolicy:        r.UsagePolicy,
 		CumulativeAmount:   r.CumulativeAmount,
 		Amount:             r.Amount,
 		Currency:           r.Currency,
