@@ -166,8 +166,12 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		}
 		if !recorded && outbound {
 			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
-			if recorded, err = markMessageSent(txCtx, s.ServiceParams, threadID, providerMessageID, mailbox); err != nil {
+			sentID, err := markMessageSent(txCtx, s.ServiceParams, threadID, providerMessageID, mailbox)
+			if err != nil {
 				return err
+			}
+			if sentID != "" {
+				id, recorded = sentID, true
 			}
 		}
 		if !recorded {
@@ -239,7 +243,7 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 	}
 }
 
-// asMailboxMessage turns a stored message into one the merchant sent from the mailbox itself.
+// asMailboxMessage makes a message one the merchant sent from the mailbox itself.
 func asMailboxMessage(row *emaillog.EmailLog, mailbox string) {
 	row.Direction = types.EmailDirectionOutbound
 	row.TemplateKey = types.EmailTemplateMailboxMessage

@@ -452,28 +452,30 @@ func recordThreadMessage(ctx context.Context, p ServiceParams, e *emaillog.Email
 	return row.ID, true, nil
 }
 
-// markMessageSent turns the thread's stored inbound copy of a provider message from mailbox into the merchant's own
-// mailbox message, as the copy was taken for the customer's. It reports whether a row changed.
-func markMessageSent(ctx context.Context, p ServiceParams, threadID, providerMessageID, mailbox string) (bool, error) {
+// markMessageSent replaces the thread's stored inbound copy of a provider message from mailbox, taken for the
+// customer's, with the merchant's own mailbox message: the copy is archived with its provider id freed and a new
+// row recorded, since a log's template and trigger never change. It returns the new row's id, or "" when none.
+func markMessageSent(ctx context.Context, p ServiceParams, threadID, providerMessageID, mailbox string) (string, error) {
 	filter := threadLogFilter(threadID)
 	filter.ProviderMessageIDs = []string{providerMessageID}
 	logs, err := p.EmailLogRepo.List(ctx, filter)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	changed := false
-	for _, l := range logs {
-		if !fromMailbox(l, mailbox) {
-			continue
-		}
-		next := *l
-		asMailboxMessage(&next, mailbox)
-		if err := p.EmailLogRepo.Update(ctx, &next); err != nil {
-			return false, err
-		}
-		changed = true
+	copyLog, ok := lo.Find(logs, func(l *emaillog.EmailLog) bool { return fromMailbox(l, mailbox) })
+	if !ok {
+		return "", nil
 	}
-	return changed, nil
+	archived := *copyLog
+	archived.Status, archived.ProviderMessageID = types.StatusArchived, nil
+	if err := p.EmailLogRepo.Update(ctx, &archived); err != nil {
+		return "", err
+	}
+	next := *copyLog
+	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
+	asMailboxMessage(&next, mailbox)
+	id, _, err := recordThreadMessage(ctx, p, &next)
+	return id, err
 }
 
 // supersedeMailboxCopy archives the thread's copy of a provider message from mailbox, recorded from the mailbox before
