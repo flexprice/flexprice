@@ -376,6 +376,8 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 
 // itemProducts returns the current product of each item, "" for an item with none.
 func (s *productService) itemProducts(ctx context.Context, in models.ProductMoveWorkflowInput) (map[string]string, error) {
+	// A read replica can still show the product an item had before its last change.
+	ctx = types.WithForceWriter(ctx)
 	products := map[string]string{}
 
 	for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {
@@ -427,6 +429,7 @@ func (s *productService) itemProducts(ctx context.Context, in models.ProductMove
 // pricesToMove returns, for each feature and price in the input, the prices that follow it: the versions and
 // overrides of a price, and a feature's prices that are on its old product, the new one or none.
 func (s *productService) pricesToMove(ctx context.Context, in models.ProductMoveWorkflowInput) (map[string][]*price.Price, error) {
+	ctx = types.WithForceWriter(ctx)
 	pricesByItem := map[string][]*price.Price{}
 
 	for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {

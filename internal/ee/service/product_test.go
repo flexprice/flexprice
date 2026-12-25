@@ -66,14 +66,21 @@ func (t *productMoveTemporal) ExecuteWorkflow(_ context.Context, _ types.Tempora
 	return productMoveRun{id: "wf_1"}, nil
 }
 
-// cachedFeatureRepo answers ListByIDs from a copy of the feature another server cached.
-type cachedFeatureRepo struct {
+// staleFeatureRepo answers ListByIDs from a server's cache and List from a read replica, both behind the last change.
+type staleFeatureRepo struct {
 	feature.Repository
-	cached *feature.Feature
+	stale *feature.Feature
 }
 
-func (r cachedFeatureRepo) ListByIDs(context.Context, []string) ([]*feature.Feature, error) {
-	return []*feature.Feature{r.cached}, nil
+func (r staleFeatureRepo) ListByIDs(context.Context, []string) ([]*feature.Feature, error) {
+	return []*feature.Feature{r.stale}, nil
+}
+
+func (r staleFeatureRepo) List(ctx context.Context, filter *types.FeatureFilter) ([]*feature.Feature, error) {
+	if types.ShouldForceWriter(ctx) {
+		return r.Repository.List(ctx, filter)
+	}
+	return []*feature.Feature{r.stale}, nil
 }
 
 func TestProductService(t *testing.T) {
@@ -789,14 +796,14 @@ func (s *ProductServiceSuite) TestMoveProductPrices() {
 	}))
 	s.Equal("prod_next", products()[version.ID], "a run leaves an item that was changed again since")
 
-	cached := *f
-	cached.ProductID = "prod_old"
+	stale := *f
+	stale.ProductID = "prod_old"
 	s.Require().NoError(s.featureRepo.SetProduct(s.ctx, []string{f.ID}, "prod_fixed"))
-	s.params.FeatureRepo = cachedFeatureRepo{Repository: s.featureRepo, cached: &cached}
+	s.params.FeatureRepo = staleFeatureRepo{Repository: s.featureRepo, stale: &stale}
 	s.Require().NoError(NewProductService(s.params).MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
 		ProductID: "prod_fixed", FromProductID: "prod_new", FeatureIDs: []string{f.ID},
 	}))
-	s.Equal("prod_fixed", products()[noProduct.ID], "a second change moves the prices while a server still caches the first product")
+	s.Equal("prod_fixed", products()[noProduct.ID], "a second change moves the prices while the cache and the replica still show the first product")
 }
 
 func (s *ProductServiceSuite) TestMoveProductInvoicesAndJournal() {
