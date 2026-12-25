@@ -57,10 +57,6 @@ type PriceService interface {
 	// and returns detailed information about the calculation
 	CalculateCostWithBreakup(ctx context.Context, price *price.Price, quantity decimal.Decimal, round bool) dto.CostBreakup
 
-	// CalculateCostSheetPrice calculates the cost for a given price and quantity
-	// specifically for costsheet calculations
-	CalculateCostSheetPrice(ctx context.Context, price *price.Price, quantity decimal.Decimal) decimal.Decimal
-
 	GetByLookupKey(ctx context.Context, lookupKey string) (*dto.PriceResponse, error)
 }
 
@@ -1740,15 +1736,6 @@ func (s *priceService) calculateTieredCostWithBreakup(ctx context.Context, price
 	}
 
 	return result
-}
-
-// CalculateCostSheetPrice calculates the cost for a given price and quantity
-// specifically for costsheet calculations. This is similar to CalculateCost
-// but may have specific rules for costsheet pricing.
-func (s *priceService) CalculateCostSheetPrice(ctx context.Context, price *price.Price, quantity decimal.Decimal) decimal.Decimal {
-	// For now, we'll use the same calculation as CalculateCost
-	// In the future, we can add costsheet-specific pricing rules here
-	return s.CalculateCost(ctx, price, quantity)
 }
 
 // validateBucketSizeAgainstMeter enforces the two bucketing rules that need the
