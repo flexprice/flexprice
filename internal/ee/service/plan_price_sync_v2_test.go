@@ -338,7 +338,7 @@ func (s *PlanPriceSyncV2Suite) TestSyncLatestKeepsStoredCopiesOutOfReads() {
 				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 			}
 			s.Require().NoError(stores.SubscriptionRepo.Create(ctx, sub))
-			wantID, err := subscription.ProjectedLineItemID(id, priceID)
+			wantID, err := sub.ProjectedLineItemID(priceID)
 			s.Require().NoError(err)
 			for _, wantCreated := range []int{1, 0} {
 				result, err := tc.sync(ctx, "plan_sync")

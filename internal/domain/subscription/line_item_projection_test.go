@@ -193,3 +193,142 @@ func TestPlanAdvancePriceWaitsForActualMultiDayRenewal(t *testing.T) {
 		})
 	}
 }
+
+func TestLineItemsStartWithThePlan(t *testing.T) {
+	signup := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	moved := signup.AddDate(0, 0, 10)
+	sub := Subscription{
+		PricingMode: types.SubscriptionPricingLatest, ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
+		PlanID: "plan", PlanStartedAt: &moved, Currency: "usd", Timezone: "UTC",
+		StartDate: signup, BillingAnchor: signup, CurrentPeriodStart: signup, CurrentPeriodEnd: signup.AddDate(0, 1, 0),
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1,
+	}
+	daysIn := func(days int) *time.Time { return new(signup.AddDate(0, 0, days)) }
+
+	for _, tc := range []struct {
+		name       string
+		period     types.BillingPeriod
+		cadence    types.InvoiceCadence
+		start, end *time.Time
+		wantStart  *time.Time
+		wantEnd    *time.Time
+	}{
+		{"fee published before the change", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceAdvance, nil, nil, &moved, nil},
+		{"fee replaced before the change", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceAdvance, nil, daysIn(5), nil, nil},
+		{"fee replaced after the change stays until renewal", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceAdvance, nil, daysIn(20), &moved, daysIn(30)},
+		{"fee published after the change waits for renewal", types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceAdvance, daysIn(20), nil, daysIn(30), nil},
+		{"setup fee on sale at the change", types.BILLING_PERIOD_ONETIME, types.InvoiceCadenceAdvance, daysIn(5), nil, &moved, new(moved.Add(time.Second))},
+		{"setup fee added after the change", types.BILLING_PERIOD_ONETIME, types.InvoiceCadenceAdvance, daysIn(20), nil, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines, err := sub.LineItemsFromPlanPrices([]*price.Price{{
+				ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+				EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: sub.PlanID, Currency: sub.Currency,
+				Type: types.PRICE_TYPE_FIXED, BillingPeriod: tc.period, BillingPeriodCount: 1, InvoiceCadence: tc.cadence,
+				StartDate: tc.start, EndDate: tc.end, BaseModel: types.BaseModel{Status: types.StatusPublished},
+			}}, "Growth", nil)
+			require.NoError(t, err)
+			if tc.wantStart == nil {
+				require.Empty(t, lines)
+				return
+			}
+			require.Len(t, lines, 1)
+			require.Equal(t, *tc.wantStart, lines[0].StartDate)
+			require.Equal(t, types.ToNillableTime(lines[0].EndDate), tc.wantEnd)
+		})
+	}
+}
+
+// The same rate on the same subscription is a different charge each time the plan starts.
+func TestProjectedLineItemIDDiffersPerPlanStart(t *testing.T) {
+	first := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	second := first.Add(time.Microsecond)
+	rate := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	owner := Subscription{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)}
+
+	seen := make(map[string]bool)
+	for _, startedAt := range []*time.Time{nil, &first, &second} {
+		owner.PlanStartedAt = startedAt
+		id, err := owner.ProjectedLineItemID(rate)
+		require.NoError(t, err)
+		require.Len(t, id, 48)
+		require.Equal(t, owner.ID, ProjectedLineItemOwnerID(id))
+		seen[id] = true
+
+		inAnotherZone := owner
+		if startedAt != nil {
+			inAnotherZone.PlanStartedAt = new(startedAt.In(time.FixedZone("IST", 19800)))
+		}
+		again, err := inAnotherZone.ProjectedLineItemID(rate)
+		require.NoError(t, err)
+		require.Equal(t, id, again)
+	}
+	require.Len(t, seen, 3)
+}
+
+func TestBillingPeriodAnchorAfterAPlanChange(t *testing.T) {
+	signup := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+	at := func(day, hour int) time.Time { return time.Date(2026, 4, day, hour, 0, 0, 0, time.UTC) }
+	moved := at(8, 15)
+	betweenSeconds := moved.Add(500 * time.Millisecond)
+	for _, tc := range []struct {
+		name                       string
+		period                     types.BillingPeriod
+		count                      int
+		moved, anchor, periodStart time.Time
+		renewals                   []time.Time
+	}{
+		{"cycle kept", types.BILLING_PERIOD_DAILY, 3, moved, signup, at(7, 9), []time.Time{at(10, 9), at(13, 9)}},
+		{"cycle restarted at the change", types.BILLING_PERIOD_DAILY, 3, moved, moved, moved, []time.Time{at(11, 15), at(14, 15)}},
+		{"daily cycle restarted between two seconds", types.BILLING_PERIOD_DAILY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(9, 15), at(10, 15)}},
+		{"weekly cycle restarted between two seconds", types.BILLING_PERIOD_WEEKLY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(15, 15), at(22, 15)}},
+		{"monthly cycle restarted between two seconds", types.BILLING_PERIOD_MONTHLY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(8, 15).AddDate(0, 1, 0)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sub := Subscription{
+				PricingMode: types.SubscriptionPricingLatest, StartDate: signup, PlanStartedAt: &tc.moved, Timezone: "UTC",
+				BillingAnchor: tc.anchor, CurrentPeriodStart: tc.periodStart,
+				BillingPeriod: tc.period, BillingPeriodCount: tc.count,
+			}
+			anchor, err := sub.BillingPeriodAnchor()
+			require.NoError(t, err)
+			grid, err := types.NewBillingPeriodGrid(anchor, sub.BillingPeriod, sub.BillingPeriodCount, sub.Timezone)
+			require.NoError(t, err)
+
+			periodStart := tc.periodStart
+			for _, renewal := range tc.renewals {
+				billedAt, err := types.NextBillingDate(&types.NextBillingDateParams{
+					CurrentPeriodStart: periodStart, BillingAnchor: tc.anchor, Unit: tc.count, Period: tc.period, Timezone: "UTC",
+				})
+				require.NoError(t, err)
+				require.Equal(t, renewal, billedAt)
+				require.Equal(t, renewal, types.FullBillingPeriod(renewal, grid).Start)
+				periodStart = billedAt
+			}
+		})
+	}
+}
+
+func TestPlanChargesUntil(t *testing.T) {
+	signup := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	day := func(n int) time.Time { return signup.AddDate(0, 0, n) }
+	sub := Subscription{StartDate: signup, PlanStartedAt: new(day(10))}
+	next := "slp1_next"
+	history := []*SubscriptionLineItem{
+		{ID: "previous plan", StartDate: signup, EndDate: day(10)},
+		{ID: "ended earlier", StartDate: day(10), EndDate: day(15), SuccessorLineItemID: &next},
+		{ID: "open", StartDate: day(15), SuccessorLineItemID: &next},
+		{ID: "ends later", StartDate: day(10), EndDate: day(30), SuccessorLineItemID: &next},
+		{ID: "ends at the change", StartDate: day(10), EndDate: day(20), SuccessorLineItemID: &next},
+		{ID: "starts at the change", StartDate: day(20)},
+	}
+
+	closed := sub.PlanChargesUntil(history, day(20))
+	require.Equal(t, []*SubscriptionLineItem{
+		{ID: "ended earlier", StartDate: day(10), EndDate: day(15), SuccessorLineItemID: &next},
+		{ID: "open", StartDate: day(15), EndDate: day(20)},
+		{ID: "ends later", StartDate: day(10), EndDate: day(20)},
+		{ID: "ends at the change", StartDate: day(10), EndDate: day(20)},
+	}, closed)
+	require.True(t, history[2].EndDate.IsZero(), "the history itself must not change")
+}

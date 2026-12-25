@@ -207,13 +207,16 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 
 	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" {
 		item, _, err := r.lookupProjectedLineItem(ctx, owner, id)
-		if err != nil {
+		if err == nil {
+			SetSpanSuccess(span)
+			return item, nil
+		}
+
+		// A subscription moved to Manual keeps the charges its plan changes closed as ordinary rows.
+		if !ierr.IsNotFound(err) {
 			SetSpanError(span, err)
 			return nil, err
 		}
-
-		SetSpanSuccess(span)
-		return item, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -464,6 +467,37 @@ func (r *subscriptionLineItemRepository) BulkTerminate(ctx context.Context, subs
 	return affected, nil
 }
 
+func (r *subscriptionLineItemRepository) ArchivePlanCopies(ctx context.Context, subscriptionID string) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "archive_plan_copies", map[string]any{
+		"subscription_id": subscriptionID,
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).SubscriptionLineItem.Update().
+		Where(
+			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
+			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+			subscriptionlineitem.SubscriptionID(subscriptionID),
+			subscriptionlineitem.Status(string(types.StatusPublished)),
+			subscriptionlineitem.EntityTypeEQ(types.InvoiceLineItemEntityTypePlan),
+			subscriptionlineitem.Not(closedByPlanChange()),
+		).
+		SetStatus(string(types.StatusArchived)).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to archive stored plan charges").
+			WithReportableDetails(map[string]any{"subscription_id": subscriptionID}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
+}
+
 // Delete deletes a subscription line item
 func (r *subscriptionLineItemRepository) Delete(ctx context.Context, id string) error {
 	// Start a span for this repository operation
@@ -658,17 +692,14 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" {
 		item, lines, err := r.lookupProjectedLineItem(ctx, owner, id)
-		if err != nil {
+		if err == nil {
+			SetSpanSuccess(span)
+			return linkedVersions(item, lines), nil
+		}
+		if !ierr.IsNotFound(err) {
 			SetSpanError(span, err)
 			return nil, err
 		}
-
-		root := item.Price.GetRootPriceID()
-		history := lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool {
-			return line.Price.GetRootPriceID() == root
-		})
-		SetSpanSuccess(span)
-		return history, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -739,6 +770,21 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 	SetSpanSuccess(span)
 	return subscription.GetLineItemFromEntList(items), nil
+}
+
+// linkedVersions returns the lines item reaches through its predecessor and successor links, itself
+// included, in the order given. A return to an earlier plan bills the same prices again without a link.
+func linkedVersions(item *subscription.SubscriptionLineItem, lines []*subscription.SubscriptionLineItem) []*subscription.SubscriptionLineItem {
+	linesByID := lo.KeyBy(lines, func(line *subscription.SubscriptionLineItem) string { return line.ID })
+	linked := map[string]bool{item.ID: true}
+	for previous := linesByID[lo.FromPtr(item.PredecessorLineItemID)]; previous != nil && !linked[previous.ID]; previous = linesByID[lo.FromPtr(previous.PredecessorLineItemID)] {
+		linked[previous.ID] = true
+	}
+	for next := linesByID[lo.FromPtr(item.SuccessorLineItemID)]; next != nil && !linked[next.ID]; next = linesByID[lo.FromPtr(next.SuccessorLineItemID)] {
+		linked[next.ID] = true
+	}
+
+	return lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool { return linked[line.ID] })
 }
 
 func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
@@ -1010,10 +1056,10 @@ func (o SubscriptionLineItemQueryOptions) ApplyEnvironmentFilter(ctx context.Con
 }
 
 func (o SubscriptionLineItemQueryOptions) ApplyStatusFilter(query SubscriptionLineItemQuery, status string) SubscriptionLineItemQuery {
-	if status != "" {
-		return query.Where(subscriptionlineitem.Status(status))
+	if status == "" {
+		return query.Where(subscriptionlineitem.Status(string(types.StatusPublished)))
 	}
-	return query
+	return query.Where(subscriptionlineitem.Status(status))
 }
 
 func (o SubscriptionLineItemQueryOptions) ApplySortFilter(query SubscriptionLineItemQuery, field string, order string) SubscriptionLineItemQuery {

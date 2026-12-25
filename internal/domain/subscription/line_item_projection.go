@@ -1,7 +1,9 @@
 package subscription
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"slices"
 	"strings"
 	"time"
@@ -14,12 +16,14 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-const projectedLineItemIDPrefix = "slp1_"
+// ProjectedLineItemIDPrefix marks charges resolved from plan prices. A stored row carries it only
+// once a plan change has closed the charge.
+const ProjectedLineItemIDPrefix = "slp1_"
 
 // ProjectedLineItemOwnerID extracts the subscription ID for a scoped lookup. Callers must
 // match the entire ID against a resolved line before returning it.
 func ProjectedLineItemOwnerID(id string) string {
-	token, ok := strings.CutPrefix(id, projectedLineItemIDPrefix)
+	token, ok := strings.CutPrefix(id, ProjectedLineItemIDPrefix)
 	if !ok || len(token) != 43 {
 		return ""
 	}
@@ -33,9 +37,10 @@ func ProjectedLineItemOwnerID(id string) string {
 }
 
 // ProjectedLineItemID identifies a specific rate version, even after it leaves the current schedule.
-func ProjectedLineItemID(subID, priceID string) (string, error) {
+// A return to an earlier plan bills the same rates again, so the time of a plan change is part of the ID.
+func (s *Subscription) ProjectedLineItemID(priceID string) (string, error) {
 	var idBytes [32]byte
-	for i, part := range []struct{ id, prefix string }{{subID, types.UUID_PREFIX_SUBSCRIPTION}, {priceID, types.UUID_PREFIX_PRICE}} {
+	for i, part := range []struct{ id, prefix string }{{s.ID, types.UUID_PREFIX_SUBSCRIPTION}, {priceID, types.UUID_PREFIX_PRICE}} {
 		id, err := ulid.ParseStrict(strings.TrimPrefix(part.id, part.prefix+"_"))
 		if err != nil || part.id != part.prefix+"_"+id.String() {
 			return "", ierr.NewError("invalid identifier for plan pricing").WithHint("Latest pricing requires standard subscription and price IDs.").Mark(ierr.ErrValidation)
@@ -43,22 +48,44 @@ func ProjectedLineItemID(subID, priceID string) (string, error) {
 		copy(idBytes[16*i:], id[:])
 	}
 
-	return projectedLineItemIDPrefix + base64.RawURLEncoding.EncodeToString(idBytes[:]), nil
+	if s.PlanStartedAt != nil {
+		digest := sha256.Sum256(binary.BigEndian.AppendUint64(idBytes[16:], uint64(s.PlanStartedAt.UnixMicro())))
+		copy(idBytes[16:], digest[:])
+	}
+
+	return ProjectedLineItemIDPrefix + base64.RawURLEncoding.EncodeToString(idBytes[:]), nil
+}
+
+// currentPlanStart is when the current plan's prices begin to apply.
+func (s *Subscription) currentPlanStart() time.Time {
+	if s.PlanStartedAt == nil {
+		return s.StartDate
+	}
+
+	return *s.PlanStartedAt
 }
 
 // BillingPeriodAnchor aligns Latest prices and usage reports with renewals.
 // For multi-day and multi-week cycles, the calendar anchor gives the clock
 // and weekday. The first renewal sets the phase of the repeating cycle.
 func (s *Subscription) BillingPeriodAnchor() (time.Time, error) {
-	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
+	if s.PricingMode != types.SubscriptionPricingLatest ||
+		s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
 		return s.BillingAnchor, nil
 	}
-	if s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
-		return s.BillingAnchor, nil
+	if s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
+		// A plan change can put the anchor between two seconds. Renewals drop the fraction.
+		return s.BillingAnchor.Truncate(time.Second), nil
+	}
+
+	// A plan change can restart the cycle, which leaves the signup date off its phase.
+	cycleStart := s.StartDate
+	if s.PlanStartedAt != nil {
+		cycleStart = s.CurrentPeriodStart
 	}
 
 	params := types.NextBillingDateParams{
-		CurrentPeriodStart: s.StartDate,
+		CurrentPeriodStart: cycleStart,
 		BillingAnchor:      s.BillingAnchor,
 		Unit:               s.BillingPeriodCount,
 		Period:             s.BillingPeriod,
@@ -93,9 +120,10 @@ func (s *Subscription) LineItemsFromPlanPrices(prices []*price.Price, planName s
 		return nil, err
 	}
 
+	planStart := s.currentPlanStart()
 	periodStartOnOrAfter := func(t time.Time) time.Time {
-		if !t.After(s.StartDate) {
-			return s.StartDate
+		if !t.After(planStart) {
+			return planStart
 		}
 
 		period := types.FullBillingPeriod(t, grid)
@@ -146,6 +174,24 @@ func (s *Subscription) LineItemsFromPlanPrices(prices []*price.Price, planName s
 	}
 
 	return lines, nil
+}
+
+// PlanChargesUntil returns the current plan's charges from a full history, ended at t if they were
+// still open. They keep their IDs, which invoices already refer to. A successor due at t or later
+// never takes effect, so the link to it goes.
+func (s *Subscription) PlanChargesUntil(history []*SubscriptionLineItem, t time.Time) []*SubscriptionLineItem {
+	var charges []*SubscriptionLineItem
+	for _, item := range history {
+		if item.StartDate.Before(s.currentPlanStart()) || !item.StartDate.Before(t) {
+			continue
+		}
+		if item.EndDate.IsZero() || !item.EndDate.Before(t) {
+			item = NewSubscriptionLineItemBuilder(item).WithEndDate(t).WithSuccessorLineItemID(nil).Build()
+		}
+		charges = append(charges, item)
+	}
+
+	return charges
 }
 
 // MatchesPlanPrice checks whether a published plan price applies to this subscription.
@@ -206,9 +252,10 @@ func ValidateLatestPlanPrice(p *price.Price) error {
 
 func (s *Subscription) lineItemFromPlanPrice(p *price.Price, planName, meterName string, periodStartOnOrAfter func(time.Time) time.Time) (*SubscriptionLineItem, error) {
 	oneTime := p.BillingPeriod == types.BILLING_PERIOD_ONETIME
+	planStart := s.currentPlanStart()
 	start := s.alignPriceDateToSignup(p.StartDate)
 	end := s.alignPriceDateToSignup(p.EndDate)
-	if !end.IsZero() && !end.After(s.StartDate) || oneTime && start.After(s.StartDate) {
+	if !end.IsZero() && !end.After(planStart) || oneTime && start.After(planStart) {
 		return nil, nil
 	}
 
@@ -216,8 +263,8 @@ func (s *Subscription) lineItemFromPlanPrice(p *price.Price, planName, meterName
 		return nil, err
 	}
 
-	if start.Before(s.StartDate) {
-		start = s.StartDate
+	if start.Before(planStart) {
+		start = planStart
 	}
 
 	if oneTime {
@@ -243,7 +290,7 @@ func (s *Subscription) lineItemFromPlanPrice(p *price.Price, planName, meterName
 		return nil, nil
 	}
 
-	id, err := ProjectedLineItemID(s.ID, p.ID)
+	id, err := s.ProjectedLineItemID(p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -301,6 +348,7 @@ func (s *Subscription) LineItemsSincePeriodStart(lines []*SubscriptionLineItem) 
 func (li *SubscriptionLineItem) MatchesProjectionFilter(f *types.SubscriptionLineItemFilter) bool {
 	return (f.IDAfter == "" || li.ID > f.IDAfter) &&
 		(len(f.SubscriptionLineItemIDs) == 0 || slices.Contains(f.SubscriptionLineItemIDs, li.ID)) &&
+		(len(f.EntityIDs) == 0 || slices.Contains(f.EntityIDs, li.EntityID)) &&
 		(len(f.PriceIDs) == 0 || slices.Contains(f.PriceIDs, li.PriceID)) &&
 		(len(f.PriceTypes) == 0 || slices.Contains(f.PriceTypes, li.PriceType)) &&
 		(len(f.MeterIDs) == 0 || slices.Contains(f.MeterIDs, li.MeterID)) &&

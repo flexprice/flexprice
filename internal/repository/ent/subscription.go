@@ -415,9 +415,9 @@ func storedPaymentTerms(sub *domainSub.Subscription) (*types.PaymentTerms, error
 	return &terms, nil
 }
 
-// UpdatePlan writes plan_id and nothing else, so a plan move can never ride along
+// UpdatePlan writes the plan and its start and nothing else, so a plan move can never ride along
 // with an unrelated update carrying a stale (possibly cached) subscription.
-func (r *subscriptionRepository) UpdatePlan(ctx context.Context, id string, planID string) error {
+func (r *subscriptionRepository) UpdatePlan(ctx context.Context, id, planID string, startedAt time.Time) error {
 	span := StartRepositorySpan(ctx, "subscription", "update_plan", map[string]interface{}{
 		"subscription_id": id,
 		"plan_id":         planID,
@@ -439,6 +439,7 @@ func (r *subscriptionRepository) UpdatePlan(ctx context.Context, id string, plan
 			subscription.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
 		SetPlanID(planID).
+		SetPlanStartedAt(startedAt).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
 		SaveReturning(ctx)
@@ -1736,7 +1737,8 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 			subscriptionlineitem.Status(string(types.StatusPublished)),
 			subscriptionlineitem.PriceIDEQ(scopeID),
 		)
-		projected := matchesPlanPriceFilter(ctx, &types.SubscriptionLineItemFilter{PriceIDs: []string{scopeID}})
+		byPrice := &types.SubscriptionLineItemFilter{PriceIDs: []string{scopeID}}
+		projected := subscription.Or(matchesPlanPriceFilter(ctx, byPrice), hasClosedPlanCharge(ctx, byPrice))
 
 		query = query.Where(
 			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),

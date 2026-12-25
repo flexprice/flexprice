@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
@@ -125,7 +126,7 @@ func (s *PlanSwapEnablementSuite) swapPlan(toPlanID string) {
 
 	// UpdatePlan, not Update: the repository writes plan_id only through this method so
 	// a plan move cannot ride along with an unrelated write.
-	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, toPlanID))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, toPlanID, clock.Now()))
 }
 
 func (s *PlanSwapEnablementSuite) staleForPlan(planID string) ([]string, []planpricesync.PlanLineItemCreationDelta) {

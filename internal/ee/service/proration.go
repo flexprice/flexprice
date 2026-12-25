@@ -267,7 +267,7 @@ func (s *prorationService) includePrepaidVersions(ctx context.Context, sub *subs
 			continue
 		}
 
-		id, err := subscription.ProjectedLineItemID(sub.ID, rate.ID)
+		id, err := sub.ProjectedLineItemID(rate.ID)
 		if err != nil {
 			return err
 		}

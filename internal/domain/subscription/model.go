@@ -299,6 +299,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		Timezone:             sub.Timezone,
 		ProrationBehavior:    types.ProrationBehavior(sub.ProrationBehavior),
 		PricingMode:          sub.PricingMode.Default(),
+		PlanStartedAt:        sub.PlanStartedAt,
 		LineItemGrouping:     types.LineItemGrouping(sub.LineItemGrouping),
 		EnableTrueUp:         sub.EnableTrueUp,
 		InvoicingCustomerID:  sub.InvoicingCustomerID,

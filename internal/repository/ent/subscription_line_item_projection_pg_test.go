@@ -72,7 +72,7 @@ func newPlanPricingFixture(t *testing.T) (*planPricingFixture, context.Context) 
  VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,'usd',$5,$5,$5,$6,'RECURRING','MONTHLY',1,'active','standalone',$7)`, id, tenant, env, planID, start, end, mode)
 	}
 	fixture.exec(t, ctx, `INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,price_id,quantity,currency,billing_period,subscription_id) VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,3,'usd','MONTHLY',$5)`, types.GenerateUUIDWithPrefix("subsli"), tenant, env, old, manual)
-	fixture.sr = NewSubscriptionRepository(client, log, nil)
+	fixture.sr = NewSubscriptionRepository(client, log, newFakeRedisCache())
 	fixture.lr = NewSubscriptionLineItemRepository(client, log)
 	fixture.planID, fixture.manual, fixture.latest = planID, manual, latest
 	fixture.old, fixture.newID = old, newID
@@ -93,6 +93,10 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"grant eligibility by plan and add-on", (*planPricingFixture).grantOwners},
 		{"sync maintains both modes", (*planPricingFixture).sync},
 		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
+		{"charges closed by a plan change", (*planPricingFixture).closedCharges},
+		{"a plan change during the read", (*planPricingFixture).changeDuringRead},
+		{"stored charges after a plan change", (*planPricingFixture).storedAfterPlanChange},
+		{"charge history after returning to a plan", (*planPricingFixture).historyAfterReturning},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
 		{"price end becomes visible outside the transaction only after commit", (*planPricingFixture).cache},
 	} {
@@ -507,4 +511,187 @@ func (p *planPricingFixture) grantOwners(t *testing.T, ctx context.Context) {
 	count, err := p.sr.Count(ctx, filter)
 	require.NoError(t, err)
 	require.Zero(t, count)
+}
+
+// changePlan moves the Latest subscription to a new plan 20 days in, as the service does, and withdraws
+// the old plan's prices. It returns the charge that was open and the new plan's price.
+func (p *planPricingFixture) changePlan(t *testing.T, ctx context.Context) (closed *subscription.SubscriptionLineItem, nextPrice string) {
+	t.Helper()
+	nextPlan, nextPrice := types.GenerateUUIDWithPrefix("plan"), types.GenerateUUIDWithPrefix("price")
+	p.exec(t, ctx, "INSERT INTO plans (id, tenant_id, environment_id, status, created_at, updated_at, name) VALUES ($1,$2,$3,'published',now(),now(),'Scale')", nextPlan, p.tenant, p.env)
+	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
+ VALUES ($1,$2,$3,'published',now(),now(),300,'usd','FIXED','MONTHLY',1,'FLAT_FEE','PLAN',$4,$5,'ADVANCE')`, nextPrice, p.tenant, p.env, nextPlan, p.start)
+
+	owner, err := p.sr.Get(ctx, p.latest)
+	require.NoError(t, err)
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.SubscriptionIDs = []string{p.latest}
+	history, err := p.lr.List(ctx, filter)
+	require.NoError(t, err)
+	at := p.start.AddDate(0, 0, 20)
+	charges := owner.PlanChargesUntil(history, at)
+	require.Len(t, charges, 1, "the replacement starts at the next renewal")
+
+	require.NoError(t, p.client.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := p.sr.GetForUpdate(txCtx, p.latest); err != nil {
+			return err
+		}
+		if err := p.lr.CreateBulk(txCtx, charges); err != nil {
+			return err
+		}
+		return p.sr.UpdatePlan(txCtx, p.latest, nextPlan, at)
+	}))
+	p.exec(t, ctx, "UPDATE prices SET status='archived', end_date=$1 WHERE entity_id=$2 AND environment_id=$3", p.start.AddDate(0, 0, 1), p.planID, p.env)
+	return charges[0], nextPrice
+}
+
+func (p *planPricingFixture) closedCharges(t *testing.T, ctx context.Context) {
+	closed, nextPrice := p.changePlan(t, ctx)
+	otherEnv := "env_" + types.GenerateUUID()
+	t.Cleanup(func() {
+		p.exec(t, context.WithoutCancel(ctx), "DELETE FROM subscription_line_items WHERE environment_id=$1", otherEnv)
+	})
+	p.exec(t, ctx, `INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,price_id,quantity,currency,billing_period,subscription_id,end_date)
+ VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,1,'usd','MONTHLY',$5,$6)`, "slp1_other_env", p.tenant, otherEnv, p.old, p.latest, closed.EndDate)
+
+	owner, lines, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.True(t, owner.PlanStartedAt.Equal(closed.EndDate))
+	require.Len(t, lines, 2)
+	require.Equal(t, closed.ID, lines[0].ID)
+	require.Equal(t, p.planID, lines[0].EntityID)
+	require.True(t, lines[0].EndDate.Equal(closed.EndDate))
+	require.Equal(t, "100", lines[0].Price.Amount.String(), "a withdrawn price still rates what it covered")
+	require.Equal(t, nextPrice, lines[1].PriceID)
+	require.True(t, lines[1].StartDate.Equal(closed.EndDate))
+
+	found, err := p.lr.Get(ctx, closed.ID)
+	require.NoError(t, err)
+	require.Equal(t, p.old, found.PriceID)
+	for name, outsider := range map[string]context.Context{
+		"environment": types.SetEnvironmentID(ctx, otherEnv), "tenant": types.SetTenantID(ctx, "another"),
+	} {
+		_, err = p.lr.Get(outsider, closed.ID)
+		require.True(t, ierr.IsNotFound(err), "%s: %v", name, err)
+	}
+
+	// A renewed subscription drops the old charge from billing but still finds it by plan and price.
+	p.exec(t, ctx, "UPDATE subscriptions SET current_period_start=$1 WHERE id=$2 AND environment_id=$3", p.end, p.latest, p.env)
+	_, lines, err = p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, lines, 1)
+	for _, tc := range []struct {
+		name   string
+		filter types.SubscriptionLineItemFilter
+		want   []string
+	}{
+		{"old plan", types.SubscriptionLineItemFilter{EntityIDs: []string{p.planID}}, []string{closed.ID}},
+		{"old price", types.SubscriptionLineItemFilter{PriceIDs: []string{p.old}, PriceTypes: []types.PriceType{types.PRICE_TYPE_FIXED}}, []string{closed.ID}},
+		{"price that never applied", types.SubscriptionLineItemFilter{PriceIDs: []string{p.newID}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, total, err := p.lr.ListWithCount(ctx, &tc.filter)
+			require.NoError(t, err)
+			require.Equal(t, len(tc.want), total)
+			require.Len(t, page, total)
+			for i, id := range tc.want {
+				require.Equal(t, id, page[i].ID)
+			}
+		})
+	}
+	ids, err := p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopePrice, p.old, "", 10)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{p.manual, p.latest}, ids)
+}
+
+// A plan change can commit after a reader loads the subscription and before it loads the closed charges. The
+// reader must see the charges of the plan it loaded once, not a second time as closed.
+func (p *planPricingFixture) changeDuringRead(t *testing.T, ctx context.Context) {
+	p.changePlan(t, ctx)
+	loaded, before, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, before, 2)
+
+	at := p.start.AddDate(0, 0, 25)
+	charges := loaded.PlanChargesUntil(before, at)
+	require.Len(t, charges, 1)
+	require.Equal(t, before[1].ID, charges[0].ID)
+	require.NoError(t, p.lr.CreateBulk(ctx, charges))
+	require.NoError(t, p.sr.UpdatePlan(ctx, p.latest, p.planID, at))
+
+	during, err := p.lr.ListBySubscription(ctx, loaded)
+	require.NoError(t, err)
+	require.Len(t, during, len(before))
+	for i, item := range during {
+		require.Equal(t, before[i].ID, item.ID)
+		require.True(t, before[i].EndDate.Equal(item.EndDate))
+	}
+
+	_, after, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, after, 2, "both earlier plans' charges are closed, and the plan it returned to has no prices left")
+	require.True(t, after[1].EndDate.Equal(at))
+}
+
+func (p *planPricingFixture) storedAfterPlanChange(t *testing.T, ctx context.Context) {
+	closed, _ := p.changePlan(t, ctx)
+	copied, addon := types.GenerateUUIDWithPrefix("subsli"), types.GenerateUUIDWithPrefix("subsli")
+	for id, entity := range map[string]string{copied: "plan", addon: "addon"} {
+		p.exec(t, ctx, `INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,entity_id,entity_type,price_id,quantity,currency,billing_period,subscription_id)
+ VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,$5,$6,1,'usd','MONTHLY',$7)`, id, p.tenant, p.env, p.planID, entity, p.old, p.latest)
+	}
+	require.NoError(t, p.lr.ArchivePlanCopies(types.SetEnvironmentID(ctx, "another"), p.latest))
+	require.NoError(t, p.lr.ArchivePlanCopies(types.SetTenantID(ctx, "another"), p.latest))
+
+	published := func() []string {
+		p.exec(t, ctx, "UPDATE subscriptions SET pricing_mode='manual' WHERE id=$1 AND environment_id=$2", p.latest, p.env)
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{p.latest}
+		items, err := p.lr.List(ctx, filter)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(items))
+		for _, item := range items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	require.ElementsMatch(t, []string{closed.ID, copied, addon}, published(), "another scope must archive nothing")
+	require.NoError(t, p.lr.ArchivePlanCopies(ctx, p.latest))
+	require.ElementsMatch(t, []string{closed.ID, addon}, published())
+
+	// Moved to Manual, the subscription keeps the closed charge as an ordinary row under the same ID.
+	found, err := p.lr.Get(ctx, closed.ID)
+	require.NoError(t, err)
+	require.True(t, found.EndDate.Equal(closed.EndDate))
+	lineage, err := p.lr.ListLineage(ctx, closed.ID)
+	require.NoError(t, err)
+	require.Len(t, lineage, 1)
+}
+
+// Back on its first plan the subscription bills the same prices again, but as new charges with their own history.
+func (p *planPricingFixture) historyAfterReturning(t *testing.T, ctx context.Context) {
+	closed, _ := p.changePlan(t, ctx)
+	replacedAt := p.start.AddDate(0, 0, 28)
+	p.exec(t, ctx, "UPDATE prices SET status='published', end_date=$1 WHERE id=$2 AND environment_id=$3", replacedAt, p.old, p.env)
+	p.exec(t, ctx, "UPDATE prices SET status='published', start_date=$1, end_date=NULL WHERE id=$2 AND environment_id=$3", replacedAt, p.newID, p.env)
+	require.NoError(t, p.sr.UpdatePlan(ctx, p.latest, p.planID, p.start.AddDate(0, 0, 25)))
+
+	_, lines, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, lines, 3)
+	require.Equal(t, []string{p.old, p.old, p.newID}, []string{lines[0].PriceID, lines[1].PriceID, lines[2].PriceID})
+	reopened, replacement := lines[1].ID, lines[2].ID
+	for id, want := range map[string][]string{
+		closed.ID:   {closed.ID},
+		reopened:    {reopened, replacement},
+		replacement: {reopened, replacement},
+	} {
+		history, err := p.lr.ListLineage(ctx, id)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(history))
+		for _, item := range history {
+			ids = append(ids, item.ID)
+		}
+		require.Equal(t, want, ids)
+	}
 }

@@ -415,7 +415,7 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 			Mark(ierr.ErrValidation)
 	}
 
-	// The ent repository does not write plan_id here (see UpdatePlan); a double
+	// The ent repository does not write the plan here (see UpdatePlan); a double
 	// that did would hide a caller writing a stale plan back.
 	existing, getErr := s.InMemoryStore.Get(ctx, sub.ID)
 	if getErr == nil && existing != nil && sub.ActivatedAt == nil {
@@ -424,6 +424,7 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 	stored := *sub
 	if getErr == nil && existing != nil {
 		stored.PlanID = existing.PlanID
+		stored.PlanStartedAt = existing.PlanStartedAt
 	}
 
 	err := s.InMemoryStore.Update(ctx, sub.ID, &stored)
@@ -446,7 +447,7 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 	return nil
 }
 
-func (s *InMemorySubscriptionStore) UpdatePlan(ctx context.Context, id string, planID string) error {
+func (s *InMemorySubscriptionStore) UpdatePlan(ctx context.Context, id, planID string, startedAt time.Time) error {
 	if planID == "" {
 		return ierr.NewError("plan_id is required").
 			WithHint("A subscription cannot be moved to an empty plan").
@@ -460,6 +461,7 @@ func (s *InMemorySubscriptionStore) UpdatePlan(ctx context.Context, id string, p
 
 	updated := *sub
 	updated.PlanID = planID
+	updated.PlanStartedAt = &startedAt
 	return s.InMemoryStore.Update(ctx, id, &updated)
 }
 
