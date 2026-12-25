@@ -368,28 +368,34 @@ func (s *SubscriptionChangeV2Suite) TestLatestPlanChangeCannotPrecedeTheCurrentP
 	for _, tc := range []struct {
 		name        string
 		start       time.Time
+		changedAt   time.Time
 		effectiveAt time.Time
 		changeAt    *types.ScheduleType
 	}{
-		{"timed before a change that committed first", startedAt.AddDate(0, 0, -10), startedAt.Add(-time.Second), nil},
-		{"timed with a change that committed first", startedAt.AddDate(0, 0, -10), startedAt, nil},
-		{"at a period end that already passed", startedAt.AddDate(0, 0, -40), clock.Now(), lo.ToPtr(types.ScheduleTypePeriodEnd)},
+		{"timed before a change that committed first", startedAt.AddDate(0, 0, -10), startedAt, startedAt.Add(-time.Second), nil},
+		{"timed with a change that committed first", startedAt.AddDate(0, 0, -10), startedAt, startedAt, nil},
+		{"at a period end that already passed", startedAt.AddDate(0, 0, -40), startedAt, clock.Now(), lo.ToPtr(types.ScheduleTypePeriodEnd)},
+		{"before the subscription starts", startedAt.AddDate(0, 0, 10), time.Time{}, clock.Now(), nil},
+		{"as the subscription starts", startedAt.AddDate(0, 0, -10), time.Time{}, startedAt.AddDate(0, 0, -10), nil},
 	} {
 		s.Run(tc.name, func() {
 			s.SetupTest()
 			ctx := s.GetContext()
 			from, current, to := s.createPlan("From", "from"), s.createPlan("Current", "current"), s.createPlan("To", "to")
-			s.addPlanPrice(from, 30, nil)
+			// Latest cannot be paid in advance before it starts.
+			s.addPlanPrice(from, 30, func(p *price.Price) { p.InvoiceCadence = types.InvoiceCadenceArrear })
 			s.addPlanPrice(current, 60, nil)
 			s.addPlanPrice(to, 90, nil)
 			sub := s.subscribe(types.SubscriptionPricingLatest, from.ID, tc.start)
-			_, err := s.svc.ExecutePlanChange(ctx, sub.ID, s.changeRequest(current.ID, types.ProrationBehaviorNone), startedAt)
-			s.Require().NoError(err)
+			if !tc.changedAt.IsZero() {
+				_, err := s.svc.ExecutePlanChange(ctx, sub.ID, s.changeRequest(current.ID, types.ProrationBehaviorNone), tc.changedAt)
+				s.Require().NoError(err)
+			}
 			sub, history := s.reload(sub.ID), s.planHistory(sub)
 
 			req := s.changeRequest(to.ID, types.ProrationBehaviorNone)
 			req.ChangeAt = tc.changeAt
-			_, err = s.svc.ExecutePlanChange(ctx, sub.ID, req, tc.effectiveAt)
+			_, err := s.svc.ExecutePlanChange(ctx, sub.ID, req, tc.effectiveAt)
 			s.True(ierr.IsValidation(err), "%v", err)
 			s.Equal(sub, s.reload(sub.ID))
 			s.Equal(history, s.planHistory(sub))
