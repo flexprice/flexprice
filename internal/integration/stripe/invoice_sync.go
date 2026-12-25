@@ -619,11 +619,6 @@ func (s *InvoiceSyncService) getStripeCustomerID(ctx context.Context, customerID
 	return stripeCustomerID, nil
 }
 
-// GetExistingStripeMapping gets existing Stripe mapping for an invoice
-func (s *InvoiceSyncService) GetExistingStripeMapping(ctx context.Context, invoiceID string) (*entityintegrationmapping.EntityIntegrationMapping, error) {
-	return s.getExistingStripeMapping(ctx, invoiceID)
-}
-
 // GetStripeInvoiceID gets the Stripe invoice ID for a FlexPrice invoice
 func (s *InvoiceSyncService) GetStripeInvoiceID(ctx context.Context, flexpriceInvoiceID string) (string, error) {
 	mapping, err := s.getExistingStripeMapping(ctx, flexpriceInvoiceID)
