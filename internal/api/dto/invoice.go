@@ -1033,8 +1033,8 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 type InvoiceLineItemResponse struct {
 	invoice.InvoiceLineItem
 
-	// round_off is the part of amount added, or taken off when negative, to make up for rounding on the charge's invoices.
-	// The unit price times the quantity, rounded, plus round_off is the amount. Omitted when there is none.
+	// round_off is what amount differs by from the unit price times the quantity, rounded, on a fixed charge.
+	// It makes up for the cents rounding adds or loses across the charge's invoices. Omitted when there is none.
 	RoundOff *decimal.Decimal `json:"round_off,omitempty" swaggertype:"string"`
 
 	QuantityDisplay string `json:"quantity_display,omitempty"`
