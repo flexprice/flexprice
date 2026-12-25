@@ -268,29 +268,42 @@ func TestProjectedLineItemIDDiffersPerPlanStart(t *testing.T) {
 
 func TestBillingPeriodAnchorAfterAPlanChange(t *testing.T) {
 	signup := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
-	moved := time.Date(2026, 4, 8, 15, 0, 0, 0, time.UTC)
+	at := func(day, hour int) time.Time { return time.Date(2026, 4, day, hour, 0, 0, 0, time.UTC) }
+	moved := at(8, 15)
+	betweenSeconds := moved.Add(500 * time.Millisecond)
 	for _, tc := range []struct {
-		name                string
-		anchor, periodStart time.Time
-		renewals            []time.Time
+		name                       string
+		period                     types.BillingPeriod
+		count                      int
+		moved, anchor, periodStart time.Time
+		renewals                   []time.Time
 	}{
-		{"cycle kept", signup, time.Date(2026, 4, 7, 9, 0, 0, 0, time.UTC),
-			[]time.Time{time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC), time.Date(2026, 4, 13, 9, 0, 0, 0, time.UTC)}},
-		{"cycle restarted at the change", moved, moved,
-			[]time.Time{time.Date(2026, 4, 11, 15, 0, 0, 0, time.UTC), time.Date(2026, 4, 14, 15, 0, 0, 0, time.UTC)}},
+		{"cycle kept", types.BILLING_PERIOD_DAILY, 3, moved, signup, at(7, 9), []time.Time{at(10, 9), at(13, 9)}},
+		{"cycle restarted at the change", types.BILLING_PERIOD_DAILY, 3, moved, moved, moved, []time.Time{at(11, 15), at(14, 15)}},
+		{"daily cycle restarted between two seconds", types.BILLING_PERIOD_DAILY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(9, 15), at(10, 15)}},
+		{"weekly cycle restarted between two seconds", types.BILLING_PERIOD_WEEKLY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(15, 15), at(22, 15)}},
+		{"monthly cycle restarted between two seconds", types.BILLING_PERIOD_MONTHLY, 1, betweenSeconds, betweenSeconds, betweenSeconds, []time.Time{at(8, 15).AddDate(0, 1, 0)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sub := Subscription{
-				PricingMode: types.SubscriptionPricingLatest, StartDate: signup, PlanStartedAt: &moved, Timezone: "UTC",
+				PricingMode: types.SubscriptionPricingLatest, StartDate: signup, PlanStartedAt: &tc.moved, Timezone: "UTC",
 				BillingAnchor: tc.anchor, CurrentPeriodStart: tc.periodStart,
-				BillingPeriod: types.BILLING_PERIOD_DAILY, BillingPeriodCount: 3,
+				BillingPeriod: tc.period, BillingPeriodCount: tc.count,
 			}
 			anchor, err := sub.BillingPeriodAnchor()
 			require.NoError(t, err)
 			grid, err := types.NewBillingPeriodGrid(anchor, sub.BillingPeriod, sub.BillingPeriodCount, sub.Timezone)
 			require.NoError(t, err)
+
+			periodStart := tc.periodStart
 			for _, renewal := range tc.renewals {
+				billedAt, err := types.NextBillingDate(&types.NextBillingDateParams{
+					CurrentPeriodStart: periodStart, BillingAnchor: tc.anchor, Unit: tc.count, Period: tc.period, Timezone: "UTC",
+				})
+				require.NoError(t, err)
+				require.Equal(t, renewal, billedAt)
 				require.Equal(t, renewal, types.FullBillingPeriod(renewal, grid).Start)
+				periodStart = billedAt
 			}
 		})
 	}
@@ -306,6 +319,7 @@ func TestPlanChargesUntil(t *testing.T) {
 		{ID: "ended earlier", StartDate: day(10), EndDate: day(15), SuccessorLineItemID: &next},
 		{ID: "open", StartDate: day(15), SuccessorLineItemID: &next},
 		{ID: "ends later", StartDate: day(10), EndDate: day(30), SuccessorLineItemID: &next},
+		{ID: "ends at the change", StartDate: day(10), EndDate: day(20), SuccessorLineItemID: &next},
 		{ID: "starts at the change", StartDate: day(20)},
 	}
 
@@ -314,6 +328,7 @@ func TestPlanChargesUntil(t *testing.T) {
 		{ID: "ended earlier", StartDate: day(10), EndDate: day(15), SuccessorLineItemID: &next},
 		{ID: "open", StartDate: day(15), EndDate: day(20)},
 		{ID: "ends later", StartDate: day(10), EndDate: day(20)},
+		{ID: "ends at the change", StartDate: day(10), EndDate: day(20)},
 	}, closed)
 	require.True(t, history[2].EndDate.IsZero(), "the history itself must not change")
 }

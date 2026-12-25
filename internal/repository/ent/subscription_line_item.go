@@ -693,12 +693,8 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 	if owner := subscription.ProjectedLineItemOwnerID(id); owner != "" {
 		item, lines, err := r.lookupProjectedLineItem(ctx, owner, id)
 		if err == nil {
-			root := item.Price.GetRootPriceID()
-			history := lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool {
-				return line.Price.GetRootPriceID() == root
-			})
 			SetSpanSuccess(span)
-			return history, nil
+			return linkedVersions(item, lines), nil
 		}
 		if !ierr.IsNotFound(err) {
 			SetSpanError(span, err)
@@ -774,6 +770,21 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 	SetSpanSuccess(span)
 	return subscription.GetLineItemFromEntList(items), nil
+}
+
+// linkedVersions returns the lines item reaches through its predecessor and successor links, itself
+// included, in the order given. A return to an earlier plan bills the same prices again without a link.
+func linkedVersions(item *subscription.SubscriptionLineItem, lines []*subscription.SubscriptionLineItem) []*subscription.SubscriptionLineItem {
+	linesByID := lo.KeyBy(lines, func(line *subscription.SubscriptionLineItem) string { return line.ID })
+	linked := map[string]bool{item.ID: true}
+	for previous := linesByID[lo.FromPtr(item.PredecessorLineItemID)]; previous != nil && !linked[previous.ID]; previous = linesByID[lo.FromPtr(previous.PredecessorLineItemID)] {
+		linked[previous.ID] = true
+	}
+	for next := linesByID[lo.FromPtr(item.SuccessorLineItemID)]; next != nil && !linked[next.ID]; next = linesByID[lo.FromPtr(next.SuccessorLineItemID)] {
+		linked[next.ID] = true
+	}
+
+	return lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool { return linked[line.ID] })
 }
 
 func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {

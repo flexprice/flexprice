@@ -69,11 +69,13 @@ func (s *Subscription) currentPlanStart() time.Time {
 // For multi-day and multi-week cycles, the calendar anchor gives the clock
 // and weekday. The first renewal sets the phase of the repeating cycle.
 func (s *Subscription) BillingPeriodAnchor() (time.Time, error) {
-	if s.PricingMode != types.SubscriptionPricingLatest || s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
+	if s.PricingMode != types.SubscriptionPricingLatest ||
+		s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
 		return s.BillingAnchor, nil
 	}
-	if s.BillingPeriod != types.BILLING_PERIOD_DAILY && s.BillingPeriod != types.BILLING_PERIOD_WEEKLY {
-		return s.BillingAnchor, nil
+	if s.BillingPeriodCount <= 1 || s.BillingAnchor.Equal(s.StartDate) {
+		// A plan change can put the anchor between two seconds. Renewals drop the fraction.
+		return s.BillingAnchor.Truncate(time.Second), nil
 	}
 
 	// A plan change can restart the cycle, which leaves the signup date off its phase.
@@ -175,14 +177,15 @@ func (s *Subscription) LineItemsFromPlanPrices(prices []*price.Price, planName s
 }
 
 // PlanChargesUntil returns the current plan's charges from a full history, ended at t if they were
-// still open. They keep their IDs, which invoices already refer to.
+// still open. They keep their IDs, which invoices already refer to. A successor due at t or later
+// never takes effect, so the link to it goes.
 func (s *Subscription) PlanChargesUntil(history []*SubscriptionLineItem, t time.Time) []*SubscriptionLineItem {
 	var charges []*SubscriptionLineItem
 	for _, item := range history {
 		if item.StartDate.Before(s.currentPlanStart()) || !item.StartDate.Before(t) {
 			continue
 		}
-		if item.EndDate.IsZero() || item.EndDate.After(t) {
+		if item.EndDate.IsZero() || !item.EndDate.Before(t) {
 			item = NewSubscriptionLineItemBuilder(item).WithEndDate(t).WithSuccessorLineItemID(nil).Build()
 		}
 		charges = append(charges, item)

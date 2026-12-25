@@ -95,6 +95,7 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
 		{"charges closed by a plan change", (*planPricingFixture).closedCharges},
 		{"stored charges after a plan change", (*planPricingFixture).storedAfterPlanChange},
+		{"charge history after returning to a plan", (*planPricingFixture).historyAfterReturning},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
 		{"price end becomes visible outside the transaction only after commit", (*planPricingFixture).cache},
 	} {
@@ -635,4 +636,32 @@ func (p *planPricingFixture) storedAfterPlanChange(t *testing.T, ctx context.Con
 	lineage, err := p.lr.ListLineage(ctx, closed.ID)
 	require.NoError(t, err)
 	require.Len(t, lineage, 1)
+}
+
+// Back on its first plan the subscription bills the same prices again, but as new charges with their own history.
+func (p *planPricingFixture) historyAfterReturning(t *testing.T, ctx context.Context) {
+	closed, _ := p.changePlan(t, ctx)
+	replacedAt := p.start.AddDate(0, 0, 28)
+	p.exec(t, ctx, "UPDATE prices SET status='published', end_date=$1 WHERE id=$2 AND environment_id=$3", replacedAt, p.old, p.env)
+	p.exec(t, ctx, "UPDATE prices SET status='published', start_date=$1, end_date=NULL WHERE id=$2 AND environment_id=$3", replacedAt, p.newID, p.env)
+	require.NoError(t, p.sr.UpdatePlan(ctx, p.latest, p.planID, p.start.AddDate(0, 0, 25)))
+
+	_, lines, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, lines, 3)
+	require.Equal(t, []string{p.old, p.old, p.newID}, []string{lines[0].PriceID, lines[1].PriceID, lines[2].PriceID})
+	reopened, replacement := lines[1].ID, lines[2].ID
+	for id, want := range map[string][]string{
+		closed.ID:   {closed.ID},
+		reopened:    {reopened, replacement},
+		replacement: {reopened, replacement},
+	} {
+		history, err := p.lr.ListLineage(ctx, id)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(history))
+		for _, item := range history {
+			ids = append(ids, item.ID)
+		}
+		require.Equal(t, want, ids)
+	}
 }
