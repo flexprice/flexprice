@@ -51,6 +51,7 @@ func TestCallCounts(t *testing.T) {
 	assert.Equal(t, []string{"pay_1"}, gateway.chargeCalls)
 	assert.Equal(t, 0, gateway.calls)
 	assertions.Zero(gateway.calls)
+	assert.Equal(t, 1, gateway.calls, "attempt %d", 0) // want `warning: CL016: assert what the calls left behind`
 	gateway.AssertNumberOfCalls(t, "Refund", 0)
 }
 
@@ -61,5 +62,7 @@ func TestCalendar(t *testing.T) {
 	_ = time.Now().Truncate(24 * time.Hour)                        // want `warning: CL017: this gives another answer`
 	_ = now.AddDate(0, 0, -10)                                     // days are always as long
 	_ = now.Add(-time.Hour).Truncate(time.Second)                  // so are hours
-	_ = time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC).AddDate(0, 1, 0)
+
+	now = time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)
+	_ = now.AddDate(0, 1, 0) // no longer today
 }

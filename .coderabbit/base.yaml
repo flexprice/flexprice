@@ -41,9 +41,9 @@ reviews:
         environment_id. Billing entities: provider or connection use must be inside a ScopeTo* ctx.
     - path: "internal/**/*_test.go"
       instructions: >-
-        Ask for fewer and better tests, never more coverage. For each new test ask which mistake a customer would
-        notice, whether we would hotfix it, and whether a type, a lint or an existing test already catches it; if one
-        answer is no, ask for the test to go. Do not ask for tests of rare interleavings, malformed input our own
+        Ask for fewer and better tests, never more coverage. Keep a new test only if it catches a realistic mistake a
+        customer would notice, we would hotfix that mistake, and no type, lint or existing test already catches it.
+        Otherwise ask for the test to go. Do not ask for tests of rare interleavings, malformed input our own
         code never produces, or several unlikely conditions together. When a change makes features interact, ask for
         a step in a journey under internal/ee/journeys instead of another unit test. Flag a new test file when an
         existing file already covers the function; a new test when a row in an existing table would do; a test over

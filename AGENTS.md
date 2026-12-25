@@ -152,7 +152,7 @@ Checks you ran to convince yourself are evidence for the pull request, not tests
 - **Determinism.** No `time.Sleep`, no polling, no calendar arithmetic on today's date (CL017). Use a fixed date or a `synctest` bubble, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
 - **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix, as separate commits in that order, so the history shows the test failing before the change that makes it pass.
 
-`make lint-changed` prints how many cases and lines a branch adds. Past 10 cases or 200 lines it asks you to go through the three questions again; list what is left under `Tests kept` in the pull request.
+`make lint-changed` prints how many cases and lines of tests a branch adds, less those it removes. Past 10 cases or 200 lines it asks you to go through the three questions again; list what is left under `Tests kept` in the pull request.
 
 ## What review will check
 

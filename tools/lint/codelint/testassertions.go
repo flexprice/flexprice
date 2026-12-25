@@ -128,9 +128,11 @@ func (c *checker) countsCalls(assertion string, call *ast.CallExpr) bool {
 	return false
 }
 
-// expectsNone reports a literal 0 among the arguments. That nothing was charged or sent is an outcome of its own.
+// expectsNone reports a literal 0 among the compared values, which come before any message. That nothing was charged
+// or sent is an outcome of its own.
 func expectsNone(call *ast.CallExpr) bool {
-	return slices.ContainsFunc(call.Args, isZero)
+	compared := call.Args[:min(len(call.Args), 3)]
+	return slices.ContainsFunc(compared, isZero)
 }
 
 // counterName is the name behind spy.calls, len(spy.calls), calls.Load() and atomic.LoadInt32(&calls).
@@ -160,10 +162,11 @@ func (c *checker) checkWallClockCalendar(body *ast.BlockStmt) {
 		switch node := n.(type) {
 		case *ast.AssignStmt:
 			for i, rhs := range node.Rhs {
-				if i < len(node.Lhs) && len(node.Lhs) == len(node.Rhs) && c.readsRealNow(rhs, realNow) {
-					if name, ok := node.Lhs[i].(*ast.Ident); ok {
-						realNow[c.pass.TypesInfo.ObjectOf(name)] = true
-					}
+				if len(node.Lhs) != len(node.Rhs) {
+					break
+				}
+				if name, ok := node.Lhs[i].(*ast.Ident); ok {
+					realNow[c.pass.TypesInfo.ObjectOf(name)] = c.readsRealNow(rhs, realNow)
 				}
 			}
 		case *ast.CallExpr:

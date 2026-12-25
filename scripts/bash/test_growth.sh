@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Reports the tests a branch adds since the merge base with the given ref (default origin/develop) and, when it adds
-# many, asks for the ones that do not meet the bar in AGENTS.md "Tests" to go. It never fails a build.
+# Reports the tests a branch adds, less the ones it removes, since the merge base with the given ref (default
+# origin/develop). When it adds many, asks for the ones that do not meet the bar in AGENTS.md "Tests" to go. It never
+# fails a build.
 set -euo pipefail
 
 max_cases=10
@@ -12,7 +13,7 @@ merge_base=$(git merge-base "$base" HEAD)
 # A case is a Test function, a named table row or a literal subtest.
 read -r cases lines < <(
 	{
-		git diff -U0 "$merge_base" -- '*_test.go'
+		git diff --no-color --no-ext-diff -U0 "$merge_base" -- '*_test.go'
 		git ls-files --others --exclude-standard -z -- '*_test.go' | xargs -0 -r sed 's/^/+/'
 	} | awk '
 		/^(\+\+\+|---) / { next }
@@ -20,12 +21,12 @@ read -r cases lines < <(
 		/^-/ { sign = -1 }
 		!/^[+-]/ { next }
 		{ lines += sign }
-		/^.[ \t]*func (\([^)]*\) )?Test[A-Z_]/ || /^.[ \t]*(\{ *)?(name|desc): *["`]/ || /^.*\.Run\("/ { cases += sign }
+		/^.[ \t]*func (\([^)]*\) )?Test[A-Z_]/ || /^.[ \t]*(\{ *)?(name|desc): *["`]/ || /^.[ \t]*\{ *["`][^"`]+["`],/ || /^.*\.Run\("/ { cases += sign }
 		END { print cases + 0, lines + 0 }
 	'
 )
 
-printf 'tests on this branch: %+d cases, %+d lines\n' "$cases" "$lines"
+printf 'tests on this branch, net: %+d cases, %+d lines\n' "$cases" "$lines"
 if [ "$cases" -lt "$max_cases" ] && [ "$lines" -lt "$max_lines" ]; then
 	exit 0
 fi
