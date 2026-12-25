@@ -32,8 +32,8 @@ func TestShapeBreakdown_ColumnsAndRows(t *testing.T) {
 }
 
 // TestShapeBreakdown_StructuralDimsPopulate proves meter_id/source/
-// external_customer_id (not just properties.*) populate correctly — the old
-// shaper only read item.Properties.
+// external_customer_id (not just properties.*) populate correctly, and that
+// money on the item never shows up in the usage result.
 func TestShapeBreakdown_StructuralDimsPopulate(t *testing.T) {
 	items := []dto.UsageAnalyticItem{
 		{
@@ -41,10 +41,12 @@ func TestShapeBreakdown_StructuralDimsPopulate(t *testing.T) {
 			Source:             "api",
 			ExternalCustomerID: "cust_1",
 			TotalUsage:         decimal.NewFromInt(42),
+			TotalCost:          decimal.NewFromInt(333),
+			Currency:           "usd",
 		},
 	}
-	got := shapeBreakdown(items, []string{"meter_id", "source", "customer_id"}, nil)
-	assert.Equal(t, []string{"meter_1", "api", "cust_1", "42", "", ""}, got.Rows[0])
+	got := shapeBreakdown(items, []string{"meter_id", "source", "customer_id", "currency"}, nil)
+	assert.Equal(t, []string{"meter_1", "api", "cust_1", "", "42", "", ""}, got.Rows[0])
 }
 
 // TestShapeBreakdown_MetricsMapToColumns proves the view's requested metrics
@@ -94,7 +96,8 @@ func TestShapeTimeseries_WithDimensionAndWindow(t *testing.T) {
 	items := []dto.UsageAnalyticItem{
 		{
 			Properties: map[string]string{"region": "us"},
-			Points:     []dto.UsageAnalyticPoint{{Timestamp: t1, Usage: decimal.NewFromInt(10)}},
+			Currency:   "usd",
+			Points:     []dto.UsageAnalyticPoint{{Timestamp: t1, Usage: decimal.NewFromInt(10), Cost: decimal.NewFromInt(777)}},
 		},
 		{
 			Properties: map[string]string{"region": "eu"},
