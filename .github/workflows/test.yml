@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its run. Pushes to develop and main
-# never cancel each other, because each one saves the cache pull requests use.
+# A new push to a pull request replaces its run. A push to develop or main gets
+# a group of its own, because each one saves the cache pull requests use.
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.sha }}
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

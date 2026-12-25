@@ -917,6 +917,7 @@ lint-replay: build-flexlint
 
 ## lint-go: golangci-lint (.golangci.yml) on lines changed since LINT_BASE, loading only their packages; api/custom is an overlay that only compiles once merged
 lint-go:
+	$(GOLANGCI_LINT) config verify
 	@changed=$$(scripts/bash/changed_packages.sh $(LINT_BASE)) || exit 1; \
 	packages=$$(echo "$$changed" | awk '$$1 == "." && $$2 ~ /^\.\/(internal|cmd)\// {print $$2}'); \
 	if [ -z "$$packages" ]; then echo "no Go packages changed"; exit 0; fi; \

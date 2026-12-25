@@ -9,8 +9,8 @@ base=${1:-origin/develop}
 merge_base=$(git merge-base "$base" HEAD)
 
 changed_go_files() {
-	git diff --name-only "$merge_base" -- '*.go'
-	git ls-files --others --exclude-standard -- '*.go'
+	git -c core.quotePath=false diff --name-only "$merge_base" -- '*.go'
+	git -c core.quotePath=false ls-files --others --exclude-standard -- '*.go'
 }
 
 # module_of prints the directory holding the go.mod that owns a path.
