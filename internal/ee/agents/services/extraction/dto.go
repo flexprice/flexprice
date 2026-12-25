@@ -59,7 +59,6 @@ type Result struct {
 	Doubts        []string       `json:"doubts"`
 	CustomerMatch *CustomerMatch `json:"customer_match,omitempty"`
 	Derived       *Derived       `json:"derived,omitempty"`
-	ToCheck       *ToCheck       `json:"to_check,omitempty"`
 }
 
 type Document struct {
@@ -111,9 +110,11 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind   types.ContractChargeKind `json:"kind" swaggertype:"string"`
-	Name   Term                     `json:"name"`
-	Amount Term                     `json:"amount"`
+	Kind types.ContractChargeKind `json:"kind" swaggertype:"string"`
+	// ProductID is the one existing product the charge's name matched when the contract was read.
+	ProductID string `json:"product_id,omitempty"`
+	Name      Term   `json:"name"`
+	Amount    Term   `json:"amount"`
 	// ListAmount is the struck-out price the amount replaces.
 	ListAmount Term `json:"list_amount"`
 	// Waived marks a zero amount the contract says is waived.
@@ -159,15 +160,15 @@ type Credit struct {
 }
 
 type CustomerMatch struct {
-	Status     string           `json:"status"`
-	CustomerID string           `json:"customer_id,omitempty"`
-	Name       string           `json:"name,omitempty"`
-	Confidence int              `json:"confidence,omitempty"`
-	MatchedOn  []string         `json:"matched_on,omitempty"`
-	Reason     string           `json:"reason,omitempty"`
-	Candidates []MatchCandidate `json:"candidates,omitempty"`
-	Model      string           `json:"model,omitempty"`
-	Steps      int              `json:"steps,omitempty"`
+	Status     types.ContractCustomerMatchStatus `json:"status"`
+	CustomerID string                            `json:"customer_id,omitempty"`
+	Name       string                            `json:"name,omitempty"`
+	Confidence int                               `json:"confidence,omitempty"`
+	MatchedOn  []string                          `json:"matched_on,omitempty"`
+	Reason     string                            `json:"reason,omitempty"`
+	Candidates []MatchCandidate                  `json:"candidates,omitempty"`
+	Model      string                            `json:"model,omitempty"`
+	Steps      int                               `json:"steps,omitempty"`
 }
 
 type MatchCandidate struct {
@@ -192,13 +193,4 @@ type InvoiceSchedule struct {
 	// TotalAmount is what the charge bills over the whole term, rounded to the currency.
 	TotalAmount string   `json:"total_amount"`
 	Dates       []string `json:"dates"`
-}
-
-type ToCheck struct {
-	Total    int `json:"total"`
-	Overview int `json:"overview"`
-	Customer int `json:"customer"`
-	Charges  int `json:"charges"`
-	Promises int `json:"promises"`
-	Terms    int `json:"terms"`
 }

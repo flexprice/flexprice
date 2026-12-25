@@ -195,18 +195,6 @@ func TestNeedsCheck(t *testing.T) {
 	require.False(t, enricher().needsCheck(enricher().derivedTerm("2027-01-01", 10), 90))
 }
 
-func TestCountToCheck_AddressAndListAmount(t *testing.T) {
-	r := northwind()
-	before := enricher().countToCheck(r, DefaultReviewThreshold, nil)
-	r.Customer.City.Confidence, r.Customer.BillingAddress.Confidence = 40, 40
-	r.Charges[0].ListAmount = read("200000", 40, 9, "US$200,000")
-
-	got := enricher().countToCheck(r, DefaultReviewThreshold, nil)
-	require.Equal(t, before.Customer+1, got.Customer, "the doubtful part, not the joined address as well")
-	require.Equal(t, before.Charges+1, got.Charges)
-	require.Equal(t, before.Total+2, got.Total)
-}
-
 func TestDeriveEndsWhereBillingDoes(t *testing.T) {
 	tests := []struct {
 		start  string
@@ -239,8 +227,6 @@ func TestEnrich_Northwind(t *testing.T) {
 	require.Len(t, r.Derived.InvoiceSchedules, 1)
 	require.Equal(t, "46000.00", r.Derived.InvoiceSchedules[0].AmountPerInvoice)
 	require.Equal(t, []string{"2026-11-01", "2027-02-01", "2027-05-01", "2027-08-01"}, r.Derived.InvoiceSchedules[0].Dates)
-
-	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, r.ToCheck)
 }
 
 func TestEnrich_ResultSurvivesJSONRoundTrip(t *testing.T) {
@@ -250,7 +236,6 @@ func TestEnrich_ResultSurvivesJSONRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	var back extraction.Result
 	require.NoError(t, json.Unmarshal(b, &back))
-	require.Equal(t, r.ToCheck, back.ToCheck)
 	require.Equal(t, r.Derived, back.Derived)
 }
 
