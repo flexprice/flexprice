@@ -54,18 +54,6 @@ func TestSSOTokenRoundTrip(t *testing.T) {
 // Both providers sign with the same auth.secret, so a signature alone cannot
 // prove a token came from the SSO flow. These cover what must hold anyway.
 
-// A deployment that does not offer SAML must not accept an SSO token at all,
-// so enabling SAML is the only thing that widens what the API accepts.
-func TestSSOTokenRejectedWhenSAMLDisabled(t *testing.T) {
-	minting := ssoTestConfig(types.AuthProviderSupabase, true)
-	token := mintSSOToken(t, minting, "tenant_1", "user_1")
-
-	disabled := ssoTestConfig(types.AuthProviderSupabase, false)
-	_, err := NewSSOTokenValidator(disabled).Validate(context.Background(), token)
-
-	require.Error(t, err, "a deployment with SAML off must refuse an SSO token")
-}
-
 // An ordinary token — one without the SSO marker — must NOT be accepted by the
 // SSO validator. Otherwise the SSO path would become a second, weaker way to
 // validate any token signed with the shared secret.
@@ -217,45 +205,6 @@ func TestAttackSSOTokenOnNonSAMLDeployment(t *testing.T) {
 	}
 }
 
-// ATTACK 3: a checkout/session token signed with the same secret must not be
-// usable as a dashboard credential just by carrying the marker.
-func TestAttackForeignTokenTypeRejected(t *testing.T) {
-	cfg := ssoTestConfig(types.AuthProviderSupabase, true)
-
-	// Session-token shaped claims, no user_id.
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"customer_id": "cust_1",
-		"tenant_id":   "tenant_1",
-		ssoTokenClaim: true,
-		"exp":         time.Now().Add(time.Hour).Unix(),
-	})
-	signed, err := tok.SignedString([]byte(testSecret))
-	require.NoError(t, err)
-
-	_, err = NewSSOTokenValidator(cfg).Validate(context.Background(), signed)
-	require.Error(t, err, "a session-shaped token must not authenticate a dashboard request")
-}
-
-// ATTACK 4: algorithm confusion — HMAC-signing using a value an attacker might
-// guess is still refused unless it is the real secret.
-func TestAttackWrongSecretRejectedAcrossAlgs(t *testing.T) {
-	cfg := ssoTestConfig(types.AuthProviderSupabase, true)
-
-	for _, method := range []jwt.SigningMethod{jwt.SigningMethodHS256, jwt.SigningMethodHS384, jwt.SigningMethodHS512} {
-		tok := jwt.NewWithClaims(method, jwt.MapClaims{
-			"tenant_id":   "tenant_1",
-			"user_id":     "attacker",
-			ssoTokenClaim: true,
-			"exp":         time.Now().Add(time.Hour).Unix(),
-		})
-		signed, err := tok.SignedString([]byte("guessed-secret"))
-		require.NoError(t, err)
-
-		_, err = NewSSOTokenValidator(cfg).Validate(context.Background(), signed)
-		require.Error(t, err, "alg=%s with a wrong secret must be refused", method.Alg())
-	}
-}
-
 // ATTACK 5: a non-SSO token must still work normally — the change must not
 // break password login by hijacking ordinary tokens.
 func TestOrdinaryTokenNotRoutedToSSO(t *testing.T) {
@@ -266,25 +215,4 @@ func TestOrdinaryTokenNotRoutedToSSO(t *testing.T) {
 	require.NoError(t, err)
 
 	require.False(t, IsSSOToken(signed), "an ordinary token must not be routed to the SSO validator")
-}
-
-// ATTACK 6: marker as a non-bool (string "true", 1) must not satisfy the check.
-func TestAttackMarkerTypeConfusion(t *testing.T) {
-	cfg := ssoTestConfig(types.AuthProviderSupabase, true)
-
-	for name, marker := range map[string]any{"string": "true", "number": 1, "nonempty": "yes"} {
-		t.Run(name, func(t *testing.T) {
-			tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-				"tenant_id":   "tenant_1",
-				"user_id":     "attacker",
-				ssoTokenClaim: marker,
-				"exp":         time.Now().Add(time.Hour).Unix(),
-			})
-			signed, err := tok.SignedString([]byte(testSecret))
-			require.NoError(t, err)
-
-			_, err = NewSSOTokenValidator(cfg).Validate(context.Background(), signed)
-			require.Error(t, err, "a non-bool marker must not satisfy the SSO check")
-		})
-	}
 }

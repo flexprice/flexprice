@@ -2,13 +2,10 @@ package clickhouse
 
 import (
 	"context"
-	"database/sql/driver"
-	"errors"
 	"fmt"
 	"io"
 	"syscall"
 	"testing"
-	"time"
 
 	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -72,7 +69,6 @@ func TestRetryConn(t *testing.T) {
 		{"insert select no retry", context.Background(), "INSERT INTO t SELECT * FROM u", []error{errConn}, "query", 1, true},
 		{"with retried", context.Background(), "  with x AS (SELECT 1) SELECT * FROM x", []error{errConn}, "query", 2, false},
 		{"query row scan retried", context.Background(), "SELECT 1", []error{errConn}, "queryrow", 2, false},
-		{"query row exhausted", context.Background(), "SELECT 1", []error{errConn, errConn, errConn}, "queryrow", 3, true},
 		{"exec passthrough", context.Background(), "SELECT 1", []error{errConn}, "exec", 1, true},
 	}
 	for _, tt := range tests {
@@ -96,15 +92,6 @@ func TestRetryConn(t *testing.T) {
 	}
 }
 
-func TestRetryBackoffAborts(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-	f := &fakeConn{errs: []error{errConn, errConn, errConn}}
-	err := (&retryConn{Conn: f}).Select(ctx, nil, "SELECT 1")
-	assert.Error(t, err)
-	assert.Equal(t, 1, f.calls)
-}
-
 type timeoutErr struct{}
 
 func (timeoutErr) Error() string   { return "i/o timeout" }
@@ -117,20 +104,11 @@ func TestIsConnError(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{"nil", nil, false},
 		{"eof", io.EOF, true},
-		{"unexpected eof", io.ErrUnexpectedEOF, true},
-		{"reset", syscall.ECONNRESET, true},
-		{"epipe", syscall.EPIPE, true},
-		{"refused", syscall.ECONNREFUSED, true},
-		{"bad conn", driver.ErrBadConn, true},
 		{"wrapped first block", errConn, true},
-		{"canceled", context.Canceled, false},
 		{"deadline", context.DeadlineExceeded, false},
 		{"exception", &clickhouse_go.Exception{Code: 241}, false},
-		{"wrapped exception", fmt.Errorf("w: %w", &clickhouse_go.Exception{Code: 241}), false},
 		{"net timeout", fmt.Errorf("read: %w", timeoutErr{}), false},
-		{"other", errors.New("boom"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

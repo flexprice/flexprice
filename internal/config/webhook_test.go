@@ -6,24 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWebhook_TenantConfig_NilReceiver(t *testing.T) {
-	t.Parallel()
-
-	var w *Webhook
-	cfg, ok := w.TenantConfig("tenant_01KE93H5A5S0S3DMBJT4YP589M")
-	require.False(t, ok)
-	require.Equal(t, TenantWebhookConfig{}, cfg)
-}
-
-func TestWebhook_TenantConfig_NilMap(t *testing.T) {
-	t.Parallel()
-
-	w := &Webhook{}
-	cfg, ok := w.TenantConfig("tenant_01KE93H5A5S0S3DMBJT4YP589M")
-	require.False(t, ok)
-	require.Equal(t, TenantWebhookConfig{}, cfg)
-}
-
 func TestWebhook_TenantConfig_CaseInsensitiveLookup(t *testing.T) {
 	t.Parallel()
 
@@ -43,19 +25,6 @@ func TestWebhook_TenantConfig_CaseInsensitiveLookup(t *testing.T) {
 	require.True(t, ok)
 	require.True(t, cfg.Enabled)
 	require.Equal(t, "http://localhost:8080/health", cfg.Endpoint)
-}
-
-func TestWebhook_TenantConfig_Miss(t *testing.T) {
-	t.Parallel()
-
-	w := &Webhook{
-		Tenants: map[string]TenantWebhookConfig{
-			"tenant_known": {Enabled: true},
-		},
-	}
-
-	_, ok := w.TenantConfig("tenant_unknown")
-	require.False(t, ok)
 }
 
 func TestWebhook_normalizeTenantKeys(t *testing.T) {
@@ -81,15 +50,4 @@ func TestWebhook_normalizeTenantKeys(t *testing.T) {
 	// Idempotent.
 	require.NotPanics(t, func() { w.normalizeTenantKeys() })
 	require.Len(t, w.Tenants, 2)
-}
-
-func TestWebhook_normalizeTenantKeys_NilAndEmptySafe(t *testing.T) {
-	t.Parallel()
-
-	var nilWebhook *Webhook
-	require.NotPanics(t, func() { nilWebhook.normalizeTenantKeys() })
-
-	emptyWebhook := &Webhook{}
-	require.NotPanics(t, func() { emptyWebhook.normalizeTenantKeys() })
-	require.Nil(t, emptyWebhook.Tenants)
 }

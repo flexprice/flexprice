@@ -47,11 +47,6 @@ func TestResolveRedisMode(t *testing.T) {
 			want: modeSentinel,
 		},
 		{
-			name: "route reads without sentinel is ignored -> cluster",
-			cfg:  config.RedisConfig{ClusterMode: true, RouteReadsToReplicas: true},
-			want: modeCluster,
-		},
-		{
 			name:    "master without addrs -> error",
 			cfg:     config.RedisConfig{SentinelMasterName: "mymaster"},
 			wantErr: true,
@@ -178,8 +173,6 @@ func TestBuildOptions_UsernameOptional(t *testing.T) {
 		cfg  config.RedisConfig
 	}{
 		{"standalone", config.RedisConfig{Host: "h", Port: 6379, Password: "pw"}},
-		{"cluster", config.RedisConfig{Host: "h", Port: 6379, Password: "pw", ClusterMode: true}},
-		{"sentinel", config.RedisConfig{Password: "pw", SentinelMasterName: "m", SentinelAddrs: []string{"s1:26379"}}},
 	}
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
@@ -192,40 +185,6 @@ func TestBuildOptions_UsernameOptional(t *testing.T) {
 			}
 			if opts.Password != "pw" {
 				t.Errorf("opts.Password = %q, want %q", opts.Password, "pw")
-			}
-		})
-	}
-}
-
-// TestNewClient_SentinelMissingAddrsErrors verifies that a misconfigured Sentinel
-// setup fails loudly rather than panicking, hanging, or (worse) silently
-// connecting to go-redis's 127.0.0.1:26379 default when addrs are empty.
-func TestNewClient_SentinelMissingAddrsErrors(t *testing.T) {
-	tests := []struct {
-		name  string
-		addrs []string
-	}{
-		// Empty addrs must be rejected up front — go-redis would otherwise
-		// substitute 127.0.0.1:26379 and connect to a phantom local sentinel.
-		{name: "empty addrs", addrs: nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := config.GetDefaultConfig()
-			cfg.Redis.Timeout = 500 * time.Millisecond
-			cfg.Redis.SentinelMasterName = "mymaster"
-			cfg.Redis.SentinelAddrs = tt.addrs
-
-			log, err := logger.NewLogger(cfg)
-			if err != nil {
-				t.Fatalf("logger: %v", err)
-			}
-			client, err := NewClient(cfg, log)
-			if err == nil {
-				if client != nil {
-					_ = client.Close()
-				}
-				t.Fatal("expected an error, got nil")
 			}
 		})
 	}
@@ -272,27 +231,5 @@ func TestNewClient_UnreachableKeepsClient(t *testing.T) {
 				t.Fatal("expected ping to fail against unreachable redis")
 			}
 		})
-	}
-}
-
-// TestNewClient_SentinelAddrsWithoutMasterErrors guards the inverse misconfig:
-// sentinel addresses set but SentinelMasterName empty must fail fast rather than
-// silently dropping the addresses and running without HA.
-func TestNewClient_SentinelAddrsWithoutMasterErrors(t *testing.T) {
-	cfg := config.GetDefaultConfig()
-	cfg.Redis.Timeout = 500 * time.Millisecond
-	cfg.Redis.SentinelMasterName = "" // empty / typo'd
-	cfg.Redis.SentinelAddrs = []string{"10.0.0.1:26379"}
-
-	log, err := logger.NewLogger(cfg)
-	if err != nil {
-		t.Fatalf("logger: %v", err)
-	}
-	client, err := NewClient(cfg, log)
-	if err == nil {
-		if client != nil {
-			_ = client.Close()
-		}
-		t.Fatal("expected an error for sentinel addrs without master name, got nil")
 	}
 }

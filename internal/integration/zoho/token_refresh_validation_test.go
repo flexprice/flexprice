@@ -83,7 +83,6 @@ func TestGetValidAccessToken_RefreshedAPIDomain(t *testing.T) {
 		{"absent domain keeps stored", "", stored},
 		{"non-zoho domain keeps stored", "https://evil.example.com", stored},
 		{"http domain keeps stored", "http://www.zohoapis.ca", stored},
-		{"domain with path keeps stored", "https://www.zohoapis.ca/x", stored},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

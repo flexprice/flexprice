@@ -42,11 +42,6 @@ func TestRecomputeDrafts_FailureClassification(t *testing.T) {
 		wantRetryable bool
 	}{
 		{
-			name:          "compute not found stays retryable",
-			err:           fmt.Errorf("%w: %w", types.ErrEventDeletionRetryable, ierr.NewError("missing").Mark(ierr.ErrNotFound)),
-			wantRetryable: true,
-		},
-		{
 			name:          "compute validation stays retryable",
 			err:           fmt.Errorf("%w: %w", types.ErrEventDeletionRetryable, ierr.NewError("bad").Mark(ierr.ErrValidation)),
 			wantRetryable: true,

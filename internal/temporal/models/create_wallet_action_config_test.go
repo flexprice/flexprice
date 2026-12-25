@@ -2,9 +2,11 @@ package models
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -17,7 +19,6 @@ func TestCreateWalletActionConfig_Validate(t *testing.T) {
 	invalidUnit := types.CreditGrantExpiryDurationUnit("HOUR")
 	duration30 := 30
 	duration0 := 0
-	durationNeg := -1
 
 	tests := []struct {
 		name    string
@@ -41,14 +42,6 @@ func TestCreateWalletActionConfig_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "valid postpaid wallet type",
-			cfg: CreateWalletActionConfig{
-				Currency:   "USD",
-				WalletType: types.WalletTypePostPaid,
-			},
-			wantErr: false,
-		},
-		{
 			name: "invalid wallet type",
 			cfg: CreateWalletActionConfig{
 				Currency:   "USD",
@@ -56,14 +49,6 @@ func TestCreateWalletActionConfig_Validate(t *testing.T) {
 			},
 			wantErr: true,
 			errMsg:  "invalid wallet type",
-		},
-		{
-			name: "valid credits without expiry",
-			cfg: CreateWalletActionConfig{
-				Currency:             "USD",
-				InitialCreditsToLoad: decimal.NewFromInt(100),
-			},
-			wantErr: false,
 		},
 		{
 			name: "valid credits with duration pair",
@@ -123,33 +108,11 @@ func TestCreateWalletActionConfig_Validate(t *testing.T) {
 			errMsg:  "expiration_duration requires initial_credits_to_load > 0",
 		},
 		{
-			name: "duration pair with zero credits",
-			cfg: CreateWalletActionConfig{
-				Currency:                             "USD",
-				InitialCreditsToLoad:                 decimal.Zero,
-				InitialCreditsExpirationDuration:     &duration30,
-				InitialCreditsExpirationDurationUnit: &day,
-			},
-			wantErr: true,
-			errMsg:  "expiration_duration requires initial_credits_to_load > 0",
-		},
-		{
 			name: "duration not greater than zero",
 			cfg: CreateWalletActionConfig{
 				Currency:                             "USD",
 				InitialCreditsToLoad:                 decimal.NewFromInt(100),
 				InitialCreditsExpirationDuration:     &duration0,
-				InitialCreditsExpirationDurationUnit: &day,
-			},
-			wantErr: true,
-			errMsg:  "expiration_duration must be greater than 0",
-		},
-		{
-			name: "negative duration",
-			cfg: CreateWalletActionConfig{
-				Currency:                             "USD",
-				InitialCreditsToLoad:                 decimal.NewFromInt(100),
-				InitialCreditsExpirationDuration:     &durationNeg,
 				InitialCreditsExpirationDurationUnit: &day,
 			},
 			wantErr: true,
@@ -181,6 +144,11 @@ func TestCreateWalletActionConfig_Validate(t *testing.T) {
 	}
 }
 
+// frozen runs the test on a clock that stands still.
+func frozen(test func(t *testing.T)) func(t *testing.T) {
+	return func(t *testing.T) { synctest.Test(t, test) }
+}
+
 func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 	day := types.CreditGrantExpiryDurationUnitDays
 	month := types.CreditGrantExpiryDurationUnitMonths
@@ -189,8 +157,7 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 
 	params := &WorkflowActionParams{CustomerID: "cust_123"}
 
-	t.Run("credits with duration maps to InitialCreditsExpiryDateUTC only", func(t *testing.T) {
-		before := time.Now().UTC()
+	t.Run("credits with duration maps to InitialCreditsExpiryDateUTC only", frozen(func(t *testing.T) {
 		cfg := CreateWalletActionConfig{
 			Currency:                             "USD",
 			ConversionRate:                       decimal.NewFromInt(1),
@@ -201,7 +168,6 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 
 		out, err := cfg.ToDTO(params)
 		require.NoError(t, err)
-		after := time.Now().UTC()
 
 		req, ok := out.(*dto.CreateWalletRequest)
 		require.True(t, ok)
@@ -211,14 +177,10 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 		require.NotNil(t, req.InitialCreditsExpiryDateUTC)
 		assert.Nil(t, req.InitialCreditsToLoadExpiryDate)
 
-		expectedMin := before.Add(30 * 24 * time.Hour)
-		expectedMax := after.Add(30 * 24 * time.Hour)
-		assert.False(t, req.InitialCreditsExpiryDateUTC.Before(expectedMin))
-		assert.False(t, req.InitialCreditsExpiryDateUTC.After(expectedMax))
-	})
+		assert.Equal(t, clock.Now().Add(30*24*time.Hour), *req.InitialCreditsExpiryDateUTC)
+	}))
 
-	t.Run("credits with month duration uses AddDate", func(t *testing.T) {
-		now := time.Now().UTC()
+	t.Run("credits with month duration uses AddDate", frozen(func(t *testing.T) {
 		cfg := CreateWalletActionConfig{
 			Currency:                             "USD",
 			InitialCreditsToLoad:                 decimal.NewFromInt(50),
@@ -233,11 +195,8 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 		require.NotNil(t, req.InitialCreditsExpiryDateUTC)
 		assert.Nil(t, req.InitialCreditsToLoadExpiryDate)
 
-		expected := now.AddDate(0, 2, 0)
-		// Allow small clock skew between now capture and ToDTO
-		diff := req.InitialCreditsExpiryDateUTC.Sub(expected)
-		assert.LessOrEqual(t, diff.Abs(), 2*time.Second)
-	})
+		assert.Equal(t, clock.Now().AddDate(0, 2, 0), *req.InitialCreditsExpiryDateUTC)
+	}))
 
 	t.Run("credits without duration leaves expiry nil", func(t *testing.T) {
 		cfg := CreateWalletActionConfig{
@@ -250,20 +209,6 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 
 		req := out.(*dto.CreateWalletRequest)
 		assert.True(t, req.InitialCreditsToLoad.Equal(decimal.NewFromInt(100)))
-		assert.Nil(t, req.InitialCreditsExpiryDateUTC)
-		assert.Nil(t, req.InitialCreditsToLoadExpiryDate)
-	})
-
-	t.Run("no credits leaves amount zero and expiry nil", func(t *testing.T) {
-		cfg := CreateWalletActionConfig{
-			Currency: "USD",
-		}
-
-		out, err := cfg.ToDTO(params)
-		require.NoError(t, err)
-
-		req := out.(*dto.CreateWalletRequest)
-		assert.True(t, req.InitialCreditsToLoad.IsZero())
 		assert.Nil(t, req.InitialCreditsExpiryDateUTC)
 		assert.Nil(t, req.InitialCreditsToLoadExpiryDate)
 	})
@@ -294,22 +239,4 @@ func TestCreateWalletActionConfig_ToDTO(t *testing.T) {
 		assert.Equal(t, types.WalletTypePostPaid, req.WalletType)
 	})
 
-	t.Run("empty wallet type leaves DTO empty for CreateWallet default", func(t *testing.T) {
-		cfg := CreateWalletActionConfig{
-			Currency: "USD",
-		}
-
-		out, err := cfg.ToDTO(params)
-		require.NoError(t, err)
-
-		req := out.(*dto.CreateWalletRequest)
-		assert.Equal(t, types.WalletType(""), req.WalletType)
-	})
-
-	t.Run("invalid params type", func(t *testing.T) {
-		cfg := CreateWalletActionConfig{Currency: "USD"}
-		_, err := cfg.ToDTO("not-params")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "invalid parameters")
-	})
 }

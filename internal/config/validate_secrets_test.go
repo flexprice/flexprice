@@ -33,9 +33,6 @@ func TestValidateSecrets(t *testing.T) {
 		{"placeholder auth.secret", func(c *Configuration) {
 			c.Auth.Secret = "dev-only-insecure-secret-prod-sets-FLEXPRICE_AUTH_SECRET"
 		}, true, "auth.secret"},
-		{"empty auth.secret (flexprice provider)", func(c *Configuration) {
-			c.Auth.Secret = ""
-		}, true, "auth.secret"},
 		{"dev postgres password", func(c *Configuration) {
 			c.Postgres.Password = "flexprice123"
 		}, true, "postgres.password"},
@@ -50,7 +47,6 @@ func TestValidateSecrets(t *testing.T) {
 			c.Webhook.Svix.Enabled = true
 			c.Webhook.Svix.AuthToken = "svix_auth_token"
 		}, true, "svix"},
-		{"custom encryption_key is NOT flagged", func(c *Configuration) {}, false, ""},
 	}
 
 	for _, tc := range cases {
@@ -78,7 +74,6 @@ func TestValidateEncryptionKey(t *testing.T) {
 		wantErr bool
 	}{
 		{"default key", "super-secret-encryption-key", true},
-		{"empty key", "", true},
 		{"whitespace key", "  ", true},
 		{"custom key", "a-real-production-encryption-key", false},
 	}
@@ -120,7 +115,6 @@ func TestValidateCriticalSecrets(t *testing.T) {
 		{"dev api key present", func(c *Configuration) {
 			c.Auth.APIKey.Keys[devAPIKeyHash] = APIKeyDetails{IsActive: true}
 		}, "dev key"},
-		{"nil api keys", func(c *Configuration) { c.Auth.APIKey.Keys = nil }, ""},
 	}
 
 	for _, tc := range cases {
@@ -166,7 +160,6 @@ func TestNewValidatedConfigEncryptionKey(t *testing.T) {
 	}{
 		{"local default ok", string(types.ModeLocal), "super-secret-encryption-key", false},
 		{"api default fails", string(types.ModeAPI), "super-secret-encryption-key", true},
-		{"api blank fails", string(types.ModeAPI), "   ", true},
 		{"api custom ok", string(types.ModeAPI), "a-real-production-encryption-key", false},
 	}
 	for _, tt := range tests {

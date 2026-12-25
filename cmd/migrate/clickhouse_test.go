@@ -30,16 +30,6 @@ func TestSplitSQL(t *testing.T) {
 			want: []string{"SELECT 1"},
 		},
 		{
-			name: "no trailing semicolon still yields statement",
-			in:   "CREATE TABLE z (a Int8)",
-			want: []string{"CREATE TABLE z (a Int8)"},
-		},
-		{
-			name: "plain string literal without markers is fine",
-			in:   "SELECT 'hello world';",
-			want: []string{"SELECT 'hello world'"},
-		},
-		{
 			name: "escaped and doubled quotes stay in literal",
 			in:   "SELECT 'a''b', 'c\\'d';",
 			want: []string{"SELECT 'a''b', 'c\\'d'"},

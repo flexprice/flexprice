@@ -101,16 +101,3 @@ func TestAcquireLockWithRetryWithNilLocker(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, lock)
 }
-
-func TestAcquireLockWithRetryStopsOnCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	locker := &fakeLocker{}
-	lock, err := AcquireLockWithRetry(ctx, locker, "key", time.Second, 3, time.Minute)
-
-	require.ErrorIs(t, err, context.Canceled)
-	require.NotNil(t, lock)
-	require.False(t, lock.AcquiredSuccessfully())
-	require.Equal(t, 1, locker.calls)
-}

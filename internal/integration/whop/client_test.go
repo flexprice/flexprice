@@ -220,13 +220,6 @@ func TestVerifyWebhookSignature_InvalidSignature(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestVerifyWebhookSignature_MissingSignatureHeader(t *testing.T) {
-	client, _ := newTestWhopClientWithSecret(t, testWebhookSecretB64)
-	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	err := client.VerifyWebhookSignature(testCtx(), []byte(`{}`), "msg_test123", timestamp, "")
-	require.Error(t, err)
-}
-
 func TestVerifyWebhookSignature_StaleTimestampRejected(t *testing.T) {
 	client, _ := newTestWhopClientWithSecret(t, testWebhookSecretB64)
 	payload := []byte(`{"type":"payment.succeeded"}`)

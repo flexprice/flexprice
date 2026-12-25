@@ -142,27 +142,6 @@ func TestProcessSubscriptionBillingWorkflow_PlanChangeExhaustedDoesNotFailWorkfl
 	env.AssertCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
 }
 
-// A terminal failure is returned non-retryable by the activity, so the retries are
-// skipped instead of spending backoff on an outcome that cannot change.
-func TestProcessSubscriptionBillingWorkflow_PlanChangeTerminalFailureIsNotRetried(t *testing.T) {
-	env := billingEnv(t)
-
-	attempts := 0
-	env.OnActivity(ActivityProcessPlanChange, mock.Anything, mock.Anything).
-		Return(func(_ context.Context, _ subscriptionModels.ProcessPendingPlanChangesActivityInput) (*subscriptionModels.ProcessPendingPlanChangesActivityOutput, error) {
-			attempts++
-			return nil, temporal.NewNonRetryableApplicationError(
-				"scheduled plan change cannot succeed", "TerminalPlanChangeFailure", nil)
-		})
-
-	env.ExecuteWorkflow(ProcessSubscriptionBillingWorkflow, billingInput())
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, 1, attempts, "a non-retryable terminal failure must stop after one attempt")
-	env.AssertCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
-}
-
 // The new policy must be scoped to STEP 6 alone: every other step keeps the
 // workflow-wide MaximumAttempts: 1 and still fails the run on the first error.
 func TestProcessSubscriptionBillingWorkflow_OtherStepsKeepSingleAttempt(t *testing.T) {

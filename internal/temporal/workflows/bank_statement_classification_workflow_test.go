@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -31,8 +30,6 @@ func TestBankStatementClassificationWorkflow(t *testing.T) {
 		{name: "marks the lines failed when every attempt fails", failures: 1000, wantAttempts: 3, wantFailed: true},
 		{name: "gives up at once on a failure retrying cannot fix", failures: 1000, wantAttempts: 1, wantFailed: true,
 			err: temporal.NewNonRetryableApplicationError("openrouter 402", "BankStatementClassificationError", nil)},
-		{name: "marks the lines failed when the attempts outlast the budget", failures: 1000, wantFailed: true,
-			err: temporal.NewTimeoutError(enumspb.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE, nil)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()

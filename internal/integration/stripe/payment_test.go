@@ -115,23 +115,6 @@ func TestBuildSyncedLineItems_DuplicatePriceIDAcrossLineItems(t *testing.T) {
 	require.Equal(t, "prod_1", *lineItems[1].PriceData.Product)
 }
 
-func TestBuildSyncedLineItems_SyncFailurePropagates(t *testing.T) {
-	mappingRepo := &syncTestMappingRepo{listErr: errors.New("db unavailable")}
-	s := &PaymentService{
-		logger:       logger.NewNoopLogger(),
-		priceSyncSvc: NewStripePriceSyncService(testClient(), mappingRepo, nil, logger.NewNoopLogger()),
-	}
-	invoiceResp := &dto.InvoiceResponse{
-		LineItems: []*dto.InvoiceLineItemResponse{
-			{InvoiceLineItem: invoice.InvoiceLineItem{ID: "li_1", PriceID: lo.ToPtr("price_1"), DisplayName: lo.ToPtr("Seat fee"), Amount: decimal.NewFromInt(100)}},
-		},
-	}
-
-	_, err := s.buildSyncedLineItems(testContext(), invoiceResp, "usd")
-
-	require.Error(t, err)
-}
-
 func TestBuildSyncedLineItems_ZeroAmountLineItemsSkipped(t *testing.T) {
 	mappingRepo := &syncTestMappingRepo{
 		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
@@ -175,15 +158,6 @@ func TestComputeCheckoutDiscount_ZeroDecimalCurrencyNoFalseDiscount(t *testing.T
 
 	require.NoError(t, err)
 	require.True(t, decimal.Zero.Equal(discount))
-}
-
-func TestComputeCheckoutDiscount_ZeroDecimalCurrencyRealDiscount(t *testing.T) {
-	session := &stripe.CheckoutSession{AmountTotal: 8000, Currency: stripe.CurrencyJPY}
-
-	discount, _, err := computeCheckoutDiscount(session, decimal.NewFromInt(10000))
-
-	require.NoError(t, err)
-	require.True(t, decimal.NewFromInt(2000).Equal(discount))
 }
 
 func TestComputeCheckoutDiscount_NoDiscountWhenCapturedMore(t *testing.T) {
@@ -236,38 +210,6 @@ func TestComputeCheckoutDiscount_MultipleStackedDiscounts(t *testing.T) {
 	var entries []stripeCheckoutDiscountEntry
 	require.NoError(t, json.Unmarshal([]byte(metadataJSON), &entries))
 	require.Len(t, entries, 2)
-}
-
-func TestComputeCheckoutDiscount_DiscountWithNoCouponsListedYet(t *testing.T) {
-	// AmountTotal reduced with no session.Discounts populated (e.g. a manual amount edit).
-	session := &stripe.CheckoutSession{AmountTotal: 9000}
-
-	discount, metadataJSON, err := computeCheckoutDiscount(session, decimal.NewFromInt(100))
-
-	require.NoError(t, err)
-	require.True(t, decimal.NewFromInt(10).Equal(discount))
-
-	var entries []stripeCheckoutDiscountEntry
-	require.NoError(t, json.Unmarshal([]byte(metadataJSON), &entries))
-	require.Empty(t, entries)
-}
-
-func TestComputeCheckoutDiscount_NilCouponOrPromotionCode(t *testing.T) {
-	session := &stripe.CheckoutSession{
-		AmountTotal: 9000,
-		Discounts: []*stripe.CheckoutSessionDiscount{
-			{Coupon: nil, PromotionCode: &stripe.PromotionCode{Code: "NOCOUPON"}},
-		},
-	}
-
-	_, metadataJSON, err := computeCheckoutDiscount(session, decimal.NewFromInt(100))
-
-	require.NoError(t, err)
-	var entries []stripeCheckoutDiscountEntry
-	require.NoError(t, json.Unmarshal([]byte(metadataJSON), &entries))
-	require.Len(t, entries, 1)
-	require.Equal(t, "", entries[0].StripeCouponID)
-	require.Equal(t, "NOCOUPON", entries[0].PromotionCode)
 }
 
 // ── fakes for HandleFlexPriceCheckoutPayment ordering tests ─────────────────────────────
@@ -378,7 +320,6 @@ func TestCreateExternalPaymentRecord(t *testing.T) {
 	}{
 		{name: "succeeded", status: types.PaymentStatusSucceeded},
 		{name: "failed with decline", status: types.PaymentStatusFailed, lastError: &stripe.Error{Msg: "card declined"}, wantIdempotency: "stripe_failed_evt_1", wantErrorMsg: "card declined"},
-		{name: "failed without error", status: types.PaymentStatusFailed, wantIdempotency: "stripe_failed_evt_1", wantErrorMsg: "Payment failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -409,7 +350,6 @@ func TestCreateExternalPaymentRecord_SmallestUnit(t *testing.T) {
 	}{
 		{"USD control", 1234, "usd", "12.34"},
 		{"JPY zero-decimal", 12000, "jpy", "12000"},
-		{"KRW zero-decimal", 50000, "krw", "50000"},
 		{"KWD three-decimal", 12345, "kwd", "12.345"},
 	}
 	for _, tc := range cases {

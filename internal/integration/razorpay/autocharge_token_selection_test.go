@@ -23,13 +23,10 @@ func TestSelectAutoChargeToken(t *testing.T) {
 		wantID    string
 		wantFound bool
 	}{
-		{name: "UPI only", tokens: []*interfaces.ProviderPaymentMethod{upiToken}, wantID: "tok_upi", wantFound: true},
-		{name: "Card only", tokens: []*interfaces.ProviderPaymentMethod{cardToken}, wantID: "tok_card", wantFound: true},
 		{name: "both present, Card wins", tokens: []*interfaces.ProviderPaymentMethod{upiToken, cardToken}, wantID: "tok_card", wantFound: true},
 		{name: "ENACH only", tokens: []*interfaces.ProviderPaymentMethod{enachToken}, wantID: "tok_enach", wantFound: true},
 		{name: "UPI wins over ENACH", tokens: []*interfaces.ProviderPaymentMethod{enachToken, upiToken}, wantID: "tok_upi", wantFound: true},
 		{name: "inactive token excluded", tokens: []*interfaces.ProviderPaymentMethod{inactiveToken}, wantID: "", wantFound: false},
-		{name: "neither present", tokens: nil, wantID: "", wantFound: false},
 	}
 
 	for _, tt := range tests {

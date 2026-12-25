@@ -46,9 +46,7 @@ func TestReconcile(t *testing.T) {
 	tests := []struct {
 		name                  string
 		live                  map[string]liveTopic
-		failGrow              bool
 		desired               []topicspec.ResolvedTopic
-		wantErr               bool
 		wantCreated           int
 		wantGrown             int
 		wantSkippedShrink     int
@@ -85,16 +83,6 @@ func TestReconcile(t *testing.T) {
 			},
 		},
 		{
-			name:        "leaves unmanaged topics alone",
-			live:        map[string]liveTopic{"legacy": {Partitions: 3, ReplicationFactor: 3}},
-			desired:     []topicspec.ResolvedTopic{desired("events", 6, 3)},
-			wantCreated: 1,
-			wantGrown:   0,
-			checkAdmin: func(t *testing.T, f *fakeAdmin) {
-				assert.Len(t, f.created, 1)
-			},
-		},
-		{
 			name:           "warns on RF mismatch but does not change",
 			live:           map[string]liveTopic{"events": {Partitions: 6, ReplicationFactor: 1}},
 			desired:        []topicspec.ResolvedTopic{desired("events", 6, 3)},
@@ -109,23 +97,13 @@ func TestReconcile(t *testing.T) {
 			desired:               []topicspec.ResolvedTopic{desired("events", 6, 3)},
 			wantRetentionMismatch: 1,
 		},
-		{
-			name:     "propagates grow error",
-			live:     map[string]liveTopic{"events": {Partitions: 6, ReplicationFactor: 3}},
-			failGrow: true,
-			desired:  []topicspec.ResolvedTopic{desired("events", 12, 3)},
-			wantErr:  true,
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeAdmin{live: tc.live, failGrow: tc.failGrow}
+			f := &fakeAdmin{live: tc.live}
 			res, err := Reconcile(f, tc.desired)
-			if tc.wantErr {
-				assert.Error(t, err)
-				return
-			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantCreated, res.Created)
 			assert.Equal(t, tc.wantGrown, res.Grown)

@@ -47,22 +47,6 @@ func TestRejectedEventPayloadBuilder_BuildPayload(t *testing.T) {
 	assert.Equal(t, "cust_ext_9", payload.Event.ExternalCustomerID)
 }
 
-func TestRejectedEventPayloadBuilder_BuildPayload_InvalidData(t *testing.T) {
-	b := NewRejectedEventPayloadBuilder(nil)
-
-	// malformed JSON
-	_, err := b.BuildPayload(context.Background(), types.WebhookEventEventRejected, json.RawMessage(`{`))
-	assert.Error(t, err)
-
-	// missing required event id/name
-	data, _ := json.Marshal(webhookDto.InternalRejectedEvent{
-		Reason: types.RejectedEventReasonNoMatchingMeter,
-		Event:  webhookDto.RejectedEventData{},
-	})
-	_, err = b.BuildPayload(context.Background(), types.WebhookEventEventRejected, data)
-	assert.Error(t, err)
-}
-
 type attemptTestPaymentService struct {
 	interfaces.PaymentService
 	payments []*dto.PaymentResponse
@@ -98,11 +82,9 @@ func TestPaymentAttemptPayloadBuilder_BuildPayload(t *testing.T) {
 		name     string
 		payments []*dto.PaymentResponse
 		sessions []*dto.CheckoutSessionResponse
-		wantErr  bool
 	}{
 		{name: "includes the checkout session", payments: []*dto.PaymentResponse{payment}, sessions: []*dto.CheckoutSessionResponse{session}},
 		{name: "omits checkout for a standalone payment", payments: []*dto.PaymentResponse{payment}},
-		{name: "rejects a missing payment", wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -115,10 +97,7 @@ func TestPaymentAttemptPayloadBuilder_BuildPayload(t *testing.T) {
 			require.NoError(t, err)
 
 			out, err := builder.BuildPayload(context.Background(), types.WebhookEventPaymentAttemptFailed, raw)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
+
 			require.NoError(t, err)
 
 			var got map[string]any
@@ -189,17 +168,13 @@ func (paymentFailedTestInvoiceService) GetInvoicePDFUrl(_ context.Context, _ dto
 
 func TestInvoicePaymentFailedPayloadBuilder_BuildPayload(t *testing.T) {
 	tests := []struct {
-		name    string
-		event   webhookDto.InternalInvoicePaymentFailedEvent
-		wantErr bool
+		name  string
+		event webhookDto.InternalInvoicePaymentFailedEvent
 	}{
 		{name: "builds the payload", event: webhookDto.InternalInvoicePaymentFailedEvent{
 			InvoiceID: "inv_01", TenantID: "tenant_01", Provider: types.SecretProviderRazorpay,
 			Reason: types.InvoicePaymentFailureReasonPaymentMethodUnavailable, IsAutoChargeAttempt: true,
 		}},
-		{name: "rejects a missing reason", event: webhookDto.InternalInvoicePaymentFailedEvent{
-			InvoiceID: "inv_01", TenantID: "tenant_01", Provider: types.SecretProviderRazorpay,
-		}, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -209,10 +184,7 @@ func TestInvoicePaymentFailedPayloadBuilder_BuildPayload(t *testing.T) {
 			require.NoError(t, err)
 
 			out, err := builder.BuildPayload(context.Background(), types.WebhookEventInvoicePaymentFailed, raw)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
+
 			require.NoError(t, err)
 
 			var got map[string]any

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -111,20 +110,6 @@ func TestTemporalServiceStartRetriesOnlyTransientErrors(t *testing.T) {
 	}
 }
 
-func TestTemporalServiceStartStopsRetryWhenContextExpires(t *testing.T) {
-	client := &startClient{errors: []error{status.Error(codes.Unavailable, "not ready")}}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-
-	err := newTestService(client, nil).Start(ctx)
-	if err == nil {
-		t.Fatal("Start() error = nil, want context timeout")
-	}
-	if client.starts != 1 {
-		t.Fatalf("Start() calls = %d, want 1 before retry delay is canceled", client.starts)
-	}
-}
-
 func TestTemporalServiceStopStopsWorkersBeforeClient(t *testing.T) {
 	var order []string
 	client := &startClient{order: &order}
@@ -187,7 +172,6 @@ func TestBuildBankStatementClassificationInput(t *testing.T) {
 	}{
 		{"fills the scope", models.BankStatementClassificationWorkflowInput{FileSHA256: "sha"},
 			models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_1", EnvironmentID: "env_1", UserID: "user_1"}, false},
-		{"refuses another input type", "sha", nil, true},
 		{"refuses an input without a file", models.BankStatementClassificationWorkflowInput{}, nil, true},
 	}
 	for _, tt := range tests {

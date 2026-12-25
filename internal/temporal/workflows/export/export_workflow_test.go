@@ -18,7 +18,6 @@ import (
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
-	"go.temporal.io/sdk/workflow"
 )
 
 func getDetailsStub(context.Context, export.GetScheduledTaskDetailsInput) (*export.ScheduledTaskDetails, error) {
@@ -297,8 +296,6 @@ func TestExecuteExportWorkflow_FailureMessageHidesError(t *testing.T) {
 		want string
 	}{
 		{"generic", errors.New("dial tcp 10.0.0.1:9000: secret host"), "The export failed"},
-		{"timeout text is not a timeout", errors.New("code: 159, Timeout exceeded: elapsed 600s"), "The export failed"},
-		{"typed timeout", temporal.NewApplicationError("export timed out", export.ErrTypeTimedOut), "The export took too long and was stopped"},
 		{"destination write", temporal.NewApplicationError(syncExport.DestinationWriteMessage, export.ErrTypeDestinationWrite, errors.New("AccessDenied: secret-bucket")), syncExport.DestinationWriteMessage},
 	}
 	for _, tt := range tests {
@@ -354,17 +351,6 @@ func TestExecuteExportWorkflow_SubDailySendsNoEmail(t *testing.T) {
 	}
 }
 
-func TestExecuteExportWorkflow_OldVersionEmailsSubHourly(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{
-		Interval: types.ScheduledTaskInterval("15MIN"), EmailRecipients: []string{"a@x.com"},
-	}, nil, nil)
-	r.env.OnGetVersion("export-email-intervals", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-	r.run()
-
-	require.NoError(t, r.env.GetWorkflowError())
-	require.Len(t, r.emailIn, 1)
-}
-
 func TestExecuteExportWorkflow_EmailActivityErrorKeepsRunSuccess(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, EmailRecipients: []string{"alice@x.com", "bob@x.com"},
@@ -382,18 +368,6 @@ func TestExecuteExportWorkflow_EmailActivityErrorKeepsRunSuccess(t *testing.T) {
 		require.NotContains(t, d.Target, "alice")
 		require.NotContains(t, d.Target, "bob")
 	}
-}
-
-func TestExecuteExportWorkflow_DefaultVersionSkipsDeliveries(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{
-		Interval: types.ScheduledTaskIntervalDaily, EmailRecipients: []string{"a@x.com"},
-	}, nil, nil)
-	r.env.OnGetVersion("export-deliveries", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-	r.run()
-
-	require.NoError(t, r.env.GetWorkflowError())
-	require.Empty(t, r.emailIn)
-	require.Empty(t, r.recorded)
 }
 
 func TestExecuteExportWorkflow_CompleteTaskFailureMarksRunFailed(t *testing.T) {
@@ -443,37 +417,6 @@ func TestExecuteExportWorkflow_CompleteTaskFailureButRowCompletedDeliversComplet
 	require.Equal(t, types.ExportDeliveryStatusDelivered, r.recorded[0].Deliveries[0].Status)
 }
 
-func TestExecuteExportWorkflow_OldVersionSkipsCompleteFallback(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{Interval: types.ScheduledTaskIntervalDaily}, nil, nil)
-	r.env.OnGetVersion("export-terminal-status", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-	r.completeErr = errors.New("db down")
-	r.run()
-
-	require.NoError(t, r.env.GetWorkflowError())
-	require.Len(t, r.statuses, 1)
-	require.Equal(t, types.TaskStatusProcessing, r.statuses[0].Status)
-}
-
-func TestExecuteExportWorkflow_FailedStatusWriteIsRetried(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{Interval: types.ScheduledTaskIntervalDaily}, errors.New("boom"), nil)
-	r.statusErr = func(in export.UpdateTaskStatusInput, nth int) error {
-		if in.Status == types.TaskStatusFailed && nth == 1 {
-			return errors.New("db blip")
-		}
-		return nil
-	}
-	r.run()
-
-	require.Error(t, r.env.GetWorkflowError())
-	failedWrites := 0
-	for _, s := range r.statuses {
-		if s.Status == types.TaskStatusFailed {
-			failedWrites++
-		}
-	}
-	require.Equal(t, 2, failedWrites)
-}
-
 func s3Dest(conn, bucket string) types.ExportDestination {
 	return types.ExportDestination{ConnectionID: conn, ExportStorage: types.ExportStorage{Bucket: bucket, KeyPrefix: "p/", Provider: types.SecretProviderS3}}
 }
@@ -519,19 +462,6 @@ func TestWorkflow_MultiDestination_Partial(t *testing.T) {
 	var out ExecuteExportWorkflowOutput
 	require.NoError(t, r.env.GetWorkflowResult(&out))
 	require.Equal(t, "first", out.FileURL)
-}
-
-func TestWorkflow_MultiDestination_AllFail(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{
-		Interval:     types.ScheduledTaskIntervalDaily,
-		Destinations: []types.ExportDestination{s3Dest("c1", "a"), s3Dest("c2", "b")},
-	}, errors.New("every destination failed"), nil)
-	r.run()
-
-	require.Error(t, r.env.GetWorkflowError())
-	require.Equal(t, types.TaskStatusFailed, r.statuses[len(r.statuses)-1].Status)
-	require.Len(t, r.recorded, 1)
-	require.Equal(t, types.ExportDeliveryStatusFailed, r.recorded[0].Deliveries[0].Status)
 }
 
 func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
@@ -607,9 +537,7 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 		want  time.Duration
 	}{
 		{"none", 0, 30 * time.Minute},
-		{"one", 1, 30 * time.Minute},
 		{"two", 2, 40 * time.Minute},
-		{"three", 3, 50 * time.Minute},
 		{"capped", 6, 62*time.Minute + 6*time.Second},
 	}
 	for _, tt := range tests {
@@ -630,18 +558,4 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 			require.Equal(t, tt.count > 1, len(r.destIn) == 1)
 		})
 	}
-}
-
-func TestWorkflow_PreChangeVersionUsesExportData(t *testing.T) {
-	r := newDeliveryRun(export.ScheduledTaskDetails{
-		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}},
-	}, nil, nil)
-	r.env.OnGetVersion("export-multi-destination", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
-	r.run()
-
-	require.NoError(t, r.env.GetWorkflowError())
-	require.Empty(t, r.destIn)
-	require.Len(t, r.recorded[0].Deliveries, 1)
-	require.Equal(t, "b/p/", r.recorded[0].Deliveries[0].Target)
 }

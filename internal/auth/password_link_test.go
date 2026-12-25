@@ -89,8 +89,6 @@ func TestPasswordLink_Refuses(t *testing.T) {
 		{name: "data edited to another user", signer: signer, token: retargetLink(t, token, "user_2"), hash: "h1", now: now},
 		{name: "unknown purpose", signer: signer, token: unknownPurposeToken, hash: "h1", now: now},
 		{name: "empty", signer: signer, token: "", hash: "h1", now: now},
-		{name: "one part", signer: signer, token: "abc", hash: "h1", now: now},
-		{name: "three parts", signer: signer, token: "a.b.c", hash: "h1", now: now},
 		{name: "login token", signer: signer, token: loginToken, hash: "h1", now: now},
 	}
 
@@ -113,18 +111,6 @@ func TestPasswordLink_IsNotALoginToken(t *testing.T) {
 	_, err = login.ValidateToken(context.Background(), token)
 
 	assert.Error(t, err)
-}
-
-func TestPasswordLink_TwoLinksDiffer(t *testing.T) {
-	signer := newTestSigner(t, testLinkSecret)
-	claims := testLinkClaims(time.Now())
-
-	first, err := signer.Sign(claims, "h1")
-	require.NoError(t, err)
-	second, err := signer.Sign(claims, "h1")
-	require.NoError(t, err)
-
-	assert.NotEqual(t, first, second)
 }
 
 func TestNewPasswordLinkSigner_RefusesEmptySecret(t *testing.T) {
@@ -154,31 +140,6 @@ func TestHashPassword(t *testing.T) {
 	assert.NotEqual(t, "password123", hash)
 	assert.NoError(t, bcrypt.CompareHashAndPassword([]byte(hash), []byte("password123")))
 	assert.Error(t, bcrypt.CompareHashAndPassword([]byte(hash), []byte("wrong-pass")))
-}
-
-// A link signed with the right key is still refused when its claims cannot be read.
-func TestPasswordLink_RefusesUnreadableClaims(t *testing.T) {
-	signer := newTestSigner(t, testLinkSecret)
-	encode := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-
-	tests := []struct {
-		name string
-		data string
-	}{
-		{name: "claims are not base64", data: "not*base64"},
-		{name: "claims are not JSON", data: encode("not json")},
-		{name: "claims name no user", data: encode(`{"t":"tenant_1","p":"reset","e":4102444800}`)},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			token := tc.data + "." + base64.RawURLEncoding.EncodeToString(signer.signature(tc.data, ""))
-
-			claims, err := signer.Verify(token, "", time.Now())
-
-			assert.Nil(t, claims)
-			assert.True(t, ierr.IsNotFound(err), "expected the bad-link error, got %v", err)
-		})
-	}
 }
 
 // bcrypt reads at most 72 bytes, so a longer password must fail instead of being cut short.

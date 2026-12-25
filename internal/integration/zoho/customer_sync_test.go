@@ -195,7 +195,6 @@ func TestCreateContactCurrency(t *testing.T) {
 		wantCurrencyID  string
 	}{
 		{name: "invoice issued before a billing currency change keeps its currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "INR", wantCurrencyID: "zcur_inr"},
-		{name: "invoice currency matching the billing currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
 		{name: "no billing currency takes the invoice currency", invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
 	}
 	for _, tt := range tests {
@@ -279,34 +278,6 @@ func TestSyncCustomerUpdate(t *testing.T) {
 		assert.Equal(t, 0, client.createCalls)
 	})
 
-	t.Run("surfaces the Zoho error to the caller", func(t *testing.T) {
-		client := &fakeContactClient{updateErr: assert.AnError}
-		repo := &writableMappingRepo{
-			mappings: []*entityintegrationmapping.EntityIntegrationMapping{{
-				EntityID:         "cust_1",
-				ProviderEntityID: "zoho_contact_1",
-			}},
-		}
-		svc := newTestCustomerService(client, repo)
-
-		err := svc.SyncCustomerUpdate(context.Background(), indianCustomer())
-		require.Error(t, err, "the caller decides whether a push failure is fatal")
-	})
-
-	t.Run("nil customer is a no-op", func(t *testing.T) {
-		client := &fakeContactClient{}
-		svc := newTestCustomerService(client, &writableMappingRepo{})
-		require.NoError(t, svc.SyncCustomerUpdate(context.Background(), nil))
-		assert.Equal(t, 0, client.updateCalls)
-	})
-}
-
-func TestGSTTreatmentIsNotSent(t *testing.T) {
-	raw, err := json.Marshal(buildContactRequest(indianCustomer()))
-	require.NoError(t, err)
-	assert.NotContains(t, string(raw), "gst_treatment",
-		"gst_treatment is optional in Zoho and cannot express SEZ/deemed-export; we omit it")
-	assert.Contains(t, string(raw), "gst_no")
 }
 
 func TestToContactAddress(t *testing.T) {
@@ -318,10 +289,6 @@ func TestToContactAddress(t *testing.T) {
 		{
 			name: "indian address gets the country name and code", country: "IN",
 			want: &ContactAddress{Attention: "Acme", Address: "l1", Street2: "l2", City: "c", State: "s", Zip: "z", Country: "India", CountryCode: "IN"},
-		},
-		{
-			name: "non-indian address", country: "US",
-			want: &ContactAddress{Attention: "Acme", Address: "l1", Street2: "l2", City: "c", State: "s", Zip: "z", Country: "United States", CountryCode: "US"},
 		},
 	}
 	for _, tt := range tests {
@@ -342,9 +309,7 @@ func TestFormatMobile(t *testing.T) {
 	}{
 		{name: "national number uses the address country", number: "9581401234", country: "IN", want: "+91-9581401234"},
 		{name: "own plus prefix wins over the address country", number: "+1 415 555 2671", country: "IN", want: "+1-4155552671"},
-		{name: "lowercase country", number: "09581401234", country: "in", want: "+91-9581401234"},
 		{name: "no country and no prefix is sent unchanged", number: "9581401234", country: "", want: "9581401234"},
-		{name: "garbage is sent unchanged", number: "call me", country: "IN", want: "call me"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

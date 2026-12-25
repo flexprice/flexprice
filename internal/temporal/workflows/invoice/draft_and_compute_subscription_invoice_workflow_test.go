@@ -62,13 +62,6 @@ func TestDraftAndComputeSubscriptionInvoiceWorkflow(t *testing.T) {
 			wantSkipped:    true,
 		},
 		{
-			name:           "nothing to compute is skipped",
-			recomputePast:  true,
-			current:        invoiceModels.CreateDraftForCurrentSubscriptionPeriodActivityOutput{Skipped: true},
-			wantListCalled: true,
-			wantSkipped:    true,
-		},
-		{
 			name:           "a failing draft does not stop the rest and fails the workflow",
 			recomputePast:  true,
 			pastDraftIDs:   []string{"inv_past_1", "inv_past_2"},

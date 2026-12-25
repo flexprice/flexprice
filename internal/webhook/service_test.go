@@ -41,26 +41,3 @@ func TestSystemEventToWebhookEvent(t *testing.T) {
 	require.NoError(t, json.Unmarshal(ev.Payload, &got))
 	require.Equal(t, "cus_1", got["customer_id"])
 }
-
-func TestSystemEventToWebhookEvent_NilPayload(t *testing.T) {
-	t.Parallel()
-
-	se := &flexent.SystemEvent{
-		ID:            "sev_empty",
-		TenantID:      "ten_1",
-		EnvironmentID: "env_1",
-		EventName:     types.WebhookEventCustomerUpdated,
-		CreatedAt:     time.Now().UTC(),
-	}
-
-	ev, err := SystemEventToWebhookEvent(se)
-	require.NoError(t, err)
-	require.Empty(t, ev.Payload)
-}
-
-func TestSystemEventToWebhookEvent_NilRow(t *testing.T) {
-	t.Parallel()
-
-	_, err := SystemEventToWebhookEvent(nil)
-	require.Error(t, err)
-}

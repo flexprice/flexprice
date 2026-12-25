@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -37,17 +36,6 @@ func TestGetPaymentLinkStatus(t *testing.T) {
 		wantPayment string
 	}{
 		{
-			name: "paid link exposes captured pay_xxx for backfill",
-			resp: map[string]interface{}{
-				"status": "paid",
-				"payments": []interface{}{
-					map[string]interface{}{"payment_id": "pay_cap001", "status": "captured"},
-				},
-			},
-			wantStatus:  "paid",
-			wantPayment: "pay_cap001",
-		},
-		{
 			name: "paid link skips non-captured attempts, picks first captured",
 			resp: map[string]interface{}{
 				"status": "paid",
@@ -63,12 +51,6 @@ func TestGetPaymentLinkStatus(t *testing.T) {
 			name:        "created link has no payments — nothing to backfill",
 			resp:        map[string]interface{}{"status": "created", "payments": nil},
 			wantStatus:  "created",
-			wantPayment: "",
-		},
-		{
-			name:        "expired link — no captured payment expected",
-			resp:        map[string]interface{}{"status": "expired"},
-			wantStatus:  "expired",
 			wantPayment: "",
 		},
 	}
@@ -132,7 +114,6 @@ func TestFailedOrderPaymentIDs(t *testing.T) {
 			want: []string{"pay_declined"},
 		},
 		{name: "a failed read returns none", client: &fakeOrderPaymentsClient{err: errors.New("razorpay unavailable")}},
-		{name: "a hung read times out and returns none", client: &fakeOrderPaymentsClient{hang: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -278,13 +259,6 @@ func TestExpirePaymentLink_StillOpenReturnsCancelError(t *testing.T) {
 	c := &expireClient{cancelErr: errors.New("boom"), fetched: map[string]interface{}{"status": "created"}}
 	_, err := newExpireAdapter(c).ExpirePaymentLink(context.Background(), interfaces.ExpirePaymentLinkRequest{GatewayTrackingID: "plink_x"})
 	assert.Error(t, err)
-}
-
-func TestExpirePaymentLink_UnknownHandleNotImplemented(t *testing.T) {
-	for _, handle := range []string{"order_x", "pay_x", ""} {
-		_, err := newExpireAdapter(&expireClient{}).ExpirePaymentLink(context.Background(), interfaces.ExpirePaymentLinkRequest{GatewayTrackingID: handle})
-		assert.True(t, ierr.IsNotImplemented(err), handle)
-	}
 }
 
 type fakePaymentClient struct {

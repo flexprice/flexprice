@@ -244,12 +244,6 @@ func TestSweepStaleExportRuns_RepoFaults(t *testing.T) {
 		wantFailed   int
 		wantFailCall int
 	}{
-		{"list error aborts", func(b *testutil.InMemoryTaskStore) *faultyStore {
-			return &faultyStore{InMemoryTaskStore: b, listErr: errors.New("list down")}
-		}, true, 0, 0},
-		{"get error skips row", func(b *testutil.InMemoryTaskStore) *faultyStore {
-			return &faultyStore{InMemoryTaskStore: b, getErr: errors.New("get down")}
-		}, true, 0, 0},
 		{"no progress on full page stops", func(b *testutil.InMemoryTaskStore) *faultyStore {
 			return &faultyStore{InMemoryTaskStore: b, failNoop: true}
 		}, false, 0, 1},

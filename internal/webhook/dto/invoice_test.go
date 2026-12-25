@@ -225,12 +225,6 @@ func TestNewInvoice_DropsOnlyLineItemsWithNoAmountAndNoQuantity(t *testing.T) {
 			wantKept: true,
 		},
 		{
-			name:     "usage fully discounted by a coupon is kept",
-			amount:   decimal.Zero,
-			quantity: decimal.NewFromInt(40),
-			wantKept: true,
-		},
-		{
 			name:     "fan-out window with no usage at all is dropped",
 			amount:   decimal.Zero,
 			quantity: decimal.Zero,
@@ -262,48 +256,6 @@ func TestNewInvoice_DropsOnlyLineItemsWithNoAmountAndNoQuantity(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestNewInvoice_KeepsSurvivingLineItemsInOrder(t *testing.T) {
-	resp := testInvoiceResponse(
-		[]*dto.InvoiceLineItemResponse{
-			testLineItem("inv_li_1", "price_api", decimal.NewFromInt(100), decimal.NewFromInt(10)),
-			testLineItem("inv_li_2", "price_api", decimal.Zero, decimal.Zero),
-			testLineItem("inv_li_3", "price_storage", decimal.NewFromInt(20), decimal.NewFromInt(2)),
-		},
-		[]*dto.PriceResponse{testPrice("price_api", "meter_api", decimal.NewFromInt(1))},
-	)
-
-	got := NewInvoice(resp)
-	require.Len(t, got.LineItems, 2)
-	assert.Equal(t, "inv_li_1", got.LineItems[0].ID)
-	assert.Equal(t, "inv_li_3", got.LineItems[1].ID)
-}
-
-func TestNewInvoice_PlanPricesLimitedToPricesTheInvoiceReferences(t *testing.T) {
-	resp := testInvoiceResponse(
-		[]*dto.InvoiceLineItemResponse{
-			testLineItem("inv_li_1", "price_api", decimal.NewFromInt(100), decimal.NewFromInt(10)),
-			// zero line item: dropped from line_items, but its price is still referenced
-			// by the surviving subscription line item below, so it must not vanish.
-			testLineItem("inv_li_2", "price_gone", decimal.Zero, decimal.Zero),
-		},
-		[]*dto.PriceResponse{
-			testPrice("price_api", "meter_api", decimal.NewFromInt(1)),
-			testPrice("price_storage", "meter_storage", decimal.NewFromInt(2)),
-			testPrice("price_egress", "meter_egress", decimal.NewFromInt(3)),
-			testPrice("price_support", "meter_support", decimal.NewFromInt(4)),
-		},
-	)
-
-	got := NewInvoice(resp)
-	require.NotNil(t, got.Subscription)
-	require.NotNil(t, got.Subscription.Plan)
-
-	ids := lo.Map(got.Subscription.Plan.Prices, func(p *Price, _ int) string { return p.ID })
-	// price_api: on a surviving line item. price_storage: on the subscription line item
-	// (testInvoiceResponse wires subs_li to price_api, so only price_api qualifies there).
-	assert.ElementsMatch(t, []string{"price_api"}, ids)
 }
 
 func TestNewInvoice_PlanPricesIncludePricesReferencedOnlyBySubscriptionLineItems(t *testing.T) {

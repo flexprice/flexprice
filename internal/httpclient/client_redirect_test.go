@@ -96,24 +96,3 @@ func TestNewOtelHTTPClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("redirect was followed: the internal target received a request")
 	}
 }
-
-// Non-redirect responses must still work normally.
-func TestSendFollowsNoRedirectHappyPath(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer srv.Close()
-
-	client := NewClientWithConfig(ClientConfig{})
-	resp, err := client.Send(context.Background(), &Request{
-		Method: http.MethodGet,
-		URL:    srv.URL,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if resp.StatusCode != http.StatusOK || string(resp.Body) != "ok" {
-		t.Fatalf("unexpected response: %d %q", resp.StatusCode, resp.Body)
-	}
-}

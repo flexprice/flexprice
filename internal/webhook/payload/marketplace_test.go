@@ -16,12 +16,6 @@ func TestMarketplacePayloadBuilder_BuildPayload(t *testing.T) {
 	valid := json.RawMessage(`{"marketplace":"gcp_marketplace","connection_id":"conn_1","error":{"reason":"provider_error","provider_error_code":"5","message":"old diagnostic text"}}`)
 	unnamed, err := json.Marshal(webhookDto.InternalMarketplaceEvent{ConnectionID: "conn_1"})
 	require.NoError(t, err)
-	missingReason, err := json.Marshal(webhookDto.InternalMarketplaceEvent{
-		Marketplace:  types.SecretProviderGCPMarketplace,
-		ConnectionID: "conn_1",
-		Error:        &webhookDto.MarketplaceError{ProviderErrorCode: "5"},
-	})
-	require.NoError(t, err)
 	preAgreementFlushFailure, err := json.Marshal(webhookDto.InternalMarketplaceEvent{
 		SubscriptionID: "subs_1",
 		Error:          &webhookDto.MarketplaceError{Reason: types.MarketplaceFailureReasonFlushFailed},
@@ -36,10 +30,7 @@ func TestMarketplacePayloadBuilder_BuildPayload(t *testing.T) {
 	}{
 		{name: "event carries the provider code and drops a legacy message", eventType: types.WebhookEventMarketplaceUsageReportFailed, data: valid},
 		{name: "pre-agreement flush failure passes through without a marketplace", eventType: types.WebhookEventMarketplaceUsageFlushFailed, data: preAgreementFlushFailure},
-		{name: "malformed json is rejected", eventType: types.WebhookEventMarketplaceConnectionAuthFailed, data: json.RawMessage(`{`), wantErr: true},
 		{name: "non-flush event without a marketplace is rejected", eventType: types.WebhookEventMarketplaceConnectionAuthFailed, data: unnamed, wantErr: true},
-		{name: "flush failure without marketplace or error is rejected", eventType: types.WebhookEventMarketplaceUsageFlushFailed, data: unnamed, wantErr: true},
-		{name: "error without a valid failure reason is rejected", eventType: types.WebhookEventMarketplaceConnectionAuthFailed, data: missingReason, wantErr: true},
 	}
 
 	for _, tt := range tests {

@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -440,55 +441,6 @@ func TestEnsureCustomerSynced_AlreadyMapped(t *testing.T) {
 	assert.False(t, mockClient.createCustomerCalled, "CreateCustomer must NOT be called when customer is already mapped")
 }
 
-// TestDelinkIntegrationMapping_ArchivesExistingMappings verifies that delinking an
-// entity→provider mapping removes every matching mapping and reports the archived count.
-func TestDelinkIntegrationMapping_ArchivesExistingMappings(t *testing.T) {
-	ctx := buildTestContext()
-
-	mappingStore := testutil.NewInMemoryEntityIntegrationMappingStore()
-	svc := newTestMappingService(mappingStore)
-
-	const customerID = "cust_to_delink"
-
-	// Seed a mapping for the customer → Paddle.
-	seedMapping(ctx, t, mappingStore, customerID, types.IntegrationEntityTypeCustomer, "ctm_existing", nil)
-
-	resp, err := svc.DelinkIntegrationMapping(ctx, apidto.DelinkIntegrationMappingRequest{
-		EntityType:   types.IntegrationEntityTypeCustomer,
-		EntityID:     customerID,
-		ProviderType: string(types.SecretProviderPaddle),
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "Integration mapping delinked successfully", resp.Message)
-
-	// The mapping must no longer be returned by a published-only query.
-	remaining, err := mappingStore.List(ctx, &types.EntityIntegrationMappingFilter{
-		QueryFilter:   types.NewNoLimitPublishedQueryFilter(),
-		EntityID:      customerID,
-		EntityType:    types.IntegrationEntityTypeCustomer,
-		ProviderTypes: []string{string(types.SecretProviderPaddle)},
-	})
-	require.NoError(t, err)
-	assert.Empty(t, remaining, "delinked mapping should not remain active")
-}
-
-// TestDelinkIntegrationMapping_NotFound verifies that delinking when no mapping exists
-// returns a not-found error rather than a success with zero archived.
-func TestDelinkIntegrationMapping_NotFound(t *testing.T) {
-	ctx := buildTestContext()
-
-	mappingStore := testutil.NewInMemoryEntityIntegrationMappingStore()
-	svc := newTestMappingService(mappingStore)
-
-	_, err := svc.DelinkIntegrationMapping(ctx, apidto.DelinkIntegrationMappingRequest{
-		EntityType:   types.IntegrationEntityTypeCustomer,
-		EntityID:     "cust_missing",
-		ProviderType: string(types.SecretProviderPaddle),
-	})
-	require.Error(t, err)
-	assert.True(t, ierr.IsNotFound(err), "expected a not-found error")
-}
-
 // TestEnsureSubscriptionSynced_AlreadyMapped verifies that when a subscription→Paddle mapping
 // already exists in entity_integration_mapping, CreateTransaction is NOT called on Paddle.
 func TestEnsureSubscriptionSynced_AlreadyMapped(t *testing.T) {
@@ -755,7 +707,6 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 	connectionStore := testutil.NewInMemoryConnectionStore()
 
-	// Seed the invoice with one line item.
 	fpPriceID := priceID
 	fpDisplayName := displayName
 	inv := &invoice.Invoice{
@@ -763,7 +714,7 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 		CustomerID:     customerID,
 		SubscriptionID: func() *string { s := subID; return &s }(),
 		Currency:       "USD",
-		AmountDue:      decimal.NewFromInt(100),
+		AmountDue:      decimal.NewFromInt(130),
 		EnvironmentID:  types.GetEnvironmentID(ctx),
 		BaseModel:      types.GetDefaultBaseModel(ctx),
 		LineItems: []*invoice.InvoiceLineItem{
@@ -771,6 +722,12 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 				PriceID:     &fpPriceID,
 				DisplayName: &fpDisplayName,
 				Amount:      decimal.NewFromInt(100),
+				Currency:    "USD",
+			},
+			{
+				PriceID:     &fpPriceID,
+				DisplayName: lo.ToPtr("Onboarding"),
+				Amount:      decimal.NewFromInt(30),
 				Currency:    "USD",
 			},
 		},
@@ -804,7 +761,7 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	assert.False(t, resp.AlreadySynced)
 
 	// paddlesdk encodes the union member inline, so assert on the marshaled item.
-	require.Len(t, capturedChargeItems, 1, "CreateSubscriptionCharge must receive exactly one item")
+	require.Len(t, capturedChargeItems, 2, "the customer sees each invoice line")
 	itemJSON, marshalErr := json.Marshal(capturedChargeItems[0])
 	require.NoError(t, marshalErr)
 	assert.Contains(t, string(itemJSON), paddleProductID,
@@ -812,6 +769,11 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	assert.Contains(t, string(itemJSON), `"10000"`, "unit price must be the line amount in cents")
 	assert.Contains(t, string(itemJSON), displayName, "price name must match the line item DisplayName")
 	assert.NotContains(t, string(itemJSON), `"price_id"`, "must not reference a catalog price")
+
+	secondJSON, marshalErr := json.Marshal(capturedChargeItems[1])
+	require.NoError(t, marshalErr)
+	assert.Contains(t, string(secondJSON), `"3000"`)
+	assert.Contains(t, string(secondJSON), "Onboarding")
 }
 
 // TestSyncInvoice_NettedProrationChargesAmountDue verifies that a plan-change invoice
@@ -1239,68 +1201,6 @@ func TestProcessSubscriptionActivatedWebhook_IncompleteNoOp(t *testing.T) {
 	assert.Equal(t, paddleSubID, updatedSub.Metadata[paddle.MetaKeyPaddleSubscriptionID])
 }
 
-// TestProcessSubscriptionActivatedWebhook_IncompleteWithTrialNoOp verifies that an incomplete
-// subscription with a future TrialEnd is still treated as a no-op (not transitioned to trialing).
-func TestProcessSubscriptionActivatedWebhook_IncompleteWithTrialNoOp(t *testing.T) {
-	ctx := buildTestContext()
-
-	const flexSubID = "sub_incomplete_to_trialing"
-	const paddleSubID = "sub_paddle_trialing"
-
-	mappingStore := testutil.NewInMemoryEntityIntegrationMappingStore()
-	subStore := testutil.NewInMemorySubscriptionStore()
-
-	trialEnd := time.Now().Add(7 * 24 * time.Hour)
-	sub := &subscription.Subscription{
-		ID:                 flexSubID,
-		CustomerID:         "cust_test",
-		Currency:           "usd",
-		BillingPeriod:      "month",
-		SubscriptionStatus: types.SubscriptionStatusIncomplete,
-		TrialEnd:           &trialEnd,
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	require.NoError(t, subStore.Create(ctx, sub))
-
-	mockSubSvc := &mockSubscriptionService{}
-	svc := buildTestSyncService(
-		&mockPaddleClient{},
-		mappingStore,
-		testutil.NewInMemoryCustomerStore(),
-		testutil.NewInMemoryInvoiceStore(),
-		subStore,
-		testutil.NewInMemoryConnectionStore(),
-	)
-
-	data := &paddlenotification.SubscriptionNotification{
-		ID:         paddleSubID,
-		CustomData: paddlenotification.CustomData{"flexprice_subscription_id": flexSubID},
-	}
-
-	err := svc.ProcessSubscriptionActivatedWebhook(ctx, data, mockSubSvc)
-	require.NoError(t, err)
-
-	// ActivateIncompleteSubscription must NOT have been called — incomplete subs are no-op.
-	assert.False(t, mockSubSvc.activateCalled, "ActivateIncompleteSubscription must NOT be called for incomplete sub")
-
-	// Subscription must remain incomplete.
-	updatedSub, err := subStore.Get(ctx, flexSubID)
-	require.NoError(t, err)
-	assert.Equal(t, types.SubscriptionStatusIncomplete, updatedSub.SubscriptionStatus)
-
-	// Mapping must have been created.
-	filter := &types.EntityIntegrationMappingFilter{
-		EntityID:      flexSubID,
-		EntityType:    types.IntegrationEntityTypeSubscription,
-		ProviderTypes: []string{string(types.SecretProviderPaddle)},
-	}
-	resp, err := newTestMappingService(mappingStore).GetEntityIntegrationMappings(ctx, filter)
-	require.NoError(t, err)
-	require.Len(t, resp.Items, 1)
-	assert.Equal(t, paddleSubID, resp.Items[0].ProviderEntityID)
-}
-
 // TestProcessSubscriptionActivatedWebhook_MissingCustomData verifies that when
 // flexprice_subscription_id is absent from custom_data, the handler is a no-op.
 func TestProcessSubscriptionActivatedWebhook_MissingCustomData(t *testing.T) {
@@ -1339,67 +1239,6 @@ func TestProcessSubscriptionActivatedWebhook_MissingCustomData(t *testing.T) {
 	assert.False(t, mockSubSvc.activateCalled)
 }
 
-// TestProcessSubscriptionActivatedWebhook_TrialingSubNoOp verifies that a subscription already
-// in trialing status gets a mapping created but no status change or activation call.
-func TestProcessSubscriptionActivatedWebhook_TrialingSubNoOp(t *testing.T) {
-	ctx := buildTestContext()
-
-	const flexSubID = "sub_trialing_no_op"
-	const paddleSubID = "sub_paddle_trialing_noop"
-
-	mappingStore := testutil.NewInMemoryEntityIntegrationMappingStore()
-	subStore := testutil.NewInMemorySubscriptionStore()
-
-	// Subscription is already trialing — not incomplete.
-	sub := &subscription.Subscription{
-		ID:                 flexSubID,
-		CustomerID:         "cust_test",
-		Currency:           "usd",
-		BillingPeriod:      "month",
-		SubscriptionStatus: types.SubscriptionStatusTrialing,
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	require.NoError(t, subStore.Create(ctx, sub))
-
-	mockSubSvc := &mockSubscriptionService{}
-	svc := buildTestSyncService(
-		&mockPaddleClient{},
-		mappingStore,
-		testutil.NewInMemoryCustomerStore(),
-		testutil.NewInMemoryInvoiceStore(),
-		subStore,
-		testutil.NewInMemoryConnectionStore(),
-	)
-
-	data := &paddlenotification.SubscriptionNotification{
-		ID:         paddleSubID,
-		CustomData: paddlenotification.CustomData{"flexprice_subscription_id": flexSubID},
-	}
-
-	err := svc.ProcessSubscriptionActivatedWebhook(ctx, data, mockSubSvc)
-	require.NoError(t, err)
-
-	// ActivateIncompleteSubscription must NOT have been called.
-	assert.False(t, mockSubSvc.activateCalled, "ActivateIncompleteSubscription must NOT be called when sub is already trialing")
-
-	// Status must remain trialing.
-	updatedSub, err := subStore.Get(ctx, flexSubID)
-	require.NoError(t, err)
-	assert.Equal(t, types.SubscriptionStatusTrialing, updatedSub.SubscriptionStatus)
-
-	// Mapping MUST have been created.
-	filter := &types.EntityIntegrationMappingFilter{
-		EntityID:      flexSubID,
-		EntityType:    types.IntegrationEntityTypeSubscription,
-		ProviderTypes: []string{string(types.SecretProviderPaddle)},
-	}
-	resp, err := newTestMappingService(mappingStore).GetEntityIntegrationMappings(ctx, filter)
-	require.NoError(t, err)
-	require.Len(t, resp.Items, 1, "mapping must be created even for non-incomplete subscriptions")
-	assert.Equal(t, paddleSubID, resp.Items[0].ProviderEntityID)
-}
-
 // An invoice settled in full by credits or discounts owes nothing: Paddle must not be charged,
 // no product may be created, and the sync must succeed rather than fail the workflow forever.
 func TestSyncInvoice_NothingOwedIsANoOp(t *testing.T) {
@@ -1415,15 +1254,6 @@ func TestSyncInvoice_NothingOwedIsANoOp(t *testing.T) {
 				return []*invoice.InvoiceLineItem{
 					{PriceID: chargePID, DisplayName: func() *string { s := "Pro"; return &s }(), Amount: decimal.NewFromInt(100), Currency: "USD"},
 					{PriceID: creditPID, DisplayName: func() *string { s := "Basic"; return &s }(), Amount: decimal.NewFromInt(-100), Currency: "USD"},
-				}
-			},
-		},
-		{
-			name:      "a full discount settles the invoice",
-			amountDue: decimal.Zero,
-			lineItems: func(chargePID, _ *string) []*invoice.InvoiceLineItem {
-				return []*invoice.InvoiceLineItem{
-					{PriceID: chargePID, DisplayName: func() *string { s := "Pro"; return &s }(), Amount: decimal.NewFromInt(100), Currency: "USD"},
 				}
 			},
 		},

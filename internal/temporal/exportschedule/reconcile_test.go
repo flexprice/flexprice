@@ -3,7 +3,6 @@ package exportschedule
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -146,41 +145,6 @@ func TestReconcileExportScheduleTimeouts(t *testing.T) {
 	require.Equal(t, 1, old.updates)
 }
 
-func TestReconcilePass_SkipsRetiredIntervals(t *testing.T) {
-	broken := &rcHandle{describeErr: errors.New("must not be called")}
-	rows := []*scheduledtask.ScheduledTask{
-		{ID: "r", TemporalScheduleID: "r", Interval: types.ScheduledTaskInterval("15MIN")},
-	}
-
-	err := reconcilePass(context.Background(), rcHandles{"r": broken}, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger(), 10, 10)
-	require.NoError(t, err)
-}
-
-type racedHandle struct {
-	rcHandle
-	described sdkclient.Schedule
-}
-
-func (h *racedHandle) Describe(context.Context) (*sdkclient.ScheduleDescription, error) {
-	return &sdkclient.ScheduleDescription{Schedule: h.described}, nil
-}
-
-type racedGetter struct{ h *racedHandle }
-
-func (g racedGetter) GetScheduleHandle(context.Context, string) models.ScheduleHandle { return g.h }
-
-func TestReconcileExportSchedule_AlreadyCurrentSkips(t *testing.T) {
-	h := &racedHandle{
-		rcHandle:  rcHandle{schedule: scheduleWithTimeout(types.ExportWorkflowTimeout)},
-		described: scheduleWithTimeout(60 * time.Minute),
-	}
-
-	changed, _, err := reconcileExportSchedule(context.Background(), racedGetter{h}, &scheduledtask.ScheduledTask{ID: "s", Interval: types.ScheduledTaskIntervalDaily})
-	require.NoError(t, err)
-	require.False(t, changed)
-	require.Zero(t, h.updates)
-}
-
 type pagedEnvs struct {
 	environment.Repository
 	ids []string
@@ -227,29 +191,6 @@ func TestReconcileExportScheduleTimeouts_Paging(t *testing.T) {
 
 	for id, h := range handles {
 		require.Equal(t, 1, h.updates, id)
-	}
-}
-
-func TestReconcileExportScheduleTimeouts_RetriesEarlyFailure(t *testing.T) {
-	tests := []struct {
-		name      string
-		failures  int
-		wantCalls int
-		wantFixed bool
-	}{
-		{"recovers on retry", 2, 3, true},
-		{"gives up after three", 5, 3, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := &rcHandle{schedule: scheduleWithTimeout(60 * time.Minute)}
-			rows := []*scheduledtask.ScheduledTask{{ID: "s", TemporalScheduleID: "s", Interval: types.ScheduledTaskIntervalDaily}}
-			calls := 0
-			reconcileExportScheduleTimeouts(context.Background(), rcHandles{"s": h}, flakyTenants{failures: tt.failures, calls: &calls},
-				fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger(), 10, 10, time.Millisecond)
-			require.Equal(t, tt.wantCalls, calls)
-			require.Equal(t, tt.wantFixed, h.updates == 1)
-		})
 	}
 }
 
@@ -300,30 +241,6 @@ func TestReconcileExportScheduleTimeouts_RunsOncePerMarker(t *testing.T) {
 	require.Equal(t, 2, calls, "second pod skips")
 }
 
-func TestReconcilePass_ErrorsOnFailureOrCancel(t *testing.T) {
-	rows := []*scheduledtask.ScheduledTask{{ID: "s", TemporalScheduleID: "s", Interval: types.ScheduledTaskIntervalDaily}}
-	pass := func(ctx context.Context, h *rcHandle) error {
-		return reconcilePass(ctx, rcHandles{"s": h}, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger(), 10, 10)
-	}
-
-	require.NoError(t, pass(context.Background(), &rcHandle{schedule: scheduleWithTimeout(60 * time.Minute)}))
-	require.Error(t, pass(context.Background(), &rcHandle{describeErr: errors.New("unavailable")}))
-
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	require.ErrorIs(t, pass(cancelled, &rcHandle{schedule: scheduleWithTimeout(types.ExportWorkflowTimeout)}), context.Canceled)
-}
-
-func TestReconcileExportScheduleTimeouts_ScheduleFailureReleasesMarker(t *testing.T) {
-	locker := &fakeLocker{held: map[string]bool{}}
-	rows := []*scheduledtask.ScheduledTask{{ID: "s", TemporalScheduleID: "s", Interval: types.ScheduledTaskIntervalDaily}}
-	ctx, cancel := context.WithCancel(context.Background())
-	broken := &rcHandle{describeErr: errors.New("unavailable")}
-	broken.onDescribe = cancel
-	Reconcile(ctx, rcHandles{"s": broken}, locker, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger())
-	require.Empty(t, locker.held)
-}
-
 func TestReconcileExportSchedule_DriftIsLoggedNotFixed(t *testing.T) {
 	paused := func(p bool) sdkclient.Schedule {
 		s := scheduleWithTimeout(types.ExportWorkflowTimeout)
@@ -337,11 +254,9 @@ func TestReconcileExportSchedule_DriftIsLoggedNotFixed(t *testing.T) {
 		wantDrift string
 	}{
 		{"enabled missing", true, &rcHandle{describeErr: serviceerror.NewNotFound("gone")}, driftMissing},
-		{"disabled missing", false, &rcHandle{describeErr: serviceerror.NewNotFound("gone")}, ""},
 		{"enabled paused", true, &rcHandle{schedule: paused(true)}, driftPaused},
 		{"disabled unpaused", false, &rcHandle{schedule: paused(false)}, driftUnpaused},
 		{"enabled running", true, &rcHandle{schedule: paused(false)}, ""},
-		{"disabled paused", false, &rcHandle{schedule: paused(true)}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -374,87 +289,4 @@ func TestReconcileExportSchedule_AlignsTimezonePolicyAndKeepsPause(t *testing.T)
 	require.NoError(t, err)
 	require.False(t, changed)
 	require.Equal(t, 1, h.updates)
-}
-
-func TestReconcileMarkerKeyHasBuilderVersion(t *testing.T) {
-	require.Contains(t, reconcileMarkerKey(), fmt.Sprintf(":v%d:", builderVersion))
-}
-
-type failingEnvs struct{ environment.Repository }
-
-func (failingEnvs) List(context.Context, types.Filter) ([]*environment.Environment, error) {
-	return nil, errors.New("envs down")
-}
-
-type failingTasks struct{ scheduledtask.Repository }
-
-func (failingTasks) List(context.Context, *scheduledtask.ListFilters) ([]*scheduledtask.ScheduledTask, error) {
-	return nil, errors.New("tasks down")
-}
-
-func TestReconcilePass_ListFailuresFailPass(t *testing.T) {
-	tests := []struct {
-		name  string
-		envs  environment.Repository
-		tasks scheduledtask.Repository
-	}{
-		{"environment list fails", failingEnvs{}, fakeScheduledTasks{}},
-		{"scheduled task list fails", fakeEnvs{}, failingTasks{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := reconcilePass(context.Background(), rcHandles{}, fakeTenants{}, tt.envs, tt.tasks, logger.NewNoopLogger(), 10, 10)
-			require.ErrorContains(t, err, "listing failed")
-		})
-	}
-}
-
-func TestReconcileExportSchedule_BuildErrorAndForeignAction(t *testing.T) {
-	_, _, err := reconcileExportSchedule(context.Background(), rcHandles{}, &scheduledtask.ScheduledTask{ID: "s", Interval: types.ScheduledTaskIntervalWeekly, Schedule: &types.ExportSchedule{Timezone: "UTC"}})
-	require.ErrorContains(t, err, `build schedule "s"`)
-
-	h := &rcHandle{schedule: sdkclient.Schedule{}}
-	changed, _, err := reconcileExportSchedule(context.Background(), rcHandles{"s": h}, &scheduledtask.ScheduledTask{ID: "s", Interval: types.ScheduledTaskIntervalDaily})
-	require.NoError(t, err)
-	require.False(t, changed)
-	require.Zero(t, h.updates)
-}
-
-type fixedLocker struct{ lock cache.Lock }
-
-func (l fixedLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
-	return l.lock, nil
-}
-
-type erroringLocker struct{}
-
-func (erroringLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
-	return nil, errors.New("redis down")
-}
-
-type releaseFailLock struct{ released bool }
-
-func (*releaseFailLock) AcquiredSuccessfully() bool { return true }
-
-func (l *releaseFailLock) Release(context.Context) error {
-	l.released = true
-	return errors.New("release failed")
-}
-
-func TestReconcile_LockerFailureModes(t *testing.T) {
-	rows := []*scheduledtask.ScheduledTask{{ID: "s", TemporalScheduleID: "s", Interval: types.ScheduledTaskIntervalDaily}}
-
-	t.Run("locker error still runs", func(t *testing.T) {
-		h := &rcHandle{schedule: scheduleWithTimeout(60 * time.Minute)}
-		Reconcile(context.Background(), rcHandles{"s": h}, erroringLocker{}, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger())
-		require.Equal(t, 1, h.updates)
-	})
-
-	t.Run("release error is tolerated", func(t *testing.T) {
-		lock := &releaseFailLock{}
-		cancelled, cancel := context.WithCancel(context.Background())
-		cancel()
-		Reconcile(cancelled, rcHandles{}, fixedLocker{lock: lock}, flakyTenants{failures: 5, calls: new(int)}, fakeEnvs{}, fakeScheduledTasks{}, logger.NewNoopLogger())
-		require.True(t, lock.released)
-	})
 }

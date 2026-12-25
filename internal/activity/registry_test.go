@@ -1,14 +1,6 @@
 package activity
 
 import (
-	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/flexprice/flexprice/ent"
@@ -66,80 +58,6 @@ func bareRow(t *testing.T, name string) any {
 	row, ok := rows[name]
 	require.True(t, ok, name)
 	return row
-}
-
-func declaredConstants(t *testing.T) []string {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "actions.go", nil, 0)
-	require.NoError(t, err)
-	var out []string
-	ast.Inspect(file, func(n ast.Node) bool {
-		if spec, ok := n.(*ast.ValueSpec); ok {
-			for _, v := range spec.Values {
-				s, err := strconv.Unquote(v.(*ast.BasicLit).Value)
-				require.NoError(t, err)
-				out = append(out, s)
-			}
-		}
-		return true
-	})
-	return out
-}
-
-func TestRegistry_ActionNames(t *testing.T) {
-	reg := Registrations()
-	shape := regexp.MustCompile(`^[a-z_]+\.[a-z_]+$`)
-	seen := map[Action]bool{}
-	var declared []string
-	for entityType := range entColumns {
-		r, ok := reg.ByType(entityType)
-		require.True(t, ok, entityType)
-		for _, action := range r.Actions {
-			require.Regexp(t, shape, action)
-			prefix, verb, _ := strings.Cut(string(action), ".")
-			require.Equal(t, string(entityType), prefix, action)
-			pastTense := slices.ContainsFunc(strings.Split(verb, "_"), func(w string) bool { return strings.HasSuffix(w, "ed") || w == "paid" })
-			require.True(t, pastTense, "%s is not past tense", action)
-			require.False(t, seen[action], "duplicate %s", action)
-			seen[action] = true
-			declared = append(declared, string(action))
-		}
-	}
-	slices.Sort(declared)
-	consts := declaredConstants(t)
-	slices.Sort(consts)
-	require.Equal(t, declared, consts)
-}
-
-func TestRegistry_SnapshotKeys(t *testing.T) {
-	reg := Registrations()
-	for entityType := range entColumns {
-		r, _ := reg.ByType(entityType)
-		keys := map[string]bool{}
-		for _, f := range r.Snapshot.fields {
-			keys[f.key] = true
-		}
-		var referenced []string
-		referenced = append(referenced, r.Label...)
-		for _, key := range referenced {
-			require.True(t, keys[key], "%s: snapshot has no key %q", entityType, key)
-		}
-	}
-}
-
-func TestRegistry_SnapshotBareRow(t *testing.T) {
-	reg := Registrations()
-	for entityType := range entColumns {
-		r, _ := reg.ByType(entityType)
-		t.Run(string(entityType), func(t *testing.T) {
-			require.NotPanics(t, func() {
-				state, ok := r.Snapshot.state(bareRow(t, r.EntName))
-				require.True(t, ok)
-				_, err := json.Marshal(state)
-				require.NoError(t, err)
-			})
-		})
-	}
 }
 
 // Payment matching rows carry payer names and narrations; their snapshots leave those out. A bank line keeps

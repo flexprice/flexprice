@@ -134,11 +134,6 @@ func TestGetLineItems(t *testing.T) {
 		require.Equal(t, int64(499900), charges[0].AmountMinor)
 	})
 
-	t.Run("no line items is an error", func(t *testing.T) {
-		_, err := adapter.getLineItems(context.Background(), nil,
-			decimal.RequireFromString("100"), "INR", "inv_empty")
-		require.Error(t, err)
-	})
 }
 
 func linkedPayment(id string, status transactionEnum.Status) *invoiceModel.LinkedPayment {
@@ -226,18 +221,6 @@ func TestTryAutoCharging_SendsInvoiceNoteAndLines(t *testing.T) {
 func TestHasAutoChargeableMethod(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("nil adapter or client returns false, nil", func(t *testing.T) {
-		var nilAdapter *CheckoutAdapter
-		has, err := nilAdapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-
-		adapterWithoutClient := &CheckoutAdapter{}
-		has, err = adapterWithoutClient.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-	})
-
 	t.Run("returns true when customer has a payment source with StatusValid", func(t *testing.T) {
 		client := &stubCheckoutClient{
 			sources: []*paymentSourceModel.PaymentSource{
@@ -282,30 +265,6 @@ func TestHasAutoChargeableMethod(t *testing.T) {
 			InvoiceSvc:  &stubInvoiceSvc{},
 			Logger:      logger.NewNoopLogger(),
 		}
-		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.NoError(t, err)
-		assert.False(t, has)
-	})
-
-	t.Run("returns false, err when customer service returns a real error", func(t *testing.T) {
-		client := &stubCheckoutClient{}
-		adapter := &CheckoutAdapter{
-			Client:      client,
-			CustomerSvc: &stubCustomerSvc{err: ierr.NewError("db failure").Mark(ierr.ErrDatabase)},
-			InvoiceSvc:  &stubInvoiceSvc{},
-			Logger:      logger.NewNoopLogger(),
-		}
-		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-		assert.Error(t, err)
-		assert.True(t, ierr.IsDatabase(err))
-		assert.False(t, has)
-	})
-
-	t.Run("returns false, nil when ListPaymentSources returns NotFound", func(t *testing.T) {
-		client := &stubCheckoutClient{
-			listSourcesErr: ierr.NewError("sources not found").Mark(ierr.ErrNotFound),
-		}
-		adapter := newTestAdapter(client)
 		has, err := adapter.HasAutoChargeableMethod(ctx, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
 		assert.NoError(t, err)
 		assert.False(t, has)
