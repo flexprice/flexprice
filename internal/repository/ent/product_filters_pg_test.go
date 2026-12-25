@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/feature"
@@ -14,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -134,7 +136,7 @@ func TestProductFilters(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		for _, table := range []string{"prices", "features", "commitments", "contract_associations"} {
+		for _, table := range []string{"prices", "features", "commitments", "contract_associations", "invoice_line_items", "invoices"} {
 			_, _ = db.ExecContext(ctx, `DELETE FROM `+table+` WHERE environment_id IN ($1, $2) OR tenant_id = $3`, envID, otherEnv, otherTenant)
 		}
 	})
@@ -293,6 +295,73 @@ func TestProductFilters(t *testing.T) {
 				withProduct := lo.Filter(got, func(c *commitment.Commitment, _ int) bool { return c.ProductID != nil })
 				require.Equal(t, lo.CountValuesBy(withProduct, func(c *commitment.Commitment) string { return *c.ProductID }), grouped)
 			})
+		}
+	})
+
+	// Last, because it moves the rows the filters above read.
+	t.Run("SetProduct writes only its own tenant and environment", func(t *testing.T) {
+		for _, line := range []struct{ name, tenant, env string }{
+			{"line", tenantID, envID}, {"line_other_env", tenantID, otherEnv}, {"line_other_tenant", otherTenant, envID},
+		} {
+			exec(`INSERT INTO invoices (id, tenant_id, environment_id, created_at, updated_at, customer_id, invoice_type, currency,
+			        amount_due, amount_paid, amount_remaining)
+			      VALUES ($1, $2, $3, now(), now(), 'cust_x', 'ONE_OFF', 'usd', 1, 0, 1)`, id(line.name), line.tenant, line.env)
+			exec(`INSERT INTO invoice_line_items (id, tenant_id, environment_id, created_at, updated_at, customer_id, amount, quantity,
+			        currency, invoice_id, product_id)
+			      VALUES ($1, $2, $3, now(), now(), 'cust_x', 1, 1, 'usd', $1, $4)`, id(line.name), line.tenant, line.env, p1)
+		}
+
+		exec(`INSERT INTO invoice_line_items (id, tenant_id, environment_id, created_at, updated_at, customer_id, amount, quantity,
+		        currency, invoice_id, price_id)
+		      SELECT $1::text || n, $2, $3, now(), now(), 'cust_x', amount, 1, 'usd', $1, $4 FROM (VALUES (1, 1), (2, 1), (3, 0)) v(n, amount)`,
+			id("line"), tenantID, envID, id("plan_p1"))
+		exec(`INSERT INTO invoice_line_items (id, tenant_id, environment_id, created_at, updated_at, customer_id, amount, quantity,
+		        currency, invoice_id, price_id)
+		      VALUES ($1::text || 'off', $2, $3, now(), now(), 'cust_x', 1, 1, 'usd', $1, $4)`,
+			id("line_other_env"), tenantID, otherEnv, id("plan_p1"))
+		lineRepo := NewInvoiceLineItemRepository(client, log)
+		planPrice := &types.InvoiceLineItemFilter{PriceIDs: ids("plan_p1")}
+		invoiceIDs, err := lineRepo.ListInvoicesOffProduct(ctx, planPrice, p2)
+		require.NoError(t, err)
+		require.Equal(t, ids("line"), invoiceIDs, "an invoice is listed once, in its own environment")
+
+		planPrice.InvoiceIDs = ids("line", "line_other_env", "line_other_tenant")
+		moved, err := lineRepo.SetProduct(ctx, planPrice, p2)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{id("line") + "1", id("line") + "2"}, moved, "zero amounts, other prices and other environments stay")
+		moved, err = lineRepo.SetProduct(ctx, planPrice, p2)
+		require.NoError(t, err)
+		require.Empty(t, moved, "a retry finds nothing left")
+
+		require.NoError(t, client.WithTx(ctx, func(ctx context.Context) error {
+			if err := client.LockWithWait(ctx, postgres.LockRequest{Keys: ids("line", "line_other_env")}); err != nil {
+				return err
+			}
+			return NewInvoiceRepository(client, log).LockForUpdate(ctx, ids("line"))
+		}))
+
+		for _, tc := range []struct {
+			table string
+			repo  interface {
+				SetProduct(ctx context.Context, ids []string, productID string) error
+			}
+			own, others []string
+		}{
+			{"prices", NewPriceRepository(client, log, noopRedisCache{}), ids("plan_p1"), ids("other_env", "other_tenant")},
+			{"features", NewFeatureRepository(client, log, cache.NewInMemoryCache(), noopRedisCache{}), ids("feat_p1"), ids("feat_other_env", "feat_other_tenant")},
+		} {
+			require.NoError(t, tc.repo.SetProduct(ctx, append(tc.own, tc.others...), p2))
+
+			rows, err := db.QueryContext(ctx, `SELECT id FROM `+tc.table+` WHERE product_id = $1 AND id = ANY($2)`, p2, pq.Array(append(tc.own, tc.others...)))
+			require.NoError(t, err)
+			var moved []string
+			for rows.Next() {
+				var rowID string
+				require.NoError(t, rows.Scan(&rowID))
+				moved = append(moved, rowID)
+			}
+			require.NoError(t, rows.Close())
+			require.Equal(t, tc.own, moved, tc.table)
 		}
 	})
 }

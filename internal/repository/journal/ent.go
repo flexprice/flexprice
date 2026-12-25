@@ -590,6 +590,40 @@ func (r *repository) UpdatePreviewLines(ctx context.Context, entryID string, lin
 	})
 }
 
+func (r *repository) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	entriesOfSources := func(s *entsql.Selector) {
+		entries := entsql.Table(entJournalEntry.Table)
+		s.Where(entsql.In(s.C(entJournalLine.FieldJournalEntryID),
+			entsql.Select(entries.C(entJournalEntry.FieldID)).
+				From(entries).
+				Where(entsql.And(
+					entsql.EQ(entries.C(entJournalEntry.FieldTenantID), tenantID),
+					entsql.EQ(entries.C(entJournalEntry.FieldEnvironmentID), envID),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityType), string(types.RevRecEntityTypeInvoice), string(types.RevRecEntityTypeCreditNote)),
+					entsql.In(entries.C(entJournalEntry.FieldSourceEntityID), lo.ToAnySlice(sourceIDs)...),
+				)),
+		))
+	}
+
+	_, err := r.client.Writer(ctx).JournalLine.Update().
+		Where(
+			entJournalLine.TenantID(tenantID),
+			entJournalLine.EnvironmentID(envID),
+			entJournalLine.InvoiceLineItemIDIn(invoiceLineItemIDs...),
+			entJournalLine.PobIDIsNil(),
+			entriesOfSources,
+		).
+		SetProductID(productID).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SetUpdatedAt(clock.Now()).
+		SaveReturning(ctx)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to update the product of journal lines").Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
 	ids = lo.Compact(lo.Uniq(ids))
 	if len(ids) == 0 {

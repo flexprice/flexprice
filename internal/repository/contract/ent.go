@@ -16,6 +16,7 @@ import (
 	entPOB "github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
+	entSubscriptionLineItem "github.com/flexprice/flexprice/ent/subscriptionlineitem"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/dsl"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -153,6 +154,42 @@ func (r *repository) GetByID(ctx context.Context, id string) (*domainContract.Co
 
 	entRepo.SetSpanSuccess(span)
 	return FromEnt(c), nil
+}
+
+func (r *repository) ListPriceIDs(ctx context.Context) ([]string, error) {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "list_price_ids", nil)
+	defer entRepo.FinishSpan(span)
+
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	inContract := func(s *sql.Selector) {
+		association := sql.Table(entContractAssociation.Table)
+		s.Where(sql.In(s.C(entSubscriptionLineItem.FieldSubscriptionID),
+			sql.Select(association.C(entContractAssociation.FieldEntityID)).
+				From(association).
+				Where(sql.And(
+					sql.EQ(association.C(entContractAssociation.FieldTenantID), tenantID),
+					sql.EQ(association.C(entContractAssociation.FieldEnvironmentID), envID),
+					sql.EQ(association.C(entContractAssociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
+					sql.EQ(association.C(entContractAssociation.FieldStatus), string(types.StatusPublished)),
+				)),
+		))
+	}
+
+	priceIDs, err := r.client.Reader(ctx).SubscriptionLineItem.Query().
+		Where(
+			entSubscriptionLineItem.TenantID(tenantID),
+			entSubscriptionLineItem.EnvironmentID(envID),
+			entSubscriptionLineItem.Status(string(types.StatusPublished)),
+			inContract,
+		).
+		Unique(true).
+		Select(entSubscriptionLineItem.FieldPriceID).
+		Strings(ctx)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to list the prices used by contracts").Mark(ierr.ErrDatabase)
+	}
+	return priceIDs, nil
 }
 
 // GetBySubscriptionID returns the contract linked to the subscription by a published association, in any status.

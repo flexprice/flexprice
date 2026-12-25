@@ -16,6 +16,8 @@ type Repository interface {
 	// GetForUpdate retrieves an invoice with a row-level lock (SELECT FOR UPDATE).
 	// Must be called within a transaction so the lock is held until commit/rollback.
 	GetForUpdate(ctx context.Context, id string) (*Invoice, error)
+	// LockForUpdate takes the row lock of every invoice, in ID order. Must be called within a transaction.
+	LockForUpdate(ctx context.Context, ids []string) error
 	Update(ctx context.Context, inv *Invoice) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.InvoiceFilter) ([]*Invoice, error)
