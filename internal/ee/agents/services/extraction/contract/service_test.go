@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -72,7 +73,7 @@ func TestExtract_MapsCitedFieldsToTerms(t *testing.T) {
 
 	require.Equal(t, []extraction.Document{{Type: DocumentTypeMSA, Title: "Master Services Agreement", PageStart: 1, PageEnd: 14}}, r.Documents)
 	require.Len(t, r.Charges, 3)
-	require.Equal(t, ChargeKindRecurringFixed, r.Charges[0].Kind)
+	require.Equal(t, types.ContractChargeKindRecurringFixed, r.Charges[0].Kind)
 	require.Equal(t, "184000", r.Charges[0].Amount.Value)
 	require.Equal(t, "200000", r.Charges[0].ListAmount.Value)
 	require.False(t, r.Charges[1].ListAmount.IsSet())
@@ -82,7 +83,7 @@ func TestExtract_MapsCitedFieldsToTerms(t *testing.T) {
 	require.Equal(t, 88, r.Charges[0].BillingPeriod.Confidence)
 	require.Equal(t, BillingTimingAdvance, r.Charges[0].BillingTiming.Value)
 	require.False(t, r.Charges[0].BillingTiming.Derived, "a stated timing is kept as read")
-	require.Equal(t, ChargeKindOneTime, r.Charges[1].Kind)
+	require.Equal(t, types.ContractChargeKindOneTime, r.Charges[1].Kind)
 	require.Equal(t, "25000", r.Charges[1].Amount.Value)
 	require.Equal(t, extraction.Term{Value: BillingTimingAdvance, Options: []string{}, Note: noteTimingAssumed, Derived: true}, r.Charges[1].BillingTiming, "an unstated timing is assumed in advance")
 	require.Equal(t, "2027-01-31", r.Credits[0].Expiry.Value)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/types"
 
 	"github.com/stretchr/testify/require"
 )
@@ -49,7 +50,7 @@ func TestMarkWaived(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &extraction.Result{
 				Billing: extraction.Billing{Structure: term(tt.structure)},
-				Charges: []extraction.Charge{{Kind: ChargeKindRecurringFixed, Name: term(tt.charge), Amount: tt.amount, Waived: tt.readWaived}},
+				Charges: []extraction.Charge{{Kind: types.ContractChargeKindRecurringFixed, Name: term(tt.charge), Amount: tt.amount, Waived: tt.readWaived}},
 			}
 			extractor().markWaived(r)
 			require.Equal(t, tt.wantConf, r.Charges[0].Amount.Confidence)
@@ -77,7 +78,7 @@ func TestAssumeAdvance(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &extraction.Result{Charges: []extraction.Charge{{Kind: ChargeKindRecurringFixed, BillingTiming: tt.timing}}}
+			r := &extraction.Result{Charges: []extraction.Charge{{Kind: types.ContractChargeKindRecurringFixed, BillingTiming: tt.timing}}}
 			extractor().assumeAdvance(r)
 			got := r.Charges[0].BillingTiming
 			require.Equal(t, tt.wantValue, got.Value)

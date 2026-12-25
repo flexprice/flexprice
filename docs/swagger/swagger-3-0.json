@@ -37170,11 +37170,7 @@
             "type": "array",
             "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_fixed",
-                "one_time"
-              ]
+              "$ref": "#/components/schemas/types.ContractChargeKind"
             }
           },
           "confirmed": {
@@ -42558,7 +42554,7 @@
             "$ref": "#/components/schemas/extraction.Term"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/types.ContractChargeKind"
           },
           "list_amount": {
             "$ref": "#/components/schemas/extraction.Term"
@@ -42668,10 +42664,22 @@
       "extraction.Customer": {
         "type": "object",
         "properties": {
+          "address_city": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_country": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "address_line1": {
             "$ref": "#/components/schemas/extraction.Term"
           },
           "address_line2": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_postal_code": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_state": {
             "$ref": "#/components/schemas/extraction.Term"
           },
           "billing_address": {
@@ -42680,22 +42688,10 @@
           "billing_email": {
             "$ref": "#/components/schemas/extraction.Term"
           },
-          "city": {
-            "$ref": "#/components/schemas/extraction.Term"
-          },
-          "country": {
-            "$ref": "#/components/schemas/extraction.Term"
-          },
           "legal_name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
-          "postal_code": {
-            "$ref": "#/components/schemas/extraction.Term"
-          },
           "primary_contact": {
-            "$ref": "#/components/schemas/extraction.Term"
-          },
-          "state": {
             "$ref": "#/components/schemas/extraction.Term"
           }
         }
@@ -44972,14 +44968,14 @@
           }
         },
         "enum": [
+          "3600000000000",
           "604800000000000",
-          "7200000000000",
-          "3600000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -50799,6 +50795,18 @@
           "CollectionsColumnPaidThisWeek"
         ],
         "x-speakeasy-name-override": "CollectionsColumnKey"
+      },
+      "types.ContractChargeKind": {
+        "type": "string",
+        "enum": [
+          "recurring_fixed",
+          "one_time"
+        ],
+        "x-enum-varnames": [
+          "ContractChargeKindRecurringFixed",
+          "ContractChargeKindOneTime"
+        ],
+        "x-speakeasy-name-override": "ContractChargeKind"
       },
       "types.ContractDocument": {
         "type": "object",

@@ -37,7 +37,7 @@ type reviewDoc struct {
 	Confirmed      []string                             `json:"confirmed,omitempty"`
 	Customer       *dto.ContractReviewCustomer          `json:"customer,omitempty"`
 	Products       map[string]dto.ContractReviewProduct `json:"products,omitempty"`
-	AddedCharges   []string                             `json:"added_charges,omitempty"`
+	AddedCharges   []types.ContractChargeKind           `json:"added_charges,omitempty"`
 	RemovedCharges []string                             `json:"removed_charges,omitempty"`
 	// Promises are the saved performance obligations; nil means one per charge.
 	Promises *[]dto.ContractReviewPromise `json:"promises,omitempty"`
@@ -204,7 +204,7 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *revi
 	return &r, nil
 }
 
-func (c *contractIngestService) blankCharge(kind string) extraction.Charge {
+func (c *contractIngestService) blankCharge(kind types.ContractChargeKind) extraction.Charge {
 	empty := extraction.Term{Options: []string{}}
 	return extraction.Charge{
 		Kind: kind, Name: empty, Amount: empty, ListAmount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
@@ -345,7 +345,7 @@ func (c *contractIngestService) reviewChecks(r *extraction.Result, promises []dt
 	}
 
 	for i, ch := range r.Charges {
-		if ch.Removed || ch.Kind != contractagent.ChargeKindRecurringFixed || !monthsOK {
+		if ch.Removed || ch.Kind != types.ContractChargeKindRecurringFixed || !monthsOK {
 			continue
 		}
 		every := types.MonthsPerPeriod(types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value)))
@@ -544,7 +544,7 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 		path := "charges[" + strconv.Itoa(i) + "]"
 		p := dto.ContractReviewPromise{Source: path, ProductName: ch.Name.Value, Value: c.chargeValue(ch, months), Kind: promiseKindFixed,
 			Recognition: string(types.RecognitionMethodPointInTime), DeliveryDate: date(ch.DeliveryDate, contractStart)}
-		if ch.Kind != contractagent.ChargeKindOneTime {
+		if ch.Kind != types.ContractChargeKindOneTime {
 			p.Recognition, p.DeliveryDate = string(types.RecognitionMethodStraightLine), ""
 			start, startOK := c.parseDate(ch.ServiceStart.Value)
 			n, monthsOK := validMonths(ch.ServiceMonths.Value)
@@ -617,7 +617,7 @@ func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int
 		return ""
 	}
 	quotedOver := types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value))
-	if ch.Kind == contractagent.ChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
+	if ch.Kind == types.ContractChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
 		amount = amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver)))
 	}
 	return amount.Round(2).String()

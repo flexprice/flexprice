@@ -1,5 +1,7 @@
 package extraction
 
+import "github.com/flexprice/flexprice/internal/types"
+
 type ExtractRequest struct {
 	FileName  string
 	MediaType string
@@ -76,8 +78,6 @@ type Customer struct {
 	BillingEmail   Term `json:"billing_email"`
 }
 
-type ContractTerm struct {
-	SignedDate         Term `json:"signed_date"`
 // Address has the fields and JSON names of dto.Address, each as a cited term.
 type Address struct {
 	Line1      Term `json:"address_line1"`
@@ -89,6 +89,8 @@ type Address struct {
 	Country Term `json:"address_country"`
 }
 
+type ContractTerm struct {
+	SignedDate         Term `json:"signed_date"`
 	EffectiveDate      Term `json:"effective_date"`
 	TermMonths         Term `json:"term_months"`
 	EndDate            Term `json:"end_date"`
@@ -109,9 +111,9 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind   string `json:"kind"`
-	Name   Term   `json:"name"`
-	Amount Term   `json:"amount"`
+	Kind   types.ContractChargeKind `json:"kind"`
+	Name   Term                     `json:"name"`
+	Amount Term                     `json:"amount"`
 	// ListAmount is the struck-out price the amount replaces.
 	ListAmount Term `json:"list_amount"`
 	// Waived marks a zero amount the contract says is waived.

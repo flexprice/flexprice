@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/types"
 
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +47,7 @@ func TestSanitize_ResultShape(t *testing.T) {
 	require.Equal(t, DocumentTypeOther, r.Documents[0].Type)
 	require.Equal(t, 0, r.Documents[0].PageStart)
 	require.Equal(t, DocumentTypeOther, r.Documents[1].Type)
-	require.Equal(t, "", r.Charges[0].Kind)
+	require.Empty(t, r.Charges[0].Kind)
 	require.NotNil(t, r.Charges[0].Tiers)
 	require.NotNil(t, r.Commitments)
 	require.NotNil(t, r.Doubts)
@@ -79,7 +80,7 @@ func TestResponseSchema_Shape(t *testing.T) {
 		require.NotContains(t, props, k)
 	}
 	charge := props["charges"].(map[string]any)["items"].(map[string]any)
-	require.Equal(t, []any{ChargeKindRecurringFixed, ChargeKindOneTime}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	require.Equal(t, []any{string(types.ContractChargeKindRecurringFixed), string(types.ContractChargeKindOneTime)}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
 	require.Contains(t, charge["properties"], "list_amount")
 	customer := props["customer"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"address_line1", "address_line2", "address_city", "address_state", "address_postal_code", "address_country", "primary_contact"} {

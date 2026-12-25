@@ -12,6 +12,7 @@ import (
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -171,12 +172,12 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{AddCharges: []string{"recurring_fixed"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}})
 	require.NoError(t, err)
 	require.Len(t, got.Result.Charges, 4, "an added charge goes after the extracted ones")
 	added := got.Result.Charges[3]
 	require.True(t, added.Added)
-	require.Equal(t, "recurring_fixed", added.Kind)
+	require.Equal(t, types.ContractChargeKindRecurringFixed, added.Kind)
 	require.False(t, added.Amount.IsSet())
 	require.Contains(t, got.ProductMatches, "charges[3]")
 
@@ -296,8 +297,8 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"archived product", stepCharges, productReq("charges[2]", reviewChoiceExisting, "prod_impl_old")},
 		{"new product with id", stepCharges, productReq("charges[0]", reviewChoiceNew, "prod_platform")},
 		{"unknown product choice", stepCharges, productReq("charges[0]", "maybe", "")},
-		{"charge added on the overview step", stepOverview, &dto.SaveContractReviewRequest{AddCharges: []string{"recurring_fixed"}}},
-		{"usage charge added", stepCharges, &dto.SaveContractReviewRequest{AddCharges: []string{"usage"}}},
+		{"charge added on the overview step", stepOverview, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}}},
+		{"usage charge added", stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{"usage"}}},
 		{"charge removed on the overview step", stepOverview, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}}},
 		{"unknown charge removed", stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[9]"}}},
 		{"promises on the charges step", stepCharges, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},

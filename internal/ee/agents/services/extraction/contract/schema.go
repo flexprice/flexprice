@@ -1,6 +1,10 @@
 package contract
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/flexprice/flexprice/internal/types"
+)
 
 func (s *ContractExtractionService) responseSchema() json.RawMessage {
 	b, err := json.Marshal(s.buildSchema())
@@ -51,7 +55,7 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 			"tax":           s.str("Who pays which taxes"),
 		}),
 		"charges": s.array(s.object(map[string]any{
-			"kind":                s.enumString("Kind of charge", chargeKinds...),
+			"kind":                s.enumString("Kind of charge", string(types.ContractChargeKindRecurringFixed), string(types.ContractChargeKindOneTime)),
 			"name":                s.str("Name of the charge as written"),
 			"amount":              s.str("Fee as a plain decimal, 0 if waived"),
 			"list_amount":         s.str("Original price that is struck through or discounted from, as a plain decimal, for the same period as amount; empty when there is none"),

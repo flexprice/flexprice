@@ -115,8 +115,8 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	}
 	for i := range r.Charges {
 		ch := &r.Charges[i]
-		ch.Kind = strings.ToLower(strings.TrimSpace(ch.Kind))
-		if !lo.Contains(chargeKinds, ch.Kind) {
+		ch.Kind = types.ContractChargeKind(strings.ToLower(strings.TrimSpace(string(ch.Kind))))
+		if ch.Kind.Validate() != nil {
 			ch.Kind = ""
 		}
 		if ch.Tiers == nil {
