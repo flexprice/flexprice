@@ -94643,6 +94643,7 @@ type SubscriptionMutation struct {
 	end_date                   *time.Time
 	current_period_start       *time.Time
 	current_period_end         *time.Time
+	activated_at               *time.Time
 	cancelled_at               *time.Time
 	cancel_at                  *time.Time
 	cancel_at_period_end       *bool
@@ -95485,6 +95486,55 @@ func (m *SubscriptionMutation) OldCurrentPeriodEnd(ctx context.Context) (v time.
 // ResetCurrentPeriodEnd resets all changes to the "current_period_end" field.
 func (m *SubscriptionMutation) ResetCurrentPeriodEnd() {
 	m.current_period_end = nil
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (m *SubscriptionMutation) SetActivatedAt(t time.Time) {
+	m.activated_at = &t
+}
+
+// ActivatedAt returns the value of the "activated_at" field in the mutation.
+func (m *SubscriptionMutation) ActivatedAt() (r time.Time, exists bool) {
+	v := m.activated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActivatedAt returns the old "activated_at" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldActivatedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActivatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActivatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActivatedAt: %w", err)
+	}
+	return oldValue.ActivatedAt, nil
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (m *SubscriptionMutation) ClearActivatedAt() {
+	m.activated_at = nil
+	m.clearedFields[subscription.FieldActivatedAt] = struct{}{}
+}
+
+// ActivatedAtCleared returns if the "activated_at" field was cleared in this mutation.
+func (m *SubscriptionMutation) ActivatedAtCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldActivatedAt]
+	return ok
+}
+
+// ResetActivatedAt resets all changes to the "activated_at" field.
+func (m *SubscriptionMutation) ResetActivatedAt() {
+	m.activated_at = nil
+	delete(m.clearedFields, subscription.FieldActivatedAt)
 }
 
 // SetCancelledAt sets the "cancelled_at" field.
@@ -97346,7 +97396,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 49)
+	fields := make([]string, 0, 50)
 	if m.tenant_id != nil {
 		fields = append(fields, subscription.FieldTenantID)
 	}
@@ -97397,6 +97447,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.current_period_end != nil {
 		fields = append(fields, subscription.FieldCurrentPeriodEnd)
+	}
+	if m.activated_at != nil {
+		fields = append(fields, subscription.FieldActivatedAt)
 	}
 	if m.cancelled_at != nil {
 		fields = append(fields, subscription.FieldCancelledAt)
@@ -97536,6 +97589,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.CurrentPeriodStart()
 	case subscription.FieldCurrentPeriodEnd:
 		return m.CurrentPeriodEnd()
+	case subscription.FieldActivatedAt:
+		return m.ActivatedAt()
 	case subscription.FieldCancelledAt:
 		return m.CancelledAt()
 	case subscription.FieldCancelAt:
@@ -97643,6 +97698,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldCurrentPeriodStart(ctx)
 	case subscription.FieldCurrentPeriodEnd:
 		return m.OldCurrentPeriodEnd(ctx)
+	case subscription.FieldActivatedAt:
+		return m.OldActivatedAt(ctx)
 	case subscription.FieldCancelledAt:
 		return m.OldCancelledAt(ctx)
 	case subscription.FieldCancelAt:
@@ -97834,6 +97891,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCurrentPeriodEnd(v)
+		return nil
+	case subscription.FieldActivatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActivatedAt(v)
 		return nil
 	case subscription.FieldCancelledAt:
 		v, ok := value.(time.Time)
@@ -98143,6 +98207,9 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(subscription.FieldEndDate) {
 		fields = append(fields, subscription.FieldEndDate)
 	}
+	if m.FieldCleared(subscription.FieldActivatedAt) {
+		fields = append(fields, subscription.FieldActivatedAt)
+	}
 	if m.FieldCleared(subscription.FieldCancelledAt) {
 		fields = append(fields, subscription.FieldCancelledAt)
 	}
@@ -98219,6 +98286,9 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldEndDate:
 		m.ClearEndDate()
+		return nil
+	case subscription.FieldActivatedAt:
+		m.ClearActivatedAt()
 		return nil
 	case subscription.FieldCancelledAt:
 		m.ClearCancelledAt()
@@ -98326,6 +98396,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldCurrentPeriodEnd:
 		m.ResetCurrentPeriodEnd()
+		return nil
+	case subscription.FieldActivatedAt:
+		m.ResetActivatedAt()
 		return nil
 	case subscription.FieldCancelledAt:
 		m.ResetCancelledAt()

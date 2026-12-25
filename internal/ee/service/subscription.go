@@ -642,8 +642,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		if (req.Workflow == nil || *req.Workflow != types.TemporalStripeIntegrationWorkflow) &&
 			sub.SubscriptionStatus == types.SubscriptionStatusIncomplete &&
 			(invoice == nil || invoice.PaymentStatus == types.PaymentStatusSucceeded) {
-			sub.SubscriptionStatus = types.SubscriptionStatusActive
-			if err = s.SubRepo.Update(ctx, sub); err != nil {
+			if err = s.SubRepo.Activate(ctx, sub); err != nil {
 				return nil, err
 			}
 			activatedOnCreate = true
@@ -1063,11 +1062,15 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 		}
 
 		if sub.SubscriptionStatus != targetStatus {
-			sub.SubscriptionStatus = targetStatus
 			if targetStatus == types.SubscriptionStatusActive || targetStatus == types.SubscriptionStatusTrialing {
 				ctx = activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated)
 			}
-			err = s.SubRepo.Update(ctx, sub)
+			if targetStatus == types.SubscriptionStatusActive {
+				err = s.SubRepo.Activate(ctx, sub)
+			} else {
+				sub.SubscriptionStatus = targetStatus
+				err = s.SubRepo.Update(ctx, sub)
+			}
 			if err != nil {
 				return err
 			}
@@ -2217,6 +2220,7 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	// Update fields from request
+	activating := req.Status == types.SubscriptionStatusActive && subscription.SubscriptionStatus != req.Status
 	if req.Status != "" {
 		subscription.SubscriptionStatus = req.Status
 	}
@@ -2276,7 +2280,11 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	// Update the subscription in the database
-	err = s.SubRepo.Update(ctx, subscription)
+	if activating {
+		err = s.SubRepo.Activate(ctx, subscription)
+	} else {
+		err = s.SubRepo.Update(ctx, subscription)
+	}
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to update subscription").
@@ -5916,10 +5924,7 @@ func (s *subscriptionService) activateIncompleteSubscription(ctx context.Context
 	}
 
 	// Update subscription status to active
-	sub.SubscriptionStatus = types.SubscriptionStatusActive
-
-	// Update the subscription in database
-	err := s.SubRepo.Update(activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated), sub)
+	err := s.SubRepo.Activate(activity.WithAction(ctx, sub.ID, activity.SubscriptionActivated), sub)
 	if err != nil {
 		return ierr.WithError(err).
 			WithHint("Failed to update subscription status").
@@ -6106,9 +6111,8 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 		if lockedSub.SubscriptionStatus != types.SubscriptionStatusIncomplete {
 			return nil
 		}
-		lockedSub.SubscriptionStatus = types.SubscriptionStatusActive
 		txCtx = activity.WithAction(txCtx, lockedSub.ID, activity.SubscriptionActivated)
-		if err := s.SubRepo.Update(txCtx, lockedSub); err != nil {
+		if err := s.SubRepo.Activate(txCtx, lockedSub); err != nil {
 			return err
 		}
 		activatedChildIDs, err = s.cascadeTrialActivationToInherited(txCtx, lockedSub)

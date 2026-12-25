@@ -28894,7 +28894,8 @@
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "lookup_key": {
                     "type": "string",
@@ -36504,6 +36505,10 @@
         "SubscriptionResponse": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -36763,6 +36768,10 @@
         "SubscriptionResponseV2": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -38784,7 +38793,8 @@
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "name": {
                     "type": "string",
@@ -39709,7 +39719,8 @@
                     "type": "string"
                 },
                 "input_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "kind": {
                     "type": "string"
@@ -39718,7 +39729,8 @@
                     "type": "string"
                 },
                 "output_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "title": {
                     "type": "string"
@@ -39741,7 +39753,8 @@
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -39779,7 +39792,8 @@
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -42311,8 +42325,8 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 7200000000000,
+                604800000000000,
                 3600000000000
             ],
             "properties": {
@@ -42324,8 +42338,8 @@
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration"
             ]
         },

@@ -94,6 +94,42 @@ func TestSubscriptionUpdate_PersistsTrialBounds(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRepository_ActivatedAt(t *testing.T) {
+	ctx, _, repo := newSubscriptionTestRepository(t)
+	id := types.GenerateUUIDWithPrefix("subs")
+	require.NoError(t, repo.Create(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusIncomplete, nil, nil)))
+	stored, err := repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, stored.ActivatedAt)
+
+	require.NoError(t, repo.Update(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusActive, nil, nil)))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, stored.ActivatedAt, "saving an undated active subscription must not date it")
+
+	require.NoError(t, repo.Activate(ctx, stored))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ActivatedAt)
+	first := *stored.ActivatedAt
+	require.NoError(t, repo.Update(ctx, subscriptionTestFixture(ctx, id, types.SubscriptionStatusIncomplete, nil, nil)))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ActivatedAt, "a copy without the date must not clear the stored one")
+	require.True(t, first.Equal(*stored.ActivatedAt))
+	require.NoError(t, repo.Activate(ctx, stored))
+	stored, err = repo.Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, types.SubscriptionStatusActive, stored.SubscriptionStatus)
+	require.True(t, first.Equal(*stored.ActivatedAt), "a recovered renewal must keep its first date")
+
+	active := subscriptionTestFixture(ctx, types.GenerateUUIDWithPrefix("subs"), types.SubscriptionStatusActive, nil, nil)
+	require.NoError(t, repo.Create(ctx, active))
+	stored, err = repo.Get(ctx, active.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ActivatedAt)
+}
+
 // Invalidation must wait for the commit; a delete before it lets a concurrent read re-cache the old row.
 func TestSubscriptionRepository_InvalidateCacheAfterCommit(t *testing.T) {
 	tests := []struct {

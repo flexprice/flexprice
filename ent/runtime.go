@@ -3268,75 +3268,75 @@ func init() {
 	// subscription.DefaultCurrentPeriodEnd holds the default value on creation for the current_period_end field.
 	subscription.DefaultCurrentPeriodEnd = subscriptionDescCurrentPeriodEnd.Default.(func() time.Time)
 	// subscriptionDescCancelAtPeriodEnd is the schema descriptor for cancel_at_period_end field.
-	subscriptionDescCancelAtPeriodEnd := subscriptionFields[13].Descriptor()
+	subscriptionDescCancelAtPeriodEnd := subscriptionFields[14].Descriptor()
 	// subscription.DefaultCancelAtPeriodEnd holds the default value on creation for the cancel_at_period_end field.
 	subscription.DefaultCancelAtPeriodEnd = subscriptionDescCancelAtPeriodEnd.Default.(bool)
 	// subscriptionDescBillingCadence is the schema descriptor for billing_cadence field.
-	subscriptionDescBillingCadence := subscriptionFields[16].Descriptor()
+	subscriptionDescBillingCadence := subscriptionFields[17].Descriptor()
 	// subscription.BillingCadenceValidator is a validator for the "billing_cadence" field. It is called by the builders before save.
 	subscription.BillingCadenceValidator = subscriptionDescBillingCadence.Validators[0].(func(string) error)
 	// subscriptionDescBillingPeriod is the schema descriptor for billing_period field.
-	subscriptionDescBillingPeriod := subscriptionFields[17].Descriptor()
+	subscriptionDescBillingPeriod := subscriptionFields[18].Descriptor()
 	// subscription.BillingPeriodValidator is a validator for the "billing_period" field. It is called by the builders before save.
 	subscription.BillingPeriodValidator = subscriptionDescBillingPeriod.Validators[0].(func(string) error)
 	// subscriptionDescBillingPeriodCount is the schema descriptor for billing_period_count field.
-	subscriptionDescBillingPeriodCount := subscriptionFields[18].Descriptor()
+	subscriptionDescBillingPeriodCount := subscriptionFields[19].Descriptor()
 	// subscription.DefaultBillingPeriodCount holds the default value on creation for the billing_period_count field.
 	subscription.DefaultBillingPeriodCount = subscriptionDescBillingPeriodCount.Default.(int)
 	// subscriptionDescVersion is the schema descriptor for version field.
-	subscriptionDescVersion := subscriptionFields[19].Descriptor()
+	subscriptionDescVersion := subscriptionFields[20].Descriptor()
 	// subscription.DefaultVersion holds the default value on creation for the version field.
 	subscription.DefaultVersion = subscriptionDescVersion.Default.(int)
 	// subscriptionDescPauseStatus is the schema descriptor for pause_status field.
-	subscriptionDescPauseStatus := subscriptionFields[21].Descriptor()
+	subscriptionDescPauseStatus := subscriptionFields[22].Descriptor()
 	// subscription.DefaultPauseStatus holds the default value on creation for the pause_status field.
 	subscription.DefaultPauseStatus = types.PauseStatus(subscriptionDescPauseStatus.Default.(string))
 	// subscriptionDescBillingCycle is the schema descriptor for billing_cycle field.
-	subscriptionDescBillingCycle := subscriptionFields[23].Descriptor()
+	subscriptionDescBillingCycle := subscriptionFields[24].Descriptor()
 	// subscription.DefaultBillingCycle holds the default value on creation for the billing_cycle field.
 	subscription.DefaultBillingCycle = types.BillingCycle(subscriptionDescBillingCycle.Default.(string))
 	// subscription.BillingCycleValidator is a validator for the "billing_cycle" field. It is called by the builders before save.
 	subscription.BillingCycleValidator = subscriptionDescBillingCycle.Validators[0].(func(string) error)
 	// subscriptionDescOverageFactor is the schema descriptor for overage_factor field.
-	subscriptionDescOverageFactor := subscriptionFields[26].Descriptor()
+	subscriptionDescOverageFactor := subscriptionFields[27].Descriptor()
 	// subscription.DefaultOverageFactor holds the default value on creation for the overage_factor field.
 	subscription.DefaultOverageFactor = subscriptionDescOverageFactor.Default.(decimal.Decimal)
 	// subscriptionDescPaymentBehavior is the schema descriptor for payment_behavior field.
-	subscriptionDescPaymentBehavior := subscriptionFields[27].Descriptor()
+	subscriptionDescPaymentBehavior := subscriptionFields[28].Descriptor()
 	// subscription.DefaultPaymentBehavior holds the default value on creation for the payment_behavior field.
 	subscription.DefaultPaymentBehavior = types.PaymentBehavior(subscriptionDescPaymentBehavior.Default.(string))
 	// subscriptionDescCollectionMethod is the schema descriptor for collection_method field.
-	subscriptionDescCollectionMethod := subscriptionFields[28].Descriptor()
+	subscriptionDescCollectionMethod := subscriptionFields[29].Descriptor()
 	// subscription.DefaultCollectionMethod holds the default value on creation for the collection_method field.
 	subscription.DefaultCollectionMethod = types.CollectionMethod(subscriptionDescCollectionMethod.Default.(string))
 	// subscriptionDescTimezone is the schema descriptor for timezone field.
-	subscriptionDescTimezone := subscriptionFields[30].Descriptor()
+	subscriptionDescTimezone := subscriptionFields[31].Descriptor()
 	// subscription.DefaultTimezone holds the default value on creation for the timezone field.
 	subscription.DefaultTimezone = subscriptionDescTimezone.Default.(string)
 	// subscriptionDescProrationBehavior is the schema descriptor for proration_behavior field.
-	subscriptionDescProrationBehavior := subscriptionFields[31].Descriptor()
+	subscriptionDescProrationBehavior := subscriptionFields[32].Descriptor()
 	// subscription.DefaultProrationBehavior holds the default value on creation for the proration_behavior field.
 	subscription.DefaultProrationBehavior = types.ProrationBehavior(subscriptionDescProrationBehavior.Default.(string))
 	// subscription.ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	subscription.ProrationBehaviorValidator = subscriptionDescProrationBehavior.Validators[0].(func(string) error)
 	// subscriptionDescPricingMode is the schema descriptor for pricing_mode field.
-	subscriptionDescPricingMode := subscriptionFields[32].Descriptor()
+	subscriptionDescPricingMode := subscriptionFields[33].Descriptor()
 	// subscription.DefaultPricingMode holds the default value on creation for the pricing_mode field.
 	subscription.DefaultPricingMode = types.SubscriptionPricingMode(subscriptionDescPricingMode.Default.(string))
 	// subscriptionDescLineItemGrouping is the schema descriptor for line_item_grouping field.
-	subscriptionDescLineItemGrouping := subscriptionFields[33].Descriptor()
+	subscriptionDescLineItemGrouping := subscriptionFields[34].Descriptor()
 	// subscription.DefaultLineItemGrouping holds the default value on creation for the line_item_grouping field.
 	subscription.DefaultLineItemGrouping = types.LineItemGrouping(subscriptionDescLineItemGrouping.Default.(string))
 	// subscriptionDescEnableTrueUp is the schema descriptor for enable_true_up field.
-	subscriptionDescEnableTrueUp := subscriptionFields[34].Descriptor()
+	subscriptionDescEnableTrueUp := subscriptionFields[35].Descriptor()
 	// subscription.DefaultEnableTrueUp holds the default value on creation for the enable_true_up field.
 	subscription.DefaultEnableTrueUp = subscriptionDescEnableTrueUp.Default.(bool)
 	// subscriptionDescSubscriptionType is the schema descriptor for subscription_type field.
-	subscriptionDescSubscriptionType := subscriptionFields[38].Descriptor()
+	subscriptionDescSubscriptionType := subscriptionFields[39].Descriptor()
 	// subscription.DefaultSubscriptionType holds the default value on creation for the subscription_type field.
 	subscription.DefaultSubscriptionType = types.SubscriptionType(subscriptionDescSubscriptionType.Default.(string))
 	// subscriptionDescSyncedPriceSequence is the schema descriptor for synced_price_sequence field.
-	subscriptionDescSyncedPriceSequence := subscriptionFields[41].Descriptor()
+	subscriptionDescSyncedPriceSequence := subscriptionFields[42].Descriptor()
 	// subscription.DefaultSyncedPriceSequence holds the default value on creation for the synced_price_sequence field.
 	subscription.DefaultSyncedPriceSequence = subscriptionDescSyncedPriceSequence.Default.(int64)
 	subscriptionlineitemMixin := schema.SubscriptionLineItem{}.Mixin()

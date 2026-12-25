@@ -5221,6 +5221,7 @@ definitions:
   CreateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       lookup_key:
         maxLength: 255
@@ -10955,6 +10956,11 @@ definitions:
     type: object
   SubscriptionResponse:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -11192,6 +11198,11 @@ definitions:
     type: object
   SubscriptionResponseV2:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -12773,6 +12784,7 @@ definitions:
   UpdateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       name:
         maxLength: 255
@@ -13472,12 +13484,14 @@ definitions:
       description:
         type: string
       input_schema:
+        additionalProperties: true
         type: object
       kind:
         type: string
       name:
         type: string
       output_schema:
+        additionalProperties: true
         type: object
       title:
         type: string
@@ -13493,6 +13507,7 @@ definitions:
       current_version_id:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string
@@ -13518,6 +13533,7 @@ definitions:
       created_by:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string
@@ -15356,8 +15372,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 7200000000000
+    - 604800000000000
     - 3600000000000
     properties:
       unit:
@@ -15366,8 +15382,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
