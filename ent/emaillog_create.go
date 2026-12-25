@@ -840,30 +840,6 @@ func (u *EmailLogUpsert) ClearUpdatedBy() *EmailLogUpsert {
 	return u
 }
 
-// SetTemplateKey sets the "template_key" field.
-func (u *EmailLogUpsert) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpsert {
-	u.Set(emaillog.FieldTemplateKey, v)
-	return u
-}
-
-// UpdateTemplateKey sets the "template_key" field to the value that was provided on create.
-func (u *EmailLogUpsert) UpdateTemplateKey() *EmailLogUpsert {
-	u.SetExcluded(emaillog.FieldTemplateKey)
-	return u
-}
-
-// SetTrigger sets the "trigger" field.
-func (u *EmailLogUpsert) SetTrigger(v types.EmailTrigger) *EmailLogUpsert {
-	u.Set(emaillog.FieldTrigger, v)
-	return u
-}
-
-// UpdateTrigger sets the "trigger" field to the value that was provided on create.
-func (u *EmailLogUpsert) UpdateTrigger() *EmailLogUpsert {
-	u.SetExcluded(emaillog.FieldTrigger)
-	return u
-}
-
 // SetFromAddress sets the "from_address" field.
 func (u *EmailLogUpsert) SetFromAddress(v string) *EmailLogUpsert {
 	u.Set(emaillog.FieldFromAddress, v)
@@ -1196,6 +1172,12 @@ func (u *EmailLogUpsertOne) UpdateNewValues() *EmailLogUpsertOne {
 		if _, exists := u.create.mutation.CustomerID(); exists {
 			s.SetIgnore(emaillog.FieldCustomerID)
 		}
+		if _, exists := u.create.mutation.TemplateKey(); exists {
+			s.SetIgnore(emaillog.FieldTemplateKey)
+		}
+		if _, exists := u.create.mutation.Trigger(); exists {
+			s.SetIgnore(emaillog.FieldTrigger)
+		}
 		if _, exists := u.create.mutation.ToAddresses(); exists {
 			s.SetIgnore(emaillog.FieldToAddresses)
 		}
@@ -1288,34 +1270,6 @@ func (u *EmailLogUpsertOne) UpdateUpdatedBy() *EmailLogUpsertOne {
 func (u *EmailLogUpsertOne) ClearUpdatedBy() *EmailLogUpsertOne {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearUpdatedBy()
-	})
-}
-
-// SetTemplateKey sets the "template_key" field.
-func (u *EmailLogUpsertOne) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpsertOne {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.SetTemplateKey(v)
-	})
-}
-
-// UpdateTemplateKey sets the "template_key" field to the value that was provided on create.
-func (u *EmailLogUpsertOne) UpdateTemplateKey() *EmailLogUpsertOne {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.UpdateTemplateKey()
-	})
-}
-
-// SetTrigger sets the "trigger" field.
-func (u *EmailLogUpsertOne) SetTrigger(v types.EmailTrigger) *EmailLogUpsertOne {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.SetTrigger(v)
-	})
-}
-
-// UpdateTrigger sets the "trigger" field to the value that was provided on create.
-func (u *EmailLogUpsertOne) UpdateTrigger() *EmailLogUpsertOne {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.UpdateTrigger()
 	})
 }
 
@@ -1866,6 +1820,12 @@ func (u *EmailLogUpsertBulk) UpdateNewValues() *EmailLogUpsertBulk {
 			if _, exists := b.mutation.CustomerID(); exists {
 				s.SetIgnore(emaillog.FieldCustomerID)
 			}
+			if _, exists := b.mutation.TemplateKey(); exists {
+				s.SetIgnore(emaillog.FieldTemplateKey)
+			}
+			if _, exists := b.mutation.Trigger(); exists {
+				s.SetIgnore(emaillog.FieldTrigger)
+			}
 			if _, exists := b.mutation.ToAddresses(); exists {
 				s.SetIgnore(emaillog.FieldToAddresses)
 			}
@@ -1959,34 +1919,6 @@ func (u *EmailLogUpsertBulk) UpdateUpdatedBy() *EmailLogUpsertBulk {
 func (u *EmailLogUpsertBulk) ClearUpdatedBy() *EmailLogUpsertBulk {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearUpdatedBy()
-	})
-}
-
-// SetTemplateKey sets the "template_key" field.
-func (u *EmailLogUpsertBulk) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpsertBulk {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.SetTemplateKey(v)
-	})
-}
-
-// UpdateTemplateKey sets the "template_key" field to the value that was provided on create.
-func (u *EmailLogUpsertBulk) UpdateTemplateKey() *EmailLogUpsertBulk {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.UpdateTemplateKey()
-	})
-}
-
-// SetTrigger sets the "trigger" field.
-func (u *EmailLogUpsertBulk) SetTrigger(v types.EmailTrigger) *EmailLogUpsertBulk {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.SetTrigger(v)
-	})
-}
-
-// UpdateTrigger sets the "trigger" field to the value that was provided on create.
-func (u *EmailLogUpsertBulk) UpdateTrigger() *EmailLogUpsertBulk {
-	return u.Update(func(s *EmailLogUpsert) {
-		s.UpdateTrigger()
 	})
 }
 

@@ -61,11 +61,13 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("template_key").
 			SchemaType(varchar("100")).
 			NotEmpty().
+			Immutable().
 			GoType(types.EmailTemplateKey("")),
 
 		field.String("trigger").
 			SchemaType(varchar("20")).
 			NotEmpty().
+			Immutable().
 			GoType(types.EmailTrigger("")),
 
 		// From, Reply-To and provider change only when a queued email falls back from a disconnected mailbox

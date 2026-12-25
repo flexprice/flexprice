@@ -133,7 +133,6 @@ func (s *InMemoryEmailLogStore) Update(ctx context.Context, e *emaillog.EmailLog
 	}
 	next := *cur
 	next.Provider, next.FromAddress, next.ReplyTo = e.Provider, e.FromAddress, e.ReplyTo
-	next.TemplateKey, next.Trigger = e.TemplateKey, e.Trigger
 	next.Direction = lo.CoalesceOrEmpty(e.Direction, types.EmailDirectionOutbound)
 	next.ProviderMessageID, next.DeliveryStatus, next.StatusReason = e.ProviderMessageID, e.DeliveryStatus, e.StatusReason
 	next.SentAt, next.DeliveredAt, next.Metadata = e.SentAt, e.DeliveredAt, e.Metadata
