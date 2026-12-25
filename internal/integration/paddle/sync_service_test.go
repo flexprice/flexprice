@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -706,7 +707,6 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 	connectionStore := testutil.NewInMemoryConnectionStore()
 
-	// Seed the invoice with one line item.
 	fpPriceID := priceID
 	fpDisplayName := displayName
 	inv := &invoice.Invoice{
@@ -714,7 +714,7 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 		CustomerID:     customerID,
 		SubscriptionID: func() *string { s := subID; return &s }(),
 		Currency:       "USD",
-		AmountDue:      decimal.NewFromInt(100),
+		AmountDue:      decimal.NewFromInt(130),
 		EnvironmentID:  types.GetEnvironmentID(ctx),
 		BaseModel:      types.GetDefaultBaseModel(ctx),
 		LineItems: []*invoice.InvoiceLineItem{
@@ -722,6 +722,12 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 				PriceID:     &fpPriceID,
 				DisplayName: &fpDisplayName,
 				Amount:      decimal.NewFromInt(100),
+				Currency:    "USD",
+			},
+			{
+				PriceID:     &fpPriceID,
+				DisplayName: lo.ToPtr("Onboarding"),
+				Amount:      decimal.NewFromInt(30),
 				Currency:    "USD",
 			},
 		},
@@ -755,7 +761,7 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	assert.False(t, resp.AlreadySynced)
 
 	// paddlesdk encodes the union member inline, so assert on the marshaled item.
-	require.Len(t, capturedChargeItems, 1, "CreateSubscriptionCharge must receive exactly one item")
+	require.Len(t, capturedChargeItems, 2, "the customer sees each invoice line")
 	itemJSON, marshalErr := json.Marshal(capturedChargeItems[0])
 	require.NoError(t, marshalErr)
 	assert.Contains(t, string(itemJSON), paddleProductID,
@@ -763,6 +769,11 @@ func TestSyncInvoice_UsesNonCatalogPrices(t *testing.T) {
 	assert.Contains(t, string(itemJSON), `"10000"`, "unit price must be the line amount in cents")
 	assert.Contains(t, string(itemJSON), displayName, "price name must match the line item DisplayName")
 	assert.NotContains(t, string(itemJSON), `"price_id"`, "must not reference a catalog price")
+
+	secondJSON, marshalErr := json.Marshal(capturedChargeItems[1])
+	require.NoError(t, marshalErr)
+	assert.Contains(t, string(secondJSON), `"3000"`)
+	assert.Contains(t, string(secondJSON), "Onboarding")
 }
 
 // TestSyncInvoice_NettedProrationChargesAmountDue verifies that a plan-change invoice
