@@ -30290,6 +30290,11 @@
             "type": "string",
             "example": "api_request"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id\nand event.property(\"name\"), which is null when the event lacks the property.\nProperty numbers are decimals, so do arithmetic on them with decimals: event.property(\"seconds\") / 60.0 > 5.0.",
+            "example": "event.hour >= 18"
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -35290,6 +35295,9 @@
           "event_name": {
             "type": "string",
             "example": "api_request"
+          },
+          "filter_expression": {
+            "type": "string"
           },
           "filters": {
             "type": "array",
@@ -40622,6 +40630,10 @@
           "description": {
             "type": "string"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression replaces the filter expression of the feature's meter for events processed from now on.\nOmit it to leave the expression unchanged, or send an empty string to remove it."
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -43253,6 +43265,10 @@
           "event_name": {
             "type": "string",
             "description": "EventName is the unique identifier for the event that this meter is tracking\nIt is a mandatory field in the events table and hence being used as the primary matching field\nWe can have multiple meters tracking the same event but with different filters and aggregation"
+          },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.hour >= 18, in UTC"
           },
           "filters": {
             "type": "array",

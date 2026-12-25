@@ -4363,6 +4363,14 @@ definitions:
       event_name:
         example: api_request
         type: string
+      filter_expression:
+        description: |-
+          FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.
+          It reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id
+          and event.property("name"), which is null when the event lacks the property.
+          Property numbers are decimals, so do arithmetic on them with decimals: event.property("seconds") / 60.0 > 5.0.
+        example: event.hour >= 18
+        type: string
       filters:
         items:
           $ref: '#/definitions/meter.Filter'
@@ -8164,6 +8172,8 @@ definitions:
         type: string
       event_name:
         example: api_request
+        type: string
+      filter_expression:
         type: string
       filters:
         items:
@@ -12259,6 +12269,11 @@ definitions:
         $ref: '#/definitions/types.AlertSettings'
       description:
         type: string
+      filter_expression:
+        description: |-
+          FilterExpression replaces the filter expression of the feature's meter for events processed from now on.
+          Omit it to leave the expression unchanged, or send an empty string to remove it.
+        type: string
       filters:
         items:
           $ref: '#/definitions/meter.Filter'
@@ -14186,6 +14201,11 @@ definitions:
           EventName is the unique identifier for the event that this meter is tracking
           It is a mandatory field in the events table and hence being used as the primary matching field
           We can have multiple meters tracking the same event but with different filters and aggregation
+        type: string
+      filter_expression:
+        description: |-
+          FilterExpression is an optional CEL expression over the whole event that must be true, on top
+          of the filters, for the event to count. For ex event.hour >= 18, in UTC
         type: string
       filters:
         description: |-

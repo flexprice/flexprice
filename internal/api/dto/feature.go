@@ -111,7 +111,10 @@ type UpdateFeatureRequest struct {
 	UnitPlural    *string              `json:"unit_plural,omitempty"`
 	ReportingUnit *types.ReportingUnit `json:"reporting_unit,omitempty"`
 	Filters       *[]meter.Filter      `json:"filters,omitempty"`
-	AlertSettings *types.AlertSettings `json:"alert_settings,omitempty"`
+	// FilterExpression replaces the filter expression of the feature's meter for events processed from now on.
+	// Omit it to leave the expression unchanged, or send an empty string to remove it.
+	FilterExpression *string              `json:"filter_expression,omitempty"`
+	AlertSettings    *types.AlertSettings `json:"alert_settings,omitempty"`
 	// GroupID is the id of the group to assign the feature to. Pass empty string to clear.
 	GroupID *string `json:"group_id,omitempty"`
 }
