@@ -288,8 +288,7 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 }
 
 // TestStandaloneRecognitionPerLine: outside a contract each subscription line of an invoice earns on its own, and a
-// credit note is split by the credited line's own deferred balance. An invoice finalized before journal lines named
-// their invoice line stays one group.
+// credit note is split by the credited line's own deferred balance.
 func TestStandaloneRecognitionPerLine(t *testing.T) {
 	type line struct {
 		amount float64
@@ -311,9 +310,7 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 		lines   []line
 		credits []credit
 		voidOn  time.Time
-		// legacy posts the finalize entry as it was before journal lines named their invoice line.
-		legacy bool
-		// wantRevenue is each line's revenue for January to December; the key "" is lines with no invoice line.
+		// wantRevenue is each line's revenue for January to December.
 		wantRevenue map[string]string
 		wantTotal   string
 		wantContra  string
@@ -388,14 +385,6 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 			wantRevenue: map[string]string{"line_0": then("100 100 100"), "line_1": then("0 0 -100")},
 			wantTotal:   "200", wantContra: "0",
 		},
-		{
-			name:        "an invoice finalized before the change keeps one group, the invoice-wide credit split and no invoice line",
-			lines:       a1a2,
-			credits:     []credit{{line: 0, amount: 600, on: inIST(time.January, 20)}, {line: 1, amount: 100, on: inIST(time.May, 5)}},
-			legacy:      true,
-			wantRevenue: map[string]string{"": "120 120 120 60 6.67 53.33 53.33 53.34 53.33 53.33 53.34 53.33"},
-			wantTotal:   "800", wantContra: "0",
-		},
 	}
 
 	for _, tt := range tests {
@@ -417,17 +406,6 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{SubscriptionStatus: types.SubscriptionStatusActive, ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
-			if tt.legacy {
-				_, err := st.journal.Post(ctx, domainJournal.NewBuilder(nil).
-					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).
-					WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
-					WithEntryStatus(types.JournalEntryStatusDraft).
-					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
-						{Account: types.LedgerAccountReceivable, Amount: inv.Total.Neg()},
-						{Account: types.LedgerAccountDeferredRevenue, Amount: inv.Total},
-					})).Build())
-				require.NoError(t, err)
-			}
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
 			cnRepo := st.svc.recognizers[1].(*invoiceRecognizer).creditNoteRepo
@@ -484,9 +462,7 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 						month := e.BusinessDate().Month() - 1
 						revenue[l.InvoiceLineItemID()][month] = revenue[l.InvoiceLineItemID()][month].Add(l.Net())
 						total = total.Add(l.Net())
-						if !tt.legacy {
-							require.Equal(t, strings.Replace(l.InvoiceLineItemID(), "line", "prod", 1), l.ProductID(), "revenue carries its line's product")
-						}
+						require.Equal(t, strings.Replace(l.InvoiceLineItemID(), "line", "prod", 1), l.ProductID(), "revenue carries its line's product")
 					}
 				}
 			}

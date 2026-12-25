@@ -429,8 +429,10 @@ func (s *billingJournalService) creditNoteRevenuePostings(
 	}), net, types.GetCurrencyPrecision(cn.Currency))
 
 	pobDeferred := map[string]decimal.Decimal{}
-	var lineDeferred map[string]decimal.Decimal
-	perLine := false
+	lineDeferred, err := s.deferredBalancesForInvoice(ctx, inv.ID, asOfDate, cn.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	postings := make([]domainJournal.Posting, 0, len(cn.LineItems))
 	for _, li := range cn.LineItems {
@@ -446,43 +448,31 @@ func (s *billingJournalService) creditNoteRevenuePostings(
 		}
 
 		lineNet := amounts[li.ID]
-		avail := decimal.Zero
-		if pobID == "" && lineDeferred == nil {
-			lineDeferred, perLine, err = s.deferredBalancesForInvoice(ctx, inv.ID, asOfDate, cn.ID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		// The invoice line a posting with no POB belongs to; empty on an invoice whose entries carry none.
+		// A POB already says which line it is; outside one the invoice line does.
 		lineID := ""
-		if pobID == "" && perLine && invLine != nil {
-			lineID = invLine.ID
-		}
-
-		switch {
-		case pobID != "":
+		var avail decimal.Decimal
+		if pobID != "" {
 			if _, ok := pobDeferred[pobID]; !ok {
-				bal, err := s.deferredBalanceForPOB(ctx, pobID, asOfDate, cn.ID)
+				pobDeferred[pobID], err = s.deferredBalanceForPOB(ctx, pobID, asOfDate, cn.ID)
 				if err != nil {
 					return nil, err
 				}
-				pobDeferred[pobID] = bal
 			}
 			avail = pobDeferred[pobID]
-		case invLine != nil && lo.FromPtr(invLine.SubscriptionLineItemID) != "":
+		} else {
+			lineID = li.InvoiceLineItemID
 			avail = lineDeferred[lineID]
 		}
 
 		toDeferred := decimal.Min(lineNet, decimal.Max(avail, decimal.Zero))
 		toContra := lineNet.Sub(toDeferred)
 
-		if pobID != "" {
-			pobDeferred[pobID] = pobDeferred[pobID].Sub(toDeferred)
-		} else {
-			lineDeferred[lineID] = lineDeferred[lineID].Sub(toDeferred)
-		}
-
 		if toDeferred.IsPositive() {
+			if pobID != "" {
+				pobDeferred[pobID] = pobDeferred[pobID].Sub(toDeferred)
+			} else {
+				lineDeferred[lineID] = lineDeferred[lineID].Sub(toDeferred)
+			}
 			postings = append(postings, domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: toDeferred.Neg(), POBID: pobID, ProductID: productID, InvoiceLineItemID: lineID})
 		}
 		if toContra.IsPositive() {
@@ -504,30 +494,23 @@ func (s *billingJournalService) deferredBalanceForPOB(ctx context.Context, pobID
 	return sumDeferred(sums, asOfDate, excludeCNID), nil
 }
 
-// deferredBalancesForInvoice is the deferred revenue left on each invoice line, read once for the credit note. perLine
-// is false for an invoice whose entries name no invoice line: its whole balance is then under the empty key.
-func (s *billingJournalService) deferredBalancesForInvoice(ctx context.Context, invoiceID string, asOfDate time.Time, excludeCNID string) (map[string]decimal.Decimal, bool, error) {
+// deferredBalancesForInvoice is the deferred revenue left on each invoice line.
+func (s *billingJournalService) deferredBalancesForInvoice(ctx context.Context, invoiceID string, asOfDate time.Time, excludeCNID string) (map[string]decimal.Decimal, error) {
 	sums, err := s.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		SourceEntityType: types.RevRecEntityTypeInvoice,
 		SourceEntityIDs:  []string{invoiceID},
-		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountRevenue},
+		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
 		EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusDraft, types.JournalEntryStatusFinalized},
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-
-	// A one-off line posts straight to revenue, so an invoice of only those names its lines there; only deferred is a balance.
-	perLine := lo.SomeBy(sums, func(sum *journalRepo.EntryLineSum) bool { return sum.InvoiceLineItemID != "" })
-	sums = lo.Filter(sums, func(sum *journalRepo.EntryLineSum, _ int) bool {
-		return sum.Account == types.LedgerAccountDeferredRevenue
-	})
 
 	cnFilter := types.NewNoLimitCreditNoteFilter()
 	cnFilter.InvoiceID = invoiceID
 	cns, err := s.creditNoteRepo.List(ctx, cnFilter)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	otherCNIDs := lo.FilterMap(cns, func(c *creditnote.CreditNote, _ int) (string, bool) {
 		return c.ID, c.ID != excludeCNID
@@ -540,7 +523,7 @@ func (s *billingJournalService) deferredBalancesForInvoice(ctx context.Context, 
 			EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusDraft, types.JournalEntryStatusFinalized},
 		})
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		sums = append(sums, cnSums...)
 	}
@@ -548,7 +531,7 @@ func (s *billingJournalService) deferredBalancesForInvoice(ctx context.Context, 
 	byLine := lo.GroupBy(sums, func(sum *journalRepo.EntryLineSum) string { return sum.InvoiceLineItemID })
 	return lo.MapValues(byLine, func(lineSums []*journalRepo.EntryLineSum, _ string) decimal.Decimal {
 		return sumDeferred(lineSums, asOfDate, excludeCNID)
-	}), perLine, nil
+	}), nil
 }
 
 // sumDeferred counts every other credit note whatever its date: credit notes are never reposted, so one dated later

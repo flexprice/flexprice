@@ -318,7 +318,7 @@ func TestPostCreditNote(t *testing.T) {
 			},
 			taxes: []*taxapplied.TaxApplied{reversalTax("cn_3", 12)},
 			wantLines: map[types.JournalEventType][]string{
-				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 52.8 pob_1 product=prod_1", "debit contra_revenue 35.2 product=prod_plain", "debit tax_payable 12", "credit accounts_receivable 100"},
+				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 52.8 pob_1 product=prod_1", "debit contra_revenue 35.2 product=prod_plain line=l_plain", "debit tax_payable 12", "credit accounts_receivable 100"},
 			},
 		},
 		{
@@ -329,17 +329,17 @@ func TestPostCreditNote(t *testing.T) {
 				return cn
 			},
 			wantLines: map[types.JournalEventType][]string{
-				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 60 pob_1 product=prod_1", "debit contra_revenue 30 product=prod_plain",
-					"debit contra_revenue 10", "credit accounts_receivable 100"},
-				types.JournalEventCreditNoteVoided: {"credit contra_revenue 60 pob_1 product=prod_1", "credit contra_revenue 30 product=prod_plain",
-					"credit contra_revenue 10", "debit accounts_receivable 100"},
+				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 60 pob_1 product=prod_1", "debit contra_revenue 30 product=prod_plain line=l_plain",
+					"debit contra_revenue 10 line=l_unassigned", "credit accounts_receivable 100"},
+				types.JournalEventCreditNoteVoided: {"credit contra_revenue 60 pob_1 product=prod_1", "credit contra_revenue 30 product=prod_plain line=l_plain",
+					"credit contra_revenue 10 line=l_unassigned", "debit accounts_receivable 100"},
 			},
 		},
 		{
 			name:       "untaxed without a subscription",
 			creditNote: func() *creditnote.CreditNote { return newCreditNote("cn_4", nil, 50, cnLine("cnl_4", "l_plain", 50)) },
 			wantLines: map[types.JournalEventType][]string{
-				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 50 product=prod_plain", "credit accounts_receivable 50"},
+				types.JournalEventCreditNoteFinalized: {"debit contra_revenue 50 product=prod_plain line=l_plain", "credit accounts_receivable 50"},
 			},
 		},
 		{
@@ -684,28 +684,44 @@ func TestPostCreditNoteStandalone(t *testing.T) {
 	require.ElementsMatch(t, []string{"debit deferred_revenue 10 product=prod_standalone line=inv_standalone_line", "credit accounts_receivable 10"}, lineSummary(entries[0]))
 }
 
-// A one-off invoice has no deferred revenue, so its credit note and the void learn the invoice line from its revenue.
-func TestPostCreditNoteOneOffInvoice(t *testing.T) {
+// A one-off line has no deferred revenue, so its credit note and the void name its invoice line whatever else is deferred.
+func TestPostCreditNoteOneOffLine(t *testing.T) {
 	ctx := testutil.SetupContext()
 	base := types.GetDefaultBaseModel(ctx)
-	inv := &invoice.Invoice{ID: "inv_one_off", CustomerID: "cust_1", Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
-		Subtotal: decimal.NewFromInt(50), Total: decimal.NewFromInt(50), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
-		LineItems: []*invoice.InvoiceLineItem{{ID: "l_one_off", ProductID: lo.ToPtr("prod_1"), Amount: decimal.NewFromInt(50), BaseModel: base}}}
-	cn := &creditnote.CreditNote{ID: "cn_one_off", InvoiceID: inv.ID, CustomerID: "cust_1",
-		CreditNoteStatus: types.CreditNoteStatusVoided, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
-		TotalAmount: decimal.NewFromInt(20), FinalizedAt: lo.ToPtr(finalizedAt), VoidedAt: lo.ToPtr(voidedAt), BaseModel: base,
-		LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_one_off", InvoiceLineItemID: "l_one_off", Amount: decimal.NewFromInt(20), BaseModel: base}}}
-	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-	require.NoError(t, billing.PostCreditNote(ctx, cn))
+	oneOff := &invoice.InvoiceLineItem{ID: "l_one_off", ProductID: lo.ToPtr("prod_1"), Amount: decimal.NewFromInt(50), BaseModel: base}
+	pobLine := &invoice.InvoiceLineItem{ID: "l_pob", SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: linePrice(lo.ToPtr("sli_1")), Amount: decimal.NewFromInt(100), BaseModel: base}
 
-	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})
-	require.NoError(t, err)
-	require.Len(t, entries, 2)
-	byType := lo.KeyBy(entries, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })
-	require.ElementsMatch(t, []string{"debit contra_revenue 20 product=prod_1 line=l_one_off", "credit accounts_receivable 20"},
-		lineSummary(byType[types.JournalEventCreditNoteFinalized]))
-	require.ElementsMatch(t, []string{"credit contra_revenue 20 product=prod_1 line=l_one_off", "debit accounts_receivable 20"},
-		lineSummary(byType[types.JournalEventCreditNoteVoided]))
+	tests := []struct {
+		name           string
+		subscriptionID *string
+		total          int64
+		lines          []*invoice.InvoiceLineItem
+	}{
+		{name: "the invoice's only line", total: 50, lines: []*invoice.InvoiceLineItem{oneOff}},
+		{name: "beside a POB's deferred line", subscriptionID: lo.ToPtr(testSubscriptionID), total: 150, lines: []*invoice.InvoiceLineItem{pobLine, oneOff}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := &invoice.Invoice{ID: "inv_one_off", CustomerID: "cust_1", SubscriptionID: tt.subscriptionID, Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
+				Subtotal: decimal.NewFromInt(tt.total), Total: decimal.NewFromInt(tt.total), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base, LineItems: tt.lines}
+			cn := &creditnote.CreditNote{ID: "cn_one_off", InvoiceID: inv.ID, CustomerID: "cust_1", SubscriptionID: tt.subscriptionID,
+				CreditNoteStatus: types.CreditNoteStatusVoided, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
+				TotalAmount: decimal.NewFromInt(20), FinalizedAt: lo.ToPtr(finalizedAt), VoidedAt: lo.ToPtr(voidedAt), BaseModel: base,
+				LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_one_off", InvoiceLineItemID: "l_one_off", Amount: decimal.NewFromInt(20), BaseModel: base}}}
+			_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+			require.NoError(t, billing.PostCreditNote(ctx, cn))
+
+			entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})
+			require.NoError(t, err)
+			require.Len(t, entries, 2)
+			byType := lo.KeyBy(entries, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })
+			require.ElementsMatch(t, []string{"debit contra_revenue 20 product=prod_1 line=l_one_off", "credit accounts_receivable 20"},
+				lineSummary(byType[types.JournalEventCreditNoteFinalized]))
+			require.ElementsMatch(t, []string{"credit contra_revenue 20 product=prod_1 line=l_one_off", "debit accounts_receivable 20"},
+				lineSummary(byType[types.JournalEventCreditNoteVoided]))
+		})
+	}
 }
 
 func requireReversal(t *testing.T, saved []*domainJournal.Entry, reverse, original types.JournalEventType) {
