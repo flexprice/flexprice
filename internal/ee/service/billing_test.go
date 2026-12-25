@@ -3184,6 +3184,106 @@ func (s *BillingServiceSuite) TestApplyProrationToLineItem_RuntimeSafetyNet_Mixe
 	s.True(total.LessThanOrEqual(decimal.NewFromInt(310)), "total at most 310")
 }
 
+// TestClassifyLineItems_MultiCadencePRD implements PRD E.5: ClassifyLineItems with M+Q+H line items.
+// Sub starts Jan 1, current period = Mar 1 - Apr 1 (monthly sub). Verifies E.5.1 (three ARREAR), E.5.4 (Jan-Feb), E.5.5 (Jun-Jul).
+func (s *BillingServiceSuite) TestClassifyLineItems_MultiCadencePRD() {
+	ctx := s.GetContext()
+	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	may1 := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	jun1 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	jul1 := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+
+	s.BaseServiceTestSuite.ClearStores()
+	cust := &customer.Customer{
+		ID:         "cust_e5",
+		ExternalID: "ext_e5",
+		Name:       "E5",
+		Email:      "e5@example.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+	pl := &plan.Plan{ID: "plan_e5", Name: "E5", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
+
+	makeLI := func(period types.BillingPeriod, cadence types.InvoiceCadence, name string) *subscription.SubscriptionLineItem {
+		return &subscription.SubscriptionLineItem{
+			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
+			SubscriptionID:     "sub_e5",
+			CustomerID:         cust.ID,
+			EntityID:           pl.ID,
+			EntityType:         types.SubscriptionLineItemEntityTypePlan,
+			PlanDisplayName:    pl.Name,
+			PriceID:            "price_" + name,
+			PriceType:          types.PRICE_TYPE_FIXED,
+			DisplayName:        name,
+			Quantity:           decimal.NewFromInt(1),
+			Currency:           "usd",
+			BillingPeriod:      period,
+			BillingPeriodCount: 1,
+			InvoiceCadence:     cadence,
+			StartDate:          jan1,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}
+	}
+	liM := makeLI(types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceArrear, "M")
+	liQ := makeLI(types.BILLING_PERIOD_QUARTER, types.InvoiceCadenceArrear, "Q")
+	liH := makeLI(types.BILLING_PERIOD_HALF_YEAR, types.InvoiceCadenceArrear, "H")
+
+	sub := &subscription.Subscription{
+		ID:                 "sub_e5",
+		PlanID:             pl.ID,
+		CustomerID:         cust.ID,
+		StartDate:          jan1,
+		BillingAnchor:      jan1,
+		CurrentPeriodStart: mar1,
+		CurrentPeriodEnd:   apr1,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		Timezone:           "UTC",
+		ProrationBehavior:  types.ProrationBehaviorNone,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+		LineItems:          []*subscription.SubscriptionLineItem{liM, liQ, liH},
+	}
+
+	// E.5.1 / E.5.5: current period Mar 1 - Apr 1 -> M and Q in CurrentPeriodArrear, H not included (H end Jul 1)
+	classification := s.service.ClassifyLineItems(&dto.ClassifyLineItemsParams{
+		Subscription:       sub,
+		CurrentPeriodStart: mar1,
+		CurrentPeriodEnd:   apr1,
+		NextPeriodStart:    apr1,
+		NextPeriodEnd:      may1,
+	})
+	s.Require().NotNil(classification)
+	s.Len(classification.CurrentPeriodArrear, 2, "E.5.1: Monthly and Quarterly ARREAR in current period")
+	s.Len(classification.CurrentPeriodAdvance, 0)
+	priceIDsArrear := make(map[string]bool)
+	for _, it := range classification.CurrentPeriodArrear {
+		priceIDsArrear[it.PriceID] = true
+	}
+	s.True(priceIDsArrear["price_M"])
+	s.True(priceIDsArrear["price_Q"])
+	s.Len(classification.NextPeriodAdvance, 0)
+
+	// E.5.5: period Jun 1 - Jul 1 -> all three ARREAR (M, Q, H all have period end Jul 1)
+	subJun := *sub
+	subJun.CurrentPeriodStart = jun1
+	subJun.CurrentPeriodEnd = jul1
+	subJun.LineItems = sub.LineItems
+	classificationJun := s.service.ClassifyLineItems(&dto.ClassifyLineItemsParams{
+		Subscription:       &subJun,
+		CurrentPeriodStart: jun1,
+		CurrentPeriodEnd:   jul1,
+		NextPeriodStart:    jul1,
+		NextPeriodEnd:      time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+	})
+	s.Require().NotNil(classificationJun)
+	s.Len(classificationJun.CurrentPeriodArrear, 3, "E.5.5: Jun-Jul all three M, Q, H in CurrentPeriodArrear")
+}
+
 // TestMultiCadence_12MonthSchedule_MQH_Arrear implements PRD E.6.1: Monthly + Quarterly + Half-Yearly all ARREAR ($10 + $100 + $200).
 // Sub starts Jan 1. Verifies 12 invoice totals: $10, $10, $110, $10, $10, $310, $10, $10, $110, $10, $10, $310.
 func (s *BillingServiceSuite) TestMultiCadence_12MonthSchedule_MQH_Arrear() {
@@ -3684,6 +3784,35 @@ func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_AnchorPres
 	// Dec restores 31 from the anchor — matches invoicePeriodEnd exactly
 	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[2].Start)
 	s.Equal(q3End, windows[2].End, "last window must end exactly at invoicePeriodEnd")
+}
+
+func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_FallsBackToInvoiceStartWhenNoAnchor() {
+	// If sub.BillingAnchor is unset (older test fixtures / degenerate data),
+	// fan-out anchors at invoicePeriodStart to preserve prior behavior.
+	q3Start := time.Date(2026, 9, 30, 18, 30, 0, 0, time.UTC)
+	q3End := time.Date(2026, 12, 31, 18, 30, 0, 0, time.UTC)
+	sub := &subscription.Subscription{
+		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
+		BillingPeriodCount: 1,
+		Timezone:           "UTC",
+		// BillingAnchor intentionally zero
+	}
+	item := &subscription.SubscriptionLineItem{
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+	}
+
+	windows, err := splitInvoicePeriodByLineItemCadence(q3Start, q3End, item, sub)
+	s.Require().NoError(err)
+	s.Require().Len(windows, 3, "still exactly 3 windows even when the fallback anchor would otherwise drift")
+	// With invoicePeriodStart anchor (day-30), monthly steps stay on day-30.
+	// The last window is force-clamped to invoicePeriodEnd so no sliver leaks.
+	s.Equal(q3Start, windows[0].Start)
+	s.Equal(time.Date(2026, 10, 30, 18, 30, 0, 0, time.UTC), windows[0].End)
+	s.Equal(time.Date(2026, 10, 30, 18, 30, 0, 0, time.UTC), windows[1].Start)
+	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[1].End)
+	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[2].Start)
+	s.Equal(q3End, windows[2].End, "fallback path: last window force-clamps to invoicePeriodEnd instead of emitting a sliver")
 }
 
 func (s *BillingServiceSuite) TestCalculateFixedCharges_MonthlyPriceOnQuarterlySub_FansOut() {
@@ -4303,133 +4432,4 @@ func (s *BillingServiceSuite) TestLatestPrepaidOpeningReplay() {
 	unbilled, err = s.service.FilterLineItemsToBeInvoiced(ctx, params)
 	s.Require().NoError(err)
 	s.Require().Len(unbilled, 1)
-}
-
-func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_FallsBackToInvoiceStartWhenNoAnchor() {
-	// If sub.BillingAnchor is unset (older test fixtures / degenerate data),
-	// fan-out anchors at invoicePeriodStart to preserve prior behavior.
-	q3Start := time.Date(2026, 9, 30, 18, 30, 0, 0, time.UTC)
-	q3End := time.Date(2026, 12, 31, 18, 30, 0, 0, time.UTC)
-	sub := &subscription.Subscription{
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		Timezone:           "UTC",
-		// BillingAnchor intentionally zero
-	}
-	item := &subscription.SubscriptionLineItem{
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-	}
-
-	windows, err := splitInvoicePeriodByLineItemCadence(q3Start, q3End, item, sub)
-	s.Require().NoError(err)
-	s.Require().Len(windows, 3, "still exactly 3 windows even when the fallback anchor would otherwise drift")
-	// With invoicePeriodStart anchor (day-30), monthly steps stay on day-30.
-	// The last window is force-clamped to invoicePeriodEnd so no sliver leaks.
-	s.Equal(q3Start, windows[0].Start)
-	s.Equal(time.Date(2026, 10, 30, 18, 30, 0, 0, time.UTC), windows[0].End)
-	s.Equal(time.Date(2026, 10, 30, 18, 30, 0, 0, time.UTC), windows[1].Start)
-	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[1].End)
-	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[2].Start)
-	s.Equal(q3End, windows[2].End, "fallback path: last window force-clamps to invoicePeriodEnd instead of emitting a sliver")
-}
-
-// TestClassifyLineItems_MultiCadencePRD implements PRD E.5: ClassifyLineItems with M+Q+H line items.
-// Sub starts Jan 1, current period = Mar 1 - Apr 1 (monthly sub). Verifies E.5.1 (three ARREAR), E.5.4 (Jan-Feb), E.5.5 (Jun-Jul).
-func (s *BillingServiceSuite) TestClassifyLineItems_MultiCadencePRD() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	may1 := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	jun1 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	jul1 := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-
-	s.BaseServiceTestSuite.ClearStores()
-	cust := &customer.Customer{
-		ID:         "cust_e5",
-		ExternalID: "ext_e5",
-		Name:       "E5",
-		Email:      "e5@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{ID: "plan_e5", Name: "E5", BaseModel: types.GetDefaultBaseModel(ctx)}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-
-	makeLI := func(period types.BillingPeriod, cadence types.InvoiceCadence, name string) *subscription.SubscriptionLineItem {
-		return &subscription.SubscriptionLineItem{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:     "sub_e5",
-			CustomerID:         cust.ID,
-			EntityID:           pl.ID,
-			EntityType:         types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:    pl.Name,
-			PriceID:            "price_" + name,
-			PriceType:          types.PRICE_TYPE_FIXED,
-			DisplayName:        name,
-			Quantity:           decimal.NewFromInt(1),
-			Currency:           "usd",
-			BillingPeriod:      period,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     cadence,
-			StartDate:          jan1,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-	}
-	liM := makeLI(types.BILLING_PERIOD_MONTHLY, types.InvoiceCadenceArrear, "M")
-	liQ := makeLI(types.BILLING_PERIOD_QUARTER, types.InvoiceCadenceArrear, "Q")
-	liH := makeLI(types.BILLING_PERIOD_HALF_YEAR, types.InvoiceCadenceArrear, "H")
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_e5",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          jan1,
-		BillingAnchor:      jan1,
-		CurrentPeriodStart: mar1,
-		CurrentPeriodEnd:   apr1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-		LineItems:          []*subscription.SubscriptionLineItem{liM, liQ, liH},
-	}
-
-	// E.5.1 / E.5.5: current period Mar 1 - Apr 1 -> M and Q in CurrentPeriodArrear, H not included (H end Jul 1)
-	classification := s.service.ClassifyLineItems(&dto.ClassifyLineItemsParams{
-		Subscription:       sub,
-		CurrentPeriodStart: mar1,
-		CurrentPeriodEnd:   apr1,
-		NextPeriodStart:    apr1,
-		NextPeriodEnd:      may1,
-	})
-	s.Require().NotNil(classification)
-	s.Len(classification.CurrentPeriodArrear, 2, "E.5.1: Monthly and Quarterly ARREAR in current period")
-	s.Len(classification.CurrentPeriodAdvance, 0)
-	priceIDsArrear := make(map[string]bool)
-	for _, it := range classification.CurrentPeriodArrear {
-		priceIDsArrear[it.PriceID] = true
-	}
-	s.True(priceIDsArrear["price_M"])
-	s.True(priceIDsArrear["price_Q"])
-	s.Len(classification.NextPeriodAdvance, 0)
-
-	// E.5.5: period Jun 1 - Jul 1 -> all three ARREAR (M, Q, H all have period end Jul 1)
-	subJun := *sub
-	subJun.CurrentPeriodStart = jun1
-	subJun.CurrentPeriodEnd = jul1
-	subJun.LineItems = sub.LineItems
-	classificationJun := s.service.ClassifyLineItems(&dto.ClassifyLineItemsParams{
-		Subscription:       &subJun,
-		CurrentPeriodStart: jun1,
-		CurrentPeriodEnd:   jul1,
-		NextPeriodStart:    jul1,
-		NextPeriodEnd:      time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
-	})
-	s.Require().NotNil(classificationJun)
-	s.Len(classificationJun.CurrentPeriodArrear, 3, "E.5.5: Jun-Jul all three M, Q, H in CurrentPeriodArrear")
 }
