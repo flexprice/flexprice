@@ -187,6 +187,44 @@ func (s *InvoiceServiceSuite) TestSignedInvoice_PreviewClampsTotal() {
 	s.NoError(preview.Invoice.Validate())
 }
 
+func (s *InvoiceServiceSuite) TestPreviewInvoice_LineProductsMatchComputedDraft() {
+	ctx := s.GetContext()
+	draft := s.signedCycleDraft("sub_preview_product", 70, 30)
+	priced, err := s.GetStores().PriceRepo.Get(ctx, "positive_sub_preview_product")
+	s.Require().NoError(err)
+	priced.ProductID = "prod_analytics"
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, priced, false))
+
+	// The internal preview reads usage from events, which this draft has none of; a fixed charge is on every path.
+	seat := &price.Price{ID: "seat_preview_product", Amount: decimal.NewFromInt(20), Currency: "usd", ProductID: "prod_seats", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: s.testData.plan.ID, Type: types.PRICE_TYPE_FIXED,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingCadence: types.BILLING_CADENCE_RECURRING, InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, seat))
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.CreateBulk(ctx, []*subscription.SubscriptionLineItem{{
+		ID: "li_seat_preview_product", SubscriptionID: "sub_preview_product", CustomerID: s.testData.customer.ID, EntityID: s.testData.plan.ID, EntityType: types.SubscriptionLineItemEntityTypePlan,
+		PriceID: seat.ID, PriceType: seat.Type, Quantity: decimal.NewFromInt(1), Currency: "usd", BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, InvoiceCadence: types.InvoiceCadenceArrear, StartDate: *draft.PeriodStart, BaseModel: types.GetDefaultBaseModel(ctx)}}))
+
+	productsByPrice := func(lines []*invoice.InvoiceLineItem) map[string]string {
+		products := map[string]string{}
+		for _, line := range lines {
+			products[lo.FromPtr(line.PriceID)] = lo.FromPtr(line.ProductID)
+		}
+		return products
+	}
+	req := dto.GetPreviewInvoiceRequest{SubscriptionID: "sub_preview_product", PeriodStart: draft.PeriodStart, PeriodEnd: draft.PeriodEnd}
+	preview, err := s.service.GetPreviewInvoice(ctx, req)
+	s.Require().NoError(err)
+	internalPreview, err := s.service.GetInternalPreviewInvoice(ctx, req)
+	s.Require().NoError(err)
+	computed, _, err := s.service.ComputeInvoice(ctx, draft.ID, nil)
+	s.Require().NoError(err)
+
+	want := productsByPrice(computed.LineItems)
+	s.Equal("prod_analytics", want[priced.ID])
+	s.Equal("prod_seats", want[seat.ID])
+	s.Equal(want, productsByPrice(preview.Invoice.LineItems))
+	s.Equal(map[string]string{seat.ID: "prod_seats"}, productsByPrice(internalPreview.Invoice.LineItems))
+}
+
 func (s *InvoiceServiceSuite) TestSignedInvoice_CustomCurrencyPreviewAndFinalize() {
 	ctx := s.GetContext()
 	s.seedCustomCurrencyConfig()

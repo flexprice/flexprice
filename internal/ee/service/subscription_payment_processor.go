@@ -265,6 +265,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 		}
 		// Update the original subscription object for consistency
 		sub.SubscriptionStatus = latestSub.SubscriptionStatus
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -275,6 +276,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -291,6 +293,13 @@ func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 		// Don't update subscription status here - let the payment processor handle it
 		// This prevents version conflicts when both this method and payment processor try to update
 		sub.SubscriptionStatus = types.SubscriptionStatusActive
+		latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+		if err != nil {
+			// The customer is already charged, so creation must not fail here.
+			s.Logger.Error(ctx, "failed to get latest subscription after successful payment", "error", err, "subscription_id", sub.ID)
+			return nil
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -355,7 +364,11 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Only update if the subscription status needs to change
 	if latestSub.SubscriptionStatus != targetStatus {
-		return s.saveStatus(ctx, latestSub, targetStatus, flowType)
+		if err := s.saveStatus(ctx, latestSub, targetStatus, flowType); err != nil {
+			return err
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
+		return nil
 	}
 
 	s.Logger.Info(ctx, "subscription status already matches target, skipping update",
@@ -365,6 +378,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -372,8 +386,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 // events. Creation and cancel are skipped: those flows publish their own event for the status they commit.
 func (s *subscriptionPaymentProcessor) saveStatus(ctx context.Context, sub *subscription.Subscription, status types.SubscriptionStatus, flowType types.InvoiceFlowType) error {
 	changed := sub.SubscriptionStatus != status
-	sub.SubscriptionStatus = status
-	if err := s.SubRepo.Update(ctx, sub); err != nil {
+	var err error
+	if changed && status == types.SubscriptionStatusActive {
+		err = s.SubRepo.Activate(ctx, sub)
+	} else {
+		sub.SubscriptionStatus = status
+		err = s.SubRepo.Update(ctx, sub)
+	}
+	if err != nil {
 		return err
 	}
 	if !changed || flowType == types.InvoiceFlowSubscriptionCreation || flowType == types.InvoiceFlowCancel {

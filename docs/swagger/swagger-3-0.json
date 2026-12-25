@@ -4538,6 +4538,78 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/contracts/{id}/document": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract document",
+        "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+        "operationId": "getContractDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The uploaded file (PDF, PNG or JPG)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
     "/contracts/{id}/review": {
       "get": {
         "tags": [
@@ -31271,7 +31343,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "lookup_key": {
             "maxLength": 255,
@@ -37182,11 +37254,7 @@
             "type": "array",
             "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_fixed",
-                "one_time"
-              ]
+              "$ref": "#/components/schemas/types.ContractChargeKind"
             }
           },
           "confirmed": {
@@ -38988,6 +39056,11 @@
       "SubscriptionResponse": {
         "type": "object",
         "properties": {
+          "activated_at": {
+            "type": "string",
+            "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+            "format": "date-time"
+          },
           "active_pause_id": {
             "type": "string",
             "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled"
@@ -39254,6 +39327,11 @@
       "SubscriptionResponseV2": {
         "type": "object",
         "properties": {
+          "activated_at": {
+            "type": "string",
+            "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+            "format": "date-time"
+          },
           "active_pause_id": {
             "type": "string",
             "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled"
@@ -41290,7 +41368,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "name": {
             "maxLength": 255,
@@ -42219,7 +42297,7 @@
           },
           "input_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "kind": {
             "type": "string"
@@ -42229,7 +42307,7 @@
           },
           "output_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "title": {
             "type": "string"
@@ -42254,7 +42332,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -42295,7 +42373,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -42572,6 +42650,9 @@
           "kind": {
             "type": "string"
           },
+          "list_amount": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -42604,6 +42685,10 @@
           },
           "unit": {
             "$ref": "#/components/schemas/extraction.Term"
+          },
+          "waived": {
+            "type": "boolean",
+            "description": "Waived marks a zero amount the contract says is waived."
           }
         }
       },
@@ -42673,6 +42758,24 @@
       "extraction.Customer": {
         "type": "object",
         "properties": {
+          "address_city": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_country": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line1": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line2": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_postal_code": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_state": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "billing_address": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -44962,14 +45065,14 @@
           }
         },
         "enum": [
-          "7200000000000",
+          "3600000000000",
           "604800000000000",
-          "3600000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -50817,6 +50920,18 @@
           "CollectionsColumnPaidThisWeek"
         ],
         "x-speakeasy-name-override": "CollectionsColumnKey"
+      },
+      "types.ContractChargeKind": {
+        "type": "string",
+        "enum": [
+          "recurring_fixed",
+          "one_time"
+        ],
+        "x-enum-varnames": [
+          "ContractChargeKindRecurringFixed",
+          "ContractChargeKindOneTime"
+        ],
+        "x-speakeasy-name-override": "ContractChargeKind"
       },
       "types.ContractDocument": {
         "type": "object",

@@ -39,6 +39,7 @@ type memStorage struct {
 	objects map[string][]byte
 	types   map[string]string
 	failPut bool
+	failGet bool
 }
 
 func newMemStorage() *memStorage {
@@ -59,9 +60,12 @@ func (m *memStorage) UploadStream(context.Context, *storagetypes.StreamUploadReq
 }
 
 func (m *memStorage) Download(_ context.Context, key string) ([]byte, error) {
+	if m.failGet {
+		return nil, errors.New("get failed")
+	}
 	data, ok := m.objects[key]
 	if !ok {
-		return nil, errors.New("missing object")
+		return nil, ierr.NewError("missing object").Mark(ierr.ErrNotFound)
 	}
 	return data, nil
 }
@@ -206,6 +210,37 @@ func TestUpload_CreatesPendingContractAndEnqueues(t *testing.T) {
 	require.Equal(t, types.DefaultTenantID, stored.TenantID())
 	require.Equal(t, "env_sandbox", stored.EnvironmentID())
 	require.Equal(t, []models.ContractExtractionWorkflowInput{{ContractID: c.ID()}}, f.starter.inputs)
+}
+
+func TestDownloadDocument(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	c, err := f.svc.Upload(ctx, &UploadRequest{FileName: "northwind-msa.pdf", Data: pdfBytes})
+	require.NoError(t, err)
+	_, err = f.svc.Upload(ctx, &UploadRequest{FileName: "other.pdf", Data: append([]byte("%PDF-1.4\n"), "other"...)})
+	require.NoError(t, err)
+
+	doc, data, err := f.svc.DownloadDocument(ctx, c.ID())
+	require.NoError(t, err)
+	require.Equal(t, "northwind-msa.pdf", doc.FileName)
+	require.Equal(t, contractagent.MediaTypePDF, doc.MediaType)
+	require.Equal(t, pdfBytes, data)
+
+	f.store.failGet = true
+	_, _, err = f.svc.DownloadDocument(ctx, c.ID())
+	require.True(t, ierr.IsHTTPClient(err), "unexpected error: %v", err)
+	f.store.failGet = false
+
+	delete(f.store.objects, doc.Key)
+	_, _, downloadErr := f.svc.DownloadDocument(ctx, c.ID())
+	for _, err := range []error{downloadErr, f.svc.Process(ctx, c.ID())} {
+		require.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+		require.False(t, ierr.IsHTTPClient(err), "a second marker makes the status random: %v", err)
+	}
+
+	require.NoError(t, f.contracts.Update(ctx, newBuilderWithoutDocument(c)))
+	_, _, err = f.svc.DownloadDocument(ctx, c.ID())
+	require.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
 }
 
 func TestUpload_Rejections(t *testing.T) {
@@ -575,6 +610,34 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
 }
 
+func TestCompleteDraft_AnyFixedRecognition(t *testing.T) {
+	onDelivery := platformPOB(0)
+	onDelivery.RecognitionMethod = types.RecognitionMethodPointInTime
+	tests := []struct {
+		name   string
+		charge dto.CreateContractChargeRequest
+		pob    dto.CreatePOBRequest
+	}{
+		{name: "monthly charge on delivery", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()), pob: onDelivery},
+		{name: "one-time fee evenly", charge: platformCharge("500", "", 0, onceFixed("500")), pob: platformPOB(0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false, tt.pob)
+			req.Charges = []dto.CreateContractChargeRequest{tt.charge}
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+			created, err := f.pobs.List(ctx, nil)
+			require.NoError(t, err)
+			require.Len(t, created, 1)
+			require.Equal(t, tt.pob.RecognitionMethod, created[0].RecognitionMethod())
+		})
+	}
+}
+
 func TestCompleteDraft_OmittedTimezone(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -749,7 +812,7 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.ContractValue = decimal.NewFromInt(120)
 		}},
 		{name: "charge without a performance obligation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Charges = append(r.Charges, platformCharge("500", "", 0, onceFixed("500")))
+			r.PerformanceObligations = nil
 		}},
 		{name: "monthly charge with only an as-consumed POB", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			p := platformPOB(0)
@@ -838,8 +901,11 @@ func TestChargeLineItems(t *testing.T) {
 			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 2, "200", termStart, &termEnd}}},
 		{name: "annual", charge: platformCharge("1200", types.BILLING_PERIOD_ANNUAL, 1, recurringRemainder()),
 			want: []wantItem{{types.BILLING_PERIOD_ANNUAL, 1, "1200", termStart, &termEnd}}},
-		{name: "remainder rounds to the currency", charge: platformCharge("1000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
-			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "83.33", termStart, &termEnd}}},
+		{name: "remainder keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
+		{name: "fixed term keeps the exact share", charge: platformCharge("100000", types.BILLING_PERIOD_MONTHLY, 1, dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
+			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(100000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear)}),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "8333.3333333333333333", termStart, &termEnd}}},
 		{name: "quarterly from april", charge: platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, func() dto.BillingTermInput {
 			term := recurringRemainder()
 			term.StartDate = lo.ToPtr(apr)

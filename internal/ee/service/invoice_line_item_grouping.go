@@ -1,10 +1,12 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
@@ -15,15 +17,32 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// formatInvoicesForDisplay sets what customers see on each invoice: one row per charge, with quantities in
-// reporting units. Payment settlement and webhooks read invoices too, so a failed lookup leaves the billed
-// lines to show instead of an error.
+// formatInvoicesForDisplay sets what customers see on each invoice: one row per charge, by name and then
+// date, with quantities in reporting units. Payment settlement and webhooks read invoices too, so a failed
+// lookup leaves the billed lines to show instead of an error.
 func (s *invoiceService) formatInvoicesForDisplay(ctx context.Context, invoices ...*dto.InvoiceResponse) {
 	if err := s.groupLineItems(ctx, invoices...); err != nil {
 		invoiceIDs := lo.Map(invoices, func(inv *dto.InvoiceResponse, _ int) string { return inv.ID })
 		s.Logger.Info(ctx, "showing billed invoice lines after grouping them failed", "error", err, "invoice_ids", invoiceIDs)
 	}
 	s.applyReportingUnits(ctx, invoices...)
+
+	for _, inv := range invoices {
+		for _, rows := range [][]*dto.InvoiceLineItemResponse{inv.LineItems, inv.GroupedLineItems} {
+			slices.SortStableFunc(rows, func(a, b *dto.InvoiceLineItemResponse) int {
+				// Ids increase as lines are added. Whoever typed a one-off invoice chose that order.
+				added := strings.Compare(a.ID, b.ID)
+				if inv.InvoiceType == types.InvoiceTypeOneOff {
+					return added
+				}
+				return cmp.Or(
+					strings.Compare(strings.ToLower(lo.FromPtr(a.DisplayName)), strings.ToLower(lo.FromPtr(b.DisplayName))),
+					lo.FromPtr(a.PeriodStart).Compare(lo.FromPtr(b.PeriodStart)),
+					added,
+				)
+			})
+		}
+	}
 }
 
 // groupLineItems sets GroupedLineItems: one row per usage meter or fixed charge, summed over its price
@@ -105,19 +124,37 @@ func combineLinesByCharge(
 	}
 
 	rowByLine := make(map[*dto.InvoiceLineItemResponse]*dto.InvoiceLineItemResponse)
-	for _, sources := range linesByCharge {
+	charges := lo.Values(linesByCharge)
+	for len(charges) > 0 {
+		sources := charges[0]
+		charges = charges[1:]
 		slices.SortStableFunc(sources, func(a, b *dto.InvoiceLineItemResponse) int {
 			return a.PeriodStart.Compare(*b.PeriodStart)
 		})
 
-		// Charges over the same days bill the same usage twice, so adding their quantities would overstate it.
 		overlap := false
 		for i := 1; i < len(sources); i++ {
 			if sources[i].PeriodStart.Before(*sources[i-1].PeriodEnd) {
 				overlap = true
 			}
 		}
-		if len(sources) < 2 || overlap {
+		if overlap {
+			// Lines over the same days bill the same usage twice, so adding their quantities would overstate it.
+			// When they are several charges on one meter, each can still combine with its own price versions.
+			linesByRootPrice := make(map[string][]*dto.InvoiceLineItemResponse)
+			for _, line := range sources {
+				rootPriceID := lo.FromPtr(line.PriceID)
+				if p := pricesByID[rootPriceID]; p != nil {
+					rootPriceID = p.GetRootPriceID()
+				}
+				linesByRootPrice[rootPriceID] = append(linesByRootPrice[rootPriceID], line)
+			}
+			if len(linesByRootPrice) > 1 {
+				charges = append(charges, lo.Values(linesByRootPrice)...)
+			}
+			continue
+		}
+		if len(sources) < 2 {
 			continue
 		}
 

@@ -298,7 +298,11 @@ func TestEarnedToDate(t *testing.T) {
 	}
 
 	// Apr 20 is today: the open month's preview ends there but counts the credit note posted that day.
-	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(4, 22), at(5, 3), at(4, 20)}, at(4, 20))
+	byDate, err := service.EarnedToDate(ctx, dto.EarnedToDateRequest{
+		ContractID: c.ID(),
+		AsOfs:      []time.Time{at(4, 16), at(4, 22), at(5, 3), at(4, 20)},
+		Today:      at(4, 20),
+	})
 	require.NoError(t, err)
 	require.Len(t, byDate, 4, "one map per asOf")
 	midApril, credited, earned, creditedToday := byDate[0], byDate[1], byDate[2], byDate[3]
@@ -324,7 +328,7 @@ func TestEarnedToDate(t *testing.T) {
 			domainJournal.NewLineBuilder(nil).WithID("jl_ar_jun1").WithAccount(types.LedgerAccountReceivable).
 				WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(10)).Build(),
 		}).Build()))
-	firstOfMonth, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(6, 1)}, at(6, 1))
+	firstOfMonth, err := service.EarnedToDate(ctx, dto.EarnedToDateRequest{ContractID: c.ID(), AsOfs: []time.Time{at(6, 1)}, Today: at(6, 1)})
 	require.NoError(t, err)
 	require.Equal(t, "50", firstOfMonth[0][usage.ID()].String(), "a credit note on the 1st does not reduce the month before")
 }
@@ -401,6 +405,9 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		"price_setup":   {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 		"price_api":     {ProductID: "prod_api", Type: types.PRICE_TYPE_USAGE, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 		"price_other":   {ProductID: "prod_other", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+
+		"price_license_monthly": {ProductID: "prod_license", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+		"price_support_once":    {ProductID: "prod_support", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 	} {
 		pr.ID, pr.BaseModel = id, types.GetDefaultBaseModel(ctx)
 		require.NoError(t, prices.Create(ctx, pr))
@@ -412,6 +419,9 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		"pob_access": {"prod_platform", types.RecognitionMethodStraightLine},
 		"pob_setup":  {"prod_platform", types.RecognitionMethodPointInTime},
 		"pob_api":    {"prod_api", types.RecognitionMethodAsConsumed},
+
+		"pob_license": {"prod_license", types.RecognitionMethodPointInTime},
+		"pob_support": {"prod_support", types.RecognitionMethodStraightLine},
 	} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID(id).WithContractID("contract_1").WithProductID(key.productID).
 			WithRecognitionMethod(key.method).WithStatus(types.StatusPublished).Build()))
@@ -426,6 +436,8 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		{name: "recurring fee of a product → its straight-line POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: lo.ToPtr("price_monthly")}, want: "pob_access"},
 		{name: "one-time fee of the same product → its point-in-time POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_2"), PriceID: lo.ToPtr("price_setup")}, want: "pob_setup"},
 		{name: "usage → its as-consumed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_3"), PriceID: lo.ToPtr("price_api")}, want: "pob_api"},
+		{name: "monthly charge on delivery → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_5"), PriceID: lo.ToPtr("price_license_monthly")}, want: "pob_license"},
+		{name: "one-time fee evenly → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_7"), PriceID: lo.ToPtr("price_support_once")}, want: "pob_support"},
 		{name: "no subscription line item has no POB", line: &invoice.InvoiceLineItem{PriceID: lo.ToPtr("price_monthly")}, want: ""},
 		{name: "a product with no POB in the contract is not found", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_4"), PriceID: lo.ToPtr("price_other")}, wantErr: true},
 	}

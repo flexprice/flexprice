@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	domainGroup "github.com/flexprice/flexprice/internal/domain/group"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -73,12 +72,6 @@ func (s *groupService) GetGroup(ctx context.Context, id string) (*dto.GroupRespo
 		return nil, err
 	}
 
-	// Get associated entities based on type
-	// entityIDs, err := s.getAssociatedEntities(ctx, groupObj.EntityType, id)
-	// if err != nil {
-	// 	return nil, err
-	// }
-
 	return dto.ToGroupResponseWithEntities(groupObj, nil), nil
 }
 
@@ -131,18 +124,8 @@ func (s *groupService) ListGroups(ctx context.Context, filter *types.GroupFilter
 		return nil, err
 	}
 
-	// // Fetch entity_ids for all groups in bulk (prices or features by entity_type)
-	// entityIDsByGroup, err := s.getAssociatedEntitiesBulk(ctx, groups)
-	// if err != nil {
-	// 	return nil, err
-	// }
-
 	responses := make([]*dto.GroupResponse, len(groups))
 	for i, groupObj := range groups {
-		// ids := entityIDsByGroup[groupObj.ID]
-		// if ids == nil {
-		// 	ids = []string{}
-		// }
 		responses[i] = dto.ToGroupResponseWithEntities(groupObj, nil)
 	}
 
@@ -150,90 +133,6 @@ func (s *groupService) ListGroups(ctx context.Context, filter *types.GroupFilter
 		Items:      responses,
 		Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset()),
 	}, nil
-}
-
-// getAssociatedEntities gets entities associated with a group by querying the appropriate repository
-func (s *groupService) getAssociatedEntities(ctx context.Context, entityType types.GroupEntityType, groupID string) ([]string, error) {
-	// Query entities based on entity type
-	switch entityType {
-	case types.GroupEntityTypePrice:
-		prices, err := s.PriceRepo.GetByGroupIDs(ctx, []string{groupID})
-		if err != nil {
-			return nil, err
-		}
-		entityIDs := make([]string, len(prices))
-		for i, price := range prices {
-			entityIDs[i] = price.ID
-		}
-		return entityIDs, nil
-	case types.GroupEntityTypeFeature:
-		features, err := s.FeatureRepo.GetByGroupIDs(ctx, []string{groupID})
-		if err != nil {
-			return nil, err
-		}
-		entityIDs := make([]string, len(features))
-		for i, f := range features {
-			entityIDs[i] = f.ID
-		}
-		return entityIDs, nil
-	default:
-		return nil, ierr.NewError("unsupported entity type").
-			WithHint("Unsupported entity type: " + entityType.String()).
-			Mark(ierr.ErrValidation)
-	}
-}
-
-// getAssociatedEntitiesBulk gets entities associated with multiple groups in bulk
-func (s *groupService) getAssociatedEntitiesBulk(ctx context.Context, groups []*domainGroup.Group) (map[string][]string, error) {
-	if len(groups) == 0 {
-		return make(map[string][]string), nil
-	}
-
-	// Group by entity type to handle different entity types
-	groupsByType := make(map[types.GroupEntityType][]string)
-	for _, group := range groups {
-		groupsByType[group.EntityType] = append(groupsByType[group.EntityType], group.ID)
-	}
-
-	// Fetch entities for each type in bulk
-	result := make(map[string][]string)
-	for entityType, groupIDs := range groupsByType {
-		switch entityType {
-		case types.GroupEntityTypePrice:
-			prices, err := s.PriceRepo.GetByGroupIDs(ctx, groupIDs)
-			if err != nil {
-				return nil, err
-			}
-			// Group prices by group ID
-			entityIDsByGroup := make(map[string][]string)
-			for _, price := range prices {
-				groupID := price.GroupID
-				entityIDsByGroup[groupID] = append(entityIDsByGroup[groupID], price.ID)
-			}
-			for groupID, entityIDs := range entityIDsByGroup {
-				result[groupID] = entityIDs
-			}
-		case types.GroupEntityTypeFeature:
-			features, err := s.FeatureRepo.GetByGroupIDs(ctx, groupIDs)
-			if err != nil {
-				return nil, err
-			}
-			entityIDsByGroup := make(map[string][]string)
-			for _, f := range features {
-				groupID := f.GroupID
-				entityIDsByGroup[groupID] = append(entityIDsByGroup[groupID], f.ID)
-			}
-			for groupID, entityIDs := range entityIDsByGroup {
-				result[groupID] = entityIDs
-			}
-		default:
-			return nil, ierr.NewError("unsupported entity type").
-				WithHint("Unsupported entity type: " + entityType.String()).
-				Mark(ierr.ErrValidation)
-		}
-	}
-
-	return result, nil
 }
 
 // disassociateEntitiesByGroupID removes group associations from all entities in a group

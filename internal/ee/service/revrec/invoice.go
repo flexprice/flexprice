@@ -351,8 +351,14 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 			if !voided {
 				cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy, lineID)
 				earned = invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior, lineID)
+				// A fully earned line takes its exact amount: an edited line can hold part of a cent, and rounding
+				// each line would leave the difference in deferred revenue for good.
+				fullyEarned := lineID != "" && earned.Equal(nets[lineID].Sub(cnDeferred))
+				if !fullyEarned {
+					earned = earned.Round(precision)
+				}
 			}
-			delta := earned.Round(precision).Sub(prior)
+			delta := earned.Sub(prior)
 			postings = append(postings,
 				domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: delta.Neg(), ProductID: lineProducts[lineID], InvoiceLineItemID: lineID},
 				domainJournal.Posting{Account: types.LedgerAccountRevenue, Amount: delta, ProductID: lineProducts[lineID], InvoiceLineItemID: lineID},

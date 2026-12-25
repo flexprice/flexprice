@@ -292,7 +292,7 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 // their invoice line stays one group.
 func TestStandaloneRecognitionPerLine(t *testing.T) {
 	type line struct {
-		amount int64
+		amount float64
 		// from and months are the service period: months whole months from the first of from.
 		from   time.Month
 		months int
@@ -350,6 +350,12 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 			wantTotal: "300", wantContra: "0",
 		},
 		{
+			name:        "lines holding part of a cent end at their exact amounts",
+			lines:       []line{{amount: 10.005, from: time.January, months: 1}, {amount: 10.005, from: time.January, months: 3}},
+			wantRevenue: map[string]string{"line_0": then("10.005"), "line_1": then("3.34 3.33 3.335")},
+			wantTotal:   "20.01", wantContra: "0",
+		},
+		{
 			name:        "a credit lowers only its own line, and one on a fully earned line is contra revenue",
 			lines:       a1a2,
 			credits:     []credit{{line: 0, amount: 600, on: inIST(time.January, 20)}, {line: 1, amount: 100, on: inIST(time.May, 5)}},
@@ -401,10 +407,10 @@ func TestStandaloneRecognitionPerLine(t *testing.T) {
 			inv.SubscriptionID = lo.ToPtr("subs_standalone")
 			inv.LineItems = nil
 			for i, l := range tt.lines {
-				inv.Subtotal, inv.Total = inv.Subtotal.Add(decimal.NewFromInt(l.amount)), inv.Total.Add(decimal.NewFromInt(l.amount))
+				inv.Subtotal, inv.Total = inv.Subtotal.Add(decimal.NewFromFloat(l.amount)), inv.Total.Add(decimal.NewFromFloat(l.amount))
 				inv.LineItems = append(inv.LineItems, &invoice.InvoiceLineItem{
 					ID: fmt.Sprintf("line_%d", i), SubscriptionLineItemID: lo.ToPtr(fmt.Sprintf("sli_%d", i)), ProductID: lo.ToPtr(fmt.Sprintf("prod_%d", i)),
-					Amount: decimal.NewFromInt(l.amount), PeriodStart: lo.ToPtr(inIST(l.from, 1)), PeriodEnd: lo.ToPtr(inIST(l.from, 1).AddDate(0, l.months, 0)),
+					Amount: decimal.NewFromFloat(l.amount), PeriodStart: lo.ToPtr(inIST(l.from, 1)), PeriodEnd: lo.ToPtr(inIST(l.from, 1).AddDate(0, l.months, 0)),
 					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base,
 				})
 			}

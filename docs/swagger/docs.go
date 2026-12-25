@@ -3798,6 +3798,56 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/contracts/{id}/document": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+                "produces": [
+                    "application/pdf",
+                    "image/png",
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract document",
+                "operationId": "getContractDocument",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The uploaded file (PDF, PNG or JPG)",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/contracts/{id}/review": {
             "get": {
                 "security": [
@@ -29262,7 +29312,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "lookup_key": {
                     "type": "string",
@@ -35368,11 +35419,7 @@ const docTemplate = `{
                     "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
                     "type": "array",
                     "items": {
-                        "type": "string",
-                        "enum": [
-                            "recurring_fixed",
-                            "one_time"
-                        ]
+                        "$ref": "#/definitions/types.ContractChargeKind"
                     }
                 },
                 "confirmed": {
@@ -37330,6 +37377,10 @@ const docTemplate = `{
         "SubscriptionResponse": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -37621,6 +37672,10 @@ const docTemplate = `{
         "SubscriptionResponseV2": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -39802,7 +39857,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "name": {
                     "type": "string",
@@ -40783,7 +40839,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "kind": {
                     "type": "string"
@@ -40792,7 +40849,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "output_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "title": {
                     "type": "string"
@@ -40815,7 +40873,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -40853,7 +40912,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -41125,6 +41185,14 @@ const docTemplate = `{
                 "kind": {
                     "type": "string"
                 },
+                "list_amount": {
+                    "description": "ListAmount is the struck-out price the amount replaces.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -41167,6 +41235,10 @@ const docTemplate = `{
                 },
                 "unit": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "waived": {
+                    "description": "Waived marks a zero amount the contract says is waived.",
+                    "type": "boolean"
                 }
             }
         },
@@ -41236,8 +41308,36 @@ const docTemplate = `{
         "extraction.Customer": {
             "type": "object",
             "properties": {
-                "billing_address": {
+                "address_city": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "address_country": {
+                    "description": "Country is a two-letter ISO 3166-1 code.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "address_line1": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_line2": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_postal_code": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_state": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_address": {
+                    "description": "BillingAddress is the address parts on one line, kept for the portal that still reads it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
                 },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
@@ -43428,9 +43528,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
+                3600000000000,
                 604800000000000,
-                3600000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -43441,9 +43541,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -49158,6 +49258,17 @@ const docTemplate = `{
                 "CollectionsColumnChasing",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
+            ]
+        },
+        "types.ContractChargeKind": {
+            "type": "string",
+            "enum": [
+                "recurring_fixed",
+                "one_time"
+            ],
+            "x-enum-varnames": [
+                "ContractChargeKindRecurringFixed",
+                "ContractChargeKindOneTime"
             ]
         },
         "types.ContractDocument": {
