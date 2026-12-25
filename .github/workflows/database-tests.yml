@@ -1,0 +1,67 @@
+name: Database Tests
+
+# The rest of the suite uses in-memory stores, which cannot check SQL, constraints or locks.
+on:
+  pull_request:
+    paths: &paths
+      - 'internal/repository/**'
+      - 'internal/domain/**'
+      - 'internal/postgres/**'
+      - 'internal/ee/service/banktransaction/**'
+      - 'internal/ee/service/journal/**'
+      - 'ent/**'
+      - 'migrations/**'
+      - 'scripts/bash/test_db.sh'
+      - '.github/actions/setup-go/**'
+      - '.github/workflows/database-tests.yml'
+  push:
+    branches: [ main, develop ]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    name: Postgres tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # The production major, as in migrations.yml.
+        image: postgres:16
+        env:
+          POSTGRES_USER: flexprice
+          POSTGRES_PASSWORD: flexprice123
+          POSTGRES_DB: flexprice
+        ports: [ '5432:5432' ]
+        options: >-
+          --health-cmd "pg_isready -U flexprice"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install dbmate
+        # The version the deployment image builds (Dockerfile DBMATE_VERSION).
+        env:
+          DBMATE_VERSION: v2.35.0
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/dbmate \
+            "https://github.com/amacneil/dbmate/releases/download/${DBMATE_VERSION}/dbmate-linux-amd64"
+          sudo chmod +x /usr/local/bin/dbmate
+
+      - name: Create the schema from the migrations
+        run: make migrate-local
+
+      - name: Run the tests that need Postgres
+        run: make test-db

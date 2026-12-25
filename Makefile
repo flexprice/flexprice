@@ -186,7 +186,7 @@ migrate-local:
 	@set -a && [ -f .env.local ] && . ./.env.local; set +a; \
 	go run ./cmd/migrate postgres
 
-.PHONY: test test-race test-verbose
+.PHONY: test test-db test-race test-verbose
 
 # Run go test, stream output, then print a short failure summary at the end.
 # Usage: $(call run-go-test,<go test args...>)
@@ -211,6 +211,10 @@ test: install-typst
 # Run all tests with the race detector, as CI does after a merge
 test-race: install-typst
 	$(call run-go-test,-race ./internal/... ./cmd/server)
+
+# Run the tests that need Postgres on the local database; run migrate-local first
+test-db:
+	@scripts/bash/test_db.sh
 
 # Run tests with verbose output
 test-verbose:
