@@ -269,6 +269,10 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		line.Amount = decimal.RequireFromString(amount)
 		return line
 	}
+	rounded := func(line *invoice.InvoiceLineItem, difference string) *invoice.InvoiceLineItem {
+		line.RoundingDifference = lo.ToPtr(decimal.RequireFromString(difference))
+		return line
+	}
 
 	tests := []struct {
 		name          string
@@ -282,6 +286,9 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
 		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false},
 		{"amounts no single price rounds to", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.01"), month(10, 20, 1, "0.02")}, "2", "0.03", true},
+		{"a month carrying the cent rounding lost", []*invoice.InvoiceLineItem{
+			rounded(month(1, 10, 1, "8333.33"), "0.003333333333333"), rounded(month(10, 20, 1, "8333.33"), "0.003333333333333"), rounded(month(20, 30, 1, "8333.34"), "-0.006666666666667"),
+		}, "3", "25000", false},
 		{"no seats and no charge in either month", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 0, "0")}, "0", "0", false},
 		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true},
 		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
@@ -303,6 +310,7 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 			s.Equal(tt.quantity, row.Quantity.String())
 			s.Equal(tt.amount, row.Amount.String())
 			s.Equal(tt.multipleRates, row.PriceID == nil)
+			s.Nil(row.RoundOff)
 			s.Equal("v1", lo.FromPtr(inv.LineItems[0].PriceID), "billed lines keep their price")
 		})
 	}

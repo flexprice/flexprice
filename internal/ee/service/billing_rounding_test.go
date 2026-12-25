@@ -1,9 +1,19 @@
 package service
 
 import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
@@ -495,4 +505,367 @@ func TestLineItemRounding_RealWorldScenario(t *testing.T) {
 		assert.True(t, subtotal.Equal(expected),
 			"Real-world scenario: expected $102.13, got %s", subtotal.String())
 	})
+}
+
+// yearlyFee is 100,000 a year billed monthly: 8,333.33 a month and a cent short every third month.
+var yearlyFee = dec("100000").DivRound(dec("12"), 15)
+
+// roundOffSubscription subscribes the customer from January to a plan with the prices. A price sets what differs from
+// a flat monthly arrear charge in usd.
+func (s *CommitmentE2ESuite) roundOffSubscription(req dto.CreateSubscriptionRequest, prices ...*price.Price) *dto.SubscriptionResponse {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{ID: "plan_ro", Name: "ro", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+	req.Currency = lo.CoalesceOrEmpty(req.Currency, "usd")
+	req.BillingPeriod = lo.CoalesceOrEmpty(req.BillingPeriod, types.BILLING_PERIOD_MONTHLY)
+	var priceIDs []string
+	for i, p := range prices {
+		p.ID = fmt.Sprintf("price_ro_%d", i)
+		p.DisplayName = p.ID
+		p.EntityType, p.EntityID = types.PRICE_ENTITY_TYPE_PLAN, "plan_ro"
+		p.Type = types.PRICE_TYPE_FIXED
+		if p.MeterID != "" {
+			p.Type = types.PRICE_TYPE_USAGE
+		}
+		p.Currency = req.Currency
+		p.BillingModel = types.BILLING_MODEL_FLAT_FEE
+		p.BillingPeriod = lo.CoalesceOrEmpty(p.BillingPeriod, types.BILLING_PERIOD_MONTHLY)
+		p.BillingPeriodCount = 1
+		p.BillingCadence = types.BILLING_CADENCE_RECURRING
+		p.InvoiceCadence = lo.CoalesceOrEmpty(p.InvoiceCadence, types.InvoiceCadenceArrear)
+		p.BaseModel = types.GetDefaultBaseModel(ctx)
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
+		priceIDs = append(priceIDs, p.ID)
+	}
+
+	req.CustomerID, req.PlanID = s.customer.ID, "plan_ro"
+	req.StartDate = lo.CoalesceOrEmpty(req.StartDate, &s.jan)
+	req.IncludePriceIDs = &priceIDs
+	req.BillingPeriodCount = 1
+	req.BillingCycle = lo.CoalesceOrEmpty(req.BillingCycle, types.BillingCycleAnniversary)
+	sub, err := s.subscriptions.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	return sub
+}
+
+// roundOffLines returns the invoice's lines by period and name, after checking they add up to its total.
+func (s *CommitmentE2ESuite) roundOffLines(invoiceID string) []*invoice.InvoiceLineItem {
+	lines, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(s.GetContext(), invoiceID)
+	s.Require().NoError(err)
+	sort.Slice(lines, func(i, j int) bool {
+		if !lines[i].PeriodStart.Equal(*lines[j].PeriodStart) {
+			return lines[i].PeriodStart.Before(*lines[j].PeriodStart)
+		}
+		return lo.FromPtr(lines[i].DisplayName) < lo.FromPtr(lines[j].DisplayName)
+	})
+
+	inv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), invoiceID)
+	s.Require().NoError(err)
+	sum := decimal.Zero
+	for _, line := range lines {
+		sum = sum.Add(line.Amount)
+	}
+	s.True(inv.Subtotal.Equal(sum) && inv.Total.Equal(sum), "lines %s, subtotal %s, total %s", sum, inv.Subtotal, inv.Total)
+	return lines
+}
+
+// roundOffBill computes the invoice for the period and returns its line amounts.
+func (s *CommitmentE2ESuite) roundOffBill(subscriptionID string, from, to time.Time, places int32) (string, *invoice.Invoice) {
+	invoices := NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite))
+	inv := s.computedDraft(invoices, subscriptionID, types.Period{Start: from, End: to})
+	return amountsOf(s.roundOffLines(inv.ID), places), inv
+}
+
+func amountsOf(lines []*invoice.InvoiceLineItem, places int32) string {
+	var amounts []string
+	for _, line := range lines {
+		amounts = append(amounts, line.Amount.StringFixed(places))
+	}
+	return strings.Join(amounts, " ")
+}
+
+func (s *CommitmentE2ESuite) TestRoundOff_Billing() {
+	tests := []struct {
+		name     string
+		req      dto.CreateSubscriptionRequest
+		months   int // per invoice
+		prices   []*price.Price
+		usage    string // recorded each period
+		invoices int
+		billed   string // the first invoices' lines
+		total    string // over all invoices
+	}{
+		{name: "100,000 a year", prices: []*price.Price{{Amount: yearlyFee}}, invoices: 12,
+			billed: "8333.33|8333.33|8333.34|8333.33|8333.33|8333.34", total: "100000"},
+		{name: "a cent taken off", prices: []*price.Price{{Amount: dec("100").DivRound(dec("7"), 15)}}, invoices: 7,
+			billed: "14.29|14.29|14.28|14.29|14.28|14.29|14.28", total: "100"},
+		{name: "a yen", req: dto.CreateSubscriptionRequest{Currency: "jpy"}, prices: []*price.Price{{Amount: yearlyFee}}, invoices: 12,
+			billed: "8333|8333|8334", total: "100000"},
+		{name: "whole cents", prices: []*price.Price{{Amount: dec("99")}}, invoices: 3, billed: "99.00|99.00|99.00", total: "297"},
+		{name: "less than a cent a month", prices: []*price.Price{{Amount: dec("0.004")}}, invoices: 3, billed: "0.00|0.00|0.01", total: "0.01"},
+		{name: "three months on a quarterly invoice", req: dto.CreateSubscriptionRequest{BillingPeriod: types.BILLING_PERIOD_QUARTER}, months: 3,
+			prices: []*price.Price{{Amount: yearlyFee}}, invoices: 4, billed: "8333.33 8333.33 8333.34|8333.33 8333.33 8333.34", total: "100000"},
+		{name: "two charges each keep their own", prices: []*price.Price{{Amount: yearlyFee}, {Amount: dec("200").DivRound(dec("3"), 15)}}, invoices: 3,
+			billed: "8333.33 66.67|8333.33 66.67|8333.34 66.66", total: "25200"},
+		{name: "usage stays as it is", prices: []*price.Price{{Amount: yearlyFee}, {Amount: dec("1").DivRound(dec("3"), 15), MeterID: "meter_e2e_tokens"}},
+			usage: "100", invoices: 3, billed: "8333.33 33.33|8333.33 33.33|8333.34 33.33", total: "25099.99"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			sub := s.roundOffSubscription(tt.req, tt.prices...)
+
+			var billed []string
+			total, from := decimal.Zero, s.jan
+			for range tt.invoices {
+				to := from.AddDate(0, max(tt.months, 1), 0)
+				if tt.usage != "" {
+					s.record(s.tokens, from.Add(time.Hour), tt.usage)
+				}
+				amounts, inv := s.roundOffBill(sub.ID, from, to, types.GetCurrencyPrecision(sub.Currency))
+				for _, line := range s.roundOffLines(inv.ID) {
+					s.Equal(lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_FIXED), line.RoundingDifference != nil, "stored on fixed lines only")
+				}
+				billed = append(billed, amounts)
+				total = total.Add(inv.Total)
+				from = to
+			}
+
+			s.Equal(tt.billed, strings.Join(billed[:strings.Count(tt.billed, "|")+1], "|"))
+			s.True(total.Equal(dec(tt.total)), "billed %s in total, want %s", total, tt.total)
+		})
+	}
+}
+
+// The opening invoice bills the first month in advance, and each month end bills the next.
+func (s *CommitmentE2ESuite) TestRoundOff_InAdvance() {
+	sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{}, &price.Price{Amount: yearlyFee, InvoiceCadence: types.InvoiceCadenceAdvance})
+
+	billed := []string{amountsOf(s.roundOffLines(s.openingInvoice(sub.ID).ID), 2)}
+	for month := range 11 {
+		amounts, _ := s.roundOffBill(sub.ID, s.jan.AddDate(0, month, 0), s.jan.AddDate(0, month+1, 0), 2)
+		billed = append(billed, amounts)
+	}
+	s.Equal(strings.Repeat("8333.33 8333.33 8333.34 ", 4), strings.Join(billed, " ")+" ")
+}
+
+// 8,333.33 × 16/31 is 4,301.0753, billed as 4,301.08. The first cent waits until June.
+func (s *CommitmentE2ESuite) TestRoundOff_ProratedStart() {
+	start := s.jan.AddDate(0, 0, 15)
+	sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{
+		StartDate: &start, BillingCycle: types.BillingCycleCalendar,
+	}, &price.Price{Amount: yearlyFee})
+	// A past start can't be created with proration on, so it is turned on afterwards.
+	sub.ProrationBehavior = types.ProrationBehaviorCreateProrations
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub.Subscription))
+
+	var billed []string
+	from := start
+	for month := range 6 {
+		to := s.jan.AddDate(0, month+1, 0)
+		amounts, _ := s.roundOffBill(sub.ID, from, to, 2)
+		billed = append(billed, amounts)
+		from = to
+	}
+	s.Equal("4301.08 8333.33 8333.33 8333.33 8333.33 8333.34", strings.Join(billed, " "))
+}
+
+// roundOffSteps bills months of yearlyFee. "4=8333.34" computes month 4 and checks its line, "v3" voids month 3,
+// "r3=8333.33" issues it again and "c3=8333.34" recalculates its draft.
+func (s *CommitmentE2ESuite) roundOffSteps(subscriptionID, steps string) map[int]*invoice.Invoice {
+	invoices := NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite))
+	byMonth := make(map[int]*invoice.Invoice)
+	for _, step := range strings.Fields(steps) {
+		action, want, _ := strings.Cut(step, "=")
+		month, err := strconv.Atoi(strings.TrimLeft(action, "vrc"))
+		s.Require().NoError(err)
+		switch action[0] {
+		case 'v':
+			_, err = invoices.VoidInvoice(s.GetContext(), byMonth[month].ID, dto.InvoiceVoidRequest{})
+			delete(byMonth, month)
+		case 'c':
+			_, err = invoices.RecalculateInvoiceV2(s.GetContext(), byMonth[month].ID, false)
+		default:
+			_, byMonth[month] = s.roundOffBill(subscriptionID, s.jan.AddDate(0, month-1, 0), s.jan.AddDate(0, month, 0), 2)
+		}
+		s.Require().NoError(err)
+		if want != "" {
+			s.Equal(want, amountsOf(s.roundOffLines(byMonth[month].ID), 2), "%s in %q", step, steps)
+		}
+	}
+	return byMonth
+}
+
+func (s *CommitmentE2ESuite) TestRoundOff_VoidAndRecalculate() {
+	tests := []struct{ name, steps, total string }{
+		{"void the one with the cent", "v3 4=8333.34", "25000.00"},
+		{"void the one with the cent and reissue it at once", "v3 r3=8333.34 4=8333.33", "33333.33"},
+		{"void the one with the cent and reissue it later", "v3 4=8333.34 r3=8333.33", "33333.33"},
+		{"void one already collected", "v1 4=8333.33", "25000.00"},
+		{"void two and reissue them in reverse", "v1 v3 r3=8333.33 r1=8333.34", "25000.00"},
+		{"void and reissue, then bill the year", "v3 4=8333.34 r3=8333.33 5 6 7 8 9 10 11 12", "100000.00"},
+		{"recalculated drafts keep their amounts", "c3=8333.34 c3=8333.34 c1=8333.33 c2=8333.33 c3=8333.34", "25000.00"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{}, &price.Price{Amount: yearlyFee})
+			total := decimal.Zero
+			for _, inv := range s.roundOffSteps(sub.ID, "1=8333.33 2=8333.33 3=8333.34 "+tt.steps) {
+				total = total.Add(s.roundOffLines(inv.ID)[0].Amount)
+			}
+			s.Equal(tt.total, total.StringFixed(2))
+		})
+	}
+}
+
+// A preview shows what the invoice bills and its round-off, whether or not the period already has a draft. A series of
+// previews hands its cents on, as the contract page's schedule does.
+func (s *CommitmentE2ESuite) TestRoundOff_Previews() {
+	sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{}, &price.Price{Amount: yearlyFee})
+	invoices := NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite))
+	show := func(inv *dto.InvoiceResponse, err error) string {
+		s.Require().NoError(err)
+		s.Require().Len(inv.LineItems, 1)
+		s.True(inv.Total.Equal(inv.LineItems[0].Amount))
+		return inv.Total.StringFixed(2) + " " + lo.FromPtr(inv.LineItems[0].RoundOff).String()
+	}
+	request := func(month int) dto.GetPreviewInvoiceRequest {
+		return dto.GetPreviewInvoiceRequest{SubscriptionID: sub.ID, PeriodStart: lo.ToPtr(s.jan.AddDate(0, month-1, 0)), PeriodEnd: lo.ToPtr(s.jan.AddDate(0, month, 0))}
+	}
+
+	for i, want := range []string{"8333.33 0", "8333.33 0", "8333.34 0.01"} {
+		month := i + 1
+		s.Equal(want, show(invoices.GetPreviewInvoice(s.GetContext(), request(month))))
+		id := s.roundOffSteps(sub.ID, strconv.Itoa(month))[month].ID
+		s.Equal(want, show(invoices.GetInvoice(s.GetContext(), id)))
+		s.Equal(want, show(invoices.GetPreviewInvoice(s.GetContext(), request(month))), "with a draft")
+		s.Equal(want, show(invoices.GetInternalPreviewInvoice(s.GetContext(), request(month))), "with a draft")
+	}
+
+	var previews []*dto.InvoiceResponse
+	for month := 4; month <= 12; month++ {
+		req := request(month)
+		req.EarlierPreviews = previews
+		preview, err := invoices.GetPreviewInvoice(s.GetContext(), req)
+		s.Equal(lo.Ternary(month%3 == 0, "8333.34 0.01", "8333.33 0"), show(preview, err), "month %d", month)
+		previews = append(previews, preview)
+	}
+}
+
+// Saving a draft line unchanged keeps what it owes. A new amount stands as typed, so its cent goes to the next invoice.
+func (s *CommitmentE2ESuite) TestRoundOff_DraftEdit() {
+	sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{}, &price.Price{Amount: yearlyFee})
+	third := s.roundOffSteps(sub.ID, "1 2 3=8333.34")[3]
+
+	for _, amount := range []string{"8333.34", "8000.00"} {
+		before := s.roundOffLines(third.ID)[0]
+		_, err := NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite)).UpdateLineItem(s.GetContext(), third.ID, before.ID,
+			dto.UpdateLineItemRequest{Amount: lo.ToPtr(dec(amount))})
+		s.Require().NoError(err)
+
+		edited, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(s.GetContext(), third.ID)
+		s.Require().NoError(err)
+		live := lo.Filter(edited, func(line *invoice.InvoiceLineItem, _ int) bool { return line.Status == types.StatusPublished })
+		s.Require().Len(live, 1)
+		s.Equal(amount, live[0].Amount.StringFixed(2))
+		s.Equal(amount == "8333.34", live[0].RoundingDifference != nil)
+	}
+	s.roundOffSteps(sub.ID, "4=8333.34")
+}
+
+// A trial's opening invoice stays at zero when it is computed again after the charge is owed two cents.
+func (s *CommitmentE2ESuite) TestRoundOff_TrialStart() {
+	ctx := s.GetContext()
+	sub := s.roundOffSubscription(dto.CreateSubscriptionRequest{TrialPeriodDays: lo.ToPtr(14)},
+		&price.Price{Amount: yearlyFee, InvoiceCadence: types.InvoiceCadenceAdvance})
+	trial := s.invoicesWithReason(sub.ID, types.InvoiceBillingReasonSubscriptionTrialStart)
+	s.Require().Len(trial, 1)
+	s.storeRoundingDifference(sub.ID, sub.LineItems[0].ID, "0.02")
+
+	draft, err := s.GetStores().InvoiceRepo.Get(ctx, trial[0].ID)
+	s.Require().NoError(err)
+	draft.InvoiceStatus = types.InvoiceStatusDraft
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, draft))
+	_, _, err = NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite)).ComputeInvoice(ctx, draft.ID, nil)
+	s.Require().NoError(err)
+
+	for _, line := range s.roundOffLines(draft.ID) {
+		s.True(line.Amount.IsZero() && line.RoundingDifference == nil, "billed %s, stored %v", line.Amount, line.RoundingDifference)
+	}
+}
+
+// storeRoundingDifference stores an invoice with a line of the charge, on a later period, that lost the difference to rounding.
+func (s *CommitmentE2ESuite) storeRoundingDifference(subscriptionID, charge, difference string) {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+		ID: "inv_other", CustomerID: s.customer.ID, SubscriptionID: &subscriptionID, Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+		ID: types.GenerateUUID(), InvoiceID: "inv_other", CustomerID: s.customer.ID, SubscriptionID: &subscriptionID, SubscriptionLineItemID: &charge,
+		Currency: "usd", PeriodStart: lo.ToPtr(s.jan.AddDate(1, 0, 0)), PeriodEnd: lo.ToPtr(s.jan.AddDate(1, 1, 0)),
+		RoundingDifference: lo.ToPtr(dec(difference)), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+func (s *CommitmentE2ESuite) TestCollectRoundOff() {
+	const other = "other" // a charge that is owed nothing
+	type line struct{ charge, amount string }
+	tests := []struct {
+		name  string
+		owed  string // stored on another invoice of the charge
+		lines []line
+		want  string
+		total string
+		left  string // stored on the last line
+	}{
+		{"the cent goes on the charge's last line", "0.01", []line{{"", "5"}, {"", "5"}}, "5.00 5.01", "10.01", "-0.01"},
+		{"less than a cent waits", "0.009", []line{{"", "5"}}, "5.00", "5", "0"},
+		{"a hair under a cent is a cent", "0.009999999999999", []line{{"", "5"}}, "5.01", "5.01", "-0.01"},
+		{"several cents at once", "0.0372", []line{{"", "5"}}, "5.03", "5.03", "-0.03"},
+		{"a cent billed too much is taken off", "-0.012", []line{{"", "5"}}, "4.99", "4.99", "0.01"},
+		{"down to zero", "-0.01", []line{{"", "0.01"}}, "0.00", "0", "0.01"},
+		{"a line does not go below zero", "-0.03", []line{{"", "0.01"}}, "0.01", "0.01", "0"},
+		{"the invoice does not go below zero", "-0.03", []line{{other, "-4.99"}, {"", "5"}}, "-4.99 5.00", "0.01", "0"},
+		{"an invoice below zero bills nothing, so the cent waits", "0.01", []line{{other, "-9"}, {"", "5"}}, "-9.00 5.00", "-4", "0"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.storeRoundingDifference("sub", "charge", tt.owed)
+
+			req := &dto.CreateInvoiceRequest{SubscriptionID: lo.ToPtr("sub"), Currency: "usd"}
+			for i, l := range tt.lines {
+				req.LineItems = append(req.LineItems, dto.CreateInvoiceLineItemRequest{
+					SubscriptionLineItemID: lo.ToPtr(lo.CoalesceOrEmpty(l.charge, "charge")), Amount: dec(l.amount), RoundingDifference: &decimal.Zero,
+					PeriodStart: lo.ToPtr(s.jan.AddDate(0, i, 0)), PeriodEnd: lo.ToPtr(s.jan.AddDate(0, i+1, 0)),
+				})
+				req.Total = req.Total.Add(dec(l.amount))
+			}
+			req.Subtotal, req.AmountDue = req.Total, req.Total
+
+			s.Require().NoError(s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req}))
+
+			var got []string
+			for _, l := range req.LineItems {
+				got = append(got, l.Amount.StringFixed(2))
+			}
+			s.Equal(tt.want, strings.Join(got, " "))
+			s.True(req.LineItems[len(req.LineItems)-1].RoundingDifference.Equal(dec(tt.left)))
+			for _, amount := range []decimal.Decimal{req.Subtotal, req.Total, req.AmountDue} {
+				s.True(amount.Equal(dec(tt.total)), "total %s, want %s", amount, tt.total)
+			}
+		})
+	}
+}
+
+// A grouped invoice bills the child's charge too, and collects what the child's own invoices lost.
+func (s *CommitmentE2ESuite) TestCollectRoundOff_GroupedChild() {
+	s.storeRoundingDifference("sub_child", "charge", "0.01")
+	req := &dto.CreateInvoiceRequest{SubscriptionID: lo.ToPtr("sub_parent"), Currency: "usd", LineItems: []dto.CreateInvoiceLineItemRequest{{
+		SubscriptionID: lo.ToPtr("sub_child"), SubscriptionLineItemID: lo.ToPtr("charge"), Amount: dec("5"), RoundingDifference: &decimal.Zero, PeriodStart: &s.jan,
+	}}}
+	s.Require().NoError(s.billing.CollectRoundOff(s.GetContext(), &dto.CollectRoundOffParams{Invoice: req}))
+	s.Equal("5.01", req.LineItems[0].Amount.String())
 }

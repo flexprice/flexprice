@@ -5,7 +5,18 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
+
+// RoundingDifferencesRequest is the input of GetRoundingDifferences.
+type RoundingDifferencesRequest struct {
+	SubscriptionIDs []string
+	// PeriodStartsByLineItemID are the subscription line items to sum, each with the periods billed now. Stored lines
+	// for those periods are left out: a preview replaces the draft or invoice that already bills them.
+	PeriodStartsByLineItemID map[string][]time.Time
+	// ExcludeInvoiceID is the invoice being computed, whose stored lines are about to be replaced.
+	ExcludeInvoiceID string
+}
 
 // LineItemRepository defines the interface for invoice line item operations.
 // Callers that need both an invoice and its line items should fetch them
@@ -39,6 +50,10 @@ type LineItemRepository interface {
 	// published invoices whose service period contains asOf (not the subscription
 	// period — longer-cadence charges must still match). Missing ids mean nothing billed.
 	GetBilledAmountsBySubscriptionLineItem(ctx context.Context, subscriptionLineItemIDs []string, asOf time.Time) (map[string]*BilledAmounts, error)
+
+	// GetRoundingDifferences sums rounding_difference per subscription line item over its lines on other published,
+	// non-voided invoices. Missing ids mean nothing was lost to rounding.
+	GetRoundingDifferences(ctx context.Context, req RoundingDifferencesRequest) (map[string]decimal.Decimal, error)
 
 	// GetRevenueByCustomer aggregates invoice line item amounts grouped by
 	// customer_id, price_type, and currency for DRAFT/FINALIZED invoices within the given period.

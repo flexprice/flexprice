@@ -59,6 +59,8 @@ const (
 	FieldDisplayName = "display_name"
 	// FieldAmount holds the string denoting the amount field in the database.
 	FieldAmount = "amount"
+	// FieldRoundingDifference holds the string denoting the rounding_difference field in the database.
+	FieldRoundingDifference = "rounding_difference"
 	// FieldQuantity holds the string denoting the quantity field in the database.
 	FieldQuantity = "quantity"
 	// FieldCurrency holds the string denoting the currency field in the database.
@@ -138,6 +140,7 @@ var Columns = []string{
 	FieldPriceUnitAmount,
 	FieldDisplayName,
 	FieldAmount,
+	FieldRoundingDifference,
 	FieldQuantity,
 	FieldCurrency,
 	FieldPeriodStart,
@@ -313,6 +316,11 @@ func ByDisplayName(opts ...sql.OrderTermOption) OrderOption {
 // ByAmount orders the results by the amount field.
 func ByAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAmount, opts...).ToFunc()
+}
+
+// ByRoundingDifference orders the results by the rounding_difference field.
+func ByRoundingDifference(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRoundingDifference, opts...).ToFunc()
 }
 
 // ByQuantity orders the results by the quantity field.

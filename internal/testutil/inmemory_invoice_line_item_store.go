@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -17,6 +18,9 @@ import (
 type InMemoryInvoiceLineItemStore struct {
 	mu   sync.RWMutex
 	data map[string]*invoice.InvoiceLineItem
+
+	// invoiceStore is set by InMemoryInvoiceStore.SetLineItemStore.
+	invoiceStore *InMemoryInvoiceStore
 }
 
 func NewInMemoryInvoiceLineItemStore() *InMemoryInvoiceLineItemStore {
@@ -195,6 +199,38 @@ func (s *InMemoryInvoiceLineItemStore) GetBilledAmountsBySubscriptionLineItem(
 		}
 	}
 	return results, nil
+}
+
+func (s *InMemoryInvoiceLineItemStore) GetRoundingDifferences(
+	ctx context.Context,
+	req invoice.RoundingDifferencesRequest,
+) (map[string]decimal.Decimal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	differences := make(map[string]decimal.Decimal)
+	for _, item := range s.data {
+		periodStarts, wanted := req.PeriodStartsByLineItemID[lo.FromPtr(item.SubscriptionLineItemID)]
+		if !wanted || item.RoundingDifference == nil || item.Status != types.StatusPublished ||
+			item.InvoiceID == req.ExcludeInvoiceID || !lo.Contains(req.SubscriptionIDs, lo.FromPtr(item.SubscriptionID)) {
+			continue
+		}
+		if item.TenantID != types.GetTenantID(ctx) || item.EnvironmentID != types.GetEnvironmentID(ctx) {
+			continue
+		}
+		if item.PeriodStart == nil || slices.ContainsFunc(periodStarts, item.PeriodStart.Equal) {
+			continue
+		}
+		if s.invoiceStore != nil {
+			inv, err := s.invoiceStore.InMemoryStore.Get(ctx, item.InvoiceID)
+			if err != nil || inv.InvoiceStatus == types.InvoiceStatusVoided || inv.Status != types.StatusPublished {
+				continue
+			}
+		}
+
+		differences[*item.SubscriptionLineItemID] = differences[*item.SubscriptionLineItemID].Add(*item.RoundingDifference)
+	}
+	return differences, nil
 }
 
 func (s *InMemoryInvoiceLineItemStore) GetRevenueByCustomer(

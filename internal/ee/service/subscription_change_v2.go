@@ -1201,13 +1201,17 @@ func (s *subscriptionService) outgoingPeriodInvoiceRequest(
 	ctx context.Context,
 	r *planChangeRequest,
 ) (*dto.CreateInvoiceRequest, error) {
-	req, err := NewBillingService(s.ServiceParams).PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+	billingService := NewBillingService(s.ServiceParams)
+	req, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
 		Subscription:   r.currentSub,
 		PeriodStart:    r.currentSub.CurrentPeriodStart,
 		PeriodEnd:      r.effectiveAt,
 		ReferencePoint: types.ReferencePointCancel,
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := billingService.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: req}); err != nil {
 		return nil, err
 	}
 	if !req.Total.IsPositive() {
