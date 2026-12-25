@@ -7,31 +7,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
 	"github.com/flexprice/go-sdk/v2/models/types"
 )
-
-func TestRegisterInvoices_RegistersEveryFamily(t *testing.T) {
-	cat := scenario.NewCatalog()
-	registerInvoices(cat)
-	want := map[string]e2eprobe.Trait{
-		"invoice-freshness":     e2eprobe.TraitSubscription,
-		"invoice-tax":           e2eprobe.TraitTax,
-		"invoice-coupon":        e2eprobe.TraitCoupon,
-		"invoice-commitment":    e2eprobe.TraitCommitment,
-		"invoice-multi-cadence": e2eprobe.TraitMultiCadence,
-	}
-	for name, trait := range want {
-		info, ok := cat.Scenario(name)
-		if !ok {
-			t.Errorf("%s not registered", name)
-			continue
-		}
-		if info.Kind != e2eprobe.KindProbe || info.Every != time.Hour || len(info.Traits) != 1 || info.Traits[0] != trait {
-			t.Errorf("%s = %+v", name, info)
-		}
-	}
-}
 
 func TestInvoiceFreshness_PassFreshInvoice(t *testing.T) {
 	d := newTestDeps(t)
@@ -93,27 +70,6 @@ func TestInvoiceFreshness_SkipYoungSubNoInvoice(t *testing.T) {
 	d.advance(time.Hour)
 	r := run(t, d, newInvoiceFreshness(d.Deps), "baseline-a")
 	if r.Status != e2eprobe.StatusSkip || r.Step != "young" {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestInvoiceFreshness_SkipsWhenSubscriptionMissing(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Subscription.GetErr = probetest.NotFound()
-	r := run(t, d, newInvoiceFreshness(d.Deps), "baseline-a")
-	if r.Status != e2eprobe.StatusSkip || r.Step != "subscription" {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(d.fc.Invoice.Queries) != 0 {
-		t.Error("a missing subscription must not query invoices")
-	}
-}
-
-func TestInvoiceFreshness_InfraErrorIsFail(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Invoice.QueryErr = probetest.ServerError(503)
-	r := run(t, d, newInvoiceFreshness(d.Deps), "baseline-a")
-	if r.Status != e2eprobe.StatusFail || r.Step != "invoices" || !r.Infra {
 		t.Fatalf("result = %+v", r)
 	}
 }

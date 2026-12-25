@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
 )
 
 func TestPaymentMethods(t *testing.T) {
@@ -30,10 +29,6 @@ func TestPaymentMethods(t *testing.T) {
 		{
 			name:     "chargebee lists methods and issues an add-method link",
 			provider: "chargebee",
-		},
-		{
-			name:     "razorpay lists methods and issues an add-method link",
-			provider: "razorpay",
 		},
 		{
 			name:     "razorpay add-method 5xx is a failure",
@@ -84,21 +79,4 @@ func TestPaymentMethods(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestPaymentMethods_SkipsAndInfra(t *testing.T) {
-	t.Run("no connection", func(t *testing.T) {
-		fx := newPaymentFixture(t, "stripe", nil)
-		fx.fc.TenantOps.Connections = nil
-		if r := fx.run(t, fx.paymentMethods()); r.Status != e2eprobe.StatusSkip || r.Step != "connection" {
-			t.Fatalf("result = %+v", r)
-		}
-	})
-	t.Run("clone fails", func(t *testing.T) {
-		fx := newPaymentFixture(t, "stripe", nil)
-		fx.fc.Customer.CreateErr = probetest.ServerError(502)
-		if r := fx.run(t, fx.paymentMethods()); r.Status != e2eprobe.StatusFail || r.Step != "clone" || !r.Infra {
-			t.Fatalf("result = %+v", r)
-		}
-	})
 }

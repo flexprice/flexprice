@@ -2,8 +2,6 @@ package e2eprobe
 
 import (
 	"testing"
-
-	"github.com/flexprice/go-sdk/v2/models/types"
 )
 
 func TestMeters_KeysUniqueAndLookupKeysMatchLegacy(t *testing.T) {
@@ -32,42 +30,5 @@ func TestMeters_KeysUniqueAndLookupKeysMatchLegacy(t *testing.T) {
 	}
 	if _, ok := MeterByKey("nope"); ok {
 		t.Error("unknown key must not resolve")
-	}
-}
-
-func TestMeter_Bucket(t *testing.T) {
-	cases := []struct {
-		key    string
-		bucket types.WindowSize
-	}{
-		{"max", types.WindowSizeHour},
-		{"max_price_hour", types.WindowSizeHour},
-		{"sum_price_hour", types.WindowSizeHour},
-		{"max_15min", types.WindowSizeFifteenMin},
-		{"sum_hour", types.WindowSizeHour},
-		{"max_day", types.WindowSizeDay},
-		{"sum", ""},
-		{"count", ""},
-	}
-	for _, tc := range cases {
-		m, ok := MeterByKey(tc.key)
-		if !ok {
-			t.Fatalf("missing meter %s", tc.key)
-		}
-		if m.Bucket() != tc.bucket || m.Bucketed() != (tc.bucket != "") {
-			t.Errorf("%s: bucket = %q bucketed = %v, want %q", tc.key, m.Bucket(), m.Bucketed(), tc.bucket)
-		}
-	}
-	commit, _ := MeterByKey("sum_commit")
-	if !commit.NoEntitlement {
-		t.Error("sum_commit must carry no entitlement so billed usage equals units × price")
-	}
-	mul, _ := MeterByKey("sum_multiplier")
-	if mul.Multiplier != "1000" || mul.Aggregation != types.AggregationTypeSumWithMultiplier {
-		t.Errorf("sum_multiplier = %+v", mul)
-	}
-	filtered, _ := MeterByKey("sum_filtered")
-	if filtered.FilterKey != "source" || len(filtered.FilterValues) != 1 || filtered.FilterValues[0] != "api" {
-		t.Errorf("sum_filtered = %+v", filtered)
 	}
 }

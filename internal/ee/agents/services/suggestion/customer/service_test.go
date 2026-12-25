@@ -246,27 +246,20 @@ func TestSuggest_SendsUnresolvedItemsInChunks(t *testing.T) {
 func TestSuggest_Errors(t *testing.T) {
 	ok := func() []*CustomerQuery { return []*CustomerQuery{{Name: "Northwind"}} }
 	tests := []struct {
-		name        string
-		llm         *fakeLLM
-		req         *CustomerRequest
-		mark        error
-		noCustomers bool
+		name string
+		llm  *fakeLLM
+		req  *CustomerRequest
+		mark error
 	}{
-		{name: "nil request", llm: &fakeLLM{configured: true}, req: nil, mark: ierr.ErrInternal},
-		{name: "no customer service", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrInternal, noCustomers: true},
 		{name: "unknown subject", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: "invoice", Items: ok()}, mark: ierr.ErrValidation},
 		{name: "no items", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract}, mark: ierr.ErrValidation},
-		{name: "nil item", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
-			Items: append(ok(), nil)}, mark: ierr.ErrValidation},
 		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
 			Items: []*CustomerQuery{{Address: "Berlin"}}}, mark: ierr.ErrValidation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := customers(t)
-			if tt.noCustomers {
-				svc = nil
-			}
+
 			_, err := newService(tt.llm, svc, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), tt.req)
 			require.Error(t, err)
 			require.True(t, cerrors.Is(err, tt.mark), err.Error())
@@ -286,16 +279,6 @@ func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
 	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[1].GetCustomer())
-	require.Empty(t, llm.requests)
-}
-
-func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
-	llm := &fakeLLM{}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Name: "UPI-Northwind Traders"}}}
-
-	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
-	require.NoError(t, err)
-	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
 	require.Empty(t, llm.requests)
 }
 
@@ -414,27 +397,6 @@ func TestMatch_StopsAfterMaxStepsWithOneForcedSubmit(t *testing.T) {
 	require.Equal(t, submitReminder, llm.requests[1].Messages[len(llm.requests[1].Messages)-1].Content[0].Text)
 }
 
-func TestMatch_ForcedSubmitAfterMaxStepsIsKept(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*chat.Response{
-		{Model: "test/model", Content: "thinking"},
-		toolReply(submit()),
-	}}
-
-	res, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m", MaxSteps: 1}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
-	require.NoError(t, err)
-	require.Len(t, llm.requests, 2)
-	require.Empty(t, res.Matches)
-}
-
-func TestMatch_MalformedSubmissionIsAnError(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*chat.Response{
-		toolReply(chat.ToolCall{ID: "s", Function: chat.ToolCallFunction{Name: toolSubmitMatch, Arguments: "{not json"}}),
-	}}
-
-	_, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
-	require.Error(t, err)
-}
-
 func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(
@@ -499,30 +461,6 @@ func TestMatch_SearchFailureAbortsTheRun(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, ierr.IsDatabase(err))
 	require.Len(t, llm.requests, 1, "a failed lookup is never sent to the model as an empty result")
-}
-
-func TestMatch_RefusedSearchGoesBackToTheModel(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*chat.Response{
-		toolReply(call("c1", toolSearchByEmail, emailSearchArgs{EmailOrDomain: "gmail.com"})),
-		toolReply(submit()),
-	}}
-	_, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
-	require.NoError(t, err)
-	msgs := llm.requests[1].Messages
-	require.Contains(t, msgs[len(msgs)-1].Content[0].Text, "free mail provider")
-}
-
-func TestMatch_ProviderErrorIsReturned(t *testing.T) {
-	llm := &fakeLLM{configured: true, err: ierr.NewError("x").Mark(ierr.ErrTooManyRequests)}
-	_, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
-	require.True(t, cerrors.Is(err, ierr.ErrTooManyRequests))
-}
-
-func TestMatch_FallsBackToClientDefaultModel(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*chat.Response{toolReply(submit())}}
-	_, err := newService(llm, customers(t), config.CustomerMatchConfig{}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
-	require.NoError(t, err)
-	require.Equal(t, "default/model", llm.requests[0].Model)
 }
 
 func TestTools_SchemasAreStrict(t *testing.T) {

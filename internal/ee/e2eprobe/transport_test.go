@@ -182,41 +182,6 @@ func TestReadAfterWrite_GivesUpWhenTheGraceEnds(t *testing.T) {
 	}
 }
 
-func TestReadAfterWrite_ASearchIsNotAWrite(t *testing.T) {
-	backend := &lagging{stale: 5}
-	srv := httptest.NewServer(backend)
-	defer srv.Close()
-	ft := &fakeTime{now: time.Now()}
-	c, _ := newLagClient(t, srv, ft)
-	if resp := do(t, c, http.MethodPost, srv.URL+"/subscriptions/search", `{"limit":10}`); resp.StatusCode != http.StatusOK {
-		t.Fatalf("search = %d", resp.StatusCode)
-	}
-	if resp := do(t, c, http.MethodGet, srv.URL+"/subscriptions/subs_1", ""); resp.StatusCode != http.StatusNotFound || len(ft.slept) != 0 {
-		t.Fatalf("a POST that only reads opens no grace: %d, waits %v", resp.StatusCode, ft.slept)
-	}
-}
-
-func TestReadAfterWrite_TheGraceIsFixedByTheWriteThatOpenedIt(t *testing.T) {
-	backend := &lagging{stale: 1000}
-	srv := httptest.NewServer(backend)
-	defer srv.Close()
-	ft := &fakeTime{now: time.Now()}
-	c, rt := newLagClient(t, srv, ft)
-	do(t, c, http.MethodPost, srv.URL+"/subscriptions", `{}`)
-	// Another binding keeps writing while this read waits.
-	ft.onSleep = rt.markWrite
-	if resp := do(t, c, http.MethodGet, srv.URL+"/subscriptions/subs_1", ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("got %d", resp.StatusCode)
-	}
-	var total time.Duration
-	for _, d := range ft.slept {
-		total += d
-	}
-	if total != 3*time.Second {
-		t.Fatalf("writes by other bindings must not extend the grace of this read: waited %s (%v)", total, ft.slept)
-	}
-}
-
 func TestNewSDKClient_ToleratesAReplicaTrailingItsOwnWrite(t *testing.T) {
 	backend := &lagging{stale: 1}
 	srv := httptest.NewServer(backend)

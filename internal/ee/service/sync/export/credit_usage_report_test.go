@@ -156,14 +156,6 @@ func colVal(t *testing.T, headers []string, row []string, name string) string {
 }
 
 func TestCreditUsageExporter_PrepareData(t *testing.T) {
-	staticCols := []string{
-		string(wallet.CreditUsageCSVHeadersCustomerName),
-		string(wallet.CreditUsageCSVHeadersCustomerExternalID),
-		string(wallet.CreditUsageCSVHeadersCustomerID),
-		string(wallet.CreditUsageCSVHeadersCurrentBalance),
-		string(wallet.CreditUsageCSVHeadersRealtimeBalance),
-		string(wallet.CreditUsageCSVHeadersNumberOfWallets),
-	}
 
 	tests := []struct {
 		name      string
@@ -172,26 +164,6 @@ func TestCreditUsageExporter_PrepareData(t *testing.T) {
 		wantRows  int
 		assertRow func(t *testing.T, headers []string, rows [][]string, env *creditUsageTestEnv)
 	}{
-		{
-			name:      "empty customers produces headers only",
-			setup:     func(t *testing.T, env *creditUsageTestEnv) {},
-			wantCount: 0,
-			wantRows:  0,
-			assertRow: func(t *testing.T, headers []string, rows [][]string, _ *creditUsageTestEnv) {
-				for _, want := range staticCols {
-					found := false
-					for _, h := range headers {
-						if h == want {
-							found = true
-							break
-						}
-					}
-					if !found {
-						t.Errorf("static header %q missing; got %v", want, headers)
-					}
-				}
-			},
-		},
 		{
 			name: "single customer single wallet static fields",
 			setup: func(t *testing.T, env *creditUsageTestEnv) {

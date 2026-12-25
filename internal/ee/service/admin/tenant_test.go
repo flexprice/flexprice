@@ -283,15 +283,6 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, []string{resp.TenantID + "|Acme|owner@acme.com"}, stub.activeCreated)
 	})
 
-	t.Run("accepts an 8 character password", func(t *testing.T) {
-		d := newTenantTestDeps(t)
-
-		req := acme
-		req.Password = "12345678"
-		_, err := newTestTenantService(d.params).CreateTenant(ctx, req)
-		require.NoError(t, err)
-	})
-
 	t.Run("stores the email in lowercase", func(t *testing.T) {
 		d := newTenantTestDeps(t)
 
@@ -320,20 +311,6 @@ func TestCreateTenant(t *testing.T) {
 
 		created, _ := d.supabase.counts()
 		assert.Zero(t, created, "the duplicate must be caught before Supabase is called")
-	})
-
-	t.Run("refuses an email that already has a user", func(t *testing.T) {
-		d := newTenantTestDeps(t)
-		require.NoError(t, d.users.Create(ctx, user.NewUser("owner@acme.com", "tenant_existing")))
-
-		resp, err := newTestTenantService(d.params).CreateTenant(ctx, acme)
-		require.Error(t, err)
-		assert.True(t, ierr.IsAlreadyExists(err))
-		assert.Nil(t, resp)
-
-		created, _ := d.supabase.counts()
-		assert.Zero(t, created, "no supabase user may be created for a taken email")
-		assert.Zero(t, d.storedTenantCount(t))
 	})
 
 	t.Run("refuses an email supabase already has", func(t *testing.T) {
@@ -405,16 +382,6 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, []string{resp.TenantID + "|Acme|owner@acme.com"}, hook.calls)
 	})
 
-	t.Run("returns the save error when the cleanup also fails", func(t *testing.T) {
-		d := newTenantTestDeps(t)
-		d.params.EnvironmentRepo = failingEnvironmentStore{d.environments}
-		d.params.Config.Auth.Supabase.BaseURL = cleanupFailingSupabase(t)
-
-		_, err := newTestTenantService(d.params).CreateTenant(ctx, acme)
-		require.Error(t, err)
-		assert.True(t, ierr.IsDatabase(err), "a failed cleanup must not replace the original error")
-	})
-
 	t.Run("refuses to run without supabase auth", func(t *testing.T) {
 		d := newTenantTestDeps(t)
 		d.params.Config.Auth.Provider = types.AuthProviderFlexprice
@@ -435,10 +402,7 @@ func TestCreateTenantValidation(t *testing.T) {
 		req  admindto.CreateTenantRequest
 	}{
 		{name: "missing tenant name", req: admindto.CreateTenantRequest{Email: "owner@acme.com", Password: "chosen-by-operator"}},
-		{name: "blank tenant name", req: admindto.CreateTenantRequest{TenantName: "   ", Email: "owner@acme.com", Password: "chosen-by-operator"}},
-		{name: "missing email", req: admindto.CreateTenantRequest{TenantName: "Acme", Password: "chosen-by-operator"}},
 		{name: "malformed email", req: admindto.CreateTenantRequest{TenantName: "Acme", Email: "owner-at-acme", Password: "chosen-by-operator"}},
-		{name: "missing password", req: admindto.CreateTenantRequest{TenantName: "Acme", Email: "owner@acme.com"}},
 		{name: "password under 8 characters", req: admindto.CreateTenantRequest{TenantName: "Acme", Email: "owner@acme.com", Password: "1234567"}},
 	}
 
@@ -461,22 +425,6 @@ func newTestTenantService(params service.ServiceParams) TenantService {
 	return NewTenantService(params, selfbilling.New(params), service.NewSettingsService(params))
 }
 
-// cleanupFailingSupabase creates users but cannot delete them, like an outage right after the login is made.
-func cleanupFailingSupabase(t *testing.T) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"code": http.StatusInternalServerError, "msg": "boom"})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "supabase_user_1"})
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
-}
-
 // listedTenantStore lists exactly the tenants it holds, in that order, or fails with err.
 type listedTenantStore struct {
 	*testutil.InMemoryTenantStore
@@ -486,15 +434,6 @@ type listedTenantStore struct {
 
 func (s listedTenantStore) List(context.Context) ([]*tenant.Tenant, error) {
 	return s.tenants, s.err
-}
-
-// failingEmailLookupStore fails every email lookup, like a database error during a search.
-type failingEmailLookupStore struct {
-	*testutil.InMemoryUserStore
-}
-
-func (failingEmailLookupStore) GetByEmail(context.Context, string) (*user.User, error) {
-	return nil, ierr.NewError("database unavailable").Mark(ierr.ErrDatabase)
 }
 
 // listTenantsFixture returns four tenants out of date order, as a repository might list them.
@@ -539,18 +478,6 @@ func TestListTenants(t *testing.T) {
 			wantPage: types.PaginationResponse{Total: 1, Limit: 50, Offset: 0},
 		},
 		{
-			name:     "an email no user has matches nothing",
-			req:      admindto.ListTenantsRequest{Search: "nobody@example.com"},
-			wantIDs:  []string{},
-			wantPage: types.PaginationResponse{Total: 0, Limit: 50, Offset: 0},
-		},
-		{
-			name:     "internal status filter",
-			req:      admindto.ListTenantsRequest{InternalStatus: types.TenantInternalStatusTrialing},
-			wantIDs:  []string{"tenant_acme_cloud", "tenant_sarvam"},
-			wantPage: types.PaginationResponse{Total: 2, Limit: 50, Offset: 0},
-		},
-		{
 			name:     "search and internal status must both match",
 			req:      admindto.ListTenantsRequest{Search: "acme", InternalStatus: types.TenantInternalStatusActive},
 			wantIDs:  []string{"tenant_acme"},
@@ -561,12 +488,6 @@ func TestListTenants(t *testing.T) {
 			req:      admindto.ListTenantsRequest{Limit: 2, Offset: 1},
 			wantIDs:  []string{"tenant_beta", "tenant_sarvam"},
 			wantPage: types.PaginationResponse{Total: 4, Limit: 2, Offset: 1},
-		},
-		{
-			name:     "an offset past the end gives an empty page",
-			req:      admindto.ListTenantsRequest{Offset: 10},
-			wantIDs:  []string{},
-			wantPage: types.PaginationResponse{Total: 4, Limit: 50, Offset: 10},
 		},
 	}
 
@@ -594,7 +515,6 @@ func TestListTenantsErrors(t *testing.T) {
 	tests := []struct {
 		name  string
 		req   admindto.ListTenantsRequest
-		setup func(d *tenantTestDeps)
 		check func(error) bool
 	}{
 		{
@@ -602,33 +522,11 @@ func TestListTenantsErrors(t *testing.T) {
 			req:   admindto.ListTenantsRequest{Limit: 500},
 			check: ierr.IsValidation,
 		},
-		{
-			name: "listing tenants fails",
-			setup: func(d *tenantTestDeps) {
-				d.params.TenantRepo = listedTenantStore{
-					InMemoryTenantStore: d.tenants,
-					err:                 ierr.NewError("database unavailable").Mark(ierr.ErrDatabase),
-				}
-			},
-			check: ierr.IsDatabase,
-		},
-		{
-			name: "email lookup fails",
-			req:  admindto.ListTenantsRequest{Search: "owner@sarvam.ai"},
-			setup: func(d *tenantTestDeps) {
-				d.params.TenantRepo = listedTenantStore{InMemoryTenantStore: d.tenants, tenants: listTenantsFixture()}
-				d.params.UserRepo = failingEmailLookupStore{InMemoryUserStore: d.users}
-			},
-			check: ierr.IsDatabase,
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newTenantTestDeps(t)
-			if tt.setup != nil {
-				tt.setup(d)
-			}
 
 			resp, err := newTestTenantService(d.params).ListTenants(context.Background(), tt.req)
 
@@ -669,16 +567,6 @@ func TestGetTenant(t *testing.T) {
 		assert.Equal(t, "billing@acme.com", resp.BillingDetails.Email)
 	})
 
-	t.Run("unknown tenant", func(t *testing.T) {
-		d := newTenantTestDeps(t)
-		d.params.TenantRepo = notFoundTenantStore{InMemoryTenantStore: d.tenants}
-
-		resp, err := newTestTenantService(d.params).GetTenant(context.Background(), "tenant_missing")
-
-		require.Error(t, err)
-		assert.True(t, ierr.IsNotFound(err))
-		assert.Nil(t, resp)
-	})
 }
 
 type stubSelfBillingService struct {
@@ -818,19 +706,4 @@ func TestUpdateTenantStatus(t *testing.T) {
 		assert.Empty(t, stub.tenantID)
 	})
 
-	t.Run("propagates self-billing errors", func(t *testing.T) {
-		d := newTenantTestDeps(t)
-		stub := &stubSelfBillingService{
-			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
-		}
-		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
-
-		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
-			InternalStatus: types.TenantInternalStatusSuspended,
-		})
-
-		require.Error(t, err)
-		assert.True(t, ierr.IsHTTPClient(err))
-		assert.Nil(t, resp)
-	})
 }

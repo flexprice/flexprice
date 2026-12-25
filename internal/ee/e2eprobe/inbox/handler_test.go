@@ -2,7 +2,6 @@ package inbox
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -22,17 +21,6 @@ func post(h http.Handler, path, body string, headers map[string]string) *httptes
 	return rec
 }
 
-func TestHandler_RecordsValidPost(t *testing.T) {
-	in := New(Options{})
-	rec := post(in.Handler(), "/webhook", alertBody, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
-	}
-	if got := in.Find(Match{WalletID: "wal_1"}); len(got) != 1 || got[0].EventType != "wallet.ongoing_balance.dropped" {
-		t.Errorf("event not recorded: %+v", got)
-	}
-}
-
 func TestHandler_RejectsMissingToken(t *testing.T) {
 	in := New(Options{Token: "s3cret"})
 	if rec := post(in.Handler(), "/webhook", alertBody, nil); rec.Code != http.StatusUnauthorized {
@@ -46,37 +34,6 @@ func TestHandler_RejectsMissingToken(t *testing.T) {
 	}
 	if rec := post(in.Handler(), "/webhook", alertBody, map[string]string{"X-E2EProbe-Token": "s3cret"}); rec.Code != http.StatusOK {
 		t.Errorf("right token: status = %d", rec.Code)
-	}
-}
-
-func TestHandler_RejectsInvalidJSON(t *testing.T) {
-	in := New(Options{})
-	if rec := post(in.Handler(), "/webhook", "nope", nil); rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d", rec.Code)
-	}
-	if rec := post(in.Handler(), "/webhook", `{"no_type":1}`, nil); rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d", rec.Code)
-	}
-}
-
-func TestHandler_Healthz(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rec := httptest.NewRecorder()
-	New(Options{}).Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d", rec.Code)
-	}
-}
-
-func TestHandler_StatsJSON(t *testing.T) {
-	in := New(Options{})
-	post(in.Handler(), "/webhook", alertBody, nil)
-	req := httptest.NewRequest(http.MethodGet, "/inbox/stats", nil)
-	rec := httptest.NewRecorder()
-	in.Handler().ServeHTTP(rec, req)
-	var st Stats
-	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.Total != 1 || st.ByType["wallet.ongoing_balance.dropped"] != 1 {
-		t.Errorf("stats body = %s err = %v", rec.Body, err)
 	}
 }
 

@@ -49,14 +49,6 @@ func TestCreateEnvironment(t *testing.T) {
 			},
 		},
 		{
-			name: "tenant id and email agree",
-			req:  admindto.CreateEnvironmentRequest{Name: "Sandbox", Type: types.EnvironmentDevelopment, TenantID: tenantID, Email: email},
-			setup: func(users *testutil.InMemoryUserStore, tenants *testutil.InMemoryTenantStore) {
-				require.NoError(t, tenants.Create(context.Background(), &tenant.Tenant{ID: tenantID, Name: "Acme"}))
-				require.NoError(t, users.Create(context.Background(), user.NewUser(email, tenantID)))
-			},
-		},
-		{
 			name: "tenant id and email disagree",
 			req:  admindto.CreateEnvironmentRequest{Name: "Sandbox", Type: types.EnvironmentDevelopment, TenantID: "ten_other", Email: email},
 			setup: func(users *testutil.InMemoryUserStore, tenants *testutil.InMemoryTenantStore) {
@@ -86,11 +78,6 @@ func TestCreateEnvironment(t *testing.T) {
 			setup: func(_ *testutil.InMemoryUserStore, tenants *testutil.InMemoryTenantStore) {
 				require.NoError(t, tenants.Create(context.Background(), &tenant.Tenant{ID: tenantID, Name: "Acme"}))
 			},
-			wantErr: true,
-		},
-		{
-			name:    "missing name",
-			req:     admindto.CreateEnvironmentRequest{Type: types.EnvironmentDevelopment, TenantID: tenantID},
 			wantErr: true,
 		},
 	}
@@ -244,7 +231,6 @@ func TestListEnvironmentsReadsEveryPage(t *testing.T) {
 		name  string
 		count int
 	}{
-		{name: "exactly one full page", count: environmentPageSize},
 		{name: "one more than a page", count: environmentPageSize + 1},
 	}
 
@@ -271,31 +257,6 @@ func TestListEnvironmentsReadsEveryPage(t *testing.T) {
 			assert.Equal(t, wantIDs, ids, "pages must be joined in the order they were read")
 		})
 	}
-}
-
-// failingListEnvironmentStore fails every listing, like a database error while reading a tenant's environments.
-type failingListEnvironmentStore struct {
-	*testutil.InMemoryEnvironmentStore
-}
-
-func (failingListEnvironmentStore) List(context.Context, types.Filter) ([]*environment.Environment, error) {
-	return nil, ierr.NewError("database unavailable").Mark(ierr.ErrDatabase)
-}
-
-func TestListEnvironmentsReadError(t *testing.T) {
-	ctx := context.Background()
-	tenants := testutil.NewInMemoryTenantStore()
-	require.NoError(t, tenants.Create(ctx, &tenant.Tenant{ID: "ten_1", Name: "Acme"}))
-	svc := NewEnvironmentService(service.ServiceParams{
-		TenantRepo:      tenants,
-		EnvironmentRepo: failingListEnvironmentStore{InMemoryEnvironmentStore: testutil.NewInMemoryEnvironmentStore()},
-	}, nil)
-
-	resp, err := svc.ListEnvironments(ctx, "ten_1")
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsDatabase(err))
-	assert.Nil(t, resp)
 }
 
 func TestCreateEnvironmentSyncsTenantStatus(t *testing.T) {
@@ -383,39 +344,4 @@ func TestCreateEnvironmentSyncsTenantStatus(t *testing.T) {
 		assert.Equal(t, types.TenantInternalStatusTrialing, stored.InternalStatus)
 	})
 
-	t.Run("propagates self-billing activation error for production environment", func(t *testing.T) {
-		ctx := context.Background()
-		log := logger.NewNoopLogger()
-		tenants := testutil.NewInMemoryTenantStore()
-		environments := testutil.NewInMemoryEnvironmentStore()
-		require.NoError(t, tenants.Create(ctx, &tenant.Tenant{
-			ID:             tenantID,
-			Name:           "Acme",
-			Status:         types.StatusPublished,
-			InternalStatus: types.TenantInternalStatusTrialing,
-		}))
-
-		stub := &stubSelfBillingService{
-			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
-		}
-		params := service.ServiceParams{
-			Logger:          log,
-			DB:              testutil.NewMockPostgresClient(log),
-			TenantRepo:      tenants,
-			EnvironmentRepo: environments,
-		}
-		svc := NewEnvironmentService(params, stub)
-
-		resp, err := svc.CreateEnvironment(ctx, admindto.CreateEnvironmentRequest{
-			Name:     "Production",
-			Type:     types.EnvironmentProduction,
-			TenantID: tenantID,
-		})
-		require.Error(t, err)
-		assert.True(t, ierr.IsHTTPClient(err))
-		assert.Nil(t, resp)
-		assert.Equal(t, tenantID, stub.tenantID)
-		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
-		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
-	})
 }

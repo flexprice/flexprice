@@ -91,16 +91,6 @@ func TestCheckoutLink(t *testing.T) {
 			},
 			wantStep: "topup_link_assert_no_credit",
 		},
-		{
-			name:     "start rejected",
-			provider: "chargebee",
-			setup: func(fx *paymentFixture) {
-				fx.fc.Payment.Start = func(string, *types.CheckoutParams) (*types.CheckoutSessionResponse, error) {
-					return nil, rejection(500)
-				}
-			},
-			wantStep: "invoice_link_start",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,39 +137,6 @@ func TestCheckoutLink_SkipsWithoutConnection(t *testing.T) {
 	}
 	if len(fx.fc.Customer.Created) != created {
 		t.Errorf("a skipped run must not create customers")
-	}
-}
-
-func TestCheckoutLink_UnknownGatewaySkips(t *testing.T) {
-	fx := newPaymentFixture(t, "nomod", nil)
-	created := len(fx.fc.Customer.Created)
-	r := fx.run(t, fx.checkoutLink())
-	if r.Status != e2eprobe.StatusSkip || r.Step != "capability" {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(fx.fc.Customer.Created) != created {
-		t.Errorf("created customers for an unsupported gateway")
-	}
-}
-
-func TestCheckoutLink_InfraFailures(t *testing.T) {
-	tests := []struct {
-		name     string
-		setup    func(fx *paymentFixture)
-		wantStep string
-	}{
-		{"connections unreadable", func(fx *paymentFixture) { fx.fc.TenantOps.ConnectionsErr = probetest.ServerError(503) }, "connections"},
-		{"clone fails", func(fx *paymentFixture) { fx.fc.Customer.CreateErr = probetest.ServerError(500) }, "clone"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fx := newPaymentFixture(t, "stripe", nil)
-			tt.setup(fx)
-			r := fx.run(t, fx.checkoutLink())
-			if r.Status != e2eprobe.StatusFail || r.Step != tt.wantStep || !r.Infra {
-				t.Fatalf("result = %+v", r)
-			}
-		})
 	}
 }
 

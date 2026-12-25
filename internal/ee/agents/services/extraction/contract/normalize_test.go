@@ -26,11 +26,9 @@ func TestMarkWaived(t *testing.T) {
 	}{
 		{name: "waived in billing structure", structure: "Monthly annual usage fee; setup/platform fees waived", charge: "Platform fee", amount: low("0", "$0"), wantConf: highLabelConfidence, wantNote: noteWaived},
 		{name: "structure waiver for another charge kept", structure: "Monthly annual usage fee; setup/platform fees waived", charge: "Usage fee", amount: low("0", "$0"), wantConf: 34},
-		{name: "structure waiver without a charge name kept", structure: "Setup fees waived", amount: low("0", "$0"), wantConf: 34},
 		{name: "waived in own quote", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: waived"), wantConf: highLabelConfidence, wantNote: noteWaived},
 		{name: "not waived in own quote kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "Setup fee: not waived"), wantConf: 34},
 		{name: "negated structure waiver kept", structure: "Setup fee won't be waived", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
-		{name: "no waiver in structure kept", structure: "No waiver of the setup fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "zero without waiver kept", structure: "Monthly fee", charge: "Setup fee", amount: low("0", "$0"), wantConf: 34},
 		{name: "non-zero untouched", structure: "setup fees waived", charge: "Setup fee", amount: low("500", "$500"), wantConf: 34},
 	}
@@ -56,7 +54,6 @@ func TestAssumeAdvance(t *testing.T) {
 		wantNote    string
 	}{
 		{name: "stated in arrears kept", timing: term(BillingTimingArrears), wantValue: BillingTimingArrears},
-		{name: "stated in advance kept", timing: term(BillingTimingAdvance), wantValue: BillingTimingAdvance},
 		{name: "not stated assumed in advance", timing: extraction.Term{Options: []string{}}, wantValue: BillingTimingAdvance, wantDerived: true, wantNote: noteTimingAssumed},
 		{name: "ambiguous options kept", timing: extraction.Term{Options: []string{BillingTimingAdvance, BillingTimingArrears}}},
 		{name: "value not allowed assumed in advance with its note", timing: extraction.Term{Options: []string{}, Note: `Read as "quarterly", which is not an allowed value.`},

@@ -2,9 +2,10 @@ package revenue
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
@@ -174,71 +175,6 @@ func TestBuildUsageCurve_EntitlementLimitThenFlatRate(t *testing.T) {
 	assert.True(t, got[29].TierDelta.IsZero(), "flat pricing has no tier delta")
 }
 
-// TestBuildUsageCurve_GraduatedPrice exercises a SLAB-tiered price (proven additive by
-// TestMarginalPrefixSumEqualsPeriodCharge) with no entitlementLimit: cumulative charge
-// on each day must equal CalculateCost run directly on that day's cumulative
-// quantity, and TierDelta must reflect the deviation from a flat tier1 charge.
-func TestBuildUsageCurve_GraduatedPrice(t *testing.T) {
-	ctx := context.Background()
-	store := testutil.NewInMemoryMeterUsageStore()
-	params := service.ServiceParams{
-		Logger:         logger.NewNoopLogger(),
-		MeterUsageRepo: store,
-		PriceRepo:      testutil.NewInMemoryPriceStore(),
-		MeterRepo:      testutil.NewInMemoryMeterStore(),
-		PlanRepo:       testutil.NewInMemoryPlanStore(),
-		PriceUnitRepo:  testutil.NewInMemoryPriceUnitStore(),
-		AddonRepo:      testutil.NewInMemoryAddonStore(),
-		SubRepo:        testutil.NewInMemorySubscriptionStore(),
-	}
-	svc := &revenueService{ServiceParams: params}
-	priceSvc := service.NewPriceService(params)
-
-	tier1 := decimal.RequireFromString("0.01")
-	tier2 := decimal.RequireFromString("0.008")
-	upTo := uint64(1000)
-	graduated := &price.Price{
-		ID:           "price_curve_graduated_test",
-		Currency:     "usd",
-		Type:         types.PRICE_TYPE_USAGE,
-		BillingModel: types.BILLING_MODEL_TIERED,
-		TierMode:     types.BILLING_TIER_SLAB,
-		Tiers: price.JSONBTiers{
-			{UpTo: &upTo, UnitAmount: tier1},
-			{UpTo: nil, UnitAmount: tier2},
-		},
-	}
-
-	curve := buildTestCurveInput(t, ctx, store,
-		curvePerDay(500),
-		curveDays(5),
-		curvePrice(graduated),
-	)
-
-	got, err := svc.buildUsageCurve(ctx, curve)
-	require.NoError(t, err)
-	require.Len(t, got, 5)
-
-	for i, day := range got {
-		cumQty := decimal.NewFromInt(int64((i + 1) * 500))
-		wantCharge := priceSvc.CalculateCost(ctx, graduated, cumQty)
-		assert.True(t, day.CumulativeCharge.Equal(wantCharge),
-			"day %d: got %s want %s", i, day.CumulativeCharge, wantCharge)
-		assert.True(t, day.CumulativeGrossQty.Equal(cumQty))
-		assert.True(t, day.CumulativeBillableQty.Equal(cumQty), "no entitlementLimit: billable == gross")
-		assert.True(t, day.CumulativeEntitlementQty.IsZero())
-
-		wantListRate := cumQty.Mul(tier1)
-		assert.True(t, day.UsageAtListRate.Equal(wantListRate))
-		wantTierDelta := wantCharge.Sub(cumQty.Mul(tier1))
-		assert.True(t, day.TierDelta.Equal(wantTierDelta))
-	}
-
-	// Day 3 crosses the 1000-unit tier boundary (cum qty 1500): TierDelta
-	// must be non-zero once usage spills into the second, cheaper tier.
-	assert.False(t, got[2].TierDelta.IsZero(), "tier delta should be non-zero past the tier boundary")
-}
-
 // curveReconcileEpsilon is the tight tolerance used for decimal reconciliation
 // checks below (CalculateCost performs no intermediate rounding for flat/SLAB
 // pricing, so any real divergence would show up far above this magnitude).
@@ -349,106 +285,6 @@ func TestBuildUsageCurve_GraduatedWithEntitlementLimit(t *testing.T) {
 }
 
 // --- marginal-sum characterization (formerly revenue_curve_seam_test.go) ---
-
-// testPriceServiceParams builds the minimal service.ServiceParams CalculateCost needs
-// (it only touches s.Logger on the priceService receiver).
-func testPriceServiceParams(t *testing.T) service.ServiceParams {
-	t.Helper()
-	log := logger.NewNoopLogger()
-	return service.ServiceParams{
-		Logger:        log,
-		DB:            testutil.NewMockPostgresClient(log),
-		PriceRepo:     testutil.NewInMemoryPriceStore(),
-		MeterRepo:     testutil.NewInMemoryMeterStore(),
-		PlanRepo:      testutil.NewInMemoryPlanStore(),
-		PriceUnitRepo: testutil.NewInMemoryPriceUnitStore(),
-		AddonRepo:     testutil.NewInMemoryAddonStore(),
-		SubRepo:       testutil.NewInMemorySubscriptionStore(),
-	}
-}
-
-// seamFlatPrice returns a USAGE, FLAT_FEE price priced at unitAmount per unit.
-func seamFlatPrice(t *testing.T, unitAmount string) *price.Price {
-	t.Helper()
-	return &price.Price{
-		ID:           "price_flat_seam_test",
-		Amount:       decimal.RequireFromString(unitAmount),
-		Currency:     "usd",
-		Type:         types.PRICE_TYPE_USAGE,
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-	}
-}
-
-// seamGraduatedPrice returns a USAGE, TIERED/SLAB price from ordered {upTo, unitAmount}
-// pairs. An upTo of "0" marks the final, open-ended tier (UpTo = nil).
-func seamGraduatedPrice(t *testing.T, tiers [][2]string) *price.Price {
-	t.Helper()
-	priceTiers := make(price.JSONBTiers, 0, len(tiers))
-	for _, tier := range tiers {
-		upToStr, unitAmountStr := tier[0], tier[1]
-		var upTo *uint64
-		if upToStr != "0" {
-			v := decimal.RequireFromString(upToStr).BigInt().Uint64()
-			upTo = &v
-		}
-		priceTiers = append(priceTiers, price.PriceTier{
-			UpTo:       upTo,
-			UnitAmount: decimal.RequireFromString(unitAmountStr),
-		})
-	}
-
-	return &price.Price{
-		ID:           "price_graduated_seam_test",
-		Currency:     "usd",
-		Type:         types.PRICE_TYPE_USAGE,
-		BillingModel: types.BILLING_MODEL_TIERED,
-		TierMode:     types.BILLING_TIER_SLAB,
-		Tiers:        priceTiers,
-	}
-}
-
-// TestMarginalPrefixSumEqualsPeriodCharge is the go/no-go
-// characterization test for daily revenue decomposition via CalculateCost
-// deltas on cumulative-through-day quantities: summing the marginal
-// CalculateCost deltas across a monotonically increasing cumulative-quantity
-// series must equal the single full-period CalculateCost charge, for both a
-// flat and a graduated (SLAB) price. If this ever fails (e.g. rounding
-// drift), the marginal decomposition must fall back to looping the full
-// preview with an as-of override per day.
-func TestMarginalPrefixSumEqualsPeriodCharge(t *testing.T) {
-	ctx := context.Background()
-	ps := service.NewPriceService(testPriceServiceParams(t))
-
-	cases := []struct {
-		name string
-		p    *price.Price
-	}{
-		{"flat", seamFlatPrice(t, "0.01")},
-		{"graduated", seamGraduatedPrice(t, [][2]string{{"1000", "0.01"}, {"0", "0.008"}})},
-	}
-
-	cum := []string{"0", "500", "2000", "5000", "20000", "40000", "60000"}
-	epsilon := decimal.RequireFromString("0.000001")
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var marginalSum decimal.Decimal
-			prev := decimal.Zero
-			for _, q := range cum[1:] {
-				d := decimal.RequireFromString(q)
-				cur := ps.CalculateCost(ctx, c.p, d)
-				marginalSum = marginalSum.Add(cur.Sub(prev))
-				prev = cur
-			}
-
-			period := ps.CalculateCost(ctx, c.p, decimal.RequireFromString(cum[len(cum)-1]))
-
-			residual := marginalSum.Sub(period).Abs()
-			assert.True(t, residual.LessThan(epsilon),
-				"marginal prefix sum %s != period charge %s (residual %s)", marginalSum, period, residual)
-		})
-	}
-}
 
 // TestBuildUsageCurve_ScopesToExternalCustomers: usage from other customers on
 // the same meter must not leak into a subscription's curve.

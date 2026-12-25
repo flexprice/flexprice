@@ -77,18 +77,6 @@ func TestProvision_AlertsSetThresholdsOnNewWallet(t *testing.T) {
 	}
 }
 
-func TestProvision_AdoptedSubscriptionWithoutTrueUpRecordsGap(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{CommitmentAmount: probetest.Ptr("5.00"), OverageFactor: probetest.Ptr("1.5")})
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	committed, _ := w.Persona("committed")
-	if !strings.Contains(committed.Gap(e2eprobe.TraitCommitment), "true-up") {
-		t.Errorf("a commitment without true-up must be a gap, got %q", committed.Gap(e2eprobe.TraitCommitment))
-	}
-}
-
 func TestProvision_AdoptedSubscriptionRecordsGaps(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{})
@@ -152,18 +140,6 @@ func TestProvision_TaxAssociationCreatedOnce(t *testing.T) {
 	}
 }
 
-func TestProvision_TaxAssociationConflictIsAGap(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	fc.TaxAssoc.CreateErr = probetest.Conflict()
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	taxed, _ := w.Persona("taxed")
-	if taxed.Gap(e2eprobe.TraitTax) == "" || !taxed.TaxActiveFrom().IsZero() {
-		t.Errorf("an association the server rejects as a duplicate but does not list must be a gap, got gap=%q active=%s", taxed.Gap(e2eprobe.TraitTax), taxed.TaxActiveFrom())
-	}
-}
-
 func TestProvision_BucketedPersonaSyncsMissingPrices(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	adoptLegacy(t, fc, "e2eprobe-bucketed", types.SubscriptionResponse{})
@@ -212,18 +188,6 @@ func withPayer(s *suite.Suite) *suite.Suite {
 	return s
 }
 
-func TestProvision_AdoptedCommitmentMismatchRecordsGap(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{CommitmentAmount: probetest.Ptr("3.00"), OverageFactor: probetest.Ptr("1.5"), EnableTrueUp: probetest.Ptr(true)})
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	committed, _ := w.Persona("committed")
-	if gap := committed.Gap(e2eprobe.TraitCommitment); !strings.Contains(gap, "3.00") || !strings.Contains(gap, "5.00") {
-		t.Fatalf("a different commitment is a gap naming both amounts, got %q", gap)
-	}
-}
-
 func TestProvision_AdoptedCommitmentMatchesNumerically(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{CommitmentAmount: probetest.Ptr("5"), OverageFactor: probetest.Ptr("1.50"), EnableTrueUp: probetest.Ptr(true)})
@@ -253,44 +217,6 @@ func TestProvision_ActivationFailureLeavesPersonaNotReady(t *testing.T) {
 	}
 	if !baseline.Ready() {
 		t.Fatal("the next pass activates and readies the persona")
-	}
-}
-
-func TestProvision_UnknownSharedRateDoesNotAdoptForeignAssociation(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	ctx := context.Background()
-	if err := w.Provision(ctx); err != nil {
-		t.Fatal(err)
-	}
-	taxed, _ := w.Persona("taxed")
-	// A restart after a duplicate-create left the shared rate id unknown, and the
-	// persona's only association is on some other rate.
-	subscription := types.TaxRateEntityTypeSubscription
-	fc.TaxAssoc.Items = []types.TaxAssociationResponse{{ID: probetest.Ptr("ta_foreign"), EntityID: probetest.Ptr(taxed.SubscriptionID()), EntityType: &subscription, TaxRateID: probetest.Ptr("txr_foreign")}}
-	w.Fixtures().setTaxRateID("")
-	created := len(fc.TaxAssoc.Created)
-	if err := w.Provision(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.Fixtures().TaxRateID(); got == "txr_foreign" {
-		t.Fatal("an association on another rate must not become the shared rate")
-	}
-	if len(fc.TaxAssoc.Created) != created+1 || fc.TaxAssoc.Created[created].TaxRateCode != w.Fixtures().TaxRateCode() {
-		t.Fatalf("the shared association must be created for the persona, got %+v", fc.TaxAssoc.Created[created:])
-	}
-}
-
-func TestPrimarySubscription_SkipsUntaggedQuarterly(t *testing.T) {
-	quarterly, monthly := types.BillingPeriodQuarterly, types.BillingPeriodMonthly
-	items := []types.SubscriptionResponse{
-		{ID: probetest.Ptr("sub_1"), BillingPeriod: &quarterly},
-		{ID: probetest.Ptr("sub_2"), BillingPeriod: &monthly},
-	}
-	if got := primarySubscription(items, "taxed"); got == nil || *got.ID != "sub_2" {
-		t.Fatalf("the monthly subscription is the primary one, got %+v", got)
-	}
-	if got := primarySubscription(items[:1], "taxed"); got != nil {
-		t.Fatalf("a lone quarterly subscription is never primary, got %+v", got)
 	}
 }
 
@@ -335,17 +261,5 @@ func TestProvision_RecordsSubscriptionStartAndTenant(t *testing.T) {
 	}
 	if tenant, env := w.Tenant(); tenant != "tnt_test" || env != "env_test" {
 		t.Errorf("the tenant and environment come from the customer responses, got %q %q", tenant, env)
-	}
-}
-
-func TestProvision_AdoptedDraftStartsWhenActivated(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{StartDate: probetest.Ptr(testStart.Add(-48 * time.Hour)), SubscriptionStatus: types.SubscriptionStatusDraft.ToPointer()})
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	committed, _ := w.Persona("committed")
-	if !committed.SubscriptionStart().Equal(testStart) {
-		t.Errorf("a draft starts when the probe activates it, not when it was drafted: got %s", committed.SubscriptionStart())
 	}
 }

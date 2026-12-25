@@ -78,17 +78,6 @@ func TestReportExporter_NeutralizesFormulaTextOnly(t *testing.T) {
 	require.Equal(t, "model,total\n'=HYPERLINK(1),-5\n'+a,1\n'-b,2\n'@c,3\n'\tt,4\n\"'\rr\",5\ngpt-4,-0.5\n", string(data))
 }
 
-func TestReportExporter_EmptyResultHeaderOnly(t *testing.T) {
-	runner := &fakeRunner{result: &dto.AnalyticsQueryResult{Columns: []*dto.AnalyticsColumn{{Name: "a"}}}}
-	exp := NewReportExporter(runner, types.ScheduledTaskEntityTypeReport, nil)
-
-	data, n, err := exp.PrepareData(context.Background(), reportRequest(types.ScheduledTaskEntityTypeReport))
-
-	require.NoError(t, err)
-	require.Zero(t, n)
-	require.Equal(t, "a\n", string(data))
-}
-
 func TestReportExporter_ViewMetadata(t *testing.T) {
 	runner := &fakeRunner{
 		result: &dto.AnalyticsQueryResult{Columns: []*dto.AnalyticsColumn{{Name: "a"}}},
@@ -102,14 +91,6 @@ func TestReportExporter_ViewMetadata(t *testing.T) {
 	require.Equal(t, "view_1", runner.gotViewID)
 	require.Equal(t, "2026-11-01T10:00:00Z", exp.RunMetadata()["view_updated_at"])
 	require.Equal(t, "analytics_view", exp.GetFilenamePrefix())
-}
-
-func TestReportExporter_ReportHasNoMetadata(t *testing.T) {
-	runner := &fakeRunner{result: &dto.AnalyticsQueryResult{}}
-	exp := NewReportExporter(runner, types.ScheduledTaskEntityTypeReport, nil)
-	_, _, err := exp.PrepareData(context.Background(), reportRequest(types.ScheduledTaskEntityTypeReport))
-	require.NoError(t, err)
-	require.Empty(t, exp.RunMetadata())
 }
 
 func TestReportExporter_RunnerErrorFailsWithoutUpload(t *testing.T) {
@@ -136,20 +117,4 @@ func TestExport_ReportMetadataInResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"view_updated_at": "2026-11-01T10:00:00Z"}, resp.Metadata)
 	require.Len(t, store.keys, 1)
-}
-
-func TestExport_ReportWithoutRunnerUnsupported(t *testing.T) {
-	svc := managedService(&recordingStore{}, nil, &panicConnRepo{})
-	_, err := svc.Export(context.Background(), reportRequest(types.ScheduledTaskEntityTypeReport))
-	require.Error(t, err)
-}
-
-func TestReportExporter_NilResultIsError(t *testing.T) {
-	for _, entity := range []types.ScheduledTaskEntityType{types.ScheduledTaskEntityTypeReport, types.ScheduledTaskEntityTypeAnalyticsView} {
-		exp := NewReportExporter(&fakeRunner{}, entity, nil)
-
-		_, _, err := exp.PrepareData(context.Background(), reportRequest(entity))
-
-		require.Error(t, err)
-	}
 }

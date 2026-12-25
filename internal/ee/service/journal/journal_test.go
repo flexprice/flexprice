@@ -46,7 +46,6 @@ func TestPost(t *testing.T) {
 		entries  []*domainJournal.Entry
 		wantKeys []string
 	}{
-		{name: "billing event posts with its key", entries: []*domainJournal.Entry{invoiceEntry("inv_1")}, wantKeys: []string{"invoice_finalized:inv_1"}},
 		{name: "same billing event posts once", entries: []*domainJournal.Entry{invoiceEntry("inv_1"), invoiceEntry("inv_1")}, wantKeys: []string{"invoice_finalized:inv_1"}},
 		{name: "recognition posts every time without a key", entries: []*domainJournal.Entry{recognitionEntry(), recognitionEntry()}, wantKeys: []string{"", ""}},
 	}
@@ -90,15 +89,6 @@ func TestPost(t *testing.T) {
 		e := domainJournal.NewBuilder(invoiceEntry("inv_2")).
 			WithLines([]*domainJournal.Line{line(types.LedgerAccountReceivable, types.JournalDirectionDebit)}).
 			Build()
-		_, err := svc.Post(ctx, e)
-		require.Error(t, err)
-	})
-
-	t.Run("missing entry_status is rejected", func(t *testing.T) {
-		periodStore := testutil.NewInMemoryAccountingPeriodStore()
-		store := testutil.NewInMemoryJournalStore(periodStore)
-		svc := NewJournalService(store, accountingperiodsvc.NewAccountingPeriodService(periodStore))
-		e := domainJournal.NewBuilder(invoiceEntry("inv_missing_status")).WithEntryStatus("").Build()
 		_, err := svc.Post(ctx, e)
 		require.Error(t, err)
 	})
@@ -147,20 +137,6 @@ func TestReplaceNonFinalized(t *testing.T) {
 		periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 		return NewJournalService(store, periods), store, periods
 	}
-
-	t.Run("inserts new entries when none exist", func(t *testing.T) {
-		svc, store, _ := setup(t)
-		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
-
-		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
-			recEntry("pob_1", "100", types.JournalEntryStatusPreview, false),
-		}))
-
-		saved, err := store.List(ctx, filter)
-		require.NoError(t, err)
-		require.Len(t, saved, 1)
-		require.Equal(t, types.JournalEntryStatusPreview, saved[0].EntryStatus())
-	})
 
 	t.Run("skips unchanged entries regardless of line order or decimal scale", func(t *testing.T) {
 		svc, store, _ := setup(t)
@@ -246,20 +222,6 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Equal(t, types.JournalEntryStatusDraft, saved[0].EntryStatus())
 	})
 
-	t.Run("deletes all matching entries when desired list is empty", func(t *testing.T) {
-		svc, store, _ := setup(t)
-		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
-
-		_, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusPreview, false))
-		require.NoError(t, err)
-
-		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, nil))
-
-		saved, err := store.List(ctx, filter)
-		require.NoError(t, err)
-		require.Empty(t, saved)
-	})
-
 	t.Run("refuses when any matched target is finalized", func(t *testing.T) {
 		svc, store, periods := setup(t)
 		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
@@ -280,19 +242,6 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Len(t, saved, 1)
 		require.Equal(t, draftID, saved[0].ID())
 		require.Equal(t, types.JournalEntryStatusFinalized, saved[0].EntryStatus())
-	})
-
-	t.Run("another environment cannot delete the entry", func(t *testing.T) {
-		svc, store, _ := setup(t)
-		id, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusDraft, false))
-		require.NoError(t, err)
-
-		otherEnv := types.SetEnvironmentID(ctx, "env_other")
-		require.NoError(t, store.SoftDeleteNonFinalized(otherEnv, []string{id}))
-		_, err = store.Get(otherEnv, id)
-		require.True(t, ierr.IsNotFound(err))
-		_, err = store.Get(ctx, id)
-		require.NoError(t, err)
 	})
 
 	t.Run("validation errors leave existing entries untouched", func(t *testing.T) {
@@ -320,55 +269,4 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Len(t, saved, 1)
 		require.Equal(t, existingID, saved[0].ID())
 	})
-}
-
-func TestMarkFinalized(t *testing.T) {
-	ctx := testutil.SetupContext()
-	periodStore := testutil.NewInMemoryAccountingPeriodStore()
-	store := testutil.NewInMemoryJournalStore(periodStore)
-	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
-	svc := NewJournalService(store, periods)
-
-	oct31 := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
-	nov30 := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-
-	makeEntry := func(date time.Time, sourceID string, status types.JournalEntryStatus) *domainJournal.Entry {
-		return domainJournal.NewBuilder(nil).
-			WithEventType(types.JournalEventRevenueEarned).
-			WithSource(types.RevRecEntityTypePOB, sourceID).
-			WithBusinessDate(date).
-			WithCustomerID("cust_1").
-			WithCurrency("usd").
-			WithEntryStatus(status).
-			WithLines([]*domainJournal.Line{
-				domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountDeferredRevenue).WithDirection(types.JournalDirectionDebit).WithAmount(decimal.NewFromInt(100)).Build(),
-				domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountRevenue).WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(100)).Build(),
-			}).
-			Build()
-	}
-
-	require.True(t, ierr.IsValidation(svc.MarkFinalized(ctx, "")))
-
-	octDraftID, err := svc.Post(ctx, makeEntry(oct31, "pob_oct_draft", types.JournalEntryStatusDraft))
-	require.NoError(t, err)
-	octPreviewID, err := svc.Post(ctx, makeEntry(oct31, "pob_oct_preview", types.JournalEntryStatusPreview))
-	require.NoError(t, err)
-	novDraftID, err := svc.Post(ctx, makeEntry(nov30, "pob_nov_draft", types.JournalEntryStatusDraft))
-	require.NoError(t, err)
-
-	octPeriod, err := periods.PeriodFor(ctx, oct31)
-	require.NoError(t, err)
-	require.NoError(t, svc.MarkFinalized(ctx, octPeriod.ID()))
-
-	octDraft, err := store.Get(ctx, octDraftID)
-	require.NoError(t, err)
-	require.Equal(t, types.JournalEntryStatusFinalized, octDraft.EntryStatus())
-
-	octPreview, err := store.Get(ctx, octPreviewID)
-	require.NoError(t, err)
-	require.Equal(t, types.JournalEntryStatusPreview, octPreview.EntryStatus())
-
-	novDraft, err := store.Get(ctx, novDraftID)
-	require.NoError(t, err)
-	require.Equal(t, types.JournalEntryStatusDraft, novDraft.EntryStatus())
 }

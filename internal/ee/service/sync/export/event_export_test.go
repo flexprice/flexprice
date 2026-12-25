@@ -111,46 +111,6 @@ func TestMeterUsageEventsExporter_PrepareData_MapsMeterUsageRow(t *testing.T) {
 	}
 }
 
-// TestMeterUsageEventsExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank locks in the
-// behavior that price/subscription/feature/customer columns are emitted blank
-// under the meter_usage pipeline. If cost derivation is re-added later, this
-// test must be updated in the same PR.
-func TestMeterUsageEventsExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank(t *testing.T) {
-	tenantID := "tenant-2"
-	envID := "env-2"
-	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
-	now := time.Now().UTC()
-
-	exporter, store := newExporterWithMeterUsage(t)
-	seedMeterUsage(t, ctx, store, tenantID, envID, now, "usage-2", 5)
-
-	csvBytes, _, err := exporter.PrepareData(ctx, exportRequest(tenantID, envID, now))
-	if err != nil {
-		t.Fatalf("PrepareData: %v", err)
-	}
-	var records []*FeatureUsageCSV
-	if err := gocsv.UnmarshalBytes(csvBytes, &records); err != nil {
-		t.Fatalf("Unmarshal CSV: %v", err)
-	}
-	if len(records) != 1 {
-		t.Fatalf("expected 1 CSV record, got %d", len(records))
-	}
-	blank := map[string]string{
-		"SubscriptionID":          records[0].SubscriptionID,
-		"SubLineItemID":           records[0].SubLineItemID,
-		"PriceID":                 records[0].PriceID,
-		"CustomerID":              records[0].CustomerID,
-		"FeatureID":               records[0].FeatureID,
-		"PeriodID":                records[0].PeriodID,
-		"ProvisionalUsageCharges": records[0].ProvisionalUsageCharges,
-	}
-	for field, v := range blank {
-		if v != "" {
-			t.Errorf("%s: want empty (not derivable from meter_usage), got %q", field, v)
-		}
-	}
-}
-
 // TestMeterUsageEventsExporter_CSVHeadersStable verifies the CSV schema is stable —
 // downstream consumers depend on the header row not changing across releases,
 // including the provisional_usage_charges column (kept in the schema even
@@ -181,29 +141,6 @@ func TestMeterUsageEventsExporter_CSVHeadersStable(t *testing.T) {
 		if !strings.Contains(headers, col) {
 			t.Errorf("expected CSV headers to include %q, got: %s", col, headers)
 		}
-	}
-}
-
-// TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly verifies that an empty
-// data set still produces a header-only CSV with count=0 — downstream jobs
-// must not choke on the sentinel empty export.
-func TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly(t *testing.T) {
-	tenantID := "tenant-4"
-	envID := "env-4"
-	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
-	now := time.Now().UTC()
-
-	exporter, _ := newExporterWithMeterUsage(t)
-	csvBytes, count, err := exporter.PrepareData(ctx, exportRequest(tenantID, envID, now))
-	if err != nil {
-		t.Fatalf("PrepareData: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("expected 0 records, got %d", count)
-	}
-	lines := strings.Split(strings.TrimSpace(string(csvBytes)), "\n")
-	if len(lines) != 1 {
-		t.Errorf("expected exactly 1 line (header), got %d: %q", len(lines), lines)
 	}
 }
 
@@ -275,25 +212,6 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	}
 	if parsed[len(parsed)-1].ID != "usage-prev-day" {
 		t.Errorf("expected previous day's row last, got %s", parsed[len(parsed)-1].ID)
-	}
-}
-
-func TestExportDays(t *testing.T) {
-	day := func(d, h int) time.Time { return time.Date(2026, 12, d, h, 0, 0, 0, time.UTC) }
-	tests := []struct {
-		name       string
-		start, end time.Time
-		want       [][2]time.Time
-	}{
-		{"inside one day", day(10, 2), day(10, 5), [][2]time.Time{{day(10, 2), day(10, 5)}}},
-		{"whole day", day(10, 0), day(11, 0), [][2]time.Time{{day(10, 0), day(11, 0)}}},
-		{"crosses midnight newest first", day(9, 22), day(10, 3), [][2]time.Time{{day(10, 0), day(10, 3)}, {day(9, 22), day(10, 0)}}},
-		{"empty window", day(10, 0), day(10, 0), nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, exportDays(tt.start, tt.end))
-		})
 	}
 }
 

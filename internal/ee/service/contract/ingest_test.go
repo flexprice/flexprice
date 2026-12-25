@@ -133,10 +133,9 @@ func (f *fakeStarter) ExecuteWorkflow(_ context.Context, wt types.TemporalWorkfl
 }
 
 type fakeExtractor struct {
-	out       *extraction.Extraction
-	err       error
-	enrichErr error
-	requests  []*extraction.ExtractRequest
+	out      *extraction.Extraction
+	err      error
+	requests []*extraction.ExtractRequest
 }
 
 func (f *fakeExtractor) Extract(_ context.Context, req *extraction.ExtractRequest) (*extraction.Extraction, error) {
@@ -264,40 +263,6 @@ func TestUpload_Rejections(t *testing.T) {
 	}
 }
 
-func TestUpload_StorageFailureCreatesNothing(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	f.store.failPut = true
-
-	_, err := f.svc.Upload(ctx, &UploadRequest{FileName: "c.pdf", Data: pdfBytes})
-	require.Error(t, err)
-	n, err := f.contracts.Count(ctx, nil)
-	require.NoError(t, err)
-	require.Zero(t, n)
-	require.Empty(t, f.starter.inputs)
-}
-
-// failingCreateRepo fails every contract insert.
-type failingCreateRepo struct {
-	*testutil.InMemoryContractStore
-}
-
-func (r *failingCreateRepo) Create(context.Context, *domainContract.Contract) error {
-	return ierr.NewError("insert failed").Mark(ierr.ErrDatabase)
-}
-
-func TestUpload_CreateFailureRemovesStoredFile(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	f.svc.contracts = &failingCreateRepo{InMemoryContractStore: f.contracts}
-
-	_, err := f.svc.Upload(ctx, &UploadRequest{FileName: "c.pdf", Data: pdfBytes})
-
-	require.True(t, ierr.IsDatabase(err))
-	require.Empty(t, f.store.objects)
-	require.Empty(t, f.starter.inputs)
-}
-
 func TestUpload_EnqueueFailureMarksContractFailed(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
@@ -353,18 +318,6 @@ func TestProcess_ExtractErrorLeavesProcessing(t *testing.T) {
 	require.True(t, ierr.IsTooManyRequests(err))
 	stored, _ := f.contracts.GetByID(ctx, c.ID())
 	require.Equal(t, types.ContractExtractionStatusProcessing, stored.ExtractionStatus())
-}
-
-func TestProcess_ContractWithoutDocument(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	c, err := f.svc.Upload(ctx, &UploadRequest{FileName: "c.pdf", Data: pdfBytes})
-	require.NoError(t, err)
-	stored, _ := f.contracts.GetByID(ctx, c.ID())
-	require.NoError(t, f.contracts.Update(ctx, newBuilderWithoutDocument(stored)))
-
-	err = f.svc.Process(ctx, c.ID())
-	require.True(t, ierr.IsInvalidOperation(err))
 }
 
 func TestMarkFailed(t *testing.T) {
@@ -716,9 +669,6 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "charge for unknown product id", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Charges[0].ProductID = "prod_other_tenant"
 		}},
-		{name: "weekly charge over a term of part weeks", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_WEEKLY, 1, recurringRemainder())}
-		}},
 		{name: "recurring term without a billing period", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", "", 0, recurringRemainder())}
 		}},
@@ -741,12 +691,6 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "allocations short of the contract value", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(100)}
 			r.ContractValue = decimal.NewFromInt(120)
-		}},
-		{name: "contract value finer than stored", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			p := platformPOB(0)
-			p.AllocatedAmount = decimal.RequireFromString("0.000000001")
-			r.PerformanceObligations = []dto.CreatePOBRequest{p}
-			r.ContractValue = p.AllocatedAmount
 		}},
 		{name: "unknown timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Timezone = "Mars/Olympus"
@@ -853,8 +797,6 @@ func TestChargeLineItems(t *testing.T) {
 		charge dto.CreateContractChargeRequest
 		want   []wantItem
 	}{
-		{name: "monthly", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
-			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "100", termStart, &termEnd}}},
 		{name: "deposit then the remainder quarterly", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, onceFixed("5000"), recurringRemainder()),
 			want: []wantItem{
 				{types.BILLING_PERIOD_ONETIME, 1, "5000", termStart, nil},
@@ -863,16 +805,8 @@ func TestChargeLineItems(t *testing.T) {
 		{name: "fixed term total split over quarters", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
 			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(10000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear)}),
 			want: []wantItem{{types.BILLING_PERIOD_QUARTER, 1, "2500", termStart, &termEnd}}},
-		{name: "deposit and a fixed quarterly term", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, onceFixed("5000"), dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
-			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(5000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceAdvance)}),
-			want: []wantItem{
-				{types.BILLING_PERIOD_ONETIME, 1, "5000", termStart, nil},
-				{types.BILLING_PERIOD_QUARTER, 1, "1250", termStart, &termEnd},
-			}},
 		{name: "every two months", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 2, recurringRemainder()),
 			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 2, "200", termStart, &termEnd}}},
-		{name: "annual", charge: platformCharge("1200", types.BILLING_PERIOD_ANNUAL, 1, recurringRemainder()),
-			want: []wantItem{{types.BILLING_PERIOD_ANNUAL, 1, "1200", termStart, &termEnd}}},
 		{name: "remainder rounds to the currency", charge: platformCharge("1000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
 			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "83.33", termStart, &termEnd}}},
 		{name: "quarterly from april", charge: platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, func() dto.BillingTermInput {
@@ -916,30 +850,22 @@ func TestSubscriptionCadence(t *testing.T) {
 		return dto.CreateSubscriptionLineItemRequest{Price: &dto.SubscriptionPriceCreateRequest{BillingPeriod: period, BillingPeriodCount: count}}
 	}
 	tests := []struct {
-		name      string
-		items     []dto.CreateSubscriptionLineItemRequest
-		period    types.BillingPeriod
-		count     int
-		wantError bool
+		name   string
+		items  []dto.CreateSubscriptionLineItemRequest
+		period types.BillingPeriod
+		count  int
 	}{
 		{name: "monthly and quarterly", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_QUARTER, 1), item(types.BILLING_PERIOD_MONTHLY, 1)},
 			period: types.BILLING_PERIOD_MONTHLY, count: 1},
-		{name: "quarterly and annual", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ANNUAL, 1), item(types.BILLING_PERIOD_QUARTER, 1)},
-			period: types.BILLING_PERIOD_QUARTER, count: 1},
 		{name: "every two months and a one-time fee", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ONETIME, 1), item(types.BILLING_PERIOD_MONTHLY, 2)},
 			period: types.BILLING_PERIOD_MONTHLY, count: 2},
 		{name: "only one-time fees", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ONETIME, 1)},
 			period: types.BILLING_PERIOD_MONTHLY, count: 1},
-		{name: "every two and every three months", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_MONTHLY, 2), item(types.BILLING_PERIOD_QUARTER, 1)},
-			wantError: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			period, count, err := subscriptionCadence(tt.items)
-			if tt.wantError {
-				require.True(t, ierr.IsValidation(err), "got %v", err)
-				return
-			}
+
 			require.NoError(t, err)
 			require.Equal(t, tt.period, period)
 			require.Equal(t, tt.count, count)

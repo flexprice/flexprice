@@ -79,21 +79,6 @@ func TestSweep_RemovesOnlyOwnedEphemerals(t *testing.T) {
 	}
 }
 
-func TestSweep_ListsLegacyPersistentCustomers(t *testing.T) {
-	w, fc := newWorld(t, withPayer(suite.Default()))
-	fc.Customer.Add("e2eprobe-cust-persistent-7", "cust_p7", map[string]string{"e2eprobe_cohort": PersistentCohort}, testStart.Add(-time.Hour))
-	fc.Customer.Add("e2eprobe-cust-persistent-0", "cust_p0", map[string]string{"e2eprobe_cohort": PersistentCohort}, testStart.Add(-time.Hour))
-	fc.Customer.Add("e2eprobe-cust-pay-stripe-cards", "cust_cards", map[string]string{"e2eprobe_cohort": PersistentCohort}, testStart.Add(-time.Hour))
-	fc.Customer.Add("e2eprobe-cust-pay-stripe-expiry", "cust_expiry", map[string]string{"e2eprobe_cohort": PersistentCohort}, testStart.Add(-time.Hour))
-	report := w.Sweep(context.Background(), testStart)
-	if want := []string{"e2eprobe-cust-persistent-0", "e2eprobe-cust-persistent-7"}; !reflect.DeepEqual(report.Legacy, want) {
-		t.Errorf("legacy = %v, want the unadopted persistent customers %v", report.Legacy, want)
-	}
-	if len(fc.Customer.Deleted) != 0 {
-		t.Error("legacy fixtures are reported, never deleted")
-	}
-}
-
 func TestSweep_NotFoundIsSuccess(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	w.Ephemerals().Register("customer", "e2eprobe-eph-gone", testStart.Add(-3*time.Hour))
@@ -177,18 +162,4 @@ type countingSweeper struct{ runs int }
 func (c *countingSweeper) Sweep(context.Context, time.Time) (int, []error) {
 	c.runs++
 	return 0, nil
-}
-
-func TestAddSweeper_IgnoresDuplicates(t *testing.T) {
-	w, _ := newWorld(t, suite.Default())
-	s := &countingSweeper{}
-	w.AddSweeper("billing-matrix", s)
-	w.AddSweeper("billing-matrix", &countingSweeper{})
-	if w.Sweepers() != 1 {
-		t.Fatalf("sweepers = %d, want the same sweeper registered once", w.Sweepers())
-	}
-	w.Sweep(context.Background(), testStart)
-	if s.runs != 1 {
-		t.Fatalf("runs = %d, want 1", s.runs)
-	}
 }

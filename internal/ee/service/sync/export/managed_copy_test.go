@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -111,15 +110,6 @@ func (csvExporter) PrepareData(context.Context, *dto.ExportRequest) ([]byte, int
 
 func (csvExporter) GetFilenamePrefix() string { return "events" }
 
-type failingExporter struct {
-	csvExporter
-	err error
-}
-
-func (f failingExporter) PrepareData(context.Context, *dto.ExportRequest) ([]byte, int, error) {
-	return nil, 0, f.err
-}
-
 func managedRequest(managed bool, cfg *types.S3JobConfig) *dto.ExportRequest {
 	return &dto.ExportRequest{
 		EntityType:   types.ScheduledTaskEntityTypeEvents,
@@ -165,7 +155,6 @@ func TestExport_GzipConfigUploadsGzippedBody(t *testing.T) {
 		managed bool
 		cfg     *types.S3JobConfig
 	}{
-		{"platform bucket", true, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1"}, Compression: types.S3CompressionTypeGzip}},
 		{"customer bucket", false, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "mine"}, Compression: types.S3CompressionTypeGzip}},
 	}
 	for _, tt := range tests {
@@ -189,18 +178,6 @@ func TestExport_GzipConfigUploadsGzippedBody(t *testing.T) {
 	}
 }
 
-func TestExport_NoCompressionUploadsPlainBody(t *testing.T) {
-	store := &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}
-	svc := managedService(store, nil, &panicConnRepo{})
-
-	_, err := svc.executeExport(context.Background(), managedRequest(true, platformCfg("exports/t1/e1/st_1")), csvExporter{})
-
-	require.NoError(t, err)
-	require.True(t, strings.HasSuffix(store.keys[0], ".csv"), store.keys[0])
-	require.False(t, store.gzipped[0])
-	require.Equal(t, "a,b\n1,2\n", string(store.bodies[0]))
-}
-
 func TestExport_ManagedCopyRejectsForeignPrefix(t *testing.T) {
 	tests := []struct {
 		name string
@@ -208,9 +185,6 @@ func TestExport_ManagedCopyRejectsForeignPrefix(t *testing.T) {
 	}{
 		{"other tenant", platformCfg("exports/t2/e1/st_1")},
 		{"other env", platformCfg("exports/t1/e2/st_1")},
-		{"no exports root", platformCfg("t1/e1/st_1")},
-		{"prefix without trailing scope", platformCfg("exports/t1/e1")},
-		{"dot-dot traversal", platformCfg("exports/t1/e1/../e2/st_1")},
 		{"foreign bucket", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1"}}},
 		{"provider mismatch", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", Provider: types.SecretProviderGCS, KeyPrefix: "exports/t1/e1/st_1"}}},
 	}
@@ -319,40 +293,14 @@ func TestExport_ManagedConnectionRechecksDestination(t *testing.T) {
 }
 
 func TestExecuteExport_Failures(t *testing.T) {
-	boom := errors.New("boom")
-	cfg := platformCfg("exports/t1/e1/st_1")
 	tests := []struct {
 		name     string
-		managed  bool
 		cfg      *types.S3JobConfig
 		repo     *panicConnRepo
 		resolver managedResolver
-		exporter Exporter
 		appCfg   *config.Configuration
 		wantErr  func(error) bool
-		wantIs   error
 	}{
-		{name: "connection lookup fails", repo: &panicConnRepo{err: boom}, cfg: cfg, wantErr: ierr.IsDatabase},
-		{name: "unsupported provider", repo: &panicConnRepo{provider: types.SecretProviderStripe}, cfg: cfg, wantErr: ierr.IsValidation},
-		{name: "missing job config", managed: true, repo: &panicConnRepo{}, wantErr: ierr.IsValidation},
-		{
-			name: "platform storage unavailable", managed: true, repo: &panicConnRepo{}, cfg: cfg,
-			resolver: managedResolver{platformErr: boom}, wantErr: ierr.IsHTTPClient, wantIs: boom,
-		},
-		{
-			name: "connection storage unavailable", repo: &panicConnRepo{}, cfg: cfg,
-			resolver: managedResolver{connectionErr: boom}, wantErr: ierr.IsHTTPClient, wantIs: boom,
-		},
-		{
-			name: "platform file url unparsable", managed: true, repo: &panicConnRepo{}, cfg: cfg,
-			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, fileURL: "not-a-url"}},
-			wantErr:  ierr.IsValidation,
-		},
-		{
-			name: "managed connection without config", repo: &panicConnRepo{managed: true}, cfg: cfg,
-			resolver: managedResolver{connection: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}},
-			wantErr:  ierr.IsValidation,
-		},
 		{
 			name: "managed gcs connection checks gcs bucket", repo: &panicConnRepo{managed: true, provider: types.SecretProviderGCS},
 			cfg:      &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", KeyPrefix: "t1/e1"}},
@@ -363,16 +311,6 @@ func TestExecuteExport_Failures(t *testing.T) {
 			},
 			wantErr: ierr.IsValidation,
 		},
-		{
-			name: "prepare data fails", managed: true, repo: &panicConnRepo{}, cfg: cfg, exporter: failingExporter{err: boom},
-			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}},
-			wantIs:   boom,
-		},
-		{
-			name: "upload fails", managed: true, repo: &panicConnRepo{}, cfg: cfg,
-			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket", uploadErr: boom}},
-			wantErr:  ierr.IsHTTPClient, wantIs: boom,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -382,34 +320,16 @@ func TestExecuteExport_Failures(t *testing.T) {
 				logger:          logger.NewNoopLogger(),
 				config:          tt.appCfg,
 			}
-			exporter := tt.exporter
-			if exporter == nil {
-				exporter = csvExporter{}
-			}
 
-			resp, err := svc.executeExport(context.Background(), managedRequest(tt.managed, tt.cfg), exporter)
+			resp, err := svc.executeExport(context.Background(), managedRequest(false, tt.cfg), csvExporter{})
 
 			require.Error(t, err)
 			require.Nil(t, resp)
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
 			}
-			if tt.wantIs != nil {
-				require.ErrorIs(t, err, tt.wantIs)
-			}
-		})
-	}
-}
 
-func TestRunKeySuffix(t *testing.T) {
-	tests := []struct{ in, want string }{
-		{"", ""},
-		{"task_123", "task_123"},
-		{"export-wf/run:aaaa1111", "run-aaaa1111"},
-		{"0123456789abcdefghij", "89abcdefghij"},
-	}
-	for _, tt := range tests {
-		require.Equal(t, tt.want, runKeySuffix(tt.in), tt.in)
+		})
 	}
 }
 

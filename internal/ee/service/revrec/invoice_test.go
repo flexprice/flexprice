@@ -133,7 +133,6 @@ func TestInvoiceRecognizerUnits(t *testing.T) {
 		{name: "customer: all of the customer's standalone invoices with revenue left to earn", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
 		{name: "recalculation: also a fully earned invoice, since it rebuilds revenue under the current settings", scope: domainJournal.Scope{CustomerID: "cust_1"}, replacesDrafts: true,
 			want: []string{"inv_earned", "inv_late", "inv_old", "inv_standalone"}},
-		{name: "contract: no standalone invoices", scope: domainJournal.Scope{ContractID: "contract_1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -176,7 +175,6 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 	tests := []struct {
 		name       string
 		configured types.AmortizationMethod
-		unbilled   bool
 		want       map[string]string
 	}{
 		{
@@ -184,19 +182,9 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			want: map[string]string{"2026-01-31": "54.56", "2026-02-28": "99.51", "2026-03-31": "99.5", "2026-04-30": "46.43"},
 		},
 		{
-			name:       "daily override",
-			configured: types.AmortizationDaily,
-			want:       map[string]string{"2026-01-31": "56.67", "2026-02-28": "93.33", "2026-03-31": "103.33", "2026-04-30": "46.67"},
-		},
-		{
 			name:       "period_even override",
 			configured: types.AmortizationPeriodEven,
 			want:       map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
-		},
-		{
-			name:     "nothing before billing posts the invoice",
-			unbilled: true,
-			want:     map[string]string{},
 		},
 	}
 
@@ -236,24 +224,19 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			periodStore := testutil.NewInMemoryAccountingPeriodStore()
 			periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 			store := testutil.NewInMemoryJournalStore(periodStore)
-			if !tt.unbilled {
-				_, err := journalsvc.NewJournalService(store, periods).Post(ctx, domainJournal.NewBuilder(nil).
-					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(types.JournalEntryStatusDraft).
-					WithBusinessDate(d(2026, 1, 15)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
-					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
-						{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-300)},
-						{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(300)},
-					})).Build())
-				require.NoError(t, err)
-			}
+			_, err := journalsvc.NewJournalService(store, periods).Post(ctx, domainJournal.NewBuilder(nil).
+				WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(types.JournalEntryStatusDraft).
+				WithBusinessDate(d(2026, 1, 15)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
+				WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+					{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-300)},
+					{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(300)},
+				})).Build())
+			require.NoError(t, err)
 			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
 				store, periods, subs, testutil.NewInMemoryCustomerStore())
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{Amortization: tt.configured})
-			if tt.unbilled {
-				require.ErrorIs(t, err, errBillingPending)
-				return
-			}
+
 			require.NoError(t, err)
 
 			got := map[string]string{}

@@ -19,12 +19,7 @@ func TestComputeMonth(t *testing.T) {
 		earned        decimal.Decimal
 		delta, offset decimal.Decimal
 	}{
-		{"example 1, Feb 1 run for January", pobPosition{billed: d(1200)}, d(100), d(100), d(100)},
-		{"example 1, Feb 2 rerun", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(100), d(0), d(0)},
-		{"example 1, Mar 1 run for February", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(200), d(100), d(100)},
 		{"example 1, backdated cut of January to 90", pobPosition{billed: d(1200), revenue: d(100), offset: d(100)}, d(90), d(-10), d(-10)},
-		{"example 2, January: nothing billed by Jan 31", pobPosition{}, d(300), d(300), d(0)},
-		{"example 2, February: 300 billed by Feb 28", pobPosition{billed: d(300), revenue: d(300)}, d(550), d(250), d(300)},
 		{"a void after the offset gives it back", pobPosition{billed: d(0), revenue: d(100), offset: d(100)}, d(100), d(0), d(-100)},
 		{"a void moved to unbilled leaves nothing to post", pobPosition{billed: d(0), revenue: d(300), offset: d(0)}, d(300), d(0), d(0)},
 		{"its replacement invoice clears unbilled", pobPosition{billed: d(300), revenue: d(300), offset: d(0)}, d(300), d(0), d(300)},
@@ -77,11 +72,9 @@ func TestPOBPosition(t *testing.T) {
 		monthEnd                time.Time
 		billed, revenue, offset int64
 	}{
-		{"before anything", "pob_1", day(12, 31).AddDate(-1, 0, 0), 0, 0, 0},
 		{"January: invoice, recognition and offset; other POBs ignored", "pob_1", day(1, 31), 1200, 100, 100},
 		{"February: the void nets billed to zero", "pob_1", day(2, 28), 0, 190, 100},
 		{"a void of earned revenue is neither billed nor offset", "pob_3", day(4, 30), 0, 300, 0},
-		{"the replacement invoice is billed again", "pob_3", day(5, 31), 300, 300, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

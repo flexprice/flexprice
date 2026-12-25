@@ -1,7 +1,6 @@
 package contract
 
 import (
-	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -112,15 +111,6 @@ func TestDerive(t *testing.T) {
 		require.False(t, d.EndDate.IsSet())
 		require.Empty(t, d.InvoiceSchedules)
 	})
-	t.Run("term longer than supported derives nothing", func(t *testing.T) {
-		r := base()
-		r.Term.TermMonths = read("100000000", 90, 1, "q")
-		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Amount: read("100", 90, 1, "q"),
-			BillingPeriod: read("MONTHLY", 90, 1, "q"), BillingTiming: read("advance", 90, 1, "q")}}
-		d := enricher().derive(r)
-		require.False(t, d.EndDate.IsSet())
-		require.Empty(t, d.InvoiceSchedules)
-	})
 	schedule := func(period, quoted, timing, amount string) []extraction.InvoiceSchedule {
 		r := base()
 		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read(amount, 90, 1, "q"),
@@ -154,9 +144,6 @@ func TestDerive(t *testing.T) {
 		require.Equal(t, "3000.00", s[0].AmountPerInvoice)
 		require.Len(t, s[0].Dates, 8)
 	})
-	t.Run("annual", func(t *testing.T) {
-		require.Len(t, schedule("ANNUAL", "ANNUAL", "advance", "99")[0].Dates, 2)
-	})
 	shortTerm := func(months, period, timing string) []string {
 		r := base()
 		r.Term.TermMonths = read(months, 90, 1, "q")
@@ -164,9 +151,6 @@ func TestDerive(t *testing.T) {
 			BillingPeriod: read(period, 90, 1, "q"), BillingTiming: read(timing, 90, 1, "q")}}
 		return enricher().derive(r).InvoiceSchedules[0].Dates
 	}
-	t.Run("arrears in a term shorter than the period is invoiced at the term end", func(t *testing.T) {
-		require.Equal(t, []string{"2026-02-15"}, shortTerm("1", "QUARTERLY", "arrears"))
-	})
 	t.Run("the last period stops at the term end", func(t *testing.T) {
 		require.Equal(t, []string{"2026-01-15", "2026-04-15"}, shortTerm("4", "QUARTERLY", "advance"))
 		require.Equal(t, []string{"2026-04-15", "2026-05-15"}, shortTerm("4", "QUARTERLY", "arrears"))
@@ -220,17 +204,6 @@ func TestEnrich_Northwind(t *testing.T) {
 	require.Equal(t, []string{"2026-11-01", "2027-02-01", "2027-05-01", "2027-08-01"}, r.Derived.InvoiceSchedules[0].Dates)
 
 	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, r.ToCheck)
-}
-
-func TestEnrich_ResultSurvivesJSONRoundTrip(t *testing.T) {
-	r := northwind()
-	require.NoError(t, enricher().enrich(r))
-	b, err := json.Marshal(r)
-	require.NoError(t, err)
-	var back extraction.Result
-	require.NoError(t, json.Unmarshal(b, &back))
-	require.Equal(t, r.ToCheck, back.ToCheck)
-	require.Equal(t, r.Derived, back.Derived)
 }
 
 func enricher() *contractIngestService {

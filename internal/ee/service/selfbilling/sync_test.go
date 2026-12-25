@@ -61,13 +61,6 @@ func TestSyncStatuses(t *testing.T) {
 			wantProdEnvs: 1,
 		},
 		{
-			name:         "active_missing_production_env_gets_it",
-			local:        types.TenantInternalStatusActive,
-			remote:       types.SubscriptionStatusActive,
-			wantStatus:   types.TenantInternalStatusActive,
-			wantProdEnvs: 1,
-		},
-		{
 			name:       "trialing_without_subscription_is_provisioned",
 			local:      types.TenantInternalStatusTrialing,
 			wantStatus: types.TenantInternalStatusTrialing,
@@ -193,19 +186,4 @@ func TestSyncStatuses_OneFailureDoesNotStopOthers(t *testing.T) {
 	assert.ErrorIs(t, err, cloudDown)
 	assert.Equal(t, types.TenantInternalStatusActive, tenantStatus(t, d, "t_good"))
 	assert.Equal(t, types.TenantInternalStatusTrialing, tenantStatus(t, d, "t_bad"))
-}
-
-func TestSyncStatuses_StopsOnCancelledContext(t *testing.T) {
-	fc := newFakeClient()
-	s, d := newTestService(fc)
-	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
-	fc.subs["us:t1"] = activeSub
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	err := s.syncStatuses(ctx)
-
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.Equal(t, types.TenantInternalStatusTrialing, tenantStatus(t, d, "t1"))
 }

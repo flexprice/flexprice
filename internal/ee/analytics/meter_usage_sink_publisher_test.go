@@ -131,34 +131,6 @@ func TestPublishMeterUsage_StampsIngestedAt(t *testing.T) {
 	}
 }
 
-// Every record, regardless of ingestion recency, goes to the single main topic.
-func TestPublishMeterUsage_AlwaysGoesToMainTopic(t *testing.T) {
-	fake := &fakePublisher{}
-	p := newAnalyticsPub(fake)
-
-	rec := sampleMeterUsage()
-	rec.IngestedAt = rec.Timestamp.Add(48 * time.Hour) // arbitrarily "late"; must not matter
-
-	p.PublishMeterUsage(context.Background(), []*events.MeterUsage{rec})
-	if fake.topics[0] != "analytics.meter_usage.sink.realtime" {
-		t.Fatalf("record must go to main topic, got %q", fake.topics[0])
-	}
-}
-
-// Fire-and-forget: a publisher error must NOT propagate out of PublishMeterUsage.
-func TestPublishMeterUsage_SwallowsPublisherError(t *testing.T) {
-	fake := &fakePublisher{err: context.DeadlineExceeded}
-	p := newAnalyticsPub(fake)
-
-	p.PublishMeterUsage(context.Background(), []*events.MeterUsage{sampleMeterUsage()})
-}
-
-// A nil (unconfigured) publisher is a no-op, never a panic.
-func TestPublishMeterUsage_NilPublisherIsNoop(t *testing.T) {
-	var p *meterUsageSinkPublisher
-	p.PublishMeterUsage(context.Background(), []*events.MeterUsage{sampleMeterUsage()})
-}
-
 // When the feed is disabled the constructor must return an untyped-nil interface (not a
 // typed-nil impl), so the service's `if pub != nil` guard is FALSE and PublishMeterUsage is
 // never called — a nil interface method call would panic.

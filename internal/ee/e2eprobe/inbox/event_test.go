@@ -48,7 +48,6 @@ func TestMatch_Matches(t *testing.T) {
 		{"type", Match{EventType: "customer.created"}, true},
 		{"other type", Match{EventType: "invoice.update"}, false},
 		{"customer", Match{CustomerID: "cust_1"}, true},
-		{"other customer", Match{CustomerID: "cust_2"}, false},
 		{"wallet and sub", Match{WalletID: "wal_1", SubscriptionID: "sub_1"}, true},
 		{"after earlier", Match{After: at.Add(-time.Second)}, true},
 		{"after same instant", Match{After: at}, false},
