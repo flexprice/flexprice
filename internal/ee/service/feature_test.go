@@ -1076,6 +1076,9 @@ func (s *FeatureServiceSuite) TestUpdateFeature_FilterExpression() {
 	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
 	s.Require().NoError(err)
 	s.Empty(untouched.FilterExpression, "a rejected feature update must not change what its meter counts")
+	stored, err := s.featureRepo.Get(ctx, s.testData.features.storage.ID)
+	s.Require().NoError(err)
+	s.Empty(stored.UnitSingular, "Get may return the cached feature, which a rejected update must not change")
 
 	_, err = s.service.UpdateFeature(ctx, s.testData.features.boolean.ID, dto.UpdateFeatureRequest{FilterExpression: lo.ToPtr(peak)})
 	s.True(ierr.IsValidation(err), "a feature without a meter counts no events, got %v", err)
