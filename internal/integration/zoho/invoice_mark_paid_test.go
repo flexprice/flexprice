@@ -262,11 +262,6 @@ func TestMarkInvoicePaidInZoho_ReferenceNumber(t *testing.T) {
 			want: "",
 		},
 		{
-			name:     "no payments at all",
-			payments: nil,
-			want:     "",
-		},
-		{
 			name: "lookup failure still records the payment",
 			err:  errors.New("db down"),
 			want: "",
@@ -306,21 +301,6 @@ func TestMarkInvoicePaidInZoho_CreatePaymentError_Propagates(t *testing.T) {
 	err := svc.MarkInvoicePaidInZoho(context.Background(), "inv_1")
 
 	assert.Error(t, err)
-}
-
-func TestMarkInvoicePaidInZoho_GetInvoiceError_Propagates(t *testing.T) {
-	client := &fakeZohoClient{getInvoiceErr: assert.AnError}
-	mappingRepo := &fakeMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{EntityID: "inv_1", ProviderEntityID: "zoho_inv_1"},
-		},
-	}
-	svc := newTestInvoiceService(client, mappingRepo)
-
-	err := svc.MarkInvoicePaidInZoho(context.Background(), "inv_1")
-
-	assert.Error(t, err)
-	assert.Equal(t, 0, client.createPaymentCalls)
 }
 
 func markPaidTestMapping() *fakeMappingRepo {

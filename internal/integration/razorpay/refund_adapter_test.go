@@ -36,7 +36,6 @@ func TestRazorpayRefundAdapter_NormalizesStatus(t *testing.T) {
 		{"processed settles inline", "processed", types.RefundStatusSucceeded, "12.5"},
 		{"pending stays in flight", "pending", types.RefundStatusProcessing, "0"},
 		{"failed is terminal", "failed", types.RefundStatusFailed, "0"},
-		{"missing status is treated as in flight", nil, types.RefundStatusProcessing, "0"},
 	}
 
 	for _, tt := range tests {

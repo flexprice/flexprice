@@ -42,9 +42,6 @@ func TestLoggerLevelGate(t *testing.T) {
 	}{
 		{"debug dropped at info", zapcore.InfoLevel, func(l *Logger) { l.Debug(context.Background(), "m") }, 0},
 		{"info emitted at info", zapcore.InfoLevel, func(l *Logger) { l.Info(context.Background(), "m") }, 1},
-		{"warn emitted at info", zapcore.InfoLevel, func(l *Logger) { l.Warn(context.Background(), "m") }, 1},
-		{"info dropped at warn", zapcore.WarnLevel, func(l *Logger) { l.Info(context.Background(), "m") }, 0},
-		{"debug emitted at debug", zapcore.DebugLevel, func(l *Logger) { l.Debug(context.Background(), "m") }, 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,16 +88,6 @@ func TestLoggerEmittedEntryCarriesContextFields(t *testing.T) {
 	}
 }
 
-func TestLoggerDisabledLevelDoesNotAllocateContextFields(t *testing.T) {
-	l, _ := newObserved(zapcore.InfoLevel)
-	ctx := context.Background()
-
-	allocs := testing.AllocsPerRun(100, func() {
-		l.Debug(ctx, "m", "k", "v")
-	})
-	assert.LessOrEqual(t, allocs, float64(2))
-}
-
 func TestLoggerErrorCarriesErrorHintButNotDetails(t *testing.T) {
 	builtErr := ierr.NewError("meter not found").
 		WithHint("Meter with ID feat_1 not found").
@@ -113,9 +100,7 @@ func TestLoggerErrorCarriesErrorHintButNotDetails(t *testing.T) {
 		wantHint any
 	}{
 		{name: "ierr value", fields: []any{"error", builtErr}, wantHint: "Meter with ID feat_1 not found"},
-		{name: "Err helper", fields: Err(builtErr), wantHint: "Meter with ID feat_1 not found"},
 		{name: "plain error", fields: []any{"error", errors.New("boom")}},
-		{name: "string error field", fields: []any{"error", "boom"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

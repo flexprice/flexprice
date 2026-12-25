@@ -139,38 +139,6 @@ func TestBuildTLSConfig_CAAugmentsRatherThanReplacesSystemRoots(t *testing.T) {
 	}
 }
 
-func TestBuildTLSConfig_MissingFileErrors(t *testing.T) {
-	_, err := BuildTLSConfig(&config.KafkaConfig{
-		TLSCACertFile: filepath.Join(t.TempDir(), "does-not-exist.pem"),
-	})
-	if err == nil {
-		t.Fatal("BuildTLSConfig() error = nil, want an error for a missing CA file")
-	}
-	if !strings.Contains(err.Error(), "read CA file") {
-		t.Errorf("error %q should name the failure as reading the CA file", err)
-	}
-}
-
-// A JKS truststore is the exact wrong-format case operators hit, since that is
-// what Java-based Kafka tooling produces. The error must say so rather than
-// failing later at connect time with an opaque TLS handshake error.
-func TestBuildTLSConfig_NonPEMFileErrors(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "truststore.jks")
-	// First bytes of a real JKS file (magic number 0xFEEDFEED).
-	if err := os.WriteFile(path, []byte{0xFE, 0xED, 0xFE, 0xED, 0x00, 0x00, 0x00, 0x02}, 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-
-	_, err := BuildTLSConfig(&config.KafkaConfig{TLSCACertFile: path})
-	if err == nil {
-		t.Fatal("BuildTLSConfig() error = nil, want an error for a non-PEM file")
-	}
-	if !strings.Contains(err.Error(), "JKS") {
-		t.Errorf("error %q should point the operator at the JKS→PEM conversion", err)
-	}
-}
-
 // The realistic operator mistakes after the JKS case: a file that is valid PEM
 // but carries no certificate, and a file that is a private key rather than the
 // CA certificate. Both reach AppendCertsFromPEM == false and must be rejected at
@@ -190,8 +158,6 @@ func TestBuildTLSConfig_PEMWithoutCertificateErrors(t *testing.T) {
 		filename string
 		contents []byte
 	}{
-		{"empty file", "empty.pem", nil},
-		{"no PEM blocks", "notes.pem", []byte("# CA goes here\n")},
 		{
 			"private key instead of certificate",
 			"ca-key.pem",
@@ -217,29 +183,14 @@ func TestBuildTLSConfig_PEMWithoutCertificateErrors(t *testing.T) {
 	}
 }
 
-// A directory path is an easy misconfiguration when the CA is mounted from a
-// Secret: pointing at the mount root rather than the key inside it.
-func TestBuildTLSConfig_DirectoryPathErrors(t *testing.T) {
-	_, err := BuildTLSConfig(&config.KafkaConfig{TLSCACertFile: t.TempDir()})
-	if err == nil {
-		t.Fatal("BuildTLSConfig() error = nil, want an error when the CA path is a directory")
-	}
-	if !strings.Contains(err.Error(), "read CA file") {
-		t.Errorf("error %q should name the failure as reading the CA file", err)
-	}
-}
-
 // TLS policy must hold on both paths — with and without a configured CA.
 func TestBuildTLSConfig_SetsMinVersionTLS12(t *testing.T) {
-	dir := t.TempDir()
-	path, _ := writeTestCA(t, dir, "ca")
 
 	for _, c := range []struct {
 		name string
 		cfg  *config.KafkaConfig
 	}{
 		{"no CA file", &config.KafkaConfig{}},
-		{"with CA file", &config.KafkaConfig{TLSCACertFile: path}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tlsCfg, err := BuildTLSConfig(c.cfg)

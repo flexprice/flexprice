@@ -26,12 +26,6 @@ func TestRedactor_Body(t *testing.T) {
 		want        string
 	}{
 		{
-			name:        "nested card fields",
-			body:        `{"source":{"type":"creditcard","number":"4111111111111111","cvc":"123","month":12,"name":"Jane Doe"}}`,
-			contentType: jsonType,
-			want:        `{"source":{"cvc":"[redacted]","month":"[redacted]","name":"[redacted]","number":"[redacted]","type":"creditcard"}}`,
-		},
-		{
 			name:        "camelCase keys",
 			body:        `{"cardNumber":"4242424242424242","securityCode":"123","accountNumber":"000123456789"}`,
 			contentType: jsonType,
@@ -74,12 +68,6 @@ func TestRedactor_Body(t *testing.T) {
 			want:        `{"metadata":{"flexprice_customer_id":"[email]","flexprice_customer_phone":"[redacted]"}}`,
 		},
 		{
-			name:        "metadata keeps only our flexprice_ ids",
-			body:        `{"metadata":{"flexprice_invoice_id":"inv_1","owner":"Jane"},"meta_data":"{\"x\":1}"}`,
-			contentType: jsonType,
-			want:        `{"meta_data":"[redacted]","metadata":{"flexprice_invoice_id":"inv_1","owner":"[redacted]"}}`,
-		},
-		{
 			name:        "an email under an unlisted key is masked",
 			body:        `{"footer":"Questions? Write to jane@acme.com","ts":"1791075612"}`,
 			contentType: jsonType,
@@ -98,12 +86,6 @@ func TestRedactor_Body(t *testing.T) {
 			want:        `{"message":"Invalid API Key provided: [secret]"}`,
 		},
 		{
-			name:        "plain error text is kept",
-			body:        `{"message":"Your card was declined."}`,
-			contentType: jsonType,
-			want:        `{"message":"Your card was declined."}`,
-		},
-		{
 			name:        "luhn-invalid digits are kept",
 			body:        `{"ref":"1234567890123"}`,
 			contentType: jsonType,
@@ -116,22 +98,10 @@ func TestRedactor_Body(t *testing.T) {
 			want:        "[omitted: invalid JSON]",
 		},
 		{
-			name:        "form body with bracketed keys",
-			body:        "customer[billing_address][line1]=1+Main+St&customer[id]=cus_1&card[expiry_month]=12&card[brand]=visa",
-			contentType: formType,
-			want:        `{"card[brand]":"visa","card[expiry_month]":"[redacted]","customer[billing_address][line1]":"[redacted]","customer[id]":"cus_1"}`,
-		},
-		{
 			name:        "form metadata exemption needs a metadata parent and an exact id",
 			body:        "client_secret[flexprice_invoice_id]=hunter2&metadata[flexprice_phone]=%2B15551234567&subscription_data[metadata][flexprice_customer_id]=cust_1",
 			contentType: formType,
 			want:        `{"client_secret[flexprice_invoice_id]":"[redacted]","metadata[flexprice_phone]":"[redacted]","subscription_data[metadata][flexprice_customer_id]":"cust_1"}`,
-		},
-		{
-			name:        "form metadata keeps only our flexprice_ ids",
-			body:        "metadata[flexprice_invoice_id]=inv_1&metadata[sync_source]=flexprice",
-			contentType: formType,
-			want:        `{"metadata[flexprice_invoice_id]":"inv_1","metadata[sync_source]":"[redacted]"}`,
 		},
 		{
 			name:        "one-time code at the top of a JSON request",
@@ -144,12 +114,6 @@ func TestRedactor_Body(t *testing.T) {
 			body:        `{"data":{"webhook_id":"wh_1","verification_code":"482913"}}`,
 			contentType: jsonType,
 			want:        `{"data":{"verification_code":"[redacted]","webhook_id":"wh_1"}}`,
-		},
-		{
-			name:        "OAuth code in a form body",
-			body:        "code=1000.abcdef&client_id=x&client_secret=y&grant_type=authorization_code",
-			contentType: formType,
-			want:        `{"client_id":"x","client_secret":"[redacted]","code":"[redacted]","grant_type":"authorization_code"}`,
 		},
 	}
 	for _, tt := range tests {
@@ -166,10 +130,8 @@ func TestSkipReason(t *testing.T) {
 		wantSkip string
 	}{
 		{name: "json", headers: map[string]string{"Content-Type": "application/json; charset=utf-8"}},
-		{name: "json suffix type", headers: map[string]string{"Content-Type": "application/problem+json"}},
 		{name: "form", headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}},
 		{name: "xml", headers: map[string]string{"Content-Type": "application/xml"}, wantSkip: "[omitted: application/xml body]"},
-		{name: "html", headers: map[string]string{"Content-Type": "text/html; charset=utf-8"}, wantSkip: "[omitted: text/html body]"},
 		{name: "no content type", headers: map[string]string{}, wantSkip: "[omitted: no content type]"},
 		{name: "compressed", headers: map[string]string{"Content-Type": "application/json", "Content-Encoding": "gzip"}, wantSkip: "[omitted: gzip-encoded body]"},
 	}

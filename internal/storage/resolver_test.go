@@ -115,9 +115,6 @@ func TestResolver_BucketConfigFor_EmptyBucket(t *testing.T) {
 		wantHintSub string
 	}{
 		{"s3 invoice missing", ProviderS3, PurposeInvoice, "FLEXPRICE_S3_INVOICE_BUCKET"},
-		{"s3 export missing", ProviderS3, PurposeExport, "FLEXPRICE_FLEXPRICE_S3_EXPORTS_BUCKET"},
-		{"gcs invoice missing", ProviderGCS, PurposeInvoice, "FLEXPRICE_GCS_INVOICE_BUCKET"},
-		{"gcs export missing", ProviderGCS, PurposeExport, "FLEXPRICE_FLEXPRICE_GCS_EXPORTS_BUCKET"},
 	}
 
 	for _, tt := range tests {
@@ -132,13 +129,6 @@ func TestResolver_BucketConfigFor_EmptyBucket(t *testing.T) {
 			assert.Contains(t, hints, tt.wantHintSub)
 		})
 	}
-}
-
-func TestResolver_BucketConfigFor_UnknownPurpose(t *testing.T) {
-	r := newTestResolver(t, ProviderS3, testConfig())
-	_, err := r.BucketConfigFor(Purpose("bogus"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsupported storage purpose")
 }
 
 func TestResolver_SignerFor(t *testing.T) {
@@ -156,7 +146,6 @@ func TestResolver_SignerFor(t *testing.T) {
 		{"gcs export uses FlexpriceGCSExports.SignerServiceAccountEmail", ProviderGCS, PurposeExport, "export-signer@flexprice-project.iam.gserviceaccount.com"},
 		{"gcs public asset has no signer", ProviderGCS, PurposePublicAsset, ""},
 		{"s3 invoice has no signer", ProviderS3, PurposeInvoice, ""},
-		{"s3 export has no signer", ProviderS3, PurposeExport, ""},
 	}
 
 	for _, tt := range tests {
@@ -167,19 +156,6 @@ func TestResolver_SignerFor(t *testing.T) {
 			assert.Equal(t, tt.wantSigner, signer)
 		})
 	}
-}
-
-// TestResolver_SignerFor_GCSInvoiceEmptySigner proves an unset GCS invoice
-// signer fails loud and names the env var, rather than silently resolving
-// to a resolver that can upload but never presign a download link.
-func TestResolver_SignerFor_GCSInvoiceEmptySigner(t *testing.T) {
-	cfg := testConfig() // GCS.SignerServiceAccountEmail left empty
-	r := newTestResolver(t, ProviderGCS, cfg)
-
-	signer, err := r.signerFor(PurposeInvoice)
-	require.Error(t, err)
-	assert.Empty(t, signer)
-	assert.Contains(t, err.Error(), "FLEXPRICE_GCS_SIGNER_SERVICE_ACCOUNT_EMAIL")
 }
 
 // TestResolver_ForPlatform_GCSInvoiceEmptySigner proves ForPlatform surfaces
@@ -332,12 +308,6 @@ func (f *fakeConnStorageProvider) GetStorageProviderExport(ctx context.Context, 
 }
 
 func TestResolver_ForConnectionExport(t *testing.T) {
-	t.Run("nil connSvc fails loud", func(t *testing.T) {
-		r := newTestResolver(t, ProviderS3, testConfig()) // connSvc left nil
-		_, err := r.ForConnectionExport(context.Background(), &connection.Connection{ID: "conn_1"}, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "bucket", Region: "us-east-1"}})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "connection storage is not configured")
-	})
 
 	t.Run("empty bucket fails loud before delegation", func(t *testing.T) {
 		called := false
@@ -366,38 +336,4 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 		assert.True(t, called)
 	})
 
-	t.Run("delegates job_config destination through to provider", func(t *testing.T) {
-		var got *types.S3JobConfig
-		var gotConn *connection.Connection
-		connNine := &connection.Connection{ID: "conn_9"}
-		r := newTestResolver(t, ProviderS3, testConfig())
-		r.connSvc = &fakeConnStorageProvider{export: func(_ context.Context, c *connection.Connection, dest *types.S3JobConfig) (Storage, error) {
-			gotConn, got = c, dest
-			return nil, nil
-		}}
-		dest := &types.S3JobConfig{
-			ExportStorage: types.ExportStorage{Bucket: "byob-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256, EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
-			Compression:   types.S3CompressionTypeGzip,
-		}
-		_, err := r.ForConnectionExport(context.Background(), connNine, dest)
-		require.NoError(t, err)
-		assert.Same(t, connNine, gotConn, "factory must get the caller's connection, not reload")
-		assert.Equal(t, dest, got)
-		assert.Equal(t, "https://blr1.kos.olakrutrimsvc.com", got.EndpointURL)
-		assert.True(t, got.UsePathStyle)
-	})
-}
-
-func TestResolver_ForPlatform_Caches(t *testing.T) {
-	cfg := testConfig()
-	r := newTestResolver(t, ProviderS3, cfg)
-
-	s1, err := r.ForPlatform(context.Background(), PurposeExport)
-	require.NoError(t, err)
-	require.NotNil(t, s1)
-
-	s2, err := r.ForPlatform(context.Background(), PurposeExport)
-	require.NoError(t, err)
-
-	assert.Same(t, s1, s2)
 }

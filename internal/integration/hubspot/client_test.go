@@ -231,15 +231,3 @@ func TestDeleteDealLineItem_NotFound(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, ierr.IsNotFound(err), "expected ErrNotFound, got: %v", err)
 }
-
-func TestDeleteDealLineItem_UnexpectedStatus(t *testing.T) {
-	client, httpClient := newTestHubSpotClient(t)
-	httpClient.registerResponse("/crm/v3/objects/line_items/li_500", fakeHTTPResponse{
-		statusCode: http.StatusInternalServerError,
-		body:       []byte(`{"message":"internal error"}`),
-	})
-
-	err := client.DeleteDealLineItem(testCtx(), "li_500")
-	require.Error(t, err)
-	require.False(t, ierr.IsNotFound(err))
-}

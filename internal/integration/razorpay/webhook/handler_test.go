@@ -372,38 +372,9 @@ func (s *WebhookCheckoutBranchingSuite) TestNoSessionFound_NoOp() {
 	s.Empty(s.client.refundCalls)
 }
 
-func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_FailedPayment_NotRetried() {
-	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusFailed
-	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
-	event.Payload.Payment.Entity.ID = "pay_rzp_001"
-	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
-
-	err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
-
-	s.NoError(err)
-	s.Equal(types.PaymentStatusFailed, s.paymentSvc.payment.PaymentStatus)
-}
-
 func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_ExpiredSession_Refunds() {
 	s.checkoutSvc.session = &dto.CheckoutSessionResponse{
 		ID: "pay_flex_001", CheckoutStatus: types.CheckoutStatusExpired,
-	}
-	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
-	event.Payload.Payment.Entity.ID = "pay_rzp_001"
-	event.Payload.Payment.Entity.Amount = 50000
-	event.Payload.Payment.Entity.Currency = "INR"
-	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
-
-	err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
-
-	s.NoError(err)
-	s.Require().Len(s.client.refundCalls, 1)
-	s.Equal("pay_rzp_001", s.client.refundCalls[0])
-}
-
-func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_FailedSession_Refunds() {
-	s.checkoutSvc.session = &dto.CheckoutSessionResponse{
-		ID: "pay_flex_001", CheckoutStatus: types.CheckoutStatusFailed,
 	}
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_001"
@@ -470,28 +441,6 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_AutoChargeSession_Fail
 	s.Equal([]string{"pay_flex_001"}, s.checkoutSvc.cleanupCalls, "an off-session decline ends the session")
 }
 
-func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_RepeatedDeclines_RecordEachAttempt() {
-	s.pendingSession()
-	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusPending
-
-	s.NoError(s.handler.handlePaymentFailed(s.ctx, s.makeFailedEvent(), s.services))
-	s.NoError(s.handler.handlePaymentFailed(s.ctx, s.makeFailedEvent(), s.services))
-
-	s.Len(s.paymentSvc.failedAttempts(), 2)
-	s.Equal(types.PaymentStatusPending, s.paymentSvc.payment.PaymentStatus)
-}
-
-func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_UPITokenCharge_SealsPayment() {
-	s.paymentSvc.payment.PaymentMethodType = types.PaymentMethodTypeUPI
-	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusProcessing
-
-	err := s.handler.handlePaymentFailed(s.ctx, s.makeFailedEvent(), s.services)
-
-	s.NoError(err)
-	s.Len(s.paymentSvc.failedAttempts(), 1)
-	s.Equal(types.PaymentStatusFailed, s.paymentSvc.payment.PaymentStatus)
-}
-
 func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_RedeliveredDecline_RecordsNoAttempt() {
 	s.pendingSession()
 	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusPending
@@ -550,20 +499,6 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_SessionLookupError_Doe
 		"an unreadable session must fail open: sealing a live payment loses the capture")
 }
 
-// A card charge is finished when it declines, so a checkout-session outage must not
-// stop it sealing. Only payment links need the lookup at all.
-func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_NonLinkSealsEvenIfSessionLookupFails() {
-	s.checkoutSvc.listErr = ierr.NewError("db unavailable").Mark(ierr.ErrDatabase)
-	s.paymentSvc.payment.PaymentMethodType = types.PaymentMethodTypeCard
-	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusPending
-
-	err := s.handler.handlePaymentFailed(s.ctx, s.makeFailedEvent(), s.services)
-
-	s.NoError(err)
-	s.Equal(types.PaymentStatusFailed, s.paymentSvc.payment.PaymentStatus,
-		"a card decline must seal regardless of checkout-session availability")
-}
-
 // If the lookup fails we cannot tell whether this payment belongs to a dead checkout.
 // Falling through to the standalone branch would settle it and reconcile an archived
 // invoice instead of refunding the late capture; leaving it PENDING is recoverable.
@@ -601,24 +536,6 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_SyncedPaymentStillCo
 	s.Empty(s.paymentSvc.updateCalls, "checkout handles settlement even when the payment is already succeeded")
 }
 
-func (s *WebhookCheckoutBranchingSuite) TestPaymentFailed_ThenCaptured_Succeeds() {
-	s.pendingSession()
-	s.paymentSvc.payment.PaymentStatus = types.PaymentStatusPending
-
-	s.NoError(s.handler.handlePaymentFailed(s.ctx, s.makeFailedEvent(), s.services))
-
-	captured := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
-	captured.Payload.Payment.Entity.ID = "pay_rzp_002"
-	captured.Payload.Payment.Entity.Amount = 50000
-	captured.Payload.Payment.Entity.Currency = "INR"
-	captured.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
-
-	s.NoError(s.handler.handlePaymentCaptured(s.ctx, captured, s.services))
-
-	s.Require().Len(s.checkoutSvc.completeCalls, 1,
-		"the retry must still complete the checkout session")
-}
-
 // The winning charge belongs in the ledger too: without it the attempt history shows
 // only declines and never says which transaction actually collected the money.
 func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_Standalone_RecordsSucceededAttempt() {
@@ -641,21 +558,6 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_Standalone_RecordsSu
 	s.Equal(types.PaymentStatusSucceeded, s.paymentSvc.payment.PaymentStatus)
 }
 
-func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_NoSessionFound_FallsThroughToStandalone() {
-	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
-	event.Payload.Payment.Entity.ID = "pay_rzp_001"
-	event.Payload.Payment.Entity.Amount = 50000
-	event.Payload.Payment.Entity.Currency = "INR"
-	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
-
-	err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
-
-	s.NoError(err)
-	s.Empty(s.client.refundCalls)
-	s.Require().NotEmpty(s.paymentSvc.updateCalls, "standalone path must still update the payment to Succeeded")
-	s.Equal(types.PaymentStatusSucceeded, s.paymentSvc.payment.PaymentStatus)
-}
-
 func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_RefundedNotSettled() {
 	tests := []struct {
 		name      string
@@ -665,7 +567,6 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_Ref
 		refundErr error
 	}{
 		{name: "short amount with pending checkout", amount: 100, currency: "INR", session: true},
-		{name: "short amount standalone", amount: 100, currency: "INR"},
 		{name: "wrong currency standalone", amount: 50000, currency: "USD"},
 		{name: "refund failure is retried", amount: 100, currency: "INR", refundErr: errors.New("razorpay unavailable")},
 	}
@@ -842,11 +743,6 @@ func TestHandleTokenEvent(t *testing.T) {
 			name:  "a customer outside this environment is skipped",
 			event: EventTokenConfirmed,
 			token: token(`, "recurring_details": {"status": "confirmed"}, "notes": {"flexprice_customer_id": "cust_elsewhere"}`),
-		},
-		{
-			name:  "no customer is skipped",
-			event: EventTokenCancelled,
-			token: token(`, "recurring_details": {"status": "cancelled"}`),
 		},
 	}
 

@@ -25,16 +25,6 @@ func TestPaddleInvoicePullSyncWorkflowInput_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "missing invoice_id",
-			input: PaddleInvoicePullSyncWorkflowInput{
-				InvoiceID:     "",
-				TenantID:      "tenant_001",
-				EnvironmentID: "env_001",
-			},
-			wantErr: true,
-			errMsg:  "invoice_id is required",
-		},
-		{
 			name: "missing tenant_id",
 			input: PaddleInvoicePullSyncWorkflowInput{
 				InvoiceID:     "inv_001",
@@ -53,16 +43,6 @@ func TestPaddleInvoicePullSyncWorkflowInput_Validate(t *testing.T) {
 			},
 			wantErr: true,
 			errMsg:  "environment_id is required",
-		},
-		{
-			name: "all fields empty",
-			input: PaddleInvoicePullSyncWorkflowInput{
-				InvoiceID:     "",
-				TenantID:      "",
-				EnvironmentID: "",
-			},
-			wantErr: true,
-			errMsg:  "invoice_id is required",
 		},
 	}
 

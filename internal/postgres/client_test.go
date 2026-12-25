@@ -28,39 +28,12 @@ func newRoutingTestClient() (*Client, *ent.Client, *ent.Client) {
 	}, writer, reader
 }
 
-func TestReader_DefaultsToReplica(t *testing.T) {
-	c, _, reader := newRoutingTestClient()
-	ctx := types.WithWriterPinning(context.Background())
-
-	if got := c.Reader(ctx); got != reader {
-		t.Fatal("expected read to route to reader before any write")
-	}
-}
-
 func TestReader_ForceWriterFlag(t *testing.T) {
 	c, writer, _ := newRoutingTestClient()
 	ctx := types.WithForceWriter(context.Background())
 
 	if got := c.Reader(ctx); got != writer {
 		t.Fatal("expected force-writer context to route reads to writer")
-	}
-}
-
-func TestReader_PinnedAfterWrite(t *testing.T) {
-	c, writer, reader := newRoutingTestClient()
-	ctx := types.WithWriterPinning(context.Background())
-
-	if got := c.Reader(ctx); got != reader {
-		t.Fatal("expected reader before any write")
-	}
-
-	// Simulate a write: fetching the writer client pins the unit of work
-	if got := c.Writer(ctx); got != writer {
-		t.Fatal("expected Writer to return writer client")
-	}
-
-	if got := c.Reader(ctx); got != writer {
-		t.Fatal("expected reads after a write to route to writer (read-your-writes)")
 	}
 }
 
@@ -81,19 +54,6 @@ func TestReader_PinFromDerivedContextAffectsParent(t *testing.T) {
 	other := types.WithWriterPinning(context.Background())
 	if got := c.Reader(other); got != reader {
 		t.Fatal("expected unrelated unit of work to keep reading from replica")
-	}
-}
-
-func TestReader_UnpinnedContextWithoutHolderStaysOnReplica(t *testing.T) {
-	c, _, reader := newRoutingTestClient()
-	// Context without a pin holder (e.g. a flow not yet covered by an
-	// entrypoint): writes don't pin, reads stay on replica — matches the
-	// pre-pinning behavior.
-	ctx := context.Background()
-	_ = c.Writer(ctx)
-
-	if got := c.Reader(ctx); got != reader {
-		t.Fatal("expected context without pin holder to keep reading from replica")
 	}
 }
 

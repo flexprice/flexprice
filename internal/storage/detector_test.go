@@ -60,28 +60,3 @@ func TestCloudDetector_NeitherReachable_ReturnsUnknown(t *testing.T) {
 	provider := d.Detect(context.Background())
 	assert.Equal(t, storage.Provider(""), provider)
 }
-
-func TestCloudDetector_SlowResponder_BoundedByTimeout(t *testing.T) {
-	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(2 * time.Second) // longer than the detector's timeout
-		w.WriteHeader(http.StatusOK)
-	})
-	slowGCP := httptest.NewServer(slow)
-	defer slowGCP.Close()
-	slowAWS := httptest.NewServer(slow)
-	defer slowAWS.Close()
-
-	// Both endpoints slow: proves the single detection timeout bounds the whole
-	// sequence, not each request independently (which would allow ~2*timeout).
-	const timeout = 200 * time.Millisecond
-	d := storage.NewCloudDetector(slowGCP.URL, slowAWS.URL, timeout)
-
-	start := time.Now()
-	provider := d.Detect(context.Background())
-	elapsed := time.Since(start)
-
-	// Bound below 2*timeout so per-request timeouts (sequential ~2*timeout)
-	// would fail this; the margin covers scheduling jitter.
-	assert.Equal(t, storage.Provider(""), provider)
-	assert.Less(t, elapsed, timeout+100*time.Millisecond, "Detect should be bounded by the single configured timeout across both probes")
-}

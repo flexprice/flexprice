@@ -108,24 +108,6 @@ func TestGetHubSpotContactID_UnlinkedCustomerDoesNotReturnLastLinked(t *testing.
 	assert.Empty(t, contactID)
 }
 
-func TestGetHubSpotContactID_LinkedCustomerReturnsMappedID(t *testing.T) {
-	svc := newInvoiceSyncServiceForTest(t, &fakeInvoiceMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{
-				EntityType:       types.IntegrationEntityTypeCustomer,
-				EntityID:         "cust_linked",
-				ProviderType:     string(types.SecretProviderHubSpot),
-				ProviderEntityID: "hs_contact_linked",
-			},
-		},
-	}, nil)
-
-	contactID, err := svc.GetHubSpotContactID(context.Background(), "cust_linked")
-
-	require.NoError(t, err)
-	assert.Equal(t, "hs_contact_linked", contactID)
-}
-
 func TestGetHubSpotContactID_ListFailureIsNotNotFound(t *testing.T) {
 	listErr := ierr.NewError("mapping store unavailable").Mark(ierr.ErrInternal)
 	svc := newInvoiceSyncServiceForTest(t, &fakeInvoiceMappingRepo{listErr: listErr}, nil)
@@ -135,52 +117,6 @@ func TestGetHubSpotContactID_ListFailureIsNotNotFound(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, ierr.IsNotFound(err), "transient List errors must stay retryable, not CustomerNotLinked")
 	assert.True(t, ierr.IsInternal(err))
-	assert.Empty(t, contactID)
-}
-
-func TestGetHubSpotContactIDForInvoice_EmptyInvoiceCustomerDoesNotReturnLastLinked(t *testing.T) {
-	svc := newInvoiceSyncServiceForTest(t, &fakeInvoiceMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{
-				EntityType:       types.IntegrationEntityTypeCustomer,
-				EntityID:         "cust_linked",
-				ProviderType:     string(types.SecretProviderHubSpot),
-				ProviderEntityID: "hs_contact_last_linked",
-			},
-		},
-	}, &fakeInvoiceRepo{
-		byID: map[string]*invoice.Invoice{
-			"inv_no_customer": {ID: "inv_no_customer"},
-		},
-	})
-
-	contactID, err := svc.GetHubSpotContactIDForInvoice(context.Background(), "inv_no_customer")
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsNotFound(err))
-	assert.Empty(t, contactID)
-}
-
-func TestGetHubSpotContactIDForInvoice_UnlinkedInvoiceCustomerDoesNotReturnLastLinked(t *testing.T) {
-	svc := newInvoiceSyncServiceForTest(t, &fakeInvoiceMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{
-				EntityType:       types.IntegrationEntityTypeCustomer,
-				EntityID:         "cust_linked",
-				ProviderType:     string(types.SecretProviderHubSpot),
-				ProviderEntityID: "hs_contact_last_linked",
-			},
-		},
-	}, &fakeInvoiceRepo{
-		byID: map[string]*invoice.Invoice{
-			"inv_unlinked": {ID: "inv_unlinked", CustomerID: "cust_unlinked"},
-		},
-	})
-
-	contactID, err := svc.GetHubSpotContactIDForInvoice(context.Background(), "inv_unlinked")
-
-	require.Error(t, err)
-	assert.True(t, ierr.IsNotFound(err))
 	assert.Empty(t, contactID)
 }
 

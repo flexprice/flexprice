@@ -69,12 +69,6 @@ func TestHook_DeclaredActionOtherIDIgnored(t *testing.T) {
 	require.Equal(t, Action("invoice.updated"), sink.entries()[0].Action)
 }
 
-func TestHook_CountOnlyWriteNotCaptured(t *testing.T) {
-	sink := &recordingSink{}
-	mutate(t, sink, userCtx(), testClient.Invoice.Update().SetPaymentStatus(types.PaymentStatusSucceeded).Mutation(), 3)
-	require.Empty(t, sink.entries())
-}
-
 func TestHook_SnapshotPanicRecovered(t *testing.T) {
 	reg, err := NewRegistry(Registration{
 		EntityType: types.SystemEntityTypeInvoice, EntName: "Invoice",

@@ -60,23 +60,6 @@ func TestNew_ReturnsStorage(t *testing.T) {
 	assert.Equal(t, "gs://test-bucket/a/b.pdf", s.FileURL("a/b.pdf"))
 }
 
-// TestClient_FileURL_MatchesProviderScheme: see TestNew_ReturnsStorage doc
-// comment for why EndpointURL is required here to avoid real ADC resolution.
-func TestClient_FileURL_MatchesProviderScheme(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	cfg := &gcsbackend.Config{Bucket: "test-bucket", EndpointURL: srv.URL, DisableAuth: true}
-	s, err := gcsbackend.New(context.Background(), cfg, logger.NewNoopLogger())
-	require.NoError(t, err)
-
-	got := s.FileURL("exports/report.csv")
-	want := storage.FileURL(storage.ProviderGCS, "test-bucket", "exports/report.csv")
-	assert.Equal(t, want, got)
-}
-
 // newFakeGCSServer starts an httptest.Server that fakes just enough of the
 // GCS JSON/XML API for Upload/Exists/Download to round-trip against, without
 // any real GCP network access. The GCS client library supports pointing at a

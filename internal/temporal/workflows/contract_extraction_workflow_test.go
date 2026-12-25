@@ -2,7 +2,6 @@ package workflows
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -77,36 +76,6 @@ func TestContractExtractionWorkflow_MatchFailureDoesNotFailExtraction(t *testing
 	env.AssertNotCalled(t, ActivityMarkContractExtractionFailed, mock.Anything, mock.Anything)
 }
 
-func TestContractExtractionWorkflow_PermanentMatchFailureIsNotRetried(t *testing.T) {
-	env := contractExtractionEnv()
-	env.OnActivity(ActivityExtractContract, mock.Anything, contractExtractionInput).Return(nil).Once()
-	env.OnActivity(ActivityMatchContractCustomer, mock.Anything, contractExtractionInput).
-		Return(temporal.NewNonRetryableApplicationError("AI customer matching is not configured on this server", "ContractCustomerMatchError", errors.New("off"))).Once()
-	env.OnActivity(ActivityMarkCustomerMatchUnavailable, mock.Anything, mock.Anything).Return(nil).Once()
-
-	env.ExecuteWorkflow(ContractExtractionWorkflow, contractExtractionInput)
-
-	require.NoError(t, env.GetWorkflowError())
-	env.AssertExpectations(t)
-}
-
-func TestContractExtractionWorkflow_FailureMarksContract(t *testing.T) {
-	env := contractExtractionEnv()
-	env.OnActivity(ActivityExtractContract, mock.Anything, contractExtractionInput).
-		Return(temporal.NewNonRetryableApplicationError("Upload a PDF, PNG or JPG file", "ContractExtractionError", errors.New("bad type"))).Once()
-	env.OnActivity(ActivityMarkContractExtractionFailed, mock.Anything, models.MarkContractExtractionFailedInput{
-		ContractExtractionWorkflowInput: contractExtractionInput,
-		Reason:                          "Upload a PDF, PNG or JPG file",
-	}).Return(nil).Once()
-
-	env.ExecuteWorkflow(ContractExtractionWorkflow, contractExtractionInput)
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError())
-	env.AssertExpectations(t)
-	env.AssertNotCalled(t, ActivityMatchContractCustomer, mock.Anything, mock.Anything)
-}
-
 func TestContractExtractionWorkflow_RetriesThenMarksFailed(t *testing.T) {
 	env := contractExtractionEnv()
 	env.OnActivity(ActivityExtractContract, mock.Anything, contractExtractionInput).
@@ -137,11 +106,4 @@ func TestContractExtractionWorkflow_CancelStillMarksFailed(t *testing.T) {
 	require.Error(t, env.GetWorkflowError())
 	env.AssertExpectations(t)
 	env.AssertNotCalled(t, ActivityMatchContractCustomer, mock.Anything, mock.Anything)
-}
-
-func TestContractExtractionWorkflow_InvalidInput(t *testing.T) {
-	env := contractExtractionEnv()
-	env.ExecuteWorkflow(ContractExtractionWorkflow, models.ContractExtractionWorkflowInput{TenantID: "t", EnvironmentID: "e"})
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError())
 }

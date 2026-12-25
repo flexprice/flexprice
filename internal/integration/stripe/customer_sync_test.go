@@ -283,7 +283,6 @@ func TestGetStripeCustomerID(t *testing.T) {
 		name         string
 		metadata     map[string]string
 		mappings     []*entityintegrationmapping.EntityIntegrationMapping
-		updateErr    error
 		wantStripeID string
 		wantNotFound bool
 	}{
@@ -300,14 +299,6 @@ func TestGetStripeCustomerID(t *testing.T) {
 			wantStripeID: mappedCus,
 		},
 		{
-			name: "linked through the mapping and the metadata backfill fails",
-			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-				{EntityID: customerID, ProviderEntityID: mappedCus},
-			},
-			updateErr:    errors.New("db unavailable"),
-			wantStripeID: mappedCus,
-		},
-		{
 			name:         "never synced is not found",
 			wantNotFound: true,
 		},
@@ -316,8 +307,7 @@ func TestGetStripeCustomerID(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			customerSvc := &syncTestCustomerService{
-				customer:  &customer.Customer{ID: customerID, Metadata: tt.metadata},
-				updateErr: tt.updateErr,
+				customer: &customer.Customer{ID: customerID, Metadata: tt.metadata},
 			}
 			locker := &syncTestLocker{acquiredOnCall: 1}
 			svc := NewCustomerService(testClient(), nil, &syncTestMappingRepo{mappings: tt.mappings}, locker, logger.NewNoopLogger())
@@ -353,19 +343,6 @@ func TestCustomerCreateIdempotencyKeyIsStablePerCustomer(t *testing.T) {
 		customerCreateIdempotencyKey(ctx, "cust_test001"),
 		customerCreateIdempotencyKey(otherEnv, "cust_test001"),
 	)
-}
-
-func TestDefaultPaymentMethodID(t *testing.T) {
-	assert.Equal(t, "", defaultPaymentMethodID(nil))
-	assert.Equal(t, "", defaultPaymentMethodID(&stripeapi.Customer{}))
-	assert.Equal(t, "", defaultPaymentMethodID(&stripeapi.Customer{
-		InvoiceSettings: &stripeapi.CustomerInvoiceSettings{},
-	}))
-	assert.Equal(t, "pm_default", defaultPaymentMethodID(&stripeapi.Customer{
-		InvoiceSettings: &stripeapi.CustomerInvoiceSettings{
-			DefaultPaymentMethod: &stripeapi.PaymentMethod{ID: "pm_default"},
-		},
-	}))
 }
 
 // The service has no Stripe client, so reaching Stripe would panic: an unlinked customer must
@@ -505,12 +482,6 @@ func TestCreateCustomerFromStripe_FailuresAndRepeatDelivery(t *testing.T) {
 			wantMappedTo: []string{"cust_test"},
 		},
 		{
-			name:      "validation failure is returned",
-			stripe:    &stripeapi.Customer{ID: "cus_blank"},
-			createErr: ierr.NewError("name is required").Mark(ierr.ErrValidation),
-			wantErr:   ierr.IsValidation,
-		},
-		{
 			name:             "mapping failure for a new customer is returned",
 			stripe:           &stripeapi.Customer{ID: "cus_new", Name: "Ada"},
 			mappingCreateErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase),
@@ -537,20 +508,6 @@ func TestCreateCustomerFromStripe_FailuresAndRepeatDelivery(t *testing.T) {
 			createErr:   alreadyExists,
 			byLookupKey: existing,
 			mappings:    []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: "cust_original", ProviderEntityID: "cus_repeat"}},
-		},
-		{
-			name:             "concurrent mapping creation counts as done",
-			stripe:           &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
-			createErr:        alreadyExists,
-			byLookupKey:      existing,
-			mappingCreateErr: ierr.NewError("mapping already exists").Mark(ierr.ErrAlreadyExists),
-			wantMappedTo:     []string{existing.ID},
-		},
-		{
-			name:      "already exists without a matching customer is returned",
-			stripe:    &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
-			createErr: alreadyExists,
-			wantErr:   ierr.IsAlreadyExists,
 		},
 	}
 

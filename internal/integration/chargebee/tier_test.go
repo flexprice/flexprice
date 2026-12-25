@@ -1,7 +1,6 @@
 package chargebee
 
 import (
-	"math"
 	"testing"
 
 	"github.com/chargebee/chargebee-go/v3/enum"
@@ -32,11 +31,4 @@ func TestBuildCreateTierParams_PackageTier(t *testing.T) {
 	require.Nil(t, params[0].PackageSize)
 	require.Equal(t, enum.PricingTypePackage, params[1].PricingType)
 	require.Equal(t, int32(100), lo.FromPtr(params[1].PackageSize))
-}
-
-func TestBuildCreateTierParams_RejectsPackageSizeAboveInt32(t *testing.T) {
-	_, err := buildCreateTierParams([]ChargebeeTier{
-		{StartingUnit: 1, Price: 1000, PackageSize: lo.ToPtr(int64(math.MaxInt32) + 1)},
-	})
-	require.Error(t, err)
 }

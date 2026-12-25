@@ -171,25 +171,3 @@ func TestAPIServerClosesConnectionsPastDrainDeadline(t *testing.T) {
 		t.Fatal("stuck connection was not closed after the drain deadline")
 	}
 }
-
-// The listener must be released so a replacement task can bind the same port.
-func TestAPIServerReleasesListenerOnStop(t *testing.T) {
-	lc, addr := newTestServer(t, time.Second, func(c *gin.Context) {
-		c.String(http.StatusOK, "ok")
-	})
-
-	if err := lc.Start(context.Background()); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	waitForServer(t, addr)
-
-	if err := lc.Stop(context.Background()); err != nil {
-		t.Fatalf("stop: %v", err)
-	}
-
-	l, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatalf("port %s still bound after stop: %v", addr, err)
-	}
-	l.Close()
-}

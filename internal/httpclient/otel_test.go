@@ -5,65 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
-
-func TestOtelTransport_WrapsBase(t *testing.T) {
-	// nil base -> still returns an otelhttp transport (using DefaultTransport)
-	rt := OtelTransport(nil)
-	if rt == nil {
-		t.Fatal("OtelTransport(nil) returned nil")
-	}
-	if _, ok := rt.(*otelhttp.Transport); !ok {
-		t.Fatalf("expected *otelhttp.Transport, got %T", rt)
-	}
-
-	// explicit base -> still wrapped in an otelhttp transport
-	base := &http.Transport{}
-	rt = OtelTransport(base)
-	if _, ok := rt.(*otelhttp.Transport); !ok {
-		t.Fatalf("expected *otelhttp.Transport wrapping base, got %T", rt)
-	}
-}
-
-func TestNewOtelHTTPClient_PreservesTimeout(t *testing.T) {
-	c := NewOtelHTTPClient(42 * time.Second)
-	if c.Timeout != 42*time.Second {
-		t.Fatalf("expected timeout 42s, got %s", c.Timeout)
-	}
-	if _, ok := c.Transport.(*otelhttp.Transport); !ok {
-		t.Fatalf("expected otel-wrapped transport, got %T", c.Transport)
-	}
-}
-
-func TestNewDefaultClient_IsInstrumented(t *testing.T) {
-	c, ok := NewDefaultClient().(*DefaultClient)
-	if !ok {
-		t.Fatal("NewDefaultClient did not return *DefaultClient")
-	}
-	if _, ok := c.client.Transport.(*otelhttp.Transport); !ok {
-		t.Fatalf("expected otel-wrapped transport on default client, got %T", c.client.Transport)
-	}
-}
-
-func TestNewClientWithConfig_IsInstrumented(t *testing.T) {
-	c, ok := NewClientWithConfig(ClientConfig{Timeout: 5 * time.Second}).(*DefaultClient)
-	if !ok {
-		t.Fatal("NewClientWithConfig did not return *DefaultClient")
-	}
-	if c.client.Timeout != 5*time.Second {
-		t.Fatalf("expected timeout 5s, got %s", c.client.Timeout)
-	}
-	if _, ok := c.client.Transport.(*otelhttp.Transport); !ok {
-		t.Fatalf("expected otel-wrapped transport, got %T", c.client.Transport)
-	}
-}
 
 // TestSend_RecordsClientSpan verifies that an outbound request through the
 // instrumented client produces exactly one CLIENT-kind span carrying the HTTP

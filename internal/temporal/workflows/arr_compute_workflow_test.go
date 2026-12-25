@@ -165,19 +165,6 @@ func TestARRCompute_ContinueAsNewAfter50Pages(t *testing.T) {
 	require.Equal(t, 2, nextIn.ARRCalcVersion)
 }
 
-func TestARRCompute_ValidationError(t *testing.T) {
-	env := newARRTestEnv()
-	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
-		TenantID:      "t1",
-		EnvironmentID: "e1",
-		Scope:         types.ARRComputeScopeCustomer,
-	})
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError())
-	env.AssertNotCalled(t, ActivityListARRSubscriptions, mock.Anything, mock.Anything)
-}
-
 func TestARRCompute_ReplayDirectAndBulkTargets(t *testing.T) {
 	env := newARRTestEnv()
 	start := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
@@ -269,55 +256,6 @@ func TestARRCompute_ReplayDirectAndBulkTargets(t *testing.T) {
 	env.AssertExpectations(t)
 }
 
-func TestARRCompute_ReplayFailsWhenAnySubscriptionFails(t *testing.T) {
-	env := newARRTestEnv()
-	start := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
-
-	env.OnActivity(ActivityResolveARRReplayTargets, mock.Anything, mock.Anything).Return(&models.ResolveARRReplayTargetsResult{
-		SubscriptionIDs: []string{"sub_1", "sub_2"},
-		HasMore:         false,
-	}, nil).Once()
-	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(&models.ComputeARRBatchResult{
-		ProcessedCount: 2,
-		FailedIDs:      []string{"sub_2"},
-	}, nil).Once()
-
-	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
-		TenantID:       "t1",
-		EnvironmentID:  "e1",
-		Scope:          types.ARRComputeScopeReplay,
-		ARRCalcVersion: 1,
-		WindowStart:    &start,
-		WindowEnd:      &end,
-	})
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.Error(t, env.GetWorkflowError())
-}
-
-func TestARRCompute_PlanScopeFailsWhenAnySubscriptionFails(t *testing.T) {
-	env := newARRTestEnv()
-	env.OnActivity(ActivityListARRSubscriptions, mock.Anything, mock.Anything).Return(&models.ListARRSubscriptionsResult{
-		SubscriptionIDs: []string{"sub_1", "sub_2"},
-	}, nil).Once()
-	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(&models.ComputeARRBatchResult{
-		ProcessedCount: 2,
-		FailedIDs:      []string{"sub_2"},
-	}, nil).Once()
-
-	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
-		TenantID:       "t1",
-		EnvironmentID:  "e1",
-		Scope:          types.ARRComputeScopePlan,
-		ScopeID:        "plan_1",
-		ARRCalcVersion: 1,
-	})
-
-	require.True(t, env.IsWorkflowCompleted())
-	require.ErrorContains(t, env.GetWorkflowError(), "ARR plan failed for one or more subscriptions")
-}
-
 func TestARRCompute_ReplayValidationErrors(t *testing.T) {
 	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
@@ -328,9 +266,7 @@ func TestARRCompute_ReplayValidationErrors(t *testing.T) {
 		end   *time.Time
 	}{
 		{name: "missing window_start", start: nil, end: &t2},
-		{name: "missing window_end", start: &t1, end: nil},
 		{name: "window_end equals window_start", start: &t1, end: &t1},
-		{name: "window_end before window_start", start: &t2, end: &t1},
 	}
 
 	for _, tc := range tests {

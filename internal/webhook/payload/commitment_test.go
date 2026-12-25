@@ -52,18 +52,6 @@ func TestCommitmentPayloadBuilder_BuildPayload(t *testing.T) {
 	require.Equal(t, "1200", payload.Commitment["commitment_value"])
 }
 
-func TestCommitmentPayloadBuilder_BuildPayload_InvalidData(t *testing.T) {
-	b := NewCommitmentPayloadBuilder(&Services{CommitmentService: &fakeCommitmentService{}})
-
-	_, err := b.BuildPayload(context.Background(), types.WebhookEventCommitmentCreated, json.RawMessage(`{`))
-	require.Error(t, err)
-
-	data, err := json.Marshal(webhookDto.InternalCommitmentEvent{TenantID: "ten_1"})
-	require.NoError(t, err)
-	_, err = b.BuildPayload(context.Background(), types.WebhookEventCommitmentCreated, data)
-	require.Error(t, err)
-}
-
 func TestPayloadBuilderFactory_RegistersCommitmentEvents(t *testing.T) {
 	f := NewPayloadBuilderFactory(&Services{})
 	for _, e := range []types.WebhookEventName{

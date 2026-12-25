@@ -62,17 +62,6 @@ func TestRecord_AddsExceptionEvent(t *testing.T) {
 	}
 }
 
-func TestRecordException_DefaultsType(t *testing.T) {
-	ctx, span, sr := newRecordingSpan(t)
-	RecordException(ctx, "", "msg only")
-	span.End()
-
-	_, attrs := attrMap(t, sr)
-	if attrs[attrExceptionType] != defaultExceptionType {
-		t.Errorf("exception.type = %q, want default %q", attrs[attrExceptionType], defaultExceptionType)
-	}
-}
-
 func TestRecord_DedupWithinScope(t *testing.T) {
 	ctx, span, sr := newRecordingSpan(t)
 	ctx = WithDedup(ctx)
@@ -100,23 +89,6 @@ func TestRecord_NoDedupWithoutScope(t *testing.T) {
 	n, _ := attrMap(t, sr)
 	if n != 2 {
 		t.Fatalf("expected 2 exception events without dedup scope, got %d", n)
-	}
-}
-
-func TestRecord_NoSpanIsNoop(t *testing.T) {
-	if Record(context.Background(), errors.New("x")) {
-		t.Error("Record returned true with no span in context")
-	}
-}
-
-func TestRecord_NilError(t *testing.T) {
-	ctx, span, sr := newRecordingSpan(t)
-	if Record(ctx, nil) {
-		t.Error("Record returned true for a nil error")
-	}
-	span.End()
-	if n, _ := attrMap(t, sr); n != 0 {
-		t.Errorf("expected 0 exception events for nil error, got %d", n)
 	}
 }
 

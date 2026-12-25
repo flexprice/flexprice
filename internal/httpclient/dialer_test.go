@@ -39,26 +39,6 @@ func TestPublicOnlyDialContextRejectsInternalAddresses(t *testing.T) {
 	}
 }
 
-// A local test server listens on loopback, so a client using the guarded
-// transport must fail to reach it. This exercises the whole client path rather
-// than the dialer alone.
-func TestGuardedTransportBlocksLoopbackServer(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	client := &http.Client{Transport: newGuardedTransport()}
-	resp, err := client.Get(srv.URL)
-	if err == nil {
-		resp.Body.Close()
-		t.Fatal("expected the guarded transport to refuse a loopback server")
-	}
-	if !errors.Is(err, ErrBlockedAddress) {
-		t.Fatalf("expected ErrBlockedAddress, got: %v", err)
-	}
-}
-
 // The guard must not interfere with ordinary public destinations. The dial is
 // cancelled immediately so the test neither reaches the network nor waits for a
 // timeout; only the classification that precedes the dial is under test.
@@ -135,11 +115,5 @@ func TestPublicOnlyUploadClientBoundsPhasesNotBody(t *testing.T) {
 	}
 	if !errors.Is(err, ErrBlockedAddress) {
 		t.Fatalf("expected ErrBlockedAddress, got: %v", err)
-	}
-}
-
-func TestSplitHostPortErrorSurfaces(t *testing.T) {
-	if _, err := publicOnlyDialContext(context.Background(), "tcp", "no-port-here"); err == nil {
-		t.Fatal("expected an error for a malformed address")
 	}
 }

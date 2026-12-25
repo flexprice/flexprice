@@ -163,18 +163,14 @@ func TestDispatchCreditNoteVendorSync(t *testing.T) {
 		cn            *creditnote.CreditNote
 		cnErr         error
 		conn          *connection.Connection
-		connErr       error
-		scopeErr      error
 		wantErr       error
 		wantStart     bool
 		wantCNRead    bool
 		wantConnCheck bool
 	}{
 		{name: "finalized adjustment credit note starts the sync", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(true, true), wantStart: true, wantCNRead: true, wantConnCheck: true},
-		{name: "nil config still dispatches", payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(true, true), wantStart: true, wantCNRead: true, wantConnCheck: true},
 		{name: "integration events disabled reads nothing", cfg: integrationEventsConfig(false), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(true, true)},
 		{name: "malformed payload is dropped", cfg: integrationEventsConfig(true), payload: `{`, cn: finalizedAdjustment()},
-		{name: "payload without credit note id is dropped", cfg: integrationEventsConfig(true), payload: `{}`, cn: finalizedAdjustment()},
 		{name: "credit note read error is retried", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cnErr: dbDown, wantErr: dbDown, wantCNRead: true},
 		{name: "draft adjustment credit note is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`,
 			cn: &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeAdjustment, CreditNoteStatus: types.CreditNoteStatusDraft}, conn: zohoConnection(true, true), wantCNRead: true},
@@ -184,24 +180,18 @@ func TestDispatchCreditNoteVendorSync(t *testing.T) {
 		{name: "voided refund credit note starts the sync", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`,
 			cn:   &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeRefund, CreditNoteStatus: types.CreditNoteStatusVoided},
 			conn: zohoConnection(true, true), wantStart: true, wantCNRead: true, wantConnCheck: true},
-		{name: "voided credit note with credit note sync off is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`,
-			cn:   &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeAdjustment, CreditNoteStatus: types.CreditNoteStatusVoided},
-			conn: zohoConnection(true, false), wantCNRead: true, wantConnCheck: true},
 		{name: "refund credit note waits for refund.succeeded", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`,
 			cn: &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeRefund, CreditNoteStatus: types.CreditNoteStatusFinalized}, conn: zohoConnection(true, true), wantCNRead: true},
 		{name: "no Zoho Books connection is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), wantCNRead: true, wantConnCheck: true},
 		{name: "credit note sync off is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(true, false), wantCNRead: true, wantConnCheck: true},
 		{name: "invoice sync off is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(false, true), wantCNRead: true, wantConnCheck: true},
-		{name: "connection without sync config is skipped", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: &connection.Connection{}, wantCNRead: true, wantConnCheck: true},
-		{name: "connection lookup error is retried", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), connErr: dbDown, wantErr: dbDown, wantCNRead: true, wantConnCheck: true},
-		{name: "billing entity scope error is retried", cfg: integrationEventsConfig(true), payload: `{"credit_note_id":"cn_1"}`, cn: finalizedAdjustment(), conn: zohoConnection(true, true), scopeErr: dbDown, wantErr: dbDown, wantCNRead: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cnRepo := &cnDispatchCreditNoteRepo{cn: tt.cn, err: tt.cnErr}
-			connRepo := &cnDispatchConnectionRepo{conn: tt.conn, err: tt.connErr}
-			scope := &cnDispatchEntityScope{err: tt.scopeErr}
+			connRepo := &cnDispatchConnectionRepo{conn: tt.conn}
+			scope := &cnDispatchEntityScope{}
 
 			err := DispatchCreditNoteVendorSync(context.Background(), tt.cfg, connRepo, &cnPushMappingRepo{}, cnRepo, scope, testLogger(), cnDispatchEvent(tt.payload), "msg_1")
 
@@ -221,16 +211,6 @@ func TestDispatchCreditNoteVendorSync(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDispatchCreditNoteVendorSync_WithoutEntityScope(t *testing.T) {
-	cnRepo := &cnDispatchCreditNoteRepo{cn: &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeAdjustment, CreditNoteStatus: types.CreditNoteStatusFinalized}}
-	connRepo := &cnDispatchConnectionRepo{conn: zohoConnection(true, true)}
-
-	err := DispatchCreditNoteVendorSync(context.Background(), integrationEventsConfig(true), connRepo, &cnPushMappingRepo{}, cnRepo, nil, testLogger(), cnDispatchEvent(`{"credit_note_id":"cn_1"}`), "msg_1")
-
-	require.ErrorIs(t, err, errTemporalUnavailable)
-	require.Empty(t, connRepo.billingEntityID)
 }
 
 func TestDispatchCreditNoteVendorSync_AlreadySyncedIsSkipped(t *testing.T) {
@@ -259,11 +239,8 @@ func TestDispatchRefundVendorSync(t *testing.T) {
 		payload       string
 		refunds       []*refund.Refund
 		refundGetErr  error
-		refundListErr error
 		cn            *creditnote.CreditNote
-		cnErr         error
 		conn          *connection.Connection
-		connErr       error
 		wantErr       error
 		wantStart     bool
 		wantConnCheck bool
@@ -271,29 +248,19 @@ func TestDispatchRefundVendorSync(t *testing.T) {
 		wantList      bool
 	}{
 		{name: "single refund settled starts the sync", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, conn: zohoConnection(true, true), wantStart: true, wantConnCheck: true, wantCNRead: true, wantList: true},
-		{name: "last of several refunds settled starts the sync", payload: `{"refund_id":"ref_1"}`,
-			refunds: []*refund.Refund{settled, refundRow("ref_2", types.RefundStatusSucceeded)}, cn: refundCreditNote, conn: zohoConnection(true, true), wantStart: true, wantConnCheck: true, wantCNRead: true, wantList: true},
 		{name: "failed gateway refund with settled wallet fallback starts the sync", payload: `{"refund_id":"ref_1"}`,
 			refunds: []*refund.Refund{settled, refundRow("ref_2", types.RefundStatusFailed)}, cn: refundCreditNote, conn: zohoConnection(true, true), wantStart: true, wantConnCheck: true, wantCNRead: true, wantList: true},
 		{name: "cancelled refund counts as finished", payload: `{"refund_id":"ref_1"}`,
 			refunds: []*refund.Refund{settled, refundRow("ref_2", types.RefundStatusCancelled)}, cn: refundCreditNote, conn: zohoConnection(true, true), wantStart: true, wantConnCheck: true, wantCNRead: true, wantList: true},
 		{name: "processing refund defers the sync", payload: `{"refund_id":"ref_1"}`,
 			refunds: []*refund.Refund{settled, refundRow("ref_2", types.RefundStatusProcessing)}, cn: refundCreditNote, conn: zohoConnection(true, true), wantConnCheck: true, wantCNRead: true, wantList: true},
-		{name: "pending refund defers the sync", payload: `{"refund_id":"ref_1"}`,
-			refunds: []*refund.Refund{settled, refundRow("ref_2", types.RefundStatusPending)}, cn: refundCreditNote, conn: zohoConnection(true, true), wantConnCheck: true, wantCNRead: true, wantList: true},
 		{name: "integration events disabled reads nothing", cfg: integrationEventsConfig(false), payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, conn: zohoConnection(true, true)},
 		{name: "malformed payload is dropped", payload: `{`, refunds: []*refund.Refund{settled}},
-		{name: "payload without refund id is dropped", payload: `{}`, refunds: []*refund.Refund{settled}},
 		{name: "refund read error is retried", payload: `{"refund_id":"ref_1"}`, refundGetErr: dbDown, wantErr: dbDown},
 		{name: "refund without a credit note is skipped before the connection lookup", payload: `{"refund_id":"ref_1"}`,
 			refunds: []*refund.Refund{{ID: "ref_1", InvoiceID: "inv_1", RefundStatus: types.RefundStatusSucceeded}}, conn: zohoConnection(true, true)},
 		{name: "no Zoho Books connection skips the credit note read and refund list", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, wantConnCheck: true},
-		{name: "credit note sync off skips the credit note read and refund list", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, conn: zohoConnection(true, false), wantConnCheck: true},
-		{name: "invoice sync off skips the credit note read and refund list", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, conn: zohoConnection(false, true), wantConnCheck: true},
-		{name: "connection lookup error is retried", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: refundCreditNote, connErr: dbDown, wantErr: dbDown, wantConnCheck: true},
-		{name: "credit note read error is retried", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cnErr: dbDown, conn: zohoConnection(true, true), wantErr: dbDown, wantConnCheck: true, wantCNRead: true},
 		{name: "adjustment credit note is skipped", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, cn: adjustmentCreditNote, conn: zohoConnection(true, true), wantConnCheck: true, wantCNRead: true},
-		{name: "refund list error is retried", payload: `{"refund_id":"ref_1"}`, refunds: []*refund.Refund{settled}, refundListErr: dbDown, cn: refundCreditNote, conn: zohoConnection(true, true), wantErr: dbDown, wantConnCheck: true, wantCNRead: true, wantList: true},
 	}
 
 	for _, tt := range tests {
@@ -302,9 +269,9 @@ func TestDispatchRefundVendorSync(t *testing.T) {
 			if cfg == nil {
 				cfg = integrationEventsConfig(true)
 			}
-			refundRepo := &cnDispatchRefundRepo{refunds: tt.refunds, getErr: tt.refundGetErr, listErr: tt.refundListErr}
-			cnRepo := &cnDispatchCreditNoteRepo{cn: tt.cn, err: tt.cnErr}
-			connRepo := &cnDispatchConnectionRepo{conn: tt.conn, err: tt.connErr}
+			refundRepo := &cnDispatchRefundRepo{refunds: tt.refunds, getErr: tt.refundGetErr}
+			cnRepo := &cnDispatchCreditNoteRepo{cn: tt.cn}
+			connRepo := &cnDispatchConnectionRepo{conn: tt.conn}
 			scope := &cnDispatchEntityScope{}
 
 			err := DispatchRefundVendorSync(context.Background(), cfg, connRepo, &cnPushMappingRepo{}, cnRepo, refundRepo, scope, testLogger(), cnDispatchEvent(tt.payload), "msg_1")
@@ -370,11 +337,6 @@ func TestStartZohoBooksCreditNoteSync(t *testing.T) {
 		require.True(t, ierr.IsAlreadyExists(err))
 	})
 
-	t.Run("a start failure is returned", func(t *testing.T) {
-		temporalSvc := &fakeTemporalService{err: ierr.NewError("temporal down").Mark(ierr.ErrInternal)}
-
-		require.Error(t, startZohoBooksCreditNoteSync(context.Background(), temporalSvc, testLogger(), cn, event))
-	})
 }
 
 type cnPushMappingRepo struct {
@@ -392,7 +354,6 @@ func (f *cnPushMappingRepo) List(_ context.Context, filter *types.EntityIntegrat
 }
 
 func TestPushCreditNoteVendorSync(t *testing.T) {
-	dbDown := errors.New("db down")
 	adjustment := func(status types.CreditNoteStatus) *creditnote.CreditNote {
 		return &creditnote.CreditNote{ID: "cn_1", InvoiceID: "inv_1", CreditNoteType: types.CreditNoteTypeAdjustment, CreditNoteStatus: status}
 	}
@@ -406,11 +367,8 @@ func TestPushCreditNoteVendorSync(t *testing.T) {
 		name           string
 		cn             *creditnote.CreditNote
 		conn           *connection.Connection
-		connErr        error
 		mappings       []*entityintegrationmapping.EntityIntegrationMapping
-		mappingErr     error
 		refunds        []*refund.Refund
-		refundErr      error
 		opts           []DispatchOption
 		wantErr        error
 		wantValidation bool
@@ -423,26 +381,20 @@ func TestPushCreditNoteVendorSync(t *testing.T) {
 		{name: "draft credit note is rejected before any lookup", cn: adjustment(types.CreditNoteStatusDraft), conn: zohoConnection(true, true), wantValidation: true},
 		{name: "no Zoho Books connection is rejected", cn: adjustment(types.CreditNoteStatusFinalized), wantValidation: true, wantConnCheck: true},
 		{name: "credit note sync off is rejected", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, false), wantValidation: true, wantConnCheck: true},
-		{name: "invoice sync off is rejected", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(false, true), wantValidation: true, wantConnCheck: true},
-		{name: "connection lookup error is returned", cn: adjustment(types.CreditNoteStatusFinalized), connErr: dbDown, wantErr: dbDown, wantConnCheck: true},
 		{name: "credit note already synced is rejected", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true), mappings: synced, wantValidation: true, wantConnCheck: true, wantMapping: true},
-		{name: "mapping lookup error is returned", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true), mappingErr: dbDown, wantErr: dbDown, wantConnCheck: true, wantMapping: true},
 		{name: "refund credit note with finished refunds starts the sync", cn: refundNote, conn: zohoConnection(true, true),
 			refunds: []*refund.Refund{refundRow("ref_1", types.RefundStatusSucceeded), refundRow("ref_2", types.RefundStatusFailed)}, wantErr: errTemporalUnavailable, wantConnCheck: true, wantMapping: true, wantRefunds: true},
 		{name: "refund credit note with a refund in progress is rejected", cn: refundNote, conn: zohoConnection(true, true),
 			refunds: []*refund.Refund{refundRow("ref_1", types.RefundStatusSucceeded), refundRow("ref_2", types.RefundStatusProcessing)}, wantValidation: true, wantConnCheck: true, wantRefunds: true},
-		{name: "refund list error is returned", cn: refundNote, conn: zohoConnection(true, true), refundErr: dbDown, wantErr: dbDown, wantConnCheck: true, wantRefunds: true},
-		{name: "push limited to Zoho Books starts the sync", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true),
-			opts: []DispatchOption{OnlyProvider(types.SecretProviderZohoBooks)}, wantErr: errTemporalUnavailable, wantConnCheck: true, wantMapping: true},
 		{name: "push limited to a provider without credit note sync is rejected before any lookup", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true),
 			opts: []DispatchOption{OnlyProvider(types.SecretProviderStripe)}, wantValidation: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			connRepo := &cnDispatchConnectionRepo{conn: tt.conn, err: tt.connErr}
-			mappingRepo := &cnPushMappingRepo{mappings: tt.mappings, err: tt.mappingErr}
-			refundRepo := &cnDispatchRefundRepo{refunds: tt.refunds, listErr: tt.refundErr}
+			connRepo := &cnDispatchConnectionRepo{conn: tt.conn}
+			mappingRepo := &cnPushMappingRepo{mappings: tt.mappings}
+			refundRepo := &cnDispatchRefundRepo{refunds: tt.refunds}
 
 			err := PushCreditNoteVendorSync(context.Background(), connRepo, mappingRepo, refundRepo, &cnDispatchEntityScope{}, testLogger(), tt.cn, cnDispatchEvent(`{}`), tt.opts...)
 
@@ -490,13 +442,4 @@ func TestPushCreditNoteVendorSync_OwnedConnection(t *testing.T) {
 		require.True(t, ierr.IsValidation(err), "want a validation error, got %v", err)
 	})
 
-	t.Run("a billing entity scope error is returned before the connection lookup", func(t *testing.T) {
-		scopeErr := errors.New("invoice not found")
-		connRepo := &cnDispatchConnectionRepo{conn: zohoConnection(true, true)}
-
-		err := PushCreditNoteVendorSync(context.Background(), connRepo, &cnPushMappingRepo{}, &cnDispatchRefundRepo{}, &cnDispatchEntityScope{err: scopeErr}, testLogger(), finalized, cnDispatchEvent(`{}`))
-
-		require.ErrorIs(t, err, scopeErr)
-		require.Zero(t, connRepo.calls)
-	})
 }

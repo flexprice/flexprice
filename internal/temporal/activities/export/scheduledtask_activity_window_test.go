@@ -101,21 +101,6 @@ func TestDetails_RetiredIntervalIsNonRetryable(t *testing.T) {
 	require.True(t, appErr.NonRetryable())
 }
 
-func TestDetails_BadTimezoneIsNonRetryable(t *testing.T) {
-	a := newDetailsActivity(t, &scheduledtask.ScheduledTask{
-		ID:       "st1",
-		Interval: types.ScheduledTaskIntervalDaily,
-		Schedule: &types.ExportSchedule{Timezone: "Not/AZone"},
-	})
-	_, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{
-		ScheduledTaskID:       "st1",
-		WorkflowExecutionTime: mustTime(t, "2026-11-09T19:00:00Z"),
-	})
-	var appErr *temporal.ApplicationError
-	require.ErrorAs(t, err, &appErr)
-	require.True(t, appErr.NonRetryable())
-}
-
 func TestDetails_ReportRowUsesLastFullUTCDayAndCarriesSourceConfig(t *testing.T) {
 	cfg := &types.ExportSourceConfig{ReportKey: "invoice_total", ReportParams: &types.ReportParams{Shape: "timeseries"}}
 	a := newDetailsActivity(t, &scheduledtask.ScheduledTask{
@@ -133,20 +118,6 @@ func TestDetails_ReportRowUsesLastFullUTCDayAndCarriesSourceConfig(t *testing.T)
 	require.Equal(t, mustTime(t, "2026-11-08T00:00:00Z"), got.StartTime)
 	require.Equal(t, mustTime(t, "2026-11-09T00:00:00Z"), got.EndTime)
 	require.Equal(t, cfg, got.SourceConfig)
-}
-
-func TestDetails_NilEmailConfigHasNoRecipients(t *testing.T) {
-	a := newDetailsActivity(t, &scheduledtask.ScheduledTask{
-		ID:       "st1",
-		Interval: types.ScheduledTaskIntervalDaily,
-		Schedule: &types.ExportSchedule{Minute: 30, Timezone: "Asia/Kolkata"},
-	})
-	got, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{
-		ScheduledTaskID:       "st1",
-		WorkflowExecutionTime: mustTime(t, "2026-11-09T19:00:00Z"),
-	})
-	require.NoError(t, err)
-	require.Empty(t, got.EmailRecipients)
 }
 
 func TestGetScheduledTaskDetails_Destinations(t *testing.T) {

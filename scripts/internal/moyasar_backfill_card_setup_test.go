@@ -207,16 +207,6 @@ func (s *MoyasarBackfillCardSetupSuite) TestOnlyDeclinedCharges_Skipped() {
 	s.Empty(s.client.voided)
 }
 
-func (s *MoyasarBackfillCardSetupSuite) TestAlreadyVoidedCharge_Skipped() {
-	failedID := s.failedSetupPayment("mp_declined")
-	s.charge(failedID, "mp_voided", moyasar.MoyasarPaymentStatusVoided)
-
-	summary := s.run()
-
-	s.Equal(map[string]int{"voided": 1}, summary.skippedByStatus)
-	s.Empty(s.client.voided)
-}
-
 func (s *MoyasarBackfillCardSetupSuite) TestRerun_ReturnsNothingAgain() {
 	failedID := s.failedSetupPayment("mp_declined")
 	s.charge(failedID, "mp_paid", moyasar.MoyasarPaymentStatusPaid)

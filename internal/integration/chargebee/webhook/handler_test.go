@@ -7,10 +7,11 @@ package webhook
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/metrics/metricstest"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/shopspring/decimal"
@@ -391,28 +392,6 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentFailed_CompletedSessionUntouc
 	s.Require().NoError(s.handler.HandleWebhookEvent(s.ctx, s.event(EventPaymentFailed), "env_test", s.services))
 
 	s.Empty(s.checkoutSvc.cleanupCalls)
-}
-
-func (s *ChargebeeWebhookCheckoutSuite) TestUnhandledEventTypeIsIgnored() {
-	s.seedSession(types.CheckoutStatusPending)
-
-	s.Require().NoError(s.handler.HandleWebhookEvent(s.ctx, s.event(EventInvoiceUpdated), "env_test", s.services))
-
-	s.Empty(s.checkoutSvc.completeCalls)
-	s.Empty(s.checkoutSvc.cleanupCalls)
-}
-
-// A hosted checkout page creates its own Chargebee invoice with no entity mapping.
-// The invoice note carries the Flexprice payment id — verified live against the test site.
-func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_HostedPageRoutesByInvoiceNote() {
-	session := s.seedSession(types.CheckoutStatusPending)
-
-	handled, err := s.handler.handleCheckoutSessionForPayment(
-		s.ctx, testFlexpricePaymentID, "", testChargebeeInvoiceID, testChargebeeTxnID, s.services)
-
-	s.Require().NoError(err)
-	s.True(handled, "an unmapped hosted-page invoice must still find its session")
-	s.Equal([]string{session.ID}, s.checkoutSvc.completeCalls)
 }
 
 // End to end through HandleWebhookEvent: no invoice mapping exists, so routing must

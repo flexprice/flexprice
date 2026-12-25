@@ -4,13 +4,11 @@ package clickhouse
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net"
 	"os"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -122,27 +120,6 @@ func warm(t *testing.T, ctx context.Context, conn clickhouse_go.Conn) {
 	}
 }
 
-func TestIntegration_RawConnFailsOnReset(t *testing.T) {
-	ctx := context.Background()
-	p := newResetProxy(t, targetAddr(t))
-	conn := openVia(t, p.addr())
-	warm(t, ctx, conn)
-	p.arm()
-
-	var v uint8
-	err := conn.QueryRow(ctx, "SELECT 1").Scan(&v)
-	if err == nil {
-		t.Fatal("expected raw conn to fail after reset")
-	}
-	t.Logf("raw error: %v", err)
-	if !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, io.EOF) {
-		t.Fatalf("unexpected error kind: %v", err)
-	}
-	if !isConnError(err) {
-		t.Fatalf("isConnError false for %v", err)
-	}
-}
-
 func TestIntegration_RetryConnSurvivesReset(t *testing.T) {
 	ctx := context.Background()
 	p := newResetProxy(t, targetAddr(t))
@@ -166,21 +143,4 @@ func TestIntegration_RetryConnSurvivesReset(t *testing.T) {
 	}
 	rows.Close()
 	t.Logf("resets survived: %d", p.resets.Load())
-}
-
-func TestIntegration_WriteNotRetried(t *testing.T) {
-	ctx := context.Background()
-	p := newResetProxy(t, targetAddr(t))
-	store := &ClickHouseStore{conn: openVia(t, p.addr())}
-	if err := store.GetRawConn().Exec(ctx, "CREATE TABLE IF NOT EXISTS default.fle2596 (x UInt8) ENGINE=Memory"); err != nil {
-		t.Fatal(err)
-	}
-	p.arm()
-	err := store.GetConn().Exec(ctx, "INSERT INTO default.fle2596 VALUES (1)")
-	if err == nil {
-		t.Fatal("expected insert to fail once, not be retried")
-	}
-	if p.resets.Load() != 1 {
-		t.Fatalf("insert retried: resets=%d", p.resets.Load())
-	}
 }

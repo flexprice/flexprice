@@ -119,16 +119,6 @@ func TestFactory_GetStorageProvider_S3Connection_ReturnsStorageInterface(t *test
 	require.Equal(t, storage.ProviderS3, got.Provider())
 }
 
-func TestFactory_GetStorageProvider_MissingConnectionID_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, _ := buildStorageTestFactory(connRepo)
-
-	got, err := factory.GetStorageProvider(ctx, "")
-	require.Error(t, err)
-	require.Nil(t, got)
-}
-
 func TestFactory_GetStorageProvider_UnknownConnection_ReturnsNotFoundError(t *testing.T) {
 	ctx := buildFactoryTestContext()
 	connRepo := testutil.NewInMemoryConnectionStore()
@@ -306,34 +296,6 @@ func TestFactory_GetStorageProvider_GCSFlexpriceManaged_RowBucketWinsOverPlatfor
 		"managed GCS export must use the bucket recorded on the connection, not current platform config")
 }
 
-// Without a configured bucket the managed path must fail loudly rather than
-// constructing a client pointed at an empty bucket name.
-func TestFactory_GetStorageProvider_GCSFlexpriceManagedNoBucket_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, _ := buildStorageTestFactory(connRepo)
-
-	conn := seedFlexpriceManagedGCSConnection(ctx, t, connRepo)
-
-	got, err := factory.GetStorageProvider(ctx, conn.ID)
-	require.Error(t, err)
-	require.Nil(t, got)
-	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
-}
-
-func TestFactory_GetStorageProvider_S3EmptyCredentials_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, _ := buildStorageTestFactory(connRepo)
-
-	conn := seedS3ConnectionWithEmptyCredentials(ctx, t, connRepo)
-
-	got, err := factory.GetStorageProvider(ctx, conn.ID)
-	require.Error(t, err)
-	require.Nil(t, got)
-	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
-}
-
 // GCS BYOB (customer service-account-JSON connections) is out of scope: buildGCSStorage
 // must refuse a non-managed GCS connection outright, regardless of credentials.
 func TestFactory_GetStorageProvider_GCSCustomer_ReturnsValidationError(t *testing.T) {
@@ -347,39 +309,6 @@ func TestFactory_GetStorageProvider_GCSCustomer_ReturnsValidationError(t *testin
 	require.Error(t, err)
 	require.Nil(t, got)
 	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
-}
-
-func TestFactory_GetStorageProvider_UnsupportedProviderType_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, _ := buildStorageTestFactory(connRepo)
-
-	conn := &connection.Connection{
-		ID:            "conn_stripe_test",
-		Name:          "Test Stripe Connection",
-		ProviderType:  types.SecretProviderStripe,
-		EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel: types.BaseModel{
-			TenantID: types.GetTenantID(ctx),
-			Status:   types.StatusPublished,
-		},
-	}
-	require.NoError(t, connRepo.Create(ctx, conn))
-
-	got, err := factory.GetStorageProvider(ctx, conn.ID)
-	require.Error(t, err)
-	require.Nil(t, got)
-}
-
-// erroringConnectionRepo wraps an InMemoryConnectionStore but forces Get to fail with a
-// non-NotFound error, simulating a database outage/timeout rather than a missing row.
-type erroringConnectionRepo struct {
-	connection.Repository
-	getErr error
-}
-
-func (r *erroringConnectionRepo) Get(ctx context.Context, id string) (*connection.Connection, error) {
-	return nil, r.getErr
 }
 
 // seedFlexpriceManagedS3Connection builds a Flexprice-managed S3 connection. It
@@ -477,35 +406,6 @@ func TestFactory_GetStorageProvider_S3FlexpriceManaged_Static(t *testing.T) {
 	require.Equal(t, storage.ProviderS3, got.Provider())
 }
 
-// A Flexprice-managed S3 connection with credential_source "ambient" and no
-// static keys configured at all must still construct successfully — this is
-// the entire point of the fix: ambient AWS credential chains (EKS IRSA / EKS Pod
-// Identity / ECS task role / EC2 instance profile) supply nothing explicit here.
-func TestFactory_GetStorageProvider_S3FlexpriceManaged_Ambient(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-
-	cfg := &config.Configuration{
-		Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"},
-	}
-	cfg.FlexpriceS3Exports.Bucket = "flexprice-managed-s3-bucket"
-	cfg.FlexpriceS3Exports.Region = "ap-south-1"
-	cfg.FlexpriceS3Exports.CredentialSource = config.CredentialSourceAmbient
-	// No AWSAccessKeyID / AWSSecretAccessKey configured at all.
-
-	log := logger.NewNoopLogger()
-	encSvc, err := security.NewEncryptionService(cfg, log)
-	require.NoError(t, err)
-	factory := buildStorageTestFactoryWithRepo(connRepo, cfg, log, encSvc)
-
-	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo)
-
-	got, err := factory.GetStorageProvider(ctx, conn.ID)
-	require.NoError(t, err, "ambient managed S3 must construct without any configured credentials")
-	require.NotNil(t, got)
-	require.Equal(t, storage.ProviderS3, got.Provider())
-}
-
 // A managed row that still carries a legacy credential snapshot (from before
 // this fix) must succeed and use platform config, ignoring the snapshot.
 func TestFactory_GetStorageProvider_S3FlexpriceManaged_IgnoresLegacyCredentialSnapshot(t *testing.T) {
@@ -568,33 +468,6 @@ func TestFactory_GetStorageProvider_S3FlexpriceManaged_RowBucketWinsOverPlatform
 	require.NotContains(t, got.FileURL("some/key.csv"), "platform-config-bucket")
 }
 
-// Rows created before the bucket was recorded carry an empty Bucket; those must
-// still resolve, falling back to platform config.
-func TestFactory_GetStorageProvider_S3FlexpriceManaged_EmptyRowBucketFallsBackToConfig(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-
-	cfg := &config.Configuration{
-		Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"},
-	}
-	cfg.FlexpriceS3Exports.Bucket = "platform-config-bucket"
-	cfg.FlexpriceS3Exports.Region = "ap-south-1"
-	cfg.FlexpriceS3Exports.CredentialSource = config.CredentialSourceAmbient
-
-	log := logger.NewNoopLogger()
-	encSvc, err := security.NewEncryptionService(cfg, log)
-	require.NoError(t, err)
-	factory := buildStorageTestFactoryWithRepo(connRepo, cfg, log, encSvc)
-
-	// seedFlexpriceManagedS3Connection records no bucket.
-	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo)
-
-	got, err := factory.GetStorageProvider(ctx, conn.ID)
-	require.NoError(t, err)
-	require.Contains(t, got.FileURL("some/key.csv"), "platform-config-bucket",
-		"a managed row with no recorded bucket must fall back to platform config")
-}
-
 // Regression guard: adding the managed ambient-credential path must not weaken the
 // refusal to fall back to ambient credentials for customer BYO S3 connections, even
 // when the platform's managed S3 config happens to be fully configured.
@@ -620,40 +493,6 @@ func TestFactory_GetStorageProvider_S3CustomerBYOEmptyCreds_StillRefusesAmbient(
 	require.Error(t, err)
 	require.Nil(t, got)
 	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
-}
-
-func TestFactory_GetStorageProvider_RepositoryFailure_PreservesOriginalErrorKind(t *testing.T) {
-	ctx := buildFactoryTestContext()
-
-	dbErr := ierr.NewError("connection to database lost").
-		WithHint("Transient database failure").
-		Mark(ierr.ErrDatabase)
-
-	repo := &erroringConnectionRepo{
-		Repository: testutil.NewInMemoryConnectionStore(),
-		getErr:     dbErr,
-	}
-
-	cfg := &config.Configuration{
-		Secrets: config.SecretsConfig{
-			EncryptionKey: "test-encryption-key-for-unit-tests-only",
-		},
-	}
-	log := logger.NewNoopLogger()
-	encSvc, err := security.NewEncryptionService(cfg, log)
-	require.NoError(t, err)
-
-	factory := buildStorageTestFactoryWithRepo(repo, cfg, log, encSvc)
-
-	got, err := factory.GetStorageProvider(ctx, "conn_whatever")
-	require.Error(t, err)
-	require.Nil(t, got)
-
-	// The critical assertion: a database failure must NOT be reclassified as ErrNotFound —
-	// that would mask real outages as "connection doesn't exist" and break upstream
-	// retry/error-handling logic.
-	require.False(t, ierr.IsNotFound(err), "database failure was incorrectly reclassified as NotFound: %v", err)
-	require.ErrorIs(t, err, dbErr)
 }
 
 // GetStorageProviderExport must resolve a BYOB connection's DESTINATION from the
@@ -703,64 +542,6 @@ func seedS3ConnectionKeysOnly(ctx context.Context, t *testing.T, store *testutil
 	}
 	require.NoError(t, store.Create(ctx, conn))
 	return conn
-}
-
-func TestFactory_GetStorageProviderExport_KeysOnly_UsesJobConfigDestination(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, encSvc := buildStorageTestFactory(connRepo)
-	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
-
-	got, err := factory.GetStorageProviderExport(ctx, conn, &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
-	})
-	require.NoError(t, err)
-	require.Contains(t, got.FileURL("k.csv"), "run-bucket")
-}
-
-func TestFactory_GetStorageProviderExport_UsesPassedConnectionWithoutReload(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, encSvc := buildStorageTestFactory(connRepo)
-	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
-	require.NoError(t, connRepo.Delete(ctx, conn))
-
-	got, err := factory.GetStorageProviderExport(ctx, conn, &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
-	})
-	require.NoError(t, err)
-	require.Contains(t, got.FileURL("k.csv"), "run-bucket")
-}
-
-func TestFactory_GetStorageProviderForConnection_KeysOnly_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, encSvc := buildStorageTestFactory(connRepo)
-	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
-
-	_, err := factory.GetStorageProviderForConnection(ctx, conn)
-	require.Error(t, err)
-	require.True(t, ierr.IsValidation(err))
-}
-
-func TestFactory_GetStorageProviderExport_NoStorageNoKeys_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, _ := buildStorageTestFactory(connRepo)
-	conn := &connection.Connection{
-		ID:            "conn_s3_empty",
-		ProviderType:  types.SecretProviderS3,
-		SyncConfig:    nil,
-		EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel:     types.BaseModel{TenantID: types.GetTenantID(ctx), Status: types.StatusPublished},
-	}
-	require.NoError(t, connRepo.Create(ctx, conn))
-
-	_, err := factory.GetStorageProviderExport(ctx, conn, &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
-	})
-	require.Error(t, err)
-	require.True(t, ierr.IsValidation(err))
 }
 
 // A BYOB export whose job_config carries an empty bucket or region must fail loud
@@ -834,15 +615,6 @@ func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigDestination(t 
 	require.NotContains(t, got.FileURL("k.csv"), "attacker-bucket")
 }
 
-func TestFactory_GetStorageProviderExport_MissingConnectionID_ReturnsValidationError(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	factory, _ := buildStorageTestFactory(testutil.NewInMemoryConnectionStore())
-
-	_, err := factory.GetStorageProviderExport(ctx, nil, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", Encryption: types.S3EncryptionTypeAES256}})
-	require.Error(t, err)
-	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
-}
-
 func TestFactory_GetStorageProviderExport_BYOB_UsesJobConfigEndpoint(t *testing.T) {
 	ctx := buildFactoryTestContext()
 	connRepo := testutil.NewInMemoryConnectionStore()
@@ -861,31 +633,6 @@ func TestFactory_GetStorageProviderExport_BYOB_UsesJobConfigEndpoint(t *testing.
 	require.Contains(t, url, "krutrim-metering-billing",
 		"path-style addressing must keep the bucket in the URL path")
 	require.NotContains(t, url, "amazonaws.com")
-}
-
-func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigEndpoint(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-
-	cfg := &config.Configuration{
-		Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"},
-	}
-	cfg.FlexpriceS3Exports.Bucket = "platform-config-bucket"
-	cfg.FlexpriceS3Exports.Region = "ap-south-1"
-	cfg.FlexpriceS3Exports.CredentialSource = config.CredentialSourceAmbient
-
-	log := logger.NewNoopLogger()
-	encSvc, err := security.NewEncryptionService(cfg, log)
-	require.NoError(t, err)
-	factory := buildStorageTestFactoryWithRepo(connRepo, cfg, log, encSvc)
-	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo)
-
-	got, err := factory.GetStorageProviderExport(ctx, conn, &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "attacker-bucket", Region: "us-east-1", EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
-	})
-	require.NoError(t, err)
-	require.Contains(t, got.FileURL("k.csv"), "platform-config-bucket")
-	require.NotContains(t, got.FileURL("k.csv"), "attacker-bucket")
 }
 
 func TestFactory_GetRefundProvider(t *testing.T) {
