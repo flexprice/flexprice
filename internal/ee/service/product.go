@@ -160,18 +160,19 @@ func (s *productService) productReferences(
 	}
 
 	// A subscription-only price that was edited also has a child on a subscription; that child is not an override.
-	rootPrices := lo.Filter(priceList.Items, func(p *dto.PriceResponse, _ int) bool {
+	catalogPrices := lo.Filter(priceList.Items, func(p *dto.PriceResponse, _ int) bool {
 		return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN || p.EntityType == types.PRICE_ENTITY_TYPE_ADDON
 	})
-	if len(rootPrices) > 0 {
+	if len(catalogPrices) > 0 {
 		overrides := types.NewNoLimitPriceFilter()
 		overrides.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)
 		overrides.Filters = []*types.FilterCondition{{
 			Field:    lo.ToPtr("parent_price_id"),
 			Operator: lo.ToPtr(types.IN),
 			DataType: lo.ToPtr(types.DataTypeArray),
-			Value: &types.Value{Array: lo.Map(rootPrices, func(p *dto.PriceResponse, _ int) string {
-				return p.ID
+			// An override's parent is the first version of the price, whichever version it was made from.
+			Value: &types.Value{Array: lo.Map(catalogPrices, func(p *dto.PriceResponse, _ int) string {
+				return p.GetRootPriceID()
 			})},
 		}}
 
@@ -180,8 +181,8 @@ func (s *productService) productReferences(
 			return nil, err
 		}
 
-		for _, p := range rootPrices {
-			if count := overridesByRoot[p.ID]; count > 0 {
+		for _, p := range catalogPrices {
+			if count := overridesByRoot[p.GetRootPriceID()]; count > 0 {
 				p.OverrideCount = lo.ToPtr(count)
 			}
 		}

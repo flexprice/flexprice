@@ -310,6 +310,16 @@ func (s *ProductServiceSuite) TestReferences() {
 		s.seedPrice(used.ID, onSubscription("subs_1", overridden.ID))
 	}
 	plain := s.seedPrice(used.ID, func(p *price.Price) { p.EntityID = growth.ID })
+	firstVersion := s.seedPrice(used.ID, func(p *price.Price) {
+		p.EntityID = growth.ID
+		p.EndDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour))
+	})
+	currentVersion := s.seedPrice(used.ID, func(p *price.Price) {
+		p.EntityID = growth.ID
+		p.ParentPriceID = firstVersion.ID
+	})
+	s.seedPrice(used.ID, onSubscription("subs_1", firstVersion.ID))
+	s.seedPrice(used.ID, onSubscription("subs_2", firstVersion.ID))
 	subscriptionOnly := s.seedPrice(used.ID, onSubscription("subs_1", ""))
 	edited := s.seedPrice(used.ID, onSubscription("subs_1", subscriptionOnly.ID))
 
@@ -340,9 +350,10 @@ func (s *ProductServiceSuite) TestReferences() {
 		s.Equal(20, refs.Features.Pagination.Limit)
 
 		pricesByID := lo.KeyBy(refs.Prices.Items, func(p *dto.PriceResponse) string { return p.ID })
-		s.ElementsMatch([]string{overridden.ID, plain.ID, subscriptionOnly.ID, edited.ID}, lo.Keys(pricesByID))
-		s.Equal(4, refs.Prices.Pagination.Total)
+		s.ElementsMatch([]string{overridden.ID, plain.ID, currentVersion.ID, subscriptionOnly.ID, edited.ID}, lo.Keys(pricesByID))
+		s.Equal(5, refs.Prices.Pagination.Total)
 		s.Equal(lo.ToPtr(3), pricesByID[overridden.ID].OverrideCount)
+		s.Equal(lo.ToPtr(2), pricesByID[currentVersion.ID].OverrideCount)
 		s.Nil(pricesByID[plain.ID].OverrideCount)
 		// The edited version of a subscription-only price is its child, not an override of it.
 		s.Nil(pricesByID[subscriptionOnly.ID].OverrideCount)
