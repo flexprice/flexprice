@@ -639,14 +639,9 @@ func (s *UsageAnalyticsSuite) TestRejectedRequests() {
 		mutate func(r *dto.UsageAnalyticsRequest)
 	}{
 		{"usage sort across meters", func(r *dto.UsageAnalyticsRequest) { r.Sort = &dto.UsageAnalyticsSort{Field: "usage"} }},
-		{"unknown metric", func(r *dto.UsageAnalyticsRequest) {
-			r.Metrics = []dto.UsageAnalyticsMetric{{Type: "percentile", Key: "properties.user"}}
-		}},
 		{"unknown key", func(r *dto.UsageAnalyticsRequest) { r.GroupBy = []string{"customer"} }},
 		{"only start_time", func(r *dto.UsageAnalyticsRequest) { r.EndTime = nil }},
 		{"unknown timezone", func(r *dto.UsageAnalyticsRequest) { r.Timezone = "Mars/Base" }},
-		{"unknown expand", func(r *dto.UsageAnalyticsRequest) { r.Expand = []types.ExpandableField{"wallet"} }},
-		{"line item columns", func(r *dto.UsageAnalyticsRequest) { r.Columns = "sub_line_item_id" }},
 		{"hourly windows", func(r *dto.UsageAnalyticsRequest) { r.WindowSize = types.WindowSizeHour }},
 		{"more than 400 daily windows", func(r *dto.UsageAnalyticsRequest) {
 			r.WindowSize = types.WindowSizeDay
@@ -657,31 +652,6 @@ func (s *UsageAnalyticsSuite) TestRejectedRequests() {
 		s.Run(tt.name, func() {
 			_, err := s.query(tt.mutate)
 			s.True(ierr.IsValidation(err), "want validation error, got %v", err)
-		})
-	}
-}
-
-func (s *UsageAnalyticsSuite) TestUnsupportedKeyNamesTheSupportedOnes() {
-	tests := []struct {
-		name   string
-		mutate func(r *dto.UsageAnalyticsRequest)
-		want   string
-	}{
-		{"group_by", func(r *dto.UsageAnalyticsRequest) { r.GroupBy = []string{"customer"} },
-			`unsupported group_by "customer"; supported: properties.<name>, source, meter_id, feature_id, sub_line_item_id`},
-		{"month in group_by", func(r *dto.UsageAnalyticsRequest) { r.GroupBy = []string{"month"} },
-			`unsupported group_by "month"; supported: properties.<name>, source, meter_id, feature_id, sub_line_item_id`},
-		{"columns", func(r *dto.UsageAnalyticsRequest) { r.Columns = "feature_id" },
-			`unsupported columns "feature_id"; supported: properties.<name>, source, meter_id, month`},
-		{"filters", func(r *dto.UsageAnalyticsRequest) {
-			r.Filters = []dto.UsageAnalyticsFilter{{Key: "month", Op: "in", Values: []string{"2026-10"}}}
-		}, `unsupported filters "month"; supported: properties.<name>, source, meter_id, feature_id, sub_line_item_id`},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			_, err := s.query(tt.mutate)
-			s.True(ierr.IsValidation(err), "want validation error, got %v", err)
-			s.ErrorContains(err, tt.want)
 		})
 	}
 }

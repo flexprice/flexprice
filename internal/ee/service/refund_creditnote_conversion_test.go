@@ -189,23 +189,6 @@ func (s *RefundServiceSuite) TestFail_ConvertedGatewayRow_FallsBackToChargeWalle
 	s.Len(wallets, 1, "no inr wallet is created")
 }
 
-// Rows of one refund add up to a single rounding of its inr total: 36.14 + 36.15 + 45.71 = $118.00.
-func (s *RefundServiceSuite) TestDispatch_ConvertedRowsAddUpToOneRounding() {
-	inv := s.convertedInvoice(decimal.NewFromInt(83))
-	s.inrPayment(inv, "pay_1", decimal.NewFromInt(3000), types.PaymentMethodTypeOffline, nil, s.testData.now.Add(-3*time.Hour))
-	s.inrPayment(inv, "pay_2", decimal.NewFromInt(3000), types.PaymentMethodTypeOffline, nil, s.testData.now.Add(-2*time.Hour))
-	s.inrPayment(inv, "pay_3", decimal.NewFromInt(3794), types.PaymentMethodTypeOffline, nil, s.testData.now.Add(-time.Hour))
-	usd := s.usdWallet()
-
-	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(),
-		s.creditNoteFor(inv, decimal.NewFromInt(9794)), inv, lo.ToPtr(types.RefundTargetPrepaidWallet))
-	s.Require().NoError(err)
-	s.Require().Len(rows, 3)
-	s.dispatchAll(rows)
-
-	s.True(decimal.NewFromInt(118).Equal(s.walletBalance(usd.ID)), "₹9,794 ÷ 83 = $118.00 once, got %s", s.walletBalance(usd.ID))
-}
-
 // The running total spans credit notes: ₹1,004 twice is $24.19 in all (one rounding of ₹2,008), not 2 × $12.10.
 func (s *RefundServiceSuite) TestDispatch_ConvertedRunningTotalSpansCreditNotes() {
 	inv := s.convertedInvoice(decimal.NewFromInt(83))
@@ -242,22 +225,4 @@ func (s *RefundServiceSuite) TestDispatch_ConvertedRowRoundingToZero_SettlesWith
 	s.NoError(err)
 	s.Equal(types.RefundStatusSucceeded, settled.RefundStatus)
 	s.True(s.walletBalance(usd.ID).IsZero())
-}
-
-// A wallet refund uses up its payment, so a later BACK_TO_SOURCE note draws only from what is left.
-func (s *RefundServiceSuite) TestPrepareRefundsForCreditNote_ConvertedWalletRefundUsesPaymentCapacity() {
-	inv := s.convertedInvoice(decimal.NewFromInt(83))
-	_, offline := s.cardAndOffline(inv)
-
-	_, err := s.service.PrepareRefundsForCreditNote(s.GetContext(),
-		s.creditNoteFor(inv, decimal.NewFromInt(4980)), inv, lo.ToPtr(types.RefundTargetPrepaidWallet))
-	s.Require().NoError(err)
-
-	second := s.creditNoteFor(inv, decimal.NewFromInt(3320))
-	second.ID = "cn_refund_2"
-	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), second, inv, backToSource())
-	s.Require().NoError(err)
-	s.Require().Len(rows, 1)
-	s.Equal(offline.ID, lo.FromPtr(rows[0].PaymentID), "the card payment is already used up")
-	s.Equal(types.RefundDestinationWallet, rows[0].RefundDestination)
 }

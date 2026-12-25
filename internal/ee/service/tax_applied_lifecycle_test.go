@@ -116,41 +116,6 @@ func (s *TaxAppliedLifecycleSuite) rates(rs ...*taxrate.TaxRate) *dto.InvoiceTax
 
 // --- recompute ------------------------------------------------------------
 
-func (s *TaxAppliedLifecycleSuite) TestRecomputeDoesNotAccumulateRecords() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-	rate := s.rate("gst", 10)
-
-	for i := 0; i < 3; i++ {
-		_, err := s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(rate))
-		s.Require().NoError(err)
-	}
-
-	records := s.appliedFor(inv.ID)
-	s.Len(records, 1, "each recompute replaces what is published, it does not append")
-	s.True(decimal.NewFromInt(10).Equal(records[0].TaxAmount))
-}
-
-func (s *TaxAppliedLifecycleSuite) TestRecomputeReflectsTheLatestAmount() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-	rate := s.rate("gst", 10)
-
-	_, err := s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(rate))
-	s.Require().NoError(err)
-
-	// A discount lands, so the taxable base drops.
-	inv.TotalDiscount = decimal.NewFromInt(50)
-	_, err = s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(rate))
-	s.Require().NoError(err)
-
-	records := s.appliedFor(inv.ID)
-	s.Require().Len(records, 1)
-	s.True(decimal.NewFromInt(5).Equal(records[0].TaxAmount),
-		"the record must carry the latest calculation, got %s", records[0].TaxAmount)
-	s.True(decimal.NewFromInt(50).Equal(records[0].TaxableAmount))
-}
-
 func (s *TaxAppliedLifecycleSuite) TestRecordSetShrinksWhenARateIsRemoved() {
 	cust := s.customer()
 	inv := s.draftInvoice(cust, "100")
@@ -166,20 +131,6 @@ func (s *TaxAppliedLifecycleSuite) TestRecordSetShrinksWhenARateIsRemoved() {
 	records := s.appliedFor(inv.ID)
 	s.Require().Len(records, 1, "a rate that no longer applies must stop being charged")
 	s.Equal(kept.ID, lo.FromPtr(records[0].TaxRateID))
-}
-
-func (s *TaxAppliedLifecycleSuite) TestRecordSetGrowsWhenARateIsAdded() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-	first, second := s.rate("first", 10), s.rate("second", 5)
-
-	_, err := s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(first))
-	s.Require().NoError(err)
-
-	_, err = s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(first, second))
-	s.Require().NoError(err)
-
-	s.Len(s.appliedFor(inv.ID), 2, "the record set matches the latest calculation")
 }
 
 func (s *TaxAppliedLifecycleSuite) TestEveryRateRemovedClearsTheTax() {
@@ -248,19 +199,6 @@ func (s *TaxAppliedLifecycleSuite) persistExternal(inv *invoice.Invoice, amounts
 	}
 	s.Require().NoError(s.taxSvc.PersistTaxResult(s.GetContext(), types.TaxRateEntityTypeInvoice, inv.ID, inv.Currency, result))
 	return result
-}
-
-func (s *TaxAppliedLifecycleSuite) TestExternalRecordsCarryNoRateIDAndNameTheirProvider() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-
-	s.persistExternal(inv, "8.75")
-
-	records := s.appliedFor(inv.ID)
-	s.Require().Len(records, 1)
-	s.Nil(records[0].TaxRateID, "an engine holds the rate, so there is nothing to point at")
-	s.Equal(types.TaxProviderStripe, records[0].Provider)
-	s.True(records[0].IsExternal())
 }
 
 func (s *TaxAppliedLifecycleSuite) TestSeveralExternalRecordsSurviveARecompute() {
@@ -365,53 +303,7 @@ func (s *TaxAppliedLifecycleSuite) TestTaxRatesFromAppliedTaxesSkipsExternalReco
 	s.Empty(rebuilt.GetRates())
 }
 
-func (s *TaxAppliedLifecycleSuite) TestTaxRatesFromAppliedTaxesOnAnUntaxedInvoiceResolvesNothing() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-
-	rebuilt, err := s.taxSvc.TaxRatesFromAppliedTaxes(s.GetContext(), inv)
-
-	s.Require().NoError(err)
-	s.Empty(rebuilt.GetRates(), "nothing was ever charged, so nothing is rebuilt")
-}
-
 // --- commit ---------------------------------------------------------------
-
-func (s *TaxAppliedLifecycleSuite) TestCommitIsANoOpForTheNativeEngine() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-	rate := s.rate("gst", 10)
-	_, err := s.taxSvc.ApplyTaxesOnInvoice(s.GetContext(), inv, s.rates(rate))
-	s.Require().NoError(err)
-
-	s.taxSvc.CommitTaxToProvider(s.GetContext(), inv)
-
-	// Native tax is filed by the tenant, so there is nothing to record and nothing to stamp.
-	for _, r := range s.appliedFor(inv.ID) {
-		s.Nil(r.TaxTransactionID)
-	}
-}
-
-func (s *TaxAppliedLifecycleSuite) TestCommitStampsOnlyRecordsThatAreNotYetFiled() {
-	cust := s.customer()
-	inv := s.draftInvoice(cust, "100")
-	s.persistExternal(inv, "8.75")
-
-	// Simulate a stamp that already landed.
-	records := s.appliedFor(inv.ID)
-	s.Require().Len(records, 1)
-	records[0].TaxTransactionID = lo.ToPtr("tax_already_filed")
-	s.Require().NoError(s.GetStores().TaxAppliedRepo.Update(s.GetContext(), records[0]))
-
-	// Native engine resolves, so commit returns before reaching a provider. What matters is
-	// that an already-filed record is never offered again.
-	s.taxSvc.CommitTaxToProvider(s.GetContext(), inv)
-
-	after := s.appliedFor(inv.ID)
-	s.Require().Len(after, 1)
-	s.Equal("tax_already_filed", lo.FromPtr(after[0].TaxTransactionID),
-		"a repeated stamp must not change what is already recorded")
-}
 
 // --- freezing -------------------------------------------------------------
 

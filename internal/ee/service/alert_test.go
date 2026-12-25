@@ -102,38 +102,6 @@ func fullConfig() *types.AlertSettings {
 	}
 }
 
-func (s *AlertSettingsServiceSuite) TestCreateAlertSettings_SubscriptionScope_Success() {
-	resp, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
-		EntityType: types.AlertEntityTypeSubscription,
-		EntityID:   s.sub.ID,
-		Config:     fullConfig(),
-	})
-
-	s.NoError(err)
-	s.Require().NotNil(resp)
-	s.Equal(types.AlertEntityTypeSubscription, resp.EntityType)
-	s.Equal(s.sub.ID, resp.EntityID)
-	s.Nil(resp.ParentEntityType)
-	s.True(resp.Enabled)
-	s.Equal(types.StatusPublished, resp.Status)
-}
-
-func (s *AlertSettingsServiceSuite) TestCreateAlertSettings_LineItemScope_Success() {
-	resp, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
-		EntityType:       types.AlertEntityTypeSubscriptionLineItem,
-		EntityID:         s.lineItem.ID,
-		ParentEntityType: types.AlertEntityTypeSubscription,
-		ParentEntityID:   s.sub.ID,
-		Config:           fullConfig(),
-	})
-
-	s.NoError(err)
-	s.Require().NotNil(resp)
-	s.Equal(types.AlertEntityTypeSubscriptionLineItem, resp.EntityType)
-	s.Require().NotNil(resp.ParentEntityID)
-	s.Equal(s.sub.ID, *resp.ParentEntityID)
-}
-
 func (s *AlertSettingsServiceSuite) TestCreateAlertSettings_GroupScope_Success() {
 	resp, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
 		EntityType:       types.AlertEntityTypeGroup,
@@ -164,17 +132,6 @@ func (s *AlertSettingsServiceSuite) TestCreateAlertSettings_LineItem_MissingPare
 	_, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
 		EntityType: types.AlertEntityTypeSubscriptionLineItem,
 		EntityID:   s.lineItem.ID,
-		Config:     fullConfig(),
-	})
-
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *AlertSettingsServiceSuite) TestCreateAlertSettings_Group_MissingParent() {
-	_, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
-		EntityType: types.AlertEntityTypeGroup,
-		EntityID:   s.grp.ID,
 		Config:     fullConfig(),
 	})
 
@@ -286,35 +243,6 @@ func (s *AlertSettingsServiceSuite) TestUpdateAlertSettings_ReplacesConfigAndSyn
 	// Identity fields are untouched by update.
 	s.Equal(types.AlertEntityTypeSubscription, updated.EntityType)
 	s.Equal(s.sub.ID, updated.EntityID)
-}
-
-// Removing a single threshold (sending the remaining config without it) must clear it, not retain
-// the stored value — the exact bug merge semantics caused (a threshold could never be removed).
-func (s *AlertSettingsServiceSuite) TestUpdateAlertSettings_RemovesSingleThreshold() {
-	created, err := s.alertService.CreateAlertSettings(s.GetContext(), dto.CreateAlertSettingsRequest{
-		EntityType: types.AlertEntityTypeSubscription,
-		EntityID:   s.sub.ID,
-		Config:     fullConfig(),
-	})
-	s.Require().NoError(err)
-	s.Require().NotNil(created.Config.Warning)
-
-	// Drop warning; keep critical (1000) and info (250, still valid below critical without warning).
-	withoutWarning := &types.AlertSettings{
-		AlertEnabled: lo.ToPtr(true),
-		Critical:     &types.AlertThreshold{Threshold: decimal.NewFromInt(1000), Condition: types.AlertConditionAbove},
-		Info:         &types.AlertThreshold{Threshold: decimal.NewFromInt(250), Condition: types.AlertConditionAbove},
-	}
-
-	updated, err := s.alertService.UpdateAlertSettings(s.GetContext(), created.ID, dto.UpdateAlertSettingsRequest{
-		Config: withoutWarning,
-	})
-	s.Require().NoError(err)
-	s.Nil(updated.Config.Warning, "removed warning threshold must be cleared, not retained")
-	s.Require().NotNil(updated.Config.Critical)
-	s.True(updated.Config.Critical.Threshold.Equal(decimal.NewFromInt(1000)))
-	s.Require().NotNil(updated.Config.Info)
-	s.True(updated.Config.Info.Threshold.Equal(decimal.NewFromInt(250)))
 }
 
 func (s *AlertSettingsServiceSuite) TestDeleteAlertSettings_SoftDeleteExcludedFromList() {

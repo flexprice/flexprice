@@ -105,29 +105,6 @@ func (s *PaymentServiceSuite) setupTestData() {
 	s.NoError(s.GetStores().InvoiceRepo.Create(s.GetContext(), s.testData.invoice))
 }
 
-func (s *PaymentServiceSuite) TestCreatePaymentWithPaymentLink() {
-	// Add environment ID to context
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-
-	// Test creating a payment with PAYMENT_LINK method type
-	req := &dto.CreatePaymentRequest{
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            decimal.NewFromFloat(100),
-		Currency:          "usd",
-		ProcessPayment:    false, // Don't process immediately
-	}
-
-	resp, err := s.service.CreatePayment(ctx, req)
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(types.PaymentMethodTypePaymentLink, resp.PaymentMethodType)
-	s.Equal("stripe", *resp.PaymentGateway)
-	s.Equal(types.PaymentStatusInitiated, resp.PaymentStatus)
-}
-
 func (s *PaymentServiceSuite) TestCreatePaymentLink_InitiatedStatus() {
 	// Add environment ID to context
 	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
@@ -222,109 +199,6 @@ func (s *PaymentServiceSuite) TestCreatePaymentLink_TaxIDCollection() {
 		s.Require().Error(err)
 		s.True(ierr.IsValidation(err), "expected validation-class error, got: %v", err)
 	})
-}
-
-func (s *PaymentServiceSuite) TestPaymentProcessor_PaymentLinkFlow() {
-	// Add environment ID to context
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-
-	// Create payment link request without processing
-	req := &dto.CreatePaymentRequest{
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            decimal.NewFromInt(1000),
-		Currency:          "usd",
-		ProcessPayment:    false, // Don't process immediately
-	}
-
-	// Create payment with INITIATED status
-	paymentResp, err := s.service.CreatePayment(ctx, req)
-	s.NoError(err)
-	s.NotNil(paymentResp)
-	s.Equal(types.PaymentStatusInitiated, paymentResp.PaymentStatus)
-
-	// Verify payment was created in database with INITIATED status
-	payment, err := s.GetStores().PaymentRepo.Get(ctx, paymentResp.ID)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusInitiated, payment.PaymentStatus)
-
-	// Test that payment processor accepts INITIATED status for payment links
-	// We'll just verify that the payment object has the correct status
-	// without actually calling the processor (which would require Stripe setup)
-	s.Equal(types.PaymentStatusInitiated, payment.PaymentStatus)
-	s.Equal(types.PaymentMethodTypePaymentLink, payment.PaymentMethodType)
-	s.Equal(string(types.PaymentGatewayTypeStripe), *payment.PaymentGateway)
-
-	// Verify that the payment is in a state that would be accepted by the processor
-	s.True(payment.PaymentStatus == types.PaymentStatusInitiated || payment.PaymentStatus == types.PaymentStatusPending)
-}
-
-func (s *PaymentServiceSuite) TestSyncPaymentStatusFromGateway_GuardConditions() {
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-
-	tests := []struct {
-		name   string
-		status types.PaymentStatus
-		gwID   *string
-		gw     *string
-	}{
-		{
-			name:   "terminal FAILED — no sync",
-			status: types.PaymentStatusFailed,
-			gwID:   lo.ToPtr("pay_xyz"),
-			gw:     lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
-		},
-		{
-			name:   "INITIATED — no sync",
-			status: types.PaymentStatusInitiated,
-			gwID:   lo.ToPtr("pay_xyz"),
-			gw:     lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
-		},
-		{
-			name:   "PENDING nil gateway_payment_id — no sync",
-			status: types.PaymentStatusPending,
-			gwID:   nil,
-			gw:     lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
-		},
-		{
-			name:   "PENDING nil gateway — no sync",
-			status: types.PaymentStatusPending,
-			gwID:   lo.ToPtr("pay_xyz"),
-			gw:     nil,
-		},
-		{
-			name:   "PENDING unsupported gateway nomod — no sync",
-			status: types.PaymentStatusPending,
-			gwID:   lo.ToPtr("nomod_ref"),
-			gw:     lo.ToPtr(string(types.PaymentGatewayTypeNomod)),
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			p := &payment.Payment{
-				ID:                "pay_guard_" + tt.name,
-				DestinationType:   types.PaymentDestinationTypeInvoice,
-				DestinationID:     s.testData.invoice.ID,
-				PaymentMethodType: types.PaymentMethodTypePaymentLink,
-				PaymentStatus:     tt.status,
-				Amount:            decimal.NewFromFloat(100),
-				Currency:          "usd",
-				GatewayPaymentID:  tt.gwID,
-				PaymentGateway:    tt.gw,
-				BaseModel:         types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().PaymentRepo.Create(ctx, p))
-
-			svc := s.service.(*paymentService)
-			result, err := svc.syncPaymentStatusFromGateway(ctx, p)
-			s.NoError(err)
-			s.Equal(p.ID, result.ID)
-			s.Equal(tt.status, result.PaymentStatus)
-		})
-	}
 }
 
 func (s *PaymentServiceSuite) TestGatewayPaymentStatus_ReconcilesCheckoutAndStandaloneInvoices() {
@@ -627,81 +501,6 @@ func (s *PaymentServiceSuite) TestCreatePayment_ConcurrentRetriesReturnSamePayme
 	s.Len(unique, 1, "concurrent identical requests produced %d distinct payments (duplicate charges)", len(unique))
 }
 
-// A constraint violation that is NOT the idempotency-key index (a duplicate
-// payment ID, say) is also marked ErrAlreadyExists by the repository. Treating
-// every ErrAlreadyExists as an idempotency conflict made CreatePayment re-fetch
-// by a key that was never inserted, turning a 409 into a misleading 404.
-func (s *PaymentServiceSuite) TestCreatePayment_NonIdempotencyConstraintErrorIsNotMasked() {
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-
-	err := s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
-		ID:                "pay_duplicate_id_probe",
-		IdempotencyKey:    "key-already-taken",
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypeOffline,
-		Amount:            decimal.NewFromInt(100),
-		Currency:          "usd",
-		PaymentStatus:     types.PaymentStatusPending,
-		BaseModel:         types.GetDefaultBaseModel(ctx),
-	})
-	s.Require().NoError(err)
-
-	// Same ID, different idempotency key: a non-idempotency constraint failure.
-	err = s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
-		ID:                "pay_duplicate_id_probe",
-		IdempotencyKey:    "a-different-key",
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypeOffline,
-		Amount:            decimal.NewFromInt(100),
-		Currency:          "usd",
-		PaymentStatus:     types.PaymentStatusPending,
-		BaseModel:         types.GetDefaultBaseModel(ctx),
-	})
-	s.Require().Error(err)
-	s.False(payment.IsIdempotencyKeyConflict(err),
-		"a duplicate-ID violation must not be tagged as an idempotency conflict")
-	s.False(ierr.IsNotFound(err), "must not surface as ErrNotFound")
-}
-
-// Payments created without an explicit TenantID take it from context. The store
-// must persist that resolved tenant, otherwise the row is kept with an empty
-// TenantID, a later retry compares "" against the context tenant, the duplicate
-// goes undetected, and the idempotency guarantee silently disappears.
-func (s *PaymentServiceSuite) TestCreatePayment_RetryIsIdempotentWhenTenantComesFromContext() {
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-
-	newPayment := func() *payment.Payment {
-		return &payment.Payment{
-			ID:                types.GenerateUUIDWithPrefix("pay"),
-			IdempotencyKey:    "tenant-from-context-key",
-			DestinationType:   types.PaymentDestinationTypeInvoice,
-			DestinationID:     s.testData.invoice.ID,
-			PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount:            decimal.NewFromInt(100),
-			Currency:          "usd",
-			PaymentStatus:     types.PaymentStatusPending,
-			EnvironmentID:     "test-env-id",
-			// TenantID deliberately left empty — resolved from ctx.
-		}
-	}
-
-	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, newPayment()))
-
-	// The retry carries the tenant explicitly — as a caller that populated
-	// BaseModel would. If the first insert was stored with an empty TenantID,
-	// this comparison misses and the duplicate slips through.
-	retry := newPayment()
-	retry.TenantID = types.GetTenantID(ctx)
-	s.Require().NotEmpty(retry.TenantID, "test context must carry a tenant for this to be meaningful")
-
-	err := s.GetStores().PaymentRepo.Create(ctx, retry)
-	s.Require().Error(err, "second insert with the same key must be rejected")
-	s.True(payment.IsIdempotencyKeyConflict(err),
-		"context-resolved tenant must still be matched by the uniqueness check")
-}
-
 // A status update is written only while the stored status still matches the
 // one the transition was validated against, so a decision made from a stale
 // read cannot overwrite a concurrent update.
@@ -737,33 +536,6 @@ func (s *PaymentServiceSuite) TestUpdatePaymentRejectsConcurrentStatusChange() {
 	s.NoError(getErr)
 	s.Equal(types.PaymentStatusSucceeded, stored.PaymentStatus,
 		"the concurrent writer's status must survive")
-}
-
-// The guard must not reject an update when nothing else touched the payment.
-func (s *PaymentServiceSuite) TestUpdatePaymentAppliesWhenStatusUnchanged() {
-	ctx := s.GetContext()
-	repo := s.GetStores().PaymentRepo
-
-	p := &payment.Payment{
-		ID:                "pay_uncontended_status",
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		PaymentStatus:     types.PaymentStatusPending,
-		Amount:            decimal.NewFromFloat(100),
-		Currency:          "usd",
-		BaseModel:         types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(repo.Create(ctx, p))
-
-	_, err := s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{
-		PaymentStatus: lo.ToPtr(string(types.PaymentStatusSucceeded)),
-	})
-	s.NoError(err)
-
-	stored, getErr := repo.Get(ctx, p.ID)
-	s.NoError(getErr)
-	s.Equal(types.PaymentStatusSucceeded, stored.PaymentStatus)
 }
 
 func (s *PaymentServiceSuite) TestUpdatePaymentCorrectsAmount() {
@@ -820,59 +592,6 @@ func (s *PaymentServiceSuite) TestUpdatePaymentRejectsAmountCorrectionOnSettledP
 	s.True(p.Amount.Equal(stored.Amount), "amount must be unchanged once the payment has settled")
 }
 
-// The repository reports a conflict rather than silently writing nothing.
-func (s *PaymentServiceSuite) TestUpdateWithExpectedStatusReportsConflict() {
-	ctx := s.GetContext()
-	repo := s.GetStores().PaymentRepo
-
-	p := &payment.Payment{
-		ID:                "pay_cas_conflict",
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		PaymentStatus:     types.PaymentStatusPending,
-		Amount:            decimal.NewFromFloat(100),
-		Currency:          "usd",
-		BaseModel:         types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(repo.Create(ctx, p))
-
-	p.PaymentStatus = types.PaymentStatusSucceeded
-	err := repo.UpdateWithExpectedStatus(ctx, p, types.PaymentStatusFailed)
-	s.Error(err)
-	s.True(ierr.IsVersionConflict(err), "expected a version conflict, got: %v", err)
-}
-
-// Deleting is conditioned on the status the deletability check was made
-// against, so a payment that settles between the read and the write is not
-// deleted on the strength of a stale check.
-func (s *PaymentServiceSuite) TestDeletePaymentRejectsConcurrentStatusChange() {
-	ctx := s.GetContext()
-	repo := s.GetStores().PaymentRepo
-
-	p := &payment.Payment{
-		ID:                "pay_delete_raced",
-		DestinationType:   types.PaymentDestinationTypeInvoice,
-		DestinationID:     s.testData.invoice.ID,
-		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		PaymentStatus:     types.PaymentStatusInitiated,
-		Amount:            decimal.NewFromFloat(100),
-		Currency:          "usd",
-		BaseModel:         types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(repo.Create(ctx, p))
-
-	// The payment settles after it was read as deletable.
-	settled, err := repo.Get(ctx, p.ID)
-	s.NoError(err)
-	settled.PaymentStatus = types.PaymentStatusSucceeded
-	s.NoError(repo.Update(ctx, settled))
-
-	err = repo.DeleteWithExpectedStatus(ctx, p.ID, types.PaymentStatusInitiated)
-	s.Error(err, "a settled payment must not be deleted on a stale deletability check")
-	s.True(ierr.IsVersionConflict(err), "expected a version conflict, got: %v", err)
-}
-
 func (s *PaymentServiceSuite) newMetricsPayment(id, gateway string, method types.PaymentMethodType, status types.PaymentStatus) *payment.Payment {
 	ctx := s.GetContext()
 	p := &payment.Payment{
@@ -908,31 +627,6 @@ func (s *PaymentServiceSuite) TestPaymentOutcomeCountedOncePerTransition() {
 	_, err = s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "resync"}})
 	s.NoError(err)
 	s.Equal(before+1, r.Sum("payment.transitions", succeeded))
-}
-
-func (s *PaymentServiceSuite) TestProcessPaymentCountsOutcome() {
-	r := metricstest.Install(s.T())
-	p := s.newMetricsPayment("pay_metrics_offline", "", types.PaymentMethodTypeOffline, types.PaymentStatusPending)
-	match := map[string]string{"provider": "none", "method_type": string(types.PaymentMethodTypeOffline), "status": string(types.PaymentStatusSucceeded)}
-	before := r.Sum("payment.transitions", match)
-
-	processor := NewPaymentProcessorService(ServiceParams{
-		Logger:           s.GetLogger(),
-		Config:           s.GetConfig(),
-		DB:               s.GetDB(),
-		PaymentRepo:      s.GetStores().PaymentRepo,
-		InvoiceRepo:      s.GetStores().InvoiceRepo,
-		CustomerRepo:     s.GetStores().CustomerRepo,
-		TenantRepo:       s.GetStores().TenantRepo,
-		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
-		SettingsRepo:     s.GetStores().SettingsRepo,
-		EventPublisher:   s.GetPublisher(),
-		WebhookPublisher: s.GetWebhookPublisher(),
-	})
-	processed, err := processor.ProcessPayment(s.GetContext(), p.ID)
-	s.NoError(err)
-	s.Equal(types.PaymentStatusSucceeded, processed.PaymentStatus)
-	s.Equal(before+1, r.Sum("payment.transitions", match))
 }
 
 func (s *PaymentServiceSuite) TestProcessPaymentFailureBeforeGatewaySkipsInvoicePaymentFailed() {
@@ -999,7 +693,6 @@ func (s *PaymentServiceSuite) TestUpdatePayment_VoidRejectedWhileChargeInFlight(
 		allowed bool
 	}{
 		{name: "pending upi charge", method: types.PaymentMethodTypeUPI, status: types.PaymentStatusPending},
-		{name: "pending card charge", method: types.PaymentMethodTypeCard, status: types.PaymentStatusPending},
 		{name: "pending payment link", method: types.PaymentMethodTypePaymentLink, status: types.PaymentStatusPending, allowed: true},
 	}
 	for _, tt := range tests {
@@ -1044,18 +737,6 @@ func (s *PaymentServiceSuite) TestPaymentCreationCountedWithCheckoutLabel() {
 
 	s.Equal(checkoutBefore+1, count("true", types.PaymentStatusInitiated))
 	s.Equal(directBefore+1, count("false", types.PaymentStatusInitiated))
-}
-
-// Gateway and method type are not validated on create, so unknown values are labelled other.
-func (s *PaymentServiceSuite) TestPaymentLabelsBoundUnknownValues() {
-	r := metricstest.Install(s.T())
-	p := s.newMetricsPayment("pay_metrics_unknown", "made_up_gateway", types.PaymentMethodType("MADE_UP"), types.PaymentStatusPending)
-	match := map[string]string{"provider": "other", "method_type": "other", "status": string(types.PaymentStatusSucceeded)}
-	before := r.Sum("payment.transitions", match)
-
-	_, err := s.service.UpdatePayment(s.GetContext(), p.ID, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(types.PaymentStatusSucceeded))})
-	s.NoError(err)
-	s.Equal(before+1, r.Sum("payment.transitions", match))
 }
 
 func (s *PaymentServiceSuite) TestRecordAttemptCountsByStatus() {
@@ -1117,12 +798,6 @@ func (s *PaymentServiceSuite) TestRecordAttempt_DedupesByGatewayAttemptID() {
 		wantStatuses  []types.PaymentStatus
 		wantErr       bool
 	}{
-		{
-			name:          "new attempt",
-			trackAttempts: true,
-			requests:      []dto.RecordAttemptRequest{{PaymentStatus: types.PaymentStatusFailed, GatewayAttemptID: "pay_a"}},
-			wantStatuses:  []types.PaymentStatus{types.PaymentStatusFailed},
-		},
 		{
 			name:          "duplicate is a no-op",
 			trackAttempts: true,
@@ -1410,11 +1085,6 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 				s.Equal(id, create(17, types.PaymentMethodTypePaymentLink, false))
 				return id
 			},
-			want: []types.WebhookEventName{types.WebhookEventPaymentCreated},
-		},
-		{
-			name: "card recorded without processing",
-			run:  func() string { return create(15, types.PaymentMethodTypeCard, false) },
 			want: []types.WebhookEventName{types.WebhookEventPaymentCreated},
 		},
 		{

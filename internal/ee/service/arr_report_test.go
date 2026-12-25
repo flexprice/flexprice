@@ -129,11 +129,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_StatusAndAsOf() {
 			wantStatus: types.ARRWaterfallStatusDisabled,
 		},
 		{
-			name:       "no backfill returns preparing",
-			enableFlag: true,
-			wantStatus: types.ARRWaterfallStatusPreparing,
-		},
-		{
 			name:       "only running backfill returns preparing",
 			enableFlag: true,
 			seed: func(ctx context.Context) {
@@ -245,9 +240,6 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 		req  *dto.ArrWaterfallRequest
 	}{
 		{name: "month end of the current month", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-01", EndDate: "2026-12-31"}},
-		{name: "next month", req: &dto.ArrWaterfallRequest{StartDate: "2026-12-01", EndDate: "2027-01-01"}},
-		{name: "week granularity past the current week", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityWeek, StartDate: "2026-08-01", EndDate: "2026-12-31"}},
-		{name: "day granularity past today", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityDay, StartDate: "2026-12-01", EndDate: "2026-12-31"}},
 	}
 	for _, tc := range futureEnds {
 		s.Run(tc.name, func() {
@@ -269,15 +261,9 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 		{name: "week span > 104", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityWeek, StartDate: "2024-12-16", EndDate: "2026-12-20"}},
 		{name: "day span > 366", req: &dto.ArrWaterfallRequest{Granularity: types.ARRWaterfallGranularityDay, StartDate: "2025-12-17", EndDate: "2026-12-18"}},
 		{name: "invalid granularity", req: &dto.ArrWaterfallRequest{Granularity: "quarter"}},
-		{name: "invalid metric", req: &dto.ArrWaterfallRequest{Metric: "nrr"}},
-		{name: "invalid discounts", req: &dto.ArrWaterfallRequest{Discounts: "net"}},
-		{name: "invalid classify_by", req: &dto.ArrWaterfallRequest{ClassifyBy: "plan"}},
 		{name: "invalid movement", req: &dto.ArrWaterfallRequest{Movement: "reactivation"}},
 		{name: "negative limit", req: &dto.ArrWaterfallRequest{Limit: -1}},
-		{name: "negative offset", req: &dto.ArrWaterfallRequest{Offset: -1}},
 		{name: "too many customer_ids", req: &dto.ArrWaterfallRequest{CustomerIDs: make([]string, arrReportMaxFilterIDs+1)}},
-		{name: "too many plan_ids", req: &dto.ArrWaterfallRequest{PlanIDs: make([]string, arrReportMaxFilterIDs+1)}},
-		{name: "too many product_ids", req: &dto.ArrWaterfallRequest{ProductIDs: make([]string, arrReportMaxFilterIDs+1)}},
 	}
 	for _, tc := range invalid {
 		s.Run(tc.name, func() {

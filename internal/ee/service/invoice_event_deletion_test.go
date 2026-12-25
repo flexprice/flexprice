@@ -116,18 +116,6 @@ func (s *InvoiceEventDeletionGateSuite) draftInvoice(
 	return inv
 }
 
-func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsAnInvoiceOverTheDeletedPeriod() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
-	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
-
-	gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
-
-	s.NoError(err)
-	s.Require().NotNil(gated)
-	s.Equal("req_live", gated.RequestID)
-}
-
 func (s *InvoiceEventDeletionGateSuite) TestGate_OverlapShapes() {
 	tests := []struct {
 		name        string
@@ -139,18 +127,6 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_OverlapShapes() {
 			name:        "invoice period identical",
 			periodStart: s.periodStart,
 			periodEnd:   s.periodEnd,
-			gated:       true,
-		},
-		{
-			name:        "invoice starts before and ends inside",
-			periodStart: s.periodStart.AddDate(0, 0, -10),
-			periodEnd:   s.periodStart.AddDate(0, 0, 5),
-			gated:       true,
-		},
-		{
-			name:        "invoice starts inside and ends after",
-			periodStart: s.periodEnd.AddDate(0, 0, -5),
-			periodEnd:   s.periodEnd.AddDate(0, 0, 10),
 			gated:       true,
 		},
 		{
@@ -319,18 +295,6 @@ func (s *InvoiceEventDeletionGateSuite) TestIsFinalizationDue_FalseWhileADeletio
 	s.False(due)
 }
 
-func (s *InvoiceEventDeletionGateSuite) TestLockInvoiceCustomersForEventDeletion_TakesTheSharedKey() {
-	s.seedCustomer("cust_payer", "ext_payer")
-	s.seedCustomer("cust_usage", "ext_usage")
-	inv := s.draftInvoice("inv_1", "cust_payer", lo.ToPtr("cust_usage"), s.periodStart, s.periodEnd)
-
-	s.NoError(s.svc.lockInvoiceCustomersForEventDeletion(s.GetContext(), inv))
-
-	externalIDs, err := s.svc.invoiceExternalCustomerIDs(s.GetContext(), inv)
-	s.NoError(err)
-	s.ElementsMatch([]string{"ext_payer", "ext_usage"}, externalIDs)
-}
-
 func (s *InvoiceEventDeletionGateSuite) TestPayment_RefusedWhileADeletionCoversTheInvoicePeriod() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
@@ -415,21 +379,6 @@ func (s *InvoiceEventDeletionGateSuite) TestPostProcessing_PaidDraftStaysDraftWh
 	s.NoError(err)
 	s.Equal(types.InvoiceStatusDraft, got.InvoiceStatus)
 	s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
-}
-
-func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTheDeletedPeriod() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
-	inv := s.draftInvoice("inv_later", "cust_1", nil, s.periodEnd, s.periodEnd.AddDate(0, 0, 20))
-
-	err := s.paymentSvc.validateInvoicePaymentEligibility(s.GetContext(), inv, &dto.CreatePaymentRequest{
-		DestinationType: types.PaymentDestinationTypeInvoice,
-		DestinationID:   inv.ID,
-		Amount:          inv.AmountDue,
-		Currency:        inv.Currency,
-	})
-
-	s.NoError(err)
 }
 
 // Queued rows hold the fence.

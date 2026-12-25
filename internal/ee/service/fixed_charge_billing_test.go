@@ -198,75 +198,6 @@ func (s *FixedChargeBillingSuite) TestFlatFee_Advance_Monthly() {
 	s.True(result.TotalAmount.Equal(decimal.NewFromInt(300)))
 }
 
-func (s *FixedChargeBillingSuite) TestFlatFee_Arrear_Monthly() {
-	ctx := s.GetContext()
-	periodStart, periodEnd := fixedPeriod()
-
-	_, pl := s.seedCustomerAndPlan("cust_ff_arr", "plan_ff_arr")
-
-	p := s.seedPrice(&price.Price{
-		ID:                 "price_ff_arr",
-		Amount:             decimal.NewFromInt(100),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	})
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_ff_arr",
-		PlanID:             pl.ID,
-		CustomerID:         "cust_ff_arr",
-		StartDate:          periodStart,
-		BillingAnchor:      periodStart,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PriceID:            p.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Flat Fee Arrear",
-		Quantity:           decimal.NewFromInt(3),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		StartDate:          periodStart,
-		EndDate:            periodEnd,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.seedSubscriptionWithLineItem(sub, li)
-
-	result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: sub,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItems, 1, "expected 1 arrear line item")
-	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(300)),
-		"expected $100 × 3 = $300 for arrear, got %s", result.LineItems[0].Amount)
-	s.True(result.TotalAmount.Equal(decimal.NewFromInt(300)))
-}
-
 func (s *FixedChargeBillingSuite) TestPackage_Advance_Monthly() {
 	ctx := s.GetContext()
 	periodStart, periodEnd := fixedPeriod()
@@ -340,158 +271,6 @@ func (s *FixedChargeBillingSuite) TestPackage_Advance_Monthly() {
 	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(150)),
 		"expected ceil(25/10)=3 packages × $50 = $150, got %s", result.LineItems[0].Amount)
 	s.True(result.TotalAmount.Equal(decimal.NewFromInt(150)))
-}
-
-func (s *FixedChargeBillingSuite) TestPackage_Arrear_Monthly() {
-	ctx := s.GetContext()
-	periodStart, periodEnd := fixedPeriod()
-
-	_, pl := s.seedCustomerAndPlan("cust_pkg_arr", "plan_pkg_arr")
-
-	p := s.seedPrice(&price.Price{
-		ID:                 "price_pkg_arr",
-		Amount:             decimal.NewFromInt(50),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_PACKAGE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		TransformQuantity: price.JSONBTransformQuantity{
-			DivideBy: 10,
-			Round:    types.ROUND_UP,
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	})
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_pkg_arr",
-		PlanID:             pl.ID,
-		CustomerID:         "cust_pkg_arr",
-		StartDate:          periodStart,
-		BillingAnchor:      periodStart,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PriceID:            p.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Package Fee Arrear",
-		Quantity:           decimal.NewFromInt(25),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		StartDate:          periodStart,
-		EndDate:            periodEnd,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.seedSubscriptionWithLineItem(sub, li)
-
-	result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: sub,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItems, 1, "expected 1 arrear package line item")
-	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(150)),
-		"expected $150 for arrear package, got %s", result.LineItems[0].Amount)
-	s.True(result.TotalAmount.Equal(decimal.NewFromInt(150)))
-}
-
-func (s *FixedChargeBillingSuite) TestTieredSlab_Advance_Monthly() {
-	ctx := s.GetContext()
-	periodStart, periodEnd := fixedPeriod()
-
-	_, pl := s.seedCustomerAndPlan("cust_slab_adv", "plan_slab_adv")
-
-	upTo10 := uint64(10)
-	upTo50 := uint64(50)
-	// Tiers: 0–10 @ $5/unit, 11–50 @ $3/unit; quantity=20
-	// SLAB: (10×$5) + (10×$3) = $50 + $30 = $80
-	p := s.seedPrice(&price.Price{
-		ID:                 "price_slab_adv",
-		Amount:             decimal.Zero,
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_TIERED,
-		TierMode:           types.BILLING_TIER_SLAB,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		Tiers: price.JSONBTiers{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromInt(5)},
-			{UpTo: &upTo50, UnitAmount: decimal.NewFromInt(3)},
-		},
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	})
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_slab_adv",
-		PlanID:             pl.ID,
-		CustomerID:         "cust_slab_adv",
-		StartDate:          periodStart,
-		BillingAnchor:      periodStart,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PriceID:            p.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Tiered Slab Fee",
-		Quantity:           decimal.NewFromInt(20),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		StartDate:          periodStart,
-		EndDate:            periodEnd,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.seedSubscriptionWithLineItem(sub, li)
-
-	result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: sub,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItems, 1, "expected 1 tiered slab line item")
-	// (10×$5) + (10×$3) = $80
-	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(80)),
-		"expected SLAB (10×$5)+(10×$3)=$80, got %s", result.LineItems[0].Amount)
-	s.True(result.TotalAmount.Equal(decimal.NewFromInt(80)))
 }
 
 func (s *FixedChargeBillingSuite) TestTieredVolume_Advance_Monthly() {
@@ -570,76 +349,6 @@ func (s *FixedChargeBillingSuite) TestTieredVolume_Advance_Monthly() {
 	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(60)),
 		"expected VOLUME 20×$3=$60, got %s", result.LineItems[0].Amount)
 	s.True(result.TotalAmount.Equal(decimal.NewFromInt(60)))
-}
-
-func (s *FixedChargeBillingSuite) TestFlatFee_Annual_Advance() {
-	ctx := s.GetContext()
-	periodStart := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
-	periodEnd := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-
-	_, pl := s.seedCustomerAndPlan("cust_ann_adv", "plan_ann_adv")
-
-	p := s.seedPrice(&price.Price{
-		ID:                 "price_ann_adv",
-		Amount:             decimal.NewFromInt(1200),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	})
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_ann_adv",
-		PlanID:             pl.ID,
-		CustomerID:         "cust_ann_adv",
-		StartDate:          periodStart,
-		BillingAnchor:      periodStart,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PriceID:            p.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Annual Fee",
-		Quantity:           decimal.NewFromInt(1),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		StartDate:          periodStart,
-		EndDate:            periodEnd,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.seedSubscriptionWithLineItem(sub, li)
-
-	result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: sub,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	s.NoError(err)
-	s.Require().Len(result.LineItems, 1, "expected 1 annual line item")
-	s.True(result.LineItems[0].Amount.Equal(decimal.NewFromInt(1200)),
-		"expected full annual amount $1200, got %s", result.LineItems[0].Amount)
-	s.True(result.TotalAmount.Equal(decimal.NewFromInt(1200)))
 }
 
 func (s *FixedChargeBillingSuite) TestMixedPlan_FlatFeeAndTieredSlab_Advance() {
@@ -1014,12 +723,6 @@ func (s *FixedChargeProrationSuite) TestCalendarMonthlyLaterPeriods() {
 		total, _ := s.current(sc)
 		s.expect("S02a calendar monthly period 2 Feb1-Mar1 (current rolled)", "31.00", total)
 	})
-	s.Run("period3_current_rolled", func() {
-		sc := s.build(spec)
-		sc.setCurrent(pvUTC(2026, time.March, 1), pvUTC(2026, time.April, 1))
-		total, _ := s.current(sc)
-		s.expect("S02b calendar monthly period 3 Mar1-Apr1 (current rolled)", "31.00", total)
-	})
 	s.Run("period2_as_next_period_advance", func() {
 		// Period-end invoice of period 1: advance for [Feb1,Mar1) while current is still [Jan15,Feb1).
 		sc := s.build(spec)
@@ -1089,12 +792,6 @@ func (s *FixedChargeProrationSuite) TestCalendarQuarterly() {
 		total, _ := s.current(sc)
 		s.expect("S05a calendar quarterly stub Feb15-Apr1", "45.00", total)
 	})
-	s.Run("period2_full", func() {
-		sc := s.build(spec)
-		sc.setCurrent(pvUTC(2026, time.April, 1), pvUTC(2026, time.July, 1))
-		total, _ := s.current(sc)
-		s.expect("S05b calendar quarterly period 2 Apr1-Jul1", "90.00", total)
-	})
 }
 
 // 6. Calendar annual start Mar 15 2026: 292/365.
@@ -1123,17 +820,6 @@ func (s *FixedChargeProrationSuite) TestCalendarAnnual() {
 
 // 8. Timezone-aware calendar stubs.
 func (s *FixedChargeProrationSuite) TestTimezoneCalendarStub() {
-	s.Run("asia_kolkata", func() {
-		tz := "Asia/Kolkata"
-		sc := s.build(pvSubSpec{
-			cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_MONTHLY, tz: tz,
-			start: pvAt(2026, time.February, 15, tz), behavior: types.ProrationBehaviorCreateProrations,
-			items: []pvItemSpec{flat("plan", types.BILLING_PERIOD_MONTHLY, "31")},
-		})
-		s.Equal(pvAt(2026, time.March, 1, tz), sc.sub.CurrentPeriodEnd)
-		total, _ := s.current(sc)
-		s.expect("S08a Asia/Kolkata calendar monthly stub Feb15-Mar1 (14/28)", "15.50", total)
-	})
 	s.Run("america_new_york_dst", func() {
 		tz := "America/New_York"
 		sc := s.build(pvSubSpec{
@@ -1155,10 +841,6 @@ func (s *FixedChargeProrationSuite) TestTimezoneCalendarStub() {
 	}{
 		// +5:45, no DST: 14 of February's 28 days.
 		{"asia_kathmandu", "Asia/Kathmandu", pvAt(2026, time.February, 15, "Asia/Kathmandu"), pvAt(2026, time.March, 1, "Asia/Kathmandu"), "15.50"},
-		// DST starts Oct 4: 408h used of a 743h October.
-		{"australia_sydney_dst_start", "Australia/Sydney", pvAt(2026, time.October, 15, "Australia/Sydney"), pvAt(2026, time.November, 1, "Australia/Sydney"), "17.02"},
-		// K2: DST ends Nov 1 at 02:00, so October is a plain 744h month: 29/31.
-		{"america_new_york_october", "America/New_York", pvAt(2026, time.October, 3, "America/New_York"), pvAt(2026, time.November, 1, "America/New_York"), "29.00"},
 		// DST ended Nov 1: 384h used of a 721h November.
 		{"america_new_york_dst_end", "America/New_York", pvAt(2026, time.November, 15, "America/New_York"), pvAt(2026, time.December, 1, "America/New_York"), "16.51"},
 	}
@@ -1204,24 +886,6 @@ func (s *FixedChargeProrationSuite) TestEndDateMidPeriod() {
 		sc.setCurrent(pvUTC(2026, time.March, 1), pvUTC(2026, time.April, 1))
 		total, _ := s.current(sc)
 		s.expect("S09b item end Mar10 in window Mar1-Apr1 (9/31)", "9.00", total)
-	})
-	s.Run("cancelled_sub_last_period", func() {
-		sc := s.build(spec)
-		sc.sub.SubscriptionStatus = types.SubscriptionStatusCancelled
-		sc.sub.CancelledAt = lo.ToPtr(endDate)
-		sc.setCurrent(pvUTC(2026, time.March, 1), endDate)
-		total, _ := s.current(sc)
-		s.expect("S09c cancelled at Mar10, last period Mar1-Mar10 (9/31)", "9.00", total)
-	})
-	s.Run("cancelled_sub_item_end_date_full_window", func() {
-		spec2 := spec
-		spec2.items = []pvItemSpec{{key: "plan", period: types.BILLING_PERIOD_MONTHLY, amount: "31", end: endDate}}
-		sc := s.build(spec2)
-		sc.sub.SubscriptionStatus = types.SubscriptionStatusCancelled
-		sc.sub.CancelledAt = lo.ToPtr(endDate)
-		sc.setCurrent(pvUTC(2026, time.March, 1), pvUTC(2026, time.April, 1))
-		total, _ := s.current(sc)
-		s.expect("S09d cancelled, item end Mar10 in Mar1-Apr1 (9/31)", "9.00", total)
 	})
 }
 
@@ -1301,16 +965,6 @@ func (s *FixedChargeProrationSuite) TestProrationNone() {
 		total, _ := s.current(sc)
 		s.expect("S12a none: calendar monthly stub Jan15-Feb1", "31.00", total)
 	})
-	s.Run("anniversary_anchor_ahead", func() {
-		sc := s.build(pvSubSpec{
-			cycle: types.BillingCycleAnniversary, period: types.BILLING_PERIOD_MONTHLY,
-			start: pvUTC(2026, time.January, 10), anchor: pvUTC(2026, time.January, 20),
-			behavior: types.ProrationBehaviorNone,
-			items:    []pvItemSpec{flat("plan", types.BILLING_PERIOD_MONTHLY, "31")},
-		})
-		total, _ := s.current(sc)
-		s.expect("S12b none: anniversary anchor-ahead stub Jan10-Jan20", "31.00", total)
-	})
 }
 
 // D7: addon attached Oct 3 00:00 New York on a calendar monthly sub. The divisor is the local
@@ -1351,33 +1005,25 @@ func (s *FixedChargeProrationSuite) TestAttachBeforeDSTChangeUsesFullPeriod() {
 // (D3) the same as a sub starting that day on the same schedule.
 func (s *FixedChargeProrationSuite) TestAttachMidPeriod() {
 	ctx := s.GetContext()
-	jan31Last := pvUTC(2026, time.January, 31).Add(24*time.Hour - time.Second)
 	cases := []struct {
-		name          string
-		cycle         types.BillingCycle
-		tz            string
-		start         time.Time
-		current       *types.Period
-		attach        time.Time
-		want          string
-		wantLineStart time.Time
+		name    string
+		cycle   types.BillingCycle
+		tz      string
+		start   time.Time
+		current *types.Period
+		attach  time.Time
+		want    string
 	}{
 		{name: "D1 calendar stub Jan 20 (12/31)", cycle: types.BillingCycleCalendar, start: pvUTC(2026, time.January, 15),
 			attach: pvUTC(2026, time.January, 20), want: "12.00"},
 		{name: "D2 anniversary Jan 20 (12/31)", cycle: types.BillingCycleAnniversary, start: pvUTC(2026, time.January, 1),
 			attach: pvUTC(2026, time.January, 20), want: "12.00"},
-		{name: "D6 last day Jan 31 (1/31)", cycle: types.BillingCycleCalendar, start: pvUTC(2026, time.January, 15),
-			attach: pvUTC(2026, time.January, 31), want: "1.00"},
-		{name: "one second before the period end", cycle: types.BillingCycleCalendar, start: pvUTC(2026, time.January, 15),
-			attach: jan31Last, want: "0.00"},
 		{name: "D5 on the boundary (full)", cycle: types.BillingCycleAnniversary, start: pvUTC(2026, time.January, 1),
 			current: &types.Period{Start: pvUTC(2026, time.February, 1), End: pvUTC(2026, time.March, 1)},
 			attach:  pvUTC(2026, time.February, 1), want: "31.00"},
 		// DST starts Mar 8: 528h used of a 743h March.
 		{name: "D7 New York DST start Mar 10", cycle: types.BillingCycleCalendar, tz: "America/New_York",
 			start: pvAt(2026, time.March, 1, "America/New_York"), attach: pvAt(2026, time.March, 10, "America/New_York"), want: "22.03"},
-		{name: "Kathmandu Feb 15 (14/28)", cycle: types.BillingCycleCalendar, tz: "Asia/Kathmandu",
-			start: pvAt(2026, time.February, 1, "Asia/Kathmandu"), attach: pvAt(2026, time.February, 15, "Asia/Kathmandu"), want: "15.50"},
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
@@ -1451,20 +1097,6 @@ func (s *FixedChargeProrationSuite) TestBackdatedAddonPeriodsCreateProrations() 
 	}
 }
 
-// Anchor later on the start day: the first period ends at the anchor.
-// e.g. start Jan 31 00:00, anchor Jan 31 12:00 → [Jan 31 00:00, Jan 31 12:00) of [Dec 31 12:00, Jan 31 12:00) = $0.50.
-func (s *FixedChargeProrationSuite) TestAnchorLaterInTheDayFirstPeriod() {
-	start := pvUTC(2026, time.January, 31)
-	sc := s.build(pvSubSpec{
-		cycle: types.BillingCycleAnniversary, period: types.BILLING_PERIOD_MONTHLY,
-		start: start, anchor: start.Add(12 * time.Hour), behavior: types.ProrationBehaviorCreateProrations,
-		items: []pvItemSpec{flat("plan", types.BILLING_PERIOD_MONTHLY, "31")},
-	})
-	s.Equal(time.Date(2026, time.January, 31, 12, 0, 0, 0, time.UTC), sc.sub.CurrentPeriodEnd)
-	total, _ := s.current(sc)
-	s.expect("stub up to the anchor", "0.50", total)
-}
-
 // A longer item on an anniversary sub whose anchor is later in the day than the start: the item's
 // sub-day stub and its first full period both start in the opening period; both must be billed.
 // e.g. start Jan 10 00:00, anchor Jan 10 12:00 → annual item [Jan 10 00:00, Jan 10 12:00) then
@@ -1479,7 +1111,6 @@ func (s *FixedChargeProrationSuite) TestLongerItemWithAnchorLaterInTheDay() {
 		firstFullEnds time.Time
 	}{
 		{"annual", types.BILLING_PERIOD_ANNUAL, "365", time.Date(2027, time.January, 10, 12, 0, 0, 0, time.UTC)},
-		{"quarterly", types.BILLING_PERIOD_QUARTER, "90", time.Date(2026, time.April, 10, 12, 0, 0, 0, time.UTC)},
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {

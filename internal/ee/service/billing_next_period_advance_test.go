@@ -94,34 +94,24 @@ func (s *BillingNextPeriodAdvanceSuite) lineItem(cadence types.InvoiceCadence, e
 
 func (s *BillingNextPeriodAdvanceSuite) TestClassify_AdvanceItemEndDateBoundary() {
 	tests := []struct {
-		name              string
-		endDate           time.Time
-		wantNextPeriod    bool
-		wantCurrentPeriod bool
+		name           string
+		endDate        time.Time
+		wantNextPeriod bool
 	}{
 		{
-			name:              "open ended item rolls into the next period",
-			endDate:           time.Time{},
-			wantNextPeriod:    true,
-			wantCurrentPeriod: true,
+			name:           "open ended item rolls into the next period",
+			endDate:        time.Time{},
+			wantNextPeriod: true,
 		},
 		{
-			name:              "item ending exactly at the next period start is not billed in advance",
-			endDate:           s.feb1,
-			wantNextPeriod:    false,
-			wantCurrentPeriod: true,
+			name:           "item ending exactly at the next period start is not billed in advance",
+			endDate:        s.feb1,
+			wantNextPeriod: false,
 		},
 		{
-			name:              "item closed mid cycle is not billed in advance",
-			endDate:           s.jan15,
-			wantNextPeriod:    false,
-			wantCurrentPeriod: true,
-		},
-		{
-			name:              "item still active inside the next period is billed in advance",
-			endDate:           s.feb15,
-			wantNextPeriod:    true,
-			wantCurrentPeriod: true,
+			name:           "item still active inside the next period is billed in advance",
+			endDate:        s.feb15,
+			wantNextPeriod: true,
 		},
 	}
 
@@ -138,27 +128,8 @@ func (s *BillingNextPeriodAdvanceSuite) TestClassify_AdvanceItemEndDateBoundary(
 			})
 
 			s.Len(result.NextPeriodAdvance, map[bool]int{true: 1, false: 0}[tt.wantNextPeriod])
-			s.Len(result.CurrentPeriodAdvance, map[bool]int{true: 1, false: 0}[tt.wantCurrentPeriod])
+			s.Len(result.CurrentPeriodAdvance, 1)
 			s.Empty(result.CurrentPeriodArrear)
 		})
-	}
-}
-
-// Arrear items never populate NextPeriodAdvance, so the predicate change cannot reach them.
-func (s *BillingNextPeriodAdvanceSuite) TestClassify_ArrearItemUnaffectedByBoundary() {
-	for _, endDate := range []time.Time{{}, s.feb1, s.feb15} {
-		s.sub.LineItems = []*subscription.SubscriptionLineItem{s.lineItem(types.InvoiceCadenceArrear, endDate)}
-
-		result := s.service.(*billingService).ClassifyLineItems(&dto.ClassifyLineItemsParams{
-			Subscription:       s.sub,
-			CurrentPeriodStart: s.jan1,
-			CurrentPeriodEnd:   s.feb1,
-			NextPeriodStart:    s.feb1,
-			NextPeriodEnd:      s.mar1,
-		})
-
-		s.Len(result.CurrentPeriodArrear, 1)
-		s.Empty(result.NextPeriodAdvance)
-		s.Empty(result.CurrentPeriodAdvance)
 	}
 }

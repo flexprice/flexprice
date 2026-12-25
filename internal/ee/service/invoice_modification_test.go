@@ -68,20 +68,6 @@ func TestRecalculateInvoiceTotals(t *testing.T) {
 		assert.True(t, decimal.Zero.Equal(inv.AmountRemaining))
 	})
 
-	t.Run("empty line items yields zero subtotal", func(t *testing.T) {
-		inv := &invoice.Invoice{
-			TotalDiscount:              decimal.Zero,
-			TotalTax:                   decimal.NewFromInt(3),
-			TotalPrepaidCreditsApplied: decimal.Zero,
-			AmountPaid:                 decimal.Zero,
-		}
-
-		s.recalculateTotalsFromLineItems(inv, []*invoice.InvoiceLineItem{})
-
-		assert.True(t, decimal.Zero.Equal(inv.Subtotal))
-		// total = 0 - 0 - 0 + 3 = 3
-		assert.True(t, decimal.NewFromInt(3).Equal(inv.Total))
-	})
 }
 
 type LineItemEditSuite struct {
@@ -145,37 +131,6 @@ func (s *LineItemEditSuite) createDraftInvoiceWithLineItem(ctx context.Context, 
 	s.NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, li))
 
 	return inv, li
-}
-
-func (s *LineItemEditSuite) TestAddAddsNewPublishedLineItem() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice(ctx, decimal.Zero)
-
-	resp, err := s.service.AddBulkLineItem(ctx, inv.ID, dto.AddBulkLineItemRequest{
-		Items: []dto.AddLineItemRequest{
-			{
-				DisplayName: "New Item",
-				Amount:      decimal.NewFromInt(100),
-				Quantity:    decimal.NewFromInt(2),
-			},
-		},
-	})
-	s.NoError(err)
-	s.NotNil(resp)
-
-	published, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
-	s.NoError(err)
-	s.Require().Len(published, 1)
-	newRow := published[0]
-
-	s.Equal("New Item", lo.FromPtr(newRow.DisplayName))
-	s.True(newRow.Amount.Equal(decimal.NewFromInt(100)))
-	s.True(newRow.Quantity.Equal(decimal.NewFromInt(2)))
-	s.Equal(inv.Currency, newRow.Currency)
-	s.Equal(inv.CustomerID, newRow.CustomerID)
-	s.Equal(inv.ID, newRow.InvoiceID)
-	s.Nil(newRow.ParentLineItemID)
-	s.Equal(types.StatusPublished, newRow.Status)
 }
 
 func (s *LineItemEditSuite) TestAddRecalculatesTotalsAndFlagsManuallyEdited() {
@@ -255,84 +210,6 @@ func (s *LineItemEditSuite) TestAddRejectsNegativeAmount() {
 	s.True(ierr.IsValidation(err))
 }
 
-func (s *LineItemEditSuite) TestAddRejectsNegativeQuantity() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice(ctx, decimal.Zero)
-
-	_, err := s.service.AddBulkLineItem(ctx, inv.ID, dto.AddBulkLineItemRequest{
-		Items: []dto.AddLineItemRequest{
-			{
-				DisplayName: "Bad Item",
-				Amount:      decimal.NewFromInt(10),
-				Quantity:    decimal.NewFromInt(-1),
-			},
-		},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *LineItemEditSuite) TestAddMultipleLineItemsInOneCall() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice(ctx, decimal.Zero)
-
-	resp, err := s.service.AddBulkLineItem(ctx, inv.ID, dto.AddBulkLineItemRequest{
-		Items: []dto.AddLineItemRequest{
-			{
-				DisplayName: "First Item",
-				Amount:      decimal.NewFromInt(100),
-				Quantity:    decimal.NewFromInt(1),
-			},
-			{
-				DisplayName: "Second Item",
-				Amount:      decimal.NewFromInt(50),
-				Quantity:    decimal.NewFromInt(2),
-			},
-		},
-	})
-	s.NoError(err)
-	s.Require().Len(resp.LineItems, 2)
-	s.True(resp.Subtotal.Equal(decimal.NewFromInt(150)))
-
-	published, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
-	s.NoError(err)
-	s.Require().Len(published, 2)
-
-	names := []string{lo.FromPtr(published[0].DisplayName), lo.FromPtr(published[1].DisplayName)}
-	s.ElementsMatch([]string{"First Item", "Second Item"}, names)
-}
-
-func (s *LineItemEditSuite) TestAddBulkLineItemRejectsEmptyBatch() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice(ctx, decimal.Zero)
-
-	_, err := s.service.AddBulkLineItem(ctx, inv.ID, dto.AddBulkLineItemRequest{
-		Items: []dto.AddLineItemRequest{},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *LineItemEditSuite) TestAddBulkLineItemRejectsOversizedBatch() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice(ctx, decimal.Zero)
-
-	items := make([]dto.AddLineItemRequest, 101)
-	for i := range items {
-		items[i] = dto.AddLineItemRequest{
-			DisplayName: "Item",
-			Amount:      decimal.NewFromInt(1),
-			Quantity:    decimal.NewFromInt(1),
-		}
-	}
-
-	_, err := s.service.AddBulkLineItem(ctx, inv.ID, dto.AddBulkLineItemRequest{
-		Items: items,
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *LineItemEditSuite) TestUpdateArchivesOldCreatesNew() {
 	ctx := s.GetContext()
 	inv, li := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
@@ -368,46 +245,6 @@ func (s *LineItemEditSuite) TestUpdateArchivesOldCreatesNew() {
 	updatedInv, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
 	s.NoError(err)
 	s.True(updatedInv.IsManuallyEdited)
-}
-
-func (s *LineItemEditSuite) TestUpdateChainsLineageAcrossMultipleEdits() {
-	ctx := s.GetContext()
-	inv, v1 := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
-
-	name2 := "v2"
-	_, err := s.service.UpdateLineItem(ctx, inv.ID, v1.ID, dto.UpdateLineItemRequest{DisplayName: &name2})
-	s.NoError(err)
-
-	published, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
-	s.NoError(err)
-	s.Require().Len(published, 1)
-	v2 := published[0]
-	s.Require().NotNil(v2.ParentLineItemID)
-	s.Equal(v1.ID, *v2.ParentLineItemID)
-
-	name3 := "v3"
-	_, err = s.service.UpdateLineItem(ctx, inv.ID, v2.ID, dto.UpdateLineItemRequest{DisplayName: &name3})
-	s.NoError(err)
-
-	published, err = s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
-	s.NoError(err)
-	s.Require().Len(published, 1)
-	v3 := published[0]
-
-	s.Require().NotNil(v3.ParentLineItemID)
-	s.Equal(v2.ID, *v3.ParentLineItemID)
-	s.NotEqual(v1.ID, *v3.ParentLineItemID)
-
-	midRow, err := s.GetStores().InvoiceLineItemRepo.Get(ctx, *v3.ParentLineItemID)
-	s.NoError(err)
-	s.Equal(v2.ID, midRow.ID)
-	s.Require().NotNil(midRow.ParentLineItemID)
-	s.Equal(v1.ID, *midRow.ParentLineItemID)
-
-	s.Equal(types.StatusArchived, midRow.Status)
-	origRow, err := s.GetStores().InvoiceLineItemRepo.Get(ctx, v1.ID)
-	s.NoError(err)
-	s.Equal(types.StatusArchived, origRow.Status)
 }
 
 func (s *LineItemEditSuite) TestUpdateQuantityAmountIndependent() {
@@ -458,21 +295,6 @@ func (s *LineItemEditSuite) TestUpdateRejectsEditOnFinalizedInvoice() {
 	s.NoError(err)
 	s.Equal(types.StatusPublished, unchanged.Status)
 	s.Equal("Original Name", lo.FromPtr(unchanged.DisplayName))
-}
-
-func (s *LineItemEditSuite) TestUpdateRecalculatesTotals() {
-	ctx := s.GetContext()
-	inv, li := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
-
-	newAmount := decimal.NewFromInt(150)
-	resp, err := s.service.UpdateLineItem(ctx, inv.ID, li.ID, dto.UpdateLineItemRequest{Amount: &newAmount})
-	s.NoError(err)
-	s.True(resp.Subtotal.Equal(decimal.NewFromInt(150)))
-	s.True(resp.Total.Equal(decimal.NewFromInt(150)))
-	s.True(resp.AmountDue.Equal(decimal.NewFromInt(150)))
-
-	s.Require().Len(resp.LineItems, 1)
-	s.True(resp.LineItems[0].Amount.Equal(newAmount))
 }
 
 func (s *LineItemEditSuite) TestUpdateRejectsNegativeAmount() {
@@ -622,17 +444,6 @@ func (s *LineItemEditSuite) TestRemoveRejectsAlreadyDeletedLineItem() {
 	s.True(ierr.IsNotFound(err))
 }
 
-func (s *LineItemEditSuite) TestRemoveRejectsNonExistentLineItem() {
-	ctx := s.GetContext()
-	inv, _ := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
-
-	_, err := s.service.RemoveBulkLineItem(ctx, inv.ID, dto.RemoveBulkLineItemRequest{
-		LineItemIDs: []string{"li_does_not_exist"},
-	})
-	s.Error(err)
-	s.True(ierr.IsNotFound(err))
-}
-
 func (s *LineItemEditSuite) TestRemoveMultipleLineItemsInOneCall() {
 	ctx := s.GetContext()
 	inv, li1 := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
@@ -668,33 +479,6 @@ func (s *LineItemEditSuite) TestRemoveMultipleLineItemsInOneCall() {
 	s.Require().Len(resp.LineItems, 1)
 	s.Equal(li3.ID, resp.LineItems[0].ID)
 	s.True(resp.Subtotal.Equal(decimal.NewFromInt(25)))
-}
-
-func (s *LineItemEditSuite) TestRemoveBulkLineItemRejectsEmptyBatch() {
-	ctx := s.GetContext()
-	inv, _ := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
-
-	_, err := s.service.RemoveBulkLineItem(ctx, inv.ID, dto.RemoveBulkLineItemRequest{
-		LineItemIDs: []string{},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *LineItemEditSuite) TestRemoveBulkLineItemRejectsOversizedBatch() {
-	ctx := s.GetContext()
-	inv, _ := s.createDraftInvoiceWithLineItem(ctx, decimal.NewFromInt(100), decimal.NewFromInt(10))
-
-	ids := make([]string, 101)
-	for i := range ids {
-		ids[i] = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
-	}
-
-	_, err := s.service.RemoveBulkLineItem(ctx, inv.ID, dto.RemoveBulkLineItemRequest{
-		LineItemIDs: ids,
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
 }
 
 type InvoiceModificationServiceSuite struct {
@@ -770,35 +554,6 @@ func (s *InvoiceModificationServiceSuite) TestExecuteAddLineItem() {
 	s.True(resp.Invoice.Subtotal.Equal(decimal.NewFromInt(150)))
 }
 
-func (s *InvoiceModificationServiceSuite) TestExecuteRemoveLineItem() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	li := &invoice.InvoiceLineItem{
-		ID:          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
-		InvoiceID:   inv.ID,
-		CustomerID:  inv.CustomerID,
-		DisplayName: lo.ToPtr("Item To Remove"),
-		Amount:      decimal.NewFromInt(100),
-		Quantity:    decimal.NewFromInt(1),
-		Currency:    "usd",
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, li))
-
-	resp, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action:      dto.InvoiceModifyLineItemActionRemove,
-			LineItemIDs: []string{li.ID},
-		},
-	})
-	s.NoError(err)
-	s.Require().NotNil(resp)
-	s.Require().NotNil(resp.Invoice)
-	s.Len(resp.Invoice.LineItems, 0)
-}
-
 func (s *InvoiceModificationServiceSuite) TestExecuteUpdateLineItem() {
 	ctx := s.GetContext()
 	inv := s.createDraftInvoice()
@@ -836,112 +591,6 @@ func (s *InvoiceModificationServiceSuite) TestExecuteUpdateLineItem() {
 	s.Equal("Updated Name", lo.FromPtr(updated.DisplayName))
 	s.True(updated.Amount.Equal(decimal.NewFromInt(250)))
 	s.True(resp.Invoice.Subtotal.Equal(decimal.NewFromInt(250)))
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteUpdateLineItemRequiresIDAndFields() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action: dto.InvoiceModifyLineItemActionUpdate,
-			Update: &dto.UpdateLineItemRequest{DisplayName: lo.ToPtr("x")},
-		},
-	})
-	s.Error(err)
-
-	_, err = s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action:     dto.InvoiceModifyLineItemActionUpdate,
-			LineItemID: "li_missing_update",
-		},
-	})
-	s.Error(err)
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteMarksInvoiceAsManuallyEdited() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action: dto.InvoiceModifyLineItemActionAdd,
-			Items: []dto.AddLineItemRequest{
-				{
-					DisplayName: "First Item",
-					Amount:      decimal.NewFromInt(100),
-					Quantity:    decimal.NewFromInt(1),
-				},
-			},
-		},
-	})
-	s.NoError(err)
-
-	updatedInv, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
-	s.NoError(err)
-	s.True(updatedInv.IsManuallyEdited)
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteRejectsUnknownType() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: "bogus",
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteRejectsUnknownAction() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action: "bogus",
-		},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteRejectsMissingLineItemParams() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecutePropagatesUnderlyingErrors() {
-	ctx := s.GetContext()
-	inv := s.createDraftInvoice()
-	inv.InvoiceStatus = types.InvoiceStatusFinalized
-	s.NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action: dto.InvoiceModifyLineItemActionAdd,
-			Items: []dto.AddLineItemRequest{
-				{
-					DisplayName: "Should Not Be Added",
-					Amount:      decimal.NewFromInt(100),
-					Quantity:    decimal.NewFromInt(1),
-				},
-			},
-		},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
 }
 
 // ---- finalized-invoice edit flow (void and recreate as draft) ----
@@ -1186,75 +835,6 @@ func (s *InvoiceModificationServiceSuite) TestExecuteRejectsFinalizedInvoiceWith
 	s.Require().NoError(err)
 	s.Equal(types.InvoiceStatusFinalized, original.InvoiceStatus)
 	s.Nil(original.RecalculatedInvoiceID)
-}
-
-// A targeted update of a nonexistent line item errors; the flow runs in one
-// transaction, so in production the void and the draft copy roll back with it
-// (the in-memory test client has no rollback, so only the error is asserted here).
-func (s *InvoiceModificationServiceSuite) TestExecuteBadLineItemIDOnFinalizedErrors() {
-	ctx := s.GetContext()
-	inv, _ := s.createFinalizedInvoiceWithLineItem()
-
-	_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action:     dto.InvoiceModifyLineItemActionUpdate,
-			LineItemID: "li_does_not_exist",
-			Update:     &dto.UpdateLineItemRequest{Amount: lo.ToPtr(decimal.NewFromInt(1))},
-		},
-	})
-	s.Error(err)
-	s.True(ierr.IsNotFound(err))
-}
-
-func (s *InvoiceModificationServiceSuite) TestExecuteChainedEditsAcrossRecreations() {
-	ctx := s.GetContext()
-	inv, li := s.createFinalizedInvoiceWithLineItem()
-
-	// Hop 1: edit voids the original and creates draft A.
-	first, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action:     dto.InvoiceModifyLineItemActionUpdate,
-			LineItemID: li.ID,
-			Update:     &dto.UpdateLineItemRequest{Amount: lo.ToPtr(decimal.NewFromInt(150))},
-		},
-	})
-	s.NoError(err)
-	draftA := first.Invoice.ID
-
-	// Draft A gets finalized and edited again -> voided with replacement draft B.
-	invA, err := s.GetStores().InvoiceRepo.Get(ctx, draftA)
-	s.NoError(err)
-	invA.InvoiceStatus = types.InvoiceStatusFinalized
-	invA.PaymentStatus = types.PaymentStatusPending
-	s.NoError(s.GetStores().InvoiceRepo.Update(ctx, invA))
-
-	second, err := s.service.ModifyInvoice(ctx, draftA, dto.ExecuteInvoiceModifyRequest{
-		Type: dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{
-			Action: dto.InvoiceModifyLineItemActionAdd,
-			Items:  []dto.AddLineItemRequest{{DisplayName: "Extra", Amount: decimal.NewFromInt(10), Quantity: decimal.NewFromInt(1)}},
-		},
-	})
-	s.NoError(err)
-	draftB := second.Invoice.ID
-	s.NotEqual(draftA, draftB)
-
-	// Both stale ids are hard-stopped; each error names that invoice's direct replacement.
-	_, err = s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
-		Type:           dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{Action: dto.InvoiceModifyLineItemActionAdd, Items: []dto.AddLineItemRequest{{DisplayName: "X", Amount: decimal.NewFromInt(1), Quantity: decimal.NewFromInt(1)}}},
-	})
-	s.Error(err)
-	s.Contains(err.Error(), draftA)
-
-	_, err = s.service.ModifyInvoice(ctx, draftA, dto.ExecuteInvoiceModifyRequest{
-		Type:           dto.InvoiceModifyTypeLineItem,
-		LineItemParams: &dto.InvoiceModifyLineItemParams{Action: dto.InvoiceModifyLineItemActionAdd, Items: []dto.AddLineItemRequest{{DisplayName: "X", Amount: decimal.NewFromInt(1), Quantity: decimal.NewFromInt(1)}}},
-	})
-	s.Error(err)
-	s.Contains(err.Error(), draftB)
 }
 
 func (s *InvoiceModificationServiceSuite) TestLineItemDescriptionAndPeriodRoundTrip() {

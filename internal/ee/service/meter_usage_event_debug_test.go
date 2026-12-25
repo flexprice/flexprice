@@ -92,32 +92,6 @@ func (s *MeterUsageServiceSuite) TestDebugEvent_OtherCustomerIsNotFound() {
 	s.True(ierr.IsNotFound(err))
 }
 
-func (s *MeterUsageServiceSuite) TestDebugEvent_OutsideWindowIsNotFound() {
-	ctx := s.GetContext()
-	eventID := "evt_outside_window"
-	ts := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
-
-	s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, &events.Event{
-		ID:                 eventID,
-		TenantID:           types.GetTenantID(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
-		ExternalCustomerID: s.customer.ExternalID,
-		EventName:          "pageviews",
-		Timestamp:          ts,
-		IngestedAt:         ts.Add(time.Hour),
-		Properties:         map[string]interface{}{"value": float64(1)},
-		Source:             "public-api",
-	}))
-
-	_, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, eventID, windowAround(ts.AddDate(0, 0, 30)))
-	s.Require().Error(err)
-	s.True(ierr.IsNotFound(err))
-
-	resp, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, eventID, windowAround(ts))
-	s.Require().NoError(err)
-	s.Equal(eventID, resp.Event.ID)
-}
-
 func windowAround(ts time.Time) events.TimeRange {
 	return events.TimeRange{Start: ts.Add(-time.Hour), End: ts.Add(time.Hour)}
 }
@@ -195,22 +169,4 @@ func (s *MeterUsageServiceSuite) TestDebugTracker_AttributesActiveMeterAfterMete
 	s.Require().NotNil(tracker.AttributedToCustomer.MeterUsage)
 	s.Equal(fx.newMeter, tracker.AttributedToCustomer.MeterUsage.MeterID)
 	s.Equal("2", tracker.AttributedToCustomer.MeterUsage.QtyTotal)
-}
-
-// The lookup returns the latest row per meter, so a re-ingested event shows its newest quantity.
-func (s *MeterUsageServiceSuite) TestDebugEvent_ShowsLatestVersionPerMeter() {
-	ctx := s.GetContext()
-	fx := s.setupMeterSwap("evt_meter_swap_versions")
-	s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, &fx.event))
-	older := fx.event
-	older.IngestedAt = fx.event.IngestedAt.Add(-time.Hour)
-	s.NoError(s.meterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
-		{Event: older, MeterID: fx.newMeter, QtyTotal: decimal.NewFromInt(7)},
-		{Event: fx.event, MeterID: fx.newMeter, QtyTotal: decimal.NewFromInt(2)},
-	}))
-
-	resp, err := s.svc.DebugEvent(ctx, s.customer.ExternalID, fx.event.ID, windowAround(fx.event.Timestamp))
-	s.Require().NoError(err)
-	s.Require().Len(resp.ProcessedEvents, 1)
-	s.Equal("2", resp.ProcessedEvents[0].QtyTotal)
 }

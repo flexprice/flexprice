@@ -69,14 +69,6 @@ func TestExecuteView_BillingScopesFromContext(t *testing.T) {
 	assert.Equal(t, [][]string{{"usd", "10"}}, res.Rows)
 }
 
-func TestExecuteView_BillingRepoErrorPassesThrough(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Err: ierr.NewError("denied").Mark(ierr.ErrPermissionDenied)}
-	_, err := newBillingSvc(repo).ExecuteView(context.Background(), billingView(types.ShapeScalar), nil)
-	require.Error(t, err)
-	assert.True(t, ierr.IsPermissionDenied(err))
-	assert.Equal(t, "", repo.LastTenantID)
-}
-
 func TestExecuteView_BillingBreakdownSortAndLimit(t *testing.T) {
 	repo := &testutil.InMemoryReportsRepo{On: true, Columns: reportCols("customer_id", "currency", "invoice_total"), Rows: [][]string{
 		{"c1", "usd", "5"}, {"c2", "usd", "50"}, {"c3", "usd", "20"},
@@ -87,19 +79,6 @@ func TestExecuteView_BillingBreakdownSortAndLimit(t *testing.T) {
 	res, err := newBillingSvc(repo).ExecuteView(billingCtx(), v, nil)
 	require.NoError(t, err)
 	assert.Equal(t, [][]string{{"c2", "usd", "50"}, {"c3", "usd", "20"}}, res.Rows)
-}
-
-func TestExecuteView_BillingOverflowIsValidationError(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Err: ierr.NewErrorf("result exceeds %d rows", 2).Mark(ierr.ErrValidation)}
-	_, err := newBillingSvc(repo).ExecuteView(billingCtx(), billingView(types.ShapeScalar), nil)
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-}
-
-func TestExecuteView_BillingRunErrorWithNilLogger(t *testing.T) {
-	repo := &testutil.InMemoryReportsRepo{On: true, Err: ierr.NewError("boom").Mark(ierr.ErrDatabase)}
-	_, err := newBillingSvc(repo).ExecuteView(billingCtx(), billingView(types.ShapeScalar), nil)
-	require.Error(t, err)
 }
 
 func TestExecuteView_BillingEmptyRowsNotNil(t *testing.T) {

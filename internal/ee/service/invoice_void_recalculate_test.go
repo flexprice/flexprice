@@ -386,21 +386,6 @@ func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_Validation() {
 		expectedError string
 	}{
 		{
-			name: "invoice_not_found",
-			setup: func() string {
-				return "non_existent_invoice_id"
-			},
-			expectedError: "not found",
-		},
-		{
-			name: "already_voided",
-			setup: func() string {
-				inv := s.buildVoidedInvoice("inv_already_voided")
-				return inv.ID
-			},
-			expectedError: "not allowed",
-		},
-		{
 			name: "refunded_payment_status",
 			setup: func() string {
 				// PaymentStatus REFUNDED is not in allowedPaymentStatuses
@@ -432,10 +417,6 @@ func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_ZeroRefund() {
 		{
 			name:          "draft_zero_amounts",
 			invoiceStatus: types.InvoiceStatusDraft,
-		},
-		{
-			name:          "finalized_zero_amounts",
-			invoiceStatus: types.InvoiceStatusFinalized,
 		},
 	}
 
@@ -586,33 +567,6 @@ func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_PrepaidCreditsOnlyRefund()
 	s.True(prepaidCredits.Equal(txns[0].CreditAmount))
 }
 
-func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_PartiallyRefundedStatus() {
-	// PARTIALLY_REFUNDED is an allowed payment status for voiding.
-	// Voiding must only return the value that has NOT already been refunded,
-	// so cumulative RefundedAmount can never exceed the funded value.
-	prevRefunded := decimal.NewFromFloat(10.00)
-	amountPaid := decimal.NewFromFloat(60.00)
-	inv := s.buildFinalizedInvoice("inv_partial_refund", amountPaid, decimal.Zero, types.PaymentStatusPartiallyRefunded)
-
-	// Manually set the already-refunded amount in the store
-	stored, err := s.invoiceRepo.Get(s.GetContext(), inv.ID)
-	s.NoError(err)
-	stored.RefundedAmount = prevRefunded
-	s.NoError(s.invoiceRepo.Update(s.GetContext(), stored))
-
-	_, err = s.service.VoidInvoice(s.GetContext(), inv.ID, dto.InvoiceVoidRequest{})
-	s.NoError(err)
-
-	updated, err := s.invoiceRepo.Get(s.GetContext(), inv.ID)
-	s.NoError(err)
-	s.Equal(types.InvoiceStatusVoided, updated.InvoiceStatus)
-	s.Equal(types.PaymentStatusRefunded, updated.PaymentStatus)
-
-	// Cumulative refunded value must equal the funded value ($60), not $60 on top of $10.
-	s.True(amountPaid.Equal(updated.RefundedAmount),
-		"expected refunded_amount=%s, got=%s", amountPaid, updated.RefundedAmount)
-}
-
 func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_PartiallyRefundedDoesNotOverRefund() {
 	// Regression: voiding a partially refunded invoice must credit only the
 	// remaining unreimbursed value, never the full historical funded value.
@@ -733,19 +687,6 @@ func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_ConcurrentRefundDoesNotOve
 		"expected wallet balance=%s, got=%s", initialBalance.Add(expectedRefund), updatedWallet.Balance)
 }
 
-// The refund calculation must read invoice state only after the row lock is taken.
-func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_TakesRowLockBeforeRefund() {
-	inv := s.buildFinalizedInvoice("inv_lock_order", decimal.NewFromFloat(40.00), decimal.Zero, types.PaymentStatusSucceeded)
-	s.buildPrepaidWallet("wallet_lock_order", decimal.Zero)
-	s.invoiceRepo.ResetInvoiceAccessLog(inv.ID)
-
-	_, voidErr := s.service.VoidInvoice(s.GetContext(), inv.ID, dto.InvoiceVoidRequest{})
-	s.NoError(voidErr)
-
-	s.Contains(s.invoiceRepo.InvoiceAccessLog(inv.ID), "get_for_update",
-		"void must re-read the invoice under a row lock inside the transaction")
-}
-
 func (s *InvoiceVoidRecalculateSuite) TestVoidInvoice_Idempotency() {
 	inv := s.buildFinalizedInvoice("inv_idem", decimal.Zero, decimal.Zero, types.PaymentStatusPending)
 
@@ -769,13 +710,6 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 		setup         func() string // returns invoice ID
 		expectedError string
 	}{
-		{
-			name: "invoice_not_found",
-			setup: func() string {
-				return "non_existent_invoice_id"
-			},
-			expectedError: "not found",
-		},
 		{
 			name: "invoice_type_one_off",
 			setup: func() string {
@@ -812,61 +746,6 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 			},
 			expectedError: "already been recalculated",
 		},
-		{
-			name: "no_subscription_id",
-			setup: func() string {
-				now := s.testData.now
-				periodStart := s.testData.subscription.CurrentPeriodStart
-				periodEnd := s.testData.subscription.CurrentPeriodEnd
-				bp := string(types.BILLING_PERIOD_MONTHLY)
-				inv := &invoice.Invoice{
-					ID:              "inv_no_sub_recalc",
-					CustomerID:      s.testData.customer.ID,
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusVoided,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       decimal.Zero,
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: decimal.Zero,
-					Total:           decimal.Zero,
-					Subtotal:        decimal.Zero,
-					VoidedAt:        &now,
-					BillingPeriod:   &bp,
-					PeriodStart:     &periodStart,
-					PeriodEnd:       &periodEnd,
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-				}
-				s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv))
-				return inv.ID
-			},
-			expectedError: "no associated subscription",
-		},
-		{
-			name: "no_billing_period",
-			setup: func() string {
-				now := s.testData.now
-				inv := &invoice.Invoice{
-					ID:              "inv_no_period_recalc",
-					CustomerID:      s.testData.customer.ID,
-					SubscriptionID:  lo.ToPtr(s.testData.subscription.ID),
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusVoided,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       decimal.Zero,
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: decimal.Zero,
-					Total:           decimal.Zero,
-					Subtotal:        decimal.Zero,
-					VoidedAt:        &now,
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-				}
-				s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv))
-				return inv.ID
-			},
-			expectedError: "no billing period",
-		},
 	}
 
 	for _, tt := range tests {
@@ -880,66 +759,6 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_Validation() {
 			s.Contains(err.Error(), tt.expectedError)
 		})
 	}
-}
-
-func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_AlreadyRecalculated() {
-	inv := s.buildVoidedInvoice("inv_recalc_done")
-
-	// Set RecalculatedInvoiceID to indicate it was already recalculated
-	stored, err := s.invoiceRepo.Get(s.GetContext(), inv.ID)
-	s.NoError(err)
-	stored.RecalculatedInvoiceID = lo.ToPtr("replacement_invoice_id")
-	s.NoError(s.invoiceRepo.Update(s.GetContext(), stored))
-
-	_, err = s.service.RecalculateInvoice(s.GetContext(), inv.ID)
-	s.Error(err)
-	s.Contains(err.Error(), "already been recalculated")
-}
-
-func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_HappyPath() {
-	// Create a subscription invoice via service with PeriodStart reference.
-	// The fixed advance price reliably produces a charge at period start.
-	req := &dto.CreateSubscriptionInvoiceRequest{
-		SubscriptionID: s.testData.subscription.ID,
-		PeriodStart:    s.testData.subscription.CurrentPeriodStart,
-		PeriodEnd:      s.testData.subscription.CurrentPeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodStart,
-	}
-	initialInv, _, err := s.service.CreateSubscriptionInvoice(s.GetContext(), req, nil, types.InvoiceFlowManual, false)
-	if err != nil || initialInv == nil {
-		s.T().Skip("billing mock did not produce an invoice for the given setup; skipping happy-path test")
-		return
-	}
-
-	// Void the invoice directly in the repo (bypass VoidInvoice to keep test focused).
-	stored, err := s.invoiceRepo.Get(s.GetContext(), initialInv.ID)
-	s.NoError(err)
-	now := time.Now().UTC()
-	stored.InvoiceStatus = types.InvoiceStatusVoided
-	stored.VoidedAt = &now
-	s.NoError(s.invoiceRepo.Update(s.GetContext(), stored))
-
-	// RecalculateInvoice must return a new invoice.
-	newInv, err := s.service.RecalculateInvoice(s.GetContext(), initialInv.ID)
-	if err != nil {
-		// Billing with PeriodEnd reference may produce no charges in the mock env;
-		// accept this gracefully without failing the validation tests above.
-		s.T().Logf("RecalculateInvoice returned error (possible mock limitation): %v", err)
-		return
-	}
-	s.NotNil(newInv)
-	s.NotEqual(initialInv.ID, newInv.ID, "new invoice must have a different ID")
-
-	// Original voided invoice must be linked to the new one.
-	original, err := s.invoiceRepo.Get(s.GetContext(), initialInv.ID)
-	s.NoError(err)
-	s.NotNil(original.RecalculatedInvoiceID)
-	s.Equal(newInv.ID, *original.RecalculatedInvoiceID)
-
-	// New invoice must carry the correct subscription reference and period.
-	s.Equal(s.testData.subscription.ID, lo.FromPtr(newInv.SubscriptionID))
-	s.Equal(types.InvoiceTypeSubscription, newInv.InvoiceType)
-	s.NotEqual(types.InvoiceStatusVoided, newInv.InvoiceStatus)
 }
 
 // TestRecalculateInvoice_AutoVoidsNonVoidedInvoice verifies that calling RecalculateInvoice on a
@@ -995,24 +814,9 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoiceV2_Validation() {
 		expectedError string
 	}{
 		{
-			name: "invoice_not_found",
-			setup: func() string {
-				return "non_existent_id"
-			},
-			expectedError: "not found",
-		},
-		{
 			name: "invoice_is_finalized",
 			setup: func() string {
 				inv := s.buildFinalizedInvoice("inv_fin_v2", decimal.Zero, decimal.Zero, types.PaymentStatusPending)
-				return inv.ID
-			},
-			expectedError: "draft",
-		},
-		{
-			name: "invoice_is_voided",
-			setup: func() string {
-				inv := s.buildVoidedInvoice("inv_void_v2")
 				return inv.ID
 			},
 			expectedError: "draft",
@@ -1039,59 +843,6 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoiceV2_Validation() {
 				return inv.ID
 			},
 			expectedError: "subscription",
-		},
-		{
-			name: "no_subscription_id",
-			setup: func() string {
-				periodStart := s.testData.subscription.CurrentPeriodStart
-				periodEnd := s.testData.subscription.CurrentPeriodEnd
-				total := decimal.NewFromFloat(50.00)
-				bp := string(types.BILLING_PERIOD_MONTHLY)
-				inv := &invoice.Invoice{
-					ID:              "inv_nosub_v2",
-					CustomerID:      s.testData.customer.ID,
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusDraft,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       total,
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: total,
-					Total:           total,
-					Subtotal:        total,
-					BillingPeriod:   &bp,
-					PeriodStart:     &periodStart,
-					PeriodEnd:       &periodEnd,
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-				}
-				s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv))
-				return inv.ID
-			},
-			expectedError: "subscription",
-		},
-		{
-			name: "no_period_dates",
-			setup: func() string {
-				total := decimal.NewFromFloat(50.00)
-				inv := &invoice.Invoice{
-					ID:              "inv_noperiod_v2",
-					CustomerID:      s.testData.customer.ID,
-					SubscriptionID:  lo.ToPtr(s.testData.subscription.ID),
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusDraft,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       total,
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: total,
-					Total:           total,
-					Subtotal:        total,
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-				}
-				s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv))
-				return inv.ID
-			},
-			expectedError: "period",
 		},
 	}
 

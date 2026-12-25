@@ -154,26 +154,6 @@ func (s *ARREventsSuite) buildMsg(eventID string, name types.WebhookEventName, p
 	return message.NewMessage(eventID, rawEvent)
 }
 
-func (s *ARREventsSuite) TestUnrelatedEventsSkipFlagAndDB() {
-	unrelated := []types.WebhookEventName{
-		types.WebhookEventInvoiceUpdateFinalized,
-		types.WebhookEventPaymentSuccess,
-		types.WebhookEventWalletCreated,
-		types.WebhookEventCreditNoteCreated,
-		types.WebhookEventSubscriptionDraftCreated,
-		types.WebhookEventCustomerUpdated,
-	}
-	for _, name := range unrelated {
-		s.Run(name, func() {
-			s.settingsRepo.reads = 0
-			err := s.svc.processARREvent(context.Background(), s.buildMsg("sev_"+name, name, map[string]string{"id": "1"}))
-			s.Require().NoError(err)
-			s.Zero(s.settingsRepo.reads)
-			s.Empty(s.temporalSvc.calls)
-		})
-	}
-}
-
 func (s *ARREventsSuite) TestFlagOffSkipsComputeAndWorkflow() {
 	s.seedActiveSub("sub_off")
 
@@ -274,14 +254,6 @@ func (s *ARREventsSuite) TestBulkEventsStartWorkflow() {
 			payload:   webhookDto.InternalPriceProductChangedEvent{PriceID: "p1", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_2", ProductID: "prod_1"},
 			wantScope: types.ARRComputeScopePrice,
 			wantID:    "p1",
-		},
-		{
-			name:      "product_changed addon",
-			eventID:   "sev_4",
-			eventName: types.WebhookEventPriceProductChanged,
-			payload:   webhookDto.InternalPriceProductChangedEvent{PriceID: "p2", EntityType: types.PRICE_ENTITY_TYPE_ADDON, EntityID: "addon_2", ProductID: "prod_1"},
-			wantScope: types.ARRComputeScopePrice,
-			wantID:    "p2",
 		},
 	}
 

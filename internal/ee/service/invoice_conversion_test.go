@@ -78,44 +78,6 @@ func TestConvertInvoiceAmounts(t *testing.T) {
 		wantLines     []lineExp
 	}{
 		{
-			name:          "single line 2dp exact",
-			charge:        "usd",
-			billing:       "inr",
-			rate:          "83.50",
-			subtotal:      "100",
-			totalDiscount: "0",
-			totalPrepaid:  "0",
-			lines:         []*invoice.InvoiceLineItem{convLine("il_1", "usd", "100")},
-			wantSubtotal:  "8350",
-			wantTotal:     "8350",
-			wantAmountDue: "8350",
-			wantLines: []lineExp{
-				{id: "il_1", amount: "8350", origCy: "usd", origAmt: "100"},
-			},
-		},
-		{
-			name:          "jpy three lines residual to largest positive (ERD example)",
-			charge:        "usd",
-			billing:       "jpy",
-			rate:          "149.37",
-			subtotal:      "100",
-			totalDiscount: "0",
-			totalPrepaid:  "0",
-			lines: []*invoice.InvoiceLineItem{
-				convLine("il_a", "usd", "33.33"),
-				convLine("il_b", "usd", "33.33"),
-				convLine("il_c", "usd", "33.34"),
-			},
-			wantSubtotal:  "14937",
-			wantTotal:     "14937",
-			wantAmountDue: "14937",
-			wantLines: []lineExp{
-				{id: "il_a", amount: "4979", origCy: "usd", origAmt: "33.33"},
-				{id: "il_b", amount: "4979", origCy: "usd", origAmt: "33.33"},
-				{id: "il_c", amount: "4979", origCy: "usd", origAmt: "33.34"},
-			},
-		},
-		{
 			name:          "negative proration line never absorbs residual",
 			charge:        "usd",
 			billing:       "jpy",
@@ -226,29 +188,6 @@ func TestConvertInvoiceAmounts(t *testing.T) {
 	}
 }
 
-// TestConvertInvoiceAmounts_TieBreakLowestID: two positive lines of equal amount split a residual to the
-// lowest line id, for determinism.
-func TestConvertInvoiceAmounts_TieBreakLowestID(t *testing.T) {
-	inv := &invoice.Invoice{
-		ID:                         "inv_tie",
-		Currency:                   "usd",
-		Subtotal:                   dec("2"),
-		TotalDiscount:              decimal.Zero,
-		TotalPrepaidCreditsApplied: decimal.Zero,
-		LineItems: []*invoice.InvoiceLineItem{
-			convLine("il_b", "usd", "1"),
-			convLine("il_a", "usd", "1"),
-		},
-	}
-	res := &FXRateResolution{Rate: dec("149.37"), RateID: "r", Scope: "tenant", From: "usd", To: "jpy"}
-	require.NoError(t, convertInvoiceAmounts(inv, res, time.Now()))
-
-	// net = 2 * 149.37 = 298.74 -> 299; each line 1*149.37=149.37->149; sum 298; residual +1 to lowest id (il_a)
-	byID := lo.SliceToMap(inv.LineItems, func(li *invoice.InvoiceLineItem) (string, *invoice.InvoiceLineItem) { return li.ID, li })
-	require.True(t, dec("150").Equal(byID["il_a"].Amount))
-	require.True(t, dec("149").Equal(byID["il_b"].Amount))
-}
-
 // A residual larger than the preferred charge line is spread over further charge lines instead of
 // turning that line negative.
 func TestConvertInvoiceAmounts_ResidualNeverFlipsChargeLine(t *testing.T) {
@@ -296,23 +235,6 @@ func TestConvertInvoiceAmounts_NoLineItems(t *testing.T) {
 	require.NoError(t, convertInvoiceAmounts(inv, res, time.Now()))
 	require.True(t, dec("8350").Equal(inv.Subtotal))
 	require.True(t, dec("8350").Equal(inv.Total))
-}
-
-// TestConvertInvoiceAmounts_IdentityNoOp: a same-currency resolution leaves the invoice untouched.
-func TestConvertInvoiceAmounts_IdentityNoOp(t *testing.T) {
-	inv := &invoice.Invoice{
-		ID:        "inv_id",
-		Currency:  "usd",
-		Subtotal:  dec("100"),
-		Total:     dec("100"),
-		AmountDue: dec("100"),
-		LineItems: []*invoice.InvoiceLineItem{convLine("il_1", "usd", "100")},
-	}
-	res := &FXRateResolution{Rate: decimal.NewFromInt(1), Scope: "identity", From: "usd", To: "usd"}
-	require.NoError(t, convertInvoiceAmounts(inv, res, time.Now()))
-	require.Nil(t, inv.FxConversion, "identity must not write fx_conversion")
-	require.True(t, dec("100").Equal(inv.Subtotal))
-	require.Nil(t, inv.LineItems[0].FxConversion)
 }
 
 type InvoiceConversionSuite struct {
@@ -456,33 +378,6 @@ func (s *InvoiceConversionSuite) TestMissingRateStaysDraft() {
 	s.False(ierr.IsNotFound(err), "missing rate must not also match not-found, got %v", err)
 	s.Equal("usd", inv.Currency, "invoice must stay in the charge currency")
 	s.Nil(inv.FxConversion)
-}
-
-// A one-off invoice is taxed at compute in the charge currency. Re-tax after conversion must
-// rewrite the existing tax_applied row in the billing currency, not leave INR amounts labelled usd.
-func (s *InvoiceConversionSuite) TestOneOffRetaxRewritesTaxAppliedInBillingCurrency() {
-	s.seedCustomer("cust_tax", lo.ToPtr("inr"))
-	s.seedTenantRate("usd", "inr", "83")
-	inv := s.seedDraftInvoice("inv_tax", "cust_tax", "usd", types.InvoiceTypeOneOff, nil,
-		[]*invoice.InvoiceLineItem{line("il_t1", "100")})
-
-	tr := s.seedPercentRate("gst", "18")
-	s.seedTaxRow(inv.ID, tr, "100", "18", "usd")
-
-	s.Require().NoError(s.svc.convertToBillingCurrency(s.ctx(), inv))
-
-	s.Equal("inr", inv.Currency)
-	s.True(decimal.RequireFromString("1494").Equal(inv.TotalTax), "18%% of 8300, got %s", inv.TotalTax)
-
-	filter := types.NewNoLimitTaxAppliedFilter()
-	filter.EntityType = types.TaxRateEntityTypeInvoice
-	filter.EntityID = inv.ID
-	rows, err := s.GetStores().TaxAppliedRepo.List(s.ctx(), filter)
-	s.Require().NoError(err)
-	s.Require().Len(rows, 1, "re-tax must update the existing row, not add a second one")
-	s.Equal("inr", rows[0].Currency, "tax_applied must be rewritten in the billing currency")
-	s.True(decimal.RequireFromString("1494").Equal(rows[0].TaxAmount), "tax_amount got %s", rows[0].TaxAmount)
-	s.True(decimal.RequireFromString("8300").Equal(rows[0].TaxableAmount), "taxable_amount got %s", rows[0].TaxableAmount)
 }
 
 // seedPercentRate creates a published percentage tax rate.

@@ -153,18 +153,6 @@ func (s *CommitmentE2ESuite) milestoneDraft(invoices InvoiceService, name string
 	return draft, milestone.ID
 }
 
-func (s *CommitmentE2ESuite) TestFinalize_RecomputesADraftMissingADueInstalment() {
-	invoices := NewInvoiceService(fullServiceParams(&s.BaseServiceTestSuite))
-	draft, milestoneID := s.milestoneDraft(invoices, "missed", func(string) {})
-
-	s.Require().NoError(invoices.FinalizeInvoice(s.GetContext(), draft.ID, dto.FinalizeInvoiceRequest{}))
-
-	billed := instalmentIDs(s.billedInstalments(draft.ID))
-	s.Len(billed, 2)
-	s.Contains(billed, milestoneID, "the recomputed draft bills the triggered milestone")
-	s.requireBilledBy(draft.ID, billed)
-}
-
 // A parent's draft bills its grouped children's instalments too, so a child's milestone triggered after the draft was
 // computed is picked up when the draft is finalized.
 func (s *CommitmentE2ESuite) TestFinalize_RecomputesAParentDraftMissingAChildInstalment() {

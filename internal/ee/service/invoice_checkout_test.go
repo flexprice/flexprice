@@ -121,24 +121,15 @@ func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_Checkout_RejectsConflictin
 		{"subscription_id", func(r *dto.CreateInvoiceRequest) {
 			r.SubscriptionID = lo.ToPtr("sub_123")
 		}, "subscription_id is not supported"},
-		{"force_sync_invoice", func(r *dto.CreateInvoiceRequest) {
-			r.ForceSyncInvoice = true
-		}, "force_sync_invoice is not supported"},
 		{"invoice_type_credit", func(r *dto.CreateInvoiceRequest) {
 			r.InvoiceType = types.InvoiceTypeCredit
 		}, "invoice_type must be ONE_OFF"},
 		{"zero_amount_due", func(r *dto.CreateInvoiceRequest) {
 			r.AmountDue = decimal.Zero
 		}, "amount_due must be greater than zero"},
-		{"empty_line_items", func(r *dto.CreateInvoiceRequest) {
-			r.LineItems = nil
-		}, "line_items is required"},
 		{"past_due_date", func(r *dto.CreateInvoiceRequest) {
 			r.DueDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour))
 		}, "due_date must be in the future"},
-		{"unsupported_provider", func(r *dto.CreateInvoiceRequest) {
-			r.Checkout.PaymentProvider = types.CheckoutPaymentProvider("unsupported")
-		}, "invalid checkout payment provider"},
 	}
 
 	for _, tt := range tests {

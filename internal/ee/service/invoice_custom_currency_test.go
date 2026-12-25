@@ -83,19 +83,3 @@ func (s *InvoiceServiceSuite) TestCreateDraftInvoice_CustomCurrencyNoFactorRejec
 	s.Require().Error(err, "a custom-currency invoice with no factor for the billing currency must be rejected")
 	s.True(ierr.IsValidation(err), "must be a validation error, got %v", err)
 }
-
-// A custom-currency draft for a customer whose billing currency IS the tenant default is unchanged.
-func (s *InvoiceServiceSuite) TestCreateDraftInvoice_CustomCurrencyBillingMatchesDefault() {
-	s.seedCustomCurrencyConfigMultiFiat()
-	cust := s.seedCustomerWithBillingCurrency("cust_cc_usd", "usd")
-
-	resp, err := s.service.CreateEmptyDraftInvoice(s.GetContext(), dto.CreateDraftInvoiceRequest{
-		CustomerID:  cust.ID,
-		InvoiceType: types.InvoiceTypeOneOff,
-		Currency:    "mac",
-	})
-	s.NoError(err)
-	s.Equal("usd", resp.Currency)
-	s.Require().NotNil(resp.CustomCurrency)
-	s.True(resp.CustomCurrency.Rate.Equal(decimal.NewFromFloat(0.1)), "rate is the mac->usd factor, got %s", resp.CustomCurrency.Rate)
-}

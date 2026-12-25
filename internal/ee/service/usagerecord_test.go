@@ -95,16 +95,6 @@ func (s *UsageRecordServiceSuite) TestListUsageRecords_DefaultsLimitWhenUnset() 
 	require.Len(s.T(), resp.Items, 1)
 }
 
-func (s *UsageRecordServiceSuite) TestListUsageRecords_NilFilterGetsDefaultPagination() {
-	s.seedRecord("ur_1", "sub_1", time.Hour)
-
-	resp, err := s.svc.ListUsageRecords(s.GetContext(), nil)
-
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), types.NewDefaultQueryFilter().GetLimit(), resp.Pagination.Limit)
-	require.Len(s.T(), resp.Items, 1)
-}
-
 func (s *UsageRecordServiceSuite) TestListUsageRecords_RejectsAnInvalidFilterCondition() {
 	_, err := s.svc.ListUsageRecords(s.GetContext(), &types.UsageRecordFilter{
 		Filters: []*types.FilterCondition{

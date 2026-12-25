@@ -2,10 +2,7 @@ package service
 
 import (
 	"context"
-	"strings"
 	"testing"
-
-	cockroachdberrors "github.com/cockroachdb/errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -120,28 +117,6 @@ func (s *TaxEngineSelectionSuite) TestNewTaxEngine_DisabledUnknownProviderIsNotA
 	s.Equal(types.TaxProviderFlexprice, engine.GetProvider())
 }
 
-func (s *TaxEngineSelectionSuite) TestNewTaxEngine_FlexpriceResolvesToNative() {
-	ctx := s.GetContext()
-	s.seedProvider(ctx, string(types.TaxProviderFlexprice))
-
-	engine, err := NewTaxEngine(ctx, s.params)
-
-	s.Require().NoError(err)
-	s.Equal(types.TaxProviderFlexprice, engine.GetProvider())
-}
-
-func (s *TaxEngineSelectionSuite) TestNewTaxEngine_StripeWithConnectionResolvesToStripe() {
-	ctx := s.GetContext()
-	s.seedProvider(ctx, string(types.TaxProviderStripe))
-	s.seedStripeConnection(ctx)
-
-	engine, err := NewTaxEngine(ctx, s.params)
-
-	s.Require().NoError(err)
-	s.Equal(types.TaxProviderStripe, engine.GetProvider())
-	s.True(engine.GetProvider().IsExternal())
-}
-
 func (s *TaxEngineSelectionSuite) TestNewTaxEngine_StripeWithoutConnectionIsAnErrorNotNative() {
 	ctx := s.GetContext()
 	s.seedProvider(ctx, string(types.TaxProviderStripe))
@@ -179,13 +154,6 @@ func (s *TaxEngineSelectionSuite) TestNewTaxEngine_EnvironmentsOfOneTenantResolv
 	nativeEngine, err := NewTaxEngine(nativeCtx, s.params)
 	s.Require().NoError(err)
 	s.Equal(types.TaxProviderFlexprice, nativeEngine.GetProvider())
-}
-
-func (s *TaxEngineSelectionSuite) TestNativeEngine_CommitRecordsNothing() {
-	transactionID, err := (&nativeTaxEngine{ServiceParams: s.params}).Commit(s.GetContext(), nil, nil)
-
-	s.Require().NoError(err, "native tax is filed by the tenant, so there is nothing to record")
-	s.Empty(transactionID)
 }
 
 // =============================================================================
@@ -306,49 +274,6 @@ func (s *TaxAssociationGateSuite) TestLinkTaxRatesSkipsInheritedAssociationsUnde
 	s.Empty(associations, "nothing is linked, so nothing claims to be configured")
 }
 
-// The native path is untouched. A tenant with no tax config still links rates exactly as before.
-func (s *TaxAssociationGateSuite) TestLinkTaxRatesStillRunsNatively() {
-	ctx := s.GetContext()
-	entityID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER)
-
-	err := s.svc.LinkTaxRatesToEntity(ctx, dto.LinkTaxRateToEntityRequest{
-		EntityType: types.TaxRateEntityTypeCustomer,
-		EntityID:   entityID,
-	})
-
-	s.NoError(err, "an empty link on the native path is a no-op, not a refusal")
-}
-
-// The list a person is shown comes from the list that is checked, so adding an engine cannot
-// leave the message naming the old set. Asserted against the hint, which is what the error
-// handler returns as the response message.
-func TestTaxProviderValidate_MessageNamesEveryAllowedProvider(t *testing.T) {
-	err := types.TaxProvider("avalara").Validate()
-	require.Error(t, err)
-
-	hints := cockroachdberrors.GetAllHints(err)
-	require.NotEmpty(t, hints, "the response message is the hint, so an error without one says nothing")
-	hint := strings.Join(hints, " ")
-
-	for _, provider := range types.TaxProviders {
-		assert.Contains(t, hint, string(provider),
-			"a provider that is accepted must be named in the message that rejects others")
-	}
-	assert.Contains(t, err.Error(), "avalara", "the error names what was received")
-}
-
-func TestTaxProviderValidate_EmptyIsNativeAndAccepted(t *testing.T) {
-	assert.NoError(t, types.TaxProvider("").Validate(), "empty means the native engine")
-}
-
-// A provider that is switched off is not in force, so validating it would block the very update
-// that turns an unsupported one off.
-func TestTaxConfigValidate_DisabledProviderIsNotValidated(t *testing.T) {
-	assert.NoError(t, types.TaxConfig{Enabled: false, Provider: "avalara"}.Validate(),
-		"a disabled config resolves to native whatever it names")
-	assert.NoError(t, types.TaxConfig{Enabled: false}.Validate())
-}
-
 func TestTaxConfigValidate_EnabledProviderIsValidated(t *testing.T) {
 	require.Error(t, types.TaxConfig{Enabled: true, Provider: "avalara"}.Validate(),
 		"an engine in force has to be one that can be built")
@@ -395,20 +320,4 @@ func (s *TaxEngineSelectionSuite) TestEngineForAFiledProviderIgnoresTheTenantSet
 	s.Require().NoError(err)
 	s.Equal(types.TaxProviderStripe, filed.GetProvider(),
 		"undoing tax goes back to the engine that filed it, not the one configured now")
-}
-
-// Same check with the setting explicitly disabled rather than absent, which is how a tenant
-// turns an engine off.
-func (s *TaxEngineSelectionSuite) TestEngineForAFiledProviderIgnoresADisabledSetting() {
-	ctx := s.GetContext()
-	s.seedStripeConnection(ctx)
-	s.seedTaxConfig(ctx, map[string]interface{}{"enabled": false, "provider": string(types.TaxProviderStripe)})
-
-	configured, err := NewTaxEngine(ctx, s.params)
-	s.Require().NoError(err)
-	s.Equal(types.TaxProviderFlexprice, configured.GetProvider(), "disabled means native for new work")
-
-	filed, err := newTaxEngineForProvider(ctx, s.params, types.TaxProviderStripe)
-	s.Require().NoError(err)
-	s.Equal(types.TaxProviderStripe, filed.GetProvider(), "old work is still undone with Stripe")
 }

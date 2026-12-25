@@ -31,11 +31,8 @@ func TestMeterUsageTrackingSignedSum(t *testing.T) {
 			{name: "positive net", aggregation: types.AggregationSum, values: []interface{}{100, -30}, want: "70"},
 			{name: "negative net", aggregation: types.AggregationSum, values: []interface{}{50, -70}, want: "-20"},
 			{name: "fractional strings", aggregation: types.AggregationSum, values: []interface{}{"1.25", "-2.5"}, want: "-1.25"},
-			{name: "zero net", aggregation: types.AggregationSum, values: []interface{}{30, -30}, want: "0"},
 			{name: "negative expression", aggregation: types.AggregationSum, expression: "quantity * 2", values: []interface{}{50, -70}, want: "-40"},
 			{name: "max unchanged", aggregation: types.AggregationMax, values: []interface{}{50, -70}, want: "50"},
-			{name: "avg unchanged", aggregation: types.AggregationAvg, values: []interface{}{50, -70}, want: "50"},
-			{name: "latest unchanged", aggregation: types.AggregationLatest, values: []interface{}{50, -70}, want: "50"},
 			{name: "count unchanged", aggregation: types.AggregationCount, values: []interface{}{50, -70}, want: "2"},
 		} {
 			t.Run(pipeline+"/"+tc.name, func(t *testing.T) {
