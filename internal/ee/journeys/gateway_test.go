@@ -96,8 +96,7 @@ func (g *gateway) fetch(reply http.ResponseWriter, req *http.Request) {
 func (g *gateway) cancelLink(reply http.ResponseWriter, req *http.Request) {
 	link := g.objects[req.PathValue("id")]
 	if g.linkStatus(link.id()) != "created" {
-		reply.WriteHeader(http.StatusBadRequest)
-		g.reply(reply, providerObject{"error": providerObject{"description": "the link is closed"}})
+		g.reject(reply, "the link is closed")
 		return
 	}
 	link["status"] = "cancelled"
@@ -116,6 +115,10 @@ func (g *gateway) listCards(reply http.ResponseWriter, req *http.Request) {
 
 func (g *gateway) chargeCard(reply http.ResponseWriter, req *http.Request) {
 	payment := g.body(req)
+	if payment["contact"] == nil {
+		g.reject(reply, "a saved card needs the customer's contact number")
+		return
+	}
 	payment["status"], payment["method"] = "captured", "card"
 	g.add("pay", payment)
 	if g.beforeChargeReply != nil {
@@ -141,6 +144,11 @@ func (g *gateway) body(req *http.Request) providerObject {
 
 func (g *gateway) reply(reply http.ResponseWriter, object providerObject) {
 	g.w.Require().NoError(json.NewEncoder(reply).Encode(object))
+}
+
+func (g *gateway) reject(reply http.ResponseWriter, reason string) {
+	reply.WriteHeader(http.StatusBadRequest)
+	g.reply(reply, providerObject{"error": providerObject{"description": reason}})
 }
 
 // saveCard keeps a card on file for a customer the provider already knows by a payment link.

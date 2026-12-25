@@ -31,6 +31,7 @@ func (w *world) customer(name string) *customer.Customer {
 	created, err := service.NewCustomerService(w.params).CreateCustomer(w.ctx, dto.CreateCustomerRequest{
 		ExternalID: strings.ToLower(name),
 		Name:       name,
+		Contact:    lo.ToPtr("+919000000000"),
 	})
 	w.Require().NoError(err)
 	return created.Customer
