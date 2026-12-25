@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	"github.com/flexprice/flexprice/internal/domain/taxassociation"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -299,6 +300,19 @@ func (s *taxService) DeleteTaxRate(ctx context.Context, id string) error {
 			Mark(ierr.ErrValidation)
 	}
 
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, taxRateArchivalLock(txCtx)); err != nil {
+			return err
+		}
+		return s.archiveUnlinkedTaxRate(txCtx, id)
+	})
+}
+
+func taxRateArchivalLock(ctx context.Context) postgres.LockRequest {
+	return postgres.LockRequest{Key: "tax_rate_archival:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)}
+}
+
+func (s *taxService) archiveUnlinkedTaxRate(ctx context.Context, id string) error {
 	// Get the tax rate to archive
 	taxRate, err := s.TaxRateRepo.Get(ctx, id)
 	if err != nil {
@@ -614,17 +628,29 @@ func (s *taxService) CreateTaxAssociation(ctx context.Context, req *dto.CreateTa
 			"customer_id", customer.ID)
 	}
 
+	var response *dto.TaxAssociationResponse
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return s.writeTaxLink(txCtx, req.EntityType, func(linkCtx context.Context) error {
+			if err := s.DB.LockSharedWithWait(linkCtx, taxRateArchivalLock(linkCtx)); err != nil {
+				return err
+			}
+			rate, err := s.TaxRateRepo.GetByCode(linkCtx, req.TaxRateCode)
+			if err != nil {
+				return err
+			}
+			response, err = s.createTaxAssociation(linkCtx, req, rate)
+			return err
+		})
+	})
+	return response, err
+}
+
+func (s *taxService) createTaxAssociation(ctx context.Context, req *dto.CreateTaxAssociationRequest, taxRate *taxrate.TaxRate) (*dto.TaxAssociationResponse, error) {
 	if req.EntityType == types.TaxRateEntityTypeBillingEntity {
 		beService := NewBillingEntityService(s.ServiceParams)
 		if _, err := beService.EntityInEnvironment(ctx, req.EntityID); err != nil {
 			return nil, err
 		}
-	}
-
-	// validate tax rate exists and is valid
-	taxRate, err := s.TaxRateRepo.GetByCode(ctx, req.TaxRateCode)
-	if err != nil {
-		return nil, err
 	}
 
 	if taxRate.TaxRateStatus != types.TaxRateStatusActive {
@@ -640,6 +666,7 @@ func (s *taxService) CreateTaxAssociation(ctx context.Context, req *dto.CreateTa
 	// currency, and its customer for the exemption check. The other three entity types need
 	// neither and must not pay for the fetches.
 	var sub *subscription.Subscription
+	var err error
 	if req.EntityType == types.TaxRateEntityTypeSubscription && req.EntityID != "" {
 		// Read from the writer: callers often link a tax rate right after creating the subscription, before the replica has it.
 		sub, err = s.SubRepo.Get(types.WithForceWriter(ctx), req.EntityID)
@@ -677,10 +704,7 @@ func (s *taxService) CreateTaxAssociation(ctx context.Context, req *dto.CreateTa
 		"auto_apply", tc.AutoApply)
 
 	// Create tax config
-	err = s.writeTaxLink(ctx, tc.EntityType, func(ctx context.Context) error {
-		return s.TaxAssociationRepo.Create(ctx, tc)
-	})
-	if err != nil {
+	if err := s.TaxAssociationRepo.Create(ctx, tc); err != nil {
 		s.Logger.Error(ctx, "failed to create tax association",
 			"error", err,
 			"tax_rate_id", tc.TaxRateID,
@@ -978,7 +1002,7 @@ func (s *taxService) LinkTaxRatesToEntity(ctx context.Context, req dto.LinkTaxRa
 
 			// Create tax associations from overrides
 			for _, taxOverride := range req.TaxRateOverrides {
-				taxAssociationReq := taxOverride.ToTaxAssociationRequest(ctx, entityID, entityType)
+				taxAssociationReq := taxOverride.ToTaxAssociationRequest(txCtx, entityID, entityType)
 
 				s.Logger.Info(ctx, "creating tax association from override",
 					"taxrate_code", taxOverride.TaxRateCode,
@@ -988,7 +1012,7 @@ func (s *taxService) LinkTaxRatesToEntity(ctx context.Context, req dto.LinkTaxRa
 					"auto_apply", taxOverride.AutoApply,
 				)
 
-				if _, err := s.CreateTaxAssociation(ctx, taxAssociationReq); err != nil {
+				if _, err := s.CreateTaxAssociation(txCtx, taxAssociationReq); err != nil {
 					return err
 				}
 			}
@@ -999,49 +1023,59 @@ func (s *taxService) LinkTaxRatesToEntity(ctx context.Context, req dto.LinkTaxRa
 				"associations_count", len(req.TaxRateOverrides))
 		}
 
-		if len(req.ExistingTaxAssociations) > 0 {
-			for _, taxAssociation := range req.ExistingTaxAssociations {
-				// Get the tax rate to get its code
-				taxRate, err := s.GetTaxRate(ctx, taxAssociation.TaxRateID)
-				if err != nil {
-					s.Logger.Error(ctx, "failed to get tax rate for association",
-						"error", err,
-						"tax_rate_id", taxAssociation.TaxRateID)
-					return err
-				}
-
-				// Create tax association request for the target entity
-				taxAssociationReq := &dto.CreateTaxAssociationRequest{
-					TaxRateCode: taxRate.Code,
-					EntityType:  entityType,
-					EntityID:    entityID,
-					Priority:    taxAssociation.Priority,
-					AutoApply:   taxAssociation.AutoApply,
-					Currency:    taxAssociation.Currency,
-					Metadata:    taxAssociation.Metadata,
-					TaxBehavior: taxAssociation.TaxBehavior,
-				}
-
-				s.Logger.Info(ctx, "creating tax association",
-					"taxrate_code", taxRate.Code,
-					"entity_type", entityType,
-					"entity_id", entityID,
-					"priority", taxAssociation.Priority,
-					"auto_apply", taxAssociation.AutoApply,
-				)
-
-				if _, err := s.CreateTaxAssociation(ctx, taxAssociationReq); err != nil {
-					s.Logger.Error(ctx, "failed to create tax association",
-						"error", err,
-						"taxrate_code", taxRate.Code)
-					return err
-				}
-			}
-
+		if len(req.ExistingTaxAssociations) == 0 {
+			return nil
 		}
 
-		return nil
+		return s.writeTaxLink(txCtx, entityType, func(linkCtx context.Context) error {
+			return s.copyPublishedTaxAssociations(linkCtx, req)
+		})
 	})
+}
+
+func (s *taxService) copyPublishedTaxAssociations(ctx context.Context, req dto.LinkTaxRateToEntityRequest) error {
+	if err := s.DB.LockSharedWithWait(ctx, taxRateArchivalLock(ctx)); err != nil {
+		return err
+	}
+	filter := types.NewNoLimitTaxRateFilter()
+	filter.Status = lo.ToPtr(types.StatusPublished)
+	for _, association := range req.ExistingTaxAssociations {
+		filter.TaxRateIDs = append(filter.TaxRateIDs, association.TaxRateID)
+	}
+	rates, err := s.TaxRateRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	ratesByID := make(map[string]*taxrate.TaxRate, len(rates))
+	for _, rate := range rates {
+		ratesByID[rate.ID] = rate
+	}
+
+	for _, association := range req.ExistingTaxAssociations {
+		rate, ok := ratesByID[association.TaxRateID]
+		if !ok {
+			s.Logger.Info(ctx, "skipping inherited tax association without a published rate",
+				"tax_association_id", association.ID, "tax_rate_id", association.TaxRateID)
+			continue
+		}
+		link := &dto.CreateTaxAssociationRequest{
+			TaxRateCode: rate.Code,
+			EntityType:  req.EntityType,
+			EntityID:    req.EntityID,
+			Priority:    association.Priority,
+			AutoApply:   association.AutoApply,
+			Currency:    association.Currency,
+			Metadata:    association.Metadata,
+			TaxBehavior: association.TaxBehavior,
+		}
+		if err := link.Validate(); err != nil {
+			return err
+		}
+		if _, err := s.createTaxAssociation(ctx, link, rate); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PrepareTaxRatesFromApplied rebuilds the rates an invoice was already taxed with, from its
