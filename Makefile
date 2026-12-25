@@ -909,6 +909,7 @@ lint-ci: build-loglint
 
 ## lint-changed: one vet run for both analyzers: loglint on the whole repo, codelint on lines changed since LINT_BASE
 lint-changed: build-flexlint
+	@scripts/bash/test_growth.sh $(LINT_BASE)
 	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... ./ent/schema 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
 
 ## lint-replay: check codelint against reviewed code, accepted fixes and exception fixtures
