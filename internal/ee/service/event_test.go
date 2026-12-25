@@ -580,6 +580,16 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 			want:    3,
 		},
 		{
+			name: "filter added to the meter after the usage was counted",
+			meter: meter.Meter{
+				Aggregation:      sumTokens,
+				Filters:          []meter.Filter{{Key: "region", Values: []string{"us"}}},
+				FilterExpression: peak,
+			},
+			filters: map[string][]string{"region": {"us"}},
+			want:    7,
+		},
+		{
 			name:  "usage before the period of a meter that never resets",
 			meter: meter.Meter{Aggregation: sumTokens, FilterExpression: peak, ResetUsage: types.ResetUsageNever},
 			want:  12,
@@ -636,13 +646,14 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 
 	_, err := NewEventService(s.eventRepo, testutil.NewInMemoryMeterUsageStore(), nil, s.publisher, s.logger, s.config, nil, nil).
 		GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{
-			MeterID:    "mtr_peak",
-			Meter:      &meter.Meter{ID: "mtr_peak", EventName: "llm", Aggregation: sumTokens, FilterExpression: peak},
-			CustomerID: "cust_internal_1",
-			StartTime:  day,
-			EndTime:    day.AddDate(0, 0, 1),
+			MeterID:            "mtr_peak",
+			Meter:              &meter.Meter{ID: "mtr_peak", EventName: "llm", Aggregation: sumTokens, FilterExpression: peak},
+			CustomerID:         "cust_internal_1",
+			ExternalCustomerID: "cust-2",
+			StartTime:          day,
+			EndTime:            day.AddDate(0, 0, 1),
 		})
-	s.True(ierr.IsValidation(err), "meter_usage has no customer_id, so usage of every customer would come back: %v", err)
+	s.True(ierr.IsValidation(err), "meter_usage has no customer_id, so it would be ignored: %v", err)
 }
 
 func (s *EventServiceSuite) TestGetEvents() {
