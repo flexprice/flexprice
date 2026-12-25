@@ -32084,6 +32084,10 @@ const docTemplate = `{
                 "quantity_display": {
                     "type": "string"
                 },
+                "round_off": {
+                    "description": "round_off is the part of amount added, or taken off when negative, to make up for rounding on the charge's invoices.\nThe unit price times the quantity, rounded, plus round_off is the amount. Omitted when there is none.",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
                 },
