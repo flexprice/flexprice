@@ -48,6 +48,9 @@ grew by one assertion to review.
 | CL012 (advisory) | An exported field tagged `expand` or `include` in an exported `*Request` or `*Filter` in `internal/api/dto` or `internal/types` uses a local string enum with package constants. | Check `types.ExpandableField` or the existing query filter before adding a second vocabulary. See [#3410](https://github.com/flexprice/flexprice/pull/3410#discussion_r4564977390) and [#3779](https://github.com/flexprice/flexprice/pull/3779#discussion_r4924265536). |
 | CL013 (advisory) | A domain or repository `*FromEnt` function converts a plain string field on a generated Ent row directly to an `internal/types` string enum with constants. The shared `Status` conversion is exempt. | Declare the field with `GoType` and regenerate Ent. See [#3300](https://github.com/flexprice/flexprice/pull/3300#discussion_r4823925995). |
 | CL014 (advisory) | An Ent string or enum field has a nonempty literal default matching a unique exported enum constant. An explicit `GoType` controls the match. Otherwise the enum name must start with the entity and end with the column name, ignoring underscores and case in the column. | Use the named constant to keep defaults aligned with the application. See [#3621](https://github.com/flexprice/flexprice/pull/3621#discussion_r4839963671). |
+| CL015 (advisory) | In `_test.go`, a testify `Equal`, `EqualValues`, `Exactly` or `NotEqual` with a `decimal.Decimal` argument. | A decimal keeps its digits and exponent apart, so 20 can be stored two ways and only one passes. A library upgrade turned three such lines into 61 failed CI runs. See [#3593](https://github.com/flexprice/flexprice/pull/3593). |
+| CL016 (advisory) | In `_test.go`, a testify mock's `Assert…Called` or `Assert…NumberOfCalls`, a number compared with a value named `…calls` or `…callCount`, or the length of one. Comparing the contents of a call log is fine, and so is checking that nothing was called. | A count passes when the call was for the wrong payment or amount, and fails on a harmless refactor. See [#3824](https://github.com/flexprice/flexprice/pull/3824#discussion_r4929499668), [#3788](https://github.com/flexprice/flexprice/pull/3788#discussion_r4909909678) and [#3811](https://github.com/flexprice/flexprice/pull/3811#discussion_r4931193957). |
+| CL017 (advisory) | In `_test.go`, on a value from `time.Now()` or `clock.Now()`: reading the day, month or year, `AddDate` by months or years, or truncating to a day. Moving by days or hours is fine, and so is a file that imports `testing/synctest`. | The test gives another answer near midnight, a month end or a year end. See [#3662](https://github.com/flexprice/flexprice/pull/3662), [#3464](https://github.com/flexprice/flexprice/pull/3464#discussion_r4610719797) and [#3867](https://github.com/flexprice/flexprice/pull/3867#discussion_r4958408937). |
 
 ## loglint rules
 
@@ -77,6 +80,7 @@ parent. Verify the parent still contains the reviewed mistake. The rule must fla
 exactly those lines before the fix and none in that file afterward. Other files can
 have unrelated findings. This tests the analyzer directly, before changed-line filtering.
 
-CL012 has two independent examples. CL013 and CL014 each have one and remain pilots.
+CL012 and CL016 have independent examples in more than one PR. CL013, CL014 and CL015 each have one and remain pilots.
+CL017 has no replay row: the file fixed in #3662 still has other findings.
 These examples helped design the checks. Use separate PRs to measure how often reviewers
 still request the change and how often the check is wrong or misses a case.

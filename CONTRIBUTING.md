@@ -151,16 +151,11 @@ We use [testutil](./internal/testutil) package to create test data and setup tes
 
 ### Testing Guidelines
 
-1. **Unit Tests**
-   - Each package should have corresponding `*_test.go` files
-   - Use table-driven tests when testing multiple scenarios
-   - Mock external dependencies using interfaces
-   - Aim for >80% test coverage for critical paths
+Read [Tests](AGENTS.md#tests) before you write one. In short:
 
-2. **Integration Tests**
-   - Place integration tests in a separate `integration` package
-   - Use test containers for database tests
-   - Integration tests should use the same config structure as production
+1. **Keep a test only if it earns its place.** It fails for a mistake a customer would notice, we would hotfix that mistake, and nothing else catches it.
+
+2. **Start from what customers do.** Features used together go in a journey under `internal/ee/journeys`. A rule inside one feature is a row in the table beside its code. Use the in-memory stores in `internal/testutil`, not mocks of business logic.
 
 3. **Running Tests**
 

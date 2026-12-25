@@ -124,14 +124,35 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## Tests
 
-Use `verify` to challenge a behavioural test. Name a plausible wrong result and demonstrate that the test rejects it.
+A test earns its place by failing for a mistake that a customer, or the person on call, would notice. A green run, a line count and coverage are not reasons to keep one.
 
-- Test behaviour that can break: billing arithmetic, state transitions, idempotency, tenant filtering, provider protocol translation, migrations, race fixes, and whatever a bug fix changed. Do not test what types guarantee, trivial getters, copy text, or that a mock was called.
+**Before you keep a test, answer three questions.** If one answer is no, delete the test.
+
+1. Which realistic mistake makes it fail? Name the wrong amount, state, leak or lost write, put it in the code and watch the test reject it (`verify`).
+2. Would we hotfix that mistake? Money, tenant isolation, security, data loss, migrations and provider protocols always qualify.
+3. Does nothing else catch it: a type, a lint, or a test that already exists?
+
+Checks you ran to convince yourself are evidence for the pull request, not tests to commit. `Tests kept: none` with the evidence beside it is a good answer.
+
+**Start from what customers do.** Of 231 past billing fixes, four in five needed two or more features together, nearly nine in ten failed every time the steps were followed, and one in twenty-five was a race.
+
+- **Features used together, or a billing period passing:** add a step to a journey in `internal/ee/journeys`.
+- **A rule inside one feature:** add a row to the table beside that code, at the lowest layer that fails without the fix. Do not repeat it at every call site.
+- **Doing it twice** (retry, redelivery, double click): one test per operation, checked on the stored result. Further interleavings of the same guard are not worth keeping.
+- **SQL, constraints, locks and column types:** a `pgintegration` test. An in-memory store cannot prove them.
+
+**Do not test** what types guarantee, getters, wording, the in-memory stores, that a mock was called, input our own code never produces, several unlikely conditions stacked together, or a store failing at one exact line. There is always one more edge case; stop at the ones above.
+
+**How to write it**
+
 - **Extend before you add.** When a suite or table already covers the function, add a row or an assertion there. A new test file is for a new source file, not a new scenario; reviewers will ask you to move it.
-- **One layer.** Test at the lowest layer that fails without the fix. Do not repeat the case at every call site.
 - **Shape.** Table-driven with one scenario per row and a name that says the behaviour. A test over 100 lines that is not a table is several tests. Use `testutil.BaseServiceTestSuite` and the in-memory stores; never mock business logic.
-- **Determinism.** No `time.Sleep`, no polling. Inject the clock, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
+- **Assert the outcome.** Check the amount, state or row, with expected amounts worked out by hand and written as literals. `NoError` alone proves nothing. Compare amounts by value (CL015), and what calls left behind, not how many were made (CL016).
+- **Store a row that must not come back.** A test of a query or a total also stores another customer's or subscription's row. Without one a dropped filter goes unnoticed; when we dropped 333 filter and parameter assignments in the service package one at a time, about seven in ten did.
+- **Determinism.** No `time.Sleep`, no polling, no calendar arithmetic on today's date (CL017). Use a fixed date or a `synctest` bubble, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
 - **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix, as separate commits in that order, so the history shows the test failing before the change that makes it pass.
+
+`make lint-changed` prints how many cases and lines a branch adds. Past 10 cases or 200 lines it asks you to go through the three questions again; list what is left under `Tests kept` in the pull request.
 
 ## What review will check
 
@@ -179,7 +200,7 @@ Use `correct` when the same mistake appears in two independent PRs. Prefer a typ
 |---|---|---|
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on other PRs |
 | `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
-| `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
+| `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. In tests, CL015 flags amounts compared by structure, CL016 counted calls and CL017 calendar arithmetic on today's date. Test growth past 10 cases or 200 lines. | Changed lines only. Warnings do not block. |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
 | `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or skill file resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files and matches for the `.agents/skills/*/SKILL.md` glob, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |

@@ -18,6 +18,9 @@ Run the self-review skill before opening and before every push; say under Verifi
 a local-stack walk-through, a staging run. Mark each claim measured (you observed it) or inferred
 (you reasoned to it). "Tests pass" alone is not verification. State what you could not check. -->
 
+<!-- Tests kept: one line per test or journey step you added, with the mistake it catches (AGENTS.md "Tests").
+"Tests kept: none" is a good answer when the evidence is above. -->
+
 ## Tradeoffs
 
 <!-- Only the alternatives you rejected that a reviewer would otherwise ask about, one line each. Delete the section if none. -->
