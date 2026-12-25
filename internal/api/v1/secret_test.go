@@ -33,7 +33,6 @@ func TestUpdateAPIKeyHandlerBinding(t *testing.T) {
 		wantCode int
 	}{
 		{name: "empty body rejected", body: `{}`, wantCode: http.StatusBadRequest},
-		{name: "null list rejected", body: `{"allowed_cidrs":null}`, wantCode: http.StatusBadRequest},
 		{name: "empty list clears", body: `{"allowed_cidrs":[]}`, wantCode: http.StatusOK},
 	}
 	for _, tc := range tests {

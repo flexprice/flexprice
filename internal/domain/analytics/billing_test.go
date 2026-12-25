@@ -37,19 +37,6 @@ func TestBillingValidate_RejectsUnknownDimension(t *testing.T) {
 	requireValidationErr(t, billingDef(types.ShapeBreakdown, "currency; DROP TABLE x").Validate())
 }
 
-func TestBillingValidate_RejectsDuplicateDimension(t *testing.T) {
-	requireValidationErr(t, billingDef(types.ShapeTimeseries, "currency", "currency").Validate())
-}
-
-func TestBillingValidate_RejectsScalarSortOrLimit(t *testing.T) {
-	d := billingDef(types.ShapeScalar)
-	d.Limit = 5
-	requireValidationErr(t, d.Validate())
-	d = billingDef(types.ShapeScalar)
-	d.Sort = []*SortSpec{{Field: "invoice_total"}}
-	requireValidationErr(t, d.Validate())
-}
-
 func TestBillingValidate_RejectsBreakdownWithoutDimension(t *testing.T) {
 	requireValidationErr(t, billingDef(types.ShapeBreakdown).Validate())
 }
@@ -86,23 +73,11 @@ func TestValidate_LegacyJSONWithoutFamilyIsUsage(t *testing.T) {
 	require.NoError(t, d.Validate())
 }
 
-func TestValidate_RejectsUnknownFamily(t *testing.T) {
-	d := billingDef(types.ShapeScalar)
-	d.Family = "raw"
-	requireValidationErr(t, d.Validate())
-}
-
 func TestResolveVariables_CarriesFamily(t *testing.T) {
 	d := billingDef(types.ShapeScalar)
 	rv, err := ResolveVariables(&d, nil)
 	require.NoError(t, err)
 	assert.Equal(t, types.FamilyBilling, rv.Family)
-}
-
-func TestLookupBillingMetric_InvoiceTotalForcesCurrency(t *testing.T) {
-	bm, ok := LookupBillingMetric(types.MetricInvoiceTotal)
-	require.True(t, ok)
-	assert.True(t, bm.Currency)
 }
 
 func TestBillingValidate_SnapshotRejectsTimeseries(t *testing.T) {

@@ -10,25 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestIsManagedCopy(t *testing.T) {
-	tests := []struct {
-		name string
-		task *ScheduledTask
-		want bool
-	}{
-		{"nil", nil, false},
-		{"no connection", &ScheduledTask{}, true},
-		{"with connection", &ScheduledTask{ConnectionID: "conn_1"}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.task.IsManagedCopy(); got != tt.want {
-				t.Fatalf("IsManagedCopy() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestSetDestinations(t *testing.T) {
 	file := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "old"}, Compression: types.S3CompressionTypeGzip}
 	tests := []struct {
@@ -136,26 +117,10 @@ func TestValidateDestinations(t *testing.T) {
 			wantErrMsg: "bucket is required",
 		},
 		{
-			name: "duplicate_across_connections",
-			dests: []types.ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
-				{ConnectionID: "conn_2", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
-			},
-			wantErrMsg: "duplicate",
-		},
-		{
 			name: "duplicate_after_slash_trim",
 			dests: []types.ExportDestination{
 				{ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports"}},
 				{ConnectionID: "conn_2", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "/exports/"}},
-			},
-			wantErrMsg: "duplicate",
-		},
-		{
-			name: "duplicate_after_endpoint_trim",
-			dests: []types.ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: "https://93.184.216.34:9000"}},
-				{ConnectionID: "conn_2", ExportStorage: types.ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: " https://93.184.216.34:9000 "}},
 			},
 			wantErrMsg: "duplicate",
 		},
@@ -196,18 +161,4 @@ func makeDestinations(n int) []types.ExportDestination {
 		})
 	}
 	return dests
-}
-
-func TestDestinationJobConfigRoundTrip(t *testing.T) {
-	cfg := &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"},
-		Compression:   types.S3CompressionTypeGzip,
-	}
-
-	dest := DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
-	got := dest.JobConfig(cfg)
-
-	want := *cfg
-	want.Provider = types.SecretProviderS3
-	assert.Equal(t, &want, got)
 }

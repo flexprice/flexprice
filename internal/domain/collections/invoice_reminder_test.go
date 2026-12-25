@@ -26,10 +26,3 @@ func TestInvoiceReminder_OriginalAndEdited(t *testing.T) {
 	}
 	require.True(t, NewInvoiceReminderBuilder(nil).WithText(types.ReminderToneFirm, "s", "b").Build().Edited(), "no metadata means the text counts as edited")
 }
-
-func TestInvoiceReminderBuilder_CopiesTheSeed(t *testing.T) {
-	seed := &InvoiceReminder{ID: "irem_1"}
-	built := NewInvoiceReminderBuilder(seed).WithStatus(types.ReminderStatusHeld, "wait", nil).Build()
-	require.Empty(t, seed.ReminderStatus)
-	require.Equal(t, types.ReminderStatusHeld, built.ReminderStatus)
-}

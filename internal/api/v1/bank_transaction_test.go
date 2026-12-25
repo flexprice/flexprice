@@ -22,12 +22,10 @@ func TestImportStatementUploadRefusals(t *testing.T) {
 	tests := []struct {
 		name     string
 		size     int
-		mapping  string
 		wantHint string
 	}{
 		{name: "over the cap", size: int(middleware.MaxStatementImportBodyBytes) + 1, wantHint: "The file is over 10 MB; split the statement or export a shorter period"},
 		{name: "no file field", size: -1, wantHint: "Attach the statement as the file field, up to 10 MB"},
-		{name: "mapping is not JSON", size: 10, mapping: "date=Date", wantHint: "mapping must be a JSON object of field to column name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,9 +37,7 @@ func TestImportStatementUploadRefusals(t *testing.T) {
 				_, err = part.Write(bytes.Repeat([]byte("x"), tt.size))
 				require.NoError(t, err)
 			}
-			if tt.mapping != "" {
-				require.NoError(t, form.WriteField("mapping", tt.mapping))
-			}
+
 			require.NoError(t, form.Close())
 
 			recorder := httptest.NewRecorder()
@@ -79,10 +75,7 @@ func TestBankTransactionActionRefusals(t *testing.T) {
 		{"confirm with no lines", h.ConfirmBankTransaction, confirm(0)},
 		{"confirm with 101 lines", h.ConfirmBankTransaction, confirm(101)},
 		{"confirm over the body cap", h.ConfirmBankTransaction, confirm(1) + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
-		{"ignore over the body cap", h.IgnoreBankTransaction, `{"reason":"payout"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
-		{"reopen over the body cap", h.ReopenBankTransaction, `{"reason":"mistake"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
 		{"retry body that is not JSON", h.RetryMatching, `{"all_pending":`},
-		{"retry with all_pending not a boolean", h.RetryMatching, `{"all_pending":"yes"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

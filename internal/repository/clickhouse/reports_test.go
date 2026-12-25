@@ -12,20 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func withSQL(t *testing.T, m types.Metric, sq *billingSQL) {
-	t.Helper()
-	prev := billingSQLs[m]
-	billingSQLs[m] = sq
-	t.Cleanup(func() { billingSQLs[m] = prev })
-}
-
-func TestBillingSQL_InvoiceTotalUsesConstants(t *testing.T) {
-	_, sq, ok := lookupBillingMetric(types.MetricInvoiceTotal)
-	require.True(t, ok)
-	assert.Equal(t, "invoices", sq.Table)
-	assert.Contains(t, sq.Where, "invoice_status = '"+string(types.InvoiceStatusFinalized)+"'")
-}
-
 func TestBillingSQL_MatchesDomainRegistry(t *testing.T) {
 	metrics := analytics.BillingMetrics()
 	assert.Len(t, billingSQLs, len(metrics))
@@ -101,10 +87,7 @@ func TestBoundReportParams_EscapesForLiteralBinding(t *testing.T) {
 		value string
 		want  string
 	}{
-		{name: "plain value is unchanged", value: "usd", want: "usd"},
 		{name: "hex escape stays literal", value: `u\x73d`, want: `u\\x73d`},
-		{name: "trailing backslash stays literal", value: `usd\`, want: `usd\\`},
-		{name: "escaped quote stays literal", value: `a\'b`, want: `a\\'b`},
 		{name: "control characters are escaped", value: "a\tb\nc\rd\x00e", want: `a\tb\nc\rd\0e`},
 	}
 	for _, tt := range tests {

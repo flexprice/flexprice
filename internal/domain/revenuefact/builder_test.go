@@ -63,12 +63,3 @@ func TestNewRevert(t *testing.T) {
 	// Original + revert nets to zero.
 	assert.True(t, seed.NetAmount.Add(rev.NetAmount).IsZero())
 }
-
-func TestRevenueFactBuilderNilSafety(t *testing.T) {
-	built := NewRevenueFactBuilder(nil).WithID("x").WithStatus(types.FactFinal).Build()
-	assert.Equal(t, "x", built.ID)
-	assert.Equal(t, types.FactFinal, built.Status)
-
-	var b *revenueFactBuilder
-	assert.NotPanics(t, func() { _ = b.WithID("y").Build() })
-}

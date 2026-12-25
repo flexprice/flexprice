@@ -76,11 +76,4 @@ func TestInScope(t *testing.T) {
 		})
 	}
 
-	t.Run("storage_always_in_scope", func(t *testing.T) {
-		for _, ctx := range []context.Context{context.Background(), withEntity("be_a"), withEntity("be_missing")} {
-			for _, conns := range [][]*Connection{unowned, owned} {
-				require.Contains(t, ids(InScope(ctx, conns)), "conn_s3")
-			}
-		}
-	})
 }

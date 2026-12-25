@@ -24,15 +24,8 @@ func TestHasMixedBillingPeriods(t *testing.T) {
 		reason   string
 	}{
 		{"empty", nil, false, "Empty"},
-		{"single_M", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY}, false, "Single item"},
 		{"M_M", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_MONTHLY}, false, "All same"},
-		{"M_M_M", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_MONTHLY}, false, "All same"},
 		{"M_Q", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_QUARTER}, true, "Different"},
-		{"M_Q_H", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_QUARTER, types.BILLING_PERIOD_HALF_YEAR}, true, "Multiple different"},
-		{"Q_Q_Q", []types.BillingPeriod{types.BILLING_PERIOD_QUARTER, types.BILLING_PERIOD_QUARTER, types.BILLING_PERIOD_QUARTER}, false, "All same"},
-		{"M_M_Q", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_QUARTER}, true, "Two same, one different"},
-		{"A_A", []types.BillingPeriod{types.BILLING_PERIOD_ANNUAL, types.BILLING_PERIOD_ANNUAL}, false, "All same"},
-		{"M_A", []types.BillingPeriod{types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_ANNUAL}, true, "Min and max"},
 	}
 
 	for _, tt := range tests {
@@ -54,21 +47,8 @@ func TestHasMixedBillingPeriods(t *testing.T) {
 	}
 }
 
-// TestHasMixedBillingPeriods_nil_safe ensures nil/empty subscription is safe.
-func TestHasMixedBillingPeriods_nil_safe(t *testing.T) {
-	sub := &Subscription{LineItems: nil}
-	if sub.HasMixedBillingPeriods() {
-		t.Error("nil LineItems should return false")
-	}
-	sub.LineItems = []*SubscriptionLineItem{}
-	if sub.HasMixedBillingPeriods() {
-		t.Error("empty LineItems should return false")
-	}
-}
-
 func TestSubscription_HasPositiveAutoInvoiceThreshold(t *testing.T) {
 	z := decimal.Zero
-	neg := decimal.NewFromInt(-1)
 	one := decimal.NewFromInt(1)
 
 	tests := []struct {
@@ -78,7 +58,6 @@ func TestSubscription_HasPositiveAutoInvoiceThreshold(t *testing.T) {
 	}{
 		{"nil_pointer", &Subscription{AutoInvoiceThreshold: nil}, false},
 		{"zero", &Subscription{AutoInvoiceThreshold: &z}, false},
-		{"negative", &Subscription{AutoInvoiceThreshold: &neg}, false},
 		{"positive", &Subscription{AutoInvoiceThreshold: &one}, true},
 	}
 

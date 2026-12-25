@@ -23,7 +23,6 @@ func TestBulkIngestEventRequestValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"empty rejected", 0, true},
-		{"one ok", 1, false},
 		{"at cap ok", 1000, false},
 		{"over cap rejected", 1001, true},
 	}

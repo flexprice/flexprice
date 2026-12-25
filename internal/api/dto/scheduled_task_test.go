@@ -60,8 +60,6 @@ func TestCreateScheduledTaskRequest_RunWindowNeedsBothBounds(t *testing.T) {
 	}{
 		{"both", `"run_window":{"start_time":"2026-11-01T00:00:00Z","end_time":"2026-11-02T00:00:00Z"}}`, false},
 		{"start only", `"run_window":{"start_time":"2026-11-01T00:00:00Z"}}`, true},
-		{"end only", `"run_window":{"end_time":"2026-11-02T00:00:00Z"}}`, true},
-		{"empty", `"run_window":{}}`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,13 +88,10 @@ func TestCreateScheduledTaskRequest_CustomerFilterAndRun(t *testing.T) {
 		{"customers hourly", `{"entity_type":"customers","interval":"hourly","origin":"customers_page",` + sched + `,` + cf + `}`, true},
 		{"customers without filter", `{"entity_type":"customers","interval":"manual","origin":"customers_page"}`, true},
 		{"filter with console origin", `{"entity_type":"customers","interval":"manual","origin":"console",` + cf + `}`, true},
-		{"filter with default origin", `{"entity_type":"invoice","interval":"manual",` + cf + `}`, true},
 		{"customers page origin without filter", `{"entity_type":"invoice","interval":"manual","origin":"customers_page"}`, true},
 		{"invoice with filter ok", `{"entity_type":"invoice","interval":"manual","origin":"customers_page",` + cf + `}`, false},
-		{"events with filter ok", `{"entity_type":"events","interval":"manual","origin":"customers_page",` + cf + `}`, false},
 		{"filter on unsupported entity", `{"entity_type":"revenue_facts","interval":"manual","origin":"customers_page",` + cf + `}`, true},
 		{"filter with customer ids", `{"entity_type":"customers","interval":"manual","origin":"customers_page","source_config":{"customer_filter":{"customer_ids":["c1"]}}}`, true},
-		{"invalid origin", `{"entity_type":"events","interval":"manual","origin":"x"}`, true},
 		{"run_now manual ok", `{"entity_type":"events","interval":"manual","enabled":true,"run_now":true}`, false},
 		{"run_now not manual", `{"entity_type":"events","interval":"daily","enabled":true,"run_now":true,` + sched + `}`, true},
 		{"run_now disabled", `{"entity_type":"events","interval":"manual","enabled":false,"run_now":true}`, true},

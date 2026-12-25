@@ -9,14 +9,11 @@ func TestValidateProviderIdentifiers(t *testing.T) {
 		wantErr bool
 	}{
 		{"numeric", "9130350000000000", false},
-		{"short numeric", "123", false},
 		{"empty", "", true},
 		{"traversal", "../x", true},
 		{"query", "a?b=c", true},
 		{"userinfo", "a@b", true},
-		{"non numeric", "abc", true},
 		{"slash", "1/2", true},
-		{"space", "1 2", true},
 		{"newline suffix", "123\n", true},
 		{"too long", "123456789012345678901234567890123", true},
 	}

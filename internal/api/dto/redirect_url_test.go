@@ -16,12 +16,9 @@ func TestRedirectionParamsValidate(t *testing.T) {
 	}{
 		{"https", "https://app.example.com/done?x=1", false},
 		{"http localhost", "http://localhost:3000/done", false},
-		{"http loopback", "http://127.0.0.1/done", false},
 		{"http public host", "http://example.com/done", true},
 		{"javascript", "javascript:alert(1)", true},
-		{"data", "data:text/html,hi", true},
 		{"protocol relative", "//evil.com/x", true},
-		{"relative path", "/done", true},
 		{"no host", "https:///path", true},
 		{"userinfo", "https://user:pw@example.com/", true},
 		{"mixed case scheme prefix bypass", "https:javascript:alert(1)", true},

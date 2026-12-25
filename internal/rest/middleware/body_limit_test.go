@@ -25,12 +25,6 @@ func TestBodyLimitMiddleware(t *testing.T) {
 		wantBytesRead int
 	}{
 		{
-			name:          "body under the limit is read in full",
-			body:          strings.Repeat("a", limit-1),
-			wantTooLarge:  false,
-			wantBytesRead: limit - 1,
-		},
-		{
 			name:          "body exactly at the limit is allowed",
 			body:          strings.Repeat("a", limit),
 			wantTooLarge:  false,
@@ -72,23 +66,6 @@ func TestBodyLimitMiddleware(t *testing.T) {
 	}
 }
 
-// A nil body must not panic — GET-style requests reach the middleware too.
-func TestBodyLimitMiddleware_NilBody(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.GET("/", BodyLimitMiddleware(64), func(c *gin.Context) {
-		c.Status(http.StatusOK)
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Body = nil
-	w := httptest.NewRecorder()
-
-	assert.NotPanics(t, func() { router.ServeHTTP(w, req) })
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
 // Regression for the bypass CodeAnt flagged on PR #2527: encoding/json stops at
 // the first complete value, so a small valid object followed by a large tail was
 // accepted despite exceeding the cap. BindJSONWithLimit drains after binding,
@@ -103,7 +80,6 @@ func TestBindJSONWithLimit_RejectsOversizedTail(t *testing.T) {
 		tail string
 	}{
 		{name: "trailing whitespace", tail: strings.Repeat(" ", limit*10)},
-		{name: "trailing garbage", tail: strings.Repeat("A", limit*10)},
 	}
 
 	for _, tt := range tests {

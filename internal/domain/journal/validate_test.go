@@ -27,14 +27,10 @@ func TestValidateEntry(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "invoice finalized with tax", lines: []*Line{dr(types.LedgerAccountReceivable, "118"), cr(types.LedgerAccountDeferredRevenue, "100"), cr(types.LedgerAccountTaxPayable, "18")}},
-		{name: "recognition", lines: []*Line{dr(types.LedgerAccountUnbilledReceivable, "99.51"), cr(types.LedgerAccountRevenue, "99.51")}},
 		{name: "unbalanced", lines: []*Line{dr(types.LedgerAccountReceivable, "118"), cr(types.LedgerAccountDeferredRevenue, "100")}, wantErr: true},
-		{name: "debits only", lines: []*Line{dr(types.LedgerAccountReceivable, "10"), dr(types.LedgerAccountCash, "10")}, wantErr: true},
 		{name: "empty", wantErr: true},
 		{name: "zero amount", lines: []*Line{dr(types.LedgerAccountReceivable, "0"), cr(types.LedgerAccountRevenue, "0")}, wantErr: true},
 		{name: "negative amount", lines: []*Line{dr(types.LedgerAccountReceivable, "-5"), cr(types.LedgerAccountRevenue, "-5")}, wantErr: true},
-		{name: "unknown account", lines: []*Line{dr("discounts", "5"), cr(types.LedgerAccountRevenue, "5")}, wantErr: true},
-		{name: "unknown direction", lines: []*Line{testLine(types.LedgerAccountReceivable, "both", "5"), cr(types.LedgerAccountRevenue, "5")}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

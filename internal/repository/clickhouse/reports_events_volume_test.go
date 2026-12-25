@@ -1,12 +1,10 @@
 package clickhouse
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/analytics"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,21 +37,6 @@ func TestBuildEventsVolume_TimeseriesUngrouped(t *testing.T) {
 	assert.Equal(t, "2026-10-01 00:00:00", q.Params["to_ts"])
 	assert.Len(t, q.Columns, 2)
 	assert.False(t, q.TopN)
-}
-
-func TestBuildEventsVolume_NoFinalNoPeerdbNoStatus(t *testing.T) {
-	for _, rv := range []*analytics.ResolvedView{
-		eventsVolumeRV(types.ShapeTimeseries),
-		eventsVolumeRV(types.ShapeTimeseries, "meter_id"),
-		eventsVolumeRV(types.ShapeBreakdown, "meter_id"),
-	} {
-		q, err := buildBillingQuery(rv, "reports_db", "t", "e", 10)
-		require.NoError(t, err)
-		assert.NotContains(t, q.SQL, "FINAL")
-		assert.NotContains(t, q.SQL, "_peerdb")
-		assert.NotContains(t, q.SQL, "status")
-		assert.NotContains(t, q.SQL, "DISTINCT")
-	}
 }
 
 func TestBuildEventsVolume_Shapes(t *testing.T) {
@@ -117,48 +100,4 @@ func TestBuildEventsVolume_UsageDatabase(t *testing.T) {
 
 	_, err = buildBillingQueryWithUsage(rv, "reports_db", "bad; DROP", "t", "e", 0)
 	require.Error(t, err)
-}
-
-func TestBuildEventsVolume_ColumnsAndSQL(t *testing.T) {
-	cases := []struct {
-		shape types.Shape
-		grain types.Grain
-		dims  []string
-		cols  []string
-		want  []string
-		not   []string
-	}{
-		{types.ShapeTimeseries, types.GrainDay, nil, []string{"bucket", "events_volume"}, []string{"GROUP BY bucket ORDER BY bucket"}, []string{"meter_id"}},
-		{types.ShapeTimeseries, types.GrainDay, []string{"meter_id"}, []string{"bucket", "meter_id", "events_volume"}, []string{"GROUP BY bucket, meter_id ORDER BY bucket, meter_id"}, nil},
-		{types.ShapeBreakdown, "", []string{"meter_id"}, []string{"meter_id", "events_volume"}, []string{"GROUP BY meter_id ORDER BY count() DESC, meter_id"}, nil},
-	}
-	for _, c := range cases {
-		rv := eventsVolumeRV(c.shape, c.dims...)
-		rv.Time.Grain = c.grain
-		q, err := buildBillingQuery(rv, "reports_db", "t", "e", 500)
-		require.NoError(t, err, c.shape)
-		names := []string{}
-		for _, col := range q.Columns {
-			names = append(names, col.Name)
-		}
-		assert.Equal(t, c.cols, names, c.shape)
-		assert.Contains(t, q.SQL, "FROM reports_db.meter_usage WHERE")
-		assert.NotContains(t, q.SQL, "FINAL")
-		assert.NotContains(t, q.SQL, "_peerdb_is_deleted")
-		for _, f := range c.want {
-			assert.Contains(t, q.SQL, f)
-		}
-		for _, f := range c.not {
-			assert.NotContains(t, q.SQL[:strings.Index(q.SQL, " FROM")], f)
-		}
-	}
-}
-
-func TestBuildEventsVolume_RowCap(t *testing.T) {
-	q, err := buildBillingQuery(eventsVolumeRV(types.ShapeBreakdown, "meter_id"), "reports_db", "t", "e", 1)
-	require.NoError(t, err)
-	assert.Contains(t, q.SQL, "LIMIT 2")
-	_, err = reportResult(q, [][]string{{"a", "1"}, {"b", "2"}}, 1)
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
 }

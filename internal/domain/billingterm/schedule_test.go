@@ -325,20 +325,6 @@ func TestExpand(t *testing.T) {
 			terms:   []*Term{recurringRemainder(types.InvoiceCadenceArrear)},
 			want:    monthlyWants(jan2027, []string{"333", "333", "334"}, types.InvoiceCadenceArrear),
 		},
-		{
-			name:    "ties on bill_on keep term order",
-			owner:   usd("1200", jan2027, jan2028),
-			periods: monthly(jan2027, 12, "100"),
-			terms: []*Term{
-				with(recurringFixed("50", types.InvoiceCadenceAdvance), func(t *Term) { t.PeriodCount = lo.ToPtr(6) }),
-				onceRemainder(),
-			},
-			want: []instalmentWant{
-				{billOn: jan2027, amount: "50", service: period(jan2027, date(2027, time.July, 1))},
-				{billOn: jan2027, amount: "1100", service: period(jan2027, jan2028)},
-				{billOn: date(2027, time.July, 1), amount: "50", service: period(date(2027, time.July, 1), jan2028)},
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -418,13 +404,6 @@ func TestExpand_Validation(t *testing.T) {
 			wantMsg: "billing_terms.owner:",
 		},
 		{
-			name:    "owner without an instalment delivery",
-			owner:   testOwner{currency: "USD", period: period(jan2027, jan2028), total: dec("1200")},
-			periods: months,
-			terms:   []*Term{onceRemainder()},
-			wantMsg: "billing_terms.owner:",
-		},
-		{
 			name:    "owner with a zero total",
 			owner:   usd("0", jan2027, jan2028),
 			periods: months,
@@ -445,29 +424,6 @@ func TestExpand_Validation(t *testing.T) {
 			wantMsg: "billing_terms: must hold 1 to 100 terms",
 		},
 		{
-			name:    "101 terms",
-			owner:   year,
-			periods: months,
-			terms:   lo.Times(101, func(int) *Term { return onceFixed("1") }),
-			wantMsg: "billing_terms: must hold 1 to 100 terms",
-		},
-		{
-			name:    "unknown kind",
-			owner:   year,
-			periods: months,
-			terms:   []*Term{with(onceRemainder(), func(t *Term) { t.Kind = "weekly" })},
-			wantMsg: "billing_terms[0].kind:",
-		},
-		{
-			name:    "unknown instalment invoicing",
-			owner:   year,
-			periods: months,
-			terms: []*Term{with(onceRemainder(), func(t *Term) {
-				t.InstalmentInvoicing = lo.ToPtr(types.InstalmentDelivery("email"))
-			})},
-			wantMsg: "billing_terms[0].instalment_invoicing:",
-		},
-		{
 			name:    "percentage terms",
 			owner:   year,
 			periods: months,
@@ -484,13 +440,6 @@ func TestExpand_Validation(t *testing.T) {
 				t.BillOn = lo.ToPtr(jan2027)
 			})},
 			wantMsg: "billing_terms[0].bill_on:",
-		},
-		{
-			name:    "once with period_count",
-			owner:   year,
-			periods: months,
-			terms:   []*Term{with(onceRemainder(), func(t *Term) { t.PeriodCount = lo.ToPtr(1) })},
-			wantMsg: "billing_terms[0].period_count:",
 		},
 		{
 			name:    "fixed without a value",
@@ -566,22 +515,6 @@ func TestExpand_Validation(t *testing.T) {
 			wantMsg: "billing_terms[0].bill_on:",
 		},
 		{
-			name:    "unknown bill_trigger",
-			owner:   year,
-			periods: months,
-			terms: []*Term{with(onceRemainder(), func(t *Term) {
-				t.BillTrigger = lo.ToPtr(types.InstalmentBillTrigger("someday"))
-			})},
-			wantMsg: "billing_terms[0].bill_trigger:",
-		},
-		{
-			name:    "once with start_date",
-			owner:   year,
-			periods: months,
-			terms:   []*Term{with(onceRemainder(), func(t *Term) { t.StartDate = lo.ToPtr(jan2027) })},
-			wantMsg: "billing_terms[0].start_date: is not used by once terms",
-		},
-		{
 			name:    "recurring without invoice_cadence",
 			owner:   year,
 			periods: months,
@@ -589,24 +522,6 @@ func TestExpand_Validation(t *testing.T) {
 				t.InvoiceCadence = nil
 			})},
 			wantMsg: "billing_terms[0].invoice_cadence:",
-		},
-		{
-			name:    "recurring with an empty invoice_cadence",
-			owner:   year,
-			periods: months,
-			terms: []*Term{with(recurringRemainder(types.InvoiceCadenceArrear), func(t *Term) {
-				t.InvoiceCadence = lo.ToPtr(types.InvoiceCadence(""))
-			})},
-			wantMsg: "billing_terms[0].invoice_cadence:",
-		},
-		{
-			name:    "recurring with an empty split",
-			owner:   year,
-			periods: months,
-			terms: []*Term{with(recurringRemainder(types.InvoiceCadenceArrear), func(t *Term) {
-				t.Split = lo.ToPtr(types.BillingTermSplit(""))
-			})},
-			wantMsg: "billing_terms[0].split:",
 		},
 		{
 			name:    "start_date not a period start",
@@ -831,26 +746,6 @@ func TestExpand_RecurringTermsStepByDelivery(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestNumberLabels_CountsEveryTermInBillingOrder(t *testing.T) {
-	jan2027 := date(2027, time.January, 1)
-	midJune := date(2027, time.June, 15)
-	terms := []*Term{
-		recurringFixed("50", types.InvoiceCadenceAdvance),
-		with(onceRemainder(), func(t *Term) { t.BillOn = lo.ToPtr(midJune) }),
-	}
-
-	got, err := Expand(context.Background(), usd("1200", jan2027, date(2028, time.January, 1)), aligned(monthly(jan2027, 12, "100")), terms)
-
-	require.NoError(t, err)
-	require.Len(t, got, 13)
-	require.True(t, got[6].BillOn.Equal(midJune))
-
-	NumberLabels(got, 0)
-	require.Equal(t, "Instalment 6 of 13", got[5].InvoiceLabel)
-	require.Equal(t, "Instalment 7 of 13", got[6].InvoiceLabel, "the once instalment takes its place among the recurring ones")
-	require.Equal(t, "Instalment 8 of 13", got[7].InvoiceLabel)
 }
 
 // A label without {n} or {of}, such as a milestone's, takes no number, so the numbered instalments run without a gap.

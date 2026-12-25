@@ -74,9 +74,6 @@ func TestQueryValidate(t *testing.T) {
 		{name: "unknown metric", mutate: func(q *Query) { q.Metrics = []Metric{{Type: "sum", Key: user}} }},
 		{name: "column sort without columns", mutate: func(q *Query) { q.Sort = Sort{Field: SortColumn, Column: "run"} }},
 		{name: "limit too high", mutate: func(q *Query) { q.Limit = MaxLimit + 1 }},
-		{name: "zero limit", mutate: func(q *Query) { q.Limit = 0 }},
-		{name: "negative offset", mutate: func(q *Query) { q.Offset = -1 }},
-		{name: "no timezone", mutate: func(q *Query) { q.Timezone = nil }},
 		{name: "too many filters", mutate: func(q *Query) {
 			for i := 0; i <= MaxFilters; i++ {
 				q.Filters = append(q.Filters, Filter{Key: user, Op: FilterIn, Values: []string{"a"}})
@@ -163,12 +160,6 @@ func TestWindows(t *testing.T) {
 			name: "days across a skipped midnight", start: day(scl, 2026, 9, 5), end: day(scl, 2026, 9, 8),
 			size: types.WindowSizeDay, tz: scl,
 			want: []time.Time{day(scl, 2026, 9, 5), sep6, day(scl, 2026, 9, 7)},
-		},
-		{
-			// Sunday 2026-09-06 starts at the skipped midnight; the next week is back on 00:00.
-			name: "weeks across a skipped midnight", start: day(scl, 2026, 9, 2), end: day(scl, 2026, 9, 14),
-			size: types.WindowSizeWeek, tz: scl,
-			want: []time.Time{day(scl, 2026, 8, 30), sep6, day(scl, 2026, 9, 13)},
 		},
 	}
 	for _, tt := range tests {

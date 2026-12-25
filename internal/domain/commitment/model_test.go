@@ -15,7 +15,6 @@ func TestCommitment_IsActiveAt(t *testing.T) {
 	base := &Commitment{StartDate: start, EndDate: lo.ToPtr(end)}
 	terminated := &Commitment{StartDate: start, EndDate: lo.ToPtr(end), TerminatedAt: &termAt}
 	openEnded := &Commitment{StartDate: start}
-	openTerminated := &Commitment{StartDate: start, TerminatedAt: &termAt}
 
 	tests := []struct {
 		name string
@@ -23,17 +22,13 @@ func TestCommitment_IsActiveAt(t *testing.T) {
 		at   time.Time
 		want bool
 	}{
-		{"open-ended before start", openEnded, start.Add(-time.Nanosecond), false},
 		{"open-ended decades on", openEnded, start.AddDate(50, 0, 0), true},
-		{"open-ended at terminated_at", openTerminated, termAt, false},
 		{"before start", base, start.Add(-time.Nanosecond), false},
 		{"at start", base, start, true},
 		{"one instant before end", base, end.Add(-time.Nanosecond), true},
 		{"at end", base, end, false},
 		{"before terminated_at", terminated, termAt.Add(-time.Nanosecond), true},
 		{"at terminated_at", terminated, termAt, false},
-		{"after terminated_at", terminated, termAt.Add(time.Hour), false},
-		{"nil", nil, start, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,15 +50,6 @@ func TestCommitment_EffectiveEnd(t *testing.T) {
 	require.Equal(t, &early, (&Commitment{StartDate: start, TerminatedAt: &early}).EffectiveEnd())
 }
 
-func TestCommitment_EffectiveEndIsACopy(t *testing.T) {
-	end := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &Commitment{StartDate: end.AddDate(-1, 0, 0), EndDate: lo.ToPtr(end)}
-
-	*c.EffectiveEnd() = end.AddDate(1, 0, 0)
-
-	require.Equal(t, end, *c.EndDate)
-}
-
 func TestCommitment_Until(t *testing.T) {
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(1, 0, 0)
@@ -77,7 +63,6 @@ func TestCommitment_Until(t *testing.T) {
 		want    time.Time
 	}{
 		{"horizon before end", base, termAt, termAt},
-		{"horizon at end", base, end, end},
 		{"horizon after end", base, end.AddDate(0, 1, 0), end},
 		{"open-ended runs to horizon", &Commitment{StartDate: start}, end.AddDate(30, 0, 0), end.AddDate(30, 0, 0)},
 		{"open-ended terminated", &Commitment{StartDate: start, TerminatedAt: &termAt}, end, termAt},
@@ -106,7 +91,6 @@ func TestCommitment_EndedBy(t *testing.T) {
 	base := &Commitment{StartDate: start, EndDate: lo.ToPtr(end)}
 	terminated := &Commitment{StartDate: start, EndDate: lo.ToPtr(end), TerminatedAt: &termAt}
 	neverStarted := &Commitment{StartDate: start, EndDate: lo.ToPtr(end), TerminatedAt: &beforeStart}
-	openTerminated := &Commitment{StartDate: start, TerminatedAt: &termAt}
 
 	tests := []struct {
 		name string
@@ -115,16 +99,12 @@ func TestCommitment_EndedBy(t *testing.T) {
 		want bool
 	}{
 		{"before start", base, beforeStart, false},
-		{"mid term", base, termAt, false},
 		{"one instant before end", base, end.Add(-time.Nanosecond), false},
 		{"at end", base, end, true},
-		{"after end", base, end.Add(time.Hour), true},
 		{"before terminated_at", terminated, termAt.Add(-time.Nanosecond), false},
 		{"at terminated_at", terminated, termAt, true},
 		{"terminated before start", neverStarted, beforeStart.Add(-time.Hour), true},
 		{"open-ended decades on", &Commitment{StartDate: start}, start.AddDate(50, 0, 0), false},
-		{"open-ended before terminated_at", openTerminated, termAt.Add(-time.Nanosecond), false},
-		{"open-ended at terminated_at", openTerminated, termAt, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

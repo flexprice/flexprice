@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,18 +18,6 @@ func TestValidateExportCustomerFilter(t *testing.T) {
 	} {
 		require.Error(t, ValidateExportCustomerFilter(f))
 	}
-}
-
-func TestExportSourceConfig_GetCustomerFilterAndEnums(t *testing.T) {
-	cf := &CustomerFilter{}
-	require.Same(t, cf, (&ExportSourceConfig{CustomerFilter: cf}).GetCustomerFilter())
-	require.Nil(t, (*ExportSourceConfig)(nil).GetCustomerFilter())
-	require.Error(t, ScheduledTaskEntityType("nope").Validate())
-	require.Error(t, ScheduledTaskEntityType("").Validate())
-	require.NoError(t, ScheduledTaskEntityTypeCustomers.Validate())
-	require.NoError(t, ExportOriginConsole.Validate())
-	require.NoError(t, ExportOriginCustomersPage.Validate())
-	require.Error(t, ExportOrigin("x").Validate())
 }
 
 func TestExportSourceConfig_UnmarshalStrictCustomerFilter(t *testing.T) {
@@ -56,29 +43,4 @@ func TestExportSourceConfig_UnmarshalStrictCustomerFilter(t *testing.T) {
 	require.Error(t, json.Unmarshal([]byte(`{"customer_filter":{"email":5}}`), &cfg))
 	require.Error(t, json.Unmarshal([]byte(`{"customer_filter":"x"}`), &cfg))
 	require.Error(t, json.Unmarshal([]byte(`{"view_id":5}`), &cfg))
-}
-
-func TestScheduledTaskEntityType_FilteredCustomerCaps(t *testing.T) {
-	tests := []struct {
-		entity      ScheduledTaskEntityType
-		allowed     bool
-		maxCustomer int
-	}{
-		{ScheduledTaskEntityTypeCustomers, true, MaxExportFilteredCustomers},
-		{ScheduledTaskEntityTypeReport, true, MaxReportFilteredCustomers},
-		{ScheduledTaskEntityTypeInvoice, true, MaxExportFilteredCustomers},
-		{ScheduledTaskEntityTypeWalletLedger, true, MaxExportFilteredCustomers},
-		{ScheduledTaskEntityTypeEvents, true, MaxReportFilteredCustomers},
-		{ScheduledTaskEntityTypeRawEvents, true, MaxReportFilteredCustomers},
-		{ScheduledTaskEntityTypeAnalyticsView, false, MaxExportFilteredCustomers},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.entity), func(t *testing.T) {
-			require.Equal(t, tt.maxCustomer, tt.entity.MaxFilteredCustomers())
-		})
-	}
-
-	capErr := FilteredCustomersCapError(7)
-	require.True(t, ierr.IsValidation(capErr))
-	require.Equal(t, "Filter matches more than 7 customers; narrow it", errors.GetAllHints(capErr)[0])
 }

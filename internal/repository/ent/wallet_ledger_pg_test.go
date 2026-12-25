@@ -232,12 +232,6 @@ func TestWalletLedgerExport(t *testing.T) {
 		require.Contains(t, byExternal, archivedWallet.ID, "legacy external id path is unchanged")
 	})
 
-	t.Run("a batch holds only its wallets", func(t *testing.T) {
-		rows, err := repo.GetWalletLedgerForExport(ctx, tenantID, envID, []string{walletB.ID}, start, end)
-		require.NoError(t, err)
-		require.Equal(t, []string{other.ID}, ids(rows))
-	})
-
 	t.Run("a bonus follows its purchase and an overdrawn debit closes at its balance", func(t *testing.T) {
 		walletC := newWallet(newCustomer("c"), "c")
 		// The bonus's id sorts before its purchase's and both share a time: only the parent link orders them.

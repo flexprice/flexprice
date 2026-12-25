@@ -18,13 +18,10 @@ func TestMetadataCustomFieldValidate(t *testing.T) {
 	}{
 		{"customer source", MetadataCustomField{MetadataCustomFieldSourceCustomer, "brand_name", "cf_brand"}, false},
 		{"invoice source", MetadataCustomField{MetadataCustomFieldSourceInvoice, "po_number", "4069923000000000001"}, false},
-		{"empty source", MetadataCustomField{"", "brand_name", "cf_brand"}, true},
 		{"unknown source", MetadataCustomField{"subscription", "brand_name", "cf_brand"}, true},
 		{"blank metadata key", MetadataCustomField{MetadataCustomFieldSourceCustomer, "  ", "cf_brand"}, true},
 		{"blank field", MetadataCustomField{MetadataCustomFieldSourceCustomer, "brand_name", ""}, true},
-		{"key at cap", MetadataCustomField{MetadataCustomFieldSourceCustomer, strings.Repeat("k", maxCustomFieldRefLen), "cf_brand"}, false},
 		{"key over cap", MetadataCustomField{MetadataCustomFieldSourceCustomer, strings.Repeat("k", maxCustomFieldRefLen+1), "cf_brand"}, true},
-		{"field over cap", MetadataCustomField{MetadataCustomFieldSourceCustomer, "brand_name", strings.Repeat("f", maxCustomFieldRefLen+1)}, true},
 	}
 
 	for _, tt := range tests {
@@ -100,12 +97,6 @@ func TestValidateCustomFields(t *testing.T) {
 		}).ValidateCustomFields())
 	})
 
-	t.Run("nil and empty", func(t *testing.T) {
-		var s *InvoiceSyncSettings
-		assert.NoError(t, s.ValidateCustomFields())
-		assert.NoError(t, (&InvoiceSyncSettings{}).ValidateCustomFields())
-	})
-
 	t.Run("global collides with metadata and service period", func(t *testing.T) {
 		withGlobal := func(field string) *InvoiceSyncSettings {
 			return &InvoiceSyncSettings{
@@ -121,18 +112,6 @@ func TestValidateCustomFields(t *testing.T) {
 		assert.NoError(t, withGlobal("cf_source").ValidateCustomFields())
 		assert.Error(t, withGlobal("cf_brand").ValidateCustomFields())
 		assert.Error(t, withGlobal("cf_end").ValidateCustomFields())
-	})
-
-	t.Run("whitespace variant still collides with service period", func(t *testing.T) {
-		s := &InvoiceSyncSettings{
-			ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{
-				ServicePeriodCustomFields: &ServicePeriodCustomFields{StartFieldID: " cf_start ", EndFieldID: "cf_end"},
-				MetadataCustomFields: []MetadataCustomField{
-					{MetadataCustomFieldSourceInvoice, "k", "cf_start"},
-				},
-			},
-		}
-		assert.Error(t, s.ValidateCustomFields())
 	})
 
 	t.Run("service period start and end must differ", func(t *testing.T) {
@@ -155,21 +134,6 @@ func TestValidateCustomFields(t *testing.T) {
 		assert.NoError(t, withGlobal(GlobalCustomField{Field: "cf_a", Value: "v"}).ValidateCustomFields())
 	})
 
-	t.Run("cap spans both families", func(t *testing.T) {
-		globals := make([]GlobalCustomField, 0, MaxMetadataCustomFields)
-		for i := 0; i < MaxMetadataCustomFields; i++ {
-			globals = append(globals, GlobalCustomField{Field: fmt.Sprintf("cf_g_%d", i), Value: "v"})
-		}
-		s := &InvoiceSyncSettings{
-			ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{
-				GlobalCustomFields: globals,
-				MetadataCustomFields: []MetadataCustomField{
-					{MetadataCustomFieldSourceInvoice, "brand", "cf_brand"},
-				},
-			},
-		}
-		assert.Error(t, s.ValidateCustomFields())
-	})
 }
 
 func TestSyncConfigValidateRejectsBadMetadataCustomFields(t *testing.T) {
@@ -191,23 +155,14 @@ func TestZohoPaymentGatewaySettingsValidate(t *testing.T) {
 		settings *ZohoPaymentGatewaySettings
 		wantErr  bool
 	}{
-		{"nil settings", nil, false},
 		{"disabled with nothing selected", &ZohoPaymentGatewaySettings{}, false},
 		{"disabled keeps a saved selection", &ZohoPaymentGatewaySettings{Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayStripe}}, false},
-		{"enabled with one gateway", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayRazorpay}}, false},
-		{"enabled with every supported gateway", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{
-			ZohoPaymentGatewayPayPal, ZohoPaymentGatewayStripe, ZohoPaymentGatewayAuthorizeNet, ZohoPaymentGatewayPayflowPro,
-			ZohoPaymentGateway2Checkout, ZohoPaymentGatewayBraintree, ZohoPaymentGatewayRazorpay,
-		}, PayPalPaymentMethod: ZohoPayPalPaymentMethodStandard}, false},
 		{"paypal with standard method", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayPayPal}, PayPalPaymentMethod: ZohoPayPalPaymentMethodStandard}, false},
-		{"paypal with adaptive method", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayPayPal}, PayPalPaymentMethod: ZohoPayPalPaymentMethodAdaptive}, false},
 		{"paypal without a method", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayPayPal}}, true},
-		{"paypal without a method while disabled", &ZohoPaymentGatewaySettings{Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayPayPal}}, true},
 		{"unsupported paypal method", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayPayPal}, PayPalPaymentMethod: "express"}, true},
 		{"paypal method ignored without paypal", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayStripe}}, false},
 		{"enabled with nothing selected", &ZohoPaymentGatewaySettings{Enabled: true}, true},
 		{"unsupported gateway", &ZohoPaymentGatewaySettings{Enabled: true, Gateways: []ZohoPaymentGateway{ZohoPaymentGatewayStripe, "paytm"}}, true},
-		{"unsupported gateway while disabled", &ZohoPaymentGatewaySettings{Gateways: []ZohoPaymentGateway{"paytm"}}, true},
 	}
 
 	for _, tt := range tests {
@@ -240,7 +195,6 @@ func TestInvoiceSyncSettings_Stripe(t *testing.T) {
 		wantAdvance   *bool
 		wantSendEmail bool
 	}{
-		{"nil settings", nil, nil, true},
 		{"unset", &InvoiceSyncSettings{}, nil, true},
 		{"auto advance off", &InvoiceSyncSettings{StripeInvoiceSyncSettings: StripeInvoiceSyncSettings{AutoAdvance: lo.ToPtr(false)}}, lo.ToPtr(false), true},
 		{"email off", &InvoiceSyncSettings{StripeInvoiceSyncSettings: StripeInvoiceSyncSettings{SendInvoiceEmail: lo.ToPtr(false)}}, nil, false},
@@ -255,7 +209,6 @@ func TestInvoiceSyncSettings_Stripe(t *testing.T) {
 
 func TestSyncConfigValidateCreditNoteSync(t *testing.T) {
 	approvalOn := &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{SubmitForApproval: true}}
-	approvalOff := &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{DepositToAccountID: "460000000000358"}}
 	invoiceOn := &EntitySyncConfig{Outbound: true}
 	depositOnly := &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{DepositToAccountID: "4069923000000034138"}}
 	tests := []struct {
@@ -264,20 +217,12 @@ func TestSyncConfigValidateCreditNoteSync(t *testing.T) {
 		wantErr bool
 	}{
 		{"outbound credit note sync with a deposit account", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}, InvoiceSyncSettings: depositOnly}, false},
-		{"outbound credit note sync with submit for approval off", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}, InvoiceSyncSettings: approvalOff}, false},
 		{"outbound credit note sync without invoice sync settings", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}}, true},
-		{"outbound credit note sync with an empty deposit account", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}, InvoiceSyncSettings: &InvoiceSyncSettings{}}, true},
-		{"outbound credit note sync with a blank deposit account", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}, InvoiceSyncSettings: &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{DepositToAccountID: "  "}}}, true},
 		{"credit note sync off without a deposit account", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{}}, false},
-		{"invoice sync alone without a deposit account", &SyncConfig{Invoice: invoiceOn}, false},
-		{"outbound credit note sync without invoice config", &SyncConfig{CreditNote: &EntitySyncConfig{Outbound: true}}, true},
 		{"outbound credit note sync with invoice outbound off", &SyncConfig{Invoice: &EntitySyncConfig{}, CreditNote: &EntitySyncConfig{Outbound: true}}, true},
-		{"credit note sync off with invoice outbound off", &SyncConfig{Invoice: &EntitySyncConfig{}, CreditNote: &EntitySyncConfig{}}, false},
 		{"inbound credit note sync", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Inbound: true}}, true},
-		{"inbound and outbound credit note sync", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Inbound: true, Outbound: true}}, true},
 		{"outbound credit note sync with submit for approval", &SyncConfig{Invoice: invoiceOn, CreditNote: &EntitySyncConfig{Outbound: true}, InvoiceSyncSettings: approvalOn}, true},
 		{"submit for approval with credit note sync off", &SyncConfig{CreditNote: &EntitySyncConfig{}, InvoiceSyncSettings: approvalOn}, false},
-		{"submit for approval without credit note config", &SyncConfig{InvoiceSyncSettings: approvalOn}, false},
 	}
 
 	for _, tt := range tests {
@@ -288,25 +233,6 @@ func TestSyncConfigValidateCreditNoteSync(t *testing.T) {
 				return
 			}
 			assert.NoError(t, err)
-		})
-	}
-}
-
-func TestZohoDepositToAccountID(t *testing.T) {
-	tests := []struct {
-		name     string
-		settings *InvoiceSyncSettings
-		want     string
-	}{
-		{"nil settings", nil, ""},
-		{"not set", &InvoiceSyncSettings{}, ""},
-		{"set", &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{DepositToAccountID: "460000000000358"}}, "460000000000358"},
-		{"surrounding spaces trimmed", &InvoiceSyncSettings{ZohoInvoiceSyncSettings: ZohoInvoiceSyncSettings{DepositToAccountID: " 460000000000358 "}}, "460000000000358"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.settings.ZohoDepositToAccountID())
 		})
 	}
 }

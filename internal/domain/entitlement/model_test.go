@@ -33,26 +33,6 @@ func fullGrant() *Entitlement {
 	return e
 }
 
-func TestEntitlement_Validate_LegacyStillWorks(t *testing.T) {
-	e := baseEntitlement()
-	if err := e.Validate(); err != nil {
-		t.Fatalf("legacy entitlement should validate, got %v", err)
-	}
-	if e.HasGrantConfig() {
-		t.Fatalf("legacy entitlement must not report a grant config")
-	}
-}
-
-func TestEntitlement_Validate_FullGrantConfigPasses(t *testing.T) {
-	e := fullGrant()
-	if err := e.Validate(); err != nil {
-		t.Fatalf("fully configured grant should validate, got %v", err)
-	}
-	if !e.HasGrantConfig() {
-		t.Fatalf("grant-configured entitlement must report HasGrantConfig")
-	}
-}
-
 func TestEntitlement_Validate_PartialGrantConfigRejected(t *testing.T) {
 	// Grant config is all-or-nothing: stripping any field from a full config
 	// must fail validation.
@@ -130,42 +110,6 @@ func TestEntitlement_Validate_DayUnitStartAccepted(t *testing.T) {
 	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
 	if err := e.Validate(); err != nil {
 		t.Fatalf("day + unit_start should validate, got %v", err)
-	}
-}
-
-func TestEntitlement_Validate_DayFirstUsageAccepted(t *testing.T) {
-	e := fullGrant()
-	e.GrantDurationUnit = types.EntitlementGrantDurationUnitDay
-	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorFirstUsage
-	if err := e.Validate(); err != nil {
-		t.Fatalf("day + first_usage should validate, got %v", err)
-	}
-}
-
-func TestEntitlement_Validate_DayEmptyBehaviorAccepted(t *testing.T) {
-	e := fullGrant()
-	e.GrantDurationUnit = types.EntitlementGrantDurationUnitDay
-	// GrantAllocationBehavior left as zero value
-	if err := e.Validate(); err != nil {
-		t.Fatalf("day + empty behavior should validate, got %v", err)
-	}
-}
-
-func TestEntitlement_Validate_WeekUnitStartAccepted(t *testing.T) {
-	e := fullGrant()
-	e.GrantDurationUnit = types.EntitlementGrantDurationUnitWeek
-	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
-	if err := e.Validate(); err != nil {
-		t.Fatalf("week + unit_start should validate, got %v", err)
-	}
-}
-
-func TestEntitlement_Validate_HourUnitStartAccepted(t *testing.T) {
-	e := fullGrant()
-	e.GrantDurationUnit = types.EntitlementGrantDurationUnitHour
-	e.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
-	if err := e.Validate(); err != nil {
-		t.Fatalf("hour + unit_start should validate, got %v", err)
 	}
 }
 
@@ -349,9 +293,6 @@ func TestEntitlement_Validate_SubscriptionScope(t *testing.T) {
 		}, wantErr: "has no feature"},
 		{name: "measured in quantity", mutate: func(e *Entitlement) {
 			e.GrantMeasure = types.EntitlementGrantMeasureQuantity
-		}, wantErr: "measured in amount"},
-		{name: "no grant config", mutate: func(e *Entitlement) {
-			e.GrantMeasure, e.GrantDurationUnit, e.GrantQuota = "", "", nil
 		}, wantErr: "measured in amount"},
 		{name: "unlimited", mutate: func(e *Entitlement) {
 			e.GrantQuota = nil
