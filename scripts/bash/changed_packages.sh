@@ -9,7 +9,7 @@ base=${1:-origin/develop}
 merge_base=$(git merge-base "$base" HEAD)
 
 changed_go_files() {
-	git -c core.quotePath=false diff --name-only "$merge_base" -- '*.go'
+	git -c core.quotePath=false diff --name-only --no-renames "$merge_base" -- '*.go'
 	git -c core.quotePath=false ls-files --others --exclude-standard -- '*.go'
 }
 
