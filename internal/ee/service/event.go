@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -268,11 +267,6 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 	getUsage := s.GetUsage
 	if m.UsesExpression() {
 		getUsage = s.getMeteredUsage
-		// The meter's own filters ran when each event was counted. Running them again would drop
-		// usage from before a filter was added, which the invoice keeps.
-		getUsageRequest.Filters = lo.OmitBy(req.Filters, func(key string, values []string) bool {
-			return slices.Equal(values, m.InclusionFilters()[key])
-		})
 	}
 
 	usage, err := getUsage(ctx, &getUsageRequest)

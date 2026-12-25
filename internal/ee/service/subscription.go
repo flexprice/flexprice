@@ -3240,7 +3240,7 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 			StartTime:           lineItem.GetPeriodStart(usageStartTime),
 			EndTime:             lineItem.GetPeriodEnd(usageEndTime),
 		}
-		usageRequest.Filters = usageRequest.Meter.InclusionFilters()
+		usageRequest.Filters = usageRequest.Meter.UsageQueryFilters()
 		meterUsageRequests = append(meterUsageRequests, usageRequest)
 	}
 

@@ -364,6 +364,16 @@ func (m *Meter) InclusionFilters() map[string][]string {
 	return included
 }
 
+// UsageQueryFilters returns the property filters that a query for this meter's usage has to apply.
+// A meter with an expression has none: its usage passed the filters when each event was counted, and
+// applying them again would drop usage from before a filter was added.
+func (m *Meter) UsageQueryFilters() map[string][]string {
+	if m.UsesExpression() {
+		return nil
+	}
+	return m.InclusionFilters()
+}
+
 // UsesExpression reports whether metering this meter runs CEL, which a query over raw events cannot do.
 func (m *Meter) UsesExpression() bool {
 	return m.FilterExpression != "" || m.Aggregation.Expression != ""
