@@ -223,6 +223,14 @@ func (s *InvoiceServiceSuite) TestPreviewInvoice_LineProductsMatchComputedDraft(
 	s.Equal("prod_seats", want[seat.ID])
 	s.Equal(want, productsByPrice(preview.Invoice.LineItems))
 	s.Equal(map[string]string{seat.ID: "prod_seats"}, productsByPrice(internalPreview.Invoice.LineItems))
+
+	// Proration and plan change quotes preview a request that names only the price.
+	quote, err := s.service.CreatePreviewInvoice(ctx, dto.CreateInvoiceRequest{
+		CustomerID: s.testData.customer.ID, InvoiceType: types.InvoiceTypeOneOff, Currency: "usd", Subtotal: seat.Amount, Total: seat.Amount, AmountDue: seat.Amount,
+		LineItems: []dto.CreateInvoiceLineItemRequest{{PriceID: lo.ToPtr(seat.ID), Amount: seat.Amount, Quantity: decimal.NewFromInt(1)}},
+	})
+	s.Require().NoError(err)
+	s.Equal(map[string]string{seat.ID: "prod_seats"}, productsByPrice(quote.Invoice.LineItems))
 }
 
 func (s *InvoiceServiceSuite) TestSignedInvoice_CustomCurrencyPreviewAndFinalize() {
