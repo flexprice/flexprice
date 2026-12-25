@@ -14810,6 +14810,7 @@ definitions:
     - wallet_topup
     - add_addon
     - pay_invoice
+    - change_plan
     type: string
     x-enum-varnames:
     - CheckoutActionCreateSubscription
@@ -14817,6 +14818,7 @@ definitions:
     - CheckoutActionWalletTopup
     - CheckoutActionAddAddon
     - CheckoutActionPayInvoice
+    - CheckoutActionChangePlan
   types.CheckoutConfiguration:
     properties:
       add_addon_batch_params:
@@ -14825,6 +14827,8 @@ definitions:
         type: array
       add_addon_params:
         $ref: '#/definitions/types.AddAddonParams'
+      change_plan_params:
+        $ref: '#/definitions/types.ChangePlanParams'
       create_subscription_params:
         $ref: '#/definitions/types.CreateSubscriptionParams'
       modify_subscription_params:
@@ -15337,8 +15341,8 @@ definitions:
   types.Duration:
     enum:
     - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15347,8 +15351,8 @@ definitions:
     type: object
     x-enum-varnames:
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -19554,6 +19558,18 @@ definitions:
     - ARRWaterfallStatusDisabled
     - ARRWaterfallStatusPreparing
     - ARRWaterfallStatusReady
+  types.ActorType:
+    enum:
+    - user
+    - api_key
+    - customer
+    - system
+    type: string
+    x-enum-varnames:
+    - ActorTypeUser
+    - ActorTypeAPIKey
+    - ActorTypeCustomer
+    - ActorTypeSystem
   types.BankAccountSource:
     enum:
     - statement
@@ -19612,6 +19628,50 @@ definitions:
         type: string
       last4:
         type: string
+    type: object
+  types.ChangePlanParams:
+    properties:
+      actor_id:
+        type: string
+      actor_type:
+        $ref: '#/definitions/types.ActorType'
+      addon_behaviour:
+        $ref: '#/definitions/types.EntityChangeBehaviour'
+      addon_overrides:
+        additionalProperties:
+          $ref: '#/definitions/types.EntityChangeBehaviour'
+        description: |-
+          AddonOverrides carries per-association behaviours keyed by addon_associations.id,
+          restored into the replayed change so a dropped addon stays dropped.
+        type: object
+      applied_at:
+        type: string
+      effective_at:
+        type: string
+      from_plan_id:
+        type: string
+      idempotency_key:
+        type: string
+      on_pending_schedule:
+        $ref: '#/definitions/types.OnPendingSchedulePolicy'
+      proration_behavior:
+        $ref: '#/definitions/types.ProrationBehavior'
+      quoted_charge:
+        type: string
+      source:
+        $ref: '#/definitions/types.Source'
+      subscription_id:
+        type: string
+      target_plan_id:
+        type: string
+    required:
+    - addon_behaviour
+    - effective_at
+    - from_plan_id
+    - on_pending_schedule
+    - proration_behavior
+    - subscription_id
+    - target_plan_id
     type: object
   types.CheckoutConfigurationFilter:
     properties:
@@ -20106,6 +20166,24 @@ definitions:
     required:
     - shape
     type: object
+  types.Source:
+    enum:
+    - dashboard
+    - api
+    - customer_portal
+    - workflow
+    - webhook
+    - consumer
+    - hosted_invoice
+    type: string
+    x-enum-varnames:
+    - SourceDashboard
+    - SourceAPI
+    - SourceCustomerPortal
+    - SourceWorkflow
+    - SourceWebhook
+    - SourceConsumer
+    - SourceHostedInvoice
   types.StatementDateOrder:
     enum:
     - day_first

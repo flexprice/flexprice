@@ -95,6 +95,20 @@ func (s *SubscriptionChangeV2Suite) currentSub() *subscription.Subscription {
 	return sub
 }
 
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_DoesNotApplyCancelledSnapshot() {
+	ctx := s.GetContext()
+	sched, config := s.createV2Schedule(s.td.pro.ID, s.td.periodEnd)
+	s.Require().NoError(NewSubscriptionScheduleService(s.serviceParams(), nil).Cancel(ctx, sched.ID))
+	s.rollPeriodTo(s.td.periodEnd, s.td.periodEnd.AddDate(0, 0, 30))
+
+	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+
+	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
+	stored, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, sched.ID)
+	s.Require().NoError(err)
+	s.Equal(types.ScheduleStatusCancelled, stored.Status)
+}
+
 func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_MarksExecutedAndRecordsResult() {
 	ctx := s.GetContext()
 	boundary := s.td.periodEnd
