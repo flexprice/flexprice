@@ -1268,6 +1268,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadesToDraft
 		s.Require().NoError(err)
 		s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus,
 			"payment activates the whole group, not just the parent (%s)", id)
+		s.NotNil(activated.ActivatedAt, id)
 	}
 }
 

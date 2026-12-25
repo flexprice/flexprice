@@ -12,11 +12,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-    # The default branch (main) is always reviewed; base_branches only adds
-    # to it. The skip-coderabbit workflow posts `@coderabbitai ignore` on the
-    # develop->main promotion PRs, which is the only way to skip a PR into main.
+    # PRs into main are turned off in .coderabbit.config.ts.
     base_branches:
-      - ^develop$
+      - ".*"
     # Bot authors get no review; a person reviews what they open.
     ignore_usernames:
       - "devin-ai-integration[bot]"

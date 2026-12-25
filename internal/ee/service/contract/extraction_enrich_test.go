@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,8 +27,16 @@ func northwind() *extraction.Result {
 		ContractType:  read("new", 95, 1, "Master Services Agreement"),
 		ContractValue: read("196000", 95, 9, "Total fees US$196,000"),
 		Customer: extraction.Customer{
-			LegalName:      read("Northwind Health, Inc.", 99, 1, "Northwind Health, Inc."),
-			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA 98101", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101"),
+			LegalName: read("Northwind Health, Inc.", 99, 1, "Northwind Health, Inc."),
+			Address: extraction.Address{
+				Line1:      read("1200 Harbor Boulevard", 96, 1, "1200 Harbor Boulevard"),
+				Line2:      missing(),
+				City:       read("Seattle", 96, 1, "Seattle, WA 98101"),
+				State:      read("WA", 96, 1, "Seattle, WA 98101"),
+				PostalCode: read("98101", 96, 1, "Seattle, WA 98101"),
+				Country:    read("US", 96, 1, "United States"),
+			},
+			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA, 98101, US", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101, United States"),
 			PrimaryContact: read("Dana Whitfield, Chief Financial Officer", 97, 14, "Dana Whitfield, Chief Financial Officer"),
 			BillingEmail:   read("ap@northwindhealth.org", 94, 4, "ap@northwindhealth.org"),
 		},
@@ -52,7 +61,7 @@ func northwind() *extraction.Result {
 		},
 		Charges: []extraction.Charge{
 			{
-				Kind: contractagent.ChargeKindRecurringFixed, Name: read("Platform Fee", 95, 9, "Platform Fee"),
+				Kind: types.ContractChargeKindRecurringFixed, Name: read("Platform Fee", 95, 9, "Platform Fee"),
 				Amount: read("184000", 95, 9, "US$184,000 per year"), AmountPeriod: read("ANNUAL", 95, 9, "per year"),
 				BillingPeriod: read("QUARTERLY", 88, 9, "invoiced quarterly in advance"), BillingTiming: read("advance", 88, 9, "in advance"),
 				IncludedQuantity: missing(), Unit: missing(), Tiers: []extraction.Tier{}, Trigger: missing(),
@@ -60,7 +69,7 @@ func northwind() *extraction.Result {
 				PromiseName:        missing(), ServiceStart: read("2026-11-01", 90, 9, "from November 1, 2026"), ServiceEnd: read("2027-10-31", 90, 9, "through October 31, 2027"), ServiceMonths: missing(), DeliveryDate: missing(),
 			},
 			{
-				Kind: contractagent.ChargeKindRecurringFixed, Name: read("API calls", 72, 9, "Additional calls"),
+				Kind: types.ContractChargeKindRecurringFixed, Name: read("API calls", 72, 9, "Additional calls"),
 				Amount: missing(), AmountPeriod: missing(),
 				BillingPeriod: read("MONTHLY", 93, 9, "invoiced monthly in arrears"), BillingTiming: read("arrears", 93, 9, "in arrears"),
 				IncludedQuantity: missing(), Unit: missing(), Tiers: []extraction.Tier{},
@@ -68,7 +77,7 @@ func northwind() *extraction.Result {
 				PromiseName: missing(), ServiceStart: missing(), ServiceEnd: missing(), ServiceMonths: read("6", 70, 9, "for six (6) months"), DeliveryDate: missing(),
 			},
 			{
-				Kind: contractagent.ChargeKindOneTime, Name: read("Implementation Fee", 82, 9, "Implementation Fee"),
+				Kind: types.ContractChargeKindOneTime, Name: read("Implementation Fee", 82, 9, "Implementation Fee"),
 				Amount: read("12000", 82, 9, "US$12,000"), AmountPeriod: read("ONETIME", 82, 9, "one-time"),
 				BillingPeriod: missing(), BillingTiming: missing(), IncludedQuantity: missing(), Unit: missing(),
 				Tiers: []extraction.Tier{}, Trigger: read("Go-live", 82, 9, "invoiced on Go-Live"), RevenueRecognition: read("At go-live", 82, 9, "Go-Live"),
@@ -115,7 +124,7 @@ func TestDerive(t *testing.T) {
 	t.Run("term longer than supported derives nothing", func(t *testing.T) {
 		r := base()
 		r.Term.TermMonths = read("100000000", 90, 1, "q")
-		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Amount: read("100", 90, 1, "q"),
+		r.Charges = []extraction.Charge{{Kind: types.ContractChargeKindRecurringFixed, Amount: read("100", 90, 1, "q"),
 			BillingPeriod: read("MONTHLY", 90, 1, "q"), BillingTiming: read("advance", 90, 1, "q")}}
 		d := enricher().derive(r)
 		require.False(t, d.EndDate.IsSet())
@@ -123,7 +132,7 @@ func TestDerive(t *testing.T) {
 	})
 	schedule := func(period, quoted, timing, amount string) []extraction.InvoiceSchedule {
 		r := base()
-		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read(amount, 90, 1, "q"),
+		r.Charges = []extraction.Charge{{Kind: types.ContractChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read(amount, 90, 1, "q"),
 			AmountPeriod: read(quoted, 90, 1, "q"), BillingPeriod: read(period, 90, 1, "q"), BillingTiming: read(timing, 90, 1, "q")}}
 		return enricher().derive(r).InvoiceSchedules
 	}
@@ -160,7 +169,7 @@ func TestDerive(t *testing.T) {
 	shortTerm := func(months, period, timing string) []string {
 		r := base()
 		r.Term.TermMonths = read(months, 90, 1, "q")
-		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read("3000", 90, 1, "q"),
+		r.Charges = []extraction.Charge{{Kind: types.ContractChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read("3000", 90, 1, "q"),
 			BillingPeriod: read(period, 90, 1, "q"), BillingTiming: read(timing, 90, 1, "q")}}
 		return enricher().derive(r).InvoiceSchedules[0].Dates
 	}
@@ -184,6 +193,18 @@ func TestNeedsCheck(t *testing.T) {
 	require.True(t, enricher().needsCheck(extraction.Term{Page: 2, Options: []string{"a", "b"}, Confidence: 95}, 90))
 	require.False(t, enricher().needsCheck(missing(), 90))
 	require.False(t, enricher().needsCheck(enricher().derivedTerm("2027-01-01", 10), 90))
+}
+
+func TestCountToCheck_AddressAndListAmount(t *testing.T) {
+	r := northwind()
+	before := enricher().countToCheck(r, DefaultReviewThreshold, nil)
+	r.Customer.City.Confidence, r.Customer.BillingAddress.Confidence = 40, 40
+	r.Charges[0].ListAmount = read("200000", 40, 9, "US$200,000")
+
+	got := enricher().countToCheck(r, DefaultReviewThreshold, nil)
+	require.Equal(t, before.Customer+1, got.Customer, "the doubtful part, not the joined address as well")
+	require.Equal(t, before.Charges+1, got.Charges)
+	require.Equal(t, before.Total+2, got.Total)
 }
 
 func TestDeriveEndsWhereBillingDoes(t *testing.T) {
