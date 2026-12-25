@@ -268,10 +268,15 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	feature, err := s.FeatureRepo.Get(ctx, id)
+	stored, err := s.FeatureRepo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+
+	// stored may be the shared cached feature, which a refused edit must not change.
+	updated := *stored
+	feature := &updated
+
 	if req.Description != nil {
 		feature.Description = *req.Description
 	}
