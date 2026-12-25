@@ -415,7 +415,7 @@ func (s *InMemorySubscriptionLineItemStore) closedPlanCharges(ctx context.Contex
 
 	var closed []*subscription.SubscriptionLineItem
 	for _, row := range rows {
-		if row.Status != types.StatusPublished || subscription.ProjectedLineItemOwnerID(row.ID) == "" {
+		if row.Status != types.StatusPublished || subscription.ProjectedLineItemOwnerID(row.ID) == "" || !row.StartDate.Before(*sub.PlanStartedAt) {
 			continue
 		}
 		rate, err := s.prices.InMemoryStore.Get(ctx, row.PriceID)

@@ -141,16 +141,19 @@ func closedByPlanChange() predicate.SubscriptionLineItem {
 
 // loadClosedPlanCharges reads the charges that plan changes ended, by subscription. The plans they
 // came from no longer drive the subscription, so later edits there cannot reprice what was used.
+// A plan change can commit after owners were loaded. The charges it ended started under the owner's plan,
+// which still projects them, so only charges from before that plan are returned.
 func loadClosedPlanCharges(ctx context.Context, client *ent.Client, owners []*subscription.Subscription, from *time.Time) (map[string][]*subscription.SubscriptionLineItem, error) {
-	var ids []string
+	planStarts := make(map[string]time.Time)
 	for _, owner := range owners {
 		if owner.PricingMode == types.SubscriptionPricingLatest && owner.PlanStartedAt != nil {
-			ids = append(ids, owner.ID)
+			planStarts[owner.ID] = *owner.PlanStartedAt
 		}
 	}
-	if len(ids) == 0 {
+	if len(planStarts) == 0 {
 		return nil, nil
 	}
+	ids := lo.Keys(planStarts)
 
 	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "load_closed_plan_charges", map[string]any{
 		"tenant_id":          types.GetTenantID(ctx),
@@ -175,6 +178,10 @@ func loadClosedPlanCharges(ctx context.Context, client *ent.Client, owners []*su
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to load charges from earlier plans").Mark(ierr.ErrDatabase)
 	}
+
+	rows = lo.Filter(rows, func(row *ent.SubscriptionLineItem, _ int) bool {
+		return lo.FromPtr(row.StartDate).Before(planStarts[row.SubscriptionID])
+	})
 
 	// The price may have been archived since: it still rates the usage it covered.
 	priceIDs := lo.Uniq(lo.Map(rows, func(row *ent.SubscriptionLineItem, _ int) string { return row.PriceID }))

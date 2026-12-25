@@ -94,6 +94,7 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"sync maintains both modes", (*planPricingFixture).sync},
 		{"stored sync rows stay out of Latest reads", (*planPricingFixture).hiddenLines},
 		{"charges closed by a plan change", (*planPricingFixture).closedCharges},
+		{"a plan change during the read", (*planPricingFixture).changeDuringRead},
 		{"stored charges after a plan change", (*planPricingFixture).storedAfterPlanChange},
 		{"charge history after returning to a plan", (*planPricingFixture).historyAfterReturning},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
@@ -601,6 +602,35 @@ func (p *planPricingFixture) closedCharges(t *testing.T, ctx context.Context) {
 	ids, err := p.sr.ListIDsForARRScope(ctx, types.ARRComputeScopePrice, p.old, "", 10)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{p.manual, p.latest}, ids)
+}
+
+// A plan change can commit after a reader loads the subscription and before it loads the closed charges. The
+// reader must see the charges of the plan it loaded once, not a second time as closed.
+func (p *planPricingFixture) changeDuringRead(t *testing.T, ctx context.Context) {
+	p.changePlan(t, ctx)
+	loaded, before, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, before, 2)
+
+	at := p.start.AddDate(0, 0, 25)
+	charges := loaded.PlanChargesUntil(before, at)
+	require.Len(t, charges, 1)
+	require.Equal(t, before[1].ID, charges[0].ID)
+	require.NoError(t, p.lr.CreateBulk(ctx, charges))
+	require.NoError(t, p.sr.UpdatePlan(ctx, p.latest, p.planID, at))
+
+	during, err := p.lr.ListBySubscription(ctx, loaded)
+	require.NoError(t, err)
+	require.Len(t, during, len(before))
+	for i, item := range during {
+		require.Equal(t, before[i].ID, item.ID)
+		require.True(t, before[i].EndDate.Equal(item.EndDate))
+	}
+
+	_, after, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, after, 2, "both earlier plans' charges are closed, and the plan it returned to has no prices left")
+	require.True(t, after[1].EndDate.Equal(at))
 }
 
 func (p *planPricingFixture) storedAfterPlanChange(t *testing.T, ctx context.Context) {
