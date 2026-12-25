@@ -11324,6 +11324,46 @@ func (s *SubscriptionServiceSuite) TestActivatedAtSetOnlyWhenSubscriptionBecomes
 		})
 	}
 
+	freePlan := &plan.Plan{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN), Name: "Free Plan", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, freePlan))
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE), Amount: decimal.Zero, Currency: "usd",
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: freePlan.ID, Type: types.PRICE_TYPE_FIXED,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		BillingCadence: types.BILLING_CADENCE_RECURRING, InvoiceCadence: types.InvoiceCadenceAdvance, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	createReq := dto.CreateSubscriptionRequest{
+		CustomerID: s.testData.customer.ID, PlanID: freePlan.ID, StartDate: lo.ToPtr(s.testData.now), Currency: "usd",
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingCycle: types.BillingCycleAnniversary,
+		CollectionMethod: lo.ToPtr(types.CollectionMethodChargeAutomatically), PaymentBehavior: lo.ToPtr(types.PaymentBehaviorAllowIncomplete),
+	}
+	s.Run("created incomplete with nothing due", func() {
+		resp, err := svc.CreateSubscription(ctx, createReq)
+		s.Require().NoError(err)
+		s.NotNil(reload(resp.ID).ActivatedAt)
+	})
+	s.Run("draft activated with nothing due", func() {
+		req := createReq
+		req.SubscriptionStatus = types.SubscriptionStatusDraft
+		resp, err := svc.CreateSubscription(ctx, req)
+		s.Require().NoError(err)
+		s.Require().Nil(resp.ActivatedAt)
+		_, err = svc.ActivateDraftSubscription(ctx, resp.ID, dto.ActivateDraftSubscriptionRequest{StartDate: req.StartDate})
+		s.Require().NoError(err)
+		s.NotNil(reload(resp.ID).ActivatedAt)
+	})
+	s.Run("trial conversion dates inherited children", func() {
+		parent := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
+		parent.SubscriptionType = types.SubscriptionTypeParent
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, parent))
+		child := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusTrialing)
+		child.SubscriptionType = types.SubscriptionTypeInherited
+		child.ParentSubscriptionID = &parent.ID
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, child))
+		s.Require().NoError(svc.completeTrialConversionToActive(ctx, parent))
+		s.NotNil(reload(child.ID).ActivatedAt)
+	})
+
 	for name, save := range map[string]func(*subscription.Subscription) error{"update api": viaUpdate, "payment processor": viaProcessor} {
 		s.Run("already active stays undated: "+name, func() {
 			sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
