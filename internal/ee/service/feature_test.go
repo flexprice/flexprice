@@ -783,6 +783,10 @@ func (s *FeatureServiceSuite) TestDeleteFeature() {
 			name: "successful deletion of metered feature",
 			id:   s.testData.features.apiCalls.ID,
 		},
+		{
+			name: "successful deletion of boolean feature",
+			id:   s.testData.features.boolean.ID,
+		},
 	}
 
 	for _, tt := range tests {

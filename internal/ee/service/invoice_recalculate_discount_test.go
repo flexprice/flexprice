@@ -571,3 +571,28 @@ func (s *RecalculateDiscountOnInvoiceSuite) TestApplyDiscountAtomicWithOtherFiel
 	s.Require().NotNil(persisted.DueDate)
 	s.True(persisted.DueDate.Equal(newDueDate))
 }
+
+func (s *RecalculateDiscountOnInvoiceSuite) TestAppliesFixedAmountCoupon() {
+	ctx := s.GetContext()
+	periodStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+
+	c := s.createFixedAmountCoupon("coupon_discount_fixed", 15)
+	sub := s.createSubscriptionWithAssociation("sub_discount_fixed", "assoc_discount_fixed", c, periodStart, periodEnd)
+	inv := s.createSubscriptionDraftInvoice("inv_discount_fixed", sub, periodStart, periodEnd, decimal.NewFromInt(100), "price_fixed")
+
+	resp, err := s.applyDiscount(ctx, inv.ID)
+	s.NoError(err)
+	s.True(resp.TotalDiscount.Equal(decimal.NewFromInt(15)), "want 15, got %s", resp.TotalDiscount)
+	s.True(resp.Total.Equal(decimal.NewFromInt(85)), "want 85, got %s", resp.Total)
+}
+
+func (s *RecalculateDiscountOnInvoiceSuite) createFixedAmountCoupon(id string, amountOff int64) *coupon.Coupon {
+	c := &coupon.Coupon{
+		ID: id, Name: "Test Coupon " + id, Type: types.CouponTypeFixed,
+		AmountOff: lo.ToPtr(decimal.NewFromInt(amountOff)), Cadence: types.CouponCadenceForever,
+		Currency: "usd", EnvironmentID: types.GetEnvironmentID(s.GetContext()), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.NoError(s.GetStores().CouponRepo.Create(s.GetContext(), c))
+	return c
+}

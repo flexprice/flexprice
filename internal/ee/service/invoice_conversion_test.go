@@ -122,6 +122,28 @@ func TestConvertInvoiceAmounts(t *testing.T) {
 				{id: "il_1", amount: "8000", origCy: "usd", origAmt: "100"},
 			},
 		},
+		{
+			name:          "jpy three lines residual to largest positive (ERD example)",
+			charge:        "usd",
+			billing:       "jpy",
+			rate:          "149.37",
+			subtotal:      "100",
+			totalDiscount: "0",
+			totalPrepaid:  "0",
+			lines: []*invoice.InvoiceLineItem{
+				convLine("il_a", "usd", "33.33"),
+				convLine("il_b", "usd", "33.33"),
+				convLine("il_c", "usd", "33.34"),
+			},
+			wantSubtotal:  "14937",
+			wantTotal:     "14937",
+			wantAmountDue: "14937",
+			wantLines: []lineExp{
+				{id: "il_a", amount: "4979", origCy: "usd", origAmt: "33.33"},
+				{id: "il_b", amount: "4979", origCy: "usd", origAmt: "33.33"},
+				{id: "il_c", amount: "4979", origCy: "usd", origAmt: "33.34"},
+			},
+		},
 	}
 
 	for _, c := range cases {

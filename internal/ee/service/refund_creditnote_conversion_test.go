@@ -226,3 +226,21 @@ func (s *RefundServiceSuite) TestDispatch_ConvertedRowRoundingToZero_SettlesWith
 	s.Equal(types.RefundStatusSucceeded, settled.RefundStatus)
 	s.True(s.walletBalance(usd.ID).IsZero())
 }
+
+// A wallet refund uses up its payment, so a later BACK_TO_SOURCE note draws only from what is left.
+func (s *RefundServiceSuite) TestPrepareRefundsForCreditNote_ConvertedWalletRefundUsesPaymentCapacity() {
+	inv := s.convertedInvoice(decimal.NewFromInt(83))
+	_, offline := s.cardAndOffline(inv)
+
+	_, err := s.service.PrepareRefundsForCreditNote(s.GetContext(),
+		s.creditNoteFor(inv, decimal.NewFromInt(4980)), inv, lo.ToPtr(types.RefundTargetPrepaidWallet))
+	s.Require().NoError(err)
+
+	second := s.creditNoteFor(inv, decimal.NewFromInt(3320))
+	second.ID = "cn_refund_2"
+	rows, err := s.service.PrepareRefundsForCreditNote(s.GetContext(), second, inv, backToSource())
+	s.Require().NoError(err)
+	s.Require().Len(rows, 1)
+	s.Equal(offline.ID, lo.FromPtr(rows[0].PaymentID), "the card payment is already used up")
+	s.Equal(types.RefundDestinationWallet, rows[0].RefundDestination)
+}

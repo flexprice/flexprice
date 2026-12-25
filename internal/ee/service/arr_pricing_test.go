@@ -154,6 +154,23 @@ func TestFixedLineGrossARR(t *testing.T) {
 			},
 			wantOK: false,
 		},
+		{
+			name: "flat biennial (annual x2)",
+			li: &subscription.SubscriptionLineItem{
+				PriceType:          types.PRICE_TYPE_FIXED,
+				BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+				BillingPeriodCount: 2,
+				Quantity:           decimal.NewFromInt(1),
+			},
+			p: &price.Price{
+				Type:         types.PRICE_TYPE_FIXED,
+				BillingModel: types.BILLING_MODEL_FLAT_FEE,
+				Amount:       decimal.NewFromInt(24000),
+				Currency:     "usd",
+			},
+			wantOK: true,
+			want:   "12000",
+		},
 	}
 
 	for _, tc := range tests {
@@ -262,6 +279,18 @@ func TestCommitmentGrossARR(t *testing.T) {
 			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
 		})
 	}
+
+	t.Run("deleted commitment excluded", func(t *testing.T) {
+		c := &commitment.Commitment{
+			Binding:     true,
+			Type:        types.COMMITMENT_TYPE_AMOUNT,
+			Measurement: types.CommitmentMeasurementBillingPeriod,
+			Value:       decimal.NewFromInt(5000),
+			BaseModel:   types.BaseModel{Status: types.StatusDeleted},
+		}
+		_, ok := commitmentGrossARR(ctx, priceSvc, monthlySub, c, lines, pricesByID, metersByID)
+		require.False(t, ok)
+	})
 
 	t.Run("window commitment ignores ended usage line before term start", func(t *testing.T) {
 		jan1 := arrDate(2026, 1, 1)

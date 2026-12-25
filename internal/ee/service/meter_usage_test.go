@@ -6921,3 +6921,189 @@ func (s *MeterUsageServiceSuite) TestCommitments_BilledCostsSkipAllocation() {
 	})
 	s.NoError(err, "cost analytics only needs billed revenue")
 }
+
+// TestWindowCommitment_BucketTrueUp_NoOutOfBucketFillPoints verifies that when the
+// ONLY true-up is bucket-level (no top-level line-item commitment), empty windows
+// OUTSIDE every bucket are not synthesized as all-zero fill points — only windows
+// inside a true-up bucket are filled. Cost is unaffected (out-of-bucket empty
+// windows bill $0) but the response no longer carries 1440 noise points/day.
+//
+// MINUTE meter, bucket [11:00,11:30) amount commit $3 + true-up, zero usage, line
+// item scoped to one day. Expect exactly 30 in-bucket points, no out-of-bucket noise.
+func (s *MeterUsageServiceSuite) TestWindowCommitment_BucketTrueUp_NoOutOfBucketFillPoints() {
+	ctx := s.GetContext()
+
+	bucketedMeter := &meter.Meter{
+		ID: "meter_no_noise", Name: "Minute SUM (no out-of-bucket fill)", EventName: "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeMinute},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMeter))
+
+	linePrice := &price.Price{
+		ID: "price_noise_line", Amount: decimal.NewFromInt(1), Currency: "usd",
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_1",
+		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
+		MeterID: bucketedMeter.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().PriceRepo.Create(ctx, linePrice))
+	bucketPrice := &price.Price{
+		ID: "price_noise_bkt", Amount: decimal.NewFromInt(1), Currency: "usd",
+		EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: s.sub.ID,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE, Type: types.PRICE_TYPE_USAGE,
+		MeterID: bucketedMeter.ID, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().PriceRepo.Create(ctx, bucketPrice))
+
+	overage := decimal.NewFromInt(2)
+	li := &subscription.SubscriptionLineItem{
+		ID: "li_no_noise", SubscriptionID: s.sub.ID, CustomerID: s.customer.ID,
+		PriceID: linePrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: bucketedMeter.ID,
+		Currency: "usd", BillingPeriod: types.BILLING_PERIOD_MONTHLY, InvoiceCadence: types.InvoiceCadenceArrear,
+		StartDate: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
+		EndDate:   time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC),
+		Quantity:  decimal.NewFromInt(1),
+		// Bucket-level true-up only; no top-level commitment.
+		CommitmentWindowed: true,
+		CommitmentTimeBuckets: types.TimeOfDayBuckets{
+			{ID: "bkt_noise", Start: types.Bucket{Hour: 11, Minute: 0}, End: types.Bucket{Hour: 11, Minute: 30},
+				PriceID: bucketPrice.ID, CommitmentType: types.COMMITMENT_TYPE_AMOUNT,
+				CommitmentValue: decimal.NewFromInt(3), OverageFactor: &overage, TrueUpEnabled: true},
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
+
+	// No usage. Request MINUTE windows so points are exposed at bucket grain.
+	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+		ExternalCustomerID: s.customer.ExternalID, MeterIDs: []string{bucketedMeter.ID},
+		StartTime:  time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
+		EndTime:    time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC),
+		WindowSize: types.WindowSizeMinute, BreakdownBucket: true,
+	})
+	s.NoError(err)
+
+	var item *dto.UsageAnalyticItem
+	for i := range resp.Items {
+		if resp.Items[i].SubLineItemID == "li_no_noise" {
+			item = &resp.Items[i]
+			break
+		}
+	}
+	s.Require().NotNil(item)
+
+	// Cost is the 30 bucket minutes trued up to $3 = $90 (unchanged by the fill scoping).
+	s.True(item.TotalCost.Equal(decimal.NewFromInt(90)), "expected $90; got %s", item.TotalCost)
+
+	// Only the 30 in-bucket windows are emitted — no out-of-bucket all-zero noise.
+	s.Equal(30, len(item.Points), "expected exactly 30 in-bucket points, got %d", len(item.Points))
+	for _, pt := range item.Points {
+		s.Equal([]dto.PointBucket{{BucketID: "bkt_noise", PriceID: bucketPrice.ID}}, pt.Buckets,
+			"every emitted point must be in-bucket; found out-of-bucket fill at %s", pt.Timestamp)
+	}
+}
+
+// An expanded request carries the total with instalments even when nothing in it can bill one: a feature with no
+// meters, or a customer without subscriptions.
+func (s *MeterUsageServiceSuite) TestCommitments_ExpandedRequestsCarryTheTotalWithInstalments() {
+	ctx := s.GetContext()
+	s.prepayFloor()
+	s.billInstalment(januaryNoon(1))
+
+	unknownFeature := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    s.periodEnd,
+		FeatureIDs: []string{"feat_unknown"},
+		Expand:     []string{string(types.ExpandInstalments)},
+	})
+	s.Require().NotNil(unknownFeature.TotalCostWithInstalments)
+	s.True(unknownFeature.TotalCostWithInstalments.IsZero(), "with instalments %s", unknownFeature.TotalCostWithInstalments)
+
+	idle := &customer.Customer{ID: "cust_idle", ExternalID: "ext_cust_idle", Name: "Idle", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, idle))
+	resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: idle.ExternalID,
+		StartTime:          s.periodStart,
+		EndTime:            s.periodEnd,
+		Expand:             []string{string(types.ExpandInstalments)},
+	})
+	s.Require().NoError(err)
+	s.Require().NotNil(resp.TotalCostWithInstalments)
+	s.True(resp.TotalCostWithInstalments.Equal(resp.TotalCost), "with instalments %s, cost %s", resp.TotalCostWithInstalments, resp.TotalCost)
+}
+
+// Billing periods shorter than a window keep their charges on the window holding them: daily periods at the end of a
+// 31-day July stay on July's point instead of opening an August one.
+func (s *MeterUsageServiceSuite) TestAnalytics_ShortPeriodsStayOnTheirMonthsPoint() {
+	july := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
+	day := func(d int) types.Period {
+		start := july.AddDate(0, 0, d-1)
+		return types.Period{Start: start, End: start.AddDate(0, 0, 1)}
+	}
+	data := &AnalyticsData{
+		Analytics: []*events.DetailedUsageAnalytic{{
+			SubLineItemID:   "line",
+			AggregationType: types.AggregationSum,
+			TotalUsage:      dec("15"),
+			Points:          []events.UsageAnalyticPoint{{Timestamp: july, Usage: dec("15")}},
+		}},
+		LineTotals: map[string]decimal.Decimal{"line": dec("22")},
+		LineBilledPeriods: map[string][]billedPeriod{"line": {
+			{period: day(2), billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("10")}},
+			{period: day(30), billed: &types.CommitmentInfo{ComputedCommitmentUtilizedAmount: dec("5")}},
+			{period: day(31), billed: &types.CommitmentInfo{ComputedTrueUpAmount: dec("7")}},
+		}},
+		Params: &events.UsageAnalyticsParams{WindowSize: types.WindowSizeMonth, BillingAnchor: &july},
+	}
+
+	points := allocateLineItemCosts(data)[0].Points
+	s.Require().Len(points, 1)
+	s.True(points[0].Timestamp.Equal(july), "point starts %s", points[0].Timestamp)
+	s.True(points[0].Cost.Equal(dec("22")), "July costs %s", points[0].Cost)
+}
+
+func (s *MeterUsageServiceSuite) TestAnalytics_SignedAllocationRounding() {
+	weights := []decimal.Decimal{dec("200"), dec("-50"), decimal.Zero}
+	shares := allocateUsageCost(dec("250"), weights, types.AggregationSum)
+	s.True(shares[0].Sub(dec("333.3333333333333333")).Abs().LessThan(dec("0.000000001")))
+	s.True(shares[1].Sub(dec("-83.3333333333333333")).Abs().LessThan(dec("0.000000001")))
+	s.True(shares[2].IsZero())
+	s.True(shares[0].Add(shares[1]).Add(shares[2]).Equal(dec("250")))
+
+	shares = allocateUsageCost(dec("250"), weights, types.AggregationMax)
+	s.True(shares[0].Equal(dec("250")))
+	s.True(shares[1].IsZero())
+	s.True(shares[2].IsZero())
+}
+
+// Instalments follow the meters their commitment covered during its term: a subscription-wide floor that ended on 15
+// January lists its instalment for its own meter, not for a meter whose line started after it ended.
+func (s *MeterUsageServiceSuite) TestCommitments_InstalmentsSkipMetersJoiningAfterTheTerm() {
+	ctx := s.GetContext()
+	early := s.createMeterWithAggregation(ctx, "meter_early", "api_call", types.AggregationSum)
+	late := s.createMeterWithAggregation(ctx, "meter_late", "api_call", types.AggregationSum)
+	s.createLineItemForMeter(ctx, "li_early", early.ID, s.createPriceForMeter(ctx, "price_early", early.ID, dec("1")).ID)
+	lateLine := s.createLineItemForMeter(ctx, "li_late", late.ID, s.createPriceForMeter(ctx, "price_late", late.ID, dec("1")).ID)
+	lateLine.StartDate = januaryNoon(20)
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, lateLine))
+
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeSubscription, s.sub.ID, "150")
+	c.EndDate = lo.ToPtr(januaryNoon(15))
+	s.storeCommitment(c)
+	s.billInstalment(januaryNoon(10))
+
+	for meterID, want := range map[string]int{early.ID: 1, late.ID: 0} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			MeterIDs:  []string{meterID},
+			StartTime: s.periodStart,
+			EndTime:   s.periodEnd,
+			Expand:    []string{string(types.ExpandInstalments)},
+		})
+		s.Len(resp.Instalments, want, "meter %s", meterID)
+	}
+}

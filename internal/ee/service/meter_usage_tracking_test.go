@@ -944,3 +944,83 @@ func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThro
 	s.Equal([]time.Duration{delay, delay}, locker.ttls)
 	s.Equal(0, locker.releases)
 }
+
+func (s *MeterUsageTrackingSuite) TestProcessEvent_MatchesMeters() {
+	// This test verifies the MeterUsage record building logic
+	// by testing the helper methods work together correctly
+
+	event := &events.Event{
+		ID:                 "evt_test_001",
+		TenantID:           types.DefaultTenantID,
+		EnvironmentID:      "env_sandbox",
+		ExternalCustomerID: "cust_ext_1",
+		EventName:          "api_call",
+		Timestamp:          time.Now().UTC(),
+		Source:             "sdk",
+		Properties: map[string]interface{}{
+			"tokens":  float64(500),
+			"model":   "gpt-4",
+			"user_id": "usr_abc",
+		},
+	}
+
+	// Meter 1: SUM of tokens
+	m1 := &meter.Meter{
+		ID:        "mtr_sum",
+		EventName: "api_call",
+		Aggregation: meter.Aggregation{
+			Type:  types.AggregationSum,
+			Field: "tokens",
+		},
+	}
+
+	// Meter 2: COUNT_UNIQUE of user_id (with filter on model)
+	m2 := &meter.Meter{
+		ID:        "mtr_unique",
+		EventName: "api_call",
+		Aggregation: meter.Aggregation{
+			Type:  types.AggregationCountUnique,
+			Field: "user_id",
+		},
+		Filters: []meter.Filter{
+			{Key: "model", Values: []string{"gpt-4", "gpt-3.5"}},
+		},
+	}
+
+	// Meter 3: SUM but filter doesn't match
+	m3 := &meter.Meter{
+		ID:        "mtr_no_match",
+		EventName: "api_call",
+		Aggregation: meter.Aggregation{
+			Type:  types.AggregationSum,
+			Field: "tokens",
+		},
+		Filters: []meter.Filter{
+			{Key: "model", Values: []string{"claude-3"}},
+		},
+	}
+
+	// Verify m1 matches
+	assert.True(s.T(), checkMeterFilters(event, m1.Filters))
+	qty1, err := s.svc.extractQuantity(event, m1)
+	assert.NoError(s.T(), err)
+	assert.True(s.T(), decimal.NewFromFloat(500).Equal(qty1))
+
+	// Verify m2 matches (filter passes)
+	assert.True(s.T(), checkMeterFilters(event, m2.Filters))
+	qty2, err := s.svc.extractQuantity(event, m2)
+	assert.NoError(s.T(), err)
+	assert.True(s.T(), decimal.NewFromInt(1).Equal(qty2))
+
+	// Verify m3 does NOT match (filter fails)
+	assert.False(s.T(), checkMeterFilters(event, m3.Filters))
+
+	// Verify unique hash is field-based for COUNT_UNIQUE
+	hash2 := s.svc.generateUniqueHash(event, m2)
+	assert.NotEmpty(s.T(), hash2)
+
+	// Verify unique hash is event-based for SUM
+	hash1 := s.svc.generateUniqueHash(event, m1)
+	assert.Empty(s.T(), hash1)
+	assert.NotEqual(s.T(), hash1, hash2)
+}
