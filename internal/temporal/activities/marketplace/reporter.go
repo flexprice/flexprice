@@ -301,6 +301,9 @@ func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *conne
 		r.publishConnectionAuthFailed(ctx, conn, err)
 		return nil, err
 	}
+	r.logger.Info(ctx, "marketplace usage report: assumed the tenant's aws role", "marketplace", string(conn.ProviderType),
+		"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID,
+		"region", region, "credentials_expire_at", creds.Expires)
 
 	return &marketplaceConnection{conn: conn, awsCreds: creds, awsRegion: region, awsMappings: mappings}, nil
 }
@@ -370,6 +373,10 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 	if failure := r.checkAWSResultStatus(ctx, rec, marketplaceConn.conn, licenseArn, plan.dimension, res); failure != nil {
 		return types.UsageRecordSyncEntry{}, failure
 	}
+	r.logger.Info(ctx, "marketplace usage report: aws accepted the usage record", "marketplace", string(marketplaceConn.conn.ProviderType),
+		"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+		"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension,
+		"amount", rec.Amount, "quantity", quantity, "metering_record_id", res.MeteringRecordID)
 
 	return types.UsageRecordSyncEntry{
 		AgreementID:  licenseArn,
