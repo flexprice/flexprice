@@ -507,6 +507,31 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 	return nil
 }
 
+// rejectInvoicedRenewal refuses a requested change once the renewal invoice is final, which
+// renewal_invoice_lead_days allows before the period ends. It already bills the next period on the current plan, and
+// the renewal raises no other.
+func (s *subscriptionService) rejectInvoicedRenewal(ctx context.Context, sub *subscription.Subscription) error {
+	inv, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+		string(types.InvoiceBillingReasonSubscriptionCycle))
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if inv.InvoiceStatus != types.InvoiceStatusFinalized {
+		return nil
+	}
+	return ierr.NewError("the next period is already invoiced").
+		WithHint("The renewal invoice is already issued for the current plan. Void it to change plan now, or change plan after the renewal.").
+		WithReportableDetails(map[string]any{
+			"subscription_id":    sub.ID,
+			"invoice_id":         inv.ID,
+			"current_period_end": sub.CurrentPeriodEnd,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
 func (s *subscriptionService) resolveLineItems(
 	ctx context.Context,
 	sub *subscription.Subscription,
@@ -828,6 +853,9 @@ func (s *subscriptionService) PreviewPlanChange(
 	if err != nil {
 		return nil, err
 	}
+	if err := s.rejectInvoicedRenewal(ctx, sub); err != nil {
+		return nil, err
+	}
 
 	preview, err := s.settlePlanChange(ctx, r, true)
 	if err != nil {
@@ -897,6 +925,12 @@ func (s *subscriptionService) executePlanChangeAt(
 		r, err := s.resolvePlanChange(txCtx, sub, req, effectiveAt)
 		if err != nil {
 			return err
+		}
+		// A scheduled change was accepted before the renewal was invoiced, so it still applies when it is due.
+		if executingScheduleID == "" {
+			if err := s.rejectInvoicedRenewal(txCtx, sub); err != nil {
+				return err
+			}
 		}
 
 		if err := s.applyPlanChangeLineItems(txCtx, r); err != nil {
@@ -1686,6 +1720,9 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 		scheduledAt := sub.CurrentPeriodEnd
 		r, err := s.resolvePlanChange(txCtx, sub, req, scheduledAt)
 		if err != nil {
+			return err
+		}
+		if err := s.rejectInvoicedRenewal(txCtx, sub); err != nil {
 			return err
 		}
 

@@ -12165,7 +12165,9 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 		autoProcessOff bool
 		// checkMidPeriodDraft computes a cycle draft mid-period, as credit expiry does, and expects it held to period end.
 		checkMidPeriodDraft bool
-		wantSubtotal        int64
+		// planChangePending leaves a plan change waiting for the period end, on the child when there is one.
+		planChangePending bool
+		wantSubtotal      int64
 	}{
 		{name: "zero lead days bills at period end", renewsAt: now.Add(72 * time.Hour), checkMidPeriodDraft: true},
 		{name: "outside the lead window waits", leadDays: 2, renewsAt: now.Add(72 * time.Hour), checkMidPeriodDraft: true},
@@ -12176,6 +12178,14 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			leadDays: 5,
 			renewsAt: now.Add(72 * time.Hour),
 			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
+		},
+		{name: "pending plan change bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), planChangePending: true},
+		{
+			name:              "parent whose child has a pending plan change bills at period end",
+			leadDays:          5,
+			renewsAt:          now.Add(72 * time.Hour),
+			child:             lo.ToPtr(types.PRICE_TYPE_FIXED),
+			planChangePending: true,
 		},
 		{name: "auto_process off bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), autoProcessOff: true},
 		{
@@ -12265,6 +12275,12 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 				child.SubscriptionType = types.SubscriptionTypeGroupedInvoicing
 				child.ParentSubscriptionID = lo.ToPtr(sub.ID)
 				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, child))
+			}
+			if tt.planChangePending {
+				changing := lo.CoalesceOrEmpty(child, sub)
+				s.Require().NoError(s.GetStores().SubscriptionScheduleRepo.Create(ctx, subscription.NewPendingScheduleBuilder(
+					ctx, changing, types.SubscriptionScheduleChangeTypePlanChange, changing.CurrentPeriodEnd,
+				).Build()))
 			}
 
 			listed, err := s.service.ListEarlyCycleSubscriptions(ctx)
