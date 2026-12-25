@@ -68,7 +68,7 @@ run-server:
 	go run cmd/server/main.go
 
 # e2eprobe: the suite-driven synthetic probe. It is its own Go module under
-# internal/ee/e2eprobe, so the server's test, coverage and lint targets never
+# internal/ee/e2eprobe, so the server's test and lint targets never
 # touch it. SUITE=path/to/suite.yaml overrides the suite embedded in the binary.
 E2EPROBE_DIR := internal/ee/e2eprobe
 SUITE ?=
@@ -186,7 +186,7 @@ migrate-local:
 	@set -a && [ -f .env.local ] && . ./.env.local; set +a; \
 	go run ./cmd/migrate postgres
 
-.PHONY: test test-verbose test-coverage
+.PHONY: test test-race test-verbose
 
 # Run go test, stream output, then print a short failure summary at the end.
 # Usage: $(call run-go-test,<go test args...>)
@@ -206,16 +206,15 @@ endef
 
 # Run all tests
 test: install-typst
-	$(call run-go-test,-v -race ./internal/... ./cmd/server)
+	$(call run-go-test,./internal/... ./cmd/server)
+
+# Run all tests with the race detector, as CI does after a merge
+test-race: install-typst
+	$(call run-go-test,-race ./internal/... ./cmd/server)
 
 # Run tests with verbose output
 test-verbose:
 	$(call run-go-test,-v ./internal/... ./cmd/server)
-
-# Run tests with coverage report
-test-coverage: install-typst
-	$(call run-go-test,-race -coverprofile=coverage.out ./internal/... ./cmd/server)
-	go tool cover -html=coverage.out -o coverage.html
 
 # Database related targets
 .PHONY: init-db migrate-postgres migrate-clickhouse seed-db migrate-ent
@@ -916,9 +915,12 @@ lint-replay: build-flexlint
 	@bash tools/lint/replay.sh
 	cd tools/lint && go test -count=1 -run '^TestAnalyzer$$' ./codelint
 
-## lint-go: golangci-lint (.golangci.yml) on code changed since LINT_BASE; api/custom is an overlay that only compiles once merged
+## lint-go: golangci-lint (.golangci.yml) on lines changed since LINT_BASE, loading only their packages; api/custom is an overlay that only compiles once merged
 lint-go:
-	$(GOLANGCI_LINT) run --new-from-merge-base=$(LINT_BASE) ./internal/... ./cmd/...
+	@changed=$$(scripts/bash/changed_packages.sh $(LINT_BASE)) || exit 1; \
+	packages=$$(echo "$$changed" | awk '$$1 == "." && $$2 ~ /^\.\/(internal|cmd)\// {print $$2}'); \
+	if [ -z "$$packages" ]; then echo "no Go packages changed"; exit 0; fi; \
+	$(GOLANGCI_LINT) run --new-from-merge-base=$(LINT_BASE) $$packages
 
 ## fmt-changed: gofmt and goimports check, whole-file, on Go files changed since LINT_BASE
 fmt-changed:
