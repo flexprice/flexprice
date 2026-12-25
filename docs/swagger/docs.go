@@ -29281,7 +29281,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "lookup_key": {
                     "type": "string",
@@ -39776,7 +39777,8 @@ const docTemplate = `{
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "name": {
                     "type": "string",
@@ -40757,7 +40759,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "input_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "kind": {
                     "type": "string"
@@ -40766,7 +40769,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "output_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "title": {
                     "type": "string"
@@ -40789,7 +40793,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -40827,7 +40832,8 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"

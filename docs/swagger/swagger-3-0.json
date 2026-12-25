@@ -31310,7 +31310,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "lookup_key": {
             "maxLength": 255,
@@ -41298,7 +41298,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "name": {
             "maxLength": 255,
@@ -42227,7 +42227,7 @@
           },
           "input_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "kind": {
             "type": "string"
@@ -42237,7 +42237,7 @@
           },
           "output_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "title": {
             "type": "string"
@@ -42262,7 +42262,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -42303,7 +42303,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"

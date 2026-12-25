@@ -28889,7 +28889,8 @@
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "lookup_key": {
                     "type": "string",
@@ -38788,7 +38789,8 @@
             ],
             "properties": {
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "name": {
                     "type": "string",
@@ -39713,7 +39715,8 @@
                     "type": "string"
                 },
                 "input_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "kind": {
                     "type": "string"
@@ -39722,7 +39725,8 @@
                     "type": "string"
                 },
                 "output_schema": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "title": {
                     "type": "string"
@@ -39745,7 +39749,8 @@
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"
@@ -39783,7 +39788,8 @@
                     "type": "string"
                 },
                 "definition": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "environment_id": {
                     "type": "string"

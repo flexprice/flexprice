@@ -5213,6 +5213,7 @@ definitions:
   CreateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       lookup_key:
         maxLength: 255
@@ -12776,6 +12777,7 @@ definitions:
   UpdateWorkflowDefinitionRequest:
     properties:
       definition:
+        additionalProperties: true
         type: object
       name:
         maxLength: 255
@@ -13475,12 +13477,14 @@ definitions:
       description:
         type: string
       input_schema:
+        additionalProperties: true
         type: object
       kind:
         type: string
       name:
         type: string
       output_schema:
+        additionalProperties: true
         type: object
       title:
         type: string
@@ -13496,6 +13500,7 @@ definitions:
       current_version_id:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string
@@ -13521,6 +13526,7 @@ definitions:
       created_by:
         type: string
       definition:
+        additionalProperties: true
         type: object
       environment_id:
         type: string

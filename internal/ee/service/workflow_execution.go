@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"math"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -132,12 +131,4 @@ func (s *WorkflowExecutionService) GetWorkflowExecution(ctx context.Context, wor
 // omitted from the result.
 func (s *WorkflowExecutionService) GetWorkflowExecutions(ctx context.Context, refs []workflowexecution.WorkflowRef) ([]*workflowexecution.WorkflowExecution, error) {
 	return s.workflowExecRepo.GetMany(ctx, refs)
-}
-
-// CalculateTotalPages calculates the total number of pages
-func CalculateTotalPages(total int64, pageSize int) int {
-	if pageSize <= 0 {
-		return 0
-	}
-	return int(math.Ceil(float64(total) / float64(pageSize)))
 }
