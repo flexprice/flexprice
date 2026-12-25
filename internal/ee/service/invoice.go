@@ -3155,6 +3155,10 @@ func (s *invoiceService) CreateSubscriptionInvoice(ctx context.Context, req *dto
 // Tax is best effort: a customer whose rates cannot be resolved is quoted untaxed
 // rather than refused a quote.
 func (s *invoiceService) CreatePreviewInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error) {
+	if err := s.setLineProducts(ctx, req.LineItems); err != nil {
+		return nil, err
+	}
+
 	inv, err := req.ToInvoice(ctx)
 	if err != nil {
 		return nil, err
