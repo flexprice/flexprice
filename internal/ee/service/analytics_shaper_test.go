@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -32,8 +33,8 @@ func TestShapeBreakdown_ColumnsAndRows(t *testing.T) {
 }
 
 // TestShapeBreakdown_StructuralDimsPopulate proves meter_id/source/
-// external_customer_id (not just properties.*) populate correctly, and that
-// money on the item never shows up in the usage result.
+// external_customer_id (not just properties.*) populate correctly — the old
+// shaper only read item.Properties.
 func TestShapeBreakdown_StructuralDimsPopulate(t *testing.T) {
 	items := []dto.UsageAnalyticItem{
 		{
@@ -41,12 +42,10 @@ func TestShapeBreakdown_StructuralDimsPopulate(t *testing.T) {
 			Source:             "api",
 			ExternalCustomerID: "cust_1",
 			TotalUsage:         decimal.NewFromInt(42),
-			TotalCost:          decimal.NewFromInt(333),
-			Currency:           "usd",
 		},
 	}
-	got := shapeBreakdown(items, []string{"meter_id", "source", "customer_id", "currency"}, nil)
-	assert.Equal(t, []string{"meter_1", "api", "cust_1", "", "42", "", ""}, got.Rows[0])
+	got := shapeBreakdown(items, []string{"meter_id", "source", "customer_id"}, nil)
+	assert.Equal(t, []string{"meter_1", "api", "cust_1", "42", "", ""}, got.Rows[0])
 }
 
 // TestShapeBreakdown_MetricsMapToColumns proves the view's requested metrics
@@ -96,8 +95,7 @@ func TestShapeTimeseries_WithDimensionAndWindow(t *testing.T) {
 	items := []dto.UsageAnalyticItem{
 		{
 			Properties: map[string]string{"region": "us"},
-			Currency:   "usd",
-			Points:     []dto.UsageAnalyticPoint{{Timestamp: t1, Usage: decimal.NewFromInt(10), Cost: decimal.NewFromInt(777)}},
+			Points:     []dto.UsageAnalyticPoint{{Timestamp: t1, Usage: decimal.NewFromInt(10)}},
 		},
 		{
 			Properties: map[string]string{"region": "eu"},
@@ -125,6 +123,70 @@ func TestShapeTimeseries_MetricsMapToColumns(t *testing.T) {
 	got := shapeTimeseries(items, nil, []types.Metric{types.MetricUsageQuantity, types.MetricEventCount})
 	assert.Equal(t, []string{"window_start", "usage_quantity", "event_count", "unit", "unit_plural"}, columnNames(got.Columns))
 	assert.Equal(t, []string{t1.Format(time.RFC3339), "10", "3", "call", "calls"}, got.Rows[0])
+}
+
+// TestShapeBreakdown_NeverSurfacesMoney is the Phase-1 money guard: it feeds
+// the shaper items carrying money fields with distinctive sentinel values
+// and asserts none of them appear anywhere in the marshaled result. Phase-1
+// is usage-only — the shaper must read TotalUsage and never
+// Subtotal/TotalCost/TotalDiscount/Currency/CommitmentInfo.
+func TestShapeBreakdown_NeverSurfacesMoney(t *testing.T) {
+	items := []dto.UsageAnalyticItem{
+		{
+			MeterID:        "meter_1",
+			TotalUsage:     decimal.NewFromInt(42),
+			Subtotal:       decimal.NewFromInt(111111),
+			TotalDiscount:  decimal.NewFromInt(222222),
+			TotalCost:      decimal.NewFromInt(333333),
+			Currency:       "do_not_leak_currency",
+			CommitmentInfo: &types.CommitmentInfo{Amount: decimal.NewFromInt(444444)},
+		},
+	}
+	got := shapeBreakdown(items, []string{"meter_id"}, nil)
+	assertNoMoneyLeak(t, got)
+}
+
+// TestShapeTimeseries_NeverSurfacesMoney mirrors the breakdown guard for the
+// per-point cost fields on UsageAnalyticPoint.
+func TestShapeTimeseries_NeverSurfacesMoney(t *testing.T) {
+	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	items := []dto.UsageAnalyticItem{
+		{
+			MeterID:    "meter_1",
+			TotalUsage: decimal.NewFromInt(42),
+			Currency:   "do_not_leak_currency",
+			Points: []dto.UsageAnalyticPoint{
+				{
+					Timestamp:                        t1,
+					Usage:                            decimal.NewFromInt(5),
+					Subtotal:                         decimal.NewFromInt(555555),
+					Discount:                         decimal.NewFromInt(666666),
+					Cost:                             decimal.NewFromInt(777777),
+					ComputedCommitmentUtilizedAmount: decimal.NewFromInt(888888),
+					ComputedOverageAmount:            decimal.NewFromInt(999999),
+					ComputedTrueUpAmount:             decimal.NewFromInt(101010),
+				},
+			},
+		},
+	}
+	got := shapeTimeseries(items, []string{"meter_id"}, nil)
+	assertNoMoneyLeak(t, got)
+}
+
+func assertNoMoneyLeak(t *testing.T, got dto.AnalyticsQueryResult) {
+	t.Helper()
+	b, err := json.Marshal(got)
+	require.NoError(t, err)
+	body := string(b)
+	forbidden := []string{
+		"111111", "222222", "333333", "444444",
+		"555555", "666666", "777777", "888888", "999999", "101010",
+		"do_not_leak_currency",
+		"subtotal", "total_cost", "total_discount", "currency", "commitment_info", "discount", "cost",
+	}
+	for _, f := range forbidden {
+		assert.NotContains(t, body, f, "money-field content %q leaked into analytics result", f)
+	}
 }
 
 func columnNames(cols []*dto.AnalyticsColumn) []string {
