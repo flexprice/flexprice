@@ -265,11 +265,15 @@ func (s *alertLogsService) LogAlert(ctx context.Context, req *LogAlertRequest) e
 
 		// Update wallet alert state to match the current alert status
 		wallet.AlertState = req.AlertStatus
+		// Publish the settings the alert used, which may be the environment default.
+		// On a copy, so that default never ends up on the stored wallet.
+		alertedWallet := *wallet
+		alertedWallet.AlertSettings = req.AlertInfo.AlertSettings
 
 		// Publish webhook event using existing wallet event infrastructure
 		if webhookEventName != "" {
 			walletService := NewWalletService(s.ServiceParams)
-			if err := walletService.PublishEvent(ctx, webhookEventName, wallet); err != nil {
+			if err := walletService.PublishEvent(ctx, webhookEventName, &alertedWallet); err != nil {
 				s.Logger.Error(ctx, "failed to publish webhook event",
 					"error", err,
 					"alert_log_id", alertLog.ID,
