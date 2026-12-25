@@ -65,6 +65,8 @@ type InvoiceLineItem struct {
 	DisplayName *string `json:"display_name,omitempty"`
 	// Amount holds the value of the "amount" field.
 	Amount decimal.Decimal `json:"amount,omitempty"`
+	// RoundingDifference holds the value of the "rounding_difference" field.
+	RoundingDifference *decimal.Decimal `json:"rounding_difference,omitempty"`
 	// Quantity holds the value of the "quantity" field.
 	Quantity decimal.Decimal `json:"quantity,omitempty"`
 	// Currency holds the value of the "currency" field.
@@ -139,7 +141,7 @@ func (*InvoiceLineItem) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case invoicelineitem.FieldPriceUnitAmount, invoicelineitem.FieldPrepaidCreditsApplied, invoicelineitem.FieldLineItemDiscount, invoicelineitem.FieldInvoiceLevelDiscount, invoicelineitem.FieldAdjustedEntitlementQuantity:
+		case invoicelineitem.FieldPriceUnitAmount, invoicelineitem.FieldRoundingDifference, invoicelineitem.FieldPrepaidCreditsApplied, invoicelineitem.FieldLineItemDiscount, invoicelineitem.FieldInvoiceLevelDiscount, invoicelineitem.FieldAdjustedEntitlementQuantity:
 			values[i] = &sql.NullScanner{S: new(decimal.Decimal)}
 		case invoicelineitem.FieldMetadata, invoicelineitem.FieldCommitmentInfo, invoicelineitem.FieldCustomCurrency, invoicelineitem.FieldFxConversion:
 			values[i] = new([]byte)
@@ -313,6 +315,13 @@ func (_m *InvoiceLineItem) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field amount", values[i])
 			} else if value != nil {
 				_m.Amount = *value
+			}
+		case invoicelineitem.FieldRoundingDifference:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field rounding_difference", values[i])
+			} else if value.Valid {
+				_m.RoundingDifference = new(decimal.Decimal)
+				*_m.RoundingDifference = *value.S.(*decimal.Decimal)
 			}
 		case invoicelineitem.FieldQuantity:
 			if value, ok := values[i].(*decimal.Decimal); !ok {
@@ -563,6 +572,11 @@ func (_m *InvoiceLineItem) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Amount))
+	builder.WriteString(", ")
+	if v := _m.RoundingDifference; v != nil {
+		builder.WriteString("rounding_difference=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("quantity=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Quantity))

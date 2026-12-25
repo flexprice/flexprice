@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/invoicelineitem"
 	"github.com/flexprice/flexprice/ent/predicate"
 	domaininvoice "github.com/flexprice/flexprice/internal/domain/invoice"
@@ -73,6 +74,7 @@ func (r *invoiceLineItemRepository) Create(ctx context.Context, item *domaininvo
 		SetNillablePriceUnitAmount(item.PriceUnitAmount).
 		SetNillableDisplayName(item.DisplayName).
 		SetAmount(item.Amount).
+		SetNillableRoundingDifference(item.RoundingDifference).
 		SetQuantity(item.Quantity).
 		SetCurrency(item.Currency).
 		SetNillablePeriodStart(item.PeriodStart).
@@ -167,6 +169,7 @@ func (r *invoiceLineItemRepository) CreateBulk(ctx context.Context, items []*dom
 				SetNillablePriceUnitAmount(item.PriceUnitAmount).
 				SetNillableDisplayName(item.DisplayName).
 				SetAmount(item.Amount).
+				SetNillableRoundingDifference(item.RoundingDifference).
 				SetQuantity(item.Quantity).
 				SetCurrency(item.Currency).
 				SetNillablePeriodStart(item.PeriodStart).
@@ -280,6 +283,7 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 			invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
 		SetAmount(item.Amount).
+		SetNillableRoundingDifference(item.RoundingDifference).
 		SetQuantity(item.Quantity).
 		SetCurrency(item.Currency).
 		SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -294,6 +298,9 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 
 	if item.FxConversion != nil {
 		q = q.SetFxConversion(item.FxConversion)
+	}
+	if item.RoundingDifference == nil {
+		q = q.ClearRoundingDifference()
 	}
 	if item.AdjustedEntitlementQuantity != nil {
 		q = q.SetAdjustedEntitlementQuantity(*item.AdjustedEntitlementQuantity)
@@ -659,6 +666,67 @@ func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(
 
 	SetSpanSuccess(span)
 	return results, nil
+}
+
+func (r *invoiceLineItemRepository) GetRoundingDifferences(
+	ctx context.Context,
+	req domaininvoice.RoundingDifferencesRequest,
+) (map[string]decimal.Decimal, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "get_rounding_differences", map[string]interface{}{
+		"line_item_count":    len(req.PeriodStartsByLineItemID),
+		"exclude_invoice_id": req.ExcludeInvoiceID,
+	})
+	defer FinishSpan(span)
+
+	charges := make([]predicate.InvoiceLineItem, 0, len(req.PeriodStartsByLineItemID))
+	for lineItemID, periodStarts := range req.PeriodStartsByLineItemID {
+		charges = append(charges, invoicelineitem.And(
+			invoicelineitem.SubscriptionLineItemID(lineItemID),
+			invoicelineitem.PeriodStartNotIn(periodStarts...),
+		))
+	}
+	if len(charges) == 0 {
+		SetSpanSuccess(span)
+		return map[string]decimal.Decimal{}, nil
+	}
+
+	var rows []struct {
+		LineItemID string          `json:"subscription_line_item_id"`
+		Difference decimal.Decimal `json:"difference"`
+	}
+	err := r.client.Reader(ctx).InvoiceLineItem.Query().
+		Where(
+			invoicelineitem.TenantID(types.GetTenantID(ctx)),
+			invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+			invoicelineitem.SubscriptionIDIn(req.SubscriptionIDs...),
+			invoicelineitem.Status(string(types.StatusPublished)),
+			invoicelineitem.InvoiceIDNEQ(req.ExcludeInvoiceID),
+			invoicelineitem.RoundingDifferenceNEQ(decimal.Zero),
+			invoicelineitem.Or(charges...),
+			invoicelineitem.HasInvoiceWith(
+				invoice.TenantID(types.GetTenantID(ctx)),
+				invoice.EnvironmentID(types.GetEnvironmentID(ctx)),
+				invoice.Status(string(types.StatusPublished)),
+				invoice.InvoiceStatusNEQ(types.InvoiceStatusVoided),
+			),
+		).
+		GroupBy(invoicelineitem.FieldSubscriptionLineItemID).
+		Aggregate(ent.As(ent.Sum(invoicelineitem.FieldRoundingDifference), "difference")).
+		Scan(ctx, &rows)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("failed to get rounding differences by subscription line item").
+			Mark(ierr.ErrDatabase)
+	}
+
+	differences := make(map[string]decimal.Decimal, len(rows))
+	for _, row := range rows {
+		differences[row.LineItemID] = row.Difference
+	}
+
+	SetSpanSuccess(span)
+	return differences, nil
 }
 
 // GetRevenueByCustomer aggregates invoice line item amounts grouped by customer_id

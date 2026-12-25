@@ -127,6 +127,13 @@ func (InvoiceLineItem) Fields() []ent.Field {
 				"postgres": "numeric(20,8)",
 			}).
 			Default(decimal.Zero),
+		// Exact minus billed, in the currency the charge was priced in; set on fixed subscription charges only.
+		field.Other("rounding_difference", decimal.Decimal{}).
+			SchemaType(map[string]string{
+				"postgres": "numeric(25,15)",
+			}).
+			Optional().
+			Nillable(),
 		field.Other("quantity", decimal.Decimal{}).
 			SchemaType(map[string]string{
 				// Token meters reach 10^12 units a month; numeric(20,8) caps just under that.
