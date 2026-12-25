@@ -233,6 +233,7 @@ func (r *CreateInvoiceRequest) ZeroOutAmounts() {
 	r.AmountDue = decimal.Zero
 	for i := range r.LineItems {
 		r.LineItems[i].Amount = decimal.Zero
+		r.LineItems[i].RoundingDifference = nil
 	}
 }
 
@@ -902,6 +903,9 @@ type CreateInvoiceLineItemRequest struct {
 	// BillingInstalmentID links this line item to the instalment it bills; server-set only.
 	BillingInstalmentID *string `json:"-"`
 
+	// RoundingDifference is a fixed subscription charge's exact amount minus Amount; server-set only.
+	RoundingDifference *decimal.Decimal `json:"-"`
+
 	// subscription_id overrides the invoice's subscription_id for this specific line item.
 	// Used for grouped invoicing where child line items belong to child subscriptions.
 	SubscriptionID *string `json:"subscription_id,omitempty"`
@@ -1018,6 +1022,7 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 		SubscriptionLineItemID:      r.SubscriptionLineItemID,
 		CommitmentID:                r.CommitmentID,
 		BillingInstalmentID:         r.BillingInstalmentID,
+		RoundingDifference:          r.RoundingDifference,
 		AdjustedEntitlementQuantity: r.AdjustedEntitlementQuantity,
 	}
 
@@ -1027,6 +1032,10 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 // InvoiceLineItemResponse represents a line item in invoice response payloads
 type InvoiceLineItemResponse struct {
 	invoice.InvoiceLineItem
+
+	// round_off is the part of amount added, or taken off when negative, to make up for rounding on the charge's invoices.
+	// The unit price times the quantity, rounded, plus round_off is the amount. Omitted when there is none.
+	RoundOff *decimal.Decimal `json:"round_off,omitempty" swaggertype:"string"`
 
 	QuantityDisplay string `json:"quantity_display,omitempty"`
 
@@ -1406,6 +1415,9 @@ func NewInvoiceResponse(inv *invoice.Invoice) *InvoiceResponse {
 		lineItems := make([]*InvoiceLineItemResponse, len(inv.LineItems))
 		for i, item := range inv.LineItems {
 			lineItems[i] = NewInvoiceLineItemResponse(item)
+			if item != nil {
+				lineItems[i].RoundOff = inv.RoundOff(item)
+			}
 		}
 		resp.WithLineItems(lineItems)
 	}
@@ -1532,6 +1544,9 @@ type GetPreviewInvoiceRequest struct {
 
 	// period_end is the optional end date of the period to preview
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
+
+	// EarlierPreviews is passed on to CollectRoundOffParams.EarlierPreviews; server-set only.
+	EarlierPreviews []*InvoiceResponse `json:"-"`
 }
 
 // CustomerInvoiceSummary represents a summary of customer's invoice status for a specific currency

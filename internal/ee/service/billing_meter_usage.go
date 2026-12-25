@@ -414,6 +414,7 @@ func (s *billingService) CalculateMeterUsageCharges(
 
 			psStart := item.GetPeriodStart(periodStart)
 			psEnd := item.GetPeriodEnd(periodEnd)
+			// TODO(FLE-3156): usage charges store no RoundingDifference, so what rounding loses on them is not collected.
 			usageCharges = append(usageCharges, dto.CreateInvoiceLineItemRequest{
 				EntityID:                    lo.ToPtr(item.EntityID),
 				EntityType:                  lo.ToPtr(string(item.EntityType)),

@@ -630,16 +630,23 @@ func (s *revenueReportService) addSubscriptionSchedule(ctx context.Context, mont
 	if err != nil {
 		return err
 	}
+	var previews []*dto.InvoiceResponse
 	for start := sub.StartDate; start.Before(horizon) && (until == nil || start.Before(*until)); {
 		end := types.FullBillingPeriod(start, grid).End
 		if until != nil && until.Before(end) {
 			end = *until
 		}
 		if m := monthOf(end); m != nil && !invoicedEnds[end.Truncate(time.Second).UTC()] {
-			preview, err := s.invoiceService.GetPreviewInvoice(ctx, dto.GetPreviewInvoiceRequest{SubscriptionID: sub.ID, PeriodStart: &start, PeriodEnd: &end})
+			preview, err := s.invoiceService.GetPreviewInvoice(ctx, dto.GetPreviewInvoiceRequest{
+				SubscriptionID:  sub.ID,
+				PeriodStart:     &start,
+				PeriodEnd:       &end,
+				EarlierPreviews: previews,
+			})
 			if err != nil {
 				return err
 			}
+			previews = append(previews, preview)
 			m.Upcoming = m.Upcoming.Add(preview.Total)
 		}
 		start = end

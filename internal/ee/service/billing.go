@@ -64,6 +64,10 @@ type BillingService interface {
 	// using the reference point to determine which charges to include.
 	PrepareSubscriptionInvoiceRequest(ctx context.Context, params *dto.PrepareSubscriptionInvoiceRequestParams) (*dto.CreateInvoiceRequest, error)
 
+	// CollectRoundOff moves the full cents rounding lost on each fixed charge's invoices, up or down, into the charge's
+	// last line on this one, and updates the invoice's totals.
+	CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) error
+
 	// ClassifyLineItems classifies line items based on cadence and type.
 	ClassifyLineItems(params *dto.ClassifyLineItemsParams) *dto.LineItemClassification
 
@@ -384,6 +388,7 @@ func (s *billingService) buildFixedInvoiceLineItem(
 		PriceUnitAmount:        lo.ToPtr(priceUnitAmount),
 		DisplayName:            lo.ToPtr(item.DisplayName),
 		Amount:                 roundedAmount,
+		RoundingDifference:     lo.ToPtr(amount.Sub(roundedAmount)),
 		Quantity:               item.Quantity,
 		PeriodStart:            lo.ToPtr(linePeriodStart),
 		PeriodEnd:              lo.ToPtr(linePeriodEnd),
@@ -477,6 +482,7 @@ func mergeLineItemsByBillingPeriod(items []dto.CreateInvoiceLineItemRequest) []d
 // mergeIntoLineItem folds a later window of the same charge into target.
 func mergeIntoLineItem(target, addition dto.CreateInvoiceLineItemRequest) dto.CreateInvoiceLineItemRequest {
 	target.Amount = target.Amount.Add(addition.Amount)
+	target.RoundingDifference = types.AddDecimalPtr(target.RoundingDifference, addition.RoundingDifference)
 
 	// Summed for fixed charges too, so amount / quantity stays the unit price:
 	// 5 seats over 3 months is 15 seat-months at $20, not 5 seats at $60.
@@ -2063,6 +2069,79 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 	}
 
 	return invReq, nil
+}
+
+func (s *billingService) CollectRoundOff(ctx context.Context, params *dto.CollectRoundOffParams) error {
+	lines := params.Invoice.LineItems
+	total := decimal.Zero
+	differences := make(map[string]decimal.Decimal)
+	lastLineIndexes := make(map[string]int)
+	periodStarts := make(map[string][]time.Time)
+	subscriptionIDs := []string{lo.FromPtr(params.Invoice.SubscriptionID)}
+	for i, line := range lines {
+		total = total.Add(line.Amount)
+		if line.RoundingDifference == nil {
+			continue
+		}
+
+		charge := lo.FromPtr(line.SubscriptionLineItemID)
+		differences[charge] = differences[charge].Add(*line.RoundingDifference)
+		lastLineIndexes[charge] = i
+		periodStarts[charge] = append(periodStarts[charge], lo.FromPtr(line.PeriodStart))
+		// A grouped invoice also bills its child subscriptions.
+		if line.SubscriptionID != nil {
+			subscriptionIDs = append(subscriptionIDs, *line.SubscriptionID)
+		}
+	}
+	if len(differences) == 0 {
+		return nil
+	}
+
+	otherInvoices, err := s.InvoiceLineItemRepo.GetRoundingDifferences(ctx, invoice.RoundingDifferencesRequest{
+		SubscriptionIDs:          lo.Uniq(subscriptionIDs),
+		PeriodStartsByLineItemID: periodStarts,
+		ExcludeInvoiceID:         params.ExcludeInvoiceID,
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, preview := range params.EarlierPreviews {
+		for _, line := range preview.LineItems {
+			charge := lo.FromPtr(line.SubscriptionLineItemID)
+			otherInvoices[charge] = otherInvoices[charge].Add(lo.FromPtr(line.RoundingDifference))
+		}
+	}
+
+	precision := types.GetCurrencyPrecision(params.Invoice.Currency)
+	collected := decimal.Zero
+	for i := range lines {
+		line := &lines[i]
+		charge := lo.FromPtr(line.SubscriptionLineItemID)
+		if line.RoundingDifference == nil || lastLineIndexes[charge] != i {
+			continue
+		}
+
+		// Rounded before cutting to full cents: 3 × 0.003333333333333 is 0.009999999999999, a full cent.
+		owed := differences[charge].Add(otherInvoices[charge])
+		cents := owed.Round(6).Truncate(precision)
+
+		// A cent that would take the line or the invoice below zero stays owed. A negative invoice bills zero, so a cent
+		// added to it would count as collected without being billed.
+		invoiceTotal := total.Add(collected)
+		if invoiceTotal.IsNegative() || decimal.Min(line.Amount, invoiceTotal).Add(cents).IsNegative() {
+			cents = decimal.Zero
+		}
+
+		line.Amount = line.Amount.Add(cents)
+		line.RoundingDifference = lo.ToPtr(line.RoundingDifference.Sub(cents))
+		collected = collected.Add(cents)
+	}
+
+	params.Invoice.Subtotal = params.Invoice.Subtotal.Add(collected)
+	params.Invoice.Total = params.Invoice.Total.Add(collected)
+	params.Invoice.AmountDue = params.Invoice.AmountDue.Add(collected)
+	return nil
 }
 
 // validatePeriodAgainstSubscriptionEndDate ensures billing periods don't exceed subscription end date

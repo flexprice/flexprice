@@ -934,13 +934,17 @@ func TestReportsRespectEntryStatus(t *testing.T) {
 	require.Equal(t, "100", wf.Totals[3].Revenue.Scheduled.String())
 }
 
-// fakePreviews answers GetPreviewInvoice with a total of total.
+// fakePreviews answers GetPreviewInvoice with a total of total, and records how many earlier previews its last call got.
 type fakePreviews struct {
 	service.InvoiceService
-	total int64
+	total   int64
+	calls   int
+	earlier int
 }
 
-func (f *fakePreviews) GetPreviewInvoice(_ context.Context, _ dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
+func (f *fakePreviews) GetPreviewInvoice(_ context.Context, req dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
+	f.calls++
+	f.earlier = len(req.EarlierPreviews)
 	return &dto.InvoiceResponse{Invoice: invoice.Invoice{Currency: "usd", Total: decimal.NewFromInt(f.total)}}, nil
 }
 
@@ -1046,8 +1050,10 @@ func TestGetInvoicingSchedule(t *testing.T) {
 				req.SubscriptionIDs, req.ContractIDs = nil, []string{"contract_1"}
 			}
 
-			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, &fakePreviews{total: tt.preview}).GetInvoicingSchedule(ctx, req)
+			previews := &fakePreviews{total: tt.preview}
+			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, previews).GetInvoicingSchedule(ctx, req)
 			require.NoError(t, err)
+			require.Equal(t, max(previews.calls-1, 0), previews.earlier, "every preview gets the earlier ones")
 			labels := map[string]string{}
 			for k := -2; k <= 3; k++ {
 				labels[m(loc, k).Format("2006-01")] = fmt.Sprintf("m%d", k)

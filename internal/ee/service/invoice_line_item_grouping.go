@@ -88,6 +88,9 @@ func (s *invoiceService) groupLineItems(ctx context.Context, invoices ...*dto.In
 	metersByID := lo.KeyBy(meters, func(m *meter.Meter) string { return m.ID })
 	for _, inv := range invoices {
 		inv.GroupedLineItems = combineLinesByCharge(inv.LineItems, pricesByID, metersByID)
+		for _, row := range inv.GroupedLineItems {
+			row.RoundOff = inv.RoundOff(&row.InvoiceLineItem)
+		}
 	}
 	return nil
 }
@@ -247,8 +250,10 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 
 	isFixed := lo.FromPtr(latest.PriceType) == string(types.PRICE_TYPE_FIXED)
 	halfUnit := decimal.New(5, -types.GetCurrencyPrecision(latest.Currency)-1)
+	latestAmount := latest.Amount.Sub(lo.FromPtr(latest.RoundOff)) // a collected cent is not a new price
 	for _, line := range lines[:len(lines)-1] {
 		row.Amount = row.Amount.Add(line.Amount)
+		row.RoundingDifference = types.AddDecimalPtr(row.RoundingDifference, line.RoundingDifference)
 		// Summed for fixed charges too, as mergeIntoLineItem does: 5 seats over 3 months is 15 seat-months.
 		row.Quantity = row.Quantity.Add(line.Quantity)
 		row.LineItemDiscount = row.LineItemDiscount.Add(line.LineItemDiscount)
@@ -280,7 +285,8 @@ func combineLineItems(lines []*dto.InvoiceLineItemResponse) *dto.InvoiceLineItem
 		// amount by up to half the currency's smallest unit, so amount / quantity may differ by that much.
 		sameRate := line.Quantity.IsZero() == latest.Quantity.IsZero()
 		if sameRate && !line.Quantity.IsZero() {
-			gap := line.Amount.Mul(latest.Quantity).Sub(latest.Amount.Mul(line.Quantity)).Abs()
+			lineAmount := line.Amount.Sub(lo.FromPtr(line.RoundOff))
+			gap := lineAmount.Mul(latest.Quantity).Sub(latestAmount.Mul(line.Quantity)).Abs()
 			sameRate = gap.LessThan(halfUnit.Mul(line.Quantity.Add(latest.Quantity)))
 		}
 		if lo.FromPtr(line.PriceID) != lo.FromPtr(latest.PriceID) || (isFixed && !sameRate) {
