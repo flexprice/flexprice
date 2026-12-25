@@ -95,6 +95,22 @@ func TestCascade_PlanScopedEntitlement_YieldsNothing(t *testing.T) {
 	require.Empty(t, cascaded)
 }
 
+// TestCascade_DepthBackstop verifies the runtime loop backstop: once an event has reached the
+// max cascade depth, no further events are cascaded from it.
+func TestCascade_DepthBackstop(t *testing.T) {
+	t.Parallel()
+
+	c := entitlementCascader(t, subScopedEntitlement("sub_123"), nil)
+
+	cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
+		EventName:    types.WebhookEventEntitlementCreated,
+		EntityID:     "ent_1",
+		CascadeDepth: maxCascadeDepth,
+	})
+
+	require.Empty(t, cascaded)
+}
+
 // stubCascadeRule is a test double used to exercise the cascader's registration, target
 // validation, and cycle-detection logic without touching real services.
 type stubCascadeRule struct {
@@ -104,7 +120,9 @@ type stubCascadeRule struct {
 }
 
 func (r stubCascadeRule) SourceEvents() []types.WebhookEventName { return r.sources }
+
 func (r stubCascadeRule) TargetEvents() []types.WebhookEventName { return r.targets }
+
 func (r stubCascadeRule) GetEventsToCascade(_ context.Context, _ *types.WebhookEvent) []*types.WebhookEvent {
 	return r.emit
 }
@@ -216,20 +234,4 @@ func TestCascade_SubscriptionPausedAndResumed_YieldSubscriptionUpdated(t *testin
 		require.Equal(t, "sub_123", cascaded[0].EntityID)
 		require.Equal(t, "env_1", cascaded[0].EnvironmentID)
 	}
-}
-
-// TestCascade_DepthBackstop verifies the runtime loop backstop: once an event has reached the
-// max cascade depth, no further events are cascaded from it.
-func TestCascade_DepthBackstop(t *testing.T) {
-	t.Parallel()
-
-	c := entitlementCascader(t, subScopedEntitlement("sub_123"), nil)
-
-	cascaded := c.Cascade(context.Background(), &types.WebhookEvent{
-		EventName:    types.WebhookEventEntitlementCreated,
-		EntityID:     "ent_1",
-		CascadeDepth: maxCascadeDepth,
-	})
-
-	require.Empty(t, cascaded)
 }
