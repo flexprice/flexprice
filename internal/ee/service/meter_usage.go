@@ -40,13 +40,6 @@ import (
 // defaultPropertyValuesLimit is the number of property values returned when the request sets no limit.
 const defaultPropertyValuesLimit = 50
 
-const (
-	filterPreviewEvents = 50
-	// filterPreviewWindow covers every hour and weekday a filter expression can select.
-	filterPreviewWindow  = 7 * 24 * time.Hour
-	filterPreviewTimeout = 10 * time.Second
-)
-
 // ---------------------------------------------------------------------------
 // Service interface + constructor
 // ---------------------------------------------------------------------------
@@ -117,9 +110,6 @@ type MeterUsageService interface {
 
 	// GetPropertyValues returns the key's values in the customer's usage, most seen first.
 	GetPropertyValues(ctx context.Context, params *events.PropertyLookupParams) ([]string, error)
-
-	// PreviewMeterFilter reports which of a sample of last week's metered events a meter with the given filters would count.
-	PreviewMeterFilter(ctx context.Context, req *dto.PreviewMeterFilterRequest) (*dto.PreviewMeterFilterResponse, error)
 }
 
 type meterUsageService struct {
@@ -4562,52 +4552,6 @@ func (s *meterUsageService) GetPropertyValues(ctx context.Context, params *event
 	}
 
 	return lo.Ternary(values == nil, []string{}, values), nil
-}
-
-func (s *meterUsageService) PreviewMeterFilter(ctx context.Context, req *dto.PreviewMeterFilterRequest) (*dto.PreviewMeterFilterResponse, error) {
-	candidate := &meter.Meter{Filters: req.Filters, FilterExpression: strings.TrimSpace(req.FilterExpression)}
-	if err := validateFilterExpression(candidate.FilterExpression); err != nil {
-		return nil, err
-	}
-
-	meters, err := s.MeterRepo.GetMatchingMetersByEventName(ctx, strings.TrimSpace(req.EventName))
-	if err != nil {
-		return nil, err
-	}
-
-	queryCtx, cancel := context.WithTimeout(ctx, filterPreviewTimeout)
-	defer cancel()
-	now := clock.Now()
-	samples, err := s.repo.GetSampleEvents(queryCtx, &events.MeterUsageQueryParams{
-		TenantID:      types.GetTenantID(ctx),
-		EnvironmentID: types.GetEnvironmentID(ctx),
-		MeterIDs:      lo.Map(meters, func(m *meter.Meter, _ int) string { return m.ID }),
-		StartTime:     now.Add(-filterPreviewWindow),
-		EndTime:       now,
-	}, filterPreviewEvents)
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(samples, func(a, b *events.Event) int { return b.Timestamp.Compare(a.Timestamp) })
-
-	preview := &dto.PreviewMeterFilterResponse{Events: make([]dto.PreviewedEvent, 0, len(samples))}
-	for _, sample := range samples {
-		previewed := dto.PreviewedEvent{Event: dto.Event{
-			ID:                 sample.ID,
-			ExternalCustomerID: sample.ExternalCustomerID,
-			EventName:          sample.EventName,
-			Timestamp:          sample.Timestamp,
-			Properties:         sample.Properties,
-			Source:             sample.Source,
-			EnvironmentID:      types.GetEnvironmentID(ctx),
-		}}
-		previewed.Counted, err = countsTowardsMeter(sample, candidate)
-		if err != nil {
-			previewed.Error = err.Error()
-		}
-		preview.Events = append(preview.Events, previewed)
-	}
-	return preview, nil
 }
 
 // resolvePropertyLookupMeters returns the features' meters, or the meters with usage in the window.
