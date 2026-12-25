@@ -120,9 +120,7 @@ type stubCascadeRule struct {
 }
 
 func (r stubCascadeRule) SourceEvents() []types.WebhookEventName { return r.sources }
-
 func (r stubCascadeRule) TargetEvents() []types.WebhookEventName { return r.targets }
-
 func (r stubCascadeRule) GetEventsToCascade(_ context.Context, _ *types.WebhookEvent) []*types.WebhookEvent {
 	return r.emit
 }
