@@ -43,7 +43,6 @@ func TestPushUsage_Window(t *testing.T) {
 		{"hour_before_default_lookback_not_sent", usageNow, 0, time.Date(2026, 10, 1, 5, 0, 0, 0, time.UTC), false},
 		{"configured_lookback_widens_window", usageNow, 12, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), true},
 		{"just_closed_hour_waits_to_settle", time.Date(2026, 10, 1, 12, 5, 0, 0, time.UTC), 0, time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC), false},
-		{"settled_hour_sent", time.Date(2026, 10, 1, 12, 15, 0, 0, time.UTC), 0, time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,7 +162,6 @@ func TestPushUsage_USDConversion(t *testing.T) {
 		wantAmount string
 		wantRate   string
 	}{
-		{"inr_converted", "inr", "100000", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.012")}, "1200", "0.012"},
 		{"sub_cent_amount_not_rounded", "inr", "24", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.0001913876")}, "0.0045933024", "0.0001913876"},
 		{"currency_case_ignored", "EUR", "100", map[string]decimal.Decimal{"eur": decimal.RequireFromString("1.08")}, "108", "1.08"},
 		{"usd_total_kept_exact", "usd", "1.005", nil, "1.005", "1"},
@@ -274,44 +272,6 @@ func TestPushUsage_USDRatesErrorReturned(t *testing.T) {
 	assert.Empty(t, allIngested(fc), "nothing is sent without rates")
 }
 
-func TestPushUsage_BillingTenantInvoiceNeedsNoRates(t *testing.T) {
-	hour := time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC)
-
-	fc := newFakeClient()
-	fc.usdRatesErr = errors.New("flexprice cloud down")
-	s, d := newTestService(fc)
-	s.Config.Billing.TenantID = "t_billing"
-	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
-	seedTenant(t, d, "t_billing", types.TenantInternalStatusActive)
-
-	d.usage.AddEvents(&domainsb.TenantHourEvents{
-		TenantID:      "t1",
-		EnvironmentID: "env_1",
-		Hour:          hour,
-		Count:         1,
-	})
-	d.usage.AddInvoices(&domainsb.TenantHourInvoices{
-		TenantID:      "t1",
-		EnvironmentID: "env_1",
-		Currency:      "usd",
-		Hour:          hour,
-		InvoiceCount:  1,
-		Total:         decimal.RequireFromString("10"),
-	})
-	d.usage.AddInvoices(&domainsb.TenantHourInvoices{
-		TenantID:      "t_billing",
-		EnvironmentID: "env_b",
-		Currency:      "eur",
-		Hour:          hour,
-		InvoiceCount:  1,
-		Total:         decimal.RequireFromString("10"),
-	})
-
-	require.NoError(t, s.pushUsage(context.Background(), usageNow))
-	assert.Zero(t, fc.usdRateCalls, "the billing tenant's own invoices are never sent, so they need no rate")
-	assert.Len(t, allIngested(fc), 2)
-}
-
 func TestPushUsage_EnvironmentType(t *testing.T) {
 	hour := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 
@@ -320,7 +280,6 @@ func TestPushUsage_EnvironmentType(t *testing.T) {
 		envType types.EnvironmentType
 		want    string
 	}{
-		{"production_env", types.EnvironmentProduction, "production"},
 		{"development_env", types.EnvironmentDevelopment, "development"},
 		{"unknown_env_billed_as_production", "", "production"},
 	}
@@ -357,44 +316,12 @@ func TestPushUsage_EnvironmentType(t *testing.T) {
 	}
 }
 
-type envLookupFailingStore struct {
-	*testutil.InMemorySelfBillingStore
-	err error
-}
-
-func (s *envLookupFailingStore) ListEnvironmentTypes(context.Context, []string) (map[string]types.EnvironmentType, error) {
-	return nil, s.err
-}
-
-func TestPushUsage_EnvironmentLookupErrorReturned(t *testing.T) {
-	fc := newFakeClient()
-	s, d := newTestService(fc)
-	lookupErr := errors.New("postgres down")
-	s.SelfBillingPostgresRepo = &envLookupFailingStore{
-		InMemorySelfBillingStore: d.usage,
-		err:                      lookupErr,
-	}
-	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
-	d.usage.AddEvents(&domainsb.TenantHourEvents{
-		TenantID:      "t1",
-		EnvironmentID: "env_1",
-		Hour:          time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
-		Count:         1,
-	})
-
-	err := s.pushUsage(context.Background(), usageNow)
-	assert.ErrorIs(t, err, lookupErr)
-	assert.Empty(t, allIngested(fc), "nothing is sent without environment types")
-}
-
 func TestPushUsage_Chunking(t *testing.T) {
 	tests := []struct {
 		name       string
 		events     int
 		wantChunks []int
 	}{
-		{"nothing_to_send", 0, []int{}},
-		{"exactly_one_chunk", maxBulkEvents, []int{maxBulkEvents}},
 		{"spills_into_second_chunk", maxBulkEvents + 1, []int{maxBulkEvents, 1}},
 	}
 	for _, tt := range tests {

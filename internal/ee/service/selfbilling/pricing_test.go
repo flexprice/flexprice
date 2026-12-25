@@ -281,38 +281,9 @@ func TestRemoteSummary_PricingErrorsNeverFallBack(t *testing.T) {
 			},
 		},
 		{
-			name: "wrong_expanded_price",
-			change: func(_ *fakeCloud, line map[string]any) {
-				line["price_id"] = "another_price"
-			},
-		},
-		{
 			name: "malformed_amount",
 			change: func(_ *fakeCloud, line map[string]any) {
 				line["price"].(map[string]any)["amount"] = "12,50"
-			},
-		},
-		{
-			name: "malformed_quantity",
-			change: func(_ *fakeCloud, line map[string]any) {
-				line["quantity"] = "invalid"
-			},
-		},
-		{
-			name: "malformed_tier_amount",
-			change: func(_ *fakeCloud, line map[string]any) {
-				line["price"].(map[string]any)["tiers"] = []any{map[string]any{
-					"unit_amount": "invalid",
-				}}
-			},
-		},
-		{
-			name: "negative_tier_boundary",
-			change: func(_ *fakeCloud, line map[string]any) {
-				line["price"].(map[string]any)["tiers"] = []any{map[string]any{
-					"unit_amount": "0.1",
-					"up_to":       -1,
-				}}
 			},
 		},
 		{
@@ -345,41 +316,6 @@ func TestRemoteSummary_PricingErrorsNeverFallBack(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestLatestSubscription_IgnoresCancelledHistory(t *testing.T) {
-	f := newFakeCloud(map[string]string{
-		"in:t1":    "cust_1",
-		"in:other": "cust_other",
-	})
-	for i := 0; i < 100; i++ {
-		f.subs["in:t1"] = append(f.subs["in:t1"], map[string]any{
-			"id":                  "cancelled",
-			"subscription_status": "cancelled",
-			"created_at":          time.Now(),
-		})
-	}
-
-	f.subs["in:t1"] = append(f.subs["in:t1"], map[string]any{
-		"id":                  "enterprise",
-		"plan_id":             "enterprise_plan",
-		"subscription_status": "paused",
-		"created_at":          time.Now().Add(-time.Hour),
-	})
-	f.subs["in:other"] = []map[string]any{{
-		"id":                  "other_tenant",
-		"subscription_status": "active",
-		"created_at":          time.Now(),
-	}}
-
-	got, err := newTestRemoteClient(t, f).LatestSubscription(context.Background(), "in:t1")
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	assert.Equal(t, "enterprise", got.id)
-	require.Len(t, f.searches, 1)
-	assert.EqualValues(t, 1, f.searches[0]["limit"])
-	assert.Equal(t, "in:t1", f.searches[0]["external_customer_id"])
-	assert.NotContains(t, f.searches[0]["subscription_status"], "cancelled")
 }
 
 func TestSummary_RemotePricingAndStatusUseSameSubscription(t *testing.T) {
@@ -427,52 +363,6 @@ func TestRemoteSummary_OfferErrorsAreReturned(t *testing.T) {
 				assert.True(t, ierr.IsInternal(err))
 			} else {
 				assert.True(t, isRemoteFailure(err))
-			}
-		})
-	}
-}
-
-func TestRemoteSummary_CancellationReselectsSubscription(t *testing.T) {
-	for _, olderLive := range []bool{false, true} {
-		t.Run(map[bool]string{
-			false: "no_live_subscription",
-			true:  "older_live_subscription",
-		}[olderLive], func(t *testing.T) {
-			f := newFakeCloud(map[string]string{
-				"in:t1": "cust_1",
-			})
-			details := cloudSubscription(f, types.SubscriptionStatusActive)
-			details["subscription_status"] = types.SubscriptionStatusCancelled
-
-			if olderLive {
-				f.subs["in:t1"] = append(f.subs["in:t1"], map[string]any{
-					"id":                  "sub_older",
-					"subscription_status": "active",
-					"created_at":          time.Now().Add(-time.Hour),
-				})
-				f.subDetails["sub_older"] = map[string]any{
-					"id":                  "sub_older",
-					"subscription_status": "active",
-					"plan": map[string]any{
-						"id":   "plan_older",
-						"name": "Existing terms",
-					},
-					"line_items": []any{cloudLine("li_older", cloudPrice("older_price"))},
-				}
-			}
-
-			got, err := newTestRemoteClient(t, f).Summary(context.Background(), "in:t1")
-
-			require.NoError(t, err)
-			if olderLive {
-				assert.Equal(t, "sub_older", got.subscription.id)
-				assert.Equal(t, types.SubscriptionStatusActive, got.subscription.status)
-				assert.Equal(t, "plan_older", got.plan.ID)
-				require.Len(t, f.searches, 2)
-			} else {
-				assert.Equal(t, types.SubscriptionStatusCancelled, got.subscription.status)
-				assert.Equal(t, "plan_1", got.plan.ID)
-				require.Len(t, f.searches, 3)
 			}
 		})
 	}

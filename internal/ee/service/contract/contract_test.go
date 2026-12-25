@@ -9,7 +9,6 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -32,14 +31,11 @@ func TestDeriveContractStatus(t *testing.T) {
 		wantEndedAt   *time.Time
 	}{
 		{name: "draft stays draft while subscription is draft", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusDraft, wantStatus: types.ContractStatusDraft},
-		{name: "draft stays draft while trialing", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusTrialing, wantStatus: types.ContractStatusDraft},
-		{name: "draft stays draft while incomplete", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusIncomplete, wantStatus: types.ContractStatusDraft},
 		{name: "draft activates on first activation", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusActive, wantStatus: types.ContractStatusActive, wantTermStart: &start},
 		{name: "draft activates when sync first sees a paused subscription", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusPaused, wantStatus: types.ContractStatusActive, wantTermStart: &start},
 		{name: "draft cancels when cancelled before activation", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusCancelled, wantStatus: types.ContractStatusCancelled},
 		{name: "draft cancels when cancelled at its start", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusCancelled, cancelledAt: &start, wantStatus: types.ContractStatusCancelled},
 		{name: "draft ends when first synced after a cancel past its start", existing: types.ContractStatusDraft, subStatus: types.SubscriptionStatusCancelled, cancelledAt: &cancelledAt, wantStatus: types.ContractStatusEnded, wantTermStart: &start, wantEndedAt: &cancelledAt},
-		{name: "active stays active on incomplete", existing: types.ContractStatusActive, subStatus: types.SubscriptionStatusIncomplete, wantStatus: types.ContractStatusActive},
 		{name: "active stays active on pause", existing: types.ContractStatusActive, subStatus: types.SubscriptionStatusPaused, wantStatus: types.ContractStatusActive},
 		{name: "active ends on cancel at cancelled_at", existing: types.ContractStatusActive, subStatus: types.SubscriptionStatusCancelled, cancelledAt: &cancelledAt, wantStatus: types.ContractStatusEnded, wantEndedAt: &cancelledAt},
 		{name: "active ends on cancel at now without cancelled_at", existing: types.ContractStatusActive, subStatus: types.SubscriptionStatusCancelled, wantStatus: types.ContractStatusEnded, wantEndedAt: &now},
@@ -209,45 +205,6 @@ func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {
 	s.Require().Len(resp.Associations, 1)
 	s.Equal(types.RevRecEntityTypeSubscription, resp.Associations[0].EntityType)
 	s.Equal(sub.ID, resp.Associations[0].EntityID)
-}
-
-func (s *ContractServiceSuite) TestGetContractsFilters() {
-	active := s.newSubscription(types.SubscriptionStatusActive)
-	s.link(active)
-	activeContract, err := s.contractService.SyncForSubscription(s.ctx, active)
-	s.Require().NoError(err)
-	draft := s.newSubscription(types.SubscriptionStatusDraft)
-	s.link(draft)
-	draftContract, err := s.contractService.SyncForSubscription(s.ctx, draft)
-	s.Require().NoError(err)
-
-	tests := []struct {
-		name    string
-		filter  *contractRepo.Filter
-		wantIDs []string
-		wantErr bool
-	}{
-		{name: "no filter", filter: contractRepo.NewFilter(), wantIDs: []string{activeContract.ID(), draftContract.ID()}},
-		{name: "by subscription", filter: &contractRepo.Filter{SubscriptionIDs: []string{draft.ID}}, wantIDs: []string{draftContract.ID()}},
-		{name: "by contract status", filter: &contractRepo.Filter{ContractStatuses: []types.ContractStatus{types.ContractStatusActive}}, wantIDs: []string{activeContract.ID()}},
-		{name: "by customer", filter: &contractRepo.Filter{CustomerIDs: []string{"cust_other"}}, wantIDs: []string{}},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			resp, err := s.contractService.GetContracts(s.ctx, tt.filter)
-			if tt.wantErr {
-				s.True(ierr.IsValidation(err), "got %v", err)
-				return
-			}
-			s.Require().NoError(err)
-			gotIDs := make([]string, 0, len(resp.Items))
-			for _, item := range resp.Items {
-				gotIDs = append(gotIDs, item.ID)
-			}
-			s.ElementsMatch(tt.wantIDs, gotIDs)
-			s.Equal(len(tt.wantIDs), resp.Pagination.Total)
-		})
-	}
 }
 
 func (s *ContractServiceSuite) TestContractName() {

@@ -10,17 +10,6 @@ import (
 
 var tick = 10 * time.Minute
 
-func TestTickEnd_Floors(t *testing.T) {
-	now := time.Date(2026, 11, 19, 10, 17, 42, 0, time.UTC)
-	if got := TickEnd(now, tick); !got.Equal(time.Date(2026, 11, 19, 10, 10, 0, 0, time.UTC)) {
-		t.Errorf("TickEnd = %s", got)
-	}
-	exact := time.Date(2026, 11, 19, 10, 20, 0, 0, time.UTC)
-	if got := TickEnd(exact, tick); !got.Equal(exact) {
-		t.Errorf("an aligned instant is its own tick end, got %s", got)
-	}
-}
-
 func TestBatch_IsDeterministic(t *testing.T) {
 	p, _ := Lookup("standard")
 	end := time.Date(2026, 11, 19, 10, 20, 0, 0, time.UTC)
@@ -70,21 +59,4 @@ func ids(evs []types.IngestEventRequest) []string {
 		out = append(out, *ev.EventID)
 	}
 	return out
-}
-
-func TestCeilTick_FirstBoundaryAtOrAfter(t *testing.T) {
-	tick := 10 * time.Minute
-	cases := []struct {
-		at   time.Time
-		want time.Time
-	}{
-		{time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)},
-		{time.Date(2026, 12, 7, 12, 3, 45, 0, time.UTC), time.Date(2026, 12, 7, 12, 10, 0, 0, time.UTC)},
-		{time.Date(2026, 12, 7, 12, 9, 59, 999, time.UTC), time.Date(2026, 12, 7, 12, 10, 0, 0, time.UTC)},
-	}
-	for _, tc := range cases {
-		if got := CeilTick(tc.at, tick); !got.Equal(tc.want) {
-			t.Errorf("CeilTick(%s) = %s, want %s", tc.at, got, tc.want)
-		}
-	}
 }

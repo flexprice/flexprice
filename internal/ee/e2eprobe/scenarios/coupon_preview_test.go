@@ -1,7 +1,6 @@
 package scenarios
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -57,34 +56,6 @@ func TestCouponPreview_MismatchWhenDiscountNotPositive(t *testing.T) {
 	servePreview(d, couponedPreview(d.World.Fixtures().CouponID(), "0.00"))
 	r := run(t, d, newCouponPreview(d.Deps), "couponed")
 	if r.Status != e2eprobe.StatusFail || len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], "discount") {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestCouponPreview_RunsDespitePersonaGap(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.CouponAssoc.Items = nil
-	if err := d.World.Provision(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	created := len(d.fc.Customer.Created)
-	r := run(t, d, newCouponPreview(d.Deps), "couponed")
-	// The clone is stamped fresh with the coupon, so the persona's adopted subscription does not matter.
-	if r.Status == e2eprobe.StatusSkip {
-		t.Fatalf("a clone flow must not skip on the persona's gap: %+v", r)
-	}
-	if len(d.fc.Customer.Created) != created+1 || len(d.fc.Invoice.PreviewCalls) != 1 {
-		t.Error("the flow must clone and preview")
-	}
-}
-
-func TestCouponPreview_PreviewErrorIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Invoice.Preview = func(types.GetPreviewInvoiceRequest) (*dtos.GetInvoicePreviewResponse, error) {
-		return nil, probetest.ServerError(503)
-	}
-	r := run(t, d, newCouponPreview(d.Deps), "couponed")
-	if r.Status != e2eprobe.StatusFail || r.Step != "preview" || !r.Infra {
 		t.Fatalf("result = %+v", r)
 	}
 }

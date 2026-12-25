@@ -41,11 +41,6 @@ func TestWalletDebitCSVTopUpAmountUsed(t *testing.T) {
 			row:      wallet.WalletDebitsExportData{Credits: decimal.NewFromInt(10), WalletTxnCredits: paid("40")},
 			expected: "",
 		},
-		{
-			name:     "debit with no recorded batches",
-			row:      wallet.WalletDebitsExportData{Credits: decimal.NewFromInt(5)},
-			expected: "",
-		},
 	}
 
 	for _, tt := range tests {

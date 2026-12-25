@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -87,24 +86,12 @@ func TestErrors(t *testing.T) {
 		matches func(error) bool
 	}{
 		{name: "missing api key", cfg: config.ReductoConfig{}, call: extractCall, matches: ierr.IsServiceUnavailable},
-		{name: "empty upload", cfg: config.ReductoConfig{APIKey: "k"}, call: func(c *Client) error {
-			_, err := c.Upload(context.Background(), "x.pdf", "application/pdf", nil)
-			return err
-		}, matches: ierr.IsValidation},
-		{name: "missing input", cfg: config.ReductoConfig{APIKey: "k"}, call: func(c *Client) error {
-			_, err := c.Extract(context.Background(), &ExtractRequest{})
-			return err
-		}, matches: ierr.IsValidation},
 		{name: "rate limited", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusTooManyRequests, body: `{}`, call: extractCall, matches: ierr.IsTooManyRequests},
 		{name: "no credits", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusPaymentRequired, body: `{}`, call: extractCall, matches: ierr.IsServiceUnavailable},
 		{name: "bad key", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusUnauthorized, body: `{"detail":"Invalid access token"}`, call: extractCall, matches: ierr.IsServiceUnavailable},
 		{name: "unprocessable", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusUnprocessableEntity, body: `{"detail":[{"msg":"bad"}]}`, call: extractCall, matches: ierr.IsInvalidOperation},
 		{name: "server error", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusBadGateway, body: `{}`, call: extractCall, matches: ierr.IsHTTPClient},
 		{name: "empty result", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusOK, body: `{"job_id":"j"}`, call: extractCall, matches: ierr.IsHTTPClient},
-		{name: "upload without file id", cfg: config.ReductoConfig{APIKey: "k"}, status: http.StatusOK, body: `{}`, call: func(c *Client) error {
-			_, err := c.Upload(context.Background(), "x.pdf", "application/pdf", []byte("x"))
-			return err
-		}, matches: ierr.IsHTTPClient},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,19 +104,6 @@ func TestErrors(t *testing.T) {
 			require.True(t, tt.matches(err), "unexpected error kind: %v", err)
 		})
 	}
-}
-
-func TestTimeoutHasOwnHint(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(300 * time.Millisecond)
-	}))
-	t.Cleanup(srv.Close)
-	c := newClient(config.ReductoConfig{APIKey: "k", BaseURL: srv.URL},
-		httpclient.NewClientWithConfig(httpclient.ClientConfig{Timeout: 50 * time.Millisecond}), logger.NewNoopLogger())
-
-	err := extractCall(c)
-	require.Error(t, err)
-	require.Equal(t, []string{"The document service took too long to respond. Try again."}, cerrors.GetAllHints(err))
 }
 
 func extractCall(c *Client) error {

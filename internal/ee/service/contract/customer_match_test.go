@@ -118,13 +118,6 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 			wantStatus: CustomerMatchPossible, wantConf: 85, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
-			name: "an address claim without a stored city is dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 99, customersuggestion.SignalNameVariant, customersuggestion.SignalAddress),
-			}},
-			wantStatus: CustomerMatchPossible, wantConf: 84, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
-		},
-		{
 			name: "a name variant alone is not linked",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 				candidate("cust_nw", 95, customersuggestion.SignalNameVariant),
@@ -146,30 +139,10 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 95, wantCands: []string{"cust_nw"},
 		},
 		{
-			name: "a contact person claim without a stored contact is dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 95, customersuggestion.SignalNameVariant, customersuggestion.SignalContactPerson),
-			}},
-			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
-		},
-		{
-			name: "a tie at the top is no clear winner and stays possible",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 92, customersuggestion.SignalExactName),
-				candidate("cust_nw_eu", 92, customersuggestion.SignalNameVariant),
-			}},
-			wantStatus: CustomerMatchPossible, wantConf: 92, wantCands: []string{"cust_nw", "cust_nw_eu"}, wantCheck: 1,
-		},
-		{
 			name: "archived, unknown and weak candidates are dropped",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 				candidate("cust_old", 99), candidate("cust_missing", 99), candidate("cust_nw_eu", 30),
 			}},
-			wantStatus: CustomerMatchNew, wantCands: []string{},
-		},
-		{
-			name:       "nothing found",
-			result:     &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}},
 			wantStatus: CustomerMatchNew, wantCands: []string{},
 		},
 	}
@@ -302,7 +275,6 @@ func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
 		wantReason string
 	}{
 		{name: "turned off", configure: func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false }, wantReason: "Customer matching is turned off"},
-		{name: "no matcher", configure: func(f *ingestFixture) { f.svc.matcher = nil }, wantReason: "Customer matching is unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

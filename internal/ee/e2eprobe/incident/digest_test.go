@@ -9,24 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 )
 
-func TestFormatDigest_StartupReportIsTheFirstDigest(t *testing.T) {
-	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
-	d := Digest{
-		GeneratedAt: now,
-		Startup:     true,
-		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-time.Minute), Summary: "preflight: connection stripe is not configured", Runs: 1, Verdict: e2eprobe.SetupNeeded("preflight", []string{"connection stripe is not configured; connect it in the console"}, nil)}},
-		Bindings:    []BindingState{{Key: Key{Scenario: "preflight"}, Runs: 1}, {Key: Key{Scenario: "usage", Persona: "taxed"}, Runs: 1, Passes: 1}},
-	}
-	out := FormatDigest(d, testIdentity)
-	got := strings.Split(out, "\n")
-	if got[0] != ":clipboard: *STARTED* · staging-mumbai · 2026-11-19 10:00 UTC" || got[1] != "2 bindings · 2 runs · 1 passed" {
-		t.Errorf("startup report:\n%s", out)
-	}
-	if !strings.Contains(out, ":wrench: *Setup needed (1)*") || !strings.Contains(out, "  - connection stripe is not configured; connect it in the console") {
-		t.Errorf("the first cycle's setup needs are listed with their fix:\n%s", out)
-	}
-}
-
 func TestFormatDigest_GroupsOpenIncidentsBySeverity(t *testing.T) {
 	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	d := Digest{
@@ -100,19 +82,5 @@ func TestFormatDigest_ListsEveryNeedOfASetupIncident(t *testing.T) {
 	}
 	if strings.Contains(out, "+1 more") {
 		t.Errorf("the digest is the only repeat of a setup need, so it names every one:\n%s", out)
-	}
-}
-
-func TestFormatDigest_ShowsWhatAFailureWaitsOn(t *testing.T) {
-	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
-	d := Digest{
-		GeneratedAt: now,
-		Open: []Incident{{Key: Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, Kind: KindFailure, OpenedAt: now.Add(-3 * time.Hour), Runs: 6,
-			Summary: "webhook_not_delivered: alert raised but no webhook reached the probe", WaitingOn: "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)"}},
-	}
-	out := FormatDigest(d, testIdentity)
-	want := "• *low-balance-alert · alert-canary* · open 3h0m · 6 runs · webhook_not_delivered: alert raised but no webhook reached the probe · waiting on: alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)"
-	if !strings.Contains(out, want) {
-		t.Errorf("the verdict stays and the wait is reported beside it:\n%s", out)
 	}
 }

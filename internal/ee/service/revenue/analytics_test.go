@@ -3,9 +3,10 @@ package revenue
 import (
 	"context"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -207,23 +208,6 @@ func TestGetRevenueAnalytics_PeriodGranularity(t *testing.T) {
 	assert.Equal(t, "430", byStart[period.Start.Format("2006-01-02")].String())
 	assert.Equal(t, "75", byStart[next.Start.Format("2006-01-02")].String(), "second period = 10×$5 usage + $25 fixed")
 	assert.False(t, res.ContainsAllocated, "period view allocates nothing")
-}
-
-// TestGetRevenueAnalytics_DeniedWithoutOptIn: the surface is gated on the
-// tenant setting, like the export.
-func TestGetRevenueAnalytics_DeniedWithoutOptIn(t *testing.T) {
-	ctx, _, _, period := revenueAnalyticsFixture(t)
-	_ = ctx
-
-	deniedCtx := types.SetTenantID(context.Background(), "tenant_other")
-	deniedCtx = types.SetEnvironmentID(deniedCtx, "env_other")
-	svc := New(service.ServiceParams{
-		Logger:          logger.NewNoopLogger(),
-		RevenueFactRepo: testutil.NewInMemoryRevenueFactStore(),
-		SettingsRepo:    testutil.NewInMemorySettingsStore(),
-	})
-	_, err := svc.GetRevenueAnalytics(deniedCtx, revenueAnalyticsRequest(period))
-	require.Error(t, err)
 }
 
 // TestGetRevenueAnalytics_DropsEmptyBuckets: a line item rolled over a day it

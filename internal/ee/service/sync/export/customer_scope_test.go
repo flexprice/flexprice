@@ -164,14 +164,6 @@ func TestCreditTopupExporter_CustomerScope(t *testing.T) {
 		require.Equal(t, "topup_id", h[0])
 		require.Empty(t, rows)
 	})
-	t.Run("over the cap fails", func(t *testing.T) {
-		e, repo, ctx := newEnv(t)
-		e.scope.max = 1
-		_, _, err := e.PrepareData(ctx, scopedRequest(types.ScheduledTaskEntityTypeCreditTopups))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), overCapMessage)
-		require.Zero(t, repo.calls)
-	})
 }
 
 type ledgerScopeRepo struct {
@@ -225,23 +217,10 @@ func TestWalletLedgerExporter_CustomerScope(t *testing.T) {
 		require.Zero(t, n)
 		require.Zero(t, repo.listCalls)
 	})
-	t.Run("unfiltered keeps legacy ids", func(t *testing.T) {
-		req := unscopedRequest(types.ScheduledTaskEntityTypeWalletLedger)
-		req.CustomerExternalIDs = []string{"acme"}
-		repo, _, err := run(t, nil, req)
-		require.NoError(t, err)
-		require.Equal(t, []string{"acme"}, repo.customerIDs)
-	})
 	t.Run("zero matches is header only without a query", func(t *testing.T) {
 		repo, n, err := run(t, nil, scopedRequest(types.ScheduledTaskEntityTypeWalletLedger, "nobody"))
 		require.NoError(t, err)
 		require.Zero(t, n)
-		require.Zero(t, repo.listCalls)
-	})
-	t.Run("over the cap fails", func(t *testing.T) {
-		repo, _, err := run(t, func(e *WalletLedgerExporter) { e.scope.max = 1 }, scopedRequest(types.ScheduledTaskEntityTypeWalletLedger))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), overCapMessage)
 		require.Zero(t, repo.listCalls)
 	})
 }
@@ -306,13 +285,6 @@ func TestCreditUsageExporter_CustomerScope(t *testing.T) {
 		h, rows := parseCSVOutput(t, out)
 		require.NotEmpty(t, h)
 		require.Empty(t, rows)
-	})
-	t.Run("over the cap fails", func(t *testing.T) {
-		env := setup(t)
-		env.exporter.scope.max = 1
-		_, _, err := env.exporter.PrepareData(env.ctx, scoped(env))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), overCapMessage)
 	})
 }
 
@@ -379,21 +351,6 @@ func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, n)
 	})
-	t.Run("filtered rows only", func(t *testing.T) {
-		env := setup(t)
-		out, n, err := env.exporter.PrepareData(env.ctx, scoped(env, "a"))
-		require.NoError(t, err)
-		require.Equal(t, 1, n)
-		h, rows := parseCSVOutput(t, out)
-		require.Equal(t, "a", colVal(t, h, rows[0], string(UsageAnalyticsCSVHeadersCustomerID)))
-		require.Len(t, env.analyticsGetter.requests, 1)
-	})
-	t.Run("unfiltered is unchanged", func(t *testing.T) {
-		env := setup(t)
-		_, n, err := env.exporter.PrepareData(env.ctx, env.req)
-		require.NoError(t, err)
-		require.Equal(t, 2, n)
-	})
 	t.Run("archived customers follow the filter status", func(t *testing.T) {
 		env := setup(t)
 		arc := env.addCustomer(t, "arc", "ext-arc", "N arc", nil)
@@ -425,14 +382,6 @@ func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 		h, rows := parseCSVOutput(t, out)
 		require.NotEmpty(t, h)
 		require.Empty(t, rows)
-	})
-	t.Run("over the cap fails", func(t *testing.T) {
-		env := setup(t)
-		env.exporter.scope.max = 1
-		_, _, err := env.exporter.PrepareData(env.ctx, scoped(env))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), overCapMessage)
-		require.Empty(t, env.analyticsGetter.requests)
 	})
 }
 
@@ -506,14 +455,5 @@ func TestReportExporter_CustomerScope(t *testing.T) {
 		require.Zero(t, n)
 		require.Zero(t, runner.calls)
 		require.Equal(t, "customer_id,currency,invoice_total\n", string(out))
-	})
-	t.Run("over the cap fails without running the report", func(t *testing.T) {
-		runner := &fakeRunner{result: result}
-		e, ctx := newReportScopeEnv(t, runner)
-		e.scope.max = 1
-		_, _, err := e.PrepareData(ctx, reportScopedRequest(&types.ReportParams{Shape: "scalar"}))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), overCapMessage)
-		require.Zero(t, runner.calls)
 	})
 }

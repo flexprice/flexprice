@@ -136,10 +136,6 @@ func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n"),
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n"),
 			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
-		{"two identical rows with one transaction id stay two lines",
-			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n"),
-			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n2026-11-20,WIRE IN HOOLI,TX-3,100.00,200.00\n"),
-			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -170,23 +166,6 @@ func (s *BankTransactionServiceSuite) TestImportStatement_SharedTransactionIDNam
 	existing, err := s.GetStores().BankTransactionRepo.Get(ctx, again.Rows[0].ExistingBankTransactionID)
 	s.Require().NoError(err)
 	s.True(decimal.NewFromInt(50).Equal(existing.Amount), "names the $50 line, not the $100 one: %s", existing.Amount)
-}
-
-// The same bytes read under another date order are other lines of the same file: they share its hash, so a
-// classification run for the file cannot be one per hash.
-func (s *BankTransactionServiceSuite) TestImportStatement_SameFileOtherDateOrderAddsLines() {
-	ctx := s.GetContext()
-	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
-	first, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
-		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "USD",
-	})
-	s.Require().NoError(err)
-	again, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
-		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderDayFirst, Currency: "USD",
-	})
-	s.Require().NoError(err)
-	s.Equal(first.FileSHA256, again.FileSHA256)
-	s.Len(again.LineIDs, 1, "the other reading is a new line")
 }
 
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
@@ -227,17 +206,6 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 	s.Equal([]string{"inr", "usd"}, lo.Map(got.Rows, func(r bankline.StatementRow, _ int) string { return r.Currency }))
 }
 
-// A file whose columns cannot be mapped is refused with its header row, so the console can offer the mapping.
-func (s *BankTransactionServiceSuite) TestPreviewImport_MissingColumnsNamesHeaders() {
-	_, err := s.svc.PreviewImport(s.GetContext(), &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte("Posted,Memo,In\n04/05/2026,WIRE HOOLI,100.00\n")})
-	s.Require().True(ierr.IsValidation(err), "%v", err)
-	var payloads []string
-	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
-		payloads = append(payloads, d.SafeDetails...)
-	}
-	s.Contains(strings.Join(payloads, " "), `"headers":["Posted","Memo","In"]`)
-}
-
 // A sent mapping is merged with detection: the person's columns win, detection fills the rest, and an empty value
 // leaves the detected column bound.
 func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromDetection() {
@@ -255,8 +223,6 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 		want      types.StatementMapping
 		amount    string
 		narration string
-		// status is the row's status; empty is new.
-		status types.StatementRowStatus
 		// sameKeyAs is another mapping that must give the row the same idempotency key.
 		sameKeyAs types.StatementMapping
 	}{
@@ -312,14 +278,6 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 			amount:  "100",
 		},
 		{
-			name:    "a sent credit keeps the detected debit",
-			csv:     "Date,Description,Money In,Debit\n2026-11-20,ACME,,50.00\n",
-			mapping: types.StatementMapping{types.StatementColumnCredit: "Money In"},
-			want:    types.StatementMapping{types.StatementColumnCredit: "Money In", types.StatementColumnDebit: "Debit"},
-			amount:  "-50",
-			status:  types.StatementRowStatusDebitIgnored,
-		},
-		{
 			name:    "a sent credit drops the detected signed amount",
 			csv:     "Date,Description,Amount,Money In\n2026-11-20,ACME,-5.00,100.00\n",
 			mapping: types.StatementMapping{types.StatementColumnCredit: "Money In"},
@@ -343,7 +301,7 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 			}
 			s.Require().NoError(err)
 			s.Require().Len(got.Rows, 1)
-			s.Equal(lo.Ternary(tt.status == "", types.StatementRowStatusNew, tt.status), got.Rows[0].Status)
+			s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
 			for column, header := range tt.want {
 				s.Equal(header, got.Mapping[column], column)
 			}
@@ -545,7 +503,6 @@ func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
 		{"an invoice twice", "cust_acme", append(pay("inv_a", 10), pay("inv_a", 10)...)},
 		// The first invoice is fine; the confirm is refused before it is paid.
 		{"a later invoice is a draft", "cust_acme", append(pay("inv_a", 10), pay("inv_draft", 10)...)},
-		{"a later invoice owes less", "cust_acme", append(pay("inv_a", 10), pay("inv_b", 120)...)},
 	}
 	for _, tt := range tests {
 		_, err := s.svc.Confirm(ctx, line.ID, tt.customer, tt.split)

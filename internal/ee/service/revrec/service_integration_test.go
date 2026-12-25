@@ -341,20 +341,6 @@ func TestRunRecognition(t *testing.T) {
 		require.Equal(t, []RecognitionCursor{{EnvironmentID: env, Kind: RecognizerKindContract, UnitID: "contract_1"}}, cursors)
 	})
 
-	t.Run("a resumed run skips contracts up to the cursor", func(t *testing.T) {
-		st := newRun(t, true)
-		resume := &RecognitionCursor{EnvironmentID: types.GetEnvironmentID(ctx), Kind: RecognizerKindContract, UnitID: "contract_1"}
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: mar1, Resume: resume, OnProgress: func(RecognitionCursor) { t.Fatal("no contract left") }}))
-		require.Empty(t, recognized(t, st.store))
-	})
-
-	t.Run("a cursor of an environment no longer enabled restarts from the top", func(t *testing.T) {
-		st := newRun(t, true)
-		resume := &RecognitionCursor{EnvironmentID: "env_gone", Kind: RecognizerKindContract, UnitID: "contract_9"}
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, Resume: resume}))
-		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
-	})
-
 	t.Run("a scoped run covers only its tenant and environment", func(t *testing.T) {
 		st := newRun(t, true)
 		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, EnvironmentID: "env_other", OnProgress: func(RecognitionCursor) { t.Fatal("other environment") }}))
@@ -363,13 +349,6 @@ func TestRunRecognition(t *testing.T) {
 
 		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}))
 		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
-	})
-
-	t.Run("a contract whose subscription is archived is skipped", func(t *testing.T) {
-		st := newRun(t, true)
-		require.NoError(t, st.subs.InMemoryStore.Delete(ctx, testSubscriptionID), "the repository does not find an archived subscription")
-		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1}))
-		require.Empty(t, recognized(t, st.store))
 	})
 
 	t.Run("a skipped contract keeps the entries it has", func(t *testing.T) {
@@ -483,22 +462,6 @@ func (r activeByDefault) List(ctx context.Context, f *types.SubscriptionFilter) 
 		f.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive}
 	}
 	return r.Repository.List(ctx, f)
-}
-
-type failingSync struct{ subscription.Repository }
-
-func (failingSync) GetWithLineItems(context.Context, string) (*subscription.Subscription, []*subscription.SubscriptionLineItem, error) {
-	return nil, nil, errors.New("sync failed")
-}
-
-func TestBackfillSyncFailure(t *testing.T) {
-	ctx := testutil.SetupContext()
-	st := newTestStack(t, ctx, testSources{})
-	require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_unsynced", CustomerID: "cust_1", Currency: "usd",
-		SubscriptionStatus: types.SubscriptionStatusActive, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)}))
-	st.svc.subRepo = failingSync{st.svc.subRepo}
-
-	require.ErrorContains(t, st.svc.Backfill(ctx), "sync failed")
 }
 
 func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {

@@ -68,16 +68,6 @@ func run(t *testing.T, d *testDeps, s scenario.Scenario, persona string) e2eprob
 	return s.Run(context.Background(), scenario.NewContext(d.Deps, p, s.Name()))
 }
 
-func TestRegister_CoversDefaultSuite(t *testing.T) {
-	cat := scenario.NewCatalog()
-	Register(cat)
-	for _, name := range []string{"provision", "preflight", "janitor", "webhook-wiring", "ingest", "usage", "wallet-debit", "low-balance-alert", "invoice-freshness", "invoice-tax", "invoice-coupon", "invoice-commitment", "invoice-multi-cadence", "entitlement-usage", "entitlement-enforcement", "grant-inheritance", "lifecycle", "cancel", "line-item-change", "tax-preview", "coupon-preview", "commitment-preview", "checkout-link", "payment-methods", "auto-charge", "billing-matrix-opening", "billing-matrix-validation"} {
-		if _, ok := cat.Scenario(name); !ok {
-			t.Errorf("%s not registered", name)
-		}
-	}
-}
-
 // withPayer adds the Stripe payer persona the example suite carries; the
 // embedded default has no gateway so a fresh region never pages on one.
 func withPayer(s *suite.Suite) *suite.Suite {

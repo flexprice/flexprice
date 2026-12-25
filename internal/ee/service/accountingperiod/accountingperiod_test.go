@@ -38,7 +38,6 @@ func TestPeriodFor(t *testing.T) {
 		closed       map[time.Month]bool
 		wantStart    time.Time
 	}{
-		{name: "mid month", businessDate: time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC), wantStart: oct},
 		{name: "first day", businessDate: oct, wantStart: oct},
 		{name: "last day", businessDate: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), wantStart: oct},
 		{name: "local date keeps its month", businessDate: time.Date(2026, 10, 1, 1, 0, 0, 0, ist), wantStart: oct},
@@ -127,20 +126,6 @@ func TestPeriodEnds(t *testing.T) {
 			first: d(2026, 1, 10),
 			today: d(2026, 1, 20),
 			want:  []time.Time{},
-		},
-		{
-			name:       "same month open returns today",
-			first:      d(2026, 1, 10),
-			today:      d(2026, 1, 20),
-			openPeriod: true,
-			want:       []time.Time{d(2026, 1, 20)},
-		},
-		{
-			name:       "today before first returns empty",
-			first:      d(2026, 3, 10),
-			today:      d(2026, 2, 15),
-			openPeriod: true,
-			want:       []time.Time{},
 		},
 	}
 

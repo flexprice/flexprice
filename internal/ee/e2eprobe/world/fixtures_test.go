@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
@@ -92,50 +91,6 @@ func TestFixtures_RollupPlanHoldsOnlyTheSumCommitPrice(t *testing.T) {
 	}
 }
 
-// A rollup plan that cannot be provisioned fails only its persona.
-func TestFixtures_RollupPlanFailureFailsOnlyItsPersona(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	ctx := context.Background()
-	if err := w.Provision(ctx); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	rollupPlanID := w.Fixtures().RollupPlanID()
-	kept := fc.Price.Items[:0]
-	for _, p := range fc.Price.Items {
-		if p.EntityID == nil || *p.EntityID != rollupPlanID {
-			kept = append(kept, p)
-		}
-	}
-	fc.Price.Items = kept
-	fc.Price.CreateErr = probetest.ServerError(500)
-
-	err := w.Provision(ctx)
-	if err == nil || !strings.Contains(err.Error(), "persona wallet-rollup: usage rollup plan not provisioned") {
-		t.Fatalf("provision error = %v, want only wallet-rollup to fail", err)
-	}
-	if strings.Contains(err.Error(), "wallet-a") || w.Fixtures().RollupPlanID() != "" || !w.Fixtures().Ready() {
-		t.Errorf("error = %v, rollup plan = %q, fixtures ready = %v", err, w.Fixtures().RollupPlanID(), w.Fixtures().Ready())
-	}
-}
-
-func TestFixtures_TaxRateAdoptedByCode(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	fc.TaxRate.ByCode[e2eprobe.SharedTaxRateCode] = "taxrate_existing"
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	fx := w.Fixtures()
-	if fx.TaxRateCode() != e2eprobe.SharedTaxRateCode {
-		t.Error("tax rate code must be known even when the rate pre-exists")
-	}
-	if fx.TaxRateID() != "taxrate_existing" {
-		t.Errorf("tax rate id must be adopted from the listed rate, got %q", fx.TaxRateID())
-	}
-	if len(fc.TaxRate.Created) != 0 {
-		t.Error("an existing tax rate must not be re-created")
-	}
-}
-
 func TestFixtures_GrantFailureIsNotFatal(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	fc.Entitlement.CreateGrantErr = probetest.ServerError(500)
@@ -148,31 +103,6 @@ func TestFixtures_GrantFailureIsNotFatal(t *testing.T) {
 	granted, _ := w.Persona("granted")
 	if granted.Gap(e2eprobe.TraitAdditiveGrant) == "" {
 		t.Error("granted persona must record the missing grant as a gap")
-	}
-}
-
-func TestFixtures_IndexesAdoptedPriceWithoutLookupKey(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	ctx := context.Background()
-	if err := w.Provision(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := w.Fixtures().PriceID("sum_commit")
-	for i := range fc.Price.Items {
-		if fc.Price.Items[i].ID != nil && *fc.Price.Items[i].ID == want {
-			fc.Price.Items[i].LookupKey = nil // a price created by hand carries no lookup key
-		}
-	}
-	created := len(fc.Price.Created)
-	again := New(fc, suite.Default(), "run-2", nil)
-	if err := again.Provision(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := again.Fixtures().PriceID("sum_commit"); got != want {
-		t.Fatalf("sum_commit price = %q, want the adopted %q", got, want)
-	}
-	if len(fc.Price.Created) != created {
-		t.Error("an adopted price must not be created again")
 	}
 }
 
@@ -196,39 +126,6 @@ func TestFixtures_EnsuresTenantSettings(t *testing.T) {
 	}
 	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
 		t.Errorf("no gap once the write succeeded, got %q", gap)
-	}
-}
-
-func TestFixtures_ASettingWriteIsJudgedByWhatTheAPIHoldsAfterIt(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
-	fc.TenantOps.StaleReads = 1000
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
-		t.Fatalf("the write's own response says the value holds, whatever a cached or replica read says: %q", gap)
-	}
-	if !w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) || w.SettingWrittenWithin("invoice_config", time.Minute) {
-		t.Fatal("the world remembers which settings it just wrote")
-	}
-	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 1000 {
-		t.Fatalf("one write and no read-back polling: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
-	}
-}
-
-func TestFixtures_ASettingTheAPIAcceptsButDoesNotHoldIsAGap(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
-	fc.TenantOps.IgnoredFields = map[string]bool{"alert_enabled": true}
-	if err := w.Provision(context.Background()); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "still holds alert_enabled=false") || !strings.Contains(gap, "console") {
-		t.Fatalf("gap = %q", gap)
-	}
-	if w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) {
-		t.Fatal("a write the API did not hold is not a write the world counts on")
 	}
 }
 

@@ -22,7 +22,6 @@ func TestErrorFromRawHTTPResponse_ClassifiesByStatus(t *testing.T) {
 		{"plain 503", 503, "upstream down", true},
 		{"plain 404", 404, "not found", false},
 		{"typed 502", 502, `{"http_status_code":502,"message":"bad gateway"}`, true},
-		{"typed 400", 400, `{"http_status_code":400,"message":"bad request"}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

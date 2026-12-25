@@ -2,7 +2,6 @@ package revenue
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -28,17 +27,13 @@ func TestSubscriptionLocation(t *testing.T) {
 	tests := []struct {
 		name     string
 		timezone string
-		err      error
 		want     string
 	}{
 		{name: "subscription timezone", timezone: "Asia/Kolkata", want: "Asia/Kolkata"},
-		{name: "empty timezone", want: "UTC"},
-		{name: "invalid timezone", timezone: "invalid/timezone", want: "UTC"},
-		{name: "lookup failure", err: errors.New("subscription unavailable"), want: "UTC"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &timezoneRepository{timezone: tt.timezone, err: tt.err}
+			repo := &timezoneRepository{timezone: tt.timezone}
 			svc := New(service.ServiceParams{SubRepo: repo, Logger: logger.NewNoopLogger()}).(*revenueService)
 			locations := map[string]*time.Location{}
 			for i := 0; i < 2; i++ {

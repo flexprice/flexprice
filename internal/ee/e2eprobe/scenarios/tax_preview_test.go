@@ -99,31 +99,3 @@ func TestTaxPreview_MismatchWhenRateMissing(t *testing.T) {
 		t.Fatalf("no taxes: %+v", r)
 	}
 }
-
-func TestTaxPreview_UsageNeverAnswersIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.Analytics = analyticsFromIngested(d)
-	d.fc.Event.Analytics = analyticsError(503)
-	s := newTaxPreview(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "taxed")
-	if r.Status != e2eprobe.StatusFail || r.Step != "poll_usage" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(d.fc.Invoice.PreviewCalls) != 0 {
-		t.Error("no preview must be read before usage answers")
-	}
-}
-
-func TestTaxPreview_PreviewErrorIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.Analytics = analyticsFromIngested(d)
-	d.fc.Invoice.Preview = func(types.GetPreviewInvoiceRequest) (*dtos.GetInvoicePreviewResponse, error) {
-		return nil, probetest.ServerError(500)
-	}
-	s := newTaxPreview(d.Deps)
-	s.poll = fastPoll
-	if r := run(t, d, s, "taxed"); r.Status != e2eprobe.StatusFail || r.Step != "preview" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}

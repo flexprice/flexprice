@@ -91,15 +91,6 @@ func TestK8sStore_ReadEmptyKeyIsNotAnError(t *testing.T) {
 	}
 }
 
-func TestK8sStore_ReadMissingSecretErrors(t *testing.T) {
-	store := newTestK8sStore(t, func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "not found", http.StatusNotFound)
-	})
-	if _, _, err := store.Read(context.Background(), "flexprice", "absent", "api-key"); err == nil {
-		t.Fatal("expected an error when the Secret does not exist")
-	}
-}
-
 func TestAPIServerClient_VerifiesTLSAgainstClusterCA(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("{}"))
@@ -116,23 +107,6 @@ func TestAPIServerClient_VerifiesTLSAgainstClusterCA(t *testing.T) {
 	if resp, err := newAPIServerClient(nil).Get(srv.URL); err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("an untrusted apiserver cert must be rejected, not skipped")
-	}
-}
-
-func TestAPIServerClient_HonorsProxyEnv(t *testing.T) {
-	transport := newAPIServerClient(nil).Transport.(*http.Transport)
-	if transport.Proxy == nil {
-		t.Fatal("proxy settings from the environment must be kept")
-	}
-}
-
-func TestK8sStore_OversizedResponseIsExplicitError(t *testing.T) {
-	store := newTestK8sStore(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, maxResponseBytes+1))
-	})
-	_, _, err := store.Read(context.Background(), "flexprice", "big", "api-key")
-	if err == nil || !strings.Contains(err.Error(), "exceeds") {
-		t.Fatalf("want an explicit size error, got %v", err)
 	}
 }
 

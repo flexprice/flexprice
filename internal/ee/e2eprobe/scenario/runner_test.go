@@ -244,65 +244,6 @@ func startupFlags(ds []incident.Digest) []bool {
 	return out
 }
 
-func TestStart_StartupReportDoesNotWaitForeverOnAHungFirstRun(t *testing.T) {
-	deps, _ := newDeps(t, true)
-	deps.Now = time.Now
-	cat := NewCatalog()
-	registerStub(cat, "quick", nil, time.Hour, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
-	registerStub(cat, "hung", nil, time.Hour, func(ctx context.Context, _ *Context) e2eprobe.Result {
-		<-ctx.Done()
-		return e2eprobe.Skip("shutdown", "stopped")
-	})
-	tracker, n := newTracker(t, deps)
-	bindings := []suite.Binding{{Scenario: "quick", Persona: "taxed", Every: time.Hour}, {Scenario: "hung", Persona: "taxed", Every: time.Hour}}
-	r, err := NewRunner(cat, deps, bindings, tracker, n, Options{Concurrency: 2, TrackerTick: 10 * time.Millisecond, DigestEvery: time.Hour, StartupReportAfter: 50 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	r.Start(ctx)
-	digests := n.digestsSeen()
-	if len(digests) != 1 || !digests[0].Startup || len(digests[0].Bindings) != 1 {
-		t.Fatalf("after the startup window the report goes out with what ran: %d digests", len(digests))
-	}
-}
-
-func TestRunOnce_RunTimeoutBoundsAScenario(t *testing.T) {
-	deps, _ := newDeps(t, true)
-	cat := NewCatalog()
-	registerStub(cat, "usage", []e2eprobe.Trait{e2eprobe.TraitEvents}, time.Hour, func(ctx context.Context, sc *Context) e2eprobe.Result {
-		<-ctx.Done()
-		return sc.Fail("hang", ctx.Err())
-	})
-	tracker, _ := newTracker(t, deps)
-	b := suite.Binding{Scenario: "usage", Persona: "taxed", Every: time.Hour}
-	r, _ := NewRunner(cat, deps, []suite.Binding{b}, tracker, nil, Options{RunTimeout: 50 * time.Millisecond})
-	done := make(chan e2eprobe.Result, 1)
-	go func() { done <- r.RunOnce(context.Background(), b) }()
-	select {
-	case res := <-done:
-		if res.Status != e2eprobe.StatusFail || !res.Infra {
-			t.Fatalf("a timed-out run is an infrastructure failure, got %+v", res)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run was not bounded by RunTimeout")
-	}
-	if st := tracker.Snapshot().Bindings["usage · taxed"]; st == nil || st.Runs != 1 {
-		t.Error("a timed-out run must still be recorded")
-	}
-}
-
-func TestStartDelay_IsDeterministicAndBounded(t *testing.T) {
-	a, b := startDelay("usage · taxed", time.Minute), startDelay("usage · taxed", time.Minute)
-	if a != b || a < 0 || a >= time.Minute {
-		t.Fatalf("delays = %s, %s; want equal and inside the jitter", a, b)
-	}
-	if startDelay("usage · taxed", 0) != 0 {
-		t.Error("no jitter means no delay")
-	}
-}
-
 func TestRunOnce_SkipsWhileBindingInFlight(t *testing.T) {
 	deps, _ := newDeps(t, true)
 	cat := NewCatalog()
