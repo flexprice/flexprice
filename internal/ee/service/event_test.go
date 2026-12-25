@@ -55,6 +55,7 @@ func (s *EventServiceSuite) SetupTest() {
 	}
 	s.service = NewEventService(
 		s.eventRepo,
+		nil, // meter usage repo not needed for these tests
 		nil, // meter repo not needed for these tests
 		s.publisher,
 		s.logger,
@@ -85,7 +86,7 @@ func (s *EventServiceSuite) deletingCustomerWindow() deletionWindowFor {
 }
 
 func (s *EventServiceSuite) serviceWithDeletionWindow() EventService {
-	return NewEventService(s.eventRepo, nil, s.publisher, s.logger, s.config, nil, s.deletingCustomerWindow())
+	return NewEventService(s.eventRepo, nil, nil, s.publisher, s.logger, s.config, nil, s.deletingCustomerWindow())
 }
 
 func (s *EventServiceSuite) ingest(eventID, externalCustomerID string, ts time.Time) error {
@@ -214,7 +215,7 @@ func (s *EventServiceSuite) TestCreateEvent() {
 		s.Run(tc.name, func() {
 			svc := s.service
 			if tc.publishErr != nil {
-				svc = NewEventService(s.eventRepo, nil, failingPublisher{tc.publishErr}, s.logger, s.config, nil, nil)
+				svc = NewEventService(s.eventRepo, nil, nil, failingPublisher{tc.publishErr}, s.logger, s.config, nil, nil)
 			}
 			err := svc.CreateEvent(s.ctx, tc.input)
 
@@ -450,6 +451,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 	// Setup the event service with the mocked meter repository
 	s.service = NewEventService(
 		s.eventRepo,
+		nil, // meter usage repo not needed for a meter without an expression
 		mockedMeterRepo,
 		s.publisher,
 		s.logger,
@@ -529,6 +531,138 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 	s.True(result.Value.Equal(decimal.NewFromInt(100)))
 	s.Equal("api_request", result.EventName)
 	s.Equal(types.AggregationSum, result.Type)
+}
+
+// Raw events know nothing of a meter's expressions, so its usage must come from meter_usage.
+func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
+	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	peak := `event.hour >= 18`
+	sumTokens := meter.Aggregation{Type: types.AggregationSum, Field: "tokens"}
+
+	tests := []struct {
+		name        string
+		meter       meter.Meter
+		windowSize  types.WindowSize
+		filters     map[string][]string
+		want        int64
+		wantEvents  uint64
+		wantBuckets []int64
+	}{
+		{
+			name:       "filter expression",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			want:       7,
+			wantEvents: 2,
+		},
+		{
+			name:       "aggregation expression",
+			meter:      meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Expression: "tokens * 1"}},
+			want:       7,
+			wantEvents: 2,
+		},
+		{
+			name:        "per hour",
+			meter:       meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			windowSize:  types.WindowSizeHour,
+			want:        7,
+			wantEvents:  2,
+			wantBuckets: []int64{3, 4},
+		},
+		{
+			name: "bucketed maximum",
+			meter: meter.Meter{
+				Aggregation:      meter.Aggregation{Type: types.AggregationMax, Field: "tokens", BucketSize: types.WindowSizeDay},
+				FilterExpression: peak,
+			},
+			want:        4,
+			wantEvents:  2,
+			wantBuckets: []int64{4},
+		},
+		{
+			name:       "property filter in the request",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			filters:    map[string][]string{"region": {"us"}},
+			want:       3,
+			wantEvents: 1,
+		},
+		{
+			name: "property filter in the request that the meter has too",
+			meter: meter.Meter{
+				Aggregation:      sumTokens,
+				Filters:          []meter.Filter{{Key: "region", Values: []string{"us"}}},
+				FilterExpression: peak,
+			},
+			filters:    map[string][]string{"region": {"us"}},
+			want:       3,
+			wantEvents: 1,
+		},
+		{
+			name:       "usage before the period of a meter that never resets",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak, ResetUsage: types.ResetUsageNever},
+			want:       12,
+			wantEvents: 3,
+		},
+		{
+			name:  "no expression reads raw events",
+			meter: meter.Meter{Aggregation: sumTokens},
+			want:  107,
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.eventRepo.Clear()
+			meterUsageRepo := testutil.NewInMemoryMeterUsageStore()
+			m := tt.meter
+			m.ID, m.EventName, m.BaseModel = "mtr_peak", "llm", types.GetDefaultBaseModel(s.ctx)
+			ingest := func(id, customer, region string, at time.Time, tokens int64, counted bool) {
+				event := events.NewEvent("llm", types.GetTenantID(s.ctx), customer,
+					map[string]interface{}{"tokens": float64(tokens), "region": region}, at, id, "", "", types.GetEnvironmentID(s.ctx))
+				s.Require().NoError(s.eventRepo.InsertEvent(s.ctx, event))
+				if counted {
+					s.Require().NoError(meterUsageRepo.BulkInsertMeterUsage(s.ctx, []*events.MeterUsage{
+						{Event: *event, MeterID: m.ID, QtyTotal: decimal.NewFromInt(tokens)},
+					}))
+				}
+			}
+			ingest("off_peak_before", "cust-1", "us", day.Add(-15*time.Hour), 1000, false)
+			ingest("before", "cust-1", "us", day.Add(-5*time.Hour), 5, true)
+			ingest("off_peak", "cust-1", "us", day.Add(9*time.Hour), 100, false)
+			ingest("peak_us", "cust-1", "us", day.Add(18*time.Hour), 3, true)
+			ingest("peak_eu", "cust-1", "eu", day.Add(19*time.Hour), 4, true)
+			ingest("other_customer", "cust-2", "us", day.Add(19*time.Hour), 50, true)
+
+			service := NewEventService(s.eventRepo, meterUsageRepo, testutil.NewInMemoryMeterStore(), s.publisher, s.logger, s.config, nil, nil)
+			usage, err := service.GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{
+				MeterID:            m.ID,
+				Meter:              &m,
+				ExternalCustomerID: "cust-1",
+				StartTime:          day,
+				EndTime:            day.AddDate(0, 0, 1),
+				WindowSize:         tt.windowSize,
+				Filters:            tt.filters,
+			})
+			s.Require().NoError(err)
+			s.Equal(decimal.NewFromInt(tt.want).String(), usage.Value.String())
+			s.Equal(tt.wantEvents, usage.EventCount)
+
+			var buckets []int64
+			for _, bucket := range usage.Results {
+				buckets = append(buckets, bucket.Value.IntPart())
+			}
+			s.Equal(tt.wantBuckets, buckets)
+		})
+	}
+
+	_, err := NewEventService(s.eventRepo, testutil.NewInMemoryMeterUsageStore(), nil, s.publisher, s.logger, s.config, nil, nil).
+		GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{
+			MeterID:            "mtr_peak",
+			Meter:              &meter.Meter{ID: "mtr_peak", EventName: "llm", Aggregation: sumTokens, FilterExpression: peak},
+			CustomerID:         "cust_internal_1",
+			ExternalCustomerID: "cust-2",
+			StartTime:          day,
+			EndTime:            day.AddDate(0, 0, 1),
+		})
+	s.True(ierr.IsValidation(err), "meter_usage has no customer_id, so it would be ignored: %v", err)
 }
 
 func (s *EventServiceSuite) TestGetEvents() {
@@ -792,14 +926,14 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 		cfg.Event.BulkPublishEnabled = bulkEnabled
 
 		s.Run(fmt.Sprintf("batched_%v_unavailable", bulkEnabled), func() {
-			svc := NewEventService(s.eventRepo, nil, failingPublisher{unavailable}, s.logger, &cfg, nil, nil)
+			svc := NewEventService(s.eventRepo, nil, nil, failingPublisher{unavailable}, s.logger, &cfg, nil, nil)
 			err := svc.BulkCreateEvents(s.ctx, &dto.BulkIngestEventRequest{Events: []*dto.IngestEventRequest{publishFailureRequest("a")}})
 			s.Require().Error(err)
 			s.True(ierr.IsServiceUnavailable(err))
 		})
 
 		s.Run(fmt.Sprintf("batched_%v_oversized", bulkEnabled), func() {
-			svc := NewEventService(s.eventRepo, nil, failingPublisher{tooLarge}, s.logger, &cfg, nil, nil)
+			svc := NewEventService(s.eventRepo, nil, nil, failingPublisher{tooLarge}, s.logger, &cfg, nil, nil)
 			err := svc.BulkCreateEvents(s.ctx, &dto.BulkIngestEventRequest{Events: []*dto.IngestEventRequest{publishFailureRequest("a")}})
 			s.Require().Error(err)
 			s.True(ierr.IsValidation(err))
@@ -816,7 +950,7 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 
 	s.Run("per_event_continues_after_failure", func() {
 		pub := &failOnIDPublisher{failIDs: map[string]error{"bad": unavailable}}
-		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil, nil)
+		svc := NewEventService(s.eventRepo, nil, nil, pub, s.logger, &cfg, nil, nil)
 		err := svc.BulkCreateEvents(s.ctx, reqs())
 		s.Require().Error(err)
 		s.True(ierr.IsServiceUnavailable(err))
@@ -825,7 +959,7 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 
 	s.Run("per_event_all_oversized_is_validation", func() {
 		pub := &failOnIDPublisher{failIDs: map[string]error{"bad": tooLarge}}
-		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil, nil)
+		svc := NewEventService(s.eventRepo, nil, nil, pub, s.logger, &cfg, nil, nil)
 		err := svc.BulkCreateEvents(s.ctx, reqs())
 		s.Require().Error(err)
 		s.True(ierr.IsValidation(err))

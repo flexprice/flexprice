@@ -42,9 +42,10 @@ func copyMeter(m *meter.Meter) *meter.Meter {
 			CreatedBy: m.CreatedBy,
 			UpdatedBy: m.UpdatedBy,
 		},
-		Aggregation: m.Aggregation,
-		Filters:     make([]meter.Filter, len(m.Filters)),
-		ResetUsage:  m.ResetUsage,
+		Aggregation:      m.Aggregation,
+		Filters:          make([]meter.Filter, len(m.Filters)),
+		FilterExpression: m.FilterExpression,
+		ResetUsage:       m.ResetUsage,
 	}
 
 	// Deep copy filters
@@ -166,13 +167,18 @@ func (s *InMemoryMeterStore) DisableMeter(ctx context.Context, id string) error 
 	return nil
 }
 
-func (s *InMemoryMeterStore) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) error {
+func (s *InMemoryMeterStore) UpdateMeter(ctx context.Context, id string, filters []meter.Filter, filterExpression *string) error {
 	m, err := s.GetMeter(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	m.Filters = filters
+	if filters != nil {
+		m.Filters = filters
+	}
+	if filterExpression != nil {
+		m.FilterExpression = *filterExpression
+	}
 	err = s.InMemoryStore.Update(ctx, m.ID, m)
 	if err != nil {
 		return ierr.WithError(err).

@@ -1059,6 +1059,81 @@ func TestBulkConsumerUsageRollup(t *testing.T) {
 	}
 }
 
+// Both consumers must record an event only for the meters whose filters and expression let it through,
+// and an expression that fails must not cost the other meters the event.
+func TestConsumersApplyFilterExpression(t *testing.T) {
+	const peak = `event.hour >= 18 || event.hour < 5`
+	const offPeak = `event.hour >= 5 && event.hour < 18`
+	at := func(hour, minute int) time.Time { return time.Date(2026, 3, 10, hour, minute, 0, 0, time.UTC) }
+
+	tests := []struct {
+		name       string
+		timestamp  time.Time
+		properties map[string]interface{}
+		want       []string
+	}{
+		{name: "minute before the first hour", timestamp: at(17, 59), want: []string{"mtr_off_peak"}},
+		{name: "first hour", timestamp: at(18, 0), want: []string{"mtr_peak"}},
+		{name: "past midnight", timestamp: at(2, 0), want: []string{"mtr_peak"}},
+		{
+			name:       "filters and expression must both match",
+			timestamp:  at(18, 0),
+			properties: map[string]interface{}{"model": "large"},
+			want:       []string{"mtr_peak", "mtr_peak_large"},
+		},
+		{
+			name:       "filter matches outside the hours",
+			timestamp:  at(6, 0),
+			properties: map[string]interface{}{"model": "large"},
+			want:       []string{"mtr_off_peak"},
+		},
+		{
+			name:       "property the failing expression needs",
+			timestamp:  at(6, 0),
+			properties: map[string]interface{}{"minutes": 6.5},
+			want:       []string{"mtr_long_call", "mtr_off_peak"},
+		},
+	}
+	for _, consumer := range []string{"single", "bulk"} {
+		for _, tt := range tests {
+			t.Run(consumer+"/"+tt.name, func(t *testing.T) {
+				svc, _ := newUsageRollupConsumer(t, false)
+				repo := &recordingMeterUsageRepo{}
+				svc.meterUsageRepo = repo
+				meters := testutil.NewInMemoryMeterStore()
+				svc.MeterRepo = meters
+				for _, m := range []*meter.Meter{
+					{ID: "mtr_peak", FilterExpression: peak},
+					{ID: "mtr_off_peak", FilterExpression: offPeak},
+					{ID: "mtr_peak_large", FilterExpression: peak, Filters: []meter.Filter{{Key: "model", Values: []string{"large"}}}},
+					{ID: "mtr_long_call", FilterExpression: `event.property("minutes") > 5`},
+				} {
+					m.EventName = "api_call"
+					m.Aggregation = meter.Aggregation{Type: types.AggregationCount}
+					m.BaseModel = types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished}
+					require.NoError(t, meters.CreateMeter(usageRollupCtx(), m))
+				}
+				event := usageRollupEvent("e1", 1, false)
+				event.Timestamp = tt.timestamp
+				event.Properties = tt.properties
+
+				if consumer == "single" {
+					require.NoError(t, svc.processEvent(usageRollupCtx(), event))
+				} else {
+					batch := events.EventBatch{TenantID: "tenant_on", EnvironmentID: "env_1", Events: []*events.Event{event}}
+					require.NoError(t, svc.processBulkMessage(usageRollupCtx(), scopedMsg(t, batch)))
+				}
+
+				var counted []string
+				for _, record := range repo.inserted {
+					counted = append(counted, record.MeterID)
+				}
+				require.ElementsMatch(t, tt.want, counted)
+			})
+		}
+	}
+}
+
 func TestSingleConsumerUsageRollup(t *testing.T) {
 	tests := []struct {
 		name         string

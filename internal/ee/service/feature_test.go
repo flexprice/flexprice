@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1061,6 +1062,38 @@ func (s *FeatureServiceSuite) TestUpdateFeature() {
 			}
 		})
 	}
+}
+
+func (s *FeatureServiceSuite) TestUpdateFeature_FilterExpression() {
+	ctx := s.GetContext()
+	peak := `event.hour >= 18`
+
+	_, err := s.service.UpdateFeature(ctx, s.testData.features.storage.ID, dto.UpdateFeatureRequest{
+		FilterExpression: lo.ToPtr(peak),
+		UnitSingular:     lo.ToPtr("byte"),
+	})
+	s.Require().Error(err)
+	untouched, err := s.meterRepo.GetMeter(ctx, s.testData.meters.storage.ID)
+	s.Require().NoError(err)
+	s.Empty(untouched.FilterExpression, "a rejected feature update must not change what its meter counts")
+	stored, err := s.featureRepo.Get(ctx, s.testData.features.storage.ID)
+	s.Require().NoError(err)
+	s.Empty(stored.UnitSingular, "Get may return the cached feature, which a rejected update must not change")
+
+	_, err = s.service.UpdateFeature(ctx, s.testData.features.boolean.ID, dto.UpdateFeatureRequest{FilterExpression: lo.ToPtr(peak)})
+	s.True(ierr.IsValidation(err), "a feature without a meter counts no events, got %v", err)
+
+	id, meterID := s.testData.features.apiCalls.ID, s.testData.meters.apiCalls.ID
+	_, err = s.service.UpdateFeature(ctx, id, dto.UpdateFeatureRequest{FilterExpression: lo.ToPtr(peak)})
+	s.Require().NoError(err)
+	updated, err := s.meterRepo.GetMeter(ctx, meterID)
+	s.Require().NoError(err)
+	s.Equal(peak, updated.FilterExpression)
+
+	clone, err := s.service.CloneFeature(ctx, id, dto.CloneFeatureRequest{Name: "Clone", LookupKey: "clone"})
+	s.Require().NoError(err)
+	s.NotEqual(meterID, clone.MeterID)
+	s.Equal(peak, clone.Meter.FilterExpression)
 }
 
 func (s *FeatureServiceSuite) TestDeleteFeature() {

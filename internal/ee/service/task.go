@@ -117,6 +117,7 @@ func (s *taskService) chunkProcessorFor(entityType types.EntityType) (ChunkProce
 		deletionWindow := NewEventDeletionWindowService(s.ServiceParams)
 		eventSvc := NewEventService(
 			s.EventRepo,
+			s.MeterUsageRepo,
 			s.MeterRepo,
 			s.EventPublisher,
 			s.Logger,

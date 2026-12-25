@@ -213,15 +213,20 @@ func (s *meterUsageService) runDebugTracker(ctx context.Context, event *events.E
 		return tracker
 	}
 	matchedMeters := make([]dto.MatchedMeter, 0, len(meters))
+	noMatchMessage := fmt.Sprintf("No meters found matching event_name: %s", event.EventName)
 	for _, m := range meters {
-		if checkMeterFilters(event, m.Filters) {
+		counted, err := countsTowardsMeter(event, m)
+		if err != nil {
+			noMatchMessage += fmt.Sprintf("; filter expression of meter %s failed: %v", m.ID, err)
+		}
+		if counted {
 			matchedMeters = append(matchedMeters, dto.MatchedMeter{MeterID: m.ID, EventName: m.EventName, Meter: m})
 		}
 	}
 	if len(matchedMeters) == 0 {
 		errResp := &ierr.ErrorResponse{
 			Code:           ierr.ErrCodeNotFound,
-			Message:        fmt.Sprintf("No meters found matching event_name: %s", event.EventName),
+			Message:        noMatchMessage,
 			HTTPStatusCode: 404,
 		}
 		tracker.MeterMatching.Status = types.DebugTrackerStatusNotFound

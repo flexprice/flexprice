@@ -20,7 +20,7 @@ type MeterService interface {
 	GetMeters(ctx context.Context, filter *types.MeterFilter) (*dto.ListMetersResponse, error)
 	GetAllMeters(ctx context.Context) (*dto.ListMetersResponse, error)
 	DisableMeter(ctx context.Context, id string) error
-	UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error)
+	UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error)
 }
 
 type meterService struct {
@@ -64,6 +64,9 @@ func (s *meterService) CreateMeter(ctx context.Context, req *dto.CreateMeterRequ
 				}).
 				Mark(ierr.ErrValidation)
 		}
+	}
+	if err := validateFilterExpression(meter.FilterExpression); err != nil {
+		return nil, err
 	}
 
 	if err := s.meterRepo.CreateMeter(ctx, meter); err != nil {
@@ -145,7 +148,7 @@ func (s *meterService) DisableMeter(ctx context.Context, id string) error {
 	return s.meterRepo.DisableMeter(ctx, id)
 }
 
-func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error) {
+func (s *meterService) UpdateMeter(ctx context.Context, id string, req dto.UpdateMeterRequest) (*meter.Meter, error) {
 	// Validate input
 	if id == "" {
 		return nil, ierr.NewError("id is required").
@@ -153,13 +156,13 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 			Mark(ierr.ErrValidation)
 	}
 
-	if len(filters) == 0 {
+	if len(req.Filters) == 0 && req.FilterExpression == nil {
 		return nil, ierr.NewError("filters cannot be empty").
-			WithHint("Filters cannot be empty").
+			WithHint("Provide at least one filter or a filter expression").
 			Mark(ierr.ErrValidation)
 	}
 
-	for _, filter := range filters {
+	for _, filter := range req.Filters {
 		if !filter.Exclude {
 			continue
 		}
@@ -174,17 +177,41 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 		return nil, err
 	}
 
-	// Merge filters
-	mergedFilters := mergeFilters(existingMeter.Filters, filters)
-
-	// Update only the filters field in the database
-	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters); err != nil {
-		return nil, err
+	updated := *existingMeter
+	var mergedFilters []meter.Filter
+	if len(req.Filters) > 0 {
+		mergedFilters = mergeFilters(existingMeter.Filters, req.Filters)
+		updated.Filters = mergedFilters
+	}
+	if req.FilterExpression != nil {
+		updated.FilterExpression = strings.TrimSpace(*req.FilterExpression)
+		if err := validateFilterExpression(updated.FilterExpression); err != nil {
+			return nil, err
+		}
+		req.FilterExpression = &updated.FilterExpression
 	}
 
-	// Return the updated meter object
-	existingMeter.Filters = mergedFilters
-	return existingMeter, nil
+	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters, req.FilterExpression); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+// validateFilterExpression accepts an empty expression, which counts every event the filters let through.
+func validateFilterExpression(expr string) error {
+	if expr == "" {
+		return nil
+	}
+	if err := expression.NewFilterEvaluator().Validate(expr); err != nil {
+		return ierr.NewError("invalid filter expression").
+			WithHint("The filter expression is not valid. Please check its syntax.").
+			WithReportableDetails(map[string]interface{}{
+				"expression": expr,
+				"error":      err.Error(),
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {

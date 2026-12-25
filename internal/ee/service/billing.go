@@ -888,7 +888,7 @@ func (s *billingService) CalculateUsageCharges(
 	if err != nil {
 		return nil, err
 	}
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
+	eventService := NewEventService(s.EventRepo, s.MeterUsageRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
 
 	commitments, err := s.newCommitmentLoader(
 		ctx, sub, periodStart, periodEnd, clock.Now(), rawChargesByLine(sub, usage), meterMap, "",
@@ -952,7 +952,7 @@ func (s *billingService) CalculateUsageCharges(
 					EndTime:             item.GetPeriodEnd(periodEnd),
 					WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
 					BillingAnchor:       &sub.BillingAnchor,
-					Filters:             meter.InclusionFilters(),
+					Filters:             meter.UsageQueryFilters(),
 					Meter:               meter,
 					Timezone:            sub.Timezone,
 				}
@@ -1032,7 +1032,7 @@ func (s *billingService) CalculateUsageCharges(
 							StartTime:           item.GetPeriodStart(periodStart),
 							EndTime:             item.GetPeriodEnd(periodEnd),
 							WindowSize:          types.WindowSizeDay, // Use daily window size
-							Filters:             meter.InclusionFilters(),
+							Filters:             meter.UsageQueryFilters(),
 							Meter:               meter,
 							Timezone:            sub.Timezone,
 						}
@@ -1096,7 +1096,7 @@ func (s *billingService) CalculateUsageCharges(
 							EndTime:             item.GetPeriodEnd(periodEnd),
 							BillingAnchor:       &sub.BillingAnchor,
 							WindowSize:          types.WindowSizeMonth, // Use monthly window size
-							Filters:             meter.InclusionFilters(),
+							Filters:             meter.UsageQueryFilters(),
 							Meter:               meter,
 							Timezone:            sub.Timezone,
 						}
@@ -1221,7 +1221,7 @@ func (s *billingService) CalculateUsageCharges(
 							WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
 							BillingAnchor:       &sub.BillingAnchor,
 							Meter:               meter,
-							Filters:             meter.InclusionFilters(),
+							Filters:             meter.UsageQueryFilters(),
 							Timezone:            sub.Timezone,
 						}
 
@@ -3160,7 +3160,7 @@ func (s *billingService) GetCustomerUsageSummary(ctx context.Context, customerID
 		return nil, err
 	}
 	subscriptionService := NewSubscriptionService(s.ServiceParams)
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
+	eventService := NewEventService(s.EventRepo, s.MeterUsageRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
 
 	// get customer
 	customer, err := s.CustomerRepo.Get(ctx, customerID)
