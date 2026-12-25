@@ -427,7 +427,8 @@ func (s *ARRServiceSuite) TestComputeSubscription_UndatedFallsBackToInvoices() {
 	const created, trialStarted = types.InvoiceBillingReasonSubscriptionCreate, types.InvoiceBillingReasonSubscriptionTrialStart
 	const trialEnded, renewed = types.InvoiceBillingReasonSubscriptionTrialEnd, types.InvoiceBillingReasonSubscriptionCycle
 	const paid, pending, failed = types.PaymentStatusSucceeded, types.PaymentStatusPending, types.PaymentStatusFailed
-	const finalized, skipped = types.InvoiceStatusFinalized, types.InvoiceStatusSkipped
+	const finalized, skipped, draft = types.InvoiceStatusFinalized, types.InvoiceStatusSkipped, types.InvoiceStatusDraft
+	const standalone, inherited, grouped = types.SubscriptionTypeStandalone, types.SubscriptionTypeInherited, types.SubscriptionTypeGroupedInvoicing
 	type bill struct {
 		reason  types.InvoiceBillingReason
 		status  types.InvoiceStatus
@@ -443,22 +444,26 @@ func (s *ARRServiceSuite) TestComputeSubscription_UndatedFallsBackToInvoices() {
 		status   types.SubscriptionStatus
 		behavior types.PaymentBehavior
 		trialEnd *time.Time
-		onParent bool
+		linkedAs types.SubscriptionType
 		bills    []bill
 		wantARR  bool
 	}{
-		{"first payment failed", incomplete, gated, nil, false, []bill{{created, finalized, failed, nil}}, false},
-		{"zero trial start paid, trial end unpaid", incomplete, gated, &trialEnd, false,
+		{"first payment failed", incomplete, gated, nil, "", []bill{{created, finalized, failed, nil}}, false},
+		{"zero trial start paid, trial end unpaid", incomplete, gated, &trialEnd, "",
 			[]bill{{trialStarted, finalized, paid, &before}, {trialEnded, finalized, failed, nil}}, false},
-		{"renewal failed", incomplete, gated, nil, false, []bill{{created, finalized, paid, &before}, {renewed, finalized, failed, nil}}, true},
-		{"renewal failed after a skipped zero opening", incomplete, gated, nil, false,
+		{"renewal failed", incomplete, gated, nil, "", []bill{{created, finalized, paid, &before}, {renewed, finalized, failed, nil}}, true},
+		{"renewal failed after a skipped zero opening", incomplete, gated, nil, "",
 			[]bill{{created, skipped, pending, nil}, {renewed, finalized, failed, nil}}, true},
-		{"child renewal failed, billed on parent", incomplete, gated, nil, true, []bill{{created, finalized, paid, &before}}, true},
-		{"cancelled unpaid", cancelled, gated, nil, false, []bill{{created, finalized, failed, nil}}, false},
-		{"cancelled, then first invoice paid", cancelled, gated, nil, false, []bill{{created, finalized, paid, &after}}, false},
-		{"cancelled after paying", cancelled, gated, nil, false, []bill{{created, finalized, paid, &before}}, true},
-		{"cancelled with no opening invoice", cancelled, gated, nil, false, nil, true},
-		{"cancelled, not payment-gated, trial end unpaid", cancelled, notGated, &trialEnd, false,
+		{"child renewal failed, billed on parent", incomplete, gated, nil, inherited, []bill{{created, finalized, paid, &before}}, true},
+		{"grouped child renewal failed, billed on parent", incomplete, gated, nil, grouped, []bill{{created, finalized, paid, &before}}, true},
+		{"standalone linked to a paying parent", incomplete, gated, nil, standalone, []bill{{created, finalized, paid, &before}}, false},
+		{"trial end paid, then renewal failed", incomplete, gated, &trialEnd, "", []bill{{trialEnded, finalized, paid, &trialEnd}, {renewed, finalized, failed, nil}}, true},
+		{"trial end paid on an unfinished checkout", incomplete, gated, &trialEnd, "", []bill{{trialEnded, draft, paid, &trialEnd}}, false},
+		{"cancelled unpaid", cancelled, gated, nil, "", []bill{{created, finalized, failed, nil}}, false},
+		{"cancelled, then first invoice paid", cancelled, gated, nil, "", []bill{{created, finalized, paid, &after}}, false},
+		{"cancelled after paying", cancelled, gated, nil, "", []bill{{created, finalized, paid, &before}}, true},
+		{"cancelled with no opening invoice", cancelled, gated, nil, "", nil, true},
+		{"cancelled, not payment-gated, trial end unpaid", cancelled, notGated, &trialEnd, "",
 			[]bill{{trialEnded, finalized, pending, nil}}, true},
 	}
 	p := s.mustCreateFixedPrice("price_undated", "prod_undated", 100)
@@ -471,9 +476,9 @@ func (s *ARRServiceSuite) TestComputeSubscription_UndatedFallsBackToInvoices() {
 				sub.CancelledAt = &cancelDay
 			}
 			billedID := sub.ID
-			if tt.onParent {
+			if tt.linkedAs != "" {
 				billedID = sub.ID + "_parent"
-				sub.ParentSubscriptionID = &billedID
+				sub.SubscriptionType, sub.ParentSubscriptionID = tt.linkedAs, &billedID
 			}
 			s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{fixedLine("li_"+sub.ID, p.ID, 1, start)})
 			for j, b := range tt.bills {

@@ -11352,6 +11352,27 @@ func (s *SubscriptionServiceSuite) TestActivatedAtSetOnlyWhenSubscriptionBecomes
 		s.Require().NoError(err)
 		s.NotNil(reload(resp.ID).ActivatedAt)
 	})
+	funded := &wallet.Wallet{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WALLET), CustomerID: s.testData.customer.ID, Currency: "usd",
+		Balance: decimal.NewFromInt(100), CreditBalance: decimal.NewFromInt(100), ConversionRate: decimal.NewFromInt(1),
+		WalletStatus: types.WalletStatusActive, WalletType: types.WalletTypePostPaid, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, funded))
+	s.Require().NoError(s.GetStores().WalletRepo.CreateTransaction(ctx, &wallet.Transaction{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WALLET_TRANSACTION), WalletID: funded.ID, Type: types.TransactionTypeCredit,
+		Amount: funded.Balance, CreditAmount: funded.CreditBalance, CreditsAvailable: funded.CreditBalance,
+		TxStatus: types.TransactionStatusCompleted, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	for _, behavior := range []types.PaymentBehavior{types.PaymentBehaviorAllowIncomplete, types.PaymentBehaviorErrorIfIncomplete} {
+		s.Run("create response carries the date: "+string(behavior), func() {
+			req := createReq
+			req.PlanID, req.PaymentBehavior = s.testData.plan.ID, &behavior
+			resp, err := svc.CreateSubscription(ctx, req)
+			s.Require().NoError(err)
+			s.Equal(reload(resp.ID).ActivatedAt, resp.ActivatedAt)
+			s.NotNil(resp.ActivatedAt)
+		})
+	}
 	s.Run("trial conversion dates inherited children", func() {
 		parent := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
 		parent.SubscriptionType = types.SubscriptionTypeParent

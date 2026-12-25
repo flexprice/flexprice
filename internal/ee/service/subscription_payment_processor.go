@@ -265,6 +265,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 		}
 		// Update the original subscription object for consistency
 		sub.SubscriptionStatus = latestSub.SubscriptionStatus
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -275,6 +276,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -290,7 +292,12 @@ func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 	if result.Success {
 		// Don't update subscription status here - let the payment processor handle it
 		// This prevents version conflicts when both this method and payment processor try to update
+		latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+		if err != nil {
+			return err
+		}
 		sub.SubscriptionStatus = types.SubscriptionStatusActive
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 

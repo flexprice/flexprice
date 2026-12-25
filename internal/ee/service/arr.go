@@ -430,8 +430,12 @@ func (s *arrService) wasEverActive(ctx context.Context, sub *subscription.Subscr
 	}
 
 	hasOpeningInvoice := false
-	// A child is billed on its parent's invoice.
-	for _, subscriptionID := range lo.Compact([]string{sub.ID, lo.FromPtr(sub.ParentSubscriptionID)}) {
+	subscriptionIDs := []string{sub.ID}
+	if sub.SubscriptionType == types.SubscriptionTypeInherited || sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing {
+		// A child is billed on its parent's invoice.
+		subscriptionIDs = append(subscriptionIDs, lo.FromPtr(sub.ParentSubscriptionID))
+	}
+	for _, subscriptionID := range lo.Compact(subscriptionIDs) {
 		filter := types.NewNoLimitInvoiceFilter()
 		filter.SubscriptionID = subscriptionID
 		filter.SkipLineItems = true
@@ -446,8 +450,8 @@ func (s *arrService) wasEverActive(ctx context.Context, sub *subscription.Subscr
 		for _, inv := range invoices {
 			reason := types.InvoiceBillingReason(inv.BillingReason)
 			opening := reason == types.InvoiceBillingReasonSubscriptionCreate || reason == types.InvoiceBillingReasonSubscriptionTrialEnd
-			// Paying after the cancellation activates nothing.
-			paid := inv.PaymentStatus.IsSettled() && (!cancelled || inv.PaidAt == nil || !inv.PaidAt.After(cancelledAt)) &&
+			// Paying a draft, or after the cancellation, activates nothing.
+			paid := inv.InvoiceStatus != types.InvoiceStatusDraft && inv.PaymentStatus.IsSettled() && (!cancelled || inv.PaidAt == nil || !inv.PaidAt.After(cancelledAt)) &&
 				(opening || reason == types.InvoiceBillingReasonSubscriptionUpdate || reason == types.InvoiceBillingReasonSubscriptionCycle)
 			nothingDue := opening && inv.InvoiceStatus == types.InvoiceStatusSkipped
 			if paid || nothingDue {
