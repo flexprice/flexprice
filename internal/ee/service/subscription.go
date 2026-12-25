@@ -9325,8 +9325,8 @@ func (s *subscriptionService) IsEarlyCycleDue(ctx context.Context, subscriptionI
 }
 
 // eligibleForEarlyCycle reports whether auto_process is on, sub is inside its lead window, renews into another
-// period and bills no usage charges. A parent's cycle invoice
-// carries its grouped children's charges, so they must bill no usage either.
+// period on the same plan and bills no usage charges. A parent's cycle invoice carries its grouped children's
+// charges, so they must bill no usage either.
 func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *subscription.Subscription, leadDays int, now time.Time) (bool, error) {
 	invoiceService := NewInvoiceService(s.ServiceParams)
 	autoProcess, err := invoiceService.IsAutoProcessingEnabled(ctx)
@@ -9352,6 +9352,14 @@ func (s *subscriptionService) eligibleForEarlyCycle(ctx context.Context, sub *su
 		(sub.CancelAt != nil && !sub.CancelAt.After(sub.CurrentPeriodEnd)) ||
 		(sub.EndDate != nil && !sub.EndDate.After(sub.CurrentPeriodEnd)) {
 		return false, nil
+	}
+
+	// The rollover applies a pending plan change before it bills, so the next period is charged on the new plan. Read
+	// from the writer, because a change a lagging replica misses would be billed on the old plan.
+	pending, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(
+		types.WithForceWriter(ctx), sub.ID, types.SubscriptionScheduleChangeTypePlanChange)
+	if err != nil || pending != nil {
+		return false, err
 	}
 
 	hasUsage, err := s.hasUsageCharges(ctx, sub)

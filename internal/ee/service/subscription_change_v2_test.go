@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -611,6 +612,72 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 			after.SubscriptionType = types.SubscriptionTypeStandalone
 			after.CancelAtPeriodEnd = false
 			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, after))
+		})
+	}
+}
+
+// renewal_invoice_lead_days can bill the next period on the current plan before it starts, and renewal does not
+// bill it again.
+func (s *SubscriptionChangeV2Suite) TestPlanChangeAfterTheRenewalIsInvoiced() {
+	const cycle, opening = types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceBillingReasonSubscriptionCreate
+	for _, tc := range []struct {
+		name       string
+		reason     types.InvoiceBillingReason
+		status     types.InvoiceStatus
+		periodsAgo int
+		rejected   bool
+	}{
+		{"issued early", cycle, types.InvoiceStatusFinalized, 0, true},
+		{"still a draft", cycle, types.InvoiceStatusDraft, 0, false},
+		{"skipped with nothing to pay", cycle, types.InvoiceStatusSkipped, 0, false},
+		{"voided", cycle, types.InvoiceStatusVoided, 0, false},
+		{"renewal that opened this period", cycle, types.InvoiceStatusFinalized, 1, false},
+		{"opening invoice of the same period", opening, types.InvoiceStatusFinalized, 0, false},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+				ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+				CustomerID:     s.td.customer.ID,
+				SubscriptionID: &s.td.sub.ID,
+				InvoiceType:    types.InvoiceTypeSubscription,
+				InvoiceStatus:  tc.status,
+				BillingReason:  string(tc.reason),
+				Currency:       "usd",
+				PeriodStart:    lo.ToPtr(s.td.periodStart.AddDate(0, 0, -30*tc.periodsAgo)),
+				PeriodEnd:      lo.ToPtr(s.td.periodEnd.AddDate(0, 0, -30*tc.periodsAgo)),
+				BaseModel:      types.GetDefaultBaseModel(ctx),
+			}))
+
+			// The immediate request runs last, because it is the one that moves the plan when it is allowed.
+			atPeriodEnd, immediate := s.deferredRequest(s.td.pro.ID), s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
+			_, previewEndErr := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, atPeriodEnd)
+			_, previewNowErr := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, immediate)
+			_, scheduleErr := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, atPeriodEnd, time.Now().UTC())
+			scheduled := s.pendingPlanChange() != nil
+			immediate.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: types.OnPendingSchedulePolicySupersede}
+			_, executeErr := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, immediate, time.Now().UTC())
+
+			for request, err := range map[string]error{
+				"preview at period end": previewEndErr, "preview now": previewNowErr, "schedule": scheduleErr, "execute now": executeErr,
+			} {
+				if tc.rejected {
+					s.True(ierr.IsValidation(err), "%s: %v", request, err)
+					s.ErrorContains(err, "next period is already invoiced", request)
+				} else {
+					s.NoError(err, request)
+				}
+			}
+			s.Equal(!tc.rejected, scheduled)
+			s.Equal(lo.Ternary(tc.rejected, s.td.starter.ID, s.td.pro.ID), s.currentSub().PlanID)
+
+			// A change already scheduled when the renewal was invoiced still applies once it is due.
+			if tc.rejected {
+				schedule, config := s.createV2Schedule(s.td.pro.ID, s.td.periodEnd)
+				s.NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, schedule, config, s.currentSub()))
+				s.Equal(s.td.pro.ID, s.currentSub().PlanID)
+			}
 		})
 	}
 }
