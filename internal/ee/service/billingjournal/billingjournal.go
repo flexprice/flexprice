@@ -510,14 +510,18 @@ func (s *billingJournalService) deferredBalancesForInvoice(ctx context.Context, 
 	sums, err := s.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		SourceEntityType: types.RevRecEntityTypeInvoice,
 		SourceEntityIDs:  []string{invoiceID},
-		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
+		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountRevenue},
 		EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusDraft, types.JournalEntryStatusFinalized},
 	})
 	if err != nil {
 		return nil, false, err
 	}
 
+	// A one-off line posts straight to revenue, so an invoice of only those names its lines there; only deferred is a balance.
 	perLine := lo.SomeBy(sums, func(sum *journalRepo.EntryLineSum) bool { return sum.InvoiceLineItemID != "" })
+	sums = lo.Filter(sums, func(sum *journalRepo.EntryLineSum, _ int) bool {
+		return sum.Account == types.LedgerAccountDeferredRevenue
+	})
 
 	cnFilter := types.NewNoLimitCreditNoteFilter()
 	cnFilter.InvoiceID = invoiceID

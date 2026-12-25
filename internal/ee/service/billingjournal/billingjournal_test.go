@@ -683,6 +683,31 @@ func TestPostCreditNoteStandalone(t *testing.T) {
 	require.Len(t, entries, 1)
 	require.ElementsMatch(t, []string{"debit deferred_revenue 10 product=prod_standalone line=inv_standalone_line", "credit accounts_receivable 10"}, lineSummary(entries[0]))
 }
+
+// A one-off invoice has no deferred revenue, so its credit note and the void learn the invoice line from its revenue.
+func TestPostCreditNoteOneOffInvoice(t *testing.T) {
+	ctx := testutil.SetupContext()
+	base := types.GetDefaultBaseModel(ctx)
+	inv := &invoice.Invoice{ID: "inv_one_off", CustomerID: "cust_1", Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
+		Subtotal: decimal.NewFromInt(50), Total: decimal.NewFromInt(50), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
+		LineItems: []*invoice.InvoiceLineItem{{ID: "l_one_off", ProductID: lo.ToPtr("prod_1"), Amount: decimal.NewFromInt(50), BaseModel: base}}}
+	cn := &creditnote.CreditNote{ID: "cn_one_off", InvoiceID: inv.ID, CustomerID: "cust_1",
+		CreditNoteStatus: types.CreditNoteStatusVoided, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
+		TotalAmount: decimal.NewFromInt(20), FinalizedAt: lo.ToPtr(finalizedAt), VoidedAt: lo.ToPtr(voidedAt), BaseModel: base,
+		LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_one_off", InvoiceLineItemID: "l_one_off", Amount: decimal.NewFromInt(20), BaseModel: base}}}
+	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+	require.NoError(t, billing.PostCreditNote(ctx, cn))
+
+	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	byType := lo.KeyBy(entries, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })
+	require.ElementsMatch(t, []string{"debit contra_revenue 20 product=prod_1 line=l_one_off", "credit accounts_receivable 20"},
+		lineSummary(byType[types.JournalEventCreditNoteFinalized]))
+	require.ElementsMatch(t, []string{"credit contra_revenue 20 product=prod_1 line=l_one_off", "debit accounts_receivable 20"},
+		lineSummary(byType[types.JournalEventCreditNoteVoided]))
+}
+
 func requireReversal(t *testing.T, saved []*domainJournal.Entry, reverse, original types.JournalEventType) {
 	byType := lo.KeyBy(saved, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })
 	if r, ok := byType[reverse]; ok {
