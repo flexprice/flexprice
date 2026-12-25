@@ -59,6 +59,8 @@ func TestPostInvoice(t *testing.T) {
 		wantLines    map[types.JournalEventType][]string
 		wantDate     string
 		wantErr      bool
+		// the product the caller's copy of the first line still has; the stored invoice is what invoice() returns
+		callerReadProduct string
 	}{
 		{
 			name: "100 with 20 credits applied, then voided",
@@ -186,6 +188,16 @@ func TestPostInvoice(t *testing.T) {
 			},
 		},
 		{
+			name: "a line whose product changed after the caller read the invoice posts with the stored product",
+			invoice: func() *invoice.Invoice {
+				return newInvoice("inv_14", nil, withProduct(newLine("l_14", lo.ToPtr("sli_a"), 100), "prod_now"))
+			},
+			callerReadProduct: "prod_before",
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 100", "credit deferred_revenue 100 product=prod_now line=l_14"},
+			},
+		},
+		{
 			name: "wallet top-up is customer credit, with no product or invoice line",
 			invoice: func() *invoice.Invoice {
 				inv := newInvoice("inv_4", nil, withProduct(newLine("l_4", nil, 500), "prod_wallet"))
@@ -228,7 +240,11 @@ func TestPostInvoice(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, billing, store := newTestService(t, ctx, testSources{taxes: tt.taxes})
+			inv := tt.invoice()
+			_, billing, store := newTestService(t, ctx, testSources{taxes: tt.taxes, invoices: []*invoice.Invoice{inv}})
+			if tt.callerReadProduct != "" {
+				inv.LineItems[0].ProductID = lo.ToPtr(tt.callerReadProduct)
+			}
 			if tt.earned > 0 {
 				earned := decimal.NewFromInt(tt.earned)
 				require.NoError(t, store.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_earned").
@@ -240,7 +256,6 @@ func TestPostInvoice(t *testing.T) {
 				})).Build()))
 			}
 
-			inv := tt.invoice()
 			err := billing.PostInvoice(ctx, inv)
 			if tt.wantErr {
 				require.Error(t, err)
