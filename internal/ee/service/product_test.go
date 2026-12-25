@@ -66,6 +66,16 @@ func (t *productMoveTemporal) ExecuteWorkflow(_ context.Context, _ types.Tempora
 	return productMoveRun{id: "wf_1"}, nil
 }
 
+// cachedFeatureRepo answers ListByIDs from a copy of the feature another server cached.
+type cachedFeatureRepo struct {
+	feature.Repository
+	cached *feature.Feature
+}
+
+func (r cachedFeatureRepo) ListByIDs(context.Context, []string) ([]*feature.Feature, error) {
+	return []*feature.Feature{r.cached}, nil
+}
+
 func TestProductService(t *testing.T) {
 	suite.Run(t, new(ProductServiceSuite))
 }
@@ -778,6 +788,15 @@ func (s *ProductServiceSuite) TestMoveProductPrices() {
 		ProductID: "prod_stale", PriceIDs: []string{root.ID},
 	}))
 	s.Equal("prod_next", products()[version.ID], "a run leaves an item that was changed again since")
+
+	cached := *f
+	cached.ProductID = "prod_old"
+	s.Require().NoError(s.featureRepo.SetProduct(s.ctx, []string{f.ID}, "prod_fixed"))
+	s.params.FeatureRepo = cachedFeatureRepo{Repository: s.featureRepo, cached: &cached}
+	s.Require().NoError(NewProductService(s.params).MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_fixed", FromProductID: "prod_new", FeatureIDs: []string{f.ID},
+	}))
+	s.Equal("prod_fixed", products()[noProduct.ID], "a second change moves the prices while a server still caches the first product")
 }
 
 func (s *ProductServiceSuite) TestMoveProductInvoicesAndJournal() {

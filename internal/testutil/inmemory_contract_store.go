@@ -44,7 +44,9 @@ func (s *InMemoryContractStore) ListPriceIDs(ctx context.Context) ([]string, err
 	if s.LineItems == nil {
 		return nil, nil
 	}
-	lines, err := s.LineItems.InMemoryStore.List(ctx, types.NewNoLimitSubscriptionLineItemFilter(), lineItemFilterFn, nil)
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+	lines, err := s.LineItems.InMemoryStore.List(ctx, filter, lineItemFilterFn, nil)
 	if err != nil {
 		return nil, err
 	}
