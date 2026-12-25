@@ -113,11 +113,11 @@ func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
 	id := extractedContract(t, ctx, f)
 
 	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{
-		"customer.address_line2": "Suite 4", "customer.city": "Berlin", "customer.country": "DE",
+		"customer.address_line2": "Suite 4", "customer.address_city": "Berlin", "customer.address_country": "DE",
 		"customer.billing_address": "9 Pier Road, Tacoma", "customer.primary_contact": "Dana"}, Confirmed: []string{"customer.billing_address"}})
 	require.NoError(t, err, "the current portal saves and confirms the one-line address and the contact")
-	require.Equal(t, "1200 Harbor Boulevard", got.Result.Customer.AddressLine1.Value)
-	require.Equal(t, "Suite 4", got.Result.Customer.AddressLine2.Value)
+	require.Equal(t, "1200 Harbor Boulevard", got.Result.Customer.Line1.Value)
+	require.Equal(t, "Suite 4", got.Result.Customer.Line2.Value)
 	require.Equal(t, "Berlin", got.Result.Customer.City.Value)
 	require.Equal(t, "DE", got.Result.Customer.Country.Value)
 	require.Equal(t, "9 Pier Road, Tacoma", got.Result.Customer.BillingAddress.Value)
@@ -272,11 +272,11 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"bad date", stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
 		{"bad currency", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
 		{"bad billing timing", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
-		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "Germany"}}},
-		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "DEU"}}},
-		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "UK"}}},
-		{"region code that is not an ISO country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.country": "AC"}}},
-		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.city": "Berlin"}}},
+		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "Germany"}}},
+		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "DEU"}}},
+		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "UK"}}},
+		{"region code that is not an ISO country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "AC"}}},
+		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_city": "Berlin"}}},
 		{"list amount that is not a number", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
 		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
 		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},

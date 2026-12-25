@@ -26,7 +26,7 @@ var genericChargeWords = map[string]bool{"fee": true, "fees": true, "charge": tr
 func (s *ContractExtractionService) joinAddress(c *extraction.Customer) {
 	joined := extraction.Term{Options: []string{}}
 	values, quotes := []string{}, []string{}
-	for _, part := range []extraction.Term{c.AddressLine1, c.AddressLine2, c.City, c.State, c.PostalCode, c.Country} {
+	for _, part := range []extraction.Term{c.Line1, c.Line2, c.City, c.State, c.PostalCode, c.Country} {
 		if !part.IsSet() {
 			continue
 		}

@@ -68,22 +68,27 @@ type Document struct {
 }
 
 type Customer struct {
-	LegalName    Term `json:"legal_name"`
-	AddressLine1 Term `json:"address_line1"`
-	AddressLine2 Term `json:"address_line2"`
-	City         Term `json:"city"`
-	State        Term `json:"state"`
-	PostalCode   Term `json:"postal_code"`
-	// Country is a two-letter ISO 3166-1 code.
-	Country Term `json:"country"`
-	// BillingAddress is the address parts on one line.
-	BillingAddress Term `json:"billing_address"`
+	LegalName Term `json:"legal_name"`
+	Address
+	// BillingAddress is the address parts on one line, kept for the portal that still reads it.
+	BillingAddress Term `json:"billing_address"` // TODO(FLE-3155): remove once the portal reads the parts.
 	PrimaryContact Term `json:"primary_contact"`
 	BillingEmail   Term `json:"billing_email"`
 }
 
 type ContractTerm struct {
 	SignedDate         Term `json:"signed_date"`
+// Address has the fields and JSON names of dto.Address, each as a cited term.
+type Address struct {
+	Line1      Term `json:"address_line1"`
+	Line2      Term `json:"address_line2"`
+	City       Term `json:"address_city"`
+	State      Term `json:"address_state"`
+	PostalCode Term `json:"address_postal_code"`
+	// Country is a two-letter ISO 3166-1 code.
+	Country Term `json:"address_country"`
+}
+
 	EffectiveDate      Term `json:"effective_date"`
 	TermMonths         Term `json:"term_months"`
 	EndDate            Term `json:"end_date"`

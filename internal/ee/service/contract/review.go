@@ -784,7 +784,7 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validTiming(value)
 	case "contract_type":
 		return value == contractagent.ContractTypeNew || value == contractagent.ContractTypeAmendment || value == contractagent.ContractTypeRenewal
-	case "country":
+	case "address_country":
 		return validator.GetValidator().Var(value, "iso3166_1_alpha2") == nil
 	case "currency":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""

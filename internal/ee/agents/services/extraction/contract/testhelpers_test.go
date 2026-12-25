@@ -68,8 +68,8 @@ func northwindCited() map[string]any {
 		"contract_type": cited("new", 1, "Master Services Agreement", 0.88),
 		"customer": map[string]any{
 			"legal_name": cited("Northwind Health, Inc.", 1, "Northwind Health, Inc.", 0.99), "address_line1": cited("1200 Harbor Boulevard", 1, "1200 Harbor Boulevard", 0.96),
-			"address_line2": empty(), "city": cited("Seattle", 1, "Seattle, WA 98101", 0.95), "state": cited("WA", 1, "Seattle, WA 98101", 0.95),
-			"postal_code": cited("98101", 1, "Seattle, WA 98101", 0.91), "country": cited("US", 1, "United States", 0.94),
+			"address_line2": empty(), "address_city": cited("Seattle", 1, "Seattle, WA 98101", 0.95), "address_state": cited("WA", 1, "Seattle, WA 98101", 0.95),
+			"address_postal_code": cited("98101", 1, "Seattle, WA 98101", 0.91), "address_country": cited("US", 1, "United States", 0.94),
 			"primary_contact": cited("Dana Whitfield", 14, "Dana Whitfield", 0.97), "billing_email": empty(),
 		},
 		"term": map[string]any{

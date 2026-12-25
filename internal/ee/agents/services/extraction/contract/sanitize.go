@@ -20,12 +20,12 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 	c := &r.Customer
 	visit("customer.legal_name", &c.LegalName, nil)
-	visit("customer.address_line1", &c.AddressLine1, nil)
-	visit("customer.address_line2", &c.AddressLine2, nil)
-	visit("customer.city", &c.City, nil)
-	visit("customer.state", &c.State, nil)
-	visit("customer.postal_code", &c.PostalCode, nil)
-	visit("customer.country", &c.Country, nil)
+	visit("customer.address_line1", &c.Line1, nil)
+	visit("customer.address_line2", &c.Line2, nil)
+	visit("customer.address_city", &c.City, nil)
+	visit("customer.address_state", &c.State, nil)
+	visit("customer.address_postal_code", &c.PostalCode, nil)
+	visit("customer.address_country", &c.Country, nil)
 	visit("customer.billing_address", &c.BillingAddress, nil)
 	visit("customer.primary_contact", &c.PrimaryContact, nil)
 	visit("customer.billing_email", &c.BillingEmail, nil)
