@@ -117,6 +117,7 @@ func TestResolvePaymentTerms(t *testing.T) {
 		{name: "payment_terms clear", legacy: terms(""), want: terms("")},
 		{name: "invalid payment_terms", legacy: terms("0 NET"), wantErr: true},
 		{name: "days", termsType: lo.ToPtr(PaymentTermsTypeDays), days: lo.ToPtr(120), want: terms("120 NET")},
+		{name: "end of next month", termsType: lo.ToPtr(PaymentTermsTypeEndOfNextMonth), want: terms(PaymentTermsEndOfNextMonth)},
 		{name: "type clear", termsType: lo.ToPtr(PaymentTermsType("")), want: terms("")},
 		{name: "type overrides payment_terms", legacy: terms("30 NET"), termsType: lo.ToPtr(PaymentTermsTypeDays), days: lo.ToPtr(45), want: terms("45 NET")},
 		{name: "days without count", termsType: lo.ToPtr(PaymentTermsTypeDays), wantErr: true},

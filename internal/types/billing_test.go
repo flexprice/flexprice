@@ -237,3 +237,12 @@ func TestCalculateBillingPeriods_Monthly_FirstPeriodCliffedToSubscriptionEnd(t *
 		t.Errorf("first period = [%v, %v], want [%v, %v]", periods[0].Start, periods[0].End, start, wantEnd)
 	}
 }
+
+func TestLineItemGroupingDefaultPreservesExistingBehavior(t *testing.T) {
+	if got := LineItemGrouping("").Default(); got != LineItemGroupingPerChargePeriod {
+		t.Errorf("Default() = %q, want %q (unset must keep per-charge-period fan-out)", got, LineItemGroupingPerChargePeriod)
+	}
+	if got := LineItemGroupingPerBillingPeriod.Default(); got != LineItemGroupingPerBillingPeriod {
+		t.Errorf("Default() = %q, want it to preserve an explicit value", got)
+	}
+}

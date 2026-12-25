@@ -79,6 +79,12 @@ func TestTimeOfDayBuckets_ValidateWindowAlignment(t *testing.T) {
 			windowMin: 10080,
 			wantErr:   true, errSub: "1 day",
 		},
+		{
+			name:      "1h window, misaligned start",
+			buckets:   TimeOfDayBuckets{{Start: Bucket{9, 30}, End: Bucket{10, 30}}},
+			windowMin: 60,
+			wantErr:   true, errSub: "alignment",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

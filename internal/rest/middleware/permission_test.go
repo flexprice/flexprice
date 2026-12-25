@@ -162,6 +162,14 @@ func TestRequirePermission_SuperAdminOnly(t *testing.T) {
 			wantCode:     http.StatusForbidden,
 			wantErrMsg:   "tenant account is suspended",
 		},
+		{
+			name:         "suspension is reported ahead of the super_admin requirement",
+			userType:     string(types.UserTypeUser),
+			roles:        []string{types.RoleAllWriter.String()},
+			tenantStatus: types.TenantInternalStatusSuspended,
+			wantCode:     http.StatusForbidden,
+			wantErrMsg:   "tenant account is suspended",
+		},
 	}
 
 	for _, tc := range testCases {
