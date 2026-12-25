@@ -29,9 +29,6 @@ type CouponApplicationResponse struct {
 	*coupon_application.CouponApplication `json:",inline"`
 }
 
-// ListCouponApplicationsResponse represents the response for listing coupon applications
-type ListCouponApplicationsResponse = types.ListResponse[*CouponApplicationResponse]
-
 // Validate validates the CreateCouponApplicationRequest
 func (r *CreateCouponApplicationRequest) Validate() error {
 	if r.CouponID == "" {
