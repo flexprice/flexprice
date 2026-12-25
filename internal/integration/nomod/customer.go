@@ -20,7 +20,6 @@ import (
 type NomodCustomerService interface {
 	EnsureCustomerSyncedToNomod(ctx context.Context, customerID string, customerService interfaces.CustomerService) (*customer.Customer, error)
 	SyncCustomerToNomod(ctx context.Context, flexpriceCustomer *customer.Customer) (string, error)
-	GetNomodCustomerID(ctx context.Context, customerID string) (string, error)
 }
 
 // CustomerService handles Nomod customer operations
@@ -230,36 +229,6 @@ func (s *CustomerService) SyncCustomerToNomod(ctx context.Context, flexpriceCust
 	}
 
 	return nomodCustomerID, nil
-}
-
-// GetNomodCustomerID retrieves the Nomod customer ID for a FlexPrice customer
-func (s *CustomerService) GetNomodCustomerID(ctx context.Context, customerID string) (string, error) {
-	conn, err := s.client.GetConnection(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	filter := &types.EntityIntegrationMappingFilter{
-		EntityID:      customerID,
-		EntityType:    types.IntegrationEntityTypeCustomer,
-		ProviderTypes: []string{string(types.SecretProviderNomod)},
-		ConnectionID:  conn.ID,
-	}
-
-	mappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-	if err != nil {
-		return "", ierr.WithError(err).
-			WithHint("Failed to get Nomod customer mapping").
-			Mark(ierr.ErrSystem)
-	}
-
-	if len(mappings) == 0 {
-		return "", ierr.NewError("customer not found in Nomod").
-			WithHint("Customer has not been synced to Nomod").
-			Mark(ierr.ErrNotFound)
-	}
-
-	return mappings[0].ProviderEntityID, nil
 }
 
 // mergeCustomerMetadata merges new metadata with existing customer metadata

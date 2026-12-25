@@ -22,9 +22,6 @@ type ZohoTaxService interface {
 	// ResolveItemTax determines which tax or exemption to attach when creating a Zoho item.
 	// It prefers the default tax; if none exists it falls back to (or creates) FLEXPRICE_STANDARD_EXEMPTION.
 	ResolveItemTax(ctx context.Context) (*ItemTaxResolution, error)
-	ListTaxes(ctx context.Context, page, perPage int) (*ListTaxesResponse, error)
-	CreateTaxExemption(ctx context.Context, req *CreateTaxExemptionRequest) (*TaxExemption, error)
-	ListTaxExemptions(ctx context.Context) ([]TaxExemption, error)
 }
 
 type TaxService struct {
@@ -89,16 +86,4 @@ func (s *TaxService) ResolveItemTax(ctx context.Context) (*ItemTaxResolution, er
 	}
 	s.logger.Info(ctx, "created FLEXPRICE_STANDARD_EXEMPTION", "tax_exemption_id", created.TaxExemptionID)
 	return &ItemTaxResolution{TaxExemptionID: created.TaxExemptionID, IsTaxable: false}, nil
-}
-
-func (s *TaxService) ListTaxes(ctx context.Context, page, perPage int) (*ListTaxesResponse, error) {
-	return s.client.ListTaxes(ctx, page, perPage)
-}
-
-func (s *TaxService) CreateTaxExemption(ctx context.Context, req *CreateTaxExemptionRequest) (*TaxExemption, error) {
-	return s.client.CreateTaxExemption(ctx, req)
-}
-
-func (s *TaxService) ListTaxExemptions(ctx context.Context) ([]TaxExemption, error) {
-	return s.client.ListTaxExemptions(ctx)
 }
