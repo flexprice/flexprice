@@ -420,6 +420,8 @@ func NewRouter(
 			product.GET("/:id", read(types.EntityProduct, types.ActionRead), handlers.Product.GetProduct)
 			product.PUT("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.UpdateProduct)
 			product.DELETE("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.DeleteProduct)
+			product.POST("/:id/assign", write(types.EntityProduct, types.ActionWrite), handlers.Product.AssignProduct)
+			product.POST("/:id/change", write(types.EntityProduct, types.ActionWrite), handlers.Product.ChangeProduct)
 		}
 
 		contract := v1Private.Group("/contracts")
