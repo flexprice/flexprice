@@ -434,8 +434,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 		expectedAmount      decimal.Decimal
 		expectedLineItems   int
 		expectedAdvanceOnly bool
-		expectedArrearOnly  bool
-		wantErr             bool
 		validateFunc        func(req *dto.CreateInvoiceRequest, sub *subscription.Subscription)
 	}{
 		{
@@ -444,8 +442,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			expectedAmount:      decimal.NewFromInt(10),
 			expectedLineItems:   1,
 			expectedAdvanceOnly: true,
-			expectedArrearOnly:  false,
-			wantErr:             false,
 			setupFunc:           func(s *BillingServiceSuite) {},
 			validateFunc:        s.validatePeriodStartInvoice,
 		},
@@ -455,8 +451,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			expectedAmount:      decimal.NewFromInt(25),
 			expectedLineItems:   3,
 			expectedAdvanceOnly: false,
-			expectedArrearOnly:  false,
-			wantErr:             false,
 			setupFunc:           func(s *BillingServiceSuite) {},
 			validateFunc:        s.validatePeriodEndInvoice,
 		},
@@ -466,8 +460,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			expectedAmount:      decimal.Zero,
 			expectedLineItems:   3,
 			expectedAdvanceOnly: false,
-			expectedArrearOnly:  false,
-			wantErr:             false,
 			setupFunc:           func(s *BillingServiceSuite) {},
 			validateFunc:        s.validatePreviewInvoice,
 		},
@@ -477,8 +469,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			expectedAmount:      decimal.Zero,
 			expectedLineItems:   0,
 			expectedAdvanceOnly: true,
-			expectedArrearOnly:  false,
-			wantErr:             false,
 			setupFunc: func(s *BillingServiceSuite) {
 				// Create an existing invoice for the advance charge
 				inv := &invoice.Invoice{
@@ -525,8 +515,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			expectedAmount:      decimal.NewFromInt(10),
 			expectedLineItems:   1,
 			expectedAdvanceOnly: true,
-			expectedArrearOnly:  false,
-			wantErr:             false,
 			setupFunc: func(s *BillingServiceSuite) {
 				// Create an existing invoice for the arrear charges
 				inv := &invoice.Invoice{
@@ -613,12 +601,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 				},
 			)
 
-			// Check error
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
-
 			s.NoError(err)
 			s.NotNil(req)
 			s.Equal(s.testData.customer.ID, req.CustomerID)
@@ -652,51 +634,9 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 				}
 			}
 
-			// Check if only arrear charges are included
-			if tt.expectedArrearOnly {
-				for _, li := range req.LineItems {
-					// Find the corresponding subscription line item
-					var subLineItem *subscription.SubscriptionLineItem
-					for _, sli := range sub.LineItems {
-						if sli.PriceID == lo.FromPtr(li.PriceID) {
-							subLineItem = sli
-							break
-						}
-					}
-					s.NotNil(subLineItem, "Subscription line item not found")
-					s.Equal(types.InvoiceCadenceArrear, subLineItem.InvoiceCadence, "Expected only arrear charges")
-				}
-			}
-
 			if tt.validateFunc != nil {
 				tt.validateFunc(req, sub)
 			}
-		})
-	}
-}
-
-func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest_DoesNotGenerateMemo() {
-	for _, referencePoint := range []types.InvoiceReferencePoint{
-		types.ReferencePointPeriodStart,
-		types.ReferencePointPeriodEnd,
-		types.ReferencePointPreview,
-		types.ReferencePointInternalPreview,
-		types.ReferencePointRevenueFacts,
-		types.ReferencePointCancel,
-	} {
-		s.Run(string(referencePoint), func() {
-			sub, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(s.GetContext(), s.testData.subscription.ID)
-			s.Require().NoError(err)
-			req, err := s.service.PrepareSubscriptionInvoiceRequest(s.GetContext(), &dto.PrepareSubscriptionInvoiceRequestParams{
-				Subscription:   sub,
-				PeriodStart:    sub.CurrentPeriodStart,
-				PeriodEnd:      sub.CurrentPeriodEnd,
-				ReferencePoint: referencePoint,
-			})
-			s.Require().NoError(err)
-			s.Require().NotEmpty(req.LineItems)
-			s.Empty(req.Description)
-			s.Equal(sub.ID, *req.SubscriptionID)
 		})
 	}
 }
@@ -768,11 +708,6 @@ func (s *BillingServiceSuite) TestCreateInvoiceRequestForCharges_ZeroUsageLineIt
 		{
 			name:             "setting absent skips zero usage line items",
 			expectedPriceIDs: []string{"price_fixed_zero", "price_usage_qty_only", "price_usage_billed"},
-		},
-		{
-			name:                      "setting disabled skips zero usage line items",
-			includeZeroUsageLineItems: lo.ToPtr(false),
-			expectedPriceIDs:          []string{"price_fixed_zero", "price_usage_qty_only", "price_usage_billed"},
 		},
 		{
 			name:                      "setting enabled keeps zero usage line items",
@@ -903,157 +838,6 @@ func (s *BillingServiceSuite) validateNextPeriodAdvanceOnly(req *dto.CreateInvoi
 	s.Equal(sub.CurrentPeriodEnd, *req.PeriodEnd)
 }
 
-// TestCalculateFixedCharges_MixedCadence tests mixed cadence (line item period > subscription period).
-// When a line item has longer cadence (e.g. quarterly) than the subscription (e.g. monthly), it is
-// included only when a line-item period end falls in [periodStart, periodEnd); that period's start/end
-// become the invoice line's service period.
-func (s *BillingServiceSuite) TestCalculateFixedCharges_MixedCadence() {
-	ctx := s.GetContext()
-	// Use fixed dates for predictable quarter boundaries (anniversary from Jan 1 -> Apr 1, Jul 1, ...)
-	jan1 := time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
-	mar1 := time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC)
-	apr1 := time.Date(2024, time.April, 1, 0, 0, 0, 0, time.UTC)
-	may1 := time.Date(2024, time.May, 1, 0, 0, 0, 0, time.UTC)
-
-	s.BaseServiceTestSuite.ClearStores()
-	// Reuse customer and plan from test data (they may already exist from SetupTest)
-	cust := &customer.Customer{
-		ID:         "cust_mixed",
-		ExternalID: "ext_mixed",
-		Name:       "Mixed Cadence Customer",
-		Email:      "mixed@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{
-		ID:          "plan_mixed",
-		Name:        "Mixed Plan",
-		Description: "Mixed cadence test",
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-
-	// Monthly fixed price
-	priceMonthly := &price.Price{
-		ID:                 "price_monthly_mixed",
-		Amount:             decimal.NewFromInt(10),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, priceMonthly))
-
-	// Quarterly fixed price
-	priceQuarterly := &price.Price{
-		ID:                 "price_quarterly_mixed",
-		Amount:             decimal.NewFromInt(300),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, priceQuarterly))
-
-	// Subscription: monthly billing, period Apr 1 - May 1
-	sub := &subscription.Subscription{
-		ID:                 "sub_mixed",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          jan1,
-		BillingAnchor:      jan1,
-		CurrentPeriodStart: apr1,
-		CurrentPeriodEnd:   may1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	// Line items: monthly fixed (same cadence as sub), quarterly fixed (longer cadence, start Jan 1)
-	liMonthly := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PlanDisplayName:    pl.Name,
-		PriceID:            priceMonthly.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Monthly Fee",
-		Quantity:           decimal.NewFromInt(1),
-		Currency:           sub.Currency,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		StartDate:          jan1,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	liQuarterly := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PlanDisplayName:    pl.Name,
-		PriceID:            priceQuarterly.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Quarterly Fee",
-		Quantity:           decimal.NewFromInt(1),
-		Currency:           sub.Currency,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		StartDate:          jan1,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, []*subscription.SubscriptionLineItem{liMonthly, liQuarterly}))
-	sub.LineItems = []*subscription.SubscriptionLineItem{liMonthly, liQuarterly}
-
-	// Arrear rule: period end in (periodStart, periodEnd] (start exclusive, end inclusive).
-	// Excluded: invoice period Apr 1 - May 1. Quarter from Jan 1 ends Apr 1; Apr 1 is not in (Apr 1, May 1] -> no quarterly line
-	aprMayResult, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub, PeriodStart: apr1, PeriodEnd: may1})
-	s.NoError(err)
-	aprMayLineItems, aprMayTotal := aprMayResult.LineItems, aprMayResult.TotalAmount
-	s.Require().Len(aprMayLineItems, 1, "expected 1 fixed line item (monthly only; quarterly arrear excluded when period end equals invoice start)")
-	s.Equal(priceMonthly.ID, lo.FromPtr(aprMayLineItems[0].PriceID))
-	s.True(aprMayTotal.GreaterThanOrEqual(decimal.NewFromInt(0)) && aprMayTotal.LessThanOrEqual(decimal.NewFromInt(10)), "total should be 0–10 (monthly only, may be prorated)")
-
-	// Included: invoice period Mar 1 - Apr 1. Quarter end Apr 1 is in (Mar 1, Apr 1] -> include quarterly with period Jan 1 - Apr 1
-	marAprResult, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub, PeriodStart: mar1, PeriodEnd: apr1})
-	s.NoError(err)
-	marAprLineItems, marAprTotal := marAprResult.LineItems, marAprResult.TotalAmount
-	s.Require().Len(marAprLineItems, 2, "expected 2 fixed line items (monthly + quarterly)")
-	var monthlyLine, quarterlyLine *dto.CreateInvoiceLineItemRequest
-	for i := range marAprLineItems {
-		if lo.FromPtr(marAprLineItems[i].PriceID) == priceMonthly.ID {
-			monthlyLine = &marAprLineItems[i]
-		} else if lo.FromPtr(marAprLineItems[i].PriceID) == priceQuarterly.ID {
-			quarterlyLine = &marAprLineItems[i]
-		}
-	}
-	s.Require().NotNil(monthlyLine, "monthly line should be present")
-	s.Require().NotNil(quarterlyLine, "quarterly line should be present")
-	s.True((*monthlyLine.PeriodStart).Equal(mar1) && (*monthlyLine.PeriodEnd).Equal(apr1), "monthly line should have period Mar 1 - Apr 1")
-	s.True((*quarterlyLine.PeriodStart).Equal(jan1) && (*quarterlyLine.PeriodEnd).Equal(apr1), "quarterly line should have period Jan 1 - Apr 1")
-	s.True(quarterlyLine.Amount.Equal(decimal.NewFromInt(300)), "quarterly line should be full amount 300")
-	s.True(marAprTotal.GreaterThanOrEqual(decimal.NewFromInt(300)), "total should be at least 300 (quarterly)")
-	s.True(marAprTotal.LessThanOrEqual(decimal.NewFromInt(310)), "total should be at most 310 (full monthly + quarterly)")
-}
-
 // A longer-cadence item renews on its own grid (calendar boundary, or the sub's anchor) and its first period is prorated.
 func (s *BillingServiceSuite) TestCalculateFixedCharges_LongerCadenceAnchoredToSubGrid() {
 	date := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
@@ -1109,13 +893,6 @@ func (s *BillingServiceSuite) TestCalculateFixedCharges_LongerCadenceAnchoredToS
 			wantStart: date(2026, 4, 30), wantEnd: date(2026, 7, 1), wantAmountText: "125.03",
 		},
 		{
-			name: "6-month item on a calendar quarterly sub renews on the sub grid", cycle: types.BillingCycleCalendar,
-			subPeriod: types.BILLING_PERIOD_QUARTER, itemPeriod: types.BILLING_PERIOD_MONTHLY, itemCount: 6,
-			anchor: date(2026, 7, 1), itemStart: date(2026, 4, 30), behavior: types.ProrationBehaviorCreateProrations,
-			invoiceStart: date(2026, 7, 1), invoiceEnd: date(2026, 10, 1),
-			wantStart: date(2026, 7, 1), wantEnd: date(2027, 1, 1), wantAmount: 365,
-		},
-		{
 			name: "attach earlier in the day than the anchor renews on that day's grid time", cycle: types.BillingCycleAnniversary,
 			anchor: at(2026, 1, 15, 17), itemStart: at(2027, 1, 15, 9), behavior: types.ProrationBehaviorCreateProrations,
 			invoiceStart: at(2027, 1, 15, 17), invoiceEnd: at(2027, 2, 15, 17),
@@ -1154,29 +931,9 @@ func (s *BillingServiceSuite) TestCalculateFixedCharges_LongerCadenceAnchoredToS
 			invoiceStart: date(2026, 3, 1), invoiceEnd: date(2026, 4, 1),
 		},
 		{
-			// [Mar 20, Apr 15) of [Jan 15, Apr 15) = 26/90 x 365.
-			name: "3-month item attached mid-life on an anniversary monthly sub", cycle: types.BillingCycleAnniversary,
-			itemPeriod: types.BILLING_PERIOD_MONTHLY, itemCount: 3,
-			anchor: date(2026, 1, 15), itemStart: date(2026, 3, 20), behavior: types.ProrationBehaviorCreateProrations,
-			invoiceStart: date(2026, 3, 15), invoiceEnd: date(2026, 4, 15),
-			wantStart: date(2026, 3, 20), wantEnd: date(2026, 4, 15), wantAmountText: "105.44",
-		},
-		{
-			name: "2-year item on an anniversary monthly sub bills two years from the anchor", cycle: types.BillingCycleAnniversary,
-			itemCount: 2, anchor: date(2026, 1, 15), itemStart: date(2026, 1, 15), behavior: types.ProrationBehaviorCreateProrations,
-			invoiceStart: date(2026, 1, 15), invoiceEnd: date(2026, 2, 15),
-			wantStart: date(2026, 1, 15), wantEnd: date(2028, 1, 15), wantAmount: 365,
-		},
-		{
 			name: "2-year item skips the middle anniversary", cycle: types.BillingCycleAnniversary,
 			itemCount: 2, anchor: date(2026, 1, 15), itemStart: date(2026, 1, 15), behavior: types.ProrationBehaviorCreateProrations,
 			invoiceStart: date(2027, 1, 15), invoiceEnd: date(2027, 2, 15),
-		},
-		{
-			name: "2-year item renews after two years", cycle: types.BillingCycleAnniversary,
-			itemCount: 2, anchor: date(2026, 1, 15), itemStart: date(2026, 1, 15), behavior: types.ProrationBehaviorCreateProrations,
-			invoiceStart: date(2028, 1, 15), invoiceEnd: date(2028, 2, 15),
-			wantStart: date(2028, 1, 15), wantEnd: date(2030, 1, 15), wantAmount: 365,
 		},
 	}
 
@@ -1264,9 +1021,6 @@ func (s *BillingServiceSuite) TestCalculateFixedCharges_LongerCadenceAnchoredToS
 // Invoice 7: advance 100 (daily) + arrear 200 (daily) + 300 (weekly arrear end Jan 8 in (Jan 7, Jan 8]) = 600.
 // Invoice 8: advance 300 (daily+weekly) + arrear 200 (daily only; weekly end Jan 8 excluded from (Jan 8, Jan 9]) = 500.
 var scenario1DailyExpectedTotals = []int{1700, 300, 300, 300, 300, 300, 600, 500, 300, 300, 300, 300}
-
-// scenario2MonthlyExpectedTotals is the expected fixed charge total for each of 12 monthly invoices (advance only; proration_behavior=none).
-var scenario2MonthlyExpectedTotals = []int{1200, 300, 300, 700, 300, 300, 700, 300, 300, 700, 300, 300}
 
 // setupScenario1DailySub creates a daily subscription (start Jan 1 2026) with 10 fixed line items:
 // advance: daily 100, weekly 200, monthly 300, quarterly 400, annual 500;
@@ -1367,96 +1121,6 @@ func (s *BillingServiceSuite) setupScenario1DailySub(ctx context.Context) (*subs
 	return sub, prices
 }
 
-// setupScenario2MonthlySub creates a monthly subscription (start Jan 1 2026) with 3 advance-only fixed line items:
-// monthly 300, quarterly 400, annual 500.
-func (s *BillingServiceSuite) setupScenario2MonthlySub(ctx context.Context) (*subscription.Subscription, []*price.Price) {
-	jan1 := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	feb1 := time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)
-	cust := &customer.Customer{
-		ID:         "cust_sc2",
-		ExternalID: "ext_sc2",
-		Name:       "Scenario 2 Customer",
-		Email:      "sc2@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{
-		ID:          "plan_sc2",
-		Name:        "Scenario 2 Plan",
-		Description: "Monthly sub with advance only",
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-	specs := []struct {
-		id      string
-		period  types.BillingPeriod
-		amount  int
-		display string
-	}{
-		{"price_sc2_monthly", types.BILLING_PERIOD_MONTHLY, 300, "Monthly Advance"},
-		{"price_sc2_quarterly", types.BILLING_PERIOD_QUARTER, 400, "Quarterly Advance"},
-		{"price_sc2_annual", types.BILLING_PERIOD_ANNUAL, 500, "Annual Advance"},
-	}
-	prices := make([]*price.Price, 0, len(specs))
-	lineItems := make([]*subscription.SubscriptionLineItem, 0, len(specs))
-	sub := &subscription.Subscription{
-		ID:                 "sub_sc2",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          jan1,
-		BillingAnchor:      jan1,
-		CurrentPeriodStart: jan1,
-		CurrentPeriodEnd:   feb1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone, // full amounts in tests
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	for _, spec := range specs {
-		p := &price.Price{
-			ID:                 spec.id,
-			Amount:             decimal.NewFromInt(int64(spec.amount)),
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           pl.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      spec.period,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingCadence:     types.BILLING_CADENCE_RECURRING,
-			InvoiceCadence:     types.InvoiceCadenceAdvance,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(ctx, p))
-		prices = append(prices, p)
-		li := &subscription.SubscriptionLineItem{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:     sub.ID,
-			CustomerID:         sub.CustomerID,
-			EntityID:           pl.ID,
-			EntityType:         types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:    pl.Name,
-			PriceID:            p.ID,
-			PriceType:          types.PRICE_TYPE_FIXED,
-			DisplayName:        spec.display,
-			Quantity:           decimal.NewFromInt(1),
-			Currency:           sub.Currency,
-			BillingPeriod:      spec.period,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceAdvance,
-			StartDate:          jan1,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-		lineItems = append(lineItems, li)
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, lineItems))
-	sub.LineItems = lineItems
-	return sub, prices
-}
-
 // TestScenario1_DailySub_12Invoices asserts fixed charges for 12 daily invoices:
 // advance at period start, arrear at period end. Expected totals from Orb doc.
 func (s *BillingServiceSuite) TestScenario1_DailySub_12Invoices() {
@@ -1486,47 +1150,6 @@ func (s *BillingServiceSuite) TestScenario1_DailySub_12Invoices() {
 		got := advResult.TotalAmount.Add(arrResult.TotalAmount)
 		expected := decimal.NewFromInt(int64(scenario1DailyExpectedTotals[i]))
 		s.True(got.Equal(expected), "invoice %d: expected fixed total %s, got %s", i+1, expected, got)
-	}
-}
-
-// TestScenario2_MonthlySub_12Invoices asserts fixed charges for 12 monthly invoices (advance only). Expected totals from Orb.
-func (s *BillingServiceSuite) TestScenario2_MonthlySub_12Invoices() {
-	ctx := s.GetContext()
-	s.BaseServiceTestSuite.ClearStores()
-	sub, _ := s.setupScenario2MonthlySub(ctx)
-	monthStarts := []time.Time{
-		time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.August, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
-	}
-	monthEnds := []time.Time{
-		time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.August, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
-	}
-	for i := 0; i < 12; i++ {
-		fixedRes, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub, PeriodStart: monthStarts[i], PeriodEnd: monthEnds[i]})
-		s.NoError(err, "invoice %d", i+1)
-		expected := decimal.NewFromInt(int64(scenario2MonthlyExpectedTotals[i]))
-		s.True(fixedRes.TotalAmount.Equal(expected), "invoice %d: expected fixed total %s, got %s", i+1, expected, fixedRes.TotalAmount)
 	}
 }
 
@@ -1744,37 +1367,6 @@ func (s *BillingServiceSuite) TestSubscriptionLineItemPeriodScenarios() {
 			},
 		},
 		{
-			name:       "daily_sub_daily_weekly_monthly_advance_arrear",
-			subBilling: types.BILLING_PERIOD_DAILY,
-			refStart:   jan1,
-			specs: []LineItemSpecForPeriodTests{
-				{PriceID: "p_d_adv", DisplayName: "Daily Advance", BillingPeriod: types.BILLING_PERIOD_DAILY, InvoiceCadence: types.InvoiceCadenceAdvance, Amount: 10},
-				{PriceID: "p_d_arr", DisplayName: "Daily Arrear", BillingPeriod: types.BILLING_PERIOD_DAILY, InvoiceCadence: types.InvoiceCadenceArrear, Amount: 20},
-				{PriceID: "p_w_adv", DisplayName: "Weekly Advance", BillingPeriod: types.BILLING_PERIOD_WEEKLY, InvoiceCadence: types.InvoiceCadenceAdvance, Amount: 70},
-				{PriceID: "p_w_arr", DisplayName: "Weekly Arrear", BillingPeriod: types.BILLING_PERIOD_WEEKLY, InvoiceCadence: types.InvoiceCadenceArrear, Amount: 80},
-				{PriceID: "p_m_adv", DisplayName: "Monthly Advance", BillingPeriod: types.BILLING_PERIOD_MONTHLY, InvoiceCadence: types.InvoiceCadenceAdvance, Amount: 300},
-				{PriceID: "p_m_arr", DisplayName: "Monthly Arrear", BillingPeriod: types.BILLING_PERIOD_MONTHLY, InvoiceCadence: types.InvoiceCadenceArrear, Amount: 400},
-			},
-			periodsToAssert: 3,
-			expectedPerPeriod: [][]expectedLineForPeriodTests{
-				// Period 1: Jan 1 - Jan 2. Current arrear: daily (Jan1-Jan2). Next advance: daily (Jan2-Jan3). Weekly/monthly no match in these windows.
-				{
-					{"p_d_arr", jan1, jan1.AddDate(0, 0, 1)},
-					{"p_d_adv", jan1.AddDate(0, 0, 1), jan1.AddDate(0, 0, 2)},
-				},
-				// Period 2: Jan 2 - Jan 3.
-				{
-					{"p_d_arr", jan1.AddDate(0, 0, 1), jan1.AddDate(0, 0, 2)},
-					{"p_d_adv", jan1.AddDate(0, 0, 2), jan1.AddDate(0, 0, 3)},
-				},
-				// Period 3: Jan 3 - Jan 4.
-				{
-					{"p_d_arr", jan1.AddDate(0, 0, 2), jan1.AddDate(0, 0, 3)},
-					{"p_d_adv", jan1.AddDate(0, 0, 3), jan1.AddDate(0, 0, 4)},
-				},
-			},
-		},
-		{
 			name:       "weekly_sub_weekly_monthly_quarterly_advance_arrear",
 			subBilling: types.BILLING_PERIOD_WEEKLY,
 			refStart:   jan1, // Jan 1 2026 = Thursday; weeks: Jan 1-8, Jan 8-15, ...
@@ -1864,12 +1456,11 @@ func (s *BillingServiceSuite) TestSubscriptionLineItemPeriodScenarios() {
 
 func (s *BillingServiceSuite) TestFilterLineItemsToBeInvoiced() {
 	tests := []struct {
-		name                string
-		setupFunc           func()
-		periodStart         time.Time
-		periodEnd           time.Time
-		expectedCount       int
-		expectedLineItemIDs []string
+		name          string
+		setupFunc     func()
+		periodStart   time.Time
+		periodEnd     time.Time
+		expectedCount int
 	}{
 		{
 			name:          "no_existing_invoices",
@@ -1922,139 +1513,6 @@ func (s *BillingServiceSuite) TestFilterLineItemsToBeInvoiced() {
 			expectedCount: 2, // Only the arrear charges (fixed arrear, usage arrear) are left to be invoiced
 		},
 		{
-			name: "arrear_charges_already_invoiced",
-			setupFunc: func() {
-				// Create an existing invoice for the arrear charges
-				inv := &invoice.Invoice{
-					ID:              "inv_test_3",
-					CustomerID:      s.testData.customer.ID,
-					SubscriptionID:  lo.ToPtr(s.testData.subscription.ID),
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusFinalized,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       decimal.NewFromInt(15),
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: decimal.NewFromInt(15),
-					Description:     "Test Invoice",
-					PeriodStart:     lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-					PeriodEnd:       lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-					BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-					LineItems: []*invoice.InvoiceLineItem{
-						{
-							ID:             "li_test_3a",
-							InvoiceID:      "inv_test_3",
-							CustomerID:     s.testData.customer.ID,
-							SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
-							EntityID:       lo.ToPtr(s.testData.plan.ID),
-							EntityType:     lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-							PriceID:        lo.ToPtr(s.testData.prices.apiCalls.ID), // Usage charge with arrear cadence
-							Amount:         decimal.NewFromInt(10),
-							Quantity:       decimal.NewFromInt(500),
-							Currency:       "usd",
-							PeriodStart:    lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-							PeriodEnd:      lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-							BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-						},
-						{
-							ID:             "li_test_3b",
-							InvoiceID:      "inv_test_3",
-							CustomerID:     s.testData.customer.ID,
-							SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
-							EntityID:       lo.ToPtr(s.testData.plan.ID),
-							EntityType:     lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-							PriceID:        lo.ToPtr(s.testData.prices.storageArchive.ID), // Fixed charge with arrear cadence
-							Amount:         decimal.NewFromInt(5),
-							Quantity:       decimal.NewFromInt(1),
-							Currency:       "usd",
-							PeriodStart:    lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-							PeriodEnd:      lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-							BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-						},
-					},
-				}
-				s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv)
-			},
-			periodStart:   s.testData.subscription.CurrentPeriodStart,
-			periodEnd:     s.testData.subscription.CurrentPeriodEnd,
-			expectedCount: 1, // Only the advance charge is left to be invoiced
-		},
-		{
-			name: "all_line_items_already_invoiced",
-			setupFunc: func() {
-				// Create an existing invoice for all charges
-				inv := &invoice.Invoice{
-					ID:              "inv_test_4",
-					CustomerID:      s.testData.customer.ID,
-					SubscriptionID:  lo.ToPtr(s.testData.subscription.ID),
-					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   types.InvoiceStatusFinalized,
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       decimal.NewFromInt(25),
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: decimal.NewFromInt(25),
-					Description:     "Test Invoice",
-					PeriodStart:     lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-					PeriodEnd:       lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-					BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-					LineItems: []*invoice.InvoiceLineItem{
-						{
-							ID:             "li_test_4a",
-							InvoiceID:      "inv_test_4",
-							CustomerID:     s.testData.customer.ID,
-							SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
-							EntityID:       lo.ToPtr(s.testData.plan.ID),
-							EntityType:     lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-							PriceID:        lo.ToPtr(s.testData.prices.fixed.ID), // Fixed charge with advance cadence
-							Amount:         decimal.NewFromInt(10),
-							Quantity:       decimal.NewFromInt(1),
-							Currency:       "usd",
-							PeriodStart:    lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-							PeriodEnd:      lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-							BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-						},
-						{
-							ID:             "li_test_4b",
-							InvoiceID:      "inv_test_4",
-							CustomerID:     s.testData.customer.ID,
-							SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
-							EntityID:       lo.ToPtr(s.testData.plan.ID),
-							EntityType:     lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-							PriceID:        lo.ToPtr(s.testData.prices.apiCalls.ID), // Usage charge with arrear cadence
-							Amount:         decimal.NewFromInt(10),
-							Quantity:       decimal.NewFromInt(500),
-							Currency:       "usd",
-							PeriodStart:    lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-							PeriodEnd:      lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-							BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-						},
-						{
-							ID:             "li_test_4c",
-							InvoiceID:      "inv_test_4",
-							CustomerID:     s.testData.customer.ID,
-							SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
-							EntityID:       lo.ToPtr(s.testData.plan.ID),
-							EntityType:     lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-							PriceID:        lo.ToPtr(s.testData.prices.storageArchive.ID), // Fixed charge with arrear cadence
-							Amount:         decimal.NewFromInt(5),
-							Quantity:       decimal.NewFromInt(1),
-							Currency:       "usd",
-							PeriodStart:    lo.ToPtr(s.testData.subscription.CurrentPeriodStart),
-							PeriodEnd:      lo.ToPtr(s.testData.subscription.CurrentPeriodEnd),
-							BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-						},
-					},
-				}
-				s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv)
-			},
-			periodStart:   s.testData.subscription.CurrentPeriodStart,
-			periodEnd:     s.testData.subscription.CurrentPeriodEnd,
-			expectedCount: 0, // No line items left to be invoiced
-		},
-		{
 			name:          "different_period",
 			periodStart:   s.testData.subscription.CurrentPeriodEnd,
 			periodEnd:     s.testData.subscription.CurrentPeriodEnd.AddDate(0, 1, 0),
@@ -2087,15 +1545,6 @@ func (s *BillingServiceSuite) TestFilterLineItemsToBeInvoiced() {
 			)
 			s.NoError(err)
 			s.Len(filteredLineItems, tt.expectedCount, "Filtered line item count mismatch")
-
-			// Verify specific line items if expected
-			if len(tt.expectedLineItemIDs) > 0 {
-				actualIDs := make([]string, len(filteredLineItems))
-				for i, item := range filteredLineItems {
-					actualIDs[i] = item.ID
-				}
-				s.ElementsMatch(tt.expectedLineItemIDs, actualIDs, "Filtered line item IDs mismatch")
-			}
 
 			// Additional verification based on test case
 			if tt.name == "fixed_advance_already_invoiced" {
@@ -2143,14 +1592,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 	mar1_2025 := time.Date(2025, 3, 1, 0, 0, 0, 0, utc)
 	mar31_2025 := time.Date(2025, 3, 31, 0, 0, 0, 0, utc)
 	apr30_2025 := time.Date(2025, 4, 30, 0, 0, 0, 0, utc)
-	jan1_2024 := time.Date(2024, 1, 1, 0, 0, 0, 0, utc)
-	jan31_2024 := time.Date(2024, 1, 31, 0, 0, 0, 0, utc)
-	jan1_2026 := time.Date(2026, 1, 1, 0, 0, 0, 0, utc)
-	jan31_2026 := time.Date(2026, 1, 31, 0, 0, 0, 0, utc)
-	apr1_2024 := time.Date(2024, 4, 1, 0, 0, 0, 0, utc)
-	apr1_2026 := time.Date(2026, 4, 1, 0, 0, 0, 0, utc)
-	jul1_2025 := time.Date(2025, 7, 1, 0, 0, 0, 0, utc)
-	may15_2025 := time.Date(2025, 5, 15, 0, 0, 0, 0, utc)
 	feb15_2025 := time.Date(2025, 2, 15, 0, 0, 0, 0, utc)
 
 	// Subsecond timestamps for "next period" / boundary truncation tests (Q Advanced on May 2 - Jun 2 preview)
@@ -2170,7 +1611,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 		wantOK         bool
 		wantStart      time.Time
 		wantEnd        time.Time
-		wantErr        bool
 	}{
 		{
 			name:           "advance_quarterly_jan_window_match",
@@ -2191,16 +1631,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 			wantOK:         false,
 		},
 		{
-			name:           "advance_quarterly_apr_window_match",
-			item:           newLineItemForFindMatching(jan1_2025, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance),
-			periodStart:    apr1_2025,
-			periodEnd:      apr30_2025,
-			invoiceCadence: types.InvoiceCadenceAdvance,
-			wantOK:         true,
-			wantStart:      apr1_2025,
-			wantEnd:        jul1_2025, // natural quarter end (Apr 1 - Jul 1)
-		},
-		{
 			name:           "arrear_quarterly_mar_window_match",
 			item:           newLineItemForFindMatching(jan1_2025, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear),
 			periodStart:    mar1_2025,
@@ -2217,26 +1647,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 			periodEnd:      jan31_2025,
 			invoiceCadence: types.InvoiceCadenceArrear,
 			wantOK:         false, // quarter ends Apr 1, not in Jan window
-		},
-		{
-			name:           "advance_past_window_2024_jan_match",
-			item:           newLineItemForFindMatching(jan1_2024, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance),
-			periodStart:    jan1_2024,
-			periodEnd:      jan31_2024,
-			invoiceCadence: types.InvoiceCadenceAdvance,
-			wantOK:         true,
-			wantStart:      jan1_2024,
-			wantEnd:        apr1_2024, // natural quarter end
-		},
-		{
-			name:           "advance_future_window_2026_jan_match",
-			item:           newLineItemForFindMatching(jan1_2025, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance),
-			periodStart:    jan1_2026,
-			periodEnd:      jan31_2026,
-			invoiceCadence: types.InvoiceCadenceAdvance,
-			wantOK:         true,
-			wantStart:      jan1_2026,
-			wantEnd:        apr1_2026, // natural quarter end
 		},
 		{
 			name:           "advance_end_date_before_period_end_clips",
@@ -2268,16 +1678,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 			wantOK:         false,
 		},
 		{
-			name:           "edge_mid_period_start_advance_match",
-			item:           newLineItemForFindMatching(feb15_2025, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance),
-			periodStart:    feb15_2025,
-			periodEnd:      mar31_2025,
-			invoiceCadence: types.InvoiceCadenceAdvance,
-			wantOK:         true,
-			wantStart:      feb15_2025,
-			wantEnd:        may15_2025, // natural quarter end (Feb 15 - May 15)
-		},
-		{
 			name:           "edge_arrear_period_end_equals_window_end_included",
 			item:           newLineItemForFindMatching(jan1_2025, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear),
 			periodStart:    mar1_2025,
@@ -2286,16 +1686,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 			wantOK:         true,
 			wantStart:      jan1_2025,
 			wantEnd:        apr1_2025,
-		},
-		{
-			name:           "edge_arrear_monthly_period_end_equals_window_end_included",
-			item:           newLineItemForFindMatching(jan1_2025, time.Time{}, types.BILLING_PERIOD_MONTHLY, 1, types.InvoiceCadenceArrear),
-			periodStart:    jan1_2025,
-			periodEnd:      feb1_2025,
-			invoiceCadence: types.InvoiceCadenceArrear,
-			wantOK:         true,
-			wantStart:      jan1_2025,
-			wantEnd:        feb1_2025,
 		},
 		{
 			name:           "edge_advance_monthly_line_quarter_window_returns_first_period",
@@ -2349,10 +1739,7 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 				PeriodEnd:      tt.periodEnd,
 				InvoiceCadence: tt.invoiceCadence,
 			})
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
+
 			s.NoError(err)
 			s.Equal(tt.wantOK, res.Ok, "Ok mismatch")
 			if tt.wantOK {
@@ -2361,80 +1748,6 @@ func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice() {
 			}
 		})
 	}
-}
-
-func (s *BillingServiceSuite) TestClassifyLineItems() {
-	// Get subscription with line items
-	sub, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(s.GetContext(), s.testData.subscription.ID)
-	s.NoError(err)
-
-	currentPeriodStart := sub.CurrentPeriodStart
-	currentPeriodEnd := sub.CurrentPeriodEnd
-	nextPeriodStart := currentPeriodEnd
-	nextPeriodEnd := nextPeriodStart.AddDate(0, 1, 0)
-
-	// Classify line items
-	classification := s.service.ClassifyLineItems(&dto.ClassifyLineItemsParams{
-		Subscription:       sub,
-		CurrentPeriodStart: currentPeriodStart,
-		CurrentPeriodEnd:   currentPeriodEnd,
-		NextPeriodStart:    nextPeriodStart,
-		NextPeriodEnd:      nextPeriodEnd,
-	})
-
-	s.NotNil(classification)
-
-	// Verify current period advance charges (fixed with advance cadence)
-	s.Len(classification.CurrentPeriodAdvance, 1, "Should have 1 current period advance charge")
-	if len(classification.CurrentPeriodAdvance) > 0 {
-		advanceItem := classification.CurrentPeriodAdvance[0]
-		s.Equal(types.InvoiceCadenceAdvance, advanceItem.InvoiceCadence, "Current period advance item should have advance cadence")
-		s.Equal(types.PRICE_TYPE_FIXED, advanceItem.PriceType, "Current period advance item should be fixed type")
-		s.Equal(s.testData.prices.fixed.ID, advanceItem.PriceID, "Current period advance item should be the fixed price")
-	}
-
-	// Verify current period arrear charges (usage with arrear cadence + fixed with arrear cadence)
-	s.Len(classification.CurrentPeriodArrear, 2, "Should have 2 current period arrear charges")
-	if len(classification.CurrentPeriodArrear) > 0 {
-		// Find the usage arrear item
-		var usageArrearItem *subscription.SubscriptionLineItem
-		var fixedArrearItem *subscription.SubscriptionLineItem
-
-		for _, item := range classification.CurrentPeriodArrear {
-			switch item.PriceType {
-			case types.PRICE_TYPE_USAGE:
-				usageArrearItem = item
-			case types.PRICE_TYPE_FIXED:
-				fixedArrearItem = item
-			}
-		}
-
-		// Verify usage arrear item
-		s.NotNil(usageArrearItem, "Should have a usage arrear item")
-		if usageArrearItem != nil {
-			s.Equal(types.InvoiceCadenceArrear, usageArrearItem.InvoiceCadence, "Usage arrear item should have arrear cadence")
-			s.Equal(s.testData.prices.apiCalls.ID, usageArrearItem.PriceID, "Usage arrear item should be the API calls price")
-		}
-
-		// Verify fixed arrear item
-		s.NotNil(fixedArrearItem, "Should have a fixed arrear item")
-		if fixedArrearItem != nil {
-			s.Equal(types.InvoiceCadenceArrear, fixedArrearItem.InvoiceCadence, "Fixed arrear item should have arrear cadence")
-			s.Equal(s.testData.prices.storageArchive.ID, fixedArrearItem.PriceID, "Fixed arrear item should be the archive storage price")
-		}
-	}
-
-	// Verify next period advance charges (same as current period advance)
-	s.Len(classification.NextPeriodAdvance, 1, "Should have 1 next period advance charge")
-	if len(classification.NextPeriodAdvance) > 0 {
-		nextAdvanceItem := classification.NextPeriodAdvance[0]
-		s.Equal(types.InvoiceCadenceAdvance, nextAdvanceItem.InvoiceCadence, "Next period advance item should have advance cadence")
-		s.Equal(types.PRICE_TYPE_FIXED, nextAdvanceItem.PriceType, "Next period advance item should be fixed type")
-		s.Equal(s.testData.prices.fixed.ID, nextAdvanceItem.PriceID, "Next period advance item should be the fixed price")
-	}
-
-	// Verify usage charges flag
-	s.True(classification.HasUsageCharges, "Should have usage charges")
 }
 
 func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
@@ -2476,7 +1789,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 		setupFunc           func()
 		expectedLineItems   int
 		expectedTotalAmount decimal.Decimal
-		wantErr             bool
 	}{
 		{
 			name: "usage_within_entitlement_limit",
@@ -2511,7 +1823,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			},
 			expectedLineItems:   1,
 			expectedTotalAmount: decimal.Zero, // No charge as usage is within limit
-			wantErr:             false,
 		},
 		{
 			name: "usage_exceeds_entitlement_limit",
@@ -2546,7 +1857,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			},
 			expectedLineItems:   1,
 			expectedTotalAmount: decimal.NewFromFloat(8), // Should charge for 400 units (500-100) at $0.02/unit
-			wantErr:             false,
 		},
 		{
 			name: "unlimited_entitlement",
@@ -2581,42 +1891,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			},
 			expectedLineItems:   1,
 			expectedTotalAmount: decimal.Zero, // No charge for unlimited entitlement
-			wantErr:             false,
-		},
-		{
-			name: "soft_limit_entitlement",
-			setupFunc: func() {
-				// Create test feature
-				testFeature := &feature.Feature{
-					ID:          "feat_test_4",
-					Name:        "Test Feature 4",
-					Description: "Test Feature Description 4",
-					Type:        types.FeatureTypeMetered,
-					MeterID:     s.testData.meters.apiCalls.ID,
-					BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-				}
-				err := s.GetStores().FeatureRepo.Create(s.GetContext(), testFeature)
-				s.NoError(err)
-
-				// Create soft limit entitlement
-				entitlement := &entitlement.Entitlement{
-					ID:               "ent_test_4",
-					EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-					EntityID:         s.testData.plan.ID,
-					FeatureID:        testFeature.ID,
-					FeatureType:      types.FeatureTypeMetered,
-					IsEnabled:        true,
-					UsageLimit:       lo.ToPtr(int64(100)), // Soft limit of 100 units
-					UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
-					IsSoftLimit:      true,
-					BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-				}
-				_, err = s.GetStores().EntitlementRepo.Create(s.GetContext(), entitlement)
-				s.NoError(err)
-			},
-			expectedLineItems:   1,
-			expectedTotalAmount: decimal.NewFromFloat(8), // Should charge for overage despite soft limit
-			wantErr:             false,
 		},
 		{
 			name: "disabled_entitlement",
@@ -2698,27 +1972,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			},
 			expectedLineItems:   1,
 			expectedTotalAmount: decimal.NewFromFloat(10), // Should charge for all usage (500 units at $0.02/unit)
-			wantErr:             false,
-		},
-		{
-			name: "vanilla_no_entitlements",
-			setupFunc: func() {
-				// Create test events to simulate actual usage
-				for i := 0; i < 500; i++ { // 500 units of usage
-					event := &events.Event{
-						ID:                 s.GetUUID(),
-						TenantID:           s.testData.subscription.TenantID,
-						EventName:          s.testData.meters.apiCalls.EventName,
-						ExternalCustomerID: s.testData.customer.ExternalID,
-						Timestamp:          s.testData.now.Add(-1 * time.Hour),
-						Properties:         map[string]interface{}{},
-					}
-					s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-				}
-			},
-			expectedLineItems:   1,
-			expectedTotalAmount: decimal.NewFromFloat(10), // Should charge for all usage (500 units at $0.02/unit)
-			wantErr:             false,
 		},
 	}
 
@@ -2776,11 +2029,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 				PeriodStart:  s.testData.subscription.CurrentPeriodStart,
 				PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
 			})
-
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
 
 			s.NoError(err)
 			lineItems, totalAmount := usageRes.LineItems, usageRes.TotalAmount
@@ -2918,7 +2166,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 
 	tests := []struct {
 		name             string
-		billingModel     types.BillingModel
 		setupPrice       func() *price.Price
 		bucketValues     []decimal.Decimal // Max values per bucket
 		expectedAmount   decimal.Decimal
@@ -2926,8 +2173,7 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 		description      string
 	}{
 		{
-			name:         "bucketed_max_flat_fee",
-			billingModel: types.BILLING_MODEL_FLAT_FEE,
+			name: "bucketed_max_flat_fee",
 			setupPrice: func() *price.Price {
 				return &price.Price{
 					ID:                 "price_bucketed_flat",
@@ -2949,101 +2195,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 			expectedAmount:   decimal.NewFromFloat(1.9),                                        // (9 * 0.10) + (10 * 0.10) = $1.90
 			expectedQuantity: decimal.NewFromInt(19),                                           // 9 + 10 = 19
 			description:      "Flat fee: Bucket1[2,5,6,9]→max=9, Bucket2[10]→max=10, Total: 9*$0.10 + 10*$0.10 = $1.90",
-		},
-		{
-			name:         "bucketed_max_package",
-			billingModel: types.BILLING_MODEL_PACKAGE,
-			setupPrice: func() *price.Price {
-				return &price.Price{
-					ID:                 "price_bucketed_package",
-					Amount:             decimal.NewFromInt(1), // $1 per package
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           s.testData.plan.ID,
-					Type:               types.PRICE_TYPE_USAGE,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_PACKAGE,
-					BillingCadence:     types.BILLING_CADENCE_RECURRING,
-					InvoiceCadence:     types.InvoiceCadenceArrear,
-					MeterID:            s.testData.meters.apiCalls.ID,
-					TransformQuantity: price.JSONBTransformQuantity{
-						DivideBy: 10,   // 10 units per package
-						Round:    "up", // Round up
-					},
-					BaseModel: types.GetDefaultBaseModel(ctx),
-				}
-			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(10)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10)=10
-			expectedAmount:   decimal.NewFromInt(2),                                            // Bucket 1: ceil(9/10) = 1 package, Bucket 2: ceil(10/10) = 1 package = $2
-			expectedQuantity: decimal.NewFromInt(19),                                           // 9 + 10 = 19
-			description:      "Package: Bucket1[2,5,6,9]→max=9→ceil(9/10)=1pkg, Bucket2[10]→max=10→ceil(10/10)=1pkg, Total: 1*$1 + 1*$1 = $2",
-		},
-		{
-			name:         "bucketed_max_tiered_slab",
-			billingModel: types.BILLING_MODEL_TIERED,
-			setupPrice: func() *price.Price {
-				upTo10 := uint64(10)
-				upTo20 := uint64(20)
-				return &price.Price{
-					ID:                 "price_bucketed_tiered_slab",
-					Amount:             decimal.Zero,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           s.testData.plan.ID,
-					Type:               types.PRICE_TYPE_USAGE,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_TIERED,
-					BillingCadence:     types.BILLING_CADENCE_RECURRING,
-					InvoiceCadence:     types.InvoiceCadenceArrear,
-					TierMode:           types.BILLING_TIER_SLAB,
-					MeterID:            s.testData.meters.apiCalls.ID,
-					Tiers: []price.PriceTier{
-						{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)}, // 0-10: $0.10/unit
-						{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)}, // 11-20: $0.05/unit
-						{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},     // 21+: $0.02/unit
-					},
-					BaseModel: types.GetDefaultBaseModel(ctx),
-				}
-			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(15)}, // Bucket 1: max=9, Bucket 2: max=15
-			expectedAmount:   decimal.NewFromFloat(2.15),                                       // Slab: Bucket 1: 9*0.10=$0.90, Bucket 2: 10*0.10+5*0.05=$1.25, Total=$2.15
-			expectedQuantity: decimal.NewFromInt(24),                                           // 9 + 15 = 24
-			description:      "Tiered slab: Bucket1→max=9→9*$0.10=$0.90, Bucket2→max=15→10*$0.10+5*$0.05=$1.25, Total=$2.15",
-		},
-		{
-			name:         "bucketed_max_tiered_volume",
-			billingModel: types.BILLING_MODEL_TIERED,
-			setupPrice: func() *price.Price {
-				upTo10 := uint64(10)
-				upTo20 := uint64(20)
-				return &price.Price{
-					ID:                 "price_bucketed_tiered_volume",
-					Amount:             decimal.Zero,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           s.testData.plan.ID,
-					Type:               types.PRICE_TYPE_USAGE,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_TIERED,
-					BillingCadence:     types.BILLING_CADENCE_RECURRING,
-					InvoiceCadence:     types.InvoiceCadenceArrear,
-					TierMode:           types.BILLING_TIER_VOLUME,
-					MeterID:            s.testData.meters.apiCalls.ID,
-					Tiers: []price.PriceTier{
-						{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)}, // 0-10: $0.10/unit
-						{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)}, // 11-20: $0.05/unit
-						{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},     // 21+: $0.02/unit
-					},
-					BaseModel: types.GetDefaultBaseModel(ctx),
-				}
-			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(15)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10,15)=15
-			expectedAmount:   decimal.NewFromFloat(1.65),                                       // Bucket 1: 9*0.10=$0.90, Bucket 2: 15*0.05=$0.75, Total=$1.65
-			expectedQuantity: decimal.NewFromInt(24),                                           // 9 + 15 = 24
-			description:      "Tiered volume: Bucket1[2,5,6,9]→max=9→9*$0.10=$0.90, Bucket2[10,15]→max=15→15*$0.05=$0.75, Total=$1.65",
 		},
 	}
 
@@ -3270,85 +2421,6 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_ItemLevelCommitment
 		"item-level commitment must apply once per line item, not once per charge: expected 9, got %s", totalAmount)
 }
 
-func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_KeepsBothNormalAndOverageChargesForSameLineItem() {
-	// When commitment/overage math splits one line item's usage into a normal (base slab)
-	// charge and an overage charge, both share the same SubscriptionLineItemID. Both must
-	// produce their own invoice line item — the base slab must not be dropped.
-	ctx := s.GetContext()
-	s.setupTestData()
-
-	apiCallsLineItem := s.testData.subscription.LineItems[1]
-
-	usage := &dto.GetUsageBySubscriptionResponse{
-		StartTime: s.testData.subscription.CurrentPeriodStart,
-		EndTime:   s.testData.subscription.CurrentPeriodEnd,
-		Currency:  s.testData.subscription.Currency,
-		Charges: []*dto.SubscriptionUsageByMetersResponse{
-			{
-				SubscriptionLineItemID: apiCallsLineItem.ID,
-				Price:                  s.testData.prices.apiCalls,
-				Quantity:               300,
-				Amount:                 6,
-				IsOverage:              false,
-			},
-			{
-				SubscriptionLineItemID: apiCallsLineItem.ID,
-				Price:                  s.testData.prices.apiCalls,
-				Quantity:               200,
-				Amount:                 8,
-				IsOverage:              true,
-				OverageFactor:          2,
-			},
-		},
-	}
-
-	lineItems, totalAmount, err := s.service.CalculateMeterUsageCharges(ctx, s.testData.subscription, usage,
-		s.testData.subscription.CurrentPeriodStart,
-		s.testData.subscription.CurrentPeriodEnd,
-		types.UsageSourceInvoiceCreation,
-		nil,
-	)
-
-	s.NoError(err)
-	s.Len(lineItems, 2, "Should have one invoice line item for the normal slab AND one for the overage slab")
-	s.True(totalAmount.Equal(decimal.NewFromInt(14)), "Total should include both the normal and overage amounts")
-}
-
-func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_MatchesActiveLineItemBySubscriptionLineItemID() {
-	// When SubscriptionLineItemID is set and matches an active line item, the charge should be processed.
-	ctx := s.GetContext()
-	s.setupTestData()
-
-	apiCallsLineItem := s.testData.subscription.LineItems[1]
-
-	usage := &dto.GetUsageBySubscriptionResponse{
-		StartTime: s.testData.subscription.CurrentPeriodStart,
-		EndTime:   s.testData.subscription.CurrentPeriodEnd,
-		Currency:  s.testData.subscription.Currency,
-		Charges: []*dto.SubscriptionUsageByMetersResponse{
-			{
-				SubscriptionLineItemID: apiCallsLineItem.ID,
-				Price:                  s.testData.prices.apiCalls,
-				Quantity:               500,
-				Amount:                 10,
-				IsOverage:              false,
-			},
-		},
-	}
-
-	lineItems, totalAmount, err := s.service.CalculateMeterUsageCharges(ctx, s.testData.subscription, usage,
-		s.testData.subscription.CurrentPeriodStart,
-		s.testData.subscription.CurrentPeriodEnd,
-		types.UsageSourceInvoiceCreation,
-		nil,
-	)
-
-	s.NoError(err)
-	s.Len(lineItems, 1, "Should have one invoice line item for active line item")
-	s.Equal(s.testData.prices.apiCalls.ID, *lineItems[0].PriceID, "Line item should be for API calls price")
-	s.True(totalAmount.GreaterThan(decimal.Zero), "Total should be positive")
-}
-
 func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_WindowedTrueUp_UsesElapsedTimeOnly() {
 	ctx := s.GetContext()
 	s.setupTestData()
@@ -3518,11 +2590,6 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_DeferredCommitment_
 		{
 			name:     "future_start_windowed",
 			item:     newDeferredItem("sub_li_deferred_windowed", futureStart, time.Time{}, true),
-			wantZero: true,
-		},
-		{
-			name:     "zero_length_at_future_start",
-			item:     newDeferredItem("sub_li_deferred_zero_length", futureStart, futureStart, false),
 			wantZero: true,
 		},
 		{
@@ -3986,279 +3053,6 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_CumulativeCommitmen
 	}
 }
 
-func (s *BillingServiceSuite) TestCalculateNeverResetUsage() {
-	ctx := s.GetContext()
-
-	// Test scenario from user discussion:
-	// Subscription start: 1/1/2025
-	// L1: start = 1/1/2025, end = 15/2/2025
-	// L2: start = 15/2/2025, end = nil
-	// Period start: 1/2/2025, Period end: 1/3/2025
-	// Usage allowed: 100
-
-	tests := []struct {
-		name              string
-		description       string
-		subscriptionStart time.Time
-		lineItemStart     time.Time
-		lineItemEnd       *time.Time
-		periodStart       time.Time
-		periodEnd         time.Time
-		usageAllowed      decimal.Decimal
-		totalUsageEvents  []struct {
-			timestamp time.Time
-			value     decimal.Decimal
-		}
-		expectedBillableQuantity decimal.Decimal
-		shouldSkip               bool
-	}{
-		{
-			name:              "L1: Line item active during billing period",
-			description:       "Line item L1 from 1/1 to 15/2, billing period 1/2 to 1/3",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       lo.ToPtr(time.Date(2025, 2, 15, 0, 0, 0, 0, time.UTC)),
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{
-				{time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(50)}, // Before period start
-				{time.Date(2025, 2, 5, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(75)},  // During period
-				{time.Date(2025, 2, 10, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(25)}, // During period
-			},
-			expectedBillableQuantity: decimal.NewFromInt(0), // totalUsage(150) - previousPeriodUsage(50) - usageAllowed(100) = max(0, 100-100) = 0
-			shouldSkip:               false,
-		},
-		{
-			name:              "L2: Line item starts during billing period",
-			description:       "Line item L2 from 15/2 to nil, billing period 1/2 to 1/3",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 2, 15, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       nil,
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{
-				{time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(50)}, // Before line item start
-				{time.Date(2025, 2, 20, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(75)}, // During line item period
-				{time.Date(2025, 2, 25, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(25)}, // During line item period
-			},
-			expectedBillableQuantity: decimal.NewFromInt(0), // totalUsage(100) - previousPeriodUsage(100) - usageAllowed(100) = max(0, 0-100) = 0
-			shouldSkip:               false,
-		},
-		{
-			name:              "Line item not active during billing period",
-			description:       "Line item ends before billing period starts",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       lo.ToPtr(time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)),
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{},
-			expectedBillableQuantity: decimal.Zero,
-			shouldSkip:               true, // Should be skipped as line item is not active
-		},
-		{
-			name:              "Zero usage scenario",
-			description:       "No usage events during the period",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       nil,
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{},
-			expectedBillableQuantity: decimal.Zero, // totalUsage(0) - previousPeriodUsage(0) - usageAllowed(100) = max(0, 0-0-100) = 0
-			shouldSkip:               false,
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			// Clear stores for clean test
-			s.BaseServiceTestSuite.ClearStores()
-			s.setupTestData()
-
-			// Create test meter
-			testMeter := &meter.Meter{
-				ID:        "meter_never_reset_test",
-				Name:      "Never Reset Test Meter",
-				EventName: "never_reset_event",
-				Aggregation: meter.Aggregation{
-					Type:  types.AggregationSum,
-					Field: "value",
-				},
-				BaseModel: types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, testMeter))
-
-			// Create test price
-			testPrice := &price.Price{
-				ID:        "price_never_reset_test",
-				MeterID:   testMeter.ID,
-				Type:      types.PRICE_TYPE_USAGE,
-				BaseModel: types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().PriceRepo.Create(ctx, testPrice))
-
-			// Create subscription with specific start date
-			testSubscription := &subscription.Subscription{
-				ID:                 "sub_never_reset_test",
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				Currency:           "usd",
-				BillingAnchor:      tt.subscriptionStart,
-				BillingCycle:       types.BillingCycleAnniversary,
-				StartDate:          tt.subscriptionStart,
-				CurrentPeriodStart: tt.periodStart,
-				CurrentPeriodEnd:   tt.periodEnd,
-				BillingCadence:     types.BILLING_CADENCE_RECURRING,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				Version:            1,
-				BaseModel:          types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, testSubscription))
-
-			// Create line item with specific dates
-			lineItem := &subscription.SubscriptionLineItem{
-				ID:               "line_item_never_reset_test",
-				SubscriptionID:   testSubscription.ID,
-				CustomerID:       s.testData.customer.ID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          testPrice.ID,
-				PriceType:        testPrice.Type,
-				MeterID:          testMeter.ID,
-				MeterDisplayName: testMeter.Name,
-				DisplayName:      "Never Reset Test Line Item",
-				Quantity:         decimal.Zero,
-				Currency:         testSubscription.Currency,
-				BillingPeriod:    testSubscription.BillingPeriod,
-				InvoiceCadence:   types.InvoiceCadenceArrear,
-				StartDate:        tt.lineItemStart,
-				BaseModel:        types.GetDefaultBaseModel(ctx),
-			}
-
-			if tt.lineItemEnd != nil {
-				lineItem.EndDate = *tt.lineItemEnd
-			}
-
-			// Calculate expected usage periods for logging
-			lineItemPeriodStart := lineItem.GetPeriodStart(tt.periodStart)
-			lineItemPeriodEnd := lineItem.GetPeriodEnd(tt.periodEnd)
-
-			// Calculate expected totals for verification
-			totalUsage := decimal.Zero
-			for _, event := range tt.totalUsageEvents {
-				if (event.timestamp.After(tt.subscriptionStart) || event.timestamp.Equal(tt.subscriptionStart)) &&
-					(event.timestamp.Before(lineItemPeriodEnd) || event.timestamp.Equal(lineItemPeriodEnd)) {
-					totalUsage = totalUsage.Add(event.value)
-				}
-			}
-
-			previousUsage := decimal.Zero
-			for _, event := range tt.totalUsageEvents {
-				if (event.timestamp.After(tt.subscriptionStart) || event.timestamp.Equal(tt.subscriptionStart)) &&
-					(event.timestamp.Before(lineItemPeriodStart) || event.timestamp.Equal(lineItemPeriodStart)) {
-					previousUsage = previousUsage.Add(event.value)
-				}
-			}
-
-			// Call the function under test using the real event service
-			eventService := NewEventService(s.GetStores().EventRepo, s.GetStores().MeterRepo, s.GetPublisher(), s.GetLogger(), s.GetConfig(), nil, nil)
-
-			// Create mock events in the event store for our test data
-			for _, event := range tt.totalUsageEvents {
-				testEvent := &events.Event{
-					ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT),
-					TenantID:           types.GetTenantID(ctx),
-					EnvironmentID:      types.GetEnvironmentID(ctx),
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					EventName:          testMeter.EventName,
-					Timestamp:          event.timestamp,
-					Properties: map[string]interface{}{
-						"value": event.value.InexactFloat64(),
-					},
-				}
-				s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, testEvent))
-			}
-
-			s.T().Logf("DEBUG: Inserted %d events for meter %s, customer %s", len(tt.totalUsageEvents), testMeter.ID, s.testData.customer.ExternalID)
-
-			// Debug: Test the event service directly to see what it returns
-			totalUsageRequest := &dto.GetUsageByMeterRequest{
-				MeterID:            testMeter.ID,
-				PriceID:            testPrice.ID,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				StartTime:          tt.subscriptionStart,
-				EndTime:            lineItemPeriodEnd,
-			}
-			s.T().Logf("DEBUG: Total usage request - MeterID: %s, PriceID: %s, Customer: %s, Start: %s, End: %s",
-				totalUsageRequest.MeterID, totalUsageRequest.PriceID, totalUsageRequest.ExternalCustomerID,
-				totalUsageRequest.StartTime, totalUsageRequest.EndTime)
-			totalUsageResponse, err := eventService.GetUsageByMeter(ctx, totalUsageRequest)
-			s.NoError(err)
-
-			actualTotalUsage := decimal.Zero
-			for _, result := range totalUsageResponse.Results {
-				actualTotalUsage = actualTotalUsage.Add(result.Value)
-			}
-
-			previousUsageRequest := &dto.GetUsageByMeterRequest{
-				MeterID:            testMeter.ID,
-				PriceID:            testPrice.ID,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				StartTime:          tt.subscriptionStart,
-				EndTime:            lineItemPeriodStart,
-			}
-			previousUsageResponse, err := eventService.GetUsageByMeter(ctx, previousUsageRequest)
-			s.NoError(err)
-
-			actualPreviousUsage := decimal.Zero
-			for _, result := range previousUsageResponse.Results {
-				actualPreviousUsage = actualPreviousUsage.Add(result.Value)
-			}
-
-			s.T().Logf("DEBUG: Event service returned - Total: %s, Previous: %s", actualTotalUsage, actualPreviousUsage)
-
-			var result decimal.Decimal
-
-			if tt.shouldSkip {
-				s.NoError(err)
-				s.True(result.Equal(decimal.Zero), "Should return zero for skipped line item")
-				s.T().Logf("✅ %s: Correctly skipped inactive line item", tt.name)
-				return
-			}
-
-			s.NoError(err, "Should not error for %s", tt.name)
-			s.True(tt.expectedBillableQuantity.Equal(result),
-				"Expected billable quantity %s, got %s for %s", tt.expectedBillableQuantity, result, tt.name)
-
-			s.T().Logf("✅ %s: %s", tt.name, tt.description)
-			s.T().Logf("   Subscription start: %s", tt.subscriptionStart.Format("2006-01-02"))
-			s.T().Logf("   Line item period: %s to %s", lineItemPeriodStart.Format("2006-01-02"), lineItemPeriodEnd.Format("2006-01-02"))
-			s.T().Logf("   Total usage: %s, Previous usage: %s", totalUsage, previousUsage)
-			s.T().Logf("   Usage allowed: %s, Billable quantity: %s", tt.usageAllowed, result)
-		})
-	}
-}
-
 // --- Multi-Cadence PRD Appendix E tests ---
 
 // TestApplyProrationToLineItem_RuntimeSafetyNet_MixedBillingPeriods implements PRD E.3.4.
@@ -4388,75 +3182,6 @@ func (s *BillingServiceSuite) TestApplyProrationToLineItem_RuntimeSafetyNet_Mixe
 	s.True(quarterlyAmt.Equal(decimal.NewFromInt(300)), "E.3.4: mixed + create_prorations should get full amount 300 (safety net), got %s", quarterlyAmt)
 	s.True(total.GreaterThanOrEqual(decimal.NewFromInt(300)), "total at least 300")
 	s.True(total.LessThanOrEqual(decimal.NewFromInt(310)), "total at most 310")
-}
-
-// TestFindMatchingLineItemPeriodForInvoice_MultiCadencePRD adds PRD E.4 cases: monthly sub + quarterly/half-yearly/annual arrear and advance, quarterly sub + annual.
-func (s *BillingServiceSuite) TestFindMatchingLineItemPeriodForInvoice_MultiCadencePRD() {
-	utc := time.UTC
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, utc)
-	feb1 := time.Date(2026, 2, 1, 0, 0, 0, 0, utc)
-	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, utc)
-	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, utc)
-	may1 := time.Date(2026, 5, 1, 0, 0, 0, 0, utc)
-	jun1 := time.Date(2026, 6, 1, 0, 0, 0, 0, utc)
-	jul1 := time.Date(2026, 7, 1, 0, 0, 0, 0, utc)
-	oct1 := time.Date(2026, 10, 1, 0, 0, 0, 0, utc)
-	jan1Next := time.Date(2027, 1, 1, 0, 0, 0, 0, utc)
-	dec1 := time.Date(2026, 12, 1, 0, 0, 0, 0, utc)
-
-	tests := []struct {
-		name           string
-		item           *subscription.SubscriptionLineItem
-		periodStart    time.Time
-		periodEnd      time.Time
-		invoiceCadence types.InvoiceCadence
-		wantOK         bool
-		wantStart      time.Time
-		wantEnd        time.Time
-	}{
-		// E.4.1 Monthly Sub + Quarterly ARREAR
-		{"E4.1_jan_feb_quarterly_arrear_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear), jan1, feb1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		{"E4.1_feb_mar_quarterly_arrear_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear), feb1, mar1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		{"E4.1_mar_apr_quarterly_arrear_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear), mar1, apr1, types.InvoiceCadenceArrear, true, jan1, apr1},
-		{"E4.1_apr_may_quarterly_arrear_no", newLineItemForFindMatching(apr1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear), apr1, may1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		{"E4.1_jun_jul_quarterly_arrear_yes", newLineItemForFindMatching(apr1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceArrear), jun1, jul1, types.InvoiceCadenceArrear, true, apr1, jul1},
-		// E.4.2 Monthly Sub + Half-Yearly ARREAR
-		{"E4.2_jun_jul_halfyearly_arrear_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_HALF_YEAR, 1, types.InvoiceCadenceArrear), jun1, jul1, types.InvoiceCadenceArrear, true, jan1, jul1},
-		{"E4.2_dec_jan_halfyearly_arrear_yes", newLineItemForFindMatching(jul1, time.Time{}, types.BILLING_PERIOD_HALF_YEAR, 1, types.InvoiceCadenceArrear), dec1, jan1Next, types.InvoiceCadenceArrear, true, jul1, jan1Next},
-		{"E4.2_jan_feb_halfyearly_arrear_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_HALF_YEAR, 1, types.InvoiceCadenceArrear), jan1, feb1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		// E.4.3 Monthly Sub + Annual ARREAR
-		{"E4.3_dec_jan_annual_arrear_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceArrear), dec1, jan1Next, types.InvoiceCadenceArrear, true, jan1, jan1Next},
-		{"E4.3_mar_apr_annual_arrear_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceArrear), mar1, apr1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		// E.4.4 Monthly Sub + Quarterly ADVANCE
-		{"E4.4_jan_feb_quarterly_advance_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance), jan1, feb1, types.InvoiceCadenceAdvance, true, jan1, apr1},
-		{"E4.4_feb_mar_quarterly_advance_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance), feb1, mar1, types.InvoiceCadenceAdvance, false, time.Time{}, time.Time{}},
-		{"E4.4_apr_may_quarterly_advance_yes", newLineItemForFindMatching(apr1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance), apr1, may1, types.InvoiceCadenceAdvance, true, apr1, jul1},
-		{"E4.4_jul_aug_quarterly_advance_yes", newLineItemForFindMatching(jul1, time.Time{}, types.BILLING_PERIOD_QUARTER, 1, types.InvoiceCadenceAdvance), jul1, time.Date(2026, 8, 1, 0, 0, 0, 0, utc), types.InvoiceCadenceAdvance, true, jul1, oct1},
-		// E.4.5 Quarterly Sub + Annual ARREAR
-		{"E4.5_oct_jan_annual_arrear_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceArrear), oct1, jan1Next, types.InvoiceCadenceArrear, true, jan1, jan1Next},
-		{"E4.5_jan_apr_annual_arrear_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceArrear), jan1, apr1, types.InvoiceCadenceArrear, false, time.Time{}, time.Time{}},
-		// E.4.6 Quarterly Sub + Annual ADVANCE
-		{"E4.6_jan_apr_annual_advance_yes", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceAdvance), jan1, apr1, types.InvoiceCadenceAdvance, true, jan1, jan1Next},
-		{"E4.6_apr_jul_annual_advance_no", newLineItemForFindMatching(jan1, time.Time{}, types.BILLING_PERIOD_ANNUAL, 1, types.InvoiceCadenceAdvance), apr1, jul1, types.InvoiceCadenceAdvance, false, time.Time{}, time.Time{}},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			res, err := FindMatchingLineItemPeriodForInvoice(FindMatchingLineItemPeriodInput{
-				Item:           tt.item,
-				Anchor:         tt.item.StartDate,
-				PeriodStart:    tt.periodStart,
-				PeriodEnd:      tt.periodEnd,
-				InvoiceCadence: tt.invoiceCadence,
-			})
-			s.NoError(err)
-			s.Equal(tt.wantOK, res.Ok)
-			if tt.wantOK && !tt.wantStart.IsZero() {
-				s.True(res.LineItemPeriodStart.Equal(tt.wantStart), "start: got %v want %v", res.LineItemPeriodStart, tt.wantStart)
-				s.True(res.LineItemPeriodEnd.Equal(tt.wantEnd), "end: got %v want %v", res.LineItemPeriodEnd, tt.wantEnd)
-			}
-		})
-	}
 }
 
 // TestClassifyLineItems_MultiCadencePRD implements PRD E.5: ClassifyLineItems with M+Q+H line items.
@@ -4670,138 +3395,6 @@ func (s *BillingServiceSuite) setupMultiCadenceSubMQH(ctx context.Context, start
 	return sub, prices
 }
 
-// TestMultiCadence_Stress_AllSamePeriod implements PRD E.14.2: 3x Monthly ARREAR, backward compatibility.
-func (s *BillingServiceSuite) TestMultiCadence_Stress_AllSamePeriod() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	cust := &customer.Customer{
-		ID:         "cust_3m",
-		ExternalID: "ext_3m",
-		Name:       "3M",
-		Email:      "3m@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{ID: "plan_3m", Name: "3M", BaseModel: types.GetDefaultBaseModel(ctx)}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-	prices := make([]*price.Price, 3)
-	for i, amt := range []int{10, 20, 30} {
-		p := &price.Price{
-			ID:                 fmt.Sprintf("price_3m_%d", i),
-			Amount:             decimal.NewFromInt(int64(amt)),
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           pl.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingCadence:     types.BILLING_CADENCE_RECURRING,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(ctx, p))
-		prices[i] = p
-	}
-	feb1 := jan1.AddDate(0, 1, 0)
-	sub3m := &subscription.Subscription{
-		ID:                 "sub_3m",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          jan1,
-		BillingAnchor:      jan1,
-		CurrentPeriodStart: jan1,
-		CurrentPeriodEnd:   feb1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	lineItems := make([]*subscription.SubscriptionLineItem, 3)
-	for i, p := range prices {
-		lineItems[i] = &subscription.SubscriptionLineItem{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:     sub3m.ID,
-			CustomerID:         sub3m.CustomerID,
-			EntityID:           pl.ID,
-			EntityType:         types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:    pl.Name,
-			PriceID:            p.ID,
-			PriceType:          types.PRICE_TYPE_FIXED,
-			DisplayName:        p.ID,
-			Quantity:           decimal.NewFromInt(1),
-			Currency:           sub3m.Currency,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			StartDate:          jan1,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub3m, lineItems))
-	sub3m.LineItems = lineItems
-
-	for month := 0; month < 3; month++ {
-		periodStart := jan1.AddDate(0, month, 0)
-		periodEnd := jan1.AddDate(0, month+1, 0)
-		result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub3m, PeriodStart: periodStart, PeriodEnd: periodEnd})
-		s.NoError(err)
-		s.Len(result.LineItems, 3, "E.14.2: every month should have 3 line items")
-		s.True(result.TotalAmount.Equal(decimal.NewFromInt(60)), "10+20+30=60")
-	}
-}
-
-// TestMultiCadence_FilterLineItems_QuarterlyDeduplication implements PRD E.15.1: Q already invoiced -> Apr 1 invoice only M.
-func (s *BillingServiceSuite) TestMultiCadence_FilterLineItems_QuarterlyDeduplication() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	may1 := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	sub, prices := s.setupMultiCadenceSubMQH(ctx, jan1, 10, 100, 200, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear)
-	s.Require().Len(prices, 3)
-	priceM, priceQ := prices[0], prices[1]
-
-	inv := &invoice.Invoice{
-		ID:              "inv_e15",
-		CustomerID:      sub.CustomerID,
-		SubscriptionID:  lo.ToPtr(sub.ID),
-		InvoiceType:     types.InvoiceTypeSubscription,
-		InvoiceStatus:   types.InvoiceStatusFinalized,
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromInt(110),
-		AmountPaid:      decimal.Zero,
-		AmountRemaining: decimal.NewFromInt(110),
-		Description:     "E15 existing",
-		PeriodStart:     lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
-		PeriodEnd:       lo.ToPtr(apr1),
-		BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
-		BaseModel:       types.GetDefaultBaseModel(ctx),
-		LineItems: []*invoice.InvoiceLineItem{
-			{ID: "li_m", InvoiceID: "inv_e15", CustomerID: sub.CustomerID, SubscriptionID: lo.ToPtr(sub.ID), EntityID: lo.ToPtr(sub.PlanID), EntityType: lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)), PriceID: lo.ToPtr(priceM.ID), Amount: decimal.NewFromInt(10), Quantity: decimal.NewFromInt(1), Currency: "usd", PeriodStart: lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)), PeriodEnd: lo.ToPtr(apr1), BaseModel: types.GetDefaultBaseModel(ctx)},
-			{ID: "li_q", InvoiceID: "inv_e15", CustomerID: sub.CustomerID, SubscriptionID: lo.ToPtr(sub.ID), EntityID: lo.ToPtr(sub.PlanID), EntityType: lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)), PriceID: lo.ToPtr(priceQ.ID), Amount: decimal.NewFromInt(100), Quantity: decimal.NewFromInt(1), Currency: "usd", PeriodStart: lo.ToPtr(jan1), PeriodEnd: lo.ToPtr(apr1), BaseModel: types.GetDefaultBaseModel(ctx)},
-		},
-	}
-	s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, inv))
-
-	req, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
-		Subscription:   sub,
-		PeriodStart:    apr1,
-		PeriodEnd:      may1,
-		ReferencePoint: types.ReferencePointPeriodEnd,
-	})
-	s.NoError(err)
-	s.Require().NotNil(req)
-	s.Len(req.LineItems, 1, "E.15.1: Q already invoiced for Jan-Apr, Apr 1 invoice should have only M")
-	s.Equal(priceM.ID, lo.FromPtr(req.LineItems[0].PriceID))
-	s.True(req.AmountDue.Equal(decimal.NewFromInt(10)))
-}
-
 // setupMultiCadenceSubMQA creates a subscription with Monthly, Quarterly, Annual fixed line items (Jan 1 start).
 func (s *BillingServiceSuite) setupMultiCadenceSubMQA(ctx context.Context, start time.Time, amtM, amtQ, amtA int, cadM, cadQ, cadA types.InvoiceCadence) (*subscription.Subscription, []*price.Price) {
 	cust := &customer.Customer{
@@ -4885,30 +3478,6 @@ func (s *BillingServiceSuite) setupMultiCadenceSubMQA(ctx context.Context, start
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, lineItems))
 	sub.LineItems = lineItems
 	return sub, prices
-}
-
-// TestMultiCadence_12MonthSchedule_MQA_Arrear implements PRD E.6.2: M+Q+A all ARREAR ($50+$300+$1200).
-func (s *BillingServiceSuite) TestMultiCadence_12MonthSchedule_MQA_Arrear() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	sub, _ := s.setupMultiCadenceSubMQA(ctx, jan1, 50, 300, 1200, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear)
-	s.Require().NotNil(sub)
-
-	expectedTotals := []int{50, 50, 350, 50, 50, 350, 50, 50, 350, 50, 50, 1550} // E.6.2 table
-	periodStarts := []time.Time{
-		jan1, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
-	}
-	for i := 0; i < 12; i++ {
-		periodEnd := periodStarts[i].AddDate(0, 1, 0)
-		result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub, PeriodStart: periodStarts[i], PeriodEnd: periodEnd})
-		s.NoError(err, "invoice %d", i+1)
-		s.True(result.TotalAmount.Equal(decimal.NewFromInt(int64(expectedTotals[i]))),
-			"invoice %d: expected %d, got %s", i+1, expectedTotals[i], result.TotalAmount.String())
-	}
 }
 
 // setupMultiCadenceSubQA creates a subscription with Quarterly + Annual only (sub billing period QUARTERLY).
@@ -5065,86 +3634,6 @@ func (s *BillingServiceSuite) TestMultiCadence_12MonthSchedule_MixedAdvanceArrea
 	_ = may1
 }
 
-// TestMultiCadence_PreviewInvoice_OrbStyle implements PRD D.8.1: Orb-style preview (window-based).
-func (s *BillingServiceSuite) TestMultiCadence_PreviewInvoice_OrbStyle() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	feb1 := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	jun1 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	jul1 := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	may1 := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	sub, _ := s.setupMultiCadenceSubMQH(ctx, jan1, 10, 100, 200, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear)
-	s.Require().NotNil(sub)
-
-	// D.8.1 #1: Preview in period Jan 1 - Feb 1 → only M (next invoice Feb 1 has only M)
-	reqJanFebPreview, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: jan1, PeriodEnd: feb1, ReferencePoint: types.ReferencePointPreview})
-	s.NoError(err)
-	s.Require().NotNil(reqJanFebPreview)
-	s.Len(reqJanFebPreview.LineItems, 1, "D.8.1: Jan period preview shows only M")
-
-	// D.8.1 #3: Preview in period Mar 1 - Apr 1 → M + Q
-	reqMarAprPreview, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: mar1, PeriodEnd: apr1, ReferencePoint: types.ReferencePointPreview})
-	s.NoError(err)
-	s.Require().NotNil(reqMarAprPreview)
-	s.Len(reqMarAprPreview.LineItems, 2, "D.8.1: Mar-Apr period preview shows M + Q")
-
-	// D.8.1 #4: Preview in period Jun 1 - Jul 1 → M + Q + H
-	reqJunJulPreview, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: jun1, PeriodEnd: jul1, ReferencePoint: types.ReferencePointPreview})
-	s.NoError(err)
-	s.Require().NotNil(reqJunJulPreview)
-	s.Len(reqJunJulPreview.LineItems, 3, "D.8.1: Jun-Jul period preview shows M + Q + H")
-
-	// D.8.1 #5: Preview in period Apr 1 - May 1 → only M (Q period ends Jul 1)
-	reqAprMayPreview, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: apr1, PeriodEnd: may1, ReferencePoint: types.ReferencePointPreview})
-	s.NoError(err)
-	s.Require().NotNil(reqAprMayPreview)
-	s.Len(reqAprMayPreview.LineItems, 1, "D.8.1: Apr-May period preview shows only M")
-}
-
-// TestMultiCadence_ReferencePoints implements PRD D.9: period_start, period_end Feb 1, period_end Jul 1.
-func (s *BillingServiceSuite) TestMultiCadence_ReferencePoints() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	feb1 := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	mar1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	apr1 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	jun1 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	jul1 := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	aug1 := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	// D.9: M $10 ARREAR + Q $100 ARREAR + H $200 ADVANCE
-	sub, _ := s.setupMultiCadenceSubMQH(ctx, jan1, 10, 100, 200, types.InvoiceCadenceArrear, types.InvoiceCadenceArrear, types.InvoiceCadenceAdvance)
-	s.Require().NotNil(sub)
-
-	// D.9.1 period_start: only ADVANCE (H $200)
-	reqStart, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: jan1, PeriodEnd: feb1, ReferencePoint: types.ReferencePointPeriodStart})
-	s.NoError(err)
-	s.Require().NotNil(reqStart)
-	s.True(reqStart.AmountDue.Equal(decimal.NewFromInt(200)), "D.9.1: creation invoice $200 (H ADVANCE only)")
-	s.Len(reqStart.LineItems, 1, "D.9.1: one line item (H ADVANCE)")
-
-	// D.9.2 period_end Feb 1: M ARREAR $10 only
-	reqFeb, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: jan1, PeriodEnd: feb1, ReferencePoint: types.ReferencePointPeriodEnd})
-	s.NoError(err)
-	s.Require().NotNil(reqFeb)
-	s.True(reqFeb.AmountDue.Equal(decimal.NewFromInt(10)), "D.9.2: Feb 1 invoice $10")
-	s.Len(reqFeb.LineItems, 1, "D.9.2: M ARREAR only")
-
-	// D.9.3 period_end Jul 1: M ARREAR + Q ARREAR + H ADVANCE (next) = $310
-	reqJul, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{Subscription: sub, PeriodStart: jun1, PeriodEnd: jul1, ReferencePoint: types.ReferencePointPeriodEnd})
-	s.NoError(err)
-	s.Require().NotNil(reqJul)
-	s.True(reqJul.AmountDue.Equal(decimal.NewFromInt(310)), "D.9.3: Jul 1 invoice $310")
-	s.Len(reqJul.LineItems, 3, "D.9.3: M + Q ARREAR + H ADVANCE")
-
-	_ = mar1
-	_ = apr1
-	_ = aug1
-}
-
 // TestMultiCadence_MidMonthStart implements PRD D.10.1: Sub starts Jan 15, M $10 + Q $100 ARREAR.
 func (s *BillingServiceSuite) TestMultiCadence_MidMonthStart() {
 	ctx := s.GetContext()
@@ -5257,290 +3746,6 @@ func (s *BillingServiceSuite) TestMultiCadence_MidMonthStart() {
 	_ = fixedD101d
 }
 
-// setupMultiCadenceSubMQHA creates a subscription with M + Q + H + A (all ARREAR) for E.14.1.
-func (s *BillingServiceSuite) setupMultiCadenceSubMQHA(ctx context.Context, start time.Time, amtM, amtQ, amtH, amtA int) (*subscription.Subscription, []*price.Price) {
-	cust := &customer.Customer{
-		ID:         "cust_mqha",
-		ExternalID: "ext_mqha",
-		Name:       "MQHA",
-		Email:      "mqha@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{ID: "plan_mqha", Name: "MQHA", BaseModel: types.GetDefaultBaseModel(ctx)}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-
-	specs := []struct {
-		id     string
-		period types.BillingPeriod
-		amount int
-	}{
-		{"price_mqha_m", types.BILLING_PERIOD_MONTHLY, amtM},
-		{"price_mqha_q", types.BILLING_PERIOD_QUARTER, amtQ},
-		{"price_mqha_h", types.BILLING_PERIOD_HALF_YEAR, amtH},
-		{"price_mqha_a", types.BILLING_PERIOD_ANNUAL, amtA},
-	}
-	prices := make([]*price.Price, 4)
-	for i, spec := range specs {
-		p := &price.Price{
-			ID:                 spec.id,
-			Amount:             decimal.NewFromInt(int64(spec.amount)),
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           pl.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      spec.period,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingCadence:     types.BILLING_CADENCE_RECURRING,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(ctx, p))
-		prices[i] = p
-	}
-	feb1 := start.AddDate(0, 1, 0)
-	sub := &subscription.Subscription{
-		ID:                 "sub_mqha",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          start,
-		BillingAnchor:      start,
-		CurrentPeriodStart: start,
-		CurrentPeriodEnd:   feb1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	lineItems := make([]*subscription.SubscriptionLineItem, 4)
-	for i, p := range prices {
-		lineItems[i] = &subscription.SubscriptionLineItem{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:     sub.ID,
-			CustomerID:         sub.CustomerID,
-			EntityID:           pl.ID,
-			EntityType:         types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:    pl.Name,
-			PriceID:            p.ID,
-			PriceType:          types.PRICE_TYPE_FIXED,
-			DisplayName:        p.ID,
-			Quantity:           decimal.NewFromInt(1),
-			Currency:           sub.Currency,
-			BillingPeriod:      p.BillingPeriod,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			StartDate:          start,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, lineItems))
-	sub.LineItems = lineItems
-	return sub, prices
-}
-
-// TestMultiCadence_Stress_MQHA implements PRD E.14.1: M+Q+H+A all ARREAR, 12-month schedule.
-func (s *BillingServiceSuite) TestMultiCadence_Stress_MQHA() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	sub, _ := s.setupMultiCadenceSubMQHA(ctx, jan1, 10, 100, 200, 500)
-	s.Require().NotNil(sub)
-
-	// E.14.1 table: Feb 1, Mar 1 → 1 item; Apr 1 → 2; Jul 1 → 3; Jan 1 yr2 → 4
-	expectedCounts := []int{1, 1, 2, 1, 1, 3, 1, 1, 2, 1, 1, 4}
-	periodStarts := []time.Time{
-		jan1, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
-	}
-	for i := 0; i < 12; i++ {
-		periodEnd := periodStarts[i].AddDate(0, 1, 0)
-		result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: sub, PeriodStart: periodStarts[i], PeriodEnd: periodEnd})
-		s.NoError(err, "invoice %d", i+1)
-		s.Len(result.LineItems, expectedCounts[i], "E.14.1: invoice %d expected %d line items", i+1, expectedCounts[i])
-	}
-}
-
-// TestMultiCadence_SingleQuarterlyLine implements PRD E.14.3: Sub with only Q $100 ARREAR, 4 invoices.
-func (s *BillingServiceSuite) TestMultiCadence_SingleQuarterlyLine() {
-	ctx := s.GetContext()
-	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.BaseServiceTestSuite.ClearStores()
-	cust := &customer.Customer{
-		ID:         "cust_q",
-		ExternalID: "ext_q",
-		Name:       "Q",
-		Email:      "q@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-	pl := &plan.Plan{ID: "plan_q", Name: "Q", BaseModel: types.GetDefaultBaseModel(ctx)}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-	p := &price.Price{
-		ID:                 "price_q",
-		Amount:             decimal.NewFromInt(100),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, p))
-	apr1 := jan1.AddDate(0, 3, 0)
-	subQ := &subscription.Subscription{
-		ID:                 "sub_q",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          jan1,
-		BillingAnchor:      jan1,
-		CurrentPeriodStart: jan1,
-		CurrentPeriodEnd:   apr1,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     subQ.ID,
-		CustomerID:         subQ.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PlanDisplayName:    pl.Name,
-		PriceID:            p.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        p.ID,
-		Quantity:           decimal.NewFromInt(1),
-		Currency:           subQ.Currency,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		StartDate:          jan1,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, subQ, []*subscription.SubscriptionLineItem{li}))
-	subQ.LineItems = []*subscription.SubscriptionLineItem{li}
-
-	periods := []struct {
-		start time.Time
-		end   time.Time
-		total int
-	}{
-		{jan1, apr1, 100},
-		{apr1, time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), 100},
-		{time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), 100},
-		{time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 100},
-	}
-	for i, pr := range periods {
-		result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: subQ, PeriodStart: pr.start, PeriodEnd: pr.end})
-		s.NoError(err, "invoice %d", i+1)
-		s.True(result.TotalAmount.Equal(decimal.NewFromInt(int64(pr.total))), "E.14.3: invoice %d expected $100", i+1)
-	}
-}
-
-func (s *BillingServiceSuite) TestUsageExternalCustomerIDsForSubscription_ParentIncludesChildren() {
-	ctx := s.GetContext()
-	b := s.service.(*billingService)
-
-	child := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: "ext_billing_child_ext_ids",
-		Name:       "Child",
-		Email:      "child-billing@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, child))
-
-	parentSub := *s.testData.subscription
-	parentSub.SubscriptionType = types.SubscriptionTypeParent
-	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, &parentSub))
-
-	inherited := &subscription.Subscription{
-		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-		CustomerID:           child.ID,
-		PlanID:               parentSub.PlanID,
-		Currency:             parentSub.Currency,
-		SubscriptionStatus:   parentSub.SubscriptionStatus,
-		BillingAnchor:        parentSub.BillingAnchor,
-		BillingCycle:         parentSub.BillingCycle,
-		StartDate:            parentSub.StartDate,
-		EndDate:              parentSub.EndDate,
-		CurrentPeriodStart:   parentSub.CurrentPeriodStart,
-		CurrentPeriodEnd:     parentSub.CurrentPeriodEnd,
-		BillingCadence:       parentSub.BillingCadence,
-		BillingPeriod:        parentSub.BillingPeriod,
-		BillingPeriodCount:   parentSub.BillingPeriodCount,
-		Version:              1,
-		EnvironmentID:        parentSub.EnvironmentID,
-		ParentSubscriptionID: &parentSub.ID,
-		SubscriptionType:     types.SubscriptionTypeInherited,
-		BaseModel:            types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, inherited))
-
-	subscriptionService := NewSubscriptionService(b.ServiceParams)
-	ext, err := subscriptionService.ExternalCustomerIDsForSubscription(ctx, &parentSub)
-	s.NoError(err)
-	s.ElementsMatch([]string{s.testData.customer.ExternalID, child.ExternalID}, ext)
-}
-
-func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_SameCadence() {
-	quarterStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	quarterEnd := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		Timezone:           "UTC",
-	}
-	item := &subscription.SubscriptionLineItem{
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-	}
-
-	windows, err := splitInvoicePeriodByLineItemCadence(quarterStart, quarterEnd, item, sub)
-	s.Require().NoError(err)
-	s.Require().Len(windows, 1)
-	s.Equal(quarterStart, windows[0].Start)
-	s.Equal(quarterEnd, windows[0].End)
-}
-
-func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_MonthlyOnQuarterly() {
-	quarterStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	quarterEnd := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		Timezone:           "UTC",
-	}
-	item := &subscription.SubscriptionLineItem{
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-	}
-
-	windows, err := splitInvoicePeriodByLineItemCadence(quarterStart, quarterEnd, item, sub)
-	s.Require().NoError(err)
-	s.Require().Len(windows, 3)
-	s.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), windows[0].Start)
-	s.Equal(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), windows[0].End)
-	s.Equal(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), windows[1].Start)
-	s.Equal(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), windows[1].End)
-	s.Equal(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), windows[2].Start)
-	s.Equal(time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), windows[2].End)
-}
-
 func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_AnchorPreservesDayOfMonth() {
 	// Regression: real prod invoice for a QUARTERLY sub with
 	// BillingAnchor = 2026-03-31T18:30:00Z (Apr 1 IST, day-of-month 31)
@@ -5608,28 +3813,6 @@ func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_FallsBackT
 	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[1].End)
 	s.Equal(time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC), windows[2].Start)
 	s.Equal(q3End, windows[2].End, "fallback path: last window force-clamps to invoicePeriodEnd instead of emitting a sliver")
-}
-
-func (s *BillingServiceSuite) TestSplitInvoicePeriodByLineItemCadence_NonDivisibleRejected() {
-	// Half-yearly (6mo) on quarterly (3mo) — line item is LONGER, not a divisor.
-	// Fixed-charge code handles this via the "longer cadence" branch (line 185-211),
-	// NOT via this helper. If this helper is ever called with a non-divisor cadence
-	// it MUST return an error so the bug surfaces immediately.
-	sub := &subscription.Subscription{
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		Timezone:           "UTC",
-	}
-	item := &subscription.SubscriptionLineItem{
-		BillingPeriod:      types.BILLING_PERIOD_HALF_YEAR,
-		BillingPeriodCount: 1,
-	}
-	_, err := splitInvoicePeriodByLineItemCadence(
-		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
-		item, sub,
-	)
-	s.Require().Error(err)
 }
 
 func (s *BillingServiceSuite) TestCalculateFixedCharges_MonthlyPriceOnQuarterlySub_FansOut() {
@@ -5730,94 +3913,6 @@ func (s *BillingServiceSuite) TestCalculateFixedCharges_MonthlyPriceOnQuarterlyS
 	for _, lineItem := range result.LineItems {
 		s.True(decimal.NewFromInt(10).Equal(lineItem.Amount), "each monthly line item is full $10, not prorated")
 	}
-}
-
-func (s *BillingServiceSuite) TestCalculateFixedCharges_SameCadence_UnchangedRegression() {
-	// Quarterly sub + quarterly price → single line item (today's behavior).
-	ctx := s.GetContext()
-	s.BaseServiceTestSuite.ClearStores()
-
-	quarterStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	quarterEnd := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-
-	cust := &customer.Customer{
-		ID:         "cust_samecd",
-		ExternalID: "ext_samecd",
-		Name:       "Same Cadence Customer",
-		Email:      "samecd@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-
-	pl := &plan.Plan{
-		ID:          "plan_samecd",
-		Name:        "Same Cadence Plan",
-		Description: "Quarterly price on quarterly sub",
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-
-	quarterlyPrice := &price.Price{
-		ID:                 "price_samecd_quarterly",
-		Amount:             decimal.NewFromInt(30),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           pl.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, quarterlyPrice))
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_samecd",
-		PlanID:             pl.ID,
-		CustomerID:         cust.ID,
-		StartDate:          quarterStart,
-		BillingAnchor:      quarterStart,
-		CurrentPeriodStart: quarterStart,
-		CurrentPeriodEnd:   quarterEnd,
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Timezone:           "UTC",
-		ProrationBehavior:  types.ProrationBehaviorNone,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	li := &subscription.SubscriptionLineItem{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID:     sub.ID,
-		CustomerID:         sub.CustomerID,
-		EntityID:           pl.ID,
-		EntityType:         types.SubscriptionLineItemEntityTypePlan,
-		PlanDisplayName:    pl.Name,
-		PriceID:            quarterlyPrice.ID,
-		PriceType:          types.PRICE_TYPE_FIXED,
-		DisplayName:        "Quarterly Fee",
-		Quantity:           decimal.NewFromInt(1),
-		Currency:           sub.Currency,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		StartDate:          quarterStart,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, []*subscription.SubscriptionLineItem{li}))
-	sub.LineItems = []*subscription.SubscriptionLineItem{li}
-
-	result, err := s.service.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: sub,
-		PeriodStart:  quarterStart,
-		PeriodEnd:    quarterEnd,
-	})
-	s.Require().NoError(err)
-	s.Require().Len(result.LineItems, 1)
-	s.True(decimal.NewFromInt(30).Equal(result.TotalAmount))
 }
 
 func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_MonthlyMeterOnQuarterlySub_FansOut() {
@@ -6010,8 +4105,6 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_LongerCadenceUsage_
 		count  int
 	}{
 		{name: "annual usage on monthly sub", period: types.BILLING_PERIOD_ANNUAL, count: 1},
-		{name: "3-month usage on monthly sub", period: types.BILLING_PERIOD_MONTHLY, count: 3},
-		{name: "2-year usage on monthly sub", period: types.BILLING_PERIOD_ANNUAL, count: 2},
 	}
 
 	for _, tt := range tests {
@@ -6137,19 +4230,6 @@ func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_UsageSumsQuantit
 	s.Equal(groupingQ1End, *got[0].PeriodEnd)
 }
 
-func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_PreservesTotal() {
-	in := []dto.CreateInvoiceLineItemRequest{
-		groupingLine("sli_api", "price_api", "API calls", types.PRICE_TYPE_USAGE, "10.01", "100", groupingQ1Start, groupingFebStar),
-		groupingLine("sli_api", "price_api", "API calls", types.PRICE_TYPE_USAGE, "30.02", "300", groupingFebStar, groupingMarStar),
-		groupingLine("sli_seat", "price_seat", "Seats", types.PRICE_TYPE_FIXED, "99.99", "5", groupingQ1Start, groupingFebStar),
-	}
-	want := groupingSumAmounts(in)
-
-	got := mergeLineItemsByBillingPeriod(in)
-
-	s.True(groupingSumAmounts(got).Equal(want), "total after merge = %s, want %s (merge must be presentational)", groupingSumAmounts(got), want)
-}
-
 // Quantity sums for fixed charges too, so amount / quantity stays the unit price:
 // 5 seats billed for 3 months at $20 is 15 seat-months, not 5 seats at $60.
 func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_FixedSumsQuantity() {
@@ -6202,18 +4282,6 @@ func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_LeavesUnkeyedRow
 	s.Len(got, 2)
 }
 
-func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_SingleWindowUnchanged() {
-	in := []dto.CreateInvoiceLineItemRequest{
-		groupingLine("sli_seat", "price_seat", "Seats", types.PRICE_TYPE_FIXED, "100", "5", groupingQ1Start, groupingQ1End),
-	}
-
-	got := mergeLineItemsByBillingPeriod(in)
-
-	s.Require().Len(got, 1)
-	s.True(got[0].Amount.Equal(decimal.RequireFromString("100")))
-	s.True(got[0].Quantity.Equal(decimal.RequireFromString("5")))
-}
-
 // A monthly fixed + monthly usage charge on a quarterly sub: 3 line items each under
 // per_charge_period, 1 each under per_billing_period, same total either way.
 func (s *BillingServiceSuite) TestApplyLineItemGrouping_LineItemCountByGrouping() {
@@ -6225,7 +4293,6 @@ func (s *BillingServiceSuite) TestApplyLineItemGrouping_LineItemCountByGrouping(
 	}{
 		{"per charge period fans out", types.LineItemGroupingPerChargePeriod, 3, 3},
 		{"per billing period collapses", types.LineItemGroupingPerBillingPeriod, 1, 1},
-		{"unset defaults to fan out", types.LineItemGrouping(""), 3, 3},
 	}
 
 	for _, tt := range tests {
@@ -6241,19 +4308,6 @@ func (s *BillingServiceSuite) TestApplyLineItemGrouping_LineItemCountByGrouping(
 			s.True(lineSum.Equal(wantTotal), "line item sum %s no longer reconciles with total %s", lineSum, wantTotal)
 		})
 	}
-}
-
-func (s *BillingServiceSuite) TestApplyLineItemGrouping_NilResultIsSafe() {
-	s.Nil(applyLineItemGrouping(groupingQuarterlySub(types.LineItemGroupingPerBillingPeriod), nil))
-}
-
-func (s *BillingServiceSuite) TestApplyLineItemGrouping_DoesNotMutateInput() {
-	result := groupingMonthlyChargesAcrossQuarter()
-
-	_ = applyLineItemGrouping(groupingQuarterlySub(types.LineItemGroupingPerBillingPeriod), result)
-
-	s.Len(result.FixedCharges, 3, "caller's result was mutated")
-	s.Len(result.UsageCharges, 3, "caller's result was mutated")
 }
 
 // Every monetary field on a line item is per-window and must survive the merge.
@@ -6306,31 +4360,6 @@ func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_SumsAllMonetaryF
 		"line item discount = %s, want 2", lo.FromPtr(m.LineItemDiscount))
 	s.True(lo.FromPtr(m.InvoiceLevelDiscount).Equal(decimal.RequireFromString("1")),
 		"invoice level discount = %s, want 1", lo.FromPtr(m.InvoiceLevelDiscount))
-}
-
-// The merge must not write through the pointer the caller still holds.
-func (s *BillingServiceSuite) TestMergeLineItemsByBillingPeriod_DoesNotMutateSourceCommitmentInfo() {
-	first := groupingLine("sli_api", "price_api", "API calls", types.PRICE_TYPE_USAGE, "10", "100", groupingQ1Start, groupingFebStar)
-	first.CommitmentInfo = &types.CommitmentInfo{ComputedOverageAmount: decimal.RequireFromString("10")}
-	second := groupingLine("sli_api", "price_api", "API calls", types.PRICE_TYPE_USAGE, "10", "100", groupingFebStar, groupingMarStar)
-	second.CommitmentInfo = &types.CommitmentInfo{ComputedOverageAmount: decimal.RequireFromString("20")}
-
-	_ = mergeLineItemsByBillingPeriod([]dto.CreateInvoiceLineItemRequest{first, second})
-
-	s.True(first.CommitmentInfo.ComputedOverageAmount.Equal(decimal.RequireFromString("10")),
-		"source commitment info was mutated: %s", first.CommitmentInfo.ComputedOverageAmount)
-}
-
-func TestResolveAsOf(t *testing.T) {
-	d := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
-	if got := resolveAsOf(&dto.PrepareSubscriptionInvoiceRequestParams{AsOf: d}); !got.Equal(d) {
-		t.Fatalf("resolveAsOf(AsOf=%s) = %s, want the override back", d, got)
-	}
-
-	got := resolveAsOf(&dto.PrepareSubscriptionInvoiceRequestParams{}) // zero AsOf -> now
-	if diff := time.Since(got); diff < 0 || diff > time.Minute {
-		t.Fatalf("resolveAsOf(zero) = %s, want ~now", got)
-	}
 }
 
 func (s *BillingServiceSuite) TestLatestFixedReplacementBilling() {

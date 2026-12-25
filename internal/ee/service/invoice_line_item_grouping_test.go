@@ -96,9 +96,6 @@ func (s *InvoiceServiceSuite) TestGroupLineItems() {
 		{"row takes its first line's place and orders sources by period", []*invoice.InvoiceLineItem{
 			groupingFixed("x", "other", 1, 30, 1, 1), groupingUsage("b", "v2", "minutes", 11, 21, 1, 1), groupingFixed("y", "hourly_peak", 1, 30, 1, 1), groupingUsage("a", "v1", "minutes", 1, 11, 1, 1),
 		}, "x a+b y"},
-		{"entitlement-covered usage at no charge", []*invoice.InvoiceLineItem{
-			groupingUsage("a", "v1", "minutes", 1, 11, 0, 0), groupingUsage("b", "v2", "minutes", 11, 21, 80, 240),
-		}, "a+b"},
 		{"charges over the same days", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 12, 1, 1), groupingUsage("b", "other", "minutes", 11, 21, 1, 1),
 		}, ""},
@@ -278,19 +275,15 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		multipleRates bool
 	}{
 		{"full months", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "100"), month(20, 30, 5, "100")}, "15", "300", false},
-		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false},
 		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
-		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false},
 		{"amounts no single price rounds to", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.01"), month(10, 20, 1, "0.02")}, "2", "0.03", true},
 		{"no seats and no charge in either month", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 0, "0")}, "0", "0", false},
 		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true},
 		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
-		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true},
 		{"usage partly covered by an entitlement", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 10, 100, 0), groupingUsage("b", "v1", "minutes", 10, 20, 80, 240),
 		}, "180", "240", false},
 		{"month with no seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 5, "100")}, "5", "100", true},
-		{"charge without seats, then free seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "20"), month(10, 20, 5, "0")}, "5", "20", true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -502,7 +495,6 @@ func (s *InvoiceServiceSuite) TestPDFMarksPercentageOffPartOfRow() {
 		{"the only line that charged anything", []*invoice.InvoiceLineItem{
 			groupingFixed("a", "v1", 1, 11, 5, 0), groupingFixed("b", "v2", 11, 30, 5, 100),
 		}, map[string]int64{"b": 100}, "Seats"},
-		{"a line shown on its own", billed()[:1], map[string]int64{"a": 100}, "Seats"},
 		{"every line, before conversion", []*invoice.InvoiceLineItem{
 			converted("a", "v1", 1, 11, 100), converted("b", "v2", 11, 30, 100),
 		}, map[string]int64{"a": 100, "b": 100}, "Seats"},

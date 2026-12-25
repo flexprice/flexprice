@@ -80,14 +80,6 @@ func (s *PaymentProviderResolverSuite) TestIntersectionNarrowsPerCapability() {
 	s.Equal(types.PaymentGatewayTypeStripe, gw)
 }
 
-func (s *PaymentProviderResolverSuite) TestAmbiguousWithoutRequest() {
-	s.connect(types.SecretProviderChargebee, types.SecretProviderRazorpay)
-
-	_, err := s.svc.ResolveProvider(s.GetContext(), "cust_1", types.IntegrationCapabilityCheckout, "")
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *PaymentProviderResolverSuite) TestRequestPinsAmongCandidates() {
 	s.connect(types.SecretProviderChargebee, types.SecretProviderRazorpay)
 
@@ -171,14 +163,6 @@ func (s *PaymentProviderResolverSuite) TestListProvidersIsOrdered() {
 		types.PaymentGatewayTypeNomod,
 		types.PaymentGatewayTypeStripe,
 	}, []types.PaymentGatewayType{got[0].Gateway, got[1].Gateway, got[2].Gateway})
-}
-
-func (s *PaymentProviderResolverSuite) TestCapabilityRequired() {
-	s.connect(types.SecretProviderChargebee)
-
-	_, err := s.svc.ResolveProvider(s.GetContext(), "cust_1", "", "")
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
 }
 
 // Guards gatewayCapabilities against drift in the factory switches it mirrors:

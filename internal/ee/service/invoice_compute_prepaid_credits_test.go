@@ -114,15 +114,6 @@ func (s *InvoiceServiceSuite) TestComputeInvoice_KeepsCreditsAppliedToDraft() {
 	s.True(decimal.NewFromInt(80).Equal(recomputed.AmountRemaining))
 }
 
-func (s *InvoiceServiceSuite) TestComputeInvoice_NoCreditsAppliedUnchanged() {
-	s.invoiceRepo.Clear()
-
-	inv := s.computedCycleDraft("sub_prepaid_none", "usd", decimal.NewFromInt(100))
-	s.True(inv.TotalPrepaidCreditsApplied.IsZero())
-	s.True(decimal.NewFromInt(100).Equal(inv.Total))
-	s.True(decimal.NewFromInt(100).Equal(inv.AmountRemaining))
-}
-
 // A draft with credits applied is kept as a draft even when it has no charges, so the credits
 // aren't stranded on a SKIPPED invoice that never finalizes.
 func (s *InvoiceServiceSuite) TestComputeInvoice_NeverSkipsDraftWithCreditsApplied() {

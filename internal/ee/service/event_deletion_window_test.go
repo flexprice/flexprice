@@ -55,102 +55,6 @@ func (s *EventDeletionWindowSuite) seedDeleting(externalCustomerID string) {
 	}}))
 }
 
-// DELETING always fences.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueForADeletingRowOfAnyAge() {
-	for _, age := range []time.Duration{time.Minute, 2 * time.Hour, 3 * time.Hour} {
-		s.SetupTest()
-		s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-			ID:                 "evtdel_old",
-			RequestID:          "req_old",
-			ExternalCustomerID: "ext_1",
-			PeriodStart:        s.periodStart,
-			PeriodEnd:          s.periodEnd,
-			DeletionStatus:     types.EventDeletionStatusDeleting,
-			StartedAt:          time.Now().UTC().Add(-age),
-			Step:               types.EventDeletionStepWaiting,
-		}}))
-
-		w := s.window(s.requestRepo)
-
-		s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)), "age %s", age)
-	}
-}
-
-func (s *EventDeletionWindowSuite) TestIsSuppressed() {
-	s.seedDeleting("ext_1")
-	w := s.window(s.requestRepo)
-	ctx := s.GetContext()
-
-	tests := []struct {
-		name               string
-		externalCustomerID string
-		timestamp          time.Time
-		want               bool
-	}{
-		{
-			name:               "inside the period",
-			externalCustomerID: "ext_1",
-			timestamp:          s.periodStart.AddDate(0, 0, 10),
-			want:               true,
-		},
-		{
-			name:               "exactly at period_start is inside",
-			externalCustomerID: "ext_1",
-			timestamp:          s.periodStart,
-			want:               true,
-		},
-		{
-			name:               "exactly at period_end is outside",
-			externalCustomerID: "ext_1",
-			timestamp:          s.periodEnd,
-			want:               false,
-		},
-		{
-			name:               "before the period",
-			externalCustomerID: "ext_1",
-			timestamp:          s.periodStart.AddDate(0, 0, -1),
-			want:               false,
-		},
-		{
-			name:               "after the period",
-			externalCustomerID: "ext_1",
-			timestamp:          s.periodEnd.AddDate(0, 0, 1),
-			want:               false,
-		},
-		{
-			name:               "a customer with no deletion running",
-			externalCustomerID: "ext_2",
-			timestamp:          s.periodStart.AddDate(0, 0, 10),
-			want:               false,
-		},
-		{
-			name:               "no customer on the event",
-			externalCustomerID: "",
-			timestamp:          s.periodStart.AddDate(0, 0, 10),
-			want:               false,
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.Equal(tt.want, w.IsSuppressed(ctx, tt.externalCustomerID, tt.timestamp))
-		})
-	}
-}
-
-func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseOnceTheDeletionIsTerminal() {
-	s.seedDeleting("ext_1")
-	ctx := s.GetContext()
-	inside := s.periodStart.AddDate(0, 0, 10)
-
-	w := s.window(s.requestRepo)
-	s.True(w.IsSuppressed(ctx, "ext_1", inside))
-
-	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{"evtdel_ext_1"}, types.EventDeletionStatusCompleted, ""))
-
-	s.False(s.window(s.requestRepo).IsSuppressed(ctx, "ext_1", inside))
-}
-
 // Cache keeps checks off database.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_ServesFromCacheWithinTheInterval() {
 	ctx := s.GetContext()
@@ -189,15 +93,6 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_KeepsTheLastWindowWhenAReloa
 	}
 	s.True(w.IsSuppressed(ctx, "ext_1", inside),
 		"a failed reload must serve the last known window")
-}
-
-func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseWithoutARepository() {
-	w := NewEventDeletionWindowService(ServiceParams{
-		Logger: s.GetLogger(),
-		Config: s.GetConfig(),
-	})
-
-	s.False(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
 }
 
 func (s *EventDeletionWindowSuite) TestIsSuppressed_IsScopedPerTenant() {

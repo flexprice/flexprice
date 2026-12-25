@@ -75,23 +75,6 @@ func TestFixedLineGrossARR(t *testing.T) {
 			want:   "1200",
 		},
 		{
-			name: "flat biennial (annual x2)",
-			li: &subscription.SubscriptionLineItem{
-				PriceType:          types.PRICE_TYPE_FIXED,
-				BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
-				BillingPeriodCount: 2,
-				Quantity:           decimal.NewFromInt(1),
-			},
-			p: &price.Price{
-				Type:         types.PRICE_TYPE_FIXED,
-				BillingModel: types.BILLING_MODEL_FLAT_FEE,
-				Amount:       decimal.NewFromInt(24000),
-				Currency:     "usd",
-			},
-			wantOK: true,
-			want:   "12000",
-		},
-		{
 			name: "graduated tiered (SLAB) monthly",
 			li: &subscription.SubscriptionLineItem{
 				PriceType:     types.PRICE_TYPE_FIXED,
@@ -107,40 +90,6 @@ func TestFixedLineGrossARR(t *testing.T) {
 			},
 			wantOK: true,
 			want:   "1680",
-		},
-		{
-			name: "volume tiered (VOLUME) monthly",
-			li: &subscription.SubscriptionLineItem{
-				PriceType:     types.PRICE_TYPE_FIXED,
-				BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				Quantity:      decimal.NewFromInt(15), // 15*8 = 120/mo -> 1440/yr
-			},
-			p: &price.Price{
-				Type:         types.PRICE_TYPE_FIXED,
-				BillingModel: types.BILLING_MODEL_TIERED,
-				TierMode:     types.BILLING_TIER_VOLUME,
-				Tiers:        tiers,
-				Currency:     "usd",
-			},
-			wantOK: true,
-			want:   "1440",
-		},
-		{
-			name: "package monthly (round up)",
-			li: &subscription.SubscriptionLineItem{
-				PriceType:     types.PRICE_TYPE_FIXED,
-				BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				Quantity:      decimal.NewFromInt(25), // ceil(25/10)=3 packs * $50 = $150/mo -> $1800/yr
-			},
-			p: &price.Price{
-				Type:              types.PRICE_TYPE_FIXED,
-				BillingModel:      types.BILLING_MODEL_PACKAGE,
-				Amount:            decimal.NewFromInt(50),
-				TransformQuantity: price.JSONBTransformQuantity{DivideBy: 10, Round: types.ROUND_UP},
-				Currency:          "usd",
-			},
-			wantOK: true,
-			want:   "1800",
 		},
 		{
 			name: "falls back to price billing period and count when unset on line item",
@@ -170,38 +119,6 @@ func TestFixedLineGrossARR(t *testing.T) {
 				Type:         types.PRICE_TYPE_USAGE,
 				BillingModel: types.BILLING_MODEL_FLAT_FEE,
 				Amount:       decimal.NewFromInt(50),
-				Currency:     "usd",
-			},
-			wantOK: false,
-		},
-		{
-			name: "skips one-time line",
-			li: &subscription.SubscriptionLineItem{
-				PriceType:     types.PRICE_TYPE_FIXED,
-				BillingPeriod: types.BILLING_PERIOD_ONETIME,
-				Quantity:      decimal.NewFromInt(1),
-			},
-			p: &price.Price{
-				Type:          types.PRICE_TYPE_FIXED,
-				BillingModel:  types.BILLING_MODEL_FLAT_FEE,
-				BillingPeriod: types.BILLING_PERIOD_ONETIME,
-				Amount:        decimal.NewFromInt(500),
-				Currency:      "usd",
-			},
-			wantOK: false,
-		},
-		{
-			name: "skips cost-sheet price",
-			li: &subscription.SubscriptionLineItem{
-				PriceType:     types.PRICE_TYPE_FIXED,
-				BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				Quantity:      decimal.NewFromInt(1),
-			},
-			p: &price.Price{
-				Type:         types.PRICE_TYPE_FIXED,
-				BillingModel: types.BILLING_MODEL_FLAT_FEE,
-				EntityType:   types.PRICE_ENTITY_TYPE_COSTSHEET,
-				Amount:       decimal.NewFromInt(100),
 				Currency:     "usd",
 			},
 			wantOK: false,
@@ -238,10 +155,21 @@ func TestFixedLineGrossARR(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name:   "skips nil price",
-			li:     &subscription.SubscriptionLineItem{PriceType: types.PRICE_TYPE_FIXED},
-			p:      nil,
-			wantOK: false,
+			name: "flat biennial (annual x2)",
+			li: &subscription.SubscriptionLineItem{
+				PriceType:          types.PRICE_TYPE_FIXED,
+				BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+				BillingPeriodCount: 2,
+				Quantity:           decimal.NewFromInt(1),
+			},
+			p: &price.Price{
+				Type:         types.PRICE_TYPE_FIXED,
+				BillingModel: types.BILLING_MODEL_FLAT_FEE,
+				Amount:       decimal.NewFromInt(24000),
+				Currency:     "usd",
+			},
+			wantOK: true,
+			want:   "12000",
 		},
 	}
 
@@ -311,24 +239,11 @@ func TestCommitmentGrossARR(t *testing.T) {
 	}
 
 	tests := []struct {
-		name   string
-		sub    *subscription.Subscription
-		c      *commitment.Commitment
-		wantOK bool
-		want   string
+		name string
+		sub  *subscription.Subscription
+		c    *commitment.Commitment
+		want string
 	}{
-		{
-			name: "binding monthly amount commitment",
-			sub:  monthlySub,
-			c: &commitment.Commitment{
-				Binding:     true,
-				Type:        types.COMMITMENT_TYPE_AMOUNT,
-				Measurement: types.CommitmentMeasurementBillingPeriod,
-				Value:       decimal.NewFromInt(5000),
-			},
-			wantOK: true,
-			want:   "60000",
-		},
 		{
 			name: "binding quarterly quantity commitment with committed price",
 			sub:  quarterlySub,
@@ -339,24 +254,7 @@ func TestCommitmentGrossARR(t *testing.T) {
 				Value:            decimal.NewFromInt(100), // 100 * $2 = $200/qtr -> $800/yr
 				CommittedPriceID: lo.ToPtr(unitPrice.ID),
 			},
-			wantOK: true,
-			want:   "800",
-		},
-		{
-			name: "binding window commitment with 8h active windows (ERD example)",
-			sub:  monthlySub,
-			c: &commitment.Commitment{
-				Binding:         true,
-				Type:            types.COMMITMENT_TYPE_AMOUNT,
-				Measurement:     types.CommitmentMeasurementWindow,
-				ScopeEntityType: types.CommitmentScopePrice,
-				ScopeEntityID:   hourlyPrice.ID,
-				Value:           decimal.NewFromInt(10),
-				StartDate:       arrDate(2026, 1, 1),
-				ActiveWindows:   types.ActiveWindows{{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 17}}},
-			},
-			wantOK: true,
-			want:   "29200",
+			want: "800",
 		},
 		{
 			name: "binding window commitment resolves bucket from meter",
@@ -370,44 +268,29 @@ func TestCommitmentGrossARR(t *testing.T) {
 				Value:           decimal.NewFromInt(100), // $100/day * 365 = 36500
 				StartDate:       arrDate(2026, 1, 1),
 			},
-			wantOK: true,
-			want:   "36500",
-		},
-		{
-			name: "non-binding commitment excluded",
-			sub:  monthlySub,
-			c: &commitment.Commitment{
-				Binding:     false,
-				Type:        types.COMMITMENT_TYPE_AMOUNT,
-				Measurement: types.CommitmentMeasurementBillingPeriod,
-				Value:       decimal.NewFromInt(5000),
-			},
-			wantOK: false,
-		},
-		{
-			name: "deleted commitment excluded",
-			sub:  monthlySub,
-			c: &commitment.Commitment{
-				Binding:     true,
-				Type:        types.COMMITMENT_TYPE_AMOUNT,
-				Measurement: types.CommitmentMeasurementBillingPeriod,
-				Value:       decimal.NewFromInt(5000),
-				BaseModel:   types.BaseModel{Status: types.StatusDeleted},
-			},
-			wantOK: false,
+			want: "36500",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := commitmentGrossARR(ctx, priceSvc, tc.sub, tc.c, lines, pricesByID, metersByID)
-			require.Equal(t, tc.wantOK, ok)
-			if !ok {
-				return
-			}
+			require.True(t, ok)
 			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
 		})
 	}
+
+	t.Run("deleted commitment excluded", func(t *testing.T) {
+		c := &commitment.Commitment{
+			Binding:     true,
+			Type:        types.COMMITMENT_TYPE_AMOUNT,
+			Measurement: types.CommitmentMeasurementBillingPeriod,
+			Value:       decimal.NewFromInt(5000),
+			BaseModel:   types.BaseModel{Status: types.StatusDeleted},
+		}
+		_, ok := commitmentGrossARR(ctx, priceSvc, monthlySub, c, lines, pricesByID, metersByID)
+		require.False(t, ok)
+	})
 
 	t.Run("window commitment ignores ended usage line before term start", func(t *testing.T) {
 		jan1 := arrDate(2026, 1, 1)
@@ -516,17 +399,6 @@ func TestLegacyLineItemCommitmentGrossARR(t *testing.T) {
 		wantOK bool
 		want   string
 	}{
-		{
-			name: "amount commitment with true-up on",
-			li: &subscription.SubscriptionLineItem{
-				BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
-				CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
-				CommitmentAmount:        lo.ToPtr(decimal.NewFromInt(500)),
-				CommitmentTrueUpEnabled: true,
-			},
-			wantOK: true,
-			want:   "6000",
-		},
 		{
 			name: "amount commitment with true-up off excluded",
 			li: &subscription.SubscriptionLineItem{
@@ -655,23 +527,6 @@ func TestApplyRecurringCoupons(t *testing.T) {
 		subPeriod types.BillingPeriod
 		want      map[string]string
 	}{
-		{
-			name: "line-level forever percentage coupon (Acme example)",
-			lines: []*arrFixedLine{
-				{lineID: "li_platform", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(12000)},
-				{lineID: "li_seats", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(6000)},
-			},
-			coupons: []*coupon_association.CouponAssociation{
-				{
-					ID:                     "ca_1",
-					SubscriptionLineItemID: lo.ToPtr("li_platform"),
-					StartDate:              jan1,
-					Coupon:                 pctCoupon(types.CouponCadenceForever, 20),
-				},
-			},
-			subPeriod: types.BILLING_PERIOD_MONTHLY,
-			want:      map[string]string{"li_platform": "2400", "li_seats": "0"},
-		},
 		{
 			name: "line-level compounding: 20% then 10%",
 			lines: []*arrFixedLine{

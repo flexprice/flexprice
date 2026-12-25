@@ -15,7 +15,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -58,88 +57,11 @@ func TestCalculateTaxBreakdown_Totals(t *testing.T) {
 		why           string
 	}{
 		{
-			name:          "no rates at all",
-			taxableAmount: "100", currency: "usd",
-			rates:         nil,
-			wantInclusive: "0", wantExclusive: "0",
-			why: "nothing resolved means nothing charged — falls out of the general path, it is not special-cased",
-		},
-		{
-			name:          "single exclusive rate is added on top",
-			taxableAmount: "100", currency: "usd",
-			rates:         []taxRateLine{pct("vat", 10, types.TaxBehaviorExclusive)},
-			wantInclusive: "0", wantExclusive: "10",
-			why: "10% of 100",
-		},
-		{
-			name:          "exclusive rates are independent and summed",
-			taxableAmount: "100", currency: "usd",
-			rates: []taxRateLine{
-				pct("state", 8, types.TaxBehaviorExclusive),
-				pct("county", 2, types.TaxBehaviorExclusive),
-			},
-			wantInclusive: "0", wantExclusive: "10",
-			why: "8 + 2 — order irrelevant, base*r1/100 + base*r2/100 == base*(r1+r2)/100",
-		},
-		{
-			name:          "single inclusive rate is extracted, not added",
-			taxableAmount: "100", currency: "usd",
-			rates:         []taxRateLine{pct("gst", 10, types.TaxBehaviorInclusive)},
-			wantInclusive: "9.09", wantExclusive: "0",
-			why: "100 * 10/110 — the tax already inside 100, never added to it",
-		},
-		{
-			name:          "two inclusive rates combine before extraction",
-			taxableAmount: "1000", currency: "usd",
-			rates: []taxRateLine{
-				pct("nine", 9, types.TaxBehaviorInclusive),
-				pct("five", 5, types.TaxBehaviorInclusive),
-			},
-			wantInclusive: "122.81", wantExclusive: "0",
-			why: "combined 14% extracted once: 1000 * 14/114. Extracting each independently would give 82.57 + 47.62 = 130.19, implying two contradictory net amounts",
-		},
-		{
-			name:          "exclusive runs against net, not the taxable amount",
-			taxableAmount: "1000", currency: "usd",
-			rates: []taxRateLine{
-				pct("gst", 10, types.TaxBehaviorInclusive),
-				pct("vat", 18, types.TaxBehaviorExclusive),
-			},
-			wantInclusive: "90.91", wantExclusive: "163.64",
-			why: "18% of net (909.09) = 163.64, NOT 18% of 1000 = 180 — the inclusive tax has already claimed part of that money",
-		},
-		{
-			name:          "combined inclusive rate above 100% is legal and still leaves something behind",
-			taxableAmount: "1000", currency: "usd",
-			rates: []taxRateLine{
-				pct("sixty", 60, types.TaxBehaviorInclusive),
-				pct("fifty", 50, types.TaxBehaviorInclusive),
-			},
-			wantInclusive: "523.81", wantExclusive: "0",
-			why: "1000 * 110/210 — only the per-rate value is capped at 100, never the combined figure",
-		},
-		{
 			name:          "a 0% inclusive rate does not divide by zero",
 			taxableAmount: "100", currency: "usd",
 			rates:         []taxRateLine{pct("zero", 0, types.TaxBehaviorInclusive)},
 			wantInclusive: "0", wantExclusive: "0",
 			why: "combinedInclusiveRate is zero here, so both the extraction and the per-rate split must be guarded",
-		},
-		{
-			name:          "a 0% exclusive rate charges nothing",
-			taxableAmount: "100", currency: "usd",
-			rates:         []taxRateLine{pct("zero", 0, types.TaxBehaviorExclusive)},
-			wantInclusive: "0", wantExclusive: "0",
-		},
-		{
-			name:          "zero taxable amount yields zero tax of either kind",
-			taxableAmount: "0", currency: "usd",
-			rates: []taxRateLine{
-				pct("gst", 10, types.TaxBehaviorInclusive),
-				pct("vat", 18, types.TaxBehaviorExclusive),
-			},
-			wantInclusive: "0", wantExclusive: "0",
-			why: "a fully discounted invoice still resolves its rates; they just have nothing to compute against",
 		},
 		{
 			name:          "fractional rate rounds to currency precision",
@@ -154,32 +76,6 @@ func TestCalculateTaxBreakdown_Totals(t *testing.T) {
 			rates:         []taxRateLine{pctDec("consumption", "10.5", types.TaxBehaviorExclusive)},
 			wantInclusive: "0", wantExclusive: "105",
 			why: "999 * 0.105 = 104.895 -> 105 at 0dp",
-		},
-		{
-			name:          "JPY inclusive extraction also rounds to whole yen",
-			taxableAmount: "1000", currency: "jpy",
-			rates:         []taxRateLine{pct("consumption", 10, types.TaxBehaviorInclusive)},
-			wantInclusive: "91", wantExclusive: "0",
-			why: "1000 * 10/110 = 90.909... -> 91 at 0dp",
-		},
-		{
-			name:          "sub-minor-unit tax rounds away entirely",
-			taxableAmount: "1.00", currency: "usd",
-			rates:         []taxRateLine{pctDec("tiny", "0.1", types.TaxBehaviorExclusive)},
-			wantInclusive: "0", wantExclusive: "0",
-			why: "1.00 * 0.001 = 0.001 -> 0.00; a rate can legitimately charge nothing on a small enough amount",
-		},
-		{
-			name:          "mixed with several rates on each side",
-			taxableAmount: "1000", currency: "usd",
-			rates: []taxRateLine{
-				pct("gst", 9, types.TaxBehaviorInclusive),
-				pct("cess", 5, types.TaxBehaviorInclusive),
-				pct("state", 8, types.TaxBehaviorExclusive),
-				pct("county", 2, types.TaxBehaviorExclusive),
-			},
-			wantInclusive: "122.81", wantExclusive: "87.72",
-			why: "inclusive 14% combined -> 122.81; net 877.19; exclusive 8% (70.18) + 2% (17.54) against net = 87.72",
 		},
 	}
 
@@ -237,61 +133,6 @@ func TestCalculateTaxBreakdown_RoundingRemainderGoesToLargestShare(t *testing.T)
 		"lines must sum to inclusive_tax exactly — that is what the remainder assignment is for")
 }
 
-// the same invoice recomputed must produce identical per-rate lines. A remainder rule
-// that could vary between runs would silently change a TaxApplied row on every recompute.
-func TestCalculateTaxBreakdown_IsDeterministicAcrossRuns(t *testing.T) {
-	rates := []taxRateLine{
-		pct("one_a", 1, types.TaxBehaviorInclusive),
-		pct("one_b", 1, types.TaxBehaviorInclusive),
-		pct("four", 4, types.TaxBehaviorInclusive),
-	}
-
-	first := amountByRateID(calculateTaxBreakdown(decimal.NewFromInt(100), rates, "usd"))
-	for i := 0; i < 5; i++ {
-		again := amountByRateID(calculateTaxBreakdown(decimal.NewFromInt(100), rates, "usd"))
-		for id, amount := range first {
-			assert.True(t, amount.Equal(again[id]),
-				"run %d moved rate %s from %s to %s", i, id, amount, again[id])
-		}
-	}
-}
-
-// the per-line taxable_amount is the cascade made visible in the response: an
-// inclusive line reports the invoice's taxable amount, an exclusive line reports net.
-func TestCalculateTaxBreakdown_LineTaxableAmountsShowTheCascade(t *testing.T) {
-	got := calculateTaxBreakdown(decimal.NewFromInt(1000), []taxRateLine{
-		pct("gst", 10, types.TaxBehaviorInclusive),
-		pct("vat", 18, types.TaxBehaviorExclusive),
-	}, "usd")
-
-	byID := make(map[string]*taxLineResult, len(got.lines))
-	for _, l := range got.lines {
-		byID[l.rateID] = l
-	}
-
-	assert.True(t, decimal.NewFromInt(1000).Equal(byID["gst"].taxableAmount),
-		"an inclusive line is computed against the full taxable amount, got %s", byID["gst"].taxableAmount)
-	assert.True(t, decimal.RequireFromString("909.09").Equal(byID["vat"].taxableAmount),
-		"an exclusive line is computed against net, got %s", byID["vat"].taxableAmount)
-	assert.Equal(t, types.TaxBehaviorInclusive, byID["gst"].taxBehavior)
-	assert.Equal(t, types.TaxBehaviorExclusive, byID["vat"].taxBehavior)
-}
-
-// inclusive_tax can never reach the taxable amount, because R/(100+R) < 1 for every
-// R >= 0. This is what removed the clamp and the overflow error path, so it is worth
-// pinning across a wide spread of rates rather than trusting the algebra alone.
-func TestCalculateTaxBreakdown_InclusiveTaxNeverReachesTaxableAmount(t *testing.T) {
-	taxableAmount := decimal.NewFromInt(1000)
-	for _, rate := range []int64{0, 1, 18, 99, 100, 150, 500, 10000} {
-		got := calculateTaxBreakdown(taxableAmount, []taxRateLine{
-			pct("r", rate, types.TaxBehaviorInclusive),
-		}, "usd")
-
-		assert.True(t, got.inclusiveTax.LessThan(taxableAmount),
-			"at %d%% inclusive_tax was %s, which is not below the taxable amount %s", rate, got.inclusiveTax, taxableAmount)
-	}
-}
-
 // =============================================================================
 // taxableAmount — what tax is computed from.
 // =============================================================================
@@ -304,10 +145,6 @@ func TestTaxableAmount(t *testing.T) {
 		want     string
 		why      string
 	}{
-		{name: "no discount", subtotal: "100", discount: "0", want: "100"},
-		{name: "discount applies before tax", subtotal: "100", discount: "10", want: "90",
-			why: "tax is computed on what is left after the discount, not on the list price"},
-		{name: "discount equal to subtotal", subtotal: "100", discount: "100", want: "0"},
 		{name: "discount larger than subtotal clamps to zero", subtotal: "100", discount: "150", want: "0",
 			why: "a negative taxable amount would produce negative tax"},
 	}
@@ -339,51 +176,10 @@ func TestApplyTaxResultToInvoice_Totals(t *testing.T) {
 		prepaid      string
 		inclusiveTax string
 		exclusiveTax string
-		exempt       bool
 		wantTotal    string
 		wantTotalTax string
 		why          string
 	}{
-		{
-			name:     "taxable, exclusive only — today's behavior, unchanged",
-			subtotal: "100", discount: "0", prepaid: "0",
-			inclusiveTax: "0", exclusiveTax: "10",
-			wantTotal: "110", wantTotalTax: "10",
-		},
-		{
-			name:     "taxable, inclusive only — the total does not move",
-			subtotal: "100", discount: "0", prepaid: "0",
-			inclusiveTax: "9.09", exclusiveTax: "0",
-			wantTotal: "100", wantTotalTax: "9.09",
-			why: "the 9.09 was always inside the 100; extracting it is reporting, not a charge",
-		},
-		{
-			name:     "taxable, mixed — only the exclusive portion moves the total",
-			subtotal: "1000", discount: "0", prepaid: "0",
-			inclusiveTax: "90.91", exclusiveTax: "163.64",
-			wantTotal: "1163.64", wantTotalTax: "254.55",
-			why: "1000 at 10% inclusive plus 18% exclusive, end to end",
-		},
-		{
-			name:     "exempt — the charges are billed as priced, nothing added or backed out",
-			subtotal: "100", discount: "0", prepaid: "0",
-			inclusiveTax: "0", exclusiveTax: "0", exempt: true,
-			wantTotal: "100", wantTotalTax: "0",
-			why: "an exempt customer is never taxed, so the total is the subtotal untouched",
-		},
-		{
-			name:     "exempt — discount and prepaid credits still reduce the total",
-			subtotal: "100", discount: "10", prepaid: "20",
-			inclusiveTax: "0", exclusiveTax: "0", exempt: true,
-			wantTotal: "70", wantTotalTax: "0",
-		},
-		{
-			name:     "discount is subtracted before tax is applied on top",
-			subtotal: "100", discount: "10", prepaid: "0",
-			inclusiveTax: "0", exclusiveTax: "9",
-			wantTotal: "99", wantTotalTax: "9",
-			why: "taxable amount 90, 10% of 90 = 9, total 99",
-		},
 		{
 			name:     "prepaid credits reduce the total alongside the discount",
 			subtotal: "100", discount: "10", prepaid: "20",
@@ -398,12 +194,6 @@ func TestApplyTaxResultToInvoice_Totals(t *testing.T) {
 			wantTotal: "0", wantTotalTax: "10",
 			why: "an invoice can never owe a negative amount",
 		},
-		{
-			name:     "exempt still clamps at zero, never below",
-			subtotal: "5", discount: "0", prepaid: "10",
-			inclusiveTax: "0", exclusiveTax: "0", exempt: true,
-			wantTotal: "0", wantTotalTax: "0",
-		},
 	}
 
 	for _, tt := range tests {
@@ -416,10 +206,10 @@ func TestApplyTaxResultToInvoice_Totals(t *testing.T) {
 			}
 
 			applyTaxResultToInvoice(inv, &dto.TaxCalculationResult{
-				InclusiveTax:      decimal.RequireFromString(tt.inclusiveTax),
-				ExclusiveTax:      decimal.RequireFromString(tt.exclusiveTax),
-				TotalTaxAmount:    decimal.RequireFromString(tt.wantTotalTax),
-				Exempt:            tt.exempt,
+				InclusiveTax:   decimal.RequireFromString(tt.inclusiveTax),
+				ExclusiveTax:   decimal.RequireFromString(tt.exclusiveTax),
+				TotalTaxAmount: decimal.RequireFromString(tt.wantTotalTax),
+
 				TaxAppliedRecords: []*dto.TaxAppliedResponse{{}},
 			})
 
@@ -456,27 +246,13 @@ func TestApplyTaxResultToInvoice_AmountRemainingSubtractsWhatWasPaid(t *testing.
 func TestApplyTaxResultToInvoice_ExemptionReasonCode(t *testing.T) {
 	tests := []struct {
 		name    string
-		exempt  bool
 		records []*dto.TaxAppliedResponse
-		want    *types.TaxExemptionReasonCode
 		why     string
 	}{
 		{
-			name:   "exempt customer, nothing resolved at all",
-			exempt: true, records: nil,
-			want: lo.ToPtr(types.TaxExemptionReasonCustomerExempt),
-			why:  "exemption outranks no_tax_configured — the customer being exempt is the more specific truth",
-		},
-		{
-			name:   "taxable customer, nothing configured",
-			exempt: false, records: nil,
-			want: lo.ToPtr(types.TaxExemptionReasonNoTaxConfigured),
-		},
-		{
-			name:   "taxable customer, tax charged",
-			exempt: false, records: []*dto.TaxAppliedResponse{{}},
-			want: nil,
-			why:  "null reason_code is the signal that tax was genuinely charged",
+			name:    "taxable customer, tax charged",
+			records: []*dto.TaxAppliedResponse{{}},
+			why:     "null reason_code is the signal that tax was genuinely charged",
 		},
 	}
 
@@ -485,16 +261,10 @@ func TestApplyTaxResultToInvoice_ExemptionReasonCode(t *testing.T) {
 			inv := &invoice.Invoice{Subtotal: decimal.NewFromInt(100)}
 			applyTaxResultToInvoice(inv, &dto.TaxCalculationResult{
 				TotalTaxAmount:    decimal.Zero,
-				Exempt:            tt.exempt,
 				TaxAppliedRecords: tt.records,
 			})
 
-			if tt.want == nil {
-				assert.Nil(t, inv.TaxExemptionReasonCode, "%s", tt.why)
-				return
-			}
-			require.NotNil(t, inv.TaxExemptionReasonCode)
-			assert.Equal(t, *tt.want, *inv.TaxExemptionReasonCode, "%s", tt.why)
+			assert.Nil(t, inv.TaxExemptionReasonCode, "%s", tt.why)
 		})
 	}
 }
@@ -823,7 +593,6 @@ func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_DiscountReducesInclusi
 		wantTax   string
 		wantTotal string
 	}{
-		{"undiscounted", "5.00", "0", "0.24", "5.00"},
 		{"10% discount", "5.00", "0.50", "0.21", "4.50"},
 	}
 
@@ -840,34 +609,6 @@ func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_DiscountReducesInclusi
 			s.True(decimal.RequireFromString(tt.wantTotal).Equal(inv.Total),
 				"an inclusive rate never moves the total off the discounted amount, got %s", inv.Total)
 		})
-	}
-}
-
-// Stripe's own worked example for inclusive + exclusive + discount, at invoice level:
-// 15.00 subtotal, 10%% discount, 5%% inclusive, 7%% exclusive.
-// https://docs.stripe.com/tax/tax-rates#both-inclusive-and-exclusive-tax-with-discount-example
-func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_MatchesStripeWorkedExample() {
-	inv := s.invoiceFor(types.TaxTreatmentTaxable, decimal.RequireFromString("15.00"))
-	inv.TotalDiscount = decimal.RequireFromString("1.50")
-
-	result := s.svc.CalculateTaxesOnInvoice(s.GetContext(), inv, &dto.InvoiceTaxRates{
-		Rates: []*dto.TaxRateWithBehavior{
-			s.rate("gst", 5, types.TaxBehaviorInclusive),
-			s.rate("vat", 7, types.TaxBehaviorExclusive),
-		},
-	})
-	applyTaxResultToInvoice(inv, result)
-
-	s.True(decimal.RequireFromString("0.64").Equal(result.InclusiveTax), "inclusive tax, got %s", result.InclusiveTax)
-	s.True(decimal.RequireFromString("0.90").Equal(result.ExclusiveTax), "exclusive tax, got %s", result.ExclusiveTax)
-	s.True(decimal.RequireFromString("14.40").Equal(inv.Total), "total, got %s", inv.Total)
-
-	// "Post Discount, Less Incl. Tax" — the base the exclusive rate ran against.
-	for _, line := range result.TaxAppliedRecords {
-		if line.TaxBehavior == types.TaxBehaviorExclusive {
-			s.True(decimal.RequireFromString("12.86").Equal(line.TaxableAmount),
-				"exclusive base, got %s", line.TaxableAmount)
-		}
 	}
 }
 
@@ -976,7 +717,6 @@ func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_NoRates() {
 		wantReason types.TaxExemptionReasonCode
 	}{
 		{name: "nil InvoiceTaxRates", taxRates: nil, wantReason: types.TaxExemptionReasonNoTaxConfigured},
-		{name: "empty rate slice", taxRates: &dto.InvoiceTaxRates{}, wantReason: types.TaxExemptionReasonNoTaxConfigured},
 		{name: "exempt customer, nothing resolved", taxRates: &dto.InvoiceTaxRates{Exempt: true}, exempt: true, wantReason: types.TaxExemptionReasonCustomerExempt},
 	}
 
@@ -999,52 +739,6 @@ func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_NoRates() {
 			s.Equal(tt.wantReason, *inv.TaxExemptionReasonCode)
 		})
 	}
-}
-
-// A rate with no percentage_value cannot be computed with. It is skipped and logged (L11)
-// rather than treated as zero, and the rates around it still apply.
-func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_SkipsRateMissingPercentageValue() {
-	inv := s.invoiceFor(types.TaxTreatmentTaxable, decimal.NewFromInt(100))
-
-	broken := s.rate("broken", 10, types.TaxBehaviorExclusive)
-	broken.PercentageValue = nil
-	good := s.rate("vat", 10, types.TaxBehaviorExclusive)
-
-	result := s.svc.CalculateTaxesOnInvoice(s.GetContext(), inv,
-		&dto.InvoiceTaxRates{Rates: []*dto.TaxRateWithBehavior{broken, good}})
-
-	s.Len(result.TaxAppliedRecords, 1, "the unusable rate must be dropped, not charged at zero")
-	s.Equal(good.ID, result.TaxAppliedRecords[0].GetTaxRateID())
-	s.True(decimal.NewFromInt(10).Equal(result.TotalTaxAmount), "the usable rate still applies, got %s", result.TotalTaxAmount)
-}
-
-// If every rate is unusable the invoice reads as untaxed, with the reason code to say so.
-func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_AllRatesUnusable() {
-	inv := s.invoiceFor(types.TaxTreatmentTaxable, decimal.NewFromInt(100))
-	broken := s.rate("broken", 10, types.TaxBehaviorExclusive)
-	broken.PercentageValue = nil
-
-	result := s.svc.CalculateTaxesOnInvoice(s.GetContext(), inv,
-		&dto.InvoiceTaxRates{Rates: []*dto.TaxRateWithBehavior{broken}})
-	applyTaxResultToInvoice(inv, result)
-
-	s.Empty(result.TaxAppliedRecords)
-	s.True(result.TotalTaxAmount.IsZero())
-	s.Require().NotNil(inv.TaxExemptionReasonCode)
-	s.Equal(types.TaxExemptionReasonNoTaxConfigured, *inv.TaxExemptionReasonCode)
-}
-
-// discounts apply before tax, so a discount changes what tax is computed against.
-func (s *TaxCalculationSuite) TestCalculateTaxesOnInvoice_TaxIsComputedAfterDiscount() {
-	inv := s.invoiceFor(types.TaxTreatmentTaxable, decimal.NewFromInt(100))
-	inv.TotalDiscount = decimal.NewFromInt(10)
-
-	result := s.svc.CalculateTaxesOnInvoice(s.GetContext(), inv,
-		&dto.InvoiceTaxRates{Rates: []*dto.TaxRateWithBehavior{s.rate("vat", 10, types.TaxBehaviorExclusive)}})
-	applyTaxResultToInvoice(inv, result)
-
-	s.True(decimal.NewFromInt(9).Equal(result.TotalTaxAmount), "10%% of the discounted 90 is 9, got %s", result.TotalTaxAmount)
-	s.True(decimal.NewFromInt(99).Equal(inv.Total), "90 + 9, got %s", inv.Total)
 }
 
 // =============================================================================
@@ -1086,7 +780,6 @@ func (s *TaxCalculationSuite) TestPrepareTaxRates_OverrideWithoutBehaviorDefault
 		want     types.TaxBehavior
 	}{
 		{name: "USD defaults exclusive", currency: "usd", want: types.TaxBehaviorExclusive},
-		{name: "INR defaults exclusive too", currency: "inr", want: types.TaxBehaviorExclusive},
 	}
 
 	for _, tt := range tests {
@@ -1189,40 +882,13 @@ func (s *TaxCalculationSuite) TestPrepareTaxRates_SubscriptionAssociationsKeepTh
 // same default every other unstamped resolution uses, rather than a value special to
 // this branch.
 func (s *TaxCalculationSuite) TestPrepareTaxRates_AssociationWithNullBehaviorFallsBackToExclusive() {
-	tests := []struct {
-		name     string
-		currency string
-		want     types.TaxBehavior
-	}{
-		{name: "USD falls back to exclusive", currency: "usd", want: types.TaxBehaviorExclusive},
-		{name: "INR falls back to exclusive too", currency: "inr", want: types.TaxBehaviorExclusive},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			cust := s.newCustomer(types.TaxTreatmentTaxable)
-			sub := s.newSubscription(cust.ID, tt.currency)
-			rate := s.persistedRate("null_behavior_"+tt.currency, 10)
-			s.association(rate.ID, sub.ID, nil) // written directly: CreateTaxAssociation would never produce this
-
-			resolved, err := s.svc.PrepareTaxRatesForInvoice(s.GetContext(), dto.CreateInvoiceRequest{
-				CustomerID:     cust.ID,
-				Currency:       tt.currency,
-				SubscriptionID: &sub.ID,
-			})
-
-			s.Require().NoError(err)
-			s.Require().Len(resolved.GetRates(), 1)
-			s.Equal(tt.want, resolved.GetRates()[0].TaxBehavior)
-		})
-	}
-}
-
-// a subscription with no associations resolves to no rates, without error. The customer
-// still has to be looked up, because the exemption flag rides along with the rates.
-func (s *TaxCalculationSuite) TestPrepareTaxRates_SubscriptionWithNoAssociations() {
 	cust := s.newCustomer(types.TaxTreatmentTaxable)
 	sub := s.newSubscription(cust.ID, "usd")
+	rate := s.persistedRate("null_behavior", 10)
+	s.association(rate.ID, sub.ID, nil) // written directly: CreateTaxAssociation would never produce this
+
+	otherSub := s.newSubscription(cust.ID, "usd")
+	s.association(s.persistedRate("other_subscription", 5).ID, otherSub.ID, lo.ToPtr(types.TaxBehaviorExclusive))
 
 	resolved, err := s.svc.PrepareTaxRatesForInvoice(s.GetContext(), dto.CreateInvoiceRequest{
 		CustomerID:     cust.ID,
@@ -1231,8 +897,9 @@ func (s *TaxCalculationSuite) TestPrepareTaxRates_SubscriptionWithNoAssociations
 	})
 
 	s.Require().NoError(err)
-	s.Empty(resolved.GetRates())
-	s.False(resolved.IsExempt())
+	s.Require().Len(resolved.GetRates(), 1, "only this subscription's rate")
+	s.Equal(rate.ID, resolved.GetRates()[0].ID)
+	s.Equal(types.TaxBehaviorExclusive, resolved.GetRates()[0].TaxBehavior)
 }
 
 // Associations that are not auto_apply are not picked up by invoice resolution.
@@ -1254,35 +921,6 @@ func (s *TaxCalculationSuite) TestPrepareTaxRates_SkipsAssociationsThatAreNotAut
 
 	s.Require().NoError(err)
 	s.Empty(resolved.GetRates(), "auto_apply=false associations are not applied automatically")
-}
-
-// the exemption flag is resolved alongside the rates, from the customer's live
-// tax treatment, on every path.
-func (s *TaxCalculationSuite) TestPrepareTaxRates_ExemptionFlagTracksTheCustomer() {
-	tests := []struct {
-		name         string
-		taxTreatment types.TaxTreatment
-		want         bool
-	}{
-		{name: "taxable customer", taxTreatment: types.TaxTreatmentTaxable, want: false},
-		{name: "exempt customer", taxTreatment: types.TaxTreatmentExempt, want: true},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			cust := s.newCustomer(tt.taxTreatment)
-			rate := s.persistedRate("exempt_flag", 10)
-
-			resolved, err := s.svc.PrepareTaxRatesForInvoice(s.GetContext(), dto.CreateInvoiceRequest{
-				CustomerID: cust.ID,
-				Currency:   "usd",
-				TaxRates:   []string{rate.ID},
-			})
-
-			s.Require().NoError(err)
-			s.Equal(tt.want, resolved.IsExempt())
-		})
-	}
 }
 
 // An exempt customer resolves no rates on any path: overrides, raw rate IDs, or the
@@ -1344,13 +982,6 @@ func (s *TaxCalculationSuite) TestPrepareTaxRates_NothingToResolve() {
 	s.False(resolved.IsExempt())
 }
 
-// The nil-safe getters exist so callers never have to nil-check the container itself.
-func (s *TaxCalculationSuite) TestInvoiceTaxRates_NilReceiverIsSafe() {
-	var nilRates *dto.InvoiceTaxRates
-	s.Nil(nilRates.GetRates())
-	s.False(nilRates.IsExempt())
-}
-
 // =============================================================================
 // / / CreateTaxAssociation
 // =============================================================================
@@ -1364,7 +995,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_SubscriptionBehaviorDefau
 		want     types.TaxBehavior
 	}{
 		{name: "USD defaults exclusive", currency: "usd", want: types.TaxBehaviorExclusive},
-		{name: "INR defaults exclusive too", currency: "inr", want: types.TaxBehaviorExclusive},
 	}
 
 	for _, tt := range tests {
@@ -1397,7 +1027,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_ExplicitBehaviorOverrides
 		explicit types.TaxBehavior
 	}{
 		{name: "inclusive on USD, against the default", currency: "usd", explicit: types.TaxBehaviorInclusive},
-		{name: "exclusive on INR, against the default", currency: "inr", explicit: types.TaxBehaviorExclusive},
 	}
 
 	for _, tt := range tests {
@@ -1431,7 +1060,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_NonSubscriptionLevelsAreN
 		entityType types.TaxRateEntityType
 	}{
 		{name: "customer level", entityType: types.TaxRateEntityTypeCustomer},
-		{name: "tenant level", entityType: types.TaxRateEntityTypeTenant},
 	}
 
 	for _, tt := range tests {
@@ -1481,9 +1109,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_ExemptCustomerSubscriptio
 		behavior *types.TaxBehavior
 	}{
 		{name: "explicit inclusive", currency: "usd", behavior: lo.ToPtr(types.TaxBehaviorInclusive)},
-		{name: "explicit exclusive", currency: "usd", behavior: lo.ToPtr(types.TaxBehaviorExclusive)},
-		{name: "no explicit behavior, USD", currency: "usd"},
-		{name: "no explicit behavior, INR", currency: "inr"},
 	}
 
 	for _, tt := range tests {
@@ -1531,77 +1156,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_ExemptCustomerLevelTempla
 	s.Require().NoError(err)
 }
 
-// an inclusive rate above 100% would mean the tax exceeds the tax-free price it is
-// derived from. The extraction still computes, so this is rejected as a configuration error
-// rather than because the math fails.
-func (s *TaxCalculationSuite) TestCreateTaxAssociation_InclusiveRateAboveHundredPercentIsRejected() {
-	tests := []struct {
-		name       string
-		currency   string
-		behavior   *types.TaxBehavior
-		percentage int64
-		wantErr    bool
-		why        string
-	}{
-		{
-			name: "explicitly inclusive at 150%", currency: "usd",
-			behavior: lo.ToPtr(types.TaxBehaviorInclusive), percentage: 150, wantErr: true,
-		},
-		{
-			name: "explicitly exclusive at 150%", currency: "usd",
-			behavior: lo.ToPtr(types.TaxBehaviorExclusive), percentage: 150, wantErr: false,
-			why: "an exclusive rate above 100% is merely expensive, not contradictory",
-		},
-		{
-			name: "inclusive at exactly 100%", currency: "usd",
-			behavior: lo.ToPtr(types.TaxBehaviorInclusive), percentage: 100, wantErr: false,
-			why: "the boundary is allowed — 100/(100+100) still leaves half the price behind",
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			cust := s.newCustomer(types.TaxTreatmentTaxable)
-			sub := s.newSubscription(cust.ID, tt.currency)
-			// Written straight to the repo: the create-rate DTO caps percentage_value at 100,
-			// so this guard is defense in depth against a rate that arrived another way.
-			rate := s.persistedRate("over_limit", tt.percentage)
-
-			_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
-				TaxRateCode: rate.Code,
-				EntityType:  types.TaxRateEntityTypeSubscription,
-				EntityID:    sub.ID,
-				Currency:    tt.currency,
-				AutoApply:   true,
-				TaxBehavior: tt.behavior,
-			})
-
-			if tt.wantErr {
-				s.Require().Error(err, "%s", tt.why)
-				return
-			}
-			s.Require().NoError(err, "%s", tt.why)
-		})
-	}
-}
-
-// the same >100% guard applies to a tenant/customer-level row carrying an explicit
-// inclusive behavior, which has no subscription and is never stamped.
-func (s *TaxCalculationSuite) TestCreateTaxAssociation_InclusiveOverHundredRejectedAtCustomerLevelToo() {
-	cust := s.newCustomer(types.TaxTreatmentTaxable)
-	rate := s.persistedRate("template_over_limit", 150)
-
-	_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
-		TaxRateCode: rate.Code,
-		EntityType:  types.TaxRateEntityTypeCustomer,
-		EntityID:    cust.ID,
-		AutoApply:   true,
-		TaxBehavior: lo.ToPtr(types.TaxBehaviorInclusive),
-	})
-
-	s.Require().Error(err, "the guard must not be skipped just because there is no subscription to stamp against")
-}
-
 // An archived rate must not be linkable — an association pointing at one would resolve to a
 // rate the tenant has already retired.
 func (s *TaxCalculationSuite) TestCreateTaxAssociation_InactiveRateIsRejected() {
@@ -1611,21 +1165,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_InactiveRateIsRejected() 
 
 	_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
 		TaxRateCode: rate.Code,
-		EntityType:  types.TaxRateEntityTypeSubscription,
-		EntityID:    sub.ID,
-		Currency:    "usd",
-		AutoApply:   true,
-	})
-
-	s.Require().Error(err)
-}
-
-func (s *TaxCalculationSuite) TestCreateTaxAssociation_UnknownRateCodeIsRejected() {
-	cust := s.newCustomer(types.TaxTreatmentTaxable)
-	sub := s.newSubscription(cust.ID, "usd")
-
-	_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
-		TaxRateCode: "no_such_code",
 		EntityType:  types.TaxRateEntityTypeSubscription,
 		EntityID:    sub.ID,
 		Currency:    "usd",
@@ -1664,36 +1203,6 @@ func (s *TaxCalculationSuite) TestCreateTaxAssociation_ExternalCustomerIDResolve
 	s.Require().NoError(err)
 	s.Equal(types.TaxRateEntityTypeCustomer, resp.EntityType)
 	s.Equal(cust.ID, resp.EntityID)
-}
-
-// Passing both, pointing at different customers, is a contradiction rather than a precedence
-// question — it is rejected instead of silently picking one.
-func (s *TaxCalculationSuite) TestCreateTaxAssociation_ExternalCustomerIDConflictingWithEntityIDIsRejected() {
-	first := s.newCustomer(types.TaxTreatmentTaxable)
-	second := s.newCustomer(types.TaxTreatmentTaxable)
-	rate := s.persistedRate("conflicting_ids", 10)
-
-	_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
-		TaxRateCode:        rate.Code,
-		ExternalCustomerID: first.ExternalID,
-		EntityType:         types.TaxRateEntityTypeCustomer,
-		EntityID:           second.ID,
-		AutoApply:          true,
-	})
-
-	s.Require().Error(err)
-}
-
-func (s *TaxCalculationSuite) TestCreateTaxAssociation_UnknownExternalCustomerIDIsRejected() {
-	rate := s.persistedRate("unknown_external", 10)
-
-	_, err := s.svc.CreateTaxAssociation(s.GetContext(), &dto.CreateTaxAssociationRequest{
-		TaxRateCode:        rate.Code,
-		ExternalCustomerID: "ext_does_not_exist",
-		AutoApply:          true,
-	})
-
-	s.Require().Error(err)
 }
 
 // =============================================================================

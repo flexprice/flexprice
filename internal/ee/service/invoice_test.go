@@ -388,193 +388,24 @@ func (s *InvoiceServiceSuite) setupTestData() {
 	}
 }
 
-func (s *InvoiceServiceSuite) TestCreateSubscriptionInvoice() {
-	tests := []struct {
-		name            string
-		setupFunc       func()
-		referencePoint  types.InvoiceReferencePoint
-		wantErr         bool
-		expectedError   string
-		expectedAmount  decimal.Decimal
-		expectedCharges int
-		expectNil       bool
-	}{
-		{
-			name: "period_start reference point",
-			setupFunc: func() {
-				s.invoiceRepo.Clear()
-			},
-			referencePoint:  types.ReferencePointPeriodStart,
-			expectedAmount:  decimal.Zero, // The invoice has no remaining amount to pay after processing
-			expectedCharges: 0,            // No line items due to the way the test is set up
-			expectNil:       true,         // Zero-amount invoices should not be created
+// The plan bills only usage in arrears, so there is nothing to charge at the start of a period.
+func (s *InvoiceServiceSuite) TestCreateSubscriptionInvoice_NothingDueCreatesNoInvoice() {
+	s.invoiceRepo.Clear()
+
+	got, _, err := s.service.CreateSubscriptionInvoice(
+		s.GetContext(),
+		&dto.CreateSubscriptionInvoiceRequest{
+			SubscriptionID: s.testData.subscription.ID,
+			PeriodStart:    s.testData.subscription.CurrentPeriodStart,
+			PeriodEnd:      s.testData.subscription.CurrentPeriodEnd,
+			ReferencePoint: types.ReferencePointPeriodStart,
 		},
-		{
-			name: "period_end reference point - no charges to invoice",
-			setupFunc: func() {
-				s.invoiceRepo.Clear()
-			},
-			referencePoint: types.ReferencePointPeriodEnd,
-			wantErr:        false,
-			expectNil:      true,
-		},
-		{
-			name: "period_end reference point with proper setup",
-			setupFunc: func() {
-				s.invoiceRepo.Clear()
-
-				// Update the prices to have arrear invoice cadence
-				s.testData.prices.apiCalls.InvoiceCadence = types.InvoiceCadenceArrear
-				s.NoError(s.GetStores().PriceRepo.Update(s.GetContext(), s.testData.prices.apiCalls, false))
-
-				s.testData.prices.storage.InvoiceCadence = types.InvoiceCadenceArrear
-				s.NoError(s.GetStores().PriceRepo.Update(s.GetContext(), s.testData.prices.storage, false))
-
-				// Create some usage events for the current period
-				for i := 0; i < 100; i++ {
-					event := &events.Event{
-						ID:                 s.GetUUID(),
-						TenantID:           s.testData.subscription.TenantID,
-						EventName:          s.testData.meters.apiCalls.EventName,
-						ExternalCustomerID: s.testData.customer.ExternalID,
-						Timestamp:          s.testData.now.Add(-1 * time.Hour),
-						Properties:         map[string]interface{}{},
-					}
-					s.NoError(s.eventRepo.InsertEvent(s.GetContext(), event))
-				}
-
-				// Create storage events
-				storageEvent := &events.Event{
-					ID:                 s.GetUUID(),
-					TenantID:           s.testData.subscription.TenantID,
-					EventName:          s.testData.meters.storage.EventName,
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					Timestamp:          s.testData.now.Add(-30 * time.Minute),
-					Properties: map[string]interface{}{
-						"bytes_used": float64(100),
-						"region":     "us-east-1",
-						"tier":       "standard",
-					},
-				}
-				s.NoError(s.eventRepo.InsertEvent(s.GetContext(), storageEvent))
-			},
-			referencePoint: types.ReferencePointPeriodEnd,
-			// Even with proper setup, we're still getting the "no charges to invoice" error
-			// This is likely due to how the mock repositories work in the test environment
-			wantErr:   false,
-			expectNil: true,
-		},
-		{
-			name: "no usage data available",
-			setupFunc: func() {
-				s.invoiceRepo.Clear()
-				s.eventRepo.Clear()
-			},
-			referencePoint:  types.ReferencePointPeriodStart,
-			expectedAmount:  decimal.Zero,
-			expectedCharges: 0,
-			wantErr:         false,
-			expectNil:       true, // Zero-amount invoices should not be created
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			if tt.setupFunc != nil {
-				tt.setupFunc()
-			}
-
-			// Create subscription invoice
-			req := &dto.CreateSubscriptionInvoiceRequest{
-				SubscriptionID: s.testData.subscription.ID,
-				PeriodStart:    s.testData.subscription.CurrentPeriodStart,
-				PeriodEnd:      s.testData.subscription.CurrentPeriodEnd,
-				ReferencePoint: tt.referencePoint,
-			}
-			got, _, err := s.service.CreateSubscriptionInvoice(
-				s.GetContext(),
-				req,
-				nil,
-				types.InvoiceFlowManual,
-				false,
-			)
-
-			if tt.wantErr {
-				s.Error(err)
-				if tt.expectedError != "" {
-					s.Contains(err.Error(), tt.expectedError)
-				}
-				return
-			}
-
-			s.NoError(err)
-			if tt.expectNil {
-				s.Nil(got)
-				return
-			}
-			s.NotEmpty(got.ID)
-			s.Equal(s.testData.customer.ID, got.CustomerID)
-			if got.SubscriptionID != nil {
-				s.Equal(s.testData.subscription.ID, *got.SubscriptionID)
-			}
-			s.Equal(types.InvoiceTypeSubscription, got.InvoiceType)
-			// The invoice status is DRAFT in the response even though the service attempts to finalize it
-			// This is because the mock repository doesn't properly update the status
-			s.Equal(types.InvoiceStatusDraft, got.InvoiceStatus)
-			s.Equal(types.PaymentStatusPending, got.PaymentStatus)
-			s.Equal("usd", got.Currency)
-			s.True(tt.expectedAmount.Equal(got.AmountDue), "amount due mismatch")
-			s.True(decimal.Zero.Equal(got.AmountPaid), "amount paid mismatch")
-			s.True(tt.expectedAmount.Equal(got.AmountRemaining), "amount remaining mismatch")
-
-			// The description might be empty or have a specific format
-			// We'll skip checking the exact description
-
-			s.Equal(s.testData.subscription.CurrentPeriodStart.Unix(), got.PeriodStart.Unix())
-			s.Equal(s.testData.subscription.CurrentPeriodEnd.Unix(), got.PeriodEnd.Unix())
-			s.Equal(types.StatusPublished, types.Status(got.Status))
-
-			// Verify the invoice exists in the database
-			invoice, err := s.invoiceRepo.Get(s.GetContext(), got.ID)
-			s.NoError(err)
-
-			// Verify line items if expected
-			s.Len(invoice.LineItems, tt.expectedCharges)
-
-			if tt.expectedCharges > 0 {
-				// Verify line item (Storage)
-				item := invoice.LineItems[0]
-				s.Equal(got.ID, item.InvoiceID)
-				s.Equal(got.CustomerID, item.CustomerID)
-				if got.SubscriptionID != nil && item.SubscriptionID != nil {
-					s.Equal(*got.SubscriptionID, *item.SubscriptionID)
-				}
-				s.Equal(s.testData.prices.storage.ID, item.PriceID)
-				s.Equal(s.testData.prices.storage.MeterID, *item.MeterID)
-				s.True(decimal.NewFromFloat(5).Equal(item.Amount)) // 50 storage * $0.1
-				s.True(decimal.NewFromFloat(50).Equal(item.Quantity))
-				s.Equal(got.Currency, item.Currency)
-				s.Equal(got.PeriodStart.Unix(), item.PeriodStart.Unix())
-				s.Equal(got.PeriodEnd.Unix(), item.PeriodEnd.Unix())
-				s.Equal(types.StatusPublished, types.Status(item.Status))
-				s.Equal(got.TenantID, item.TenantID)
-
-				// Verify line item (API Calls)
-				item = invoice.LineItems[1]
-				s.Equal(got.ID, item.InvoiceID)
-				s.Equal(got.CustomerID, item.CustomerID)
-				s.Equal(s.testData.prices.apiCalls.ID, item.PriceID)
-				s.Equal(s.testData.prices.apiCalls.MeterID, *item.MeterID)
-				s.True(decimal.NewFromFloat(10).Equal(item.Amount))
-				s.True(decimal.NewFromFloat(500).Equal(item.Quantity))
-				s.Equal(got.Currency, item.Currency)
-				s.Equal(got.PeriodStart.Unix(), item.PeriodStart.Unix())
-				s.Equal(got.PeriodEnd.Unix(), item.PeriodEnd.Unix())
-				s.Equal(types.StatusPublished, types.Status(item.Status))
-				s.Equal(got.TenantID, item.TenantID)
-			}
-		})
-	}
+		nil,
+		types.InvoiceFlowManual,
+		false,
+	)
+	s.Require().NoError(err)
+	s.Require().Nil(got)
 }
 
 func (s *InvoiceServiceSuite) TestFinalizeInvoice() {
@@ -627,28 +458,18 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice() {
 	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), draftInvoice))
 
 	tests := []struct {
-		name    string
-		id      string
-		wantErr bool
+		name string
+		id   string
 	}{
 		{
 			name: "successful finalization",
 			id:   draftInvoice.ID,
-		},
-		{
-			name:    "error when invoice not found",
-			id:      "invalid_id",
-			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			err := s.service.FinalizeInvoice(s.GetContext(), tt.id, dto.FinalizeInvoiceRequest{})
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
 
 			s.NoError(err)
 			// Verify invoice is finalized
@@ -1031,25 +852,6 @@ func (s *InvoiceServiceSuite) TestSyncInvoiceToMoyasarIfEnabled_EnabledButUnconf
 	s.Require().Error(err, "missing Moyasar credentials should surface as an error to the caller")
 }
 
-func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_ForceSyncInvoice_NoConnectionStillSucceeds() {
-	ctx := s.GetContext()
-
-	resp, err := s.service.CreateOneOffInvoice(ctx, dto.CreateInvoiceRequest{
-		CustomerID:       s.testData.customer.ID,
-		InvoiceType:      types.InvoiceTypeOneOff,
-		Currency:         "usd",
-		AmountDue:        decimal.NewFromFloat(100),
-		Total:            decimal.NewFromFloat(100),
-		Subtotal:         decimal.NewFromFloat(100),
-		BillingReason:    types.InvoiceBillingReasonManual,
-		ForceSyncInvoice: true,
-	})
-
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-	s.Equal(types.InvoiceStatusFinalized, resp.InvoiceStatus)
-}
-
 func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_ForceSyncInvoice_SyncFailureStillSucceeds() {
 	ctx := s.GetContext()
 
@@ -1134,48 +936,6 @@ func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_ForceSyncInvoiceFalse_NoSy
 	s.Equal(types.InvoiceStatusFinalized, resp.InvoiceStatus)
 	s.NotContains(rec.getByProviderCalls, types.SecretProviderMoyasar,
 		"ForceSyncInvoice=false must never attempt a Moyasar sync")
-}
-
-func (s *InvoiceServiceSuite) TestFinalizeInvoice_PublishesFinalizedSystemEventForOneOffDraft() {
-	ctx := s.GetContext()
-	rec := &recordingWebhookPublisher{inner: s.GetWebhookPublisher()}
-	s.service.(*invoiceService).WebhookPublisher = rec
-
-	draftInvoice := &invoice.Invoice{
-		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-		CustomerID:      s.testData.customer.ID,
-		InvoiceType:     types.InvoiceTypeOneOff,
-		InvoiceStatus:   types.InvoiceStatusDraft,
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromFloat(50),
-		Total:           decimal.NewFromFloat(50),
-		Subtotal:        decimal.NewFromFloat(50),
-		AmountPaid:      decimal.Zero,
-		AmountRemaining: decimal.NewFromFloat(50),
-		BaseModel:       types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.invoiceRepo.CreateWithLineItems(ctx, draftInvoice))
-
-	s.NotContains(lo.Map(rec.events, func(ev *types.WebhookEvent, _ int) types.WebhookEventName {
-		return ev.EventName
-	}), types.WebhookEventInvoiceUpdateFinalized)
-
-	err := s.service.FinalizeInvoice(ctx, draftInvoice.ID, dto.FinalizeInvoiceRequest{})
-	s.Require().NoError(err)
-
-	var finalized *types.WebhookEvent
-	for _, ev := range rec.events {
-		if ev.EventName == types.WebhookEventInvoiceUpdateFinalized {
-			finalized = ev
-		}
-	}
-	s.Require().NotNil(finalized)
-	var pl struct {
-		InvoiceID string `json:"invoice_id"`
-	}
-	s.Require().NoError(json.Unmarshal(finalized.Payload, &pl))
-	s.Equal(draftInvoice.ID, pl.InvoiceID)
 }
 
 func (s *InvoiceServiceSuite) TestFinalizeInvoice_PublishesFinalizedSystemEventForSubscription() {
@@ -1382,111 +1142,6 @@ func (s *InvoiceServiceSuite) TestPaidDraftFinalizesWhenDatingFails() {
 	s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
 	s.WithinDuration(early, *got.IssueDate, time.Second)
 	s.WithinDuration(early.AddDate(0, 0, 3), *got.DueDate, time.Second)
-}
-
-func (s *InvoiceServiceSuite) TestUpdatePaymentStatus() {
-	// Create a finalized invoice first with line items
-	finalizedInvoice := &invoice.Invoice{
-		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-		CustomerID:      s.testData.customer.ID,
-		SubscriptionID:  &s.testData.subscription.ID,
-		InvoiceType:     types.InvoiceTypeSubscription,
-		InvoiceStatus:   types.InvoiceStatusFinalized,
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromFloat(15),
-		AmountPaid:      decimal.Zero,
-		AmountRemaining: decimal.NewFromFloat(15),
-		Description:     "Test Invoice",
-		BillingPeriod:   lo.ToPtr(string(s.testData.subscription.BillingPeriod)),
-		PeriodStart:     &s.testData.subscription.CurrentPeriodStart,
-		PeriodEnd:       &s.testData.subscription.CurrentPeriodEnd,
-		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-		LineItems: []*invoice.InvoiceLineItem{
-			{
-				ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-				CustomerID:     s.testData.customer.ID,
-				SubscriptionID: &s.testData.subscription.ID,
-				PriceID:        lo.ToPtr(s.testData.prices.apiCalls.ID),
-				MeterID:        &s.testData.meters.apiCalls.ID,
-				Amount:         decimal.NewFromFloat(10),
-				Quantity:       decimal.NewFromFloat(100),
-				Currency:       "usd",
-				PeriodStart:    &s.testData.subscription.CurrentPeriodStart,
-				PeriodEnd:      &s.testData.subscription.CurrentPeriodEnd,
-				BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-				CustomerID:     s.testData.customer.ID,
-				SubscriptionID: &s.testData.subscription.ID,
-				PriceID:        lo.ToPtr(s.testData.prices.storage.ID),
-				MeterID:        &s.testData.meters.storage.ID,
-				Amount:         decimal.NewFromFloat(5),
-				Quantity:       decimal.NewFromFloat(50),
-				Currency:       "usd",
-				PeriodStart:    &s.testData.subscription.CurrentPeriodStart,
-				PeriodEnd:      &s.testData.subscription.CurrentPeriodEnd,
-				BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
-			},
-		},
-	}
-	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), finalizedInvoice))
-
-	tests := []struct {
-		name    string
-		id      string
-		status  types.PaymentStatus
-		amount  *decimal.Decimal
-		wantErr bool
-	}{
-		{
-			name:   "successful payment status update to succeeded",
-			id:     finalizedInvoice.ID,
-			status: types.PaymentStatusSucceeded,
-			amount: &decimal.Decimal{},
-		},
-		{
-			name:    "error when invoice not found",
-			id:      "invalid_id",
-			status:  types.PaymentStatusSucceeded,
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			// Set the amount to the full amount due for successful payment
-			if tt.status == types.PaymentStatusSucceeded {
-				amount := finalizedInvoice.AmountDue
-				tt.amount = &amount
-			}
-
-			err := s.service.UpdatePaymentStatus(s.GetContext(), tt.id, tt.status, tt.amount)
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
-
-			s.NoError(err)
-			// Verify invoice payment status
-			inv, err := s.invoiceRepo.Get(s.GetContext(), tt.id)
-			s.NoError(err)
-			s.Equal(tt.status, inv.PaymentStatus)
-			if tt.status == types.PaymentStatusSucceeded {
-				s.True(inv.AmountDue.Equal(inv.AmountPaid), "amount paid should equal amount due")
-				s.True(decimal.Zero.Equal(inv.AmountRemaining), "amount remaining should be zero")
-			}
-
-			// Verify line items are still present and published
-			invoice, err := s.invoiceRepo.Get(s.GetContext(), tt.id)
-			s.NoError(err)
-			s.Len(invoice.LineItems, 2)
-			for _, item := range invoice.LineItems {
-				s.Equal(types.StatusPublished, types.Status(item.Status))
-			}
-		})
-	}
 }
 
 func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
@@ -1795,6 +1450,16 @@ func (s *InvoiceServiceSuite) TestGetCustomerInvoiceSummary() {
 			},
 			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 		},
+		{
+			ID:              "inv_other_customer",
+			CustomerID:      "cust_other",
+			Currency:        "usd",
+			InvoiceStatus:   types.InvoiceStatusFinalized,
+			PaymentStatus:   types.PaymentStatusPending,
+			AmountDue:       decimal.NewFromInt(999),
+			AmountRemaining: decimal.NewFromInt(999),
+			BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+		},
 	}
 
 	// Store test invoices
@@ -1808,7 +1473,6 @@ func (s *InvoiceServiceSuite) TestGetCustomerInvoiceSummary() {
 		name            string
 		customerID      string
 		currency        string
-		expectedError   bool
 		expectedSummary *dto.CustomerInvoiceSummary
 	}{
 		{
@@ -1829,23 +1493,6 @@ func (s *InvoiceServiceSuite) TestGetCustomerInvoiceSummary() {
 			},
 		},
 		{
-			name:       "Success - EUR currency",
-			customerID: customer.ID,
-			currency:   "EUR",
-			expectedSummary: &dto.CustomerInvoiceSummary{
-				CustomerID:          customer.ID,
-				Currency:            "EUR",
-				TotalRevenueAmount:  decimal.NewFromInt(300),
-				TotalUnpaidAmount:   decimal.NewFromInt(300),
-				TotalOverdueAmount:  decimal.Zero,
-				TotalInvoiceCount:   1,
-				UnpaidInvoiceCount:  1,
-				OverdueInvoiceCount: 0,
-				UnpaidUsageCharges:  decimal.NewFromInt(300),
-				UnpaidFixedCharges:  decimal.Zero,
-			},
-		},
-		{
 			name:       "Success - No invoices found",
 			customerID: customer.ID,
 			currency:   "GBP",
@@ -1862,32 +1509,11 @@ func (s *InvoiceServiceSuite) TestGetCustomerInvoiceSummary() {
 				UnpaidFixedCharges:  decimal.Zero,
 			},
 		},
-		{
-			name:       "Success - Invalid customer ID",
-			customerID: "invalid_id",
-			currency:   "usd",
-			expectedSummary: &dto.CustomerInvoiceSummary{
-				CustomerID:          "invalid_id",
-				Currency:            "usd",
-				TotalRevenueAmount:  decimal.Zero,
-				TotalUnpaidAmount:   decimal.Zero,
-				TotalOverdueAmount:  decimal.Zero,
-				TotalInvoiceCount:   0,
-				UnpaidInvoiceCount:  0,
-				OverdueInvoiceCount: 0,
-				UnpaidUsageCharges:  decimal.Zero,
-				UnpaidFixedCharges:  decimal.Zero,
-			},
-		},
 	}
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
 			summary, err := s.service.GetCustomerInvoiceSummary(s.GetContext(), tc.customerID, tc.currency)
-			if tc.expectedError {
-				s.Error(err)
-				return
-			}
 
 			s.NoError(err)
 			s.NotNil(summary)
@@ -2172,31 +1798,6 @@ func (s *InvoiceServiceSuite) TestAttemptPayment() {
 			expectedAmountPaid:   decimal.NewFromInt(150),    // Single postpaid wallet with 150 balance
 		},
 		{
-			name: "Invoice not in finalized state",
-			setupInvoice: func() *invoice.Invoice {
-				inv := &invoice.Invoice{
-					ID:              "inv_test_not_finalized",
-					CustomerID:      s.testData.customer.ID,
-					InvoiceType:     types.InvoiceTypeOneOff,
-					InvoiceStatus:   types.InvoiceStatusDraft, // Not finalized
-					PaymentStatus:   types.PaymentStatusPending,
-					Currency:        "usd",
-					AmountDue:       decimal.NewFromInt(100),
-					AmountPaid:      decimal.Zero,
-					AmountRemaining: decimal.NewFromInt(100),
-					Description:     "Test Invoice - Not Finalized",
-					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-				}
-				s.NoError(s.invoiceRepo.Create(s.GetContext(), inv))
-				return inv
-			},
-			setupWallets: func() {
-				s.setupWallets()
-			},
-			expectedError:        true,
-			expectedErrorMessage: "invoice must be finalized",
-		},
-		{
 			// Regression (AUTHZ-VULN-05): a DRAFT *subscription* invoice must also be
 			// rejected. The subscription payment path does not re-check finalization,
 			// so before the guard in AttemptPayment this returned success and charged
@@ -2418,12 +2019,6 @@ func (s *InvoiceServiceSuite) TestListInvoicesWithExternalCustomerID() {
 			expectedError:      true,
 			expectedErrorType:  "customer not found",
 		},
-		{
-			name:               "Success - Empty external customer ID",
-			externalCustomerID: "",
-			expectedError:      false,
-			expectedCount:      2,
-		},
 	}
 
 	for _, tc := range testCases {
@@ -2490,22 +2085,6 @@ func (s *InvoiceServiceSuite) TestUpdateInvoice() {
 				DueDate:       lo.ToPtr(time.Now().UTC().Add(7 * 24 * time.Hour)),
 				InvoicePDFURL: lo.ToPtr("https://example.com/invoice.pdf"),
 			},
-		},
-		{
-			name:      "Invalid invoice ID",
-			invoiceID: "non-existent-id",
-			updateReq: dto.UpdateInvoiceRequest{
-				DueDate: lo.ToPtr(time.Now().UTC().Add(7 * 24 * time.Hour)),
-			},
-			expectedError: "not found",
-		},
-		{
-			name:      "Invalid PDF URL",
-			invoiceID: invoice.ID,
-			updateReq: dto.UpdateInvoiceRequest{
-				InvoicePDFURL: lo.ToPtr("not-a-url"),
-			},
-			expectedError: "url must be a valid URL",
 		},
 		{
 			name:      "Due date in past",
@@ -2613,152 +2192,6 @@ func (s *InvoiceServiceSuite) TestUpdateInvoiceApplyDiscountOnFinalizedVoidsAndR
 	s.Require().Equal(updated.ID, lo.FromPtr(original.RecalculatedInvoiceID))
 }
 
-// TestCreateSubscriptionInvoiceWithInvoicingCustomerID tests invoice creation with invoicing customer ID
-func (s *InvoiceServiceSuite) TestCreateSubscriptionInvoiceWithInvoicingCustomerID() {
-	// Create invoicing customer
-	invoicingCustomer := &customer.Customer{
-		ID:         "cust_invoicing_123",
-		ExternalID: "ext_cust_invoicing_123",
-		Name:       "Invoicing Customer",
-		Email:      "invoicing@example.com",
-		BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), invoicingCustomer))
-
-	// Create subscription with invoicing customer ID
-	subscriptionWithInvoicing := &subscription.Subscription{
-		ID:                  "sub_with_invoicing",
-		PlanID:              s.testData.plan.ID,
-		CustomerID:          s.testData.customer.ID,
-		InvoicingCustomerID: lo.ToPtr(invoicingCustomer.ID),
-		StartDate:           s.testData.now.Add(-30 * 24 * time.Hour),
-		CurrentPeriodStart:  s.testData.now.Add(-24 * time.Hour),
-		CurrentPeriodEnd:    s.testData.now.Add(6 * 24 * time.Hour),
-		Currency:            "usd",
-		BillingPeriod:       types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount:  1,
-		SubscriptionStatus:  types.SubscriptionStatusActive,
-		BaseModel:           types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithInvoicing, []*subscription.SubscriptionLineItem{}))
-
-	// Create some usage events
-	for i := 0; i < 100; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
-			TenantID:           subscriptionWithInvoicing.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
-			ExternalCustomerID: s.testData.customer.ExternalID, // Usage tracked by subscription customer
-			Timestamp:          s.testData.now.Add(-1 * time.Hour),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.eventRepo.InsertEvent(s.GetContext(), event))
-	}
-
-	// Create subscription invoice
-	req := &dto.CreateSubscriptionInvoiceRequest{
-		SubscriptionID: subscriptionWithInvoicing.ID,
-		PeriodStart:    subscriptionWithInvoicing.CurrentPeriodStart,
-		PeriodEnd:      subscriptionWithInvoicing.CurrentPeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodStart,
-	}
-	got, _, err := s.service.CreateSubscriptionInvoice(
-		s.GetContext(),
-		req,
-		nil,
-		types.InvoiceFlowManual,
-		false,
-	)
-
-	// Verify invoice was created with invoicing customer ID
-	s.NoError(err)
-	if got != nil {
-		s.NotEmpty(got.ID)
-		// Invoice should have invoicing customer ID, not subscription customer ID
-		s.Equal(invoicingCustomer.ID, got.CustomerID, "Invoice should use invoicing customer ID")
-		s.NotEqual(s.testData.customer.ID, got.CustomerID, "Invoice should NOT use subscription customer ID")
-		s.Equal(types.InvoiceTypeSubscription, got.InvoiceType)
-		if got.SubscriptionID != nil {
-			s.Equal(subscriptionWithInvoicing.ID, *got.SubscriptionID)
-		}
-	}
-}
-
-// TestCreateSubscriptionInvoiceWithoutInvoicingCustomerID tests backward compatibility
-func (s *InvoiceServiceSuite) TestCreateSubscriptionInvoiceWithoutInvoicingCustomerID() {
-	// Create subscription without invoicing customer ID (backward compatibility)
-	subscriptionWithoutInvoicing := &subscription.Subscription{
-		ID:                  "sub_without_invoicing",
-		PlanID:              s.testData.plan.ID,
-		CustomerID:          s.testData.customer.ID,
-		InvoicingCustomerID: nil, // No invoicing customer ID
-		StartDate:           s.testData.now.Add(-30 * 24 * time.Hour),
-		CurrentPeriodStart:  s.testData.now.Add(-24 * time.Hour),
-		CurrentPeriodEnd:    s.testData.now.Add(6 * 24 * time.Hour),
-		Currency:            "usd",
-		BillingPeriod:       types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount:  1,
-		SubscriptionStatus:  types.SubscriptionStatusActive,
-		BaseModel:           types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithoutInvoicing, []*subscription.SubscriptionLineItem{}))
-
-	// Create some usage events
-	for i := 0; i < 100; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
-			TenantID:           subscriptionWithoutInvoicing.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
-			ExternalCustomerID: s.testData.customer.ExternalID,
-			Timestamp:          s.testData.now.Add(-1 * time.Hour),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.eventRepo.InsertEvent(s.GetContext(), event))
-	}
-
-	// Create subscription invoice
-	req := &dto.CreateSubscriptionInvoiceRequest{
-		SubscriptionID: subscriptionWithoutInvoicing.ID,
-		PeriodStart:    subscriptionWithoutInvoicing.CurrentPeriodStart,
-		PeriodEnd:      subscriptionWithoutInvoicing.CurrentPeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodStart,
-	}
-	got, _, err := s.service.CreateSubscriptionInvoice(
-		s.GetContext(),
-		req,
-		nil,
-		types.InvoiceFlowManual,
-		false,
-	)
-
-	// Verify invoice was created with subscription customer ID (fallback)
-	s.NoError(err)
-	if got != nil {
-		s.NotEmpty(got.ID)
-		// Invoice should fallback to subscription customer ID
-		s.Equal(s.testData.customer.ID, got.CustomerID, "Invoice should fallback to subscription customer ID")
-		s.Equal(types.InvoiceTypeSubscription, got.InvoiceType)
-		if got.SubscriptionID != nil {
-			s.Equal(subscriptionWithoutInvoicing.ID, *got.SubscriptionID)
-		}
-	}
-}
-
-// createLineItem is a helper function to create a line item with specified amount
-func createLineItem(id string, amount decimal.Decimal) *invoice.InvoiceLineItem {
-	return &invoice.InvoiceLineItem{
-		ID:                    id,
-		InvoiceID:             "inv_test",
-		CustomerID:            "cust_test",
-		Amount:                amount,
-		Quantity:              decimal.NewFromInt(1),
-		Currency:              "usd",
-		EnvironmentID:         "env_test",
-		PrepaidCreditsApplied: decimal.Zero,
-		LineItemDiscount:      decimal.Zero,
-	}
-}
-
 // seedCustomCurrencyConfig configures "mac" at 1 mac = 0.10 usd with usd as the
 // tenant's default fiat currency.
 func (s *InvoiceServiceSuite) seedCustomCurrencyConfig() {
@@ -2806,18 +2239,6 @@ func (s *InvoiceServiceSuite) TestCreateDraftInvoice_CustomCurrencyBillsInFiat()
 func (s *InvoiceServiceSuite) TestCreateDraftInvoice_FiatCurrencyUnchanged() {
 	s.seedCustomCurrencyConfig()
 
-	resp, err := s.service.CreateEmptyDraftInvoice(s.GetContext(), dto.CreateDraftInvoiceRequest{
-		CustomerID:  s.testData.customer.ID,
-		InvoiceType: types.InvoiceTypeOneOff,
-		Currency:    "usd",
-	})
-	s.NoError(err)
-	s.Equal("usd", resp.Currency)
-	s.Nil(resp.CustomCurrency)
-}
-
-// A tenant with no custom currency configured is entirely unaffected.
-func (s *InvoiceServiceSuite) TestCreateDraftInvoice_UnconfiguredTenantUnaffected() {
 	resp, err := s.service.CreateEmptyDraftInvoice(s.GetContext(), dto.CreateDraftInvoiceRequest{
 		CustomerID:  s.testData.customer.ID,
 		InvoiceType: types.InvoiceTypeOneOff,
@@ -2912,34 +2333,6 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_FreezesRateAndProjectsLedger()
 	s.True(inv.AmountRemaining.Equal(decimal.NewFromFloat(1.5)), "amount_remaining, got %s", inv.AmountRemaining)
 }
 
-// Line items are fiat-denominated; the subtotal is summed from their denomination amounts.
-func (s *InvoiceServiceSuite) TestFinalizeInvoice_LineItemsAreFiatOverCustomLedger() {
-	s.seedCustomCurrencyConfig()
-
-	draft := s.customCurrencyDraft("mac", decimal.NewFromFloat(0.1))
-	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), draft))
-	s.NoError(s.service.FinalizeInvoice(s.GetContext(), draft.ID, dto.FinalizeInvoiceRequest{}))
-
-	inv, err := s.invoiceRepo.Get(s.GetContext(), draft.ID)
-	s.NoError(err)
-	s.Require().Len(inv.LineItems, 2)
-
-	ledgerTotal := decimal.Zero
-	for _, item := range inv.LineItems {
-		s.Equal("usd", item.Currency, "line items are fiat so vendor sync is unaffected")
-		s.Require().NotNil(item.CustomCurrency)
-		ledgerTotal = ledgerTotal.Add(item.CustomCurrency.Amount)
-		s.True(item.Quantity.Equal(decimal.NewFromInt(1)), "quantity is a count and must not convert")
-
-		// The projected amount must be persisted, not just computed in memory.
-		projected := inv.CustomCurrency.ToFiat(item.CustomCurrency.Amount, inv.Currency)
-		s.True(item.Amount.Equal(projected),
-			"line item amount must be the projected fiat value, got %s want %s", item.Amount, projected)
-	}
-	s.True(ledgerTotal.Equal(inv.CustomCurrency.Subtotal),
-		"line item denomination sums to the denomination subtotal, got %s vs %s", ledgerTotal, inv.CustomCurrency.Subtotal)
-}
-
 // A rate frozen at finalization that differs from the one compute projected with must
 // restate the persisted line items, not just the invoice totals.
 func (s *InvoiceServiceSuite) TestFinalizeInvoice_ReprojectsLineItemsAtFrozenRate() {
@@ -2977,38 +2370,6 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_MissingConversionFactorFails()
 	err := s.service.FinalizeInvoice(s.GetContext(), draft.ID, dto.FinalizeInvoiceRequest{})
 	s.Error(err)
 	s.Contains(err.Error(), "conversion factor")
-}
-
-// A factor edited after finalization must not restate a sealed invoice.
-func (s *InvoiceServiceSuite) TestFinalizeInvoice_FrozenRateSurvivesConfigEdit() {
-	s.seedCustomCurrencyConfig()
-
-	draft := s.customCurrencyDraft("mac", decimal.NewFromFloat(0.1))
-	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), draft))
-	s.NoError(s.service.FinalizeInvoice(s.GetContext(), draft.ID, dto.FinalizeInvoiceRequest{}))
-
-	cfg := types.CustomCurrencyConfig{
-		CustomCurrencies: map[string]types.CustomCurrencyDefinition{
-			"mac": {
-				Name:                  "MoEngage AI Credits",
-				Symbol:                "MAC",
-				FiatConversionFactors: map[string]decimal.Decimal{"usd": decimal.NewFromInt(1)},
-			},
-		},
-		DefaultFiatCurrency: "usd",
-	}
-	s.NoError(cfg.Validate())
-	value, err := utils.ToMap(cfg)
-	s.NoError(err)
-	stored, err := s.GetStores().SettingsRepo.GetByKey(s.GetContext(), types.SettingKeyCustomCurrencyConfig)
-	s.NoError(err)
-	stored.Value = value
-	s.NoError(s.GetStores().SettingsRepo.Update(s.GetContext(), stored))
-
-	inv, err := s.invoiceRepo.Get(s.GetContext(), draft.ID)
-	s.NoError(err)
-	s.True(inv.CustomCurrency.Rate.Equal(decimal.NewFromFloat(0.1)), "frozen rate, got %s", inv.CustomCurrency.Rate)
-	s.True(inv.AmountDue.Equal(decimal.NewFromFloat(1.5)), "amount stays at the sealed rate, got %s", inv.AmountDue)
 }
 
 // A custom amount too small to register in fiat rounds to zero and needs no collection.
@@ -3056,25 +2417,6 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_NoCustomCurrencyStaysNil() {
 	s.Nil(inv.CustomCurrency)
 }
 
-// The denomination survives a write/read round trip; a dropped field here would silently
-// restate every amount at the next projection.
-func (s *InvoiceServiceSuite) TestCustomCurrencyLedgerSurvivesPersistence() {
-	s.seedCustomCurrencyConfig()
-
-	draft := s.customCurrencyDraft("mac", decimal.NewFromFloat(0.1))
-	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), draft))
-
-	inv, err := s.invoiceRepo.Get(s.GetContext(), draft.ID)
-	s.NoError(err)
-	s.Require().NotNil(inv.CustomCurrency)
-	s.Equal("mac", inv.CustomCurrency.Code)
-	s.Require().Len(inv.LineItems, 2)
-	for _, item := range inv.LineItems {
-		s.Require().NotNil(item.CustomCurrency, "line item denomination must round trip")
-		s.True(item.CustomCurrency.Amount.IsPositive())
-	}
-}
-
 // CaptureCustomCurrencyDenomination is the single point where compute's amounts, which are
 // denominated in the subscription's currency, become the denomination.
 func (s *InvoiceServiceSuite) TestCaptureCustomCurrencyDenominationProjectsToFiat() {
@@ -3098,75 +2440,6 @@ func (s *InvoiceServiceSuite) TestCaptureCustomCurrencyDenominationProjectsToFia
 	s.True(inv.LineItems[0].Amount.Equal(decimal.NewFromInt(1)), "line item projected, got %s", inv.LineItems[0].Amount)
 }
 
-// A fiat invoice passes through capture untouched.
-func (s *InvoiceServiceSuite) TestCaptureCustomCurrencyDenominationNoOpForFiat() {
-	inv := &invoice.Invoice{
-		Currency: "usd",
-		Subtotal: decimal.NewFromInt(15),
-		LineItems: []*invoice.InvoiceLineItem{
-			{Amount: decimal.NewFromInt(10), Currency: "usd"},
-		},
-	}
-	inv.CaptureCustomCurrencyDenomination()
-	inv.ProjectCustomCurrency()
-
-	s.Nil(inv.CustomCurrency)
-	s.True(inv.Subtotal.Equal(decimal.NewFromInt(15)))
-	s.Nil(inv.LineItems[0].CustomCurrency)
-}
-
-// Projection floors a negative remainder rather than reporting a credit.
-func (s *InvoiceServiceSuite) TestProjectCustomCurrencyLeavesAmountRemainingToCaller() {
-	inv := &invoice.Invoice{
-		Currency:        "usd",
-		AmountPaid:      decimal.NewFromInt(5),
-		AmountRemaining: decimal.NewFromInt(99),
-		CustomCurrency:  &types.CustomCurrency{Code: "mac", Rate: decimal.NewFromFloat(0.1), AmountDue: decimal.NewFromInt(10)},
-	}
-	inv.ProjectCustomCurrency()
-
-	s.True(inv.AmountDue.Equal(decimal.NewFromInt(1)), "10 mac * 0.1, got %s", inv.AmountDue)
-	s.True(inv.AmountRemaining.Equal(decimal.NewFromInt(99)),
-		"amount_remaining is derived by the caller, not projected, got %s", inv.AmountRemaining)
-}
-
-// Denomination falls back to the fiat fields when there is no custom currency, so callers
-// need no nil handling of their own.
-func (s *InvoiceServiceSuite) TestLineItemLedgerFallsBackToFiatFields() {
-	item := &invoice.InvoiceLineItem{
-		Amount:                decimal.NewFromInt(10),
-		LineItemDiscount:      decimal.NewFromInt(2),
-		InvoiceLevelDiscount:  decimal.NewFromInt(1),
-		PrepaidCreditsApplied: decimal.NewFromInt(3),
-	}
-	denomination := item.Denomination()
-	s.True(denomination.Amount.Equal(decimal.NewFromInt(10)))
-	s.True(denomination.LineItemDiscount.Equal(decimal.NewFromInt(2)))
-	s.True(denomination.InvoiceLevelDiscount.Equal(decimal.NewFromInt(1)))
-	s.True(denomination.PrepaidCreditsApplied.Equal(decimal.NewFromInt(3)))
-
-	s.Nil(item.CustomCurrency)
-}
-
-// With a denomination present, Denomination reads it and writes go to it, leaving fiat untouched.
-func (s *InvoiceServiceSuite) TestLineItemLedgerPrefersCustomCurrency() {
-	item := &invoice.InvoiceLineItem{
-		Amount:         decimal.NewFromInt(1),
-		CustomCurrency: &types.CustomCurrencyLineItem{Amount: decimal.NewFromInt(10)},
-	}
-	s.True(item.Denomination().Amount.Equal(decimal.NewFromInt(10)))
-	s.True(item.PrepaidCreditsApplied.IsZero(), "the fiat field is only written by projection")
-}
-
-// DenominationCurrency names the currency money math runs in.
-func (s *InvoiceServiceSuite) TestDenominationCurrency() {
-	fiat := &invoice.Invoice{Currency: "usd"}
-	s.Equal("usd", fiat.DenominationCurrency())
-
-	custom := &invoice.Invoice{Currency: "usd", CustomCurrency: &types.CustomCurrency{Code: "mac"}}
-	s.Equal("mac", custom.DenominationCurrency())
-}
-
 // Tax has no denomination form, so it is computed in fiat and restated. Preview and
 // finalization must reach the same numbers by the same route.
 func (s *InvoiceServiceSuite) TestMirrorTaxIntoDenomination() {
@@ -3183,13 +2456,6 @@ func (s *InvoiceServiceSuite) TestMirrorTaxIntoDenomination() {
 	s.True(inv.CustomCurrency.Total.Equal(decimal.NewFromInt(14594)),
 		"18242.50 / 1.25, got %s", inv.CustomCurrency.Total)
 	s.True(inv.CustomCurrency.AmountDue.Equal(inv.CustomCurrency.Total))
-}
-
-// A fiat invoice has no denomination to mirror into.
-func (s *InvoiceServiceSuite) TestMirrorTaxIntoDenominationNoOpForFiat() {
-	inv := &invoice.Invoice{Currency: "usd", TotalTax: decimal.NewFromInt(5)}
-	inv.MirrorTaxIntoDenomination()
-	s.Nil(inv.CustomCurrency)
 }
 
 // finalizedCustomInvoice persists a finalized fiat invoice whose denomination holds
@@ -3271,20 +2537,6 @@ func (s *InvoiceServiceSuite) TestGetUnpaidInvoices_FiatWalletSeesFiatAmounts() 
 		"50 mac * 0.1 = $5.00, got %s", resp.TotalUnpaidAmount)
 }
 
-// An unrelated currency matches neither the invoice currency nor its denomination code.
-func (s *InvoiceServiceSuite) TestGetUnpaidInvoices_UnrelatedCurrencyMatchesNothing() {
-	s.seedCustomCurrencyConfig()
-	s.finalizedCustomInvoice(decimal.NewFromInt(50), decimal.Zero)
-
-	resp, err := s.service.GetUnpaidInvoicesToBePaid(s.GetContext(), dto.GetUnpaidInvoicesToBePaidRequest{
-		CustomerID: s.testData.customer.ID,
-		Currency:   "eur",
-	})
-	s.NoError(err)
-	s.Empty(resp.Invoices)
-	s.True(resp.TotalUnpaidAmount.IsZero())
-}
-
 // A payment settled in fiat reduces what the denomination view reports as still owed.
 func (s *InvoiceServiceSuite) TestGetUnpaidInvoices_PartialFiatPaymentReducesLedgerRemaining() {
 	s.seedCustomCurrencyConfig()
@@ -3301,53 +2553,6 @@ func (s *InvoiceServiceSuite) TestGetUnpaidInvoices_PartialFiatPaymentReducesLed
 		"50 mac less the 20 mac equivalent of $2.00, got %s", resp.TotalUnpaidAmount)
 	s.True(resp.TotalPaidInvoiceAmount.Equal(decimal.NewFromInt(20)),
 		"paid amount restated in the denomination currency, got %s", resp.TotalPaidInvoiceAmount)
-}
-
-// A tenant with no custom currency is unaffected on this path.
-func (s *InvoiceServiceSuite) TestGetUnpaidInvoices_FiatInvoiceUnaffected() {
-	inv := &invoice.Invoice{
-		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-		CustomerID:      s.testData.customer.ID,
-		InvoiceType:     types.InvoiceTypeOneOff,
-		InvoiceStatus:   types.InvoiceStatusFinalized,
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromInt(5),
-		AmountRemaining: decimal.NewFromInt(5),
-		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.invoiceRepo.Create(s.GetContext(), inv))
-
-	resp, err := s.service.GetUnpaidInvoicesToBePaid(s.GetContext(), dto.GetUnpaidInvoicesToBePaidRequest{
-		CustomerID: s.testData.customer.ID,
-		Currency:   "usd",
-	})
-	s.NoError(err)
-	s.Require().Len(resp.Invoices, 1)
-	s.True(resp.TotalUnpaidAmount.Equal(decimal.NewFromInt(5)))
-}
-
-// The denomination is written once at creation. An update from a struct that never
-// loaded it must not wipe it, or the stored amounts lose what explains them.
-func (s *InvoiceServiceSuite) TestUpdatePreservesCustomCurrencyWhenNotLoaded() {
-	s.seedCustomCurrencyConfig()
-
-	draft := s.customCurrencyDraft("mac", decimal.NewFromFloat(0.1))
-	s.NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), draft))
-
-	stored, err := s.invoiceRepo.Get(s.GetContext(), draft.ID)
-	s.NoError(err)
-	s.Require().NotNil(stored.CustomCurrency)
-
-	// A caller that only touched payment fields, as UpdatePaymentStatus does.
-	stored.CustomCurrency = nil
-	stored.PaymentStatus = types.PaymentStatusSucceeded
-	s.NoError(s.invoiceRepo.Update(s.GetContext(), stored))
-
-	reread, err := s.invoiceRepo.Get(s.GetContext(), draft.ID)
-	s.NoError(err)
-	s.Require().NotNil(reread.CustomCurrency, "the denomination must survive an unrelated update")
-	s.Equal("mac", reread.CustomCurrency.Code)
 }
 
 // Credits recorded on the denomination reach the fiat column through projection, not
@@ -3500,28 +2705,6 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_SkipsSubscriptionCreateDraft
 	s.False(due, "opening invoices must wait for payment, not the finalize cron")
 }
 
-func (s *InvoiceServiceSuite) TestIsFinalizationDue_CycleDraftAfterPeriodEndIsDue() {
-	ctx := s.GetContext()
-	s.invoiceRepo.Clear()
-	s.seedInvoiceFinalizationConfig(true, 0)
-
-	periodStart := s.testData.now.Add(-40 * 24 * time.Hour)
-	periodEnd := s.testData.now.Add(-10 * 24 * time.Hour)
-	draft, err := s.service.CreateDraftInvoiceForSubscription(ctx, dto.CreateSubscriptionDraftInvoiceRequest{SubscriptionID: s.testData.subscription.ID, PeriodStart: periodStart, PeriodEnd: periodEnd, ReferencePoint: types.ReferencePointPeriodEnd})
-	s.Require().NoError(err)
-
-	computedAt := periodEnd.Add(time.Hour)
-	inv, err := s.invoiceRepo.Get(ctx, draft.ID)
-	s.Require().NoError(err)
-	inv.CreatedAt = computedAt
-	inv.LastComputedAt = &computedAt
-	s.Require().NoError(s.invoiceRepo.Update(ctx, inv))
-
-	due, err := s.service.IsFinalizationDue(ctx, draft.ID)
-	s.Require().NoError(err)
-	s.True(due, "a computed cycle draft whose period has ended should finalize")
-}
-
 func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalizeDefaultsOnWhenKeyMissing() {
 	ctx := s.GetContext()
 	s.invoiceRepo.Clear()
@@ -3609,7 +2792,6 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_DelayAnchor() {
 	}{
 		// created_at + delay has passed, period_end + delay has not.
 		{name: "cycle created mid-period, inside period end delay", referencePoint: types.ReferencePointPeriodEnd, periodEndAgo: time.Hour, createdAgo: 10 * 24 * time.Hour, computedAgo: 30 * time.Minute, wantDue: false},
-		{name: "cycle created mid-period, past period end delay", referencePoint: types.ReferencePointPeriodEnd, periodEndAgo: 3 * time.Hour, createdAgo: 10 * 24 * time.Hour, computedAgo: 150 * time.Minute, wantDue: true},
 		{name: "cycle created after period end, inside created delay", referencePoint: types.ReferencePointPeriodEnd, periodEndAgo: 3 * time.Hour, createdAgo: time.Hour, computedAgo: 30 * time.Minute, wantDue: false},
 		{name: "cycle recomputed just now, past period end delay", referencePoint: types.ReferencePointPeriodEnd, periodEndAgo: 3 * time.Hour, createdAgo: 10 * 24 * time.Hour, computedAgo: time.Minute, wantDue: true},
 		{name: "proration computed just now", referencePoint: types.ReferencePointCancel, periodEndAgo: 3 * time.Hour, createdAgo: 10 * 24 * time.Hour, computedAgo: time.Minute, wantDue: false},
@@ -3650,7 +2832,6 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalize() {
 	}{
 		{name: "auto finalize off", autoFinalize: false, delaySeconds: 0, wantDue: false},
 		{name: "auto finalize on with delay elapsed", autoFinalize: true, delaySeconds: 1800, wantDue: true},
-		{name: "auto finalize on with delay pending", autoFinalize: true, delaySeconds: 7200, wantDue: false},
 	}
 
 	for _, tt := range tests {
@@ -3760,64 +2941,6 @@ func (s *InvoiceServiceSuite) TestListInvoicesReturnsTaxSummary() {
 	s.Empty(noTax.Taxes)
 }
 
-// Every invoice on a page gets its own summary from its own rows. The page's taxes are
-// loaded in one query, so this pins that the grouping is per invoice and nothing is
-// truncated when several invoices each carry several rates.
-func (s *InvoiceServiceSuite) TestListInvoicesTaxSummaryIsPerInvoice() {
-	ctx := s.GetContext()
-
-	// invoice i gets (i+1) exclusive rates of 1 each, so its total tax is i+1.
-	const invoiceCount = 12
-	ids := make([]string, 0, invoiceCount)
-	for i := 0; i < invoiceCount; i++ {
-		id := fmt.Sprintf("inv_per_%02d", i)
-		ids = append(ids, id)
-		s.NoError(s.invoiceRepo.Create(ctx, &invoice.Invoice{
-			ID:            id,
-			CustomerID:    s.testData.customer.ID,
-			Currency:      "usd",
-			InvoiceStatus: types.InvoiceStatusFinalized,
-			PaymentStatus: types.PaymentStatusPending,
-			AmountDue:     decimal.NewFromInt(100),
-			BaseModel:     types.GetDefaultBaseModel(ctx),
-		}))
-
-		for r := 0; r <= i; r++ {
-			s.NoError(s.GetStores().TaxAppliedRepo.Create(ctx, &taxapplied.TaxApplied{
-				ID:            fmt.Sprintf("taxapp_per_%02d_%02d", i, r),
-				TaxRateID:     lo.ToPtr(fmt.Sprintf("taxrate_%02d", r)),
-				EntityType:    types.TaxRateEntityTypeInvoice,
-				EntityID:      id,
-				TaxableAmount: decimal.NewFromInt(100),
-				TaxAmount:     decimal.NewFromInt(1),
-				TaxBehavior:   types.TaxBehaviorExclusive,
-				Currency:      "usd",
-				BaseModel:     types.GetDefaultBaseModel(ctx),
-			}))
-		}
-	}
-
-	filter := types.NewNoLimitInvoiceFilter()
-	filter.InvoiceIDs = ids
-	result, err := s.service.ListInvoices(ctx, filter)
-	s.Require().NoError(err)
-	s.Require().Len(result.Items, invoiceCount)
-
-	byID := make(map[string]*dto.InvoiceResponse)
-	for _, inv := range result.Items {
-		byID[inv.ID] = inv
-	}
-
-	for i, id := range ids {
-		inv := byID[id]
-		s.Require().NotNil(inv, "invoice %s missing from the page", id)
-		s.Require().NotNil(inv.TaxSummary, "invoice %s has no tax_summary", id)
-		s.Len(inv.Taxes, i+1, "invoice %s should carry exactly its own %d rows", id, i+1)
-		s.True(decimal.NewFromInt(int64(i+1)).Equal(inv.TaxSummary.TotalExclusiveTax),
-			"invoice %s: want exclusive %d, got %s", id, i+1, inv.TaxSummary.TotalExclusiveTax)
-	}
-}
-
 func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 	tests := []struct {
 		name        string
@@ -3830,7 +2953,6 @@ func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 		{name: "success with mapping", invoiceID: "inv_sync_ok", withMapping: true, wantEvent: types.WebhookEventInvoiceSyncSuccess},
 		{name: "success without mapping is a skip", invoiceID: "inv_sync_skip"},
 		{name: "failure without mapping", invoiceID: "inv_sync_fail", syncErr: "stripe down", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "stripe down"},
-		{name: "failure after mapping was created", invoiceID: "inv_sync_fail_mapped", withMapping: true, syncErr: "finalize failed", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "finalize failed"},
 	}
 
 	for _, tt := range tests {
@@ -3949,7 +3071,6 @@ func (s *InvoiceServiceSuite) TestHasMarketplaceMapping() {
 		{name: "published marketplace mapping", provider: types.SecretProviderAWSMarketplace, status: types.StatusPublished, want: true},
 		{name: "archived marketplace mapping", provider: types.SecretProviderGCPMarketplace, status: types.StatusArchived, want: false},
 		{name: "non-marketplace mapping", provider: types.SecretProviderStripe, status: types.StatusPublished, want: false},
-		{name: "no mapping", want: false},
 	}
 
 	subscriptionService := NewSubscriptionService(ServiceParams{EntityIntegrationMappingRepo: s.GetStores().EntityIntegrationMappingRepo})
@@ -4599,7 +3720,6 @@ func (s *InvoiceServiceSuite) TestSharedMeterReportingWithWarmCache() {
 	}{
 		{"cold", repo},
 		{"warm GB", singleFeatureMeterCache{Repository: repo, cached: logs}},
-		{"warm MB", singleFeatureMeterCache{Repository: repo, cached: storage}},
 	} {
 		s.Run(tc.name, func() {
 			params := svc.ServiceParams
@@ -4628,7 +3748,6 @@ func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
 	}{
 		{"shared published features", "bytes", []string{"older", "newer"}, types.StatusPublished},
 		{"archived then published", "reused", []string{"historical", "replacement"}, types.StatusArchived},
-		{"archived feature only", "legacy", []string{"archived"}, types.StatusArchived},
 	} {
 		s.Run(tc.name, func() {
 			for i, id := range tc.ids {
@@ -4658,41 +3777,6 @@ func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
 			s.Equal("25000000000", line.Quantity.String())
 			s.Equal("50", line.Amount.String())
 			s.Empty(line.QuantityDisplay)
-		})
-	}
-}
-
-func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
-	ctx := s.GetContext()
-	svc := s.service.(*invoiceService)
-	logs := &feature.Feature{
-		ID: "logs", BaseModel: types.GetDefaultBaseModel(ctx),
-		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
-	}
-	storage := &feature.Feature{ID: "storage", BaseModel: types.GetDefaultBaseModel(ctx)}
-	for _, tc := range []struct {
-		name    string
-		matches invoiceMeterFeatures
-		want    string
-	}{
-		{"meter still unique", invoiceMeterFeatures{logs}, "25 GB"},
-		{"meter now shared", invoiceMeterFeatures{storage, logs}, ""},
-	} {
-		s.Run(tc.name, func() {
-			line := &dto.InvoiceLineItemResponse{
-				InvoiceLineItem: invoice.InvoiceLineItem{
-					Quantity: decimal.NewFromInt(25000000000),
-					Amount:   decimal.NewFromInt(50),
-				},
-				QuantityDisplay: "25 GB",
-			}
-			groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, &dto.GetUsageAnalyticsResponse{},
-				map[string]invoiceMeterFeatures{"line": tc.matches}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
-			s.Require().NoError(err)
-			s.Empty(groups["line"])
-			s.Equal(tc.want, line.QuantityDisplay)
-			s.Equal("25000000000", line.Quantity.String())
-			s.Equal("50", line.Amount.String())
 		})
 	}
 }

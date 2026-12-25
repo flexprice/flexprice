@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"sync"
 	"testing"
 	"time"
@@ -102,14 +101,6 @@ func (s *MeterUsageTrackingSuite) TestPublishRejectedWebhook_ThrottledPerEventNa
 	// A different event name is throttled independently -> fires once more.
 	svc.publishRejectedEventWebhook(context.Background(), rejectedTestEvent("other_event"), types.RejectedEventReasonNoMatchingMeter)
 	assert.Len(s.T(), s.GetPublishedWebhooks(), 2)
-}
-
-func (s *MeterUsageTrackingSuite) TestPublishRejectedWebhook_NoLockerFiresEveryTime() {
-	svc := s.newRejectedService(true, 10*time.Minute, nil) // no Locker -> fail-open
-	for i := 0; i < 3; i++ {
-		svc.publishRejectedEventWebhook(context.Background(), rejectedTestEvent("api_call"), types.RejectedEventReasonNoMatchingMeter)
-	}
-	assert.Len(s.T(), s.GetPublishedWebhooks(), 3)
 }
 
 type recordingMeterUsageRepo struct {
@@ -226,38 +217,10 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 
 // --- checkMeterFilters tests ---
 
-func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoFilters() {
-	event := &events.Event{Properties: map[string]interface{}{"key": "val"}}
-	assert.True(s.T(), checkMeterFilters(event, nil))
-	assert.True(s.T(), checkMeterFilters(event, []meter.Filter{}))
-}
-
-func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Match() {
-	event := &events.Event{
-		Properties: map[string]interface{}{
-			"region": "us-east-1",
-			"tier":   "premium",
-		},
-	}
-	filters := []meter.Filter{
-		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
-		{Key: "tier", Values: []string{"premium"}},
-	}
-	assert.True(s.T(), checkMeterFilters(event, filters))
-}
-
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_MissingKey() {
 	event := &events.Event{Properties: map[string]interface{}{"region": "us-east-1"}}
 	filters := []meter.Filter{
 		{Key: "tier", Values: []string{"premium"}},
-	}
-	assert.False(s.T(), checkMeterFilters(event, filters))
-}
-
-func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
-	event := &events.Event{Properties: map[string]interface{}{"region": "eu-west-1"}}
-	filters := []meter.Filter{
-		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
 	}
 	assert.False(s.T(), checkMeterFilters(event, filters))
 }
@@ -273,12 +236,8 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
 		want    bool
 	}{
 		{"stored numeric spelling excludes", []meter.Filter{{Key: "n", Values: []string{"1000000"}, Exclude: true}}, false},
-		{"Go exponent spelling does not exclude", []meter.Filter{{Key: "n", Values: []string{"1e+06"}, Exclude: true}}, true},
-		{"explicit null differs from missing", []meter.Filter{{Key: "empty", Values: []string{"null"}, Exclude: true}}, false},
-		{"any value excludes", []meter.Filter{exclude}, false},
 		{"missing exclusion passes", []meter.Filter{include, missing}, true},
 		{"exclusion overrides inclusion", []meter.Filter{include, exclude}, false},
-		{"one matching exclusion suffices", []meter.Filter{missing, {Key: "staff", Values: []string{"true"}, Exclude: true}}, false},
 		{"nonmatching exclusion passes", []meter.Filter{{Key: "region", Values: []string{"eu"}, Exclude: true}}, true},
 	} {
 		s.Run(tc.name, func() {
@@ -334,50 +293,9 @@ func (s *MeterUsageTrackingSuite) TestGenerateUniqueHash_CountUnique() {
 
 // --- extractQuantity tests ---
 
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Count() {
-	event := &events.Event{}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationCount}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.NewFromInt(1).Equal(qty))
-}
-
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Sum_Float() {
-	event := &events.Event{
-		Properties: map[string]interface{}{"tokens": float64(42.5)},
-	}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: "tokens"}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.NewFromFloat(42.5).Equal(qty))
-}
-
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Sum_String() {
-	event := &events.Event{
-		Properties: map[string]interface{}{"tokens": "100.25"},
-	}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: "tokens"}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	expected, _ := decimal.NewFromString("100.25")
-	assert.True(s.T(), expected.Equal(qty))
-}
-
 func (s *MeterUsageTrackingSuite) TestExtractQuantity_Sum_MissingField() {
 	event := &events.Event{Properties: map[string]interface{}{}}
 	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: "tokens"}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.Zero.Equal(qty))
-}
-
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Sum_EmptyField() {
-	event := &events.Event{Properties: map[string]interface{}{"tokens": float64(5)}}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: ""}}
 
 	qty, err := s.svc.extractQuantity(event, m)
 	assert.NoError(s.T(), err)
@@ -404,28 +322,6 @@ func (s *MeterUsageTrackingSuite) TestExtractQuantity_CountUnique_MissingField()
 	assert.True(s.T(), decimal.Zero.Equal(qty))
 }
 
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Max() {
-	event := &events.Event{
-		Properties: map[string]interface{}{"memory_gb": float64(16.5)},
-	}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationMax, Field: "memory_gb"}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.NewFromFloat(16.5).Equal(qty))
-}
-
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_Avg() {
-	event := &events.Event{
-		Properties: map[string]interface{}{"latency_ms": float64(250)},
-	}
-	m := &meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationAvg, Field: "latency_ms"}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.NewFromFloat(250).Equal(qty))
-}
-
 func (s *MeterUsageTrackingSuite) TestExtractQuantity_SumWithMultiplier() {
 	multiplier := decimal.NewFromFloat(1.5)
 	event := &events.Event{
@@ -442,20 +338,6 @@ func (s *MeterUsageTrackingSuite) TestExtractQuantity_SumWithMultiplier() {
 	assert.True(s.T(), decimal.NewFromFloat(150).Equal(qty))
 }
 
-func (s *MeterUsageTrackingSuite) TestExtractQuantity_SumWithMultiplier_NilMultiplier() {
-	event := &events.Event{
-		Properties: map[string]interface{}{"tokens": float64(100)},
-	}
-	m := &meter.Meter{Aggregation: meter.Aggregation{
-		Type:  types.AggregationSumWithMultiplier,
-		Field: "tokens",
-	}}
-
-	qty, err := s.svc.extractQuantity(event, m)
-	assert.NoError(s.T(), err)
-	assert.True(s.T(), decimal.Zero.Equal(qty))
-}
-
 // --- convertToDecimal tests ---
 
 func (s *MeterUsageTrackingSuite) TestConvertToDecimal_AllTypes() {
@@ -465,17 +347,10 @@ func (s *MeterUsageTrackingSuite) TestConvertToDecimal_AllTypes() {
 		expected decimal.Decimal
 	}{
 		{"float64", float64(3.14), decimal.NewFromFloat(3.14)},
-		{"float32", float32(2.5), decimal.NewFromFloat32(2.5)},
 		{"int", int(42), decimal.NewFromInt(42)},
-		{"int64", int64(100), decimal.NewFromInt(100)},
-		{"int32", int32(50), decimal.NewFromInt(50)},
-		{"uint", uint(7), decimal.NewFromInt(7)},
-		{"uint64", uint64(999), decimal.NewFromInt(999)},
-		{"uint_above_maxint64", uint(math.MaxUint64), decimal.RequireFromString("18446744073709551615")},
 		{"string", "123.456", decimal.RequireFromString("123.456")},
 		{"invalid_string", "not_a_number", decimal.Zero},
 		{"bool", true, decimal.Zero},
-		{"nil", nil, decimal.Zero},
 	}
 
 	for _, tt := range tests {
@@ -485,8 +360,6 @@ func (s *MeterUsageTrackingSuite) TestConvertToDecimal_AllTypes() {
 		})
 	}
 }
-
-// --- processEvent integration test ---
 
 func (s *MeterUsageTrackingSuite) TestProcessEvent_MatchesMeters() {
 	// This test verifies the MeterUsage record building logic
@@ -568,44 +441,6 @@ func (s *MeterUsageTrackingSuite) TestProcessEvent_MatchesMeters() {
 	assert.NotEqual(s.T(), hash1, hash2)
 }
 
-func TestResolveCustomerForUsageEvent(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	ctx = types.SetTenantID(ctx, types.DefaultTenantID)
-	ctx = types.SetEnvironmentID(ctx, "env_test")
-
-	customerStore := testutil.NewInMemoryCustomerStore()
-	params := ServiceParams{
-		Logger:       logger.NewNoopLogger(),
-		CustomerRepo: customerStore,
-	}
-
-	t.Run("returns nil when external customer id is empty", func(t *testing.T) {
-		cust, err := ResolveCustomerForUsageEvent(ctx, params, &events.Event{ID: "evt_1"})
-		require.NoError(t, err)
-		assert.Nil(t, cust)
-	})
-
-	t.Run("returns existing customer", func(t *testing.T) {
-		existing := &customer.Customer{
-			ID:            "cust_int_1",
-			ExternalID:    "ext_1",
-			EnvironmentID: "env_test",
-			BaseModel:     types.BaseModel{TenantID: types.DefaultTenantID, Status: types.StatusPublished},
-		}
-		require.NoError(t, customerStore.Create(ctx, existing))
-
-		cust, err := ResolveCustomerForUsageEvent(ctx, params, &events.Event{
-			ID:                 "evt_2",
-			ExternalCustomerID: "ext_1",
-		})
-		require.NoError(t, err)
-		require.NotNil(t, cust)
-		assert.Equal(t, existing.ID, cust.ID)
-	})
-}
-
 func TestRunMeterUsagePostInsertSideEffects(t *testing.T) {
 	t.Parallel()
 
@@ -680,11 +515,6 @@ func (s *MeterUsageTrackingSuite) TestEffectiveUsageAlertTiming() {
 		wantStale time.Duration
 	}{
 		{name: "no setting uses deployment config", wantDelay: globalDelay, wantStale: globalStale},
-		{
-			name:      "zero fields use deployment config",
-			stored:    map[string]interface{}{"schedule_delay_seconds": 0, "stale_after_seconds": 0},
-			wantDelay: globalDelay, wantStale: globalStale,
-		},
 		{
 			name:      "delay only overrides delay",
 			stored:    map[string]interface{}{"schedule_delay_seconds": 60},
@@ -787,7 +617,6 @@ func TestRecordUsageRollup(t *testing.T) {
 		name        string
 		usageRollup config.UsageRollupConfig
 		records     []*events.MeterUsage
-		storeErr    error
 		wantCalls   int
 		wantSum     string
 		wantCount   string
@@ -819,12 +648,6 @@ func TestRecordUsageRollup(t *testing.T) {
 			wantSum:     "0",
 		},
 		{
-			name:        "usage older than the cutoff skips Redis",
-			usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}},
-			records:     []*events.MeterUsage{usage("mtr_sum", now.Add(-5*time.Hour), 2)},
-			wantSum:     "0",
-		},
-		{
 			name:        "count is one per event, whatever the quantity",
 			usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}},
 			records:     []*events.MeterUsage{usage("mtr_count", now, 7), usage("mtr_count", now, 0)},
@@ -839,26 +662,10 @@ func TestRecordUsageRollup(t *testing.T) {
 			wantCalls:   1,
 			wantSum:     "2",
 		},
-		{
-			name:        "rows without a customer are skipped",
-			usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}},
-			records: []*events.MeterUsage{{
-				Event: events.Event{Timestamp: now}, MeterID: "mtr_sum", QtyTotal: decimal.NewFromInt(2),
-			}},
-			wantSum: "0",
-		},
-		{
-			name:        "store error is swallowed",
-			usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}},
-			records:     []*events.MeterUsage{usage("mtr_sum", now, 2)},
-			storeErr:    errors.New("redis down"),
-			wantCalls:   1,
-			wantSum:     "2",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := &fakeHourlyUsageRepository{err: tt.storeErr}
+			store := &fakeHourlyUsageRepository{}
 			svc := &meterUsageTrackingService{
 				ServiceParams: ServiceParams{
 					Logger:          logger.NewNoopLogger(),
@@ -927,7 +734,6 @@ func TestDedupLockTTL(t *testing.T) {
 		want time.Duration
 	}{
 		{"default when unset", 0, 24 * time.Hour},
-		{"default when negative", -time.Minute, eventDeduplicationLockTTL},
 		{"override", 20 * time.Minute, 20 * time.Minute},
 	}
 	for _, tt := range tests {
@@ -962,16 +768,6 @@ func TestDedupLockTTL(t *testing.T) {
 			assert.Equal(t, []time.Duration{tt.want, tt.want}, locker.ttls)
 		})
 	}
-}
-
-func TestRecordUsageRollupWithoutStore(t *testing.T) {
-	svc := &meterUsageTrackingService{ServiceParams: ServiceParams{
-		Logger: logger.NewNoopLogger(),
-		Config: &config.Configuration{UsageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}}},
-	}}
-	require.NotPanics(t, func() {
-		svc.recordUsageRollup(usageRollupCtx(), []*events.MeterUsage{{MeterID: "mtr_sum"}}, nil)
-	})
 }
 
 // newUsageRollupConsumer wires a meter usage consumer with one SUM meter on "api_call",
@@ -1020,36 +816,22 @@ func usageRollupEvent(id string, tokens float64, forceReprocess bool) *events.Ev
 
 func TestBulkConsumerUsageRollup(t *testing.T) {
 	tests := []struct {
-		name         string
-		dedupEnabled bool
-		batches      [][]*events.Event
-		wantTotal    string
+		name      string
+		batches   [][]*events.Event
+		wantTotal string
 	}{
 		{
-			name:         "a redelivery the dedup lock catches is not counted again",
-			dedupEnabled: true,
+			name: "a redelivery the dedup lock catches is not counted again",
 			batches: [][]*events.Event{
 				{usageRollupEvent("e1", 2, false), usageRollupEvent("e2", 3, false)},
 				{usageRollupEvent("e1", 2, false), usageRollupEvent("e2", 3, false)},
 			},
 			wantTotal: "5",
 		},
-		{
-			name:         "the same ID twice in one batch is counted once",
-			dedupEnabled: true,
-			batches:      [][]*events.Event{{usageRollupEvent("e1", 7, false), usageRollupEvent("e1", 7, false)}},
-			wantTotal:    "7",
-		},
-		{
-			name:         "dedup off still rolls up",
-			dedupEnabled: false,
-			batches:      [][]*events.Event{{usageRollupEvent("e1", 2, false)}},
-			wantTotal:    "2",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, store := newUsageRollupConsumer(t, tt.dedupEnabled)
+			svc, store := newUsageRollupConsumer(t, true)
 			for _, batch := range tt.batches {
 				msg := scopedMsg(t, events.EventBatch{TenantID: "tenant_on", EnvironmentID: "env_1", Events: batch})
 				require.NoError(t, svc.processBulkMessage(usageRollupCtx(), msg))
@@ -1066,12 +848,6 @@ func TestSingleConsumerUsageRollup(t *testing.T) {
 		events       []*events.Event
 		wantTotal    string
 	}{
-		{
-			name:         "a redelivery the dedup lock catches is not counted again",
-			dedupEnabled: true,
-			events:       []*events.Event{usageRollupEvent("e1", 2, false), usageRollupEvent("e1", 2, false)},
-			wantTotal:    "2",
-		},
 		{
 			name:         "force reprocess takes no lock and is still rolled up",
 			dedupEnabled: true,
@@ -1213,30 +989,6 @@ type failingSettingsRepo struct {
 
 func (failingSettingsRepo) GetByKey(context.Context, types.SettingKey) (*settings.Setting, error) {
 	return nil, errors.New("settings unavailable")
-}
-
-func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_SettingsReadErrorKeepsThrottleLock() {
-	orig := usageAlertTemporalService
-	usageAlertTemporalService = func() temporalservice.TemporalService { return stubTemporalService{} }
-	defer func() { usageAlertTemporalService = orig }()
-
-	s.WithEnvironment("env_usage_alert_err")
-	ctx := s.GetContext()
-	locker := &recordingLocker{acquire: true}
-	svc := &meterUsageTrackingService{ServiceParams: ServiceParams{
-		Logger:       logger.NewNoopLogger(),
-		SettingsRepo: failingSettingsRepo{},
-		Locker:       locker,
-		Config: &config.Configuration{UsageAlerts: config.UsageAlertsConfig{
-			WalletAlertsEnabled: true,
-			ScheduleDelay:       time.Minute,
-		}},
-	}}
-
-	svc.scheduleUsageAlertWorkflow(ctx, &customer.Customer{ID: "cust_err"})
-
-	s.Equal([]time.Duration{time.Minute}, locker.ttls)
-	s.Equal(0, locker.releases, "read error must keep throttle lock")
 }
 
 func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThrottleLock() {

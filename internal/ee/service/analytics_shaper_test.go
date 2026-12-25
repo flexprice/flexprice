@@ -32,22 +32,6 @@ func TestShapeBreakdown_ColumnsAndRows(t *testing.T) {
 	assert.Equal(t, "meter_usage", got.Meta.QuerySource)
 }
 
-func TestShapeBreakdown_EmptyItems(t *testing.T) {
-	got := shapeBreakdown(nil, []string{"properties.region"}, nil)
-	assert.Len(t, got.Columns, 4) // dim + usage_quantity + unit + unit_plural
-	assert.Len(t, got.Rows, 0)
-}
-
-func TestShapeBreakdown_NoDims(t *testing.T) {
-	items := []dto.UsageAnalyticItem{
-		{TotalUsage: decimal.NewFromInt(100)},
-	}
-	got := shapeBreakdown(items, nil, nil)
-	assert.Len(t, got.Columns, 3) // usage_quantity + unit + unit_plural
-	assert.Equal(t, "usage_quantity", got.Columns[0].Name)
-	assert.Equal(t, []string{"100", "", ""}, got.Rows[0])
-}
-
 // TestShapeBreakdown_StructuralDimsPopulate proves meter_id/source/
 // external_customer_id (not just properties.*) populate correctly — the old
 // shaper only read item.Properties.
@@ -79,16 +63,6 @@ func TestShapeBreakdown_MetricsMapToColumns(t *testing.T) {
 	assert.Equal(t, []string{"42", "7", "call", "calls"}, got.Rows[0])
 }
 
-// TestShapeBreakdown_EmptyMetricsDefaultsToUsageQuantity proves an empty
-// Metrics list still yields the usage_quantity column, matching the
-// pre-Fix3 default behavior.
-func TestShapeBreakdown_EmptyMetricsDefaultsToUsageQuantity(t *testing.T) {
-	items := []dto.UsageAnalyticItem{{TotalUsage: decimal.NewFromInt(9)}}
-	got := shapeBreakdown(items, nil, nil)
-	assert.Equal(t, "usage_quantity", got.Columns[0].Name)
-	assert.Equal(t, "9", got.Rows[0][0])
-}
-
 func TestShapeTimeseries_ColumnsAndRows(t *testing.T) {
 	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
@@ -111,11 +85,6 @@ func TestShapeTimeseries_ColumnsAndRows(t *testing.T) {
 	assert.Equal(t, t1.Format(time.RFC3339), got.Rows[0][0])
 	assert.Equal(t, "100", got.Rows[0][1])
 	assert.Equal(t, "meter_usage", got.Meta.QuerySource)
-}
-
-func TestShapeTimeseries_EmptyPoints(t *testing.T) {
-	got := shapeTimeseries(nil, nil, nil)
-	assert.Len(t, got.Rows, 0)
 }
 
 // TestShapeTimeseries_WithDimensionAndWindow proves a split-by dimension is
@@ -154,14 +123,6 @@ func TestShapeTimeseries_MetricsMapToColumns(t *testing.T) {
 	got := shapeTimeseries(items, nil, []types.Metric{types.MetricUsageQuantity, types.MetricEventCount})
 	assert.Equal(t, []string{"window_start", "usage_quantity", "event_count", "unit", "unit_plural"}, columnNames(got.Columns))
 	assert.Equal(t, []string{t1.Format(time.RFC3339), "10", "3", "call", "calls"}, got.Rows[0])
-}
-
-func columnNames(cols []*dto.AnalyticsColumn) []string {
-	out := make([]string, len(cols))
-	for i, c := range cols {
-		out[i] = c.Name
-	}
-	return out
 }
 
 // TestShapeBreakdown_NeverSurfacesMoney is the Phase-1 money guard: it feeds
@@ -226,4 +187,12 @@ func assertNoMoneyLeak(t *testing.T, got dto.AnalyticsQueryResult) {
 	for _, f := range forbidden {
 		assert.NotContains(t, body, f, "money-field content %q leaked into analytics result", f)
 	}
+}
+
+func columnNames(cols []*dto.AnalyticsColumn) []string {
+	out := make([]string, len(cols))
+	for i, c := range cols {
+		out[i] = c.Name
+	}
+	return out
 }

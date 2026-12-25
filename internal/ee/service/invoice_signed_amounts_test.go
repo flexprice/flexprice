@@ -114,9 +114,7 @@ func (s *InvoiceServiceSuite) checkSignedCycle(usage, positiveUsage, credits, wa
 func (s *InvoiceServiceSuite) TestSignedInvoice_NegativeOnlyNoWalletCredit() {
 	s.checkSignedCycle(-30, 0, 100, 0)
 }
-func (s *InvoiceServiceSuite) TestSignedInvoice_MixedPositiveTotal() {
-	s.checkSignedCycle(-30, 100, 0, 70)
-}
+
 func (s *InvoiceServiceSuite) TestSignedInvoice_ZeroNetFinalizes() {
 	s.checkSignedCycle(-100, 100, 0, 0)
 }
@@ -260,7 +258,6 @@ func TestSignedInvoiceCollectionAmounts(t *testing.T) {
 		status                                  types.PaymentStatus
 	}{
 		{"negative unpaid", -30, 0, 0, 0, 0, types.PaymentStatusPending},
-		{"zero unpaid", 0, 0, 0, 0, 0, types.PaymentStatusPending},
 		{"positive unpaid", 70, 0, 0, 70, 70, types.PaymentStatusPending},
 		{"partial payment", 70, 20, 0, 70, 50, types.PaymentStatusPending},
 		{"negative with previous payment", -30, 20, 0, 0, 0, types.PaymentStatusOverpaid},

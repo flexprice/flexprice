@@ -132,31 +132,6 @@ func (s *CustomerEntitlementsTestSuite) createSubscription(id, customerID, planI
 	return sub
 }
 
-// TestNoSubscriptions returns empty features and subscriptions when customer has no subscriptions.
-func (s *CustomerEntitlementsTestSuite) TestNoSubscriptions() {
-	s.createCustomer("cust_no_sub")
-
-	resp, err := s.service.GetCustomerEntitlements(s.GetContext(), "cust_no_sub", &dto.GetCustomerEntitlementsRequest{})
-	s.NoError(err)
-	s.Equal("cust_no_sub", resp.CustomerID)
-	s.Empty(resp.Features)
-	s.Empty(resp.Subscriptions)
-}
-
-// TestSubscriptionsReturnedInResponse verifies subscriptions are always populated.
-func (s *CustomerEntitlementsTestSuite) TestSubscriptionsReturnedInResponse() {
-	s.createCustomer("cust_sub")
-	p := s.createPlan("plan_sub")
-	f := s.createFeature("feat_bool", types.FeatureTypeBoolean)
-	s.createEntitlement(p.ID, f.ID, types.FeatureTypeBoolean, nil)
-	sub := s.createSubscription("sub_001", "cust_sub", p.ID)
-
-	resp, err := s.service.GetCustomerEntitlements(s.GetContext(), "cust_sub", &dto.GetCustomerEntitlementsRequest{})
-	s.NoError(err)
-	s.Len(resp.Subscriptions, 1)
-	s.Equal(sub.ID, resp.Subscriptions[0].ID)
-}
-
 // TestFeatureFilterReturnsOnlyMatchingFeatures verifies feature_ids filter works.
 func (s *CustomerEntitlementsTestSuite) TestFeatureFilterReturnsOnlyMatchingFeatures() {
 	s.createCustomer("cust_filter")

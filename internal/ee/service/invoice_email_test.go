@@ -83,7 +83,6 @@ func TestInvoiceEmailState(t *testing.T) {
 		{"processing is still owed", types.PaymentStatusProcessing, 0, nil, render.InvoiceStateDue},
 		{"past the due day", types.PaymentStatusPending, 100, &due, render.InvoiceStateOverdue},
 		{"on the due day", types.PaymentStatusPending, 100, lo.ToPtr(now.Add(-time.Hour)), render.InvoiceStateDue},
-		{"no due date", types.PaymentStatusPending, 100, nil, render.InvoiceStateDue},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

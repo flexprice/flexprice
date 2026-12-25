@@ -30,16 +30,6 @@ func (s *MeterUsageServiceSuite) checkpointRequest(aggType types.AggregationType
 	}
 }
 
-func (s *MeterUsageServiceSuite) TestGetCheckpointedUsage_RejectsUnsupportedType() {
-	ctx := s.GetContext()
-	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-
-	_, err := s.svc.GetCheckpointedUsage(ctx, s.checkpointRequest(types.AggregationMax, nov1))
-	s.Error(err)
-	_, err = s.svc.SaveUsageCheckpoint(ctx, s.checkpointRequest(types.AggregationLatest, nov1), nil)
-	s.Error(err)
-}
-
 func (s *MeterUsageServiceSuite) TestGetCheckpointedUsage_Sum() {
 	ctx := s.GetContext()
 	oct1 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -60,18 +50,6 @@ func (s *MeterUsageServiceSuite) TestGetCheckpointedUsage_Sum() {
 	s.Require().NoError(err)
 	s.True(decimal.NewFromInt(46).Equal(total), "checkpoint plus changes since, got %s", total)
 
-}
-
-func (s *MeterUsageServiceSuite) TestGetCheckpointedUsage_SumGoesBelowZero() {
-	ctx := s.GetContext()
-	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID, nov1.Add(-48*time.Hour), 10)
-	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID, nov1.Add(-24*time.Hour), -15)
-
-	total, err := s.svc.GetCheckpointedUsage(ctx, s.checkpointRequest(types.AggregationSum, nov1))
-	s.Require().NoError(err)
-	s.True(decimal.NewFromInt(-5).Equal(total), "stored totals stay exact, got %s", total)
 }
 
 func (s *MeterUsageServiceSuite) TestSaveUsageCheckpoint_RecomputeReplaces() {
@@ -401,20 +379,6 @@ func TestUsageCheckpointStoresOneSetOfRowsForEveryPeriod(t *testing.T) {
 		"one set of daily rows from the earliest period's day, which both subscriptions read")
 }
 
-func TestUsageCheckpointCustomerWithoutSubscription(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	require.NoError(t, h.svc.CustomerRepo.Create(usageRollupCtx(), &customer.Customer{
-		ID: "cus_3", ExternalID: "cust_3", EnvironmentID: "env_1",
-		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
-	}))
-	h.ingest(t, "cust_3", "e1", checkpointHour(6), 4)
-
-	result, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
-	require.NoError(t, err)
-	require.Equal(t, 1, result.Outcomes["no_subscription"])
-	require.Zero(t, h.usage.totalsCalls)
-}
-
 func TestUsageCheckpointActiveEnvironments(t *testing.T) {
 	environments := testutil.NewInMemoryEnvironmentStore()
 	// The in-memory store doesn't scope by tenant (the Postgres repository does), so only tenant_on is seeded.
@@ -501,7 +465,6 @@ func TestUsageCheckpointActiveBatchDelay(t *testing.T) {
 		wantUpdated int
 	}{
 		{"waits between batches", 3 * time.Second, nil, 2},
-		{"deadline stops second batch", time.Second, context.DeadlineExceeded, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

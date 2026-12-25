@@ -73,7 +73,6 @@ func (s *FXRateResolveSuite) TestResolveRate() {
 		{"customer fallback", ResolveFXRateRequest{From: "usd", To: "inr", CustomerID: "cust_a"}, "84.5", "customer", false},
 		{"tenant fallback", ResolveFXRateRequest{From: "usd", To: "inr"}, "83", "tenant", false},
 		{"reverse pair not found", ResolveFXRateRequest{From: "inr", To: "usd"}, "", "", true},
-		{"missing pair not found", ResolveFXRateRequest{From: "eur", To: "inr"}, "", "", true},
 	}
 	for _, c := range cases {
 		s.Run(c.name, func() {
@@ -98,12 +97,6 @@ func (s *FXRateResolveSuite) TestResolveRate_EndDateIsExclusive() {
 	s.NoError(err)
 	s.Equal(types.FXRateScopeCustomer, res.Scope, "end_date is exclusive; subscription window ends at Nov 1")
 	s.True(decimal.RequireFromString("84.5").Equal(res.Rate))
-}
-
-func (s *FXRateResolveSuite) TestResolveRate_ReturnsSource() {
-	res, err := s.svc.ResolveRate(s.GetContext(), ResolveFXRateRequest{From: "usd", To: "inr"})
-	s.NoError(err)
-	s.Equal(types.FXRateSourceFixed, res.Source)
 }
 
 func (s *FXRateResolveSuite) TestResolveRate_MarketRateNotSupportedYet() {

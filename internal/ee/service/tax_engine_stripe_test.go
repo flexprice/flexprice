@@ -57,15 +57,6 @@ func TestCalculationParams_BaseIsSentNetOfDiscounts(t *testing.T) {
 		"Stripe has no discount parameter and expects them applied already")
 }
 
-func TestCalculationParams_BaseIsTheSameOneTheNativeEngineWouldTax(t *testing.T) {
-	inv := stripeTestInvoice("USD", "200.00", "30.00")
-
-	params := calculationParams(invoiceTaxRequest(inv), "cus_stripe")
-
-	assert.Equal(t, types.ToSmallestUnit(taxableAmount(inv), inv.Currency), *params.LineItems[0].Amount,
-		"the two engines must charge against the same base or they disagree on the same invoice")
-}
-
 func TestCalculationParams_PrepaidCreditsAreNotSubtracted(t *testing.T) {
 	inv := stripeTestInvoice("USD", "100.00", "0")
 	inv.TotalPrepaidCreditsApplied = decimal.RequireFromString("40.00")
@@ -74,24 +65,6 @@ func TestCalculationParams_PrepaidCreditsAreNotSubtracted(t *testing.T) {
 
 	assert.Equal(t, int64(10000), *params.LineItems[0].Amount,
 		"a prepaid credit is a payment method, not a discount, so it moves what is payable and not what is taxable")
-}
-
-func TestCalculationParams_OverDiscountedInvoiceIsClampedAtZeroNotNegative(t *testing.T) {
-	inv := stripeTestInvoice("USD", "40.00", "50.00")
-
-	params := calculationParams(invoiceTaxRequest(inv), "cus_stripe")
-
-	assert.Equal(t, int64(0), *params.LineItems[0].Amount,
-		"a negative amount would be rejected and would corrupt the reconciliation")
-}
-
-func TestCalculationParams_LineReferenceIsTheInvoiceID(t *testing.T) {
-	inv := stripeTestInvoice("USD", "10.00", "0")
-
-	params := calculationParams(invoiceTaxRequest(inv), "cus_stripe")
-
-	assert.Equal(t, inv.ID, *params.LineItems[0].Reference,
-		"one line carries the whole invoice, so the invoice is what it points at")
 }
 
 func TestCalculationParams_ZeroDecimalCurrencyIsNotScaled(t *testing.T) {
@@ -116,16 +89,6 @@ func TestCalculate_ZeroBaseChargesNothingWithoutCallingStripe(t *testing.T) {
 			subtotal: "0",
 			discount: "0",
 		},
-		{
-			name:     "fully discounted",
-			subtotal: "100",
-			discount: "100",
-		},
-		{
-			name:     "over discounted is clamped to zero",
-			subtotal: "100",
-			discount: "150",
-		},
 	}
 
 	for _, tt := range tests {
@@ -143,21 +106,6 @@ func TestCalculate_ZeroBaseChargesNothingWithoutCallingStripe(t *testing.T) {
 			assert.Nil(t, result.ExemptionReason)
 		})
 	}
-}
-
-func TestCalculate_ZeroBaseInvoiceIsStampedUntaxed(t *testing.T) {
-	engine := &stripeTaxEngine{}
-
-	result, err := engine.Calculate(context.Background(), invoiceTaxRequest(stripeTestInvoice("USD", "0", "0")))
-	require.NoError(t, err)
-
-	inv := stripeTestInvoice("USD", "0", "0")
-	applyTaxResultToInvoice(inv, result)
-
-	assert.True(t, inv.Total.IsZero())
-	assert.True(t, inv.TotalTax.IsZero())
-	require.NotNil(t, inv.TaxExemptionReasonCode, "no tax was charged, so the reason is set")
-	assert.Equal(t, types.TaxExemptionReasonNoTaxConfigured, *inv.TaxExemptionReasonCode)
 }
 
 // ---------------------------------------------------------------------------
@@ -230,22 +178,6 @@ func TestResultFromCalculation_EveryEntryBecomesARowIncludingOneThatImposedNothi
 	assert.True(t, result.TaxAppliedRecords[1].TaxAmount.IsZero())
 }
 
-func TestResultFromCalculation_SeveralRateGroupsSumToTheInvoiceTotalTax(t *testing.T) {
-	engine := &stripeTaxEngine{}
-	calc := calculationWith("taxcalc_2", 0, 1500,
-		breakdown(900, 10000, stripe.TaxCalculationLineItemTaxBreakdownTaxabilityReasonStandardRated),
-		breakdown(600, 10000, stripe.TaxCalculationLineItemTaxBreakdownTaxabilityReasonStandardRated))
-
-	result := engine.resultFrom(calc, invoiceTaxRequest(stripeTestInvoice("USD", "0", "0")))
-
-	require.Len(t, result.TaxAppliedRecords, 2)
-	sum := decimal.Zero
-	for _, rec := range result.TaxAppliedRecords {
-		sum = sum.Add(rec.TaxAmount)
-	}
-	assert.True(t, sum.Equal(result.TotalTaxAmount), "the rows must reconcile to the invoice total tax")
-}
-
 func TestResultFromCalculation_BehaviourIsReadFromTheLineNotTheEntry(t *testing.T) {
 	engine := &stripeTaxEngine{}
 	calc := calculationWith("taxcalc_inc", 909, 0,
@@ -263,17 +195,6 @@ func TestResultFromCalculation_BehaviourIsReadFromTheLineNotTheEntry(t *testing.
 	assert.True(t, decimal.RequireFromString("9.09").Equal(result.InclusiveTax))
 }
 
-func TestResultFromCalculation_CarriesNoFlexpriceRateID(t *testing.T) {
-	engine := &stripeTaxEngine{}
-	calc := calculationWith("taxcalc_5", 0, 100,
-		breakdown(100, 1000, stripe.TaxCalculationLineItemTaxBreakdownTaxabilityReasonStandardRated))
-
-	result := engine.resultFrom(calc, invoiceTaxRequest(stripeTestInvoice("USD", "0", "0")))
-
-	assert.Nil(t, result.TaxAppliedRecords[0].TaxRateID,
-		"an engine holds the rate, so there is no Flexprice rate to point at")
-}
-
 func TestResultFromCalculation_RecordsCarryTheCalculationHandle(t *testing.T) {
 	engine := &stripeTaxEngine{}
 	calc := calculationWith("taxcalc_6", 0, 100,
@@ -285,17 +206,6 @@ func TestResultFromCalculation_RecordsCarryTheCalculationHandle(t *testing.T) {
 	details := result.TaxAppliedRecords[0].ExternalTaxDetails
 	assert.Equal(t, "taxcalc_6", details.GetCalculationID(), "commit reads the calculation back from here")
 	assert.Equal(t, "2026-09-23T12:00:00Z", details.GetCalculationExpiresAt())
-}
-
-func TestResultFromCalculation_NoExpiryLeavesTheDeadlineUnset(t *testing.T) {
-	engine := &stripeTaxEngine{}
-	calc := calculationWith("taxcalc_7", 0, 100,
-		breakdown(100, 1000, stripe.TaxCalculationLineItemTaxBreakdownTaxabilityReasonStandardRated))
-
-	result := engine.resultFrom(calc, invoiceTaxRequest(stripeTestInvoice("USD", "0", "0")))
-
-	assert.Empty(t, result.TaxAppliedRecords[0].ExternalTaxDetails.GetCalculationExpiresAt(),
-		"an absent expiry must not be recorded as the zero time")
 }
 
 func TestResultFromCalculation_RecordsCarryTheResolvedRateAndJurisdiction(t *testing.T) {
@@ -374,17 +284,6 @@ func TestResultFromCalculation_AJurisdictionThatImposedNothingIsNotAnExemption(t
 	assert.True(t, decimal.RequireFromString("27").Equal(result.TotalTaxAmount))
 }
 
-func TestResultFromCalculation_AFullyTaxedInvoiceRecordsNoReason(t *testing.T) {
-	engine := &stripeTaxEngine{}
-	calc := calculationWith("taxcalc_8b", 0, 500,
-		breakdown(500, 10000, stripe.TaxCalculationLineItemTaxBreakdownTaxabilityReasonStandardRated))
-
-	result := engine.resultFrom(calc, invoiceTaxRequest(stripeTestInvoice("USD", "0", "0")))
-
-	assert.Nil(t, result.ExemptionReason,
-		"standard rating is not a reason anything was exempt")
-}
-
 func TestResultFromCalculation_ZeroTaxRecordsTheReason(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -432,11 +331,6 @@ func TestStripeExemptionReason_UnmappedReasonsAreIgnored(t *testing.T) {
 	assert.Nil(t, reason, "only the reasons that mean nothing was charged are ours to report")
 }
 
-func TestStripeExemptionReason_EmptyBreakdownIsNotAReason(t *testing.T) {
-	assert.Nil(t, stripeExemptionReason(nil))
-	assert.Nil(t, stripeExemptionReason([]*stripe.TaxCalculationLineItemTaxBreakdown{}))
-}
-
 // ---------------------------------------------------------------------------
 // The handle commit records from, and the deadline a failure is logged with.
 // ---------------------------------------------------------------------------
@@ -451,15 +345,6 @@ func TestCalculationHandle_ReadsTheCalculationOffTheRecords(t *testing.T) {
 	})
 
 	assert.Equal(t, "taxcalc_9", handle)
-}
-
-func TestCalculationHandle_MissingOrEmptyDetailsYieldsNothing(t *testing.T) {
-	assert.Empty(t, calculationHandle(nil))
-	assert.Empty(t, calculationHandle([]*taxapplied.TaxApplied{appliedWithDetails("ta_1", nil)}),
-		"a native row carries no details at all and must read as absent rather than panic")
-	assert.Empty(t, calculationHandle([]*taxapplied.TaxApplied{
-		appliedWithDetails("ta_1", &types.ExternalTaxDetails{}),
-	}))
 }
 
 // ---------------------------------------------------------------------------

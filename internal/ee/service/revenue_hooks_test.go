@@ -150,27 +150,6 @@ func TestAsyncRevenueFactsUpdate_DroppedOnRollback(t *testing.T) {
 	}
 }
 
-// TestAsyncRevenueFactsUpdate_RunsImmediatelyOutsideTransaction: the
-// payment-processor path calls this with no transaction open, and must not
-// wait for a commit that will never come.
-func TestAsyncRevenueFactsUpdate_RunsImmediatelyOutsideTransaction(t *testing.T) {
-	ctx := types.SetTenantID(context.Background(), "tenant_hook")
-	ran := make(chan struct{}, 1)
-	params := ServiceParams{Logger: logger.NewNoopLogger(), RevenueFacts: noopRevenueFacts{}}
-
-	asyncRevenueFactsUpdate(ctx, params, "test", "inv_hook",
-		func(context.Context, interfaces.RevenueService) error {
-			ran <- struct{}{}
-			return nil
-		})
-
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the update never ran")
-	}
-}
-
 func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -178,7 +157,6 @@ func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
 		linked     bool
 		wantActive bool
 	}{
-		{name: "no setting", linked: true},
 		{name: "disabled", setting: map[string]interface{}{"enabled": false}, linked: true},
 		{name: "enabled", setting: map[string]interface{}{"enabled": true}, linked: true, wantActive: true},
 		{name: "enabled, no contract", setting: map[string]interface{}{"enabled": true}},

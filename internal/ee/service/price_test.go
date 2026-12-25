@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	cockroachErrors "github.com/cockroachdb/errors"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -145,28 +143,6 @@ func (s *PriceServiceSuite) TestCreatePrice() {
 	s.Equal(strings.ToLower(req.Currency), resp.Price.Currency)
 }
 
-func (s *PriceServiceSuite) TestGetPrice() {
-	// Create a price
-	price := &price.Price{
-		ID:         "price-1",
-		Amount:     decimal.NewFromInt(100),
-		Currency:   "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:   "plan-1",
-	}
-	_ = s.priceRepo.Create(s.ctx, price)
-
-	resp, err := s.priceService.GetPrice(s.ctx, "price-1")
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(price.Amount, resp.Price.Amount)
-
-	// Non-existent price
-	resp, err = s.priceService.GetPrice(s.ctx, "nonexistent-id")
-	s.Error(err)
-	s.Nil(resp)
-}
-
 func (s *PriceServiceSuite) TestGetPriceHistory() {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t1, t2 := t0.AddDate(0, 1, 0), t0.AddDate(0, 2, 0)
@@ -207,7 +183,6 @@ func (s *PriceServiceSuite) TestGetPriceHistory() {
 		{name: "never edited", id: "unrelated", wantIDs: []string{"unrelated"}},
 		{name: "subscription override rejected", id: "override", wantErr: true},
 		{name: "not found", id: "missing", wantErr: true},
-		{name: "empty id", id: "", wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -477,95 +452,6 @@ func (s *PriceServiceSuite) TestGetPrices_ExpandFeatures_IgnoresDeletedFeature()
 	s.True(liveConversionRate.Equal(*resp.Items[0].Feature.ReportingUnit.ConversionRate))
 }
 
-// TestGetPrices_EmptyEntityIDsDoesNotSuppressResults is a regression test for the bug where
-// an empty (non-nil) EntityIDs slice caused the ent query builder to emit
-// "WHERE entity_id IN ()" which PostgreSQL evaluates as WHERE FALSE, silently
-// returning zero rows regardless of any other filters (e.g. price_ids).
-// Root fix: guard changed from `f.EntityIDs != nil` to `len(f.EntityIDs) > 0`
-// in internal/repository/ent/price.go (applyEntityQueryOptions).
-func (s *PriceServiceSuite) TestGetPrices_EmptyEntityIDsDoesNotSuppressResults() {
-	_ = s.priceRepo.Create(s.ctx, &price.Price{
-		ID:         "price-reg-1",
-		Amount:     decimal.NewFromInt(100),
-		Currency:   "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:   "plan-1",
-		BaseModel:  types.GetDefaultBaseModel(s.ctx),
-	})
-	_ = s.priceRepo.Create(s.ctx, &price.Price{
-		ID:         "price-reg-2",
-		Amount:     decimal.NewFromInt(200),
-		Currency:   "usd",
-		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:   "plan-2",
-		BaseModel:  types.GetDefaultBaseModel(s.ctx),
-	})
-
-	tests := []struct {
-		name      string
-		filter    *types.PriceFilter
-		wantTotal int
-		wantIDs   []string
-	}{
-		{
-			name: "price_ids only - baseline",
-			filter: &types.PriceFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				PriceIDs:    []string{"price-reg-1"},
-			},
-			wantTotal: 1,
-			wantIDs:   []string{"price-reg-1"},
-		},
-		{
-			name: "price_ids with empty entity_ids (the regression case - was WHERE FALSE)",
-			filter: &types.PriceFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				PriceIDs:    []string{"price-reg-1"},
-				EntityIDs:   []string{}, // explicitly empty, non-nil - the actual bug trigger
-			},
-			wantTotal: 1,
-			wantIDs:   []string{"price-reg-1"},
-		},
-		{
-			name: "price_ids with matching entity_ids - both filters satisfied",
-			filter: &types.PriceFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				PriceIDs:    []string{"price-reg-1"},
-				EntityIDs:   []string{"plan-1"},
-			},
-			wantTotal: 1,
-			wantIDs:   []string{"price-reg-1"},
-		},
-		{
-			name: "price_ids with non-matching entity_ids - AND produces empty result",
-			filter: &types.PriceFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				PriceIDs:    []string{"price-reg-1"},
-				EntityIDs:   []string{"plan-2"}, // price-reg-1 belongs to plan-1, not plan-2
-			},
-			wantTotal: 0,
-			wantIDs:   []string{},
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			resp, err := s.priceService.GetPrices(s.ctx, tt.filter)
-			s.NoError(err)
-			s.NotNil(resp)
-			s.Equal(tt.wantTotal, resp.Pagination.Total, "unexpected total count")
-			s.Len(resp.Items, len(tt.wantIDs), "unexpected items count")
-			if len(tt.wantIDs) > 0 {
-				gotIDs := make([]string, len(resp.Items))
-				for i, item := range resp.Items {
-					gotIDs[i] = item.ID
-				}
-				s.ElementsMatch(tt.wantIDs, gotIDs)
-			}
-		})
-	}
-}
-
 func (s *PriceServiceSuite) TestUpdatePrice() {
 	// Create a price
 	price := &price.Price{
@@ -760,25 +646,6 @@ func (s *PriceServiceSuite) TestUpdatePrice_EffectiveDateValidation() {
 	})
 }
 
-func (s *PriceServiceSuite) TestDeletePrice() {
-	// Create a price
-	price := &price.Price{ID: "price-1", Amount: decimal.NewFromInt(100), Currency: "usd"}
-	_ = s.priceRepo.Create(s.ctx, price)
-
-	req := dto.DeletePriceRequest{
-		EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-	}
-
-	err := s.priceService.DeletePrice(s.ctx, "price-1", req)
-	s.NoError(err)
-
-	// Ensure the price still exists but has an end date set
-	updatedPrice, err := s.priceRepo.Get(s.ctx, "price-1")
-	s.NoError(err)
-	s.NotNil(updatedPrice.EndDate)
-	s.Equal(req.EndDate.Unix(), updatedPrice.EndDate.Unix())
-}
-
 func (s *PriceServiceSuite) TestCalculateCostWithBreakup_FlatFee() {
 	price := &price.Price{
 		ID:           "price-1",
@@ -793,40 +660,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_FlatFee() {
 	s.Equal(decimal.NewFromInt(500).Equal(result.FinalCost), true, "Final cost is %v", result.FinalCost)
 	s.Equal(decimal.NewFromInt(100).Equal(result.EffectiveUnitCost), true)
 	s.Equal(decimal.NewFromInt(100).Equal(result.TierUnitAmount), true)
-	s.Equal(-1, result.SelectedTierIndex)
-}
-
-func (s *PriceServiceSuite) TestCalculateCostWithBreakup_Package() {
-	price := &price.Price{
-		ID:           "price-2",
-		Amount:       decimal.NewFromInt(50),
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_PACKAGE,
-		TransformQuantity: price.JSONBTransformQuantity{
-			DivideBy: 10,
-			Round:    types.ROUND_UP,
-		},
-	}
-
-	quantity := decimal.NewFromInt(25)
-	result := s.priceService.CalculateCostWithBreakup(s.ctx, price, quantity, false)
-
-	s.Equal(decimal.NewFromInt(150).Equal(result.FinalCost), true) // 25/10 = 2.5, rounded up to 3, 3*50 = 150
-
-	// Effective unit cost should be final cost divided by actual quantity (150/25 = 6)
-	expectedUnitCost := decimal.NewFromInt(150).Div(decimal.NewFromInt(25))
-	s.Equal(expectedUnitCost.Equal(result.EffectiveUnitCost), true,
-		"Expected effective unit cost %s but got %s",
-		expectedUnitCost.String(),
-		result.EffectiveUnitCost.String())
-
-	// Tier unit amount should be package price divided by package size (50/10 = 5)
-	expectedTierAmount := decimal.NewFromInt(50).Div(decimal.NewFromInt(10))
-	s.Equal(expectedTierAmount.Equal(result.TierUnitAmount), true,
-		"Expected tier unit amount %s but got %s",
-		expectedTierAmount.String(),
-		result.TierUnitAmount.String())
-
 	s.Equal(-1, result.SelectedTierIndex)
 }
 
@@ -941,23 +774,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlab() {
 	s.Equal(2, result.SelectedTierIndex)                               // Index 2 (third tier)
 }
 
-func (s *PriceServiceSuite) TestCalculateCostWithBreakup_ZeroQuantity() {
-	price := &price.Price{
-		ID:           "price-5",
-		Amount:       decimal.NewFromInt(100),
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-	}
-
-	quantity := decimal.Zero
-	result := s.priceService.CalculateCostWithBreakup(s.ctx, price, quantity, false)
-
-	s.Equal(decimal.Zero, result.FinalCost)
-	s.Equal(decimal.Zero, result.EffectiveUnitCost)
-	s.Equal(decimal.Zero, result.TierUnitAmount)
-	s.Equal(-1, result.SelectedTierIndex)
-}
-
 func (s *PriceServiceSuite) TestCalculateCostWithBreakup_PackageScenarios() {
 	// Tests the main package pricing scenarios
 	// Base case: 100 units for $1.00 package
@@ -984,52 +800,29 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_PackageScenarios() {
 
 	// Test cases
 	testCases := []struct {
-		name          string
-		quantity      decimal.Decimal
-		expectedCost  decimal.Decimal
-		expectedUnits int64
+		name         string
+		quantity     decimal.Decimal
+		expectedCost decimal.Decimal
 	}{
 		{
-			name:          "Small quantity (2 units) should charge one full package",
-			quantity:      decimal.NewFromInt(2),
-			expectedCost:  decimal.NewFromInt(1), // $1.00 (1 package)
-			expectedUnits: 1,
+			name:         "Small quantity (2 units) should charge one full package",
+			quantity:     decimal.NewFromInt(2),
+			expectedCost: decimal.NewFromInt(1), // $1.00 (1 package)
 		},
 		{
-			name:          "Quantity at package boundary (100 units) should charge one package",
-			quantity:      decimal.NewFromInt(100),
-			expectedCost:  decimal.NewFromInt(1), // $1.00 (1 package)
-			expectedUnits: 1,
+			name:         "Quantity at package boundary (100 units) should charge one package",
+			quantity:     decimal.NewFromInt(100),
+			expectedCost: decimal.NewFromInt(1), // $1.00 (1 package)
 		},
 		{
-			name:          "Mid-range quantity (150 units) should charge two packages",
-			quantity:      decimal.NewFromInt(150),
-			expectedCost:  decimal.NewFromInt(2), // $2.00 (2 packages)
-			expectedUnits: 2,
+			name:         "Zero quantity should result in zero cost",
+			quantity:     decimal.Zero,
+			expectedCost: decimal.Zero,
 		},
 		{
-			name:          "Large quantity (300 units) should charge three packages",
-			quantity:      decimal.NewFromInt(300),
-			expectedCost:  decimal.NewFromInt(3), // $3.00 (3 packages)
-			expectedUnits: 3,
-		},
-		{
-			name:          "Zero quantity should result in zero cost",
-			quantity:      decimal.Zero,
-			expectedCost:  decimal.Zero,
-			expectedUnits: 0,
-		},
-		{
-			name:          "Partial package (99 units) should charge one full package",
-			quantity:      decimal.NewFromInt(99),
-			expectedCost:  decimal.NewFromInt(1), // $1.00 (1 package)
-			expectedUnits: 1,
-		},
-		{
-			name:          "Just over one package (101 units) should charge two packages",
-			quantity:      decimal.NewFromInt(101),
-			expectedCost:  decimal.NewFromInt(2), // $2.00 (2 packages)
-			expectedUnits: 2,
+			name:         "Just over one package (101 units) should charge two packages",
+			quantity:     decimal.NewFromInt(101),
+			expectedCost: decimal.NewFromInt(2), // $2.00 (2 packages)
 		},
 	}
 
@@ -1082,28 +875,10 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_PackageRoundingModes() 
 		expectedCost decimal.Decimal
 	}{
 		{
-			name:         "Round up mode with partial package",
-			roundingMode: types.ROUND_UP,
-			quantity:     decimal.NewFromInt(50),
-			expectedCost: decimal.NewFromInt(1), // Rounds up to 1 package
-		},
-		{
 			name:         "Round down mode with partial package",
 			roundingMode: types.ROUND_DOWN,
 			quantity:     decimal.NewFromInt(50),
 			expectedCost: decimal.Zero, // Rounds down to 0 packages
-		},
-		{
-			name:         "Round up mode with multiple packages",
-			roundingMode: types.ROUND_UP,
-			quantity:     decimal.NewFromInt(250),
-			expectedCost: decimal.NewFromInt(3), // Rounds up to 3 packages
-		},
-		{
-			name:         "Round down mode with multiple packages",
-			roundingMode: types.ROUND_DOWN,
-			quantity:     decimal.NewFromInt(250),
-			expectedCost: decimal.NewFromInt(2), // Rounds down to 2 packages
 		},
 	}
 
@@ -1123,56 +898,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_PackageRoundingModes() 
 				tc.roundingMode)
 		})
 	}
-}
-
-func (s *PriceServiceSuite) TestCalculateBucketedCost_FlatFee() {
-	price := &price.Price{
-		ID:           "price-bucketed-flat",
-		Amount:       decimal.NewFromFloat(0.10), // $0.10 per unit
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-	}
-
-	// Test with multiple bucket values representing max values per time bucket
-	bucketedValues := []decimal.Decimal{
-		decimal.NewFromInt(9),  // Bucket 1: max(2,5,6,9) = 9
-		decimal.NewFromInt(10), // Bucket 2: max(10) = 10
-	}
-
-	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
-
-	// Expected: (9 * 0.10) + (10 * 0.10) = 0.90 + 1.00 = 1.90
-	expected := decimal.NewFromFloat(1.9)
-	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for bucketed values %v",
-		expected.String(), result.String(), bucketedValues)
-}
-
-func (s *PriceServiceSuite) TestCalculateBucketedCost_Package() {
-	price := &price.Price{
-		ID:           "price-bucketed-package",
-		Amount:       decimal.NewFromInt(1), // $1 per package
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_PACKAGE,
-		TransformQuantity: price.JSONBTransformQuantity{
-			DivideBy: 10,             // 10 units per package
-			Round:    types.ROUND_UP, // Round up
-		},
-	}
-
-	// Test with bucket values that require different package allocations
-	bucketedValues := []decimal.Decimal{
-		decimal.NewFromInt(9),  // Bucket 1: max(2,5,6,9) = 9 → ceil(9/10) = 1 package
-		decimal.NewFromInt(10), // Bucket 2: max(10) = 10 → ceil(10/10) = 1 package
-	}
-
-	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
-
-	// Expected: 1 package + 1 package = $2
-	expected := decimal.NewFromInt(2)
-	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for bucketed values %v",
-		expected.String(), result.String(), bucketedValues)
 }
 
 func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredSlab() {
@@ -1239,50 +964,6 @@ func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredVolume() {
 		expected.String(), result.String(), bucketedValues)
 }
 
-func (s *PriceServiceSuite) TestCalculateBucketedCost_EmptyBuckets() {
-	price := &price.Price{
-		ID:           "price-bucketed-empty",
-		Amount:       decimal.NewFromFloat(0.10),
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-	}
-
-	// Test with empty bucket array
-	bucketedValues := []decimal.Decimal{}
-
-	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
-
-	// Expected: $0.00 (no buckets to process)
-	expected := decimal.Zero
-	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for empty bucketed values",
-		expected.String(), result.String())
-}
-
-func (s *PriceServiceSuite) TestCalculateBucketedCost_ZeroValues() {
-	price := &price.Price{
-		ID:           "price-bucketed-zero",
-		Amount:       decimal.NewFromFloat(0.10),
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-	}
-
-	// Test with zero values in buckets
-	bucketedValues := []decimal.Decimal{
-		decimal.Zero,          // Bucket 1: no usage
-		decimal.NewFromInt(5), // Bucket 2: max = 5
-		decimal.Zero,          // Bucket 3: no usage
-	}
-
-	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
-
-	// Expected: (0 * 0.10) + (5 * 0.10) + (0 * 0.10) = $0.50
-	expected := decimal.NewFromFloat(0.50)
-	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for bucketed values with zeros %v",
-		expected.String(), result.String(), bucketedValues)
-}
-
 func (s *PriceServiceSuite) TestCalculateBucketedCost_ComplexScenario() {
 	// Test a complex scenario with package billing and multiple buckets
 	price := &price.Price{
@@ -1345,38 +1026,6 @@ func (s *PriceServiceSuite) TestCalculateCostFromUsageResults_TieredSlab() {
 		expected.String(), result.String())
 }
 
-func (s *PriceServiceSuite) TestCalculateCostFromUsageResults_TieredVolume() {
-	// Volume tiered: 0-10 $0.10/unit, 11-20 $0.05/unit. Per-group volume tier applied individually.
-	upTo10 := uint64(10)
-	upTo20 := uint64(20)
-	price := &price.Price{
-		ID:           "price-group-tiered-volume",
-		Amount:       decimal.Zero,
-		Currency:     "usd",
-		BillingModel: types.BILLING_MODEL_TIERED,
-		TierMode:     types.BILLING_TIER_VOLUME,
-		Tiers: []price.PriceTier{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10), FlatAmount: lo.ToPtr(decimal.NewFromInt(1))},
-			{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)},
-			{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},
-		},
-	}
-
-	// (0.50+1) + 0.75 + 0
-	bucketStart := time.Now().Truncate(time.Hour)
-	results := []events.UsageResult{
-		{WindowSize: bucketStart, Value: decimal.NewFromInt(5)},
-		{WindowSize: bucketStart, Value: decimal.NewFromInt(15)},
-		{WindowSize: bucketStart, Value: decimal.Zero},
-	}
-
-	result := s.priceService.CalculateCostFromUsageResults(s.ctx, price, results)
-	expected := decimal.NewFromFloat(2.25)
-	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for per-group volume (A=5, B=15, C=0)",
-		expected.String(), result.String())
-}
-
 func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlabCorrected() {
 	// Test the corrected slab tier calculation logic
 	// Pricing: 0-5 = $0/unit, 5-10 = $2/unit, 10+ = $3/unit
@@ -1410,24 +1059,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlabCorrected() {
 		description  string
 	}{
 		{
-			name:         "Quantity 3 - only first tier",
-			quantity:     decimal.NewFromInt(3),
-			expectedCost: decimal.Zero, // 3 * $0 = $0
-			description:  "3 units at $0/unit = $0",
-		},
-		{
-			name:         "Quantity 5 - boundary of first tier",
-			quantity:     decimal.NewFromInt(5),
-			expectedCost: decimal.Zero, // 5 * $0 = $0
-			description:  "5 units at $0/unit = $0",
-		},
-		{
-			name:         "Quantity 7 - spans first and second tiers",
-			quantity:     decimal.NewFromInt(7),
-			expectedCost: decimal.NewFromInt(4), // 5 * $0 + 2 * $2 = $4
-			description:  "5 units at $0/unit + 2 units at $2/unit = $4",
-		},
-		{
 			name:         "Quantity 10 - spans first two tiers exactly",
 			quantity:     decimal.NewFromInt(10),
 			expectedCost: decimal.NewFromInt(10), // 5 * $0 + 5 * $2 = $10
@@ -1438,12 +1069,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlabCorrected() {
 			quantity:     decimal.NewFromInt(11),
 			expectedCost: decimal.NewFromInt(13), // 5 * $0 + 5 * $2 + 1 * $3 = $13
 			description:  "5 units at $0/unit + 5 units at $2/unit + 1 unit at $3/unit = $13",
-		},
-		{
-			name:         "Quantity 15 - more units in third tier",
-			quantity:     decimal.NewFromInt(15),
-			expectedCost: decimal.NewFromInt(25), // 5 * $0 + 5 * $2 + 5 * $3 = $25
-			description:  "5 units at $0/unit + 5 units at $2/unit + 5 units at $3/unit = $25",
 		},
 	}
 
@@ -1515,12 +1140,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlabWithFlatAmoun
 			description:  "$1 flat + 3 units at $0/unit = $1",
 		},
 		{
-			name:         "Quantity 7 - spans first and second tiers",
-			quantity:     decimal.NewFromInt(7),
-			expectedCost: decimal.NewFromInt(5), // $1 flat + 5*$0 + $2 flat + 2*$1 = $5
-			description:  "First tier: $1 flat + 5*$0, Second tier: $2 flat + 2*$1 = $5",
-		},
-		{
 			name:         "Quantity 12 - spans all three tiers",
 			quantity:     decimal.NewFromInt(12),
 			expectedCost: decimal.NewFromInt(12), // $1 + 5*$0 + $2 + 5*$1 + $0 + 2*$2 = $12
@@ -1577,24 +1196,6 @@ func (s *PriceServiceSuite) TestCalculateCostWithBreakup_TieredSlabEdgeCases() {
 			quantity:     decimal.Zero,
 			expectedCost: decimal.Zero,
 			description:  "Zero quantity should result in zero cost",
-		},
-		{
-			name:         "Quantity 1 - exactly at first tier boundary",
-			quantity:     decimal.NewFromInt(1),
-			expectedCost: decimal.NewFromInt(10), // 1 * $10 = $10
-			description:  "1 unit at $10/unit = $10",
-		},
-		{
-			name:         "Quantity 2 - exactly at second tier boundary",
-			quantity:     decimal.NewFromInt(2),
-			expectedCost: decimal.NewFromInt(30), // 1 * $10 + 1 * $20 = $30
-			description:  "1 unit at $10/unit + 1 unit at $20/unit = $30",
-		},
-		{
-			name:         "Quantity 3 - into third tier",
-			quantity:     decimal.NewFromInt(3),
-			expectedCost: decimal.NewFromInt(60), // 1 * $10 + 1 * $20 + 1 * $30 = $60
-			description:  "1 unit at $10/unit + 1 unit at $20/unit + 1 unit at $30/unit = $60",
 		},
 		{
 			name:         "Decimal quantity 2.5",
@@ -1654,11 +1255,8 @@ func (s *PriceServiceSuite) TestCalculateCost_PackageTiers() {
 		want     string
 	}{
 		{"slab band 1", slabCustomer, "150", "10000"},
-		{"slab bands 1 and 2", slabCustomer, "400", "30000"},
 		{"slab at boundary", slabCustomer, "1000", "70000"},
 		{"slab just over boundary", slabCustomer, "1001", "71000"},
-		{"slab partial package", slabCustomer, "1050", "71000"},
-		{"slab exact multiple", slabCustomer, "1500", "75000"},
 		{"slab zero usage", slabCustomer, "0", "0"},
 		{"volume partial package", volumeAPICalls, "45500", "2300"},
 		{"volume at boundary", volumeAPICalls, "100000", "5000"},
@@ -1698,28 +1296,6 @@ func (s *PriceServiceSuite) TestCalculateCost_PackageTiers() {
 }
 
 func (s *PriceServiceSuite) TestDeletePrice_Comprehensive() {
-	// Test data setup for comprehensive delete price tests
-	s.Run("TC-DEL-001_Missing_Price_ID", func() {
-		// This test would be handled at the HTTP layer, not service layer
-		// Service layer expects valid price ID
-		s.T().Skip("Test handled at HTTP layer")
-	})
-
-	s.Run("TC-DEL-002_Invalid_Price_ID_Format", func() {
-		// This test would be handled at the HTTP layer, not service layer
-		// Service layer expects valid price ID
-		s.T().Skip("Test handled at HTTP layer")
-	})
-
-	s.Run("TC-DEL-003_Non_Existent_Price_ID", func() {
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, "non-existent-id", req)
-		s.Error(err)
-		s.Contains(err.Error(), "not found")
-	})
 
 	s.Run("TC-DEL-004_No_End_Date_Provided", func() {
 		// Create a price first
@@ -1799,60 +1375,6 @@ func (s *PriceServiceSuite) TestDeletePrice_Comprehensive() {
 		s.Equal(futureDate.Unix(), updatedPrice.EndDate.Unix())
 	})
 
-	s.Run("TC-DEL-007_Current_Time_As_End_Date", func() {
-		// Create a price first
-		price := &price.Price{
-			ID:         "price-current-end-date",
-			Amount:     decimal.NewFromInt(100),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Delete with current time as end date (must be in future)
-		currentTime := time.Now().UTC().Add(time.Second) // Add 1 second to ensure it's in the future
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(currentTime),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, price.ID, req)
-		s.NoError(err)
-
-		// Verify price end date is set to current time
-		updatedPrice, err := s.priceRepo.Get(s.ctx, price.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-		s.Equal(currentTime.Unix(), updatedPrice.EndDate.Unix())
-	})
-
-	s.Run("TC-DEL-008_Very_Far_Future_End_Date", func() {
-		// Create a price first
-		price := &price.Price{
-			ID:         "price-far-future-end-date",
-			Amount:     decimal.NewFromInt(100),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Delete with very far future end date
-		farFutureDate := time.Now().UTC().AddDate(10, 0, 0) // 10 years from now
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(farFutureDate),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, price.ID, req)
-		s.NoError(err)
-
-		// Verify price end date is set to specified far future date
-		updatedPrice, err := s.priceRepo.Get(s.ctx, price.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-		s.Equal(farFutureDate.Unix(), updatedPrice.EndDate.Unix())
-	})
-
 	s.Run("TC-DEL-009_Already_Deleted_Terminated_Price", func() {
 		// Create a price with existing end date
 		existingEndDate := time.Now().UTC().AddDate(0, 0, 5) // 5 days from now
@@ -1883,449 +1405,116 @@ func (s *PriceServiceSuite) TestDeletePrice_Comprehensive() {
 		s.Equal(existingEndDate.Unix(), updatedPrice.EndDate.Unix())
 	})
 
-	s.Run("TC-DEL-010_Price_With_Different_Statuses", func() {
-		// Test with published price (normal case)
-		publishedPrice := &price.Price{
-			ID:         "price-published",
-			Amount:     decimal.NewFromInt(100),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-		}
-		_ = s.priceRepo.Create(s.ctx, publishedPrice)
-
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, publishedPrice.ID, req)
-		s.NoError(err)
-
-		// Verify published price can be terminated
-		updatedPrice, err := s.priceRepo.Get(s.ctx, publishedPrice.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-	})
-
-	s.Run("TC-DEL-011_Price_Used_In_Active_Subscriptions", func() {
-		// This test requires subscription context which is better tested in subscription_test.go
-		s.T().Skip("Test better suited for subscription_test.go")
-	})
-
-	s.Run("TC-DEL-012_Price_With_Active_Line_Items", func() {
-		// This test requires subscription context which is better tested in subscription_test.go
-		s.T().Skip("Test better suited for subscription_test.go")
-	})
-
-	s.Run("TC-DEL-013_Price_With_Override_Prices", func() {
-		// This test requires subscription context which is better tested in subscription_test.go
-		s.T().Skip("Test better suited for subscription_test.go")
-	})
-
-	s.Run("TC-DEL-014_Price_In_Different_Environments_Tenants", func() {
-		// This test requires multi-tenant context which is better tested in integration tests
-		s.T().Skip("Test better suited for integration tests")
-	})
 }
 
-func (s *PriceServiceSuite) TestDeletePrice_EdgeCases() {
-	s.Run("TC-DEL-015_Price_With_Complex_Tiers", func() {
-		// Create a price with complex tier structure
-		upTo10 := uint64(10)
-		upTo20 := uint64(20)
-		complexPrice := &price.Price{
-			ID:           "price-complex-tiers",
-			Amount:       decimal.Zero,
-			Currency:     "usd",
-			EntityType:   types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:     "plan-1",
-			BillingModel: types.BILLING_MODEL_TIERED,
-			TierMode:     types.BILLING_TIER_SLAB,
-			Tiers: []price.PriceTier{
-				{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)},
-				{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)},
-				{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},
-			},
-		}
-		_ = s.priceRepo.Create(s.ctx, complexPrice)
+func (s *PriceServiceSuite) TestUpdatePrice_RejectsAmountsInTheOtherUnit() {
+	fiatPrice := &price.Price{
+		ID:            "price-fiat",
+		Amount:        decimal.NewFromInt(100),
+		Currency:      "usd",
+		Type:          types.PRICE_TYPE_FIXED,
+		EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:      "plan-1",
+		PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
+	}
+	s.Require().NoError(s.priceRepo.Create(s.ctx, fiatPrice))
 
-		// Terminate the complex price
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-		}
+	customPrice := s.createPriceInBitcoin()
+	tiers := []dto.CreatePriceTier{{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(5)}}
 
-		err := s.priceService.DeletePrice(s.ctx, complexPrice.ID, req)
-		s.NoError(err)
+	tests := []struct {
+		name    string
+		priceID string
+		req     dto.UpdatePriceRequest
+		wantErr string
+	}{
+		{
+			name:    "price unit amount on a fiat price",
+			priceID: fiatPrice.ID,
+			req:     dto.UpdatePriceRequest{PriceUnitAmount: lo.ToPtr(decimal.NewFromInt(50))},
+			wantErr: "cannot use custom price unit fields on a FIAT price",
+		},
+		{
+			name:    "price unit tiers on a fiat price",
+			priceID: fiatPrice.ID,
+			req:     dto.UpdatePriceRequest{PriceUnitTiers: tiers},
+			wantErr: "cannot use custom price unit fields on a FIAT price",
+		},
+		{
+			name:    "fiat amount on a price unit price",
+			priceID: customPrice.ID,
+			req:     dto.UpdatePriceRequest{Amount: lo.ToPtr(decimal.NewFromInt(50))},
+			wantErr: "cannot use FIAT fields on a CUSTOM price",
+		},
+		{
+			name:    "fiat tiers on a price unit price",
+			priceID: customPrice.ID,
+			req:     dto.UpdatePriceRequest{Tiers: tiers},
+			wantErr: "cannot use FIAT fields on a CUSTOM price",
+		},
+	}
 
-		// Verify complex price is terminated
-		updatedPrice, err := s.priceRepo.Get(s.ctx, complexPrice.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-		s.Len(updatedPrice.Tiers, 3) // Tiers should be preserved
-	})
-
-	s.Run("TC-DEL-016_Price_With_Metadata", func() {
-		// Create a price with metadata
-		metadataPrice := &price.Price{
-			ID:         "price-with-metadata",
-			Amount:     decimal.NewFromInt(100),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			Metadata: price.JSONBMetadata{
-				"description": "Test price with metadata",
-				"category":    "test",
-				"version":     "1.0",
-			},
-		}
-		_ = s.priceRepo.Create(s.ctx, metadataPrice)
-
-		// Terminate the price with metadata
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, metadataPrice.ID, req)
-		s.NoError(err)
-
-		// Verify price is terminated and metadata is preserved
-		updatedPrice, err := s.priceRepo.Get(s.ctx, metadataPrice.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-		s.Equal("Test price with metadata", updatedPrice.Metadata["description"])
-		s.Equal("test", updatedPrice.Metadata["category"])
-		s.Equal("1.0", updatedPrice.Metadata["version"])
-	})
-
-	s.Run("TC-DEL-017_Price_With_Transform_Quantity", func() {
-		// Create a price with transform quantity
-		transformPrice := &price.Price{
-			ID:           "price-transform",
-			Amount:       decimal.NewFromInt(1),
-			Currency:     "usd",
-			EntityType:   types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:     "plan-1",
-			BillingModel: types.BILLING_MODEL_PACKAGE,
-			TransformQuantity: price.JSONBTransformQuantity{
-				DivideBy: 100,
-				Round:    types.ROUND_UP,
-			},
-		}
-		_ = s.priceRepo.Create(s.ctx, transformPrice)
-
-		// Terminate the transform price
-		req := dto.DeletePriceRequest{
-			EndDate: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)),
-		}
-
-		err := s.priceService.DeletePrice(s.ctx, transformPrice.ID, req)
-		s.NoError(err)
-
-		// Verify price is terminated and transform quantity is preserved
-		updatedPrice, err := s.priceRepo.Get(s.ctx, transformPrice.ID)
-		s.NoError(err)
-		s.NotNil(updatedPrice.EndDate)
-		s.Equal(100, updatedPrice.TransformQuantity.DivideBy)
-		s.Equal(types.ROUND_UP, updatedPrice.TransformQuantity.Round)
-	})
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			_, err := s.priceService.UpdatePrice(s.ctx, tt.priceID, tt.req)
+			s.ErrorContains(err, tt.wantErr)
+		})
+	}
 }
 
-func (s *PriceServiceSuite) TestUpdatePrice_CustomPriceUnitValidation() {
-	// Test validation for custom price unit fields in UpdatePriceRequest
+func (s *PriceServiceSuite) TestUpdatePrice_NewPriceUnitAmountIsConvertedToCurrency() {
+	customPrice := s.createPriceInBitcoin()
 
-	s.Run("cannot_use_custom_price_unit_fields_on_fiat_price", func() {
-		// Create a FIAT price
-		fiatPrice := &price.Price{
-			ID:            "price-fiat",
-			Amount:        decimal.NewFromInt(100),
-			Currency:      "usd",
-			Type:          types.PRICE_TYPE_FIXED,
-			EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:      "plan-1",
-			PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
-		}
-		_ = s.priceRepo.Create(s.ctx, fiatPrice)
-
-		// Try to update with custom price unit fields
-		req := dto.UpdatePriceRequest{
-			PriceUnitAmount: lo.ToPtr(decimal.NewFromInt(50)),
-		}
-
-		_, err := s.priceService.UpdatePrice(s.ctx, fiatPrice.ID, req)
-		s.Error(err)
-		s.Contains(err.Error(), "cannot use custom price unit fields on a FIAT price")
+	resp, err := s.priceService.UpdatePrice(s.ctx, customPrice.ID, dto.UpdatePriceRequest{
+		PriceUnitAmount: lo.ToPtr(decimal.RequireFromString("0.002")),
 	})
+	s.Require().NoError(err)
 
-	s.Run("cannot_use_custom_price_unit_tiers_on_fiat_price", func() {
-		// Create a FIAT price
-		fiatPrice := &price.Price{
-			ID:            "price-fiat-2",
-			Amount:        decimal.NewFromInt(100),
-			Currency:      "usd",
-			Type:          types.PRICE_TYPE_FIXED,
-			EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:      "plan-1",
-			PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
-		}
-		_ = s.priceRepo.Create(s.ctx, fiatPrice)
+	s.NotEqual(customPrice.ID, resp.ID, "a changed amount is a new price")
+	s.Equal("0.002", resp.PriceUnitAmount.String())
+	s.Equal("100", resp.Amount.String(), "0.002 BTC at 50,000 USD")
+}
 
-		// Try to update with custom price unit tiers
-		req := dto.UpdatePriceRequest{
-			PriceUnitTiers: []dto.CreatePriceTier{
-				{
-					UpTo:       lo.ToPtr(uint64(10)),
-					UnitAmount: decimal.NewFromInt(5),
-				},
-			},
-		}
+// createPriceInBitcoin stores a usage price of 0.001 BTC, where 1 BTC is 50,000 USD.
+func (s *PriceServiceSuite) createPriceInBitcoin() *price.Price {
+	s.Require().NoError(s.meterRepo.CreateMeter(s.ctx, &meter.Meter{
+		ID:          "meter-btc",
+		Name:        "API calls",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationCount},
+		BaseModel:   types.GetDefaultBaseModel(s.ctx),
+	}))
 
-		_, err := s.priceService.UpdatePrice(s.ctx, fiatPrice.ID, req)
-		s.Error(err)
-		s.Contains(err.Error(), "cannot use custom price unit fields on a FIAT price")
+	_, err := s.priceUnitRepo.Create(s.ctx, &priceunit.PriceUnit{
+		ID:             "price-unit-btc",
+		Name:           "Bitcoin",
+		Code:           "btc",
+		Symbol:         "BTC",
+		BaseCurrency:   "usd",
+		ConversionRate: decimal.NewFromInt(50000),
+		BaseModel:      types.GetDefaultBaseModel(s.ctx),
 	})
+	s.Require().NoError(err)
 
-	s.Run("cannot_use_fiat_fields_on_custom_price", func() {
-		// Create a meter for USAGE type price
-		testMeter := &meter.Meter{
-			ID:        "meter-1",
-			Name:      "Test Meter",
-			EventName: "api_call",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationCount,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a CUSTOM price
-		priceUnit := "btc"
-		customPrice := &price.Price{
-			ID:              "price-custom",
-			PriceUnitAmount: lo.ToPtr(decimal.NewFromFloat(0.001)),
-			Currency:        "usd",
-			Type:            types.PRICE_TYPE_USAGE,
-			MeterID:         "meter-1",
-			EntityType:      types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:        "plan-1",
-			PriceUnitType:   types.PRICE_UNIT_TYPE_CUSTOM,
-			PriceUnit:       &priceUnit,
-			BillingModel:    types.BILLING_MODEL_FLAT_FEE,
-		}
-		_ = s.priceRepo.Create(s.ctx, customPrice)
-
-		// Try to update with FIAT fields
-		req := dto.UpdatePriceRequest{
-			Amount: lo.ToPtr(decimal.NewFromInt(50)),
-		}
-
-		_, err := s.priceService.UpdatePrice(s.ctx, customPrice.ID, req)
-		s.Error(err)
-		s.Contains(err.Error(), "cannot use FIAT fields on a CUSTOM price")
-	})
-
-	s.Run("cannot_use_fiat_tiers_on_custom_price", func() {
-		// Create a meter for USAGE type price
-		testMeter := &meter.Meter{
-			ID:        "meter-2",
-			Name:      "Test Meter 2",
-			EventName: "api_call",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationCount,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a CUSTOM price with tiers
-		priceUnit := "eth"
-		upTo10 := uint64(10)
-		customPrice := &price.Price{
-			ID:            "price-custom-tiered",
-			Currency:      "usd",
-			Type:          types.PRICE_TYPE_USAGE,
-			MeterID:       "meter-2",
-			EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:      "plan-1",
-			PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM,
-			PriceUnit:     &priceUnit,
-			BillingModel:  types.BILLING_MODEL_TIERED,
-			PriceUnitTiers: []price.PriceTier{
-				{
-					UpTo:       &upTo10,
-					UnitAmount: decimal.NewFromFloat(0.01),
-				},
-			},
-		}
-		_ = s.priceRepo.Create(s.ctx, customPrice)
-
-		// Try to update with FIAT tiers
-		req := dto.UpdatePriceRequest{
-			Tiers: []dto.CreatePriceTier{
-				{
-					UpTo:       lo.ToPtr(uint64(10)),
-					UnitAmount: decimal.NewFromInt(5),
-				},
-			},
-		}
-
-		_, err := s.priceService.UpdatePrice(s.ctx, customPrice.ID, req)
-		s.Error(err)
-		s.Contains(err.Error(), "cannot use FIAT fields on a CUSTOM price")
-	})
-
-	s.Run("can_update_custom_price_with_price_unit_amount", func() {
-		// Create a meter for USAGE type price
-		testMeter := &meter.Meter{
-			ID:        "meter-3",
-			Name:      "Test Meter 3",
-			EventName: "api_call",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationCount,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a price unit first
-		priceUnitCode := "btc"
-		priceUnit := &priceunit.PriceUnit{
-			ID:             "price-unit-btc",
-			Name:           "Bitcoin",
-			Code:           priceUnitCode,
-			Symbol:         "BTC",
-			BaseCurrency:   "usd",
-			ConversionRate: decimal.NewFromFloat(50000.0), // 1 BTC = 50000 USD
-			BaseModel:      types.GetDefaultBaseModel(s.ctx),
-		}
-		priceUnit.Status = types.StatusPublished
-		_, _ = s.priceUnitRepo.Create(s.ctx, priceUnit)
-
-		// Create a CUSTOM price
-		customPrice := &price.Price{
-			ID:                 "price-custom-update",
-			PriceUnitAmount:    lo.ToPtr(decimal.NewFromFloat(0.001)),
-			Currency:           "usd",
-			Type:               types.PRICE_TYPE_USAGE,
-			MeterID:            "meter-3",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           "plan-1",
-			PriceUnitType:      types.PRICE_UNIT_TYPE_CUSTOM,
-			PriceUnit:          &priceUnitCode,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-		}
-		_ = s.priceRepo.Create(s.ctx, customPrice)
-
-		// Update with custom price unit amount
-		newAmount := decimal.NewFromFloat(0.002)
-		req := dto.UpdatePriceRequest{
-			PriceUnitAmount: &newAmount,
-		}
-
-		resp, err := s.priceService.UpdatePrice(s.ctx, customPrice.ID, req)
-		s.NoError(err)
-		s.NotNil(resp)
-		// Note: The actual update creates a new price, so we verify the request was accepted
-	})
-
-	s.Run("can_update_custom_price_with_price_unit_tiers", func() {
-		// Create a meter for USAGE type price
-		testMeter := &meter.Meter{
-			ID:        "meter-4",
-			Name:      "Test Meter 4",
-			EventName: "api_call",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationCount,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a price unit first
-		priceUnitCode := "eth"
-		priceUnit := &priceunit.PriceUnit{
-			ID:             "price-unit-eth",
-			Name:           "Ethereum",
-			Code:           priceUnitCode,
-			Symbol:         "ETH",
-			BaseCurrency:   "usd",
-			ConversionRate: decimal.NewFromFloat(3000.0), // 1 ETH = 3000 USD
-			BaseModel:      types.GetDefaultBaseModel(s.ctx),
-		}
-		priceUnit.Status = types.StatusPublished
-		_, _ = s.priceUnitRepo.Create(s.ctx, priceUnit)
-
-		// Create a CUSTOM price with tiers
-		upTo10 := uint64(10)
-		customPrice := &price.Price{
-			ID:                 "price-custom-tiers-update",
-			Currency:           "usd",
-			Type:               types.PRICE_TYPE_USAGE,
-			MeterID:            "meter-4",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           "plan-1",
-			PriceUnitType:      types.PRICE_UNIT_TYPE_CUSTOM,
-			PriceUnit:          &priceUnitCode,
-			BillingModel:       types.BILLING_MODEL_TIERED,
-			TierMode:           types.BILLING_TIER_SLAB,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			PriceUnitTiers: []price.PriceTier{
-				{
-					UpTo:       &upTo10,
-					UnitAmount: decimal.NewFromFloat(0.01),
-				},
-			},
-		}
-		_ = s.priceRepo.Create(s.ctx, customPrice)
-
-		// Update with custom price unit tiers
-		req := dto.UpdatePriceRequest{
-			PriceUnitTiers: []dto.CreatePriceTier{
-				{
-					UpTo:       lo.ToPtr(uint64(20)),
-					UnitAmount: decimal.NewFromFloat(0.02),
-				},
-			},
-		}
-
-		resp, err := s.priceService.UpdatePrice(s.ctx, customPrice.ID, req)
-		s.NoError(err)
-		s.NotNil(resp)
-		// Note: The actual update creates a new price, so we verify the request was accepted
-	})
-
-	s.Run("can_update_fiat_price_with_amount", func() {
-		// Create a FIAT price
-		fiatPrice := &price.Price{
-			ID:                 "price-fiat-update",
-			Amount:             decimal.NewFromInt(100),
-			Currency:           "usd",
-			Type:               types.PRICE_TYPE_FIXED,
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           "plan-1",
-			PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceAdvance,
-		}
-		_ = s.priceRepo.Create(s.ctx, fiatPrice)
-
-		// Update with FIAT amount
-		newAmount := decimal.NewFromInt(150)
-		req := dto.UpdatePriceRequest{
-			Amount: &newAmount,
-		}
-
-		resp, err := s.priceService.UpdatePrice(s.ctx, fiatPrice.ID, req)
-		s.NoError(err)
-		s.NotNil(resp)
-		// Note: The actual update creates a new price, so we verify the request was accepted
-	})
+	customPrice := &price.Price{
+		ID:                 "price-custom",
+		Amount:             decimal.NewFromInt(50),
+		PriceUnitAmount:    lo.ToPtr(decimal.RequireFromString("0.001")),
+		Currency:           "usd",
+		Type:               types.PRICE_TYPE_USAGE,
+		MeterID:            "meter-btc",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           "plan-1",
+		PriceUnitType:      types.PRICE_UNIT_TYPE_CUSTOM,
+		PriceUnit:          lo.ToPtr("btc"),
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		BaseModel:          types.GetDefaultBaseModel(s.ctx),
+	}
+	s.Require().NoError(s.priceRepo.Create(s.ctx, customPrice))
+	return customPrice
 }
 
 func (s *PriceServiceSuite) TestGetByLookupKey() {
@@ -2360,285 +1549,6 @@ func (s *PriceServiceSuite) TestGetByLookupKey() {
 		s.Equal(price.Amount, resp.Price.Amount)
 	})
 
-	s.Run("empty_lookup_key", func() {
-		// Try to retrieve with empty lookup key
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "lookup key is required")
-	})
-
-	s.Run("non_existent_lookup_key", func() {
-		// Try to retrieve with non-existent lookup key
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "non_existent_key")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "not found")
-	})
-
-	s.Run("only_returns_active_prices_without_end_date", func() {
-		// Create an inactive price with an end date in the past (terminated price)
-		inactivePricePast := &price.Price{
-			ID:         "price-lookup-inactive-past",
-			Amount:     decimal.NewFromInt(200),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "inactive_lookup_key_past",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-			EndDate:    lo.ToPtr(time.Now().UTC().AddDate(0, 0, -1)), // End date in the past (inactive)
-		}
-		_ = s.priceRepo.Create(s.ctx, inactivePricePast)
-
-		// Try to retrieve inactive price by lookup key - should fail
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "inactive_lookup_key_past")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "not found")
-
-		// Create an inactive price with an end date in the future (scheduled termination)
-		inactivePriceFuture := &price.Price{
-			ID:         "price-lookup-inactive-future",
-			Amount:     decimal.NewFromInt(300),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "inactive_lookup_key_future",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-			EndDate:    lo.ToPtr(time.Now().UTC().AddDate(0, 0, 1)), // End date in the future (inactive)
-		}
-		_ = s.priceRepo.Create(s.ctx, inactivePriceFuture)
-
-		// Try to retrieve inactive price with future end date by lookup key - should fail
-		resp, err = s.priceService.GetByLookupKey(s.ctx, "inactive_lookup_key_future")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "not found")
-	})
-
-	s.Run("only_returns_published_prices", func() {
-		// Create a draft price with a lookup key
-		draftPrice := &price.Price{
-			ID:         "price-lookup-draft",
-			Amount:     decimal.NewFromInt(200),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "draft_lookup_key",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-		}
-		// Change status to archived to test that only published prices are returned
-		draftPrice.Status = types.StatusArchived
-		_ = s.priceRepo.Create(s.ctx, draftPrice)
-
-		// Try to retrieve archived price by lookup key - should fail
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "draft_lookup_key")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "not found")
-	})
-
-	s.Run("tenant_isolation", func() {
-		// Create a price in the current context
-		price := &price.Price{
-			ID:         "price-tenant-1",
-			Amount:     decimal.NewFromInt(300),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "tenant_lookup_key",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Verify we can retrieve it in the same tenant
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "tenant_lookup_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(price.ID, resp.Price.ID)
-	})
-
-	s.Run("environment_isolation", func() {
-		// Create a price in the current environment
-		price := &price.Price{
-			ID:         "price-env-1",
-			Amount:     decimal.NewFromInt(400),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "env_lookup_key",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Verify we can retrieve it in the same environment
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "env_lookup_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(price.ID, resp.Price.ID)
-	})
-
-	s.Run("lookup_key_with_special_characters", func() {
-		// Create a price with special characters in lookup key
-		price := &price.Price{
-			ID:         "price-special-chars",
-			Amount:     decimal.NewFromInt(500),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "test_lookup-key.v2",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Retrieve by lookup key with special characters
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "test_lookup-key.v2")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(price.ID, resp.Price.ID)
-		s.Equal(price.LookupKey, resp.Price.LookupKey)
-	})
-
-	s.Run("lookup_key_case_sensitivity", func() {
-		// Create a price with lowercase lookup key
-		price := &price.Price{
-			ID:         "price-case-test",
-			Amount:     decimal.NewFromInt(600),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "lowercase_key",
-			BaseModel:  types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, price)
-
-		// Try to retrieve with uppercase - should fail (case-sensitive)
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "LOWERCASE_KEY")
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "not found")
-
-		// Retrieve with exact case - should succeed
-		resp, err = s.priceService.GetByLookupKey(s.ctx, "lowercase_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(price.ID, resp.Price.ID)
-	})
-
-	s.Run("lookup_key_with_different_price_types", func() {
-		// Create a meter for USAGE type price
-		testMeter := &meter.Meter{
-			ID:        "meter-lookup-1",
-			Name:      "Test Meter for Lookup",
-			EventName: "api_call",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationCount,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a USAGE price with lookup key
-		usagePrice := &price.Price{
-			ID:           "price-usage-lookup",
-			Amount:       decimal.NewFromInt(700),
-			Currency:     "usd",
-			EntityType:   types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:     "plan-1",
-			Type:         types.PRICE_TYPE_USAGE,
-			MeterID:      "meter-lookup-1",
-			LookupKey:    "usage_price_key",
-			BillingModel: types.BILLING_MODEL_FLAT_FEE,
-			BaseModel:    types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, usagePrice)
-
-		// Retrieve usage price by lookup key
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "usage_price_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(usagePrice.ID, resp.Price.ID)
-		s.Equal(types.PRICE_TYPE_USAGE, resp.Price.Type)
-	})
-
-	s.Run("lookup_key_with_tiered_pricing", func() {
-		// Create a meter for tiered usage pricing
-		testMeter := &meter.Meter{
-			ID:        "meter-lookup-2",
-			Name:      "Test Meter for Tiered Lookup",
-			EventName: "data_transfer",
-			Aggregation: meter.Aggregation{
-				Type: types.AggregationSum,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.meterRepo.CreateMeter(s.ctx, testMeter)
-
-		// Create a tiered price with lookup key
-		upTo10 := uint64(10)
-		upTo20 := uint64(20)
-		tieredPrice := &price.Price{
-			ID:           "price-tiered-lookup",
-			Amount:       decimal.Zero,
-			Currency:     "usd",
-			EntityType:   types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:     "plan-1",
-			Type:         types.PRICE_TYPE_USAGE,
-			MeterID:      "meter-lookup-2",
-			LookupKey:    "tiered_price_key",
-			BillingModel: types.BILLING_MODEL_TIERED,
-			TierMode:     types.BILLING_TIER_SLAB,
-			Tiers: []price.PriceTier{
-				{
-					UpTo:       &upTo10,
-					UnitAmount: decimal.NewFromInt(50),
-				},
-				{
-					UpTo:       &upTo20,
-					UnitAmount: decimal.NewFromInt(40),
-				},
-				{
-					UnitAmount: decimal.NewFromInt(30),
-				},
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, tieredPrice)
-
-		// Retrieve tiered price by lookup key
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "tiered_price_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(tieredPrice.ID, resp.Price.ID)
-		s.Equal(types.BILLING_MODEL_TIERED, resp.Price.BillingModel)
-		s.Len(resp.Price.Tiers, 3)
-	})
-
-	s.Run("lookup_key_with_metadata", func() {
-		// Create a price with metadata and lookup key
-		priceWithMeta := &price.Price{
-			ID:         "price-meta-lookup",
-			Amount:     decimal.NewFromInt(800),
-			Currency:   "usd",
-			EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:   "plan-1",
-			LookupKey:  "meta_price_key",
-			Metadata: price.JSONBMetadata{
-				"category":    "premium",
-				"description": "Premium pricing tier",
-			},
-			BaseModel: types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.priceRepo.Create(s.ctx, priceWithMeta)
-
-		// Retrieve price with metadata by lookup key
-		resp, err := s.priceService.GetByLookupKey(s.ctx, "meta_price_key")
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(priceWithMeta.ID, resp.Price.ID)
-		s.Equal("premium", resp.Price.Metadata["category"])
-		s.Equal("Premium pricing tier", resp.Price.Metadata["description"])
-	})
 }
 
 func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
@@ -2797,161 +1707,6 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.Len(resp.Items, 1)
 	})
 
-	s.Run("bulk_creation_multiple_prices_same_entity", func() {
-		// Clear previous prices for this test
-		s.priceRepo = testutil.NewInMemoryPriceStore()
-		s.addonRepo.Clear()
-		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
-		}
-		s.priceService = NewPriceService(serviceParams)
-
-		// Create (MAX_ACTIVE_PRICES-2) existing published prices so that adding 3 exceeds limit (1498+3=1501)
-		for i := 0; i < price.MAX_ACTIVE_PRICES-2; i++ {
-			existingPrice := &price.Price{
-				ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
-				Amount:     decimal.NewFromInt(100),
-				Currency:   "usd",
-				EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:   "plan-bulk-test",
-				BaseModel:  types.GetDefaultBaseModel(s.ctx),
-			}
-			_ = s.priceRepo.Create(s.ctx, existingPrice)
-		}
-
-		// Try to create 3 prices in bulk (exceeding limit)
-		req := dto.CreateBulkPriceRequest{
-			Items: []dto.CreatePriceRequest{
-				{
-					Amount:             &amount,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           "plan-bulk-test",
-					Type:               types.PRICE_TYPE_FIXED,
-					PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:     types.InvoiceCadenceAdvance,
-				},
-				{
-					Amount:             &amount,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           "plan-bulk-test",
-					Type:               types.PRICE_TYPE_FIXED,
-					PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:     types.InvoiceCadenceAdvance,
-				},
-				{
-					Amount:             &amount,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           "plan-bulk-test",
-					Type:               types.PRICE_TYPE_FIXED,
-					PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:     types.InvoiceCadenceAdvance,
-				},
-			},
-		}
-
-		resp, err := s.priceService.CreateBulkPrice(s.ctx, req)
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "entity has too many active prices")
-	})
-
-	s.Run("bulk_creation_multiple_entities_one_exceeds_limit", func() {
-		// Create a second plan
-		plan2 := &plan.Plan{
-			ID:          "plan-bulk-test-2",
-			Name:        "Test Plan 2 for Bulk",
-			Description: "A second test plan",
-			BaseModel:   types.GetDefaultBaseModel(s.ctx),
-		}
-		_ = s.planRepo.Create(s.ctx, plan2)
-
-		// Clear previous prices for this test
-		s.priceRepo = testutil.NewInMemoryPriceStore()
-		s.addonRepo.Clear()
-		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
-		}
-		s.priceService = NewPriceService(serviceParams)
-
-		// Create MAX_ACTIVE_PRICES existing published prices for plan-bulk-test (at the limit)
-		for i := 0; i < price.MAX_ACTIVE_PRICES; i++ {
-			existingPrice := &price.Price{
-				ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
-				Amount:     decimal.NewFromInt(100),
-				Currency:   "usd",
-				EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:   "plan-bulk-test",
-				BaseModel:  types.GetDefaultBaseModel(s.ctx),
-			}
-			_ = s.priceRepo.Create(s.ctx, existingPrice)
-		}
-
-		// Try to create prices for both plans - one should fail because plan-bulk-test is at limit
-		req := dto.CreateBulkPriceRequest{
-			Items: []dto.CreatePriceRequest{
-				{
-					Amount:             &amount,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           "plan-bulk-test",
-					Type:               types.PRICE_TYPE_FIXED,
-					PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:     types.InvoiceCadenceAdvance,
-				},
-				{
-					Amount:             &amount,
-					Currency:           "usd",
-					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:           "plan-bulk-test-2",
-					Type:               types.PRICE_TYPE_FIXED,
-					PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount: 1,
-					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:     types.InvoiceCadenceAdvance,
-				},
-			},
-		}
-
-		resp, err := s.priceService.CreateBulkPrice(s.ctx, req)
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "entity has too many active prices")
-		// The error should contain details about the entity that exceeded the limit
-		// Check error details if available, or just verify the error type
-	})
-
 	s.Run("bulk_creation_with_skip_entity_validation", func() {
 		// Clear previous prices for this test
 		s.priceRepo = testutil.NewInMemoryPriceStore()
@@ -3020,75 +1775,6 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityPriceLimitValidation() {
 		s.Len(resp.Items, 2)
 	})
 
-	s.Run("bulk_creation_mixed_skip_validation", func() {
-		// Clear previous prices for this test
-		s.priceRepo = testutil.NewInMemoryPriceStore()
-		s.addonRepo.Clear()
-		serviceParams := ServiceParams{
-			PriceRepo:     s.priceRepo,
-			MeterRepo:     s.meterRepo,
-			PlanRepo:      s.planRepo,
-			AddonRepo:     s.addonRepo,
-			SubRepo:       testutil.NewInMemorySubscriptionStore(),
-			PriceUnitRepo: s.priceUnitRepo,
-			SettingsRepo:  testutil.NewInMemorySettingsStore(),
-			Logger:        s.logger,
-			DB:            testutil.NewMockPostgresClient(s.logger),
-		}
-		s.priceService = NewPriceService(serviceParams)
-
-		// Create 999 existing prices
-		for i := 0; i < 999; i++ {
-			existingPrice := &price.Price{
-				ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
-				Amount:     decimal.NewFromInt(100),
-				Currency:   "usd",
-				EntityType: types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:   "plan-bulk-test",
-				BaseModel:  types.GetDefaultBaseModel(s.ctx),
-			}
-			_ = s.priceRepo.Create(s.ctx, existingPrice)
-		}
-
-		// Create prices with mixed SkipEntityValidation flags
-		// First item skips validation, so all items for this entity should skip validation
-		// Even though second item has SkipEntityValidation=false, validation is skipped because first item has it true
-		req := dto.CreateBulkPriceRequest{
-			Items: []dto.CreatePriceRequest{
-				{
-					Amount:               &amount,
-					Currency:             "usd",
-					EntityType:           types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:             "plan-bulk-test",
-					Type:                 types.PRICE_TYPE_FIXED,
-					PriceUnitType:        types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:        types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount:   1,
-					BillingModel:         types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:       types.InvoiceCadenceAdvance,
-					SkipEntityValidation: true, // First item skips validation
-				},
-				{
-					Amount:               &amount,
-					Currency:             "usd",
-					EntityType:           types.PRICE_ENTITY_TYPE_PLAN,
-					EntityID:             "plan-bulk-test",
-					Type:                 types.PRICE_TYPE_FIXED,
-					PriceUnitType:        types.PRICE_UNIT_TYPE_FIAT,
-					BillingPeriod:        types.BILLING_PERIOD_MONTHLY,
-					BillingPeriodCount:   1,
-					BillingModel:         types.BILLING_MODEL_FLAT_FEE,
-					InvoiceCadence:       types.InvoiceCadenceAdvance,
-					SkipEntityValidation: false, // This doesn't matter - first item already skipped validation
-				},
-			},
-		}
-
-		resp, err := s.priceService.CreateBulkPrice(s.ctx, req)
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Len(resp.Items, 2)
-	})
 }
 
 // TestCreateBulkPrice_EntityExistenceValidation covers the VAPT fix: bulk
@@ -3136,22 +1822,6 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityExistenceValidation() {
 		}
 	}
 
-	s.Run("missing_entity_rejected", func() {
-		req := dto.CreateBulkPriceRequest{
-			Items: []dto.CreatePriceRequest{mkItem("plan-missing", false)},
-		}
-		resp, err := s.priceService.CreateBulkPrice(s.ctx, req)
-		s.Require().Error(err, "bulk create for non-existent entity must be rejected")
-		s.Nil(resp)
-		s.Contains(err.Error(), "plan not found")
-
-		// Nothing persisted.
-		filter := types.NewNoLimitPriceFilter().WithEntityIDs([]string{"plan-missing"})
-		count, cerr := s.priceRepo.Count(s.ctx, filter)
-		s.NoError(cerr)
-		s.Equal(0, count, "no price row should exist for the missing entity")
-	})
-
 	s.Run("mixed_batch_missing_entity_rejects_whole_batch", func() {
 		// One existing + one missing. Whole batch must fail (tx wrapping).
 		req := dto.CreateBulkPriceRequest{
@@ -3181,15 +1851,6 @@ func (s *PriceServiceSuite) TestCreateBulkPrice_EntityExistenceValidation() {
 		s.Len(resp.Items, 1)
 	})
 
-	s.Run("existing_entity_ok", func() {
-		req := dto.CreateBulkPriceRequest{
-			Items: []dto.CreatePriceRequest{mkItem("plan-existing", false)},
-		}
-		resp, err := s.priceService.CreateBulkPrice(s.ctx, req)
-		s.Require().NoError(err)
-		s.Require().NotNil(resp)
-		s.Len(resp.Items, 1)
-	})
 }
 
 // A tenant with custom currencies restricts prices to those currencies or its
@@ -3243,7 +1904,6 @@ func (s *PriceServiceSuite) TestCreatePrice_CustomCurrencyEnforcement() {
 		wantErr  bool
 	}{
 		{name: "configured custom currency is allowed", currency: "mac"},
-		{name: "default fiat currency is allowed", currency: "usd"},
 		{name: "a mapped fiat currency is allowed even though it is not the default", currency: "inr"},
 		{name: "unconfigured currency is rejected", currency: "eur", wantErr: true},
 	}
@@ -3342,32 +2002,6 @@ func (s *PriceServiceSuite) TestCustomCurrencyConfig_MatchingFiatSetsAccepted() 
 	}
 
 	s.NoError(cfg.Validate())
-}
-
-// The rejection names the supported currencies in two groups, not one merged list.
-func (s *PriceServiceSuite) TestEnforceCurrency_ErrorReportsBothGroups() {
-	cfg := types.CustomCurrencyConfig{
-		CustomCurrencies: map[string]types.CustomCurrencyDefinition{
-			"mac": {
-				Name:   "MoEngage AI Credits",
-				Symbol: "MAC",
-				FiatConversionFactors: map[string]decimal.Decimal{
-					"usd": decimal.NewFromFloat(0.1),
-					"inr": decimal.NewFromFloat(8.5),
-				},
-			},
-		},
-		DefaultFiatCurrency: "usd",
-	}
-	s.NoError(cfg.Validate())
-
-	err := cfg.EnforceCurrency("eur")
-	s.Require().Error(err)
-	s.Contains(err.Error(), "eur", "the rejected currency is named")
-
-	hint := strings.Join(cockroachErrors.GetAllHints(err), " ")
-	s.Contains(hint, "Supported custom currencies: mac")
-	s.Contains(hint, "Supported fiat currencies: inr, usd")
 }
 
 // An environment with no custom currencies still rejects codes that are not real

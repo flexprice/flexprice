@@ -1,23 +1,12 @@
 package service
 
 import (
-	"testing"
-
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/stretchr/testify/suite"
 )
 
-type ListSubscriptionsDueForDailyDraftComputeSuite struct {
-	InvoiceServiceSuite
-}
-
-func TestListSubscriptionsDueForDailyDraftCompute(t *testing.T) {
-	suite.Run(t, new(ListSubscriptionsDueForDailyDraftComputeSuite))
-}
-
-func (s *ListSubscriptionsDueForDailyDraftComputeSuite) enableForTenant(tenantID, environmentID string) {
+func (s *InvoiceServiceSuite) enableDailyDraftCompute(tenantID, environmentID string) {
 	setting := &settings.Setting{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
 		Key:           types.SettingKeyDraftInvoiceRecomputeConfig,
@@ -28,7 +17,7 @@ func (s *ListSubscriptionsDueForDailyDraftComputeSuite) enableForTenant(tenantID
 	s.Require().NoError(s.GetStores().SettingsRepo.Create(s.GetContext(), setting))
 }
 
-func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestDisabledTenantYieldsNoSubscriptions() {
+func (s *InvoiceServiceSuite) TestDailyDraftCompute_DisabledTenantYieldsNoSubscriptions() {
 	ctx := s.GetContext()
 
 	subs, err := s.service.ListSubscriptionsDueForDailyDraftCompute(ctx)
@@ -36,11 +25,11 @@ func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestDisabledTenantYields
 	s.Require().Empty(subs, "no tenant has draft_invoice_recompute_config enabled yet")
 }
 
-func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestEnabledTenantYieldsOnlyActivePublishedSubscriptions() {
+func (s *InvoiceServiceSuite) TestDailyDraftCompute_EnabledTenantYieldsOnlyActivePublishedSubscriptions() {
 	ctx := s.GetContext()
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
-	s.enableForTenant(tenantID, environmentID)
+	s.enableDailyDraftCompute(tenantID, environmentID)
 
 	subs, err := s.service.ListSubscriptionsDueForDailyDraftCompute(ctx)
 	s.Require().NoError(err)
@@ -54,11 +43,11 @@ func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestEnabledTenantYieldsO
 	s.Require().True(found, "the enabled tenant's active subscription must be included")
 }
 
-func (s *ListSubscriptionsDueForDailyDraftComputeSuite) TestCancelledSubscriptionIsExcluded() {
+func (s *InvoiceServiceSuite) TestDailyDraftCompute_CancelledSubscriptionIsExcluded() {
 	ctx := s.GetContext()
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
-	s.enableForTenant(tenantID, environmentID)
+	s.enableDailyDraftCompute(tenantID, environmentID)
 
 	cancelled := &subscription.Subscription{
 		ID:                 "sub_cancelled_test",
