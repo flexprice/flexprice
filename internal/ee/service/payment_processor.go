@@ -1016,6 +1016,7 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 	}
 
 	// Update invoice payment status and amounts
+	prevRemaining := invoice.AmountRemaining
 	invoice.AmountPaid = totalPaid
 	invoice.AmountRemaining = invoice.AmountDue.Sub(totalPaid)
 	if invoice.AmountRemaining.IsZero() {
@@ -1094,6 +1095,8 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 	// the finalized webhook + facts flip itself.
 	if finalizedNow {
 		notifyInvoiceFinalized(ctx, p.ServiceParams, invoice.ID)
+	} else if invoice.InvoiceStatus == types.InvoiceStatusFinalized && !invoice.AmountRemaining.Equal(prevRemaining) {
+		rematchBankTransactions(ctx, p.ServiceParams)
 	}
 
 	// Check if this invoice is for a purchased credit (has wallet_transaction_id in metadata)

@@ -29,6 +29,25 @@ func (c MatchClassification) Validate() error {
 	})
 }
 
+// IsInvoiceRematchable reports whether a line with this classification already has a picked customer and can have its
+// invoice split recomputed without re-running customer matching.
+func (c MatchClassification) IsInvoiceRematchable() bool {
+	switch c {
+	case MatchClassificationExactMatch,
+		MatchClassificationPartialPayment,
+		MatchClassificationMultipleInvoices,
+		MatchClassificationOverpayment,
+		MatchClassificationLikelyMatch,
+		MatchClassificationAmbiguousMatch,
+		MatchClassificationNoMatchingInvoice,
+		MatchClassificationDoublePayment,
+		MatchClassificationCurrencyMismatch:
+		return true
+	default:
+		return false
+	}
+}
+
 type PaymentView string
 
 const (

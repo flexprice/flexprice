@@ -2786,6 +2786,7 @@ func withInvoicePaid(ctx context.Context, id string, status types.PaymentStatus)
 
 func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal) error {
 	var inv *invoice.Invoice
+	remainingChanged := false
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
 		inv, err = s.InvoiceRepo.GetForUpdate(txCtx, id)
@@ -2847,6 +2848,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		}
 
 		now := clock.Now()
+		prevRemaining := inv.AmountRemaining
 		inv.PaymentStatus = status
 
 		switch status {
@@ -2874,10 +2876,14 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 			return err
 		}
+		remainingChanged = inv.InvoiceStatus == types.InvoiceStatusFinalized && !inv.AmountRemaining.Equal(prevRemaining)
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if remainingChanged {
+		rematchBankTransactions(ctx, s.ServiceParams)
 	}
 
 	// If invoice is for a purchased credit (has wallet_transaction_id in metadata) and the payment status transitioned to succeeded,
@@ -2959,6 +2965,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	}
 
 	paidAt := lo.FromPtrOr(req.PaidAt, clock.Now())
+	prevRemaining := inv.AmountRemaining
 	inv.PaymentStatus = req.PaymentStatus
 
 	switch req.PaymentStatus {
@@ -3009,6 +3016,9 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	ctx = withInvoicePaid(ctx, req.InvoiceID, inv.PaymentStatus)
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
+	}
+	if inv.InvoiceStatus == types.InvoiceStatusFinalized && !inv.AmountRemaining.Equal(prevRemaining) {
+		rematchBankTransactions(ctx, s.ServiceParams)
 	}
 
 	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
