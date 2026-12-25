@@ -27803,6 +27803,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "product_id": {
+                    "description": "ProductID is the product a new usage price on this feature takes when it is created without one",
+                    "type": "string"
+                },
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
@@ -30727,6 +30731,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "product_id": {
+                    "type": "string"
+                },
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
@@ -32076,6 +32083,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "price_unit_id": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed.",
                     "type": "string"
                 },
                 "quantity": {
@@ -41787,6 +41798,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "product_id": {
+                    "type": "string"
+                },
                 "reporting_unit": {
                     "$ref": "#/definitions/types.ReportingUnit"
                 },
@@ -47866,6 +47880,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "price_unit_id": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed.",
                     "type": "string"
                 },
                 "quantity": {

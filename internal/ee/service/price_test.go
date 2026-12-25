@@ -637,6 +637,109 @@ func (s *PriceServiceSuite) TestUpdatePrice_ProductChangedEvent() {
 	s.Empty(s.webhookPublisher.Events())
 }
 
+func (s *PriceServiceSuite) TestCreatePrice_Product() {
+	for _, id := range []string{"prod-feature", "prod-sent"} {
+		s.Require().NoError(s.productRepo.Create(s.ctx, product.NewBuilder(nil).
+			WithID(id).WithName(id).WithLookupKey(id).WithStatus(types.StatusPublished).Build()))
+	}
+	s.Require().NoError(s.planRepo.Create(s.ctx, &plan.Plan{ID: "plan-1", Name: "Plan", BaseModel: types.GetDefaultBaseModel(s.ctx)}))
+	for meterID, featureProductID := range map[string]string{"meter-with-product": "prod-feature", "meter-without-product": ""} {
+		s.Require().NoError(s.meterRepo.CreateMeter(s.ctx, &meter.Meter{
+			ID:          meterID,
+			Name:        meterID,
+			EventName:   meterID,
+			Aggregation: meter.Aggregation{Type: types.AggregationCount},
+			BaseModel:   types.GetDefaultBaseModel(s.ctx),
+		}))
+		s.Require().NoError(s.featureRepo.Create(s.ctx, &feature.Feature{
+			ID:        "feature-" + meterID,
+			Name:      meterID,
+			LookupKey: meterID,
+			Type:      types.FeatureTypeMetered,
+			MeterID:   meterID,
+			ProductID: featureProductID,
+			BaseModel: types.GetDefaultBaseModel(s.ctx),
+		}))
+	}
+
+	tests := []struct {
+		name          string
+		priceType     types.PriceType
+		meterID       string
+		productID     string
+		parentPriceID string
+		want          string
+		wantErr       bool
+	}{
+		{name: "usage price with none sent takes its feature's product", priceType: types.PRICE_TYPE_USAGE, meterID: "meter-with-product", want: "prod-feature"},
+		{name: "usage price keeps the product sent", priceType: types.PRICE_TYPE_USAGE, meterID: "meter-with-product", productID: "prod-sent", want: "prod-sent"},
+		{name: "usage price on a feature without a product has none", priceType: types.PRICE_TYPE_USAGE, meterID: "meter-without-product"},
+		{name: "version or override of an unassigned usage price stays unassigned", priceType: types.PRICE_TYPE_USAGE, meterID: "meter-with-product", parentPriceID: "price-parent"},
+		{name: "version or override keeps its parent's product", priceType: types.PRICE_TYPE_USAGE, meterID: "meter-with-product", parentPriceID: "price-parent", productID: "prod-sent", want: "prod-sent"},
+		{name: "fixed price with none sent has none", priceType: types.PRICE_TYPE_FIXED},
+		{name: "unknown product is a 400", priceType: types.PRICE_TYPE_FIXED, productID: "prod-missing", wantErr: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			req := dto.CreatePriceRequest{
+				Amount:             lo.ToPtr(decimal.NewFromInt(10)),
+				Currency:           "usd",
+				EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+				EntityID:           "plan-1",
+				Type:               tt.priceType,
+				MeterID:            tt.meterID,
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+				InvoiceCadence:     types.InvoiceCadenceArrear,
+				ProductID:          tt.productID,
+				ParentPriceID:      tt.parentPriceID,
+			}
+			resp, err := s.priceService.CreatePrice(s.ctx, req)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err))
+				s.Contains(err.Error(), "product not found")
+				return
+			}
+			s.Require().NoError(err)
+
+			stored, err := s.priceRepo.Get(s.ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.want, stored.ProductID)
+		})
+	}
+
+	s.Run("a new version of an unassigned usage price stays unassigned", func() {
+		priceStart := time.Now().UTC().AddDate(0, 0, -5)
+		effectiveFrom := time.Now().UTC().AddDate(0, 0, -3)
+		s.Require().NoError(s.priceRepo.Create(s.ctx, &price.Price{
+			ID:                 "price-unassigned",
+			Amount:             decimal.NewFromInt(100),
+			Currency:           "usd",
+			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+			EntityID:           "plan-1",
+			StartDate:          &priceStart,
+			Type:               types.PRICE_TYPE_USAGE,
+			MeterID:            "meter-with-product",
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+			InvoiceCadence:     types.InvoiceCadenceArrear,
+			PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
+			BaseModel:          types.GetDefaultBaseModel(s.ctx),
+		}))
+
+		resp, err := s.priceService.UpdatePrice(s.ctx, "price-unassigned", dto.UpdatePriceRequest{
+			Amount:        lo.ToPtr(decimal.NewFromInt(250)),
+			EffectiveFrom: &effectiveFrom,
+		})
+		s.Require().NoError(err)
+		s.NotEqual("price-unassigned", resp.ID)
+		s.Equal("price-unassigned", resp.ParentPriceID)
+		s.Empty(resp.ProductID)
+	})
+}
+
 func (s *PriceServiceSuite) TestUpdatePrice_EffectiveDateValidation() {
 	s.Run("EffectiveFrom_before_price_start_date_returns_error", func() {
 		priceStart := time.Now().UTC().AddDate(0, 0, -2)           // 2 days ago

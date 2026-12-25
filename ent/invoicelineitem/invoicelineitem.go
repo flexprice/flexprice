@@ -83,6 +83,8 @@ const (
 	FieldCommitmentID = "commitment_id"
 	// FieldBillingInstalmentID holds the string denoting the billing_instalment_id field in the database.
 	FieldBillingInstalmentID = "billing_instalment_id"
+	// FieldProductID holds the string denoting the product_id field in the database.
+	FieldProductID = "product_id"
 	// FieldAdjustedEntitlementQuantity holds the string denoting the adjusted_entitlement_quantity field in the database.
 	FieldAdjustedEntitlementQuantity = "adjusted_entitlement_quantity"
 	// FieldParentLineItemID holds the string denoting the parent_line_item_id field in the database.
@@ -150,6 +152,7 @@ var Columns = []string{
 	FieldSubscriptionLineItemID,
 	FieldCommitmentID,
 	FieldBillingInstalmentID,
+	FieldProductID,
 	FieldAdjustedEntitlementQuantity,
 	FieldParentLineItemID,
 	FieldCustomCurrency,
@@ -363,6 +366,11 @@ func ByCommitmentID(opts ...sql.OrderTermOption) OrderOption {
 // ByBillingInstalmentID orders the results by the billing_instalment_id field.
 func ByBillingInstalmentID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBillingInstalmentID, opts...).ToFunc()
+}
+
+// ByProductID orders the results by the product_id field.
+func ByProductID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProductID, opts...).ToFunc()
 }
 
 // ByAdjustedEntitlementQuantity orders the results by the adjusted_entitlement_quantity field.

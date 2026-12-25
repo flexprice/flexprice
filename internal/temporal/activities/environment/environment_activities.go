@@ -199,6 +199,16 @@ func (a *EnvironmentActivities) cloneFeat(
 			}
 		}
 
+		if srcFeat.ProductID != "" {
+			productID, err := a.resolveOrCreateProduct(sourceCtx, txCtx, srcFeat.ProductID)
+			if err != nil && !ierr.IsNotFound(err) {
+				return err
+			}
+
+			// Empty when the source product no longer exists: clear rather than point at another environment.
+			newFeature.ProductID = productID
+		}
+
 		// Clone meter for metered features
 		if srcFeat.Type == types.FeatureTypeMetered && srcFeat.MeterID != "" {
 			sourceMeter, err := a.params.MeterRepo.GetMeter(sourceCtx, srcFeat.MeterID)

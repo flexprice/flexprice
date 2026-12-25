@@ -301,7 +301,7 @@ func (s *commitmentService) prepare(
 
 	c := req.ToCommitment(ctx, cc.Sub)
 	if c.ProductID != nil {
-		if err := s.validateProduct(ctx, *c.ProductID); err != nil {
+		if err := NewProductService(s.ServiceParams).ValidateProduct(ctx, *c.ProductID); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -515,7 +515,7 @@ func (s *commitmentService) Update(
 					}).
 					Mark(ierr.ErrValidation)
 			}
-			if err := s.validateProduct(txCtx, *req.ProductID); err != nil {
+			if err := NewProductService(s.ServiceParams).ValidateProduct(txCtx, *req.ProductID); err != nil {
 				return err
 			}
 			b.WithProductID(req.ProductID)
@@ -530,20 +530,6 @@ func (s *commitmentService) Update(
 
 	s.publishSystemEvent(ctx, types.WebhookEventCommitmentUpdated, updated)
 	return s.response(ctx, updated)
-}
-
-func (s *commitmentService) validateProduct(ctx context.Context, productID string) error {
-	p, err := s.ProductRepo.GetByID(ctx, productID)
-	if err != nil && !ierr.IsNotFound(err) {
-		return err
-	}
-	if p == nil || p.Status() != types.StatusPublished {
-		return ierr.NewError("product not found").
-			WithHint("Product not found").
-			WithReportableDetails(map[string]any{"product_id": productID}).
-			Mark(ierr.ErrValidation)
-	}
-	return nil
 }
 
 // Terminate ends an active commitment at effective_at, which defaults to now and may not be in the future. A

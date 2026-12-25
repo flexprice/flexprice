@@ -97,6 +97,26 @@ func (_u *JournalLineUpdate) SetNillableAmount(v *decimal.Decimal) *JournalLineU
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *JournalLineUpdate) SetProductID(v string) *JournalLineUpdate {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *JournalLineUpdate) SetNillableProductID(v *string) *JournalLineUpdate {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *JournalLineUpdate) ClearProductID() *JournalLineUpdate {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // Mutation returns the JournalLineMutation object of the builder.
 func (_u *JournalLineUpdate) Mutation() *JournalLineMutation {
 	return _u.mutation
@@ -187,6 +207,15 @@ func (_u *JournalLineUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.PobIDCleared() {
 		_spec.ClearField(journalline.FieldPobID, field.TypeString)
 	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(journalline.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(journalline.FieldProductID, field.TypeString)
+	}
+	if _u.mutation.InvoiceLineItemIDCleared() {
+		_spec.ClearField(journalline.FieldInvoiceLineItemID, field.TypeString)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{journalline.Label}
@@ -272,6 +301,26 @@ func (_u *JournalLineUpdateOne) SetNillableAmount(v *decimal.Decimal) *JournalLi
 	if v != nil {
 		_u.SetAmount(*v)
 	}
+	return _u
+}
+
+// SetProductID sets the "product_id" field.
+func (_u *JournalLineUpdateOne) SetProductID(v string) *JournalLineUpdateOne {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *JournalLineUpdateOne) SetNillableProductID(v *string) *JournalLineUpdateOne {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *JournalLineUpdateOne) ClearProductID() *JournalLineUpdateOne {
+	_u.mutation.ClearProductID()
 	return _u
 }
 
@@ -394,6 +443,15 @@ func (_u *JournalLineUpdateOne) sqlSave(ctx context.Context) (_node *JournalLine
 	}
 	if _u.mutation.PobIDCleared() {
 		_spec.ClearField(journalline.FieldPobID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(journalline.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(journalline.FieldProductID, field.TypeString)
+	}
+	if _u.mutation.InvoiceLineItemIDCleared() {
+		_spec.ClearField(journalline.FieldInvoiceLineItemID, field.TypeString)
 	}
 	_node = &JournalLine{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -29992,6 +29992,10 @@
           "name": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string",
+            "description": "ProductID is the product a new usage price on this feature takes when it is created without one"
+          },
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
@@ -32737,6 +32741,9 @@
           "name": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string"
+          },
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
@@ -34079,6 +34086,10 @@
           },
           "price_unit_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
           },
           "quantity": {
             "type": "string"
@@ -43227,6 +43238,9 @@
           "name": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string"
+          },
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
@@ -49552,6 +49566,10 @@
           },
           "price_unit_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
           },
           "quantity": {
             "type": "string"

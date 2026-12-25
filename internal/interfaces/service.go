@@ -55,6 +55,7 @@ type ProductService interface {
 	GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error)
 	UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
 	DeleteProduct(ctx context.Context, id string) error
+	ValidateProduct(ctx context.Context, productID string) error
 }
 
 // PaymentService defines the interface for payment operations
