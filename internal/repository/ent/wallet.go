@@ -114,9 +114,9 @@ func (r *walletRepository) GetWalletByID(ctx context.Context, id string) (*walle
 	})
 	defer FinishSpan(span)
 
-	// Skip cache inside transactions.
+	// Transactions and forced-writer reads skip cache.
 	inTx := r.client.TxFromContext(ctx) != nil
-	if !inTx {
+	if !inTx && !types.ShouldForceWriter(ctx) {
 		if cachedWallet := r.GetCache(ctx, id); cachedWallet != nil {
 			return cachedWallet, nil
 		}

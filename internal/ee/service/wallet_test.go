@@ -3296,6 +3296,141 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_WithCooldown_OneShotPerWindow() 
 		"expected balance 5+10=15 after one top-up, got %s", w.CreditBalance)
 }
 
+func (s *WalletAutoTopupDirectSuite) evaluate(svc *walletService) {
+	s.NoError(svc.EvaluateAlertsForWallet(s.GetContext(), s.wallet, NewAlertLogsService(ServiceParams{
+		CheckoutSessionRepo: s.GetStores().CheckoutSessionRepo,
+		Logger:              s.GetLogger(),
+		AlertLogsRepo:       s.GetStores().AlertLogsRepo,
+		SettingsRepo:        s.GetStores().SettingsRepo,
+	}), ""))
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_Lock() {
+	tests := []struct {
+		name          string
+		heldElsewhere bool
+		wantMinTopups int
+		wantMaxTopups int
+	}{
+		{name: "held by another evaluation", heldElsewhere: true, wantMinTopups: 0, wantMaxTopups: 0},
+		{name: "free, burst re-enters", wantMinTopups: 5, wantMaxTopups: 100},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.TearDownTest()
+			s.SetupTest()
+			ctx := s.GetContext()
+			svc := *s.svc()
+			svc.Locker = s.GetLocker()
+
+			if tt.heldElsewhere {
+				held, err := svc.lockAutoTopup(ctx, s.wallet.ID)
+				s.Require().NoError(err)
+				s.Require().True(held.AcquiredSuccessfully())
+				defer func() { s.NoError(held.Release(ctx)) }()
+			}
+
+			s.evaluate(&svc)
+
+			got := s.countCompletedAutoTopupTxns()
+			s.GreaterOrEqual(got, tt.wantMinTopups)
+			s.LessOrEqual(got, tt.wantMaxTopups)
+
+			if !tt.heldElsewhere {
+				lock, err := svc.lockAutoTopup(ctx, s.wallet.ID)
+				s.Require().NoError(err)
+				s.True(lock.AcquiredSuccessfully(), "lock must be released after the top-up")
+				s.NoError(lock.Release(ctx))
+			}
+		})
+	}
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_StaleBalanceRecheckedUnderLock() {
+	ctx := s.GetContext()
+	stale := *s.wallet
+	s.NoError(s.GetStores().WalletRepo.UpdateWalletBalance(ctx, s.wallet.ID, decimal.NewFromInt(80), decimal.NewFromInt(80)))
+
+	svc := *s.svc()
+	svc.Locker = s.GetLocker()
+
+	s.NoError(svc.triggerAutoTopup(ctx, &stale, decimal.NewFromInt(5), ""))
+	s.Equal(0, s.countCompletedAutoTopupTxns())
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_EvaluationWaitsForEnclosingCommit() {
+	outerCtx := types.WithPostCommitHooks(s.GetContext())
+
+	_, err := s.svc().TopUpWallet(outerCtx, s.wallet.ID, &dto.TopUpWalletRequest{
+		CreditsToAdd:      decimal.NewFromInt(1),
+		TransactionReason: types.TransactionReasonFreeCredit,
+	})
+	s.NoError(err)
+	s.Equal(0, s.countCompletedAutoTopupTxns(), "auto top-up must wait for the enclosing commit")
+
+	types.RunPostCommitHooks(outerCtx)
+	s.GreaterOrEqual(s.countCompletedAutoTopupTxns(), 1)
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_SkipsOnCachedFallback() {
+	tests := []struct {
+		name string
+		run  func(ctx context.Context, svc *walletService) error
+	}{
+		{name: "locked re-read", run: func(ctx context.Context, svc *walletService) error {
+			return svc.triggerAutoTopup(ctx, s.wallet, decimal.NewFromInt(5), "")
+		}},
+		{name: "nested evaluation", run: func(ctx context.Context, svc *walletService) error {
+			ctx = context.WithValue(ctx, autoTopupLockHeld{}, s.wallet.ID)
+			return svc.EvaluateAlertsForWallet(ctx, s.wallet, NewAlertLogsService(ServiceParams{
+				Logger:        s.GetLogger(),
+				AlertLogsRepo: s.GetStores().AlertLogsRepo,
+				SettingsRepo:  s.GetStores().SettingsRepo,
+			}), "")
+		}},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.TearDownTest()
+			s.SetupTest()
+			ctx := s.GetContext()
+			svc := *s.svc()
+			svc.Locker = s.GetLocker()
+			svc.RedisCache = s.GetRedisCache()
+			key := cache.GenerateKey(ctx, cache.PrefixWalletRealTimeBalance, s.wallet.ID)
+			svc.RedisCache.ForceCacheSet(ctx, key, "5", cache.ExpiryWalletBalance)
+			computes := 0
+			svc.computeRealtimeBalance = func(context.Context, *wallet.Wallet) (*dto.WalletBalanceResponse, error) {
+				computes++
+				// Bounds an unguarded burst.
+				if computes > 20 {
+					svc.RedisCache.ForceCacheSet(ctx, key, "1000", cache.ExpiryWalletBalance)
+				}
+				return nil, context.DeadlineExceeded
+			}
+
+			s.NoError(tt.run(ctx, &svc))
+			s.Equal(0, s.countCompletedAutoTopupTxns())
+		})
+	}
+}
+
+type failingLocker struct{ cache.Locker }
+
+func (failingLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_LockErrorSkips() {
+	svc := *s.svc()
+	svc.Locker = failingLocker{}
+
+	s.Error(svc.triggerAutoTopup(s.GetContext(), s.wallet, decimal.NewFromInt(5), ""))
+	s.Equal(0, s.countCompletedAutoTopupTxns())
+}
+
 // ---------------------------------------------------------------------------
 // CheckWalletBalanceAlertSuite
 // ---------------------------------------------------------------------------
