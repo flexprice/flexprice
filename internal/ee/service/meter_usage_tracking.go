@@ -776,7 +776,7 @@ func countsTowardsMeter(event *events.Event, m *meter.Meter) (bool, error) {
 	if m.FilterExpression == "" {
 		return true, nil
 	}
-	return expression.NewCELEvaluator().EvaluateFilter(m.FilterExpression, event)
+	return expression.NewFilterEvaluator().Evaluate(m.FilterExpression, event)
 }
 
 func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {

@@ -1066,7 +1066,7 @@ func (s *FeatureServiceSuite) TestUpdateFeature() {
 
 func (s *FeatureServiceSuite) TestUpdateFeature_FilterExpression() {
 	ctx := s.GetContext()
-	peak := `event.timestamp.getHours() >= 18`
+	peak := `event.hour >= 18`
 
 	_, err := s.service.UpdateFeature(ctx, s.testData.features.storage.ID, dto.UpdateFeatureRequest{
 		FilterExpression: lo.ToPtr(peak),

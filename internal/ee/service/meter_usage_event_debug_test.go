@@ -204,7 +204,7 @@ func (s *MeterUsageServiceSuite) TestDebugTracker_ExplainsFailedFilterExpression
 		ID:               "meter_long_call",
 		EventName:        "call_ended",
 		Aggregation:      meter.Aggregation{Type: types.AggregationCount},
-		FilterExpression: "minutes > 5",
+		FilterExpression: `event.property("minutes") > 5`,
 		BaseModel:        types.GetDefaultBaseModel(ctx),
 	}))
 	event := &events.Event{

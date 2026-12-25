@@ -202,7 +202,7 @@ func validateFilterExpression(expr string) error {
 	if expr == "" {
 		return nil
 	}
-	if err := expression.NewCELEvaluator().ValidateFilter(expr); err != nil {
+	if err := expression.NewFilterEvaluator().Validate(expr); err != nil {
 		return ierr.NewError("invalid filter expression").
 			WithHint("The filter expression is not valid. Please check its syntax.").
 			WithReportableDetails(map[string]interface{}{

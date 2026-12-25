@@ -536,7 +536,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 // Raw events know nothing of a meter's expressions, so its usage must come from meter_usage.
 func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
-	peak := `event.timestamp.getHours() >= 18`
+	peak := `event.hour >= 18`
 	sumTokens := meter.Aggregation{Type: types.AggregationSum, Field: "tokens"}
 
 	tests := []struct {

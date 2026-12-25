@@ -2,159 +2,102 @@ package expression
 
 import (
 	"fmt"
-	"slices"
-	"strings"
+	"reflect"
+	"sync"
+	"time"
 
 	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/common"
-	celast "github.com/google/cel-go/common/ast"
-	"github.com/google/cel-go/common/operators"
 	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/ext"
+	goCache "github.com/patrickmn/go-cache"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
 )
 
-// eventIdent is the identifier that prefixes the event fields a filter can read.
-const eventIdent = "event"
+const filterProgramTTL = time.Hour
 
-// filterKey keys cached filter programs apart from quantity programs of the same text.
-type filterKey string
-
-// eventFields are the fields a filter can read as event.<field>.
-var eventFields = map[string]*cel.Type{
-	"timestamp":            cel.TimestampType,
-	"source":               cel.StringType,
-	"external_customer_id": cel.StringType,
-	"properties":           cel.MapType(cel.StringType, cel.DynType),
+// filterEvent is what a filter expression reads as event. Properties are read with event.property(name).
+type filterEvent struct {
+	Timestamp          time.Time `cel:"timestamp"`
+	Hour               int       `cel:"hour"`
+	Minute             int       `cel:"minute"`
+	Source             string    `cel:"source"`
+	ExternalCustomerID string    `cel:"external_customer_id"`
+	Properties         map[string]any
 }
 
-// EvaluateFilter reports whether the event satisfies the filter expression. Besides the event
-// fields, property names can be used directly, and one the event lacks is null.
-func (e *CELEvaluator) EvaluateFilter(expr string, event *events.Event) (bool, error) {
-	entry, err := e.getOrCompile(filterKey(expr), func() (*cacheEntry, error) { return e.compileFilter(expr) })
+// FilterEvaluator decides with a CEL expression whether an event counts.
+type FilterEvaluator struct {
+	env      *cel.Env
+	programs *goCache.Cache
+}
+
+// NewFilterEvaluator returns the shared evaluator, so that every caller reuses the compiled programs.
+var NewFilterEvaluator = sync.OnceValue(func() *FilterEvaluator {
+	eventType := cel.ObjectType("expression.filterEvent")
+	env, err := cel.NewEnv(
+		ext.NativeTypes(reflect.TypeFor[filterEvent](), ext.ParseStructTags(true)),
+		cel.Variable("event", eventType),
+		cel.Function("property", cel.MemberOverload("event_property",
+			[]*cel.Type{eventType, cel.StringType}, cel.DynType, cel.BinaryBinding(eventProperty))),
+	)
 	if err != nil {
-		return false, err
+		panic(fmt.Sprintf("filter expression env: %v", err))
+	}
+	return &FilterEvaluator{env: env, programs: goCache.New(filterProgramTTL, filterProgramTTL)}
+})
+
+// eventProperty reads a property of the event, or null when the event lacks it.
+func eventProperty(event, name ref.Val) ref.Val {
+	properties := event.Value().(filterEvent).Properties
+	return types.DefaultTypeAdapter.NativeToValue(properties[string(name.(types.String))])
+}
+
+// Evaluate reports whether the event satisfies the expression.
+func (f *FilterEvaluator) Evaluate(expr string, event *events.Event) (bool, error) {
+	program, cached := f.programs.Get(expr)
+	if !cached {
+		compiled, err := f.compile(expr)
+		if err != nil {
+			return false, err
+		}
+		f.programs.SetDefault(expr, compiled)
+		program = compiled
 	}
 
-	activation := map[string]any{
-		"event.timestamp":            event.Timestamp,
-		"event.source":               event.Source,
-		"event.external_customer_id": event.ExternalCustomerID,
-		"event.properties":           event.Properties,
-	}
-	for _, id := range entry.identifiers {
-		activation[id] = event.Properties[id]
-	}
-
-	out, _, err := entry.prg.Eval(activation)
-	if err != nil && strings.HasPrefix(err.Error(), "no such overload") {
-		return false, fmt.Errorf("a property is missing or is not the type the expression needs: %w", err)
-	}
+	timestamp := event.Timestamp.UTC()
+	out, _, err := program.(cel.Program).Eval(map[string]any{"event": filterEvent{
+		Timestamp:          timestamp,
+		Hour:               timestamp.Hour(),
+		Minute:             timestamp.Minute(),
+		Source:             event.Source,
+		ExternalCustomerID: event.ExternalCustomerID,
+		Properties:         event.Properties,
+	}})
 	if err != nil {
 		return false, err
 	}
 	return out == types.True, nil
 }
 
-// ValidateFilter reports what is wrong with a filter expression before it is saved.
-func (e *CELEvaluator) ValidateFilter(expr string) error {
-	return validate(expr, e.compileFilter)
+// Validate reports what is wrong with an expression before it is saved.
+func (f *FilterEvaluator) Validate(expr string) error {
+	if len(expr) > MaxExpressionLength {
+		return fmt.Errorf("expression exceeds maximum length of %d characters", MaxExpressionLength)
+	}
+	_, err := f.compile(expr)
+	return err
 }
 
-func (e *CELEvaluator) compileFilter(expr string) (*cacheEntry, error) {
-	parsed, errs := e.parser.Parse(common.NewStringSource(expr, "meterFilterExpression"))
-	if errs != nil && len(errs.GetErrors()) > 0 {
-		return nil, compileError("syntax error", errs.GetErrors()[0])
+func (f *FilterEvaluator) compile(expr string) (cel.Program, error) {
+	ast, issues := f.env.Compile(expr)
+	if issues.Err() != nil {
+		first := issues.Errors()[0]
+		return nil, fmt.Errorf("%s at character %d", first.Message, first.Location.Column()+1)
 	}
-	if err := checkEventReads(parsed.Expr()); err != nil {
-		return nil, err
+	if ast.OutputType() != cel.BoolType {
+		return nil, fmt.Errorf("expression must be true or false, got %s", ast.OutputType())
 	}
-
-	opts := []cel.EnvOption{cel.ClearMacros()}
-	for field, fieldType := range eventFields {
-		opts = append(opts, cel.Variable(eventIdent+"."+field, fieldType))
-	}
-	identifiers := slices.DeleteFunc(extractIdentifiers(parsed.Expr()), func(id string) bool { return id == eventIdent })
-	for _, id := range identifiers {
-		opts = append(opts, cel.Variable(id, cel.DynType))
-	}
-	env, err := cel.NewEnv(opts...)
-	if err != nil {
-		return nil, fmt.Errorf("env: %w", err)
-	}
-
-	ast, iss := env.Parse(expr)
-	if iss != nil && iss.Err() != nil {
-		return nil, fmt.Errorf("parse: %w", iss.Err())
-	}
-	promoteIntLiteralsBesideProperties(ast.NativeRep().Expr())
-
-	checked, iss := env.Check(ast)
-	if iss != nil && iss.Err() != nil {
-		first := iss.Errors()[0]
-		return nil, compileError(strings.TrimSuffix(first.Message, " (in container '')"), first)
-	}
-	if checked.OutputType() != cel.BoolType {
-		return nil, fmt.Errorf("expression must be true or false, got %s", checked.OutputType())
-	}
-
-	return newCacheEntry(env, checked, identifiers)
-}
-
-// promoteIntLiteralsBesideProperties turns the 60 of `minutes * 60 > 300` into a double, because JSON
-// numbers are doubles and CEL cannot multiply a double by an int. Hours and other ints keep int literals.
-func promoteIntLiteralsBesideProperties(root celast.Expr) {
-	doubles := make(map[int64]bool)
-	celast.PostOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
-		switch e.Kind() {
-		case celast.IdentKind, celast.SelectKind:
-			doubles[e.ID()] = true
-
-		case celast.CallKind:
-			call := e.AsCall()
-			_, isOperator := operators.FindReverse(call.FunctionName())
-			readsDouble := slices.ContainsFunc(call.Args(), func(arg celast.Expr) bool { return doubles[arg.ID()] })
-			doubles[e.ID()] = call.FunctionName() == "double" || isOperator && readsDouble
-			if !doubles[e.ID()] || call.FunctionName() == operators.Index {
-				return
-			}
-			for _, arg := range call.Args() {
-				if arg.Kind() == celast.LiteralKind {
-					promoteIntLiteralsToDouble(arg)
-				}
-			}
-		}
-	}))
-}
-
-func compileError(message string, at *common.Error) error {
-	return fmt.Errorf("%s at line %d, character %d", message, at.Location.Line(), at.Location.Column()+1)
-}
-
-// checkEventReads refuses an unknown event field, which CEL reports as an unknown event, and a timezone,
-// which CEL accepts: every hour and date a filter reads is in UTC.
-func checkEventReads(root celast.Expr) error {
-	var invalid error
-	celast.PostOrderVisit(root, celast.NewExprVisitor(func(e celast.Expr) {
-		switch e.Kind() {
-		case celast.SelectKind:
-			selected := e.AsSelect()
-			isEvent := selected.Operand().Kind() == celast.IdentKind && selected.Operand().AsIdent() == eventIdent
-			if _, known := eventFields[selected.FieldName()]; isEvent && !known {
-				invalid = fmt.Errorf("event has no field %s", selected.FieldName())
-			}
-
-		case celast.CallKind:
-			call := e.AsCall()
-			if call.IsMemberFunction() && len(call.Args()) > 0 && readsTimestamp(call.FunctionName()) {
-				invalid = fmt.Errorf("event times are always in UTC, so %s takes no timezone: write %s()", call.FunctionName(), call.FunctionName())
-			}
-		}
-	}))
-	return invalid
-}
-
-// readsTimestamp reports whether function reads a part of a timestamp, as getHours does.
-func readsTimestamp(function string) bool {
-	return !types.IsError(types.Timestamp{}.Receive(function, "", nil))
+	return f.env.Program(ast, cel.CostLimit(evalCostLimit), cel.InterruptCheckFrequency(evalInterruptCheckFreq))
 }

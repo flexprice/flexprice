@@ -120,7 +120,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:             "Peak API Usage",
 				EventName:        "api_request",
 				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
-				FilterExpression: `event.timestamp.getHours() >= 18`,
+				FilterExpression: `event.hour >= 18`,
 				ResetUsage:       types.ResetUsageBillingPeriod,
 			},
 		},
@@ -130,7 +130,7 @@ func (s *MeterServiceSuite) TestCreateMeter() {
 				Name:             "Peak API Usage",
 				EventName:        "api_request",
 				Aggregation:      meter.Aggregation{Type: types.AggregationCount},
-				FilterExpression: `event.timestamp.getHours()`,
+				FilterExpression: `event.hour`,
 				ResetUsage:       types.ResetUsageBillingPeriod,
 			},
 			expectedError: true,
@@ -454,7 +454,7 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 }
 
 func (s *MeterServiceSuite) TestUpdateMeter_FilterExpression() {
-	const peak = `event.timestamp.getHours() >= 18`
+	const peak = `event.hour >= 18`
 	region := []meter.Filter{{Key: "region", Values: []string{"us"}}}
 	regions := []meter.Filter{{Key: "region", Values: []string{"us", "eu"}}}
 
@@ -467,9 +467,9 @@ func (s *MeterServiceSuite) TestUpdateMeter_FilterExpression() {
 	}{
 		{
 			name:           "replaces the expression and keeps the filters",
-			req:            dto.UpdateMeterRequest{FilterExpression: lo.ToPtr(" is_peak == true\n")},
+			req:            dto.UpdateMeterRequest{FilterExpression: lo.ToPtr(" event.source == \"api\"\n")},
 			wantFilters:    region,
-			wantExpression: "is_peak == true",
+			wantExpression: `event.source == "api"`,
 		},
 		{
 			name:           "filters alone keep the expression",
@@ -486,7 +486,7 @@ func (s *MeterServiceSuite) TestUpdateMeter_FilterExpression() {
 			name: "an invalid expression changes nothing",
 			req: dto.UpdateMeterRequest{
 				Filters:          []meter.Filter{{Key: "region", Values: []string{"eu"}}},
-				FilterExpression: lo.ToPtr("event.timestamp.getHours("),
+				FilterExpression: lo.ToPtr("event.hour >"),
 			},
 			wantFilters:    region,
 			wantExpression: peak,

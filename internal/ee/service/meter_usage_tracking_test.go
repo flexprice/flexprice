@@ -1062,8 +1062,8 @@ func TestBulkConsumerUsageRollup(t *testing.T) {
 // Both consumers must record an event only for the meters whose filters and expression let it through,
 // and an expression that fails must not cost the other meters the event.
 func TestConsumersApplyFilterExpression(t *testing.T) {
-	const peak = `event.timestamp.getHours() >= 18 || event.timestamp.getHours() < 5`
-	const offPeak = `event.timestamp.getHours() >= 5 && event.timestamp.getHours() < 18`
+	const peak = `event.hour >= 18 || event.hour < 5`
+	const offPeak = `event.hour >= 5 && event.hour < 18`
 	at := func(hour, minute int) time.Time { return time.Date(2026, 3, 10, hour, minute, 0, 0, time.UTC) }
 
 	tests := []struct {
@@ -1106,7 +1106,7 @@ func TestConsumersApplyFilterExpression(t *testing.T) {
 					{ID: "mtr_peak", FilterExpression: peak},
 					{ID: "mtr_off_peak", FilterExpression: offPeak},
 					{ID: "mtr_peak_large", FilterExpression: peak, Filters: []meter.Filter{{Key: "model", Values: []string{"large"}}}},
-					{ID: "mtr_long_call", FilterExpression: "minutes > 5"},
+					{ID: "mtr_long_call", FilterExpression: `event.property("minutes") > 5`},
 				} {
 					m.EventName = "api_call"
 					m.Aggregation = meter.Aggregation{Type: types.AggregationCount}

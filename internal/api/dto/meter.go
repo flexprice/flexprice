@@ -16,9 +16,10 @@ type CreateMeterRequest struct {
 	Aggregation meter.Aggregation `json:"aggregation" binding:"required"`
 	Filters     []meter.Filter    `json:"filters"`
 	// FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.
-	// It reads event.timestamp, event.source, event.external_customer_id, event.properties and property names directly.
-	// The functions on event.timestamp, such as getHours, getMinutes and getDayOfWeek, are always in UTC.
-	FilterExpression string           `json:"filter_expression,omitempty" example:"event.timestamp.getHours() >= 18"`
+	// It reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id
+	// and event.property("name"), which is null when the event lacks the property.
+	// Property numbers are decimals, so do arithmetic on them with decimals: event.property("seconds") / 60.0 > 5.0.
+	FilterExpression string           `json:"filter_expression,omitempty" example:"event.hour >= 18"`
 	ResetUsage       types.ResetUsage `json:"reset_usage" binding:"required"`
 }
 
