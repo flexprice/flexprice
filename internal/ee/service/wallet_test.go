@@ -5132,3 +5132,134 @@ func (s *WalletServiceSuite) TestConcurrentOperationsKeepLedgerChain() {
 	s.NoError(err)
 	s.True(sum.Equal(w.CreditBalance), "ledger=%s wallet=%s", sum, w.CreditBalance)
 }
+
+// An invoice the server did not issue for a purchase cannot grant its credits, even when
+// it carries the pending transaction's id and is marked paid.
+func (s *WalletServiceSuite) TestCompletePurchasedCreditTransaction_RejectsInvoiceNotIssuedForPurchase() {
+	s.seedAutoComplete(false)
+	ctx := s.GetContext()
+
+	resp, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
+		CreditsToAdd:      decimal.NewFromInt(6),
+		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
+		IdempotencyKey:    lo.ToPtr("purchase_bound_to_its_invoice"),
+	})
+	s.Require().NoError(err)
+	txID := resp.WalletTransaction.ID
+
+	genuine, err := s.GetStores().InvoiceRepo.Get(ctx, lo.FromPtr(resp.InvoiceID))
+	s.Require().NoError(err)
+
+	newUnrelatedInvoice := func(metadata types.Metadata, subtotal decimal.Decimal) *invoice.Invoice {
+		inv := &invoice.Invoice{
+			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+			CustomerID:      genuine.CustomerID,
+			InvoiceType:     types.InvoiceTypeOneOff,
+			InvoiceStatus:   types.InvoiceStatusFinalized,
+			PaymentStatus:   types.PaymentStatusPending,
+			Currency:        genuine.Currency,
+			Subtotal:        subtotal,
+			Total:           subtotal,
+			AmountDue:       subtotal,
+			AmountRemaining: subtotal,
+			Metadata:        metadata,
+			BaseModel:       types.GetDefaultBaseModel(ctx),
+		}
+		s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+		return inv
+	}
+
+	copiedMetadata := types.Metadata{}
+	for k, v := range genuine.Metadata {
+		copiedMetadata[k] = v
+	}
+
+	tests := []struct {
+		name    string
+		invoice *invoice.Invoice
+	}{
+		{
+			name:    "only the transaction id",
+			invoice: newUnrelatedInvoice(types.Metadata{types.InvoiceMetadataKeyWalletTransactionID: txID}, decimal.NewFromInt(1)),
+		},
+		{
+			name:    "all purchase metadata but a smaller amount",
+			invoice: newUnrelatedInvoice(copiedMetadata, decimal.NewFromInt(1)),
+		},
+		{
+			// A copy stored before client metadata was rejected matches every attribute.
+			name:    "an exact copy of the issued invoice",
+			invoice: newUnrelatedInvoice(copiedMetadata, genuine.Subtotal),
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			err := s.service.CompletePurchasedCreditTransactionWithRetry(ctx, txID, tt.invoice.ID)
+			s.Error(err)
+			s.True(ierr.IsValidation(err))
+
+			tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
+			s.Require().NoError(err)
+			s.Equal(types.TransactionStatusPending, tx.TxStatus)
+			s.Empty(tx.SourceID)
+		})
+	}
+
+	s.Run("manually marking an unrelated invoice paid leaves the purchase pending", func() {
+		forged := newUnrelatedInvoice(types.Metadata{types.InvoiceMetadataKeyWalletTransactionID: txID}, decimal.NewFromInt(1))
+		invoiceService := NewInvoiceService(s.service.(*walletService).ServiceParams)
+		s.Require().NoError(invoiceService.UpdatePaymentStatus(ctx, forged.ID, types.PaymentStatusSucceeded, lo.ToPtr(decimal.NewFromInt(1))))
+
+		tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
+		s.Require().NoError(err)
+		s.Equal(types.TransactionStatusPending, tx.TxStatus)
+
+		w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.testData.wallet.ID)
+		s.Require().NoError(err)
+		s.True(s.testData.wallet.CreditBalance.Equal(w.CreditBalance), "balance must not move")
+	})
+
+	s.Require().NoError(s.service.CompletePurchasedCreditTransactionWithRetry(ctx, txID, genuine.ID))
+	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
+	s.Require().NoError(err)
+	s.Equal(types.TransactionStatusCompleted, tx.TxStatus)
+	s.Equal(genuine.ID, tx.SourceID)
+}
+
+// Voiding the issued invoice fails the purchase, so a replacement carrying the same
+// metadata, amount and idempotency key cannot grant its credits.
+func (s *WalletServiceSuite) TestCompletePurchasedCreditTransaction_RejectsReplacementOfVoidedInvoice() {
+	s.seedAutoComplete(false)
+	ctx := s.GetContext()
+
+	resp, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
+		CreditsToAdd:      decimal.NewFromInt(6),
+		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
+		IdempotencyKey:    lo.ToPtr("purchase_with_replaced_invoice"),
+	})
+	s.Require().NoError(err)
+	txID := resp.WalletTransaction.ID
+
+	invoiceService := NewInvoiceService(s.service.(*walletService).ServiceParams)
+	_, err = invoiceService.VoidInvoice(ctx, lo.FromPtr(resp.InvoiceID), dto.InvoiceVoidRequest{})
+	s.Require().NoError(err)
+
+	voided, err := s.GetStores().InvoiceRepo.Get(ctx, lo.FromPtr(resp.InvoiceID))
+	s.Require().NoError(err)
+	replacement := *voided
+	replacement.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE)
+	replacement.InvoiceStatus = types.InvoiceStatusFinalized
+	replacement.PaymentStatus = types.PaymentStatusPending
+	replacement.LineItems = nil
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &replacement))
+
+	s.Error(s.service.CompletePurchasedCreditTransactionWithRetry(ctx, txID, replacement.ID))
+
+	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
+	s.Require().NoError(err)
+	s.NotEqual(types.TransactionStatusCompleted, tx.TxStatus)
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.testData.wallet.ID)
+	s.Require().NoError(err)
+	s.True(s.testData.wallet.CreditBalance.Equal(w.CreditBalance), "balance must not move")
+}

@@ -1907,12 +1907,9 @@ func (s *invoiceService) ListSubscriptionsDueForDailyDraftCompute(
 	return due, nil
 }
 
-// updateMetadata merges the request metadata with the existing invoice metadata.
-// This function performs a selective update where:
-// - Existing metadata keys not mentioned in the request are preserved
-// - Keys present in both existing and request metadata are updated with request values
-// - New keys from the request are added to the metadata
-// - If the invoice has no existing metadata, a new metadata map is created
+// updateMetadata merges the request metadata over the invoice's existing metadata:
+// request values win, keys absent from the request are kept, and server-owned keys
+// in the request are ignored.
 func (s *invoiceService) updateMetadata(inv *invoice.Invoice, req dto.InvoiceVoidRequest) error {
 
 	// Start with existing metadata
@@ -1924,6 +1921,9 @@ func (s *invoiceService) updateMetadata(inv *invoice.Invoice, req dto.InvoiceVoi
 	// Merge request metadata into existing metadata
 	// Request values will override existing values
 	for key, value := range req.Metadata {
+		if types.IsServerOwnedInvoiceMetadataKey(key) {
+			continue
+		}
 		metadata[key] = value
 	}
 
@@ -5556,7 +5556,7 @@ func (s *invoiceService) UpdateInvoice(ctx context.Context, id string, req dto.U
 			inv.DueDate = req.DueDate
 		}
 		if req.Metadata != nil {
-			inv.Metadata = *req.Metadata
+			inv.Metadata = types.WithServerOwnedInvoiceMetadata(*req.Metadata, inv.Metadata)
 		}
 
 		if req.ApplyDiscount && !recreated {
