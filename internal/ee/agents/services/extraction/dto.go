@@ -111,7 +111,7 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind   types.ContractChargeKind `json:"kind"`
+	Kind   types.ContractChargeKind `json:"kind" swaggertype:"string"`
 	Name   Term                     `json:"name"`
 	Amount Term                     `json:"amount"`
 	// ListAmount is the struck-out price the amount replaces.

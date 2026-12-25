@@ -41085,7 +41085,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/extraction.Term"
                 },
                 "kind": {
-                    "$ref": "#/definitions/types.ContractChargeKind"
+                    "type": "string"
                 },
                 "list_amount": {
                     "description": "ListAmount is the struck-out price the amount replaces.",
@@ -43427,9 +43427,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
+                3600000000000,
                 604800000000000,
-                3600000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -43440,9 +43440,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {

@@ -13697,7 +13697,7 @@ definitions:
       included_quantity:
         $ref: '#/definitions/extraction.Term'
       kind:
-        $ref: '#/definitions/types.ContractChargeKind'
+        type: string
       list_amount:
         allOf:
         - $ref: '#/definitions/extraction.Term'
@@ -15367,9 +15367,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15377,9 +15377,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
