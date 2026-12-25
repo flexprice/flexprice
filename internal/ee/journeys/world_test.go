@@ -16,12 +16,15 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
+	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	invoiceActivities "github.com/flexprice/flexprice/internal/temporal/activities/invoice"
+	planActivities "github.com/flexprice/flexprice/internal/temporal/activities/plan"
 	subscriptionActivities "github.com/flexprice/flexprice/internal/temporal/activities/subscription"
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
+	"github.com/flexprice/flexprice/internal/temporal/workflows"
 	invoiceWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/invoice"
 	subscriptionWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -40,6 +43,7 @@ var startableWorkflows = map[types.TemporalWorkflowType]any{
 	types.TemporalProcessSubscriptionBillingWorkflow: subscriptionWorkflows.ProcessSubscriptionBillingWorkflow,
 	types.TemporalProcessInvoiceWorkflow:             invoiceWorkflows.ProcessInvoiceWorkflow,
 	types.TemporalFinalizeDraftInvoiceWorkflow:       invoiceWorkflows.FinalizeDraftInvoiceWorkflow,
+	types.TemporalPriceSyncV2Workflow:                workflows.PriceSyncV2Workflow,
 }
 
 // schedules are the production schedules a journey runs, in this order.
@@ -48,6 +52,9 @@ var schedules = []types.ScheduleID{
 	types.ScheduleIDCreditGrantProcessing,
 	types.ScheduleIDWalletCreditExpiry,
 	types.ScheduleIDDraftInvoiceFinalization,
+	types.ScheduleIDSubscriptionTrialEndDue,
+	types.ScheduleIDBillingInstalmentsDue,
+	types.ScheduleIDCheckoutSessionExpiry,
 }
 
 // world is one customer's story on the real services and Temporal workflows, over the in-memory stores. It lives
@@ -103,7 +110,7 @@ func journey(t *testing.T, start string, story func(w *world)) {
 	w.SetupTest()
 
 	synctest.Test(t, func(t *testing.T) {
-		time.Sleep(time.Until(date(start)))
+		synctest.Sleep(time.Until(date(start)))
 		w.SetT(t)
 		w.WithEnvironment(environmentID)
 		w.ctx = w.GetContext()
@@ -144,6 +151,7 @@ func date(day string) time.Time {
 func serviceParams(t *testing.T, w *world) service.ServiceParams {
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelError}})
 	require.NoError(t, err)
+	w.GetConfig().EntitlementGrants.RefreshOnRead = true // the production default
 	params := service.ServiceParams{
 		Logger:              log,
 		Config:              w.GetConfig(),
@@ -177,6 +185,10 @@ func activities(params service.ServiceParams) []any {
 		invoiceActivities.NewInvoiceActivities(params, params.Logger),
 		cronActivities.NewCreditGrantActivities(service.NewCreditGrantService(params), params.Logger),
 		cronActivities.NewSubscriptionCronActivities(subscriptions, params.Logger),
+		cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
+		cronActivities.NewCheckoutSessionExpiryActivities(service.NewCheckoutSessionService(params), params.Logger),
+		planActivities.NewPlanActivities(service.NewPlanService(params), params.Logger),
+		alertActivities.NewAlertActivities(params, params.Logger),
 		cronActivities.NewWalletCreditExpiryActivities(
 			service.NewWalletService(params),
 			service.NewTenantService(params),
@@ -253,18 +265,18 @@ func (w *world) runStarted(until time.Time) {
 		if next.due.After(until) {
 			break
 		}
-		time.Sleep(time.Until(next.due))
+		synctest.Sleep(time.Until(next.due))
 		w.run(next.workflow, next.args...)
 		w.starts = slices.DeleteFunc(w.starts, func(start workflowStart) bool { return start.id == next.id })
 	}
-	time.Sleep(time.Until(until))
+	synctest.Sleep(time.Until(until))
 }
 
 // run executes one workflow with its real activities and fails the journey when the workflow fails.
 func (w *world) run(workflow any, args ...any) {
-	var workflows testsuite.WorkflowTestSuite
-	workflows.SetLogger(temporallog.NewStructuredLogger(slog.New(slog.DiscardHandler)))
-	env := workflows.NewTestWorkflowEnvironment()
+	var suite testsuite.WorkflowTestSuite
+	suite.SetLogger(temporallog.NewStructuredLogger(slog.New(slog.DiscardHandler)))
+	env := suite.NewTestWorkflowEnvironment()
 	env.SetStartTime(clock.Now())
 	for _, group := range w.activities {
 		env.RegisterActivityWithOptions(group, activity.RegisterOptions{SkipInvalidStructFunctions: true})
