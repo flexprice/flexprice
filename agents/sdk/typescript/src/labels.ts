@@ -14,6 +14,28 @@ export function resolveLabels(clientLabels?: Partial<Labels>, defaults?: Partial
   return labels;
 }
 
+/** How a client's calls are labelled and described. */
+export type HookSettings = {
+  clientLabels: Partial<Labels>;
+  /** Named by the app, when the client's URL does not show it. */
+  provider: string | undefined;
+  gateway: string | undefined;
+  /** Set by withCustomer() with an unusable id, so no other customer is billed in its place. */
+  customerRefused?: boolean;
+};
+
+/** `settings` over `inherited`, key by key. */
+export function mergeSettings(inherited: HookSettings | undefined, settings: HookSettings): HookSettings {
+  // A customer named here ends a refusal inherited from withCustomer().
+  const namesCustomer = merge(undefined, settings.clientLabels).customerId !== undefined;
+  return {
+    clientLabels: merge(inherited?.clientLabels, settings.clientLabels),
+    provider: settings.provider ?? inherited?.provider,
+    gateway: settings.gateway ?? inherited?.gateway,
+    customerRefused: settings.customerRefused ?? (namesCustomer ? false : inherited?.customerRefused),
+  };
+}
+
 /**
  * `over` wins over `base`, key by key. Tags are merged key by key too. Both are
  * checked the same way, and the result shares no object with either.
