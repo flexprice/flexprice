@@ -42054,48 +42054,51 @@ func (m *CustomerDeletionRequestMutation) ResetEdge(name string) error {
 // EmailLogMutation represents an operation that mutates the EmailLog nodes in the graph.
 type EmailLogMutation struct {
 	config
-	op                    Op
-	typ                   string
-	id                    *string
-	tenant_id             *string
-	status                *string
-	created_at            *time.Time
-	updated_at            *time.Time
-	created_by            *string
-	updated_by            *string
-	environment_id        *string
-	entity_type           *types.SystemEntityType
-	entity_id             *string
-	customer_id           *string
-	template_key          *types.EmailTemplateKey
-	trigger               *types.EmailTrigger
-	from_address          *string
-	reply_to              *string
-	to_addresses          *[]string
-	appendto_addresses    []string
-	cc_addresses          *[]string
-	appendcc_addresses    []string
-	subject               *string
-	provider              *types.EmailProvider
-	provider_message_id   *string
-	delivery_status       *types.EmailDeliveryStatus
-	status_reason         *string
-	sent_at               *time.Time
-	delivered_at          *time.Time
-	idempotency_key       *string
-	metadata              *types.Metadata
-	direction             *types.EmailDirection
-	email_thread_id       *string
-	connection_id         *string
-	from_name             *string
-	body_text             *string
-	attachments           *[]string
-	appendattachments     []string
-	answered_email_log_id *string
-	clearedFields         map[string]struct{}
-	done                  bool
-	oldValue              func(context.Context) (*EmailLog, error)
-	predicates            []predicate.EmailLog
+	op                             Op
+	typ                            string
+	id                             *string
+	tenant_id                      *string
+	status                         *string
+	created_at                     *time.Time
+	updated_at                     *time.Time
+	created_by                     *string
+	updated_by                     *string
+	environment_id                 *string
+	entity_type                    *types.SystemEntityType
+	entity_id                      *string
+	customer_id                    *string
+	template_key                   *types.EmailTemplateKey
+	trigger                        *types.EmailTrigger
+	from_address                   *string
+	reply_to                       *string
+	to_addresses                   *[]string
+	appendto_addresses             []string
+	cc_addresses                   *[]string
+	appendcc_addresses             []string
+	subject                        *string
+	provider                       *types.EmailProvider
+	provider_message_id            *string
+	delivery_status                *types.EmailDeliveryStatus
+	status_reason                  *string
+	sent_at                        *time.Time
+	delivered_at                   *time.Time
+	idempotency_key                *string
+	metadata                       *types.Metadata
+	direction                      *types.EmailDirection
+	email_thread_id                *string
+	connection_id                  *string
+	from_name                      *string
+	body_text                      *string
+	attachments                    *[]string
+	appendattachments              []string
+	answered_email_log_id          *string
+	next_attempt_at                *time.Time
+	pending_provider_thread_id     *string
+	pending_provider_thread_cursor *string
+	clearedFields                  map[string]struct{}
+	done                           bool
+	oldValue                       func(context.Context) (*EmailLog, error)
+	predicates                     []predicate.EmailLog
 }
 
 var _ ent.Mutation = (*EmailLogMutation)(nil)
@@ -43609,6 +43612,153 @@ func (m *EmailLogMutation) ResetAnsweredEmailLogID() {
 	delete(m.clearedFields, emaillog.FieldAnsweredEmailLogID)
 }
 
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (m *EmailLogMutation) SetNextAttemptAt(t time.Time) {
+	m.next_attempt_at = &t
+}
+
+// NextAttemptAt returns the value of the "next_attempt_at" field in the mutation.
+func (m *EmailLogMutation) NextAttemptAt() (r time.Time, exists bool) {
+	v := m.next_attempt_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextAttemptAt returns the old "next_attempt_at" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldNextAttemptAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextAttemptAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextAttemptAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextAttemptAt: %w", err)
+	}
+	return oldValue.NextAttemptAt, nil
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (m *EmailLogMutation) ClearNextAttemptAt() {
+	m.next_attempt_at = nil
+	m.clearedFields[emaillog.FieldNextAttemptAt] = struct{}{}
+}
+
+// NextAttemptAtCleared returns if the "next_attempt_at" field was cleared in this mutation.
+func (m *EmailLogMutation) NextAttemptAtCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldNextAttemptAt]
+	return ok
+}
+
+// ResetNextAttemptAt resets all changes to the "next_attempt_at" field.
+func (m *EmailLogMutation) ResetNextAttemptAt() {
+	m.next_attempt_at = nil
+	delete(m.clearedFields, emaillog.FieldNextAttemptAt)
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) SetPendingProviderThreadID(s string) {
+	m.pending_provider_thread_id = &s
+}
+
+// PendingProviderThreadID returns the value of the "pending_provider_thread_id" field in the mutation.
+func (m *EmailLogMutation) PendingProviderThreadID() (r string, exists bool) {
+	v := m.pending_provider_thread_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPendingProviderThreadID returns the old "pending_provider_thread_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldPendingProviderThreadID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPendingProviderThreadID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPendingProviderThreadID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPendingProviderThreadID: %w", err)
+	}
+	return oldValue.PendingProviderThreadID, nil
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) ClearPendingProviderThreadID() {
+	m.pending_provider_thread_id = nil
+	m.clearedFields[emaillog.FieldPendingProviderThreadID] = struct{}{}
+}
+
+// PendingProviderThreadIDCleared returns if the "pending_provider_thread_id" field was cleared in this mutation.
+func (m *EmailLogMutation) PendingProviderThreadIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldPendingProviderThreadID]
+	return ok
+}
+
+// ResetPendingProviderThreadID resets all changes to the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) ResetPendingProviderThreadID() {
+	m.pending_provider_thread_id = nil
+	delete(m.clearedFields, emaillog.FieldPendingProviderThreadID)
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) SetPendingProviderThreadCursor(s string) {
+	m.pending_provider_thread_cursor = &s
+}
+
+// PendingProviderThreadCursor returns the value of the "pending_provider_thread_cursor" field in the mutation.
+func (m *EmailLogMutation) PendingProviderThreadCursor() (r string, exists bool) {
+	v := m.pending_provider_thread_cursor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPendingProviderThreadCursor returns the old "pending_provider_thread_cursor" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldPendingProviderThreadCursor(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPendingProviderThreadCursor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPendingProviderThreadCursor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPendingProviderThreadCursor: %w", err)
+	}
+	return oldValue.PendingProviderThreadCursor, nil
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) ClearPendingProviderThreadCursor() {
+	m.pending_provider_thread_cursor = nil
+	m.clearedFields[emaillog.FieldPendingProviderThreadCursor] = struct{}{}
+}
+
+// PendingProviderThreadCursorCleared returns if the "pending_provider_thread_cursor" field was cleared in this mutation.
+func (m *EmailLogMutation) PendingProviderThreadCursorCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldPendingProviderThreadCursor]
+	return ok
+}
+
+// ResetPendingProviderThreadCursor resets all changes to the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) ResetPendingProviderThreadCursor() {
+	m.pending_provider_thread_cursor = nil
+	delete(m.clearedFields, emaillog.FieldPendingProviderThreadCursor)
+}
+
 // Where appends a list predicates to the EmailLogMutation builder.
 func (m *EmailLogMutation) Where(ps ...predicate.EmailLog) {
 	m.predicates = append(m.predicates, ps...)
@@ -43643,7 +43793,7 @@ func (m *EmailLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailLogMutation) Fields() []string {
-	fields := make([]string, 0, 32)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, emaillog.FieldTenantID)
 	}
@@ -43740,6 +43890,15 @@ func (m *EmailLogMutation) Fields() []string {
 	if m.answered_email_log_id != nil {
 		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
 	}
+	if m.next_attempt_at != nil {
+		fields = append(fields, emaillog.FieldNextAttemptAt)
+	}
+	if m.pending_provider_thread_id != nil {
+		fields = append(fields, emaillog.FieldPendingProviderThreadID)
+	}
+	if m.pending_provider_thread_cursor != nil {
+		fields = append(fields, emaillog.FieldPendingProviderThreadCursor)
+	}
 	return fields
 }
 
@@ -43812,6 +43971,12 @@ func (m *EmailLogMutation) Field(name string) (ent.Value, bool) {
 		return m.Attachments()
 	case emaillog.FieldAnsweredEmailLogID:
 		return m.AnsweredEmailLogID()
+	case emaillog.FieldNextAttemptAt:
+		return m.NextAttemptAt()
+	case emaillog.FieldPendingProviderThreadID:
+		return m.PendingProviderThreadID()
+	case emaillog.FieldPendingProviderThreadCursor:
+		return m.PendingProviderThreadCursor()
 	}
 	return nil, false
 }
@@ -43885,6 +44050,12 @@ func (m *EmailLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldAttachments(ctx)
 	case emaillog.FieldAnsweredEmailLogID:
 		return m.OldAnsweredEmailLogID(ctx)
+	case emaillog.FieldNextAttemptAt:
+		return m.OldNextAttemptAt(ctx)
+	case emaillog.FieldPendingProviderThreadID:
+		return m.OldPendingProviderThreadID(ctx)
+	case emaillog.FieldPendingProviderThreadCursor:
+		return m.OldPendingProviderThreadCursor(ctx)
 	}
 	return nil, fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44118,6 +44289,27 @@ func (m *EmailLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAnsweredEmailLogID(v)
 		return nil
+	case emaillog.FieldNextAttemptAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextAttemptAt(v)
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPendingProviderThreadID(v)
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPendingProviderThreadCursor(v)
+		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44196,6 +44388,15 @@ func (m *EmailLogMutation) ClearedFields() []string {
 	if m.FieldCleared(emaillog.FieldAnsweredEmailLogID) {
 		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
 	}
+	if m.FieldCleared(emaillog.FieldNextAttemptAt) {
+		fields = append(fields, emaillog.FieldNextAttemptAt)
+	}
+	if m.FieldCleared(emaillog.FieldPendingProviderThreadID) {
+		fields = append(fields, emaillog.FieldPendingProviderThreadID)
+	}
+	if m.FieldCleared(emaillog.FieldPendingProviderThreadCursor) {
+		fields = append(fields, emaillog.FieldPendingProviderThreadCursor)
+	}
 	return fields
 }
 
@@ -44257,6 +44458,15 @@ func (m *EmailLogMutation) ClearField(name string) error {
 		return nil
 	case emaillog.FieldAnsweredEmailLogID:
 		m.ClearAnsweredEmailLogID()
+		return nil
+	case emaillog.FieldNextAttemptAt:
+		m.ClearNextAttemptAt()
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		m.ClearPendingProviderThreadID()
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		m.ClearPendingProviderThreadCursor()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog nullable field %s", name)
@@ -44361,6 +44571,15 @@ func (m *EmailLogMutation) ResetField(name string) error {
 		return nil
 	case emaillog.FieldAnsweredEmailLogID:
 		m.ResetAnsweredEmailLogID()
+		return nil
+	case emaillog.FieldNextAttemptAt:
+		m.ResetNextAttemptAt()
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		m.ResetPendingProviderThreadID()
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		m.ResetPendingProviderThreadCursor()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)

@@ -17,6 +17,10 @@ const Idx_email_log_auto_once = "idx_email_log_auto_once"
 // when a manual send repeats an idempotency key.
 const Idx_email_log_idempotency_key = "idx_email_log_idempotency_key"
 
+// Idx_email_log_provider_message is exported so the repository can match pq.Error.Constraint when a provider
+// message is stored a second time.
+const Idx_email_log_provider_message = "emaillog_provider_provider_message_id"
+
 // EmailLog holds the schema definition for one email sent to a customer, or received from one in a dunning thread.
 type EmailLog struct {
 	ent.Schema
@@ -57,17 +61,15 @@ func (EmailLog) Fields() []ent.Field {
 		field.String("template_key").
 			SchemaType(varchar("100")).
 			NotEmpty().
-			Immutable().
 			GoType(types.EmailTemplateKey("")),
 
 		field.String("trigger").
 			SchemaType(varchar("20")).
 			NotEmpty().
-			Immutable().
 			GoType(types.EmailTrigger("")),
 
 		// From, Reply-To and provider change only when a queued email falls back from a disconnected mailbox
-		// to the shared sender, before anything was sent (EmailLogRepository.SwitchSender).
+		// to the shared sender, before anything was sent.
 		field.String("from_address").
 			SchemaType(varchar("320")).
 			NotEmpty(),
@@ -168,6 +170,23 @@ func (EmailLog) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Immutable(),
+
+		// next_attempt_at is when a queued email waiting out a provider rate limit may be tried again.
+		field.Time("next_attempt_at").
+			SchemaType(map[string]string{"postgres": "timestamptz"}).
+			Optional().
+			Nillable(),
+
+		// pending_provider_thread_id is the provider thread of a sent email whose thread is not yet fully recorded;
+		// pending_provider_thread_cursor is the page of it to read next.
+		field.String("pending_provider_thread_id").
+			SchemaType(varchar("255")).
+			Optional().
+			Nillable(),
+
+		field.Text("pending_provider_thread_cursor").
+			Optional().
+			Nillable(),
 	}
 }
 
@@ -176,6 +195,7 @@ func (EmailLog) Indexes() []ent.Index {
 		// One email per provider message, so a redelivered dunning thread message is recorded once.
 		index.Fields("provider", "provider_message_id").
 			Unique().
+			StorageKey(Idx_email_log_provider_message).
 			Annotations(entsql.IndexWhere("provider_message_id IS NOT NULL")),
 		index.Fields("tenant_id", "environment_id", "entity_type", "entity_id", "created_at").
 			StorageKey("idx_email_log_entity_created_at").
@@ -195,11 +215,11 @@ func (EmailLog) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "created_at").
 			StorageKey("idx_email_log_queued").
 			Annotations(entsql.IndexWhere("((delivery_status)::text = 'queued'::text)")),
-		// A reply finds the sent mailbox email whose thread could not be recorded. The mark is rare and cleared on
+		// A reply finds the sent email whose thread is not yet recorded. The column is rarely set and cleared on
 		// recovery, so the index stays tiny however much other mail reaches the mailbox.
-		index.Fields("tenant_id", "environment_id").
-			StorageKey("idx_email_log_nylas_unrecorded_thread").
-			Annotations(entsql.IndexWhere("((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)")),
+		index.Fields("tenant_id", "environment_id", "pending_provider_thread_id").
+			StorageKey("idx_email_log_pending_provider_thread").
+			Annotations(entsql.IndexWhere("(pending_provider_thread_id IS NOT NULL)")),
 		// A dunning thread's messages in order.
 		index.Fields("tenant_id", "environment_id", "email_thread_id", "sent_at").
 			StorageKey("idx_email_log_thread_sent_at").

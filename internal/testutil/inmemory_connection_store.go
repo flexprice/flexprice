@@ -2,8 +2,6 @@ package testutil
 
 import (
 	"context"
-	"strings"
-	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -12,8 +10,7 @@ import (
 )
 
 type InMemoryConnectionStore struct {
-	store   *InMemoryStore[*connection.Connection]
-	patchMu sync.Mutex
+	store *InMemoryStore[*connection.Connection]
 }
 
 func NewInMemoryConnectionStore() *InMemoryConnectionStore {
@@ -132,37 +129,6 @@ func (s *InMemoryConnectionStore) UpdateBillingEntity(ctx context.Context, c *co
 	return s.store.Update(ctx, c.ID, updated)
 }
 
-func (s *InMemoryConnectionStore) PatchMetadata(ctx context.Context, c *connection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
-	// One lock across the read, merge and write, so concurrent patches merge like the SQL update instead of one
-	// overwriting the other with a stale copy.
-	s.patchMu.Lock()
-	defer s.patchMu.Unlock()
-	existing, err := s.store.Get(ctx, c.ID)
-	if err != nil {
-		return err
-	}
-	updated := copyConnection(existing)
-	metadata := map[string]interface{}{}
-	for k, v := range existing.Metadata {
-		metadata[k] = v
-	}
-	for k, v := range patch {
-		metadata[k] = v
-	}
-	updated.Metadata = metadata
-	if secret != nil {
-		updated.EncryptedSecretData = *secret
-	}
-	if err := s.store.Update(ctx, c.ID, updated); err != nil {
-		return err
-	}
-	c.Metadata = metadata
-	if secret != nil {
-		c.EncryptedSecretData = *secret
-	}
-	return nil
-}
-
 func (s *InMemoryConnectionStore) Delete(ctx context.Context, connection *connection.Connection) error {
 	return s.store.Delete(ctx, connection.ID)
 }
@@ -178,14 +144,16 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	// Apply tenant filter
+	// Apply tenant and environment filters, unless the filter reads across tenants
 	tenantID := types.GetTenantID(ctx)
-	if tenantID != "" && c.TenantID != tenantID {
+	if !f.AcrossTenants && ((tenantID != "" && c.TenantID != tenantID) || !CheckEnvironmentFilter(ctx, c.EnvironmentID)) {
 		return false
 	}
 
-	// Apply environment filter
-	if !CheckEnvironmentFilter(ctx, c.EnvironmentID) {
+	if lo.Contains(f.ExcludeConnectionIDs, c.ID) {
+		return false
+	}
+	if hash, _ := c.Metadata["grant_hash"].(string); f.GrantHash != "" && hash != f.GrantHash {
 		return false
 	}
 
@@ -312,42 +280,19 @@ func cloneEntitySyncConfig(c *types.EntitySyncConfig) *types.EntitySyncConfig {
 	return &clone
 }
 
-func (s *InMemoryConnectionStore) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
+// GetForUpdate returns the connection of the tenant and environment in ctx, archived or not, as the repository does.
+func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
 	item, err := s.store.Get(ctx, id)
-	if ierr.IsNotFound(err) {
-		return false, nil
-	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	hash, _ := item.Metadata["grant_hash"].(string)
-	return item.Status == types.StatusPublished && hash == grantHash, nil
+	if item.TenantID != types.GetTenantID(ctx) || item.EnvironmentID != types.GetEnvironmentID(ctx) {
+		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
+	}
+	return copyConnection(item), nil
 }
 
-func (s *InMemoryConnectionStore) FindPublishedMailbox(ctx context.Context, address string) (string, error) {
-	connections, err := s.ListAllPublished(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, c := range connections {
-		stored, _ := c.Metadata["email_address"].(string)
-		if c.ProviderType == types.SecretProviderNylas && strings.EqualFold(stored, address) {
-			return c.ID, nil
-		}
-	}
-	return "", ierr.NewError("mailbox not connected").WithHint("No connection holds this mailbox").Mark(ierr.ErrNotFound)
-}
-
-func (s *InMemoryConnectionStore) GrantHeldElsewhere(ctx context.Context, connectionID, grantHash string) (bool, error) {
-	connections, err := s.ListPublishedByProvider(ctx, types.SecretProviderNylas)
-	if err != nil {
-		return false, err
-	}
-	for _, c := range connections {
-		hash, _ := c.Metadata["grant_hash"].(string)
-		if c.ID != connectionID && hash == grantHash {
-			return true, nil
-		}
-	}
-	return false, nil
+// GetForShare is GetForUpdate; the store takes no row locks.
+func (s *InMemoryConnectionStore) GetForShare(ctx context.Context, id string) (*connection.Connection, error) {
+	return s.GetForUpdate(ctx, id)
 }

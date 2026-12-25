@@ -78,6 +78,12 @@ const (
 	FieldAttachments = "attachments"
 	// FieldAnsweredEmailLogID holds the string denoting the answered_email_log_id field in the database.
 	FieldAnsweredEmailLogID = "answered_email_log_id"
+	// FieldNextAttemptAt holds the string denoting the next_attempt_at field in the database.
+	FieldNextAttemptAt = "next_attempt_at"
+	// FieldPendingProviderThreadID holds the string denoting the pending_provider_thread_id field in the database.
+	FieldPendingProviderThreadID = "pending_provider_thread_id"
+	// FieldPendingProviderThreadCursor holds the string denoting the pending_provider_thread_cursor field in the database.
+	FieldPendingProviderThreadCursor = "pending_provider_thread_cursor"
 	// Table holds the table name of the emaillog in the database.
 	Table = "email_logs"
 )
@@ -117,6 +123,9 @@ var Columns = []string{
 	FieldBodyText,
 	FieldAttachments,
 	FieldAnsweredEmailLogID,
+	FieldNextAttemptAt,
+	FieldPendingProviderThreadID,
+	FieldPendingProviderThreadCursor,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -319,4 +328,19 @@ func ByBodyText(opts ...sql.OrderTermOption) OrderOption {
 // ByAnsweredEmailLogID orders the results by the answered_email_log_id field.
 func ByAnsweredEmailLogID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAnsweredEmailLogID, opts...).ToFunc()
+}
+
+// ByNextAttemptAt orders the results by the next_attempt_at field.
+func ByNextAttemptAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldNextAttemptAt, opts...).ToFunc()
+}
+
+// ByPendingProviderThreadID orders the results by the pending_provider_thread_id field.
+func ByPendingProviderThreadID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPendingProviderThreadID, opts...).ToFunc()
+}
+
+// ByPendingProviderThreadCursor orders the results by the pending_provider_thread_cursor field.
+func ByPendingProviderThreadCursor(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPendingProviderThreadCursor, opts...).ToFunc()
 }

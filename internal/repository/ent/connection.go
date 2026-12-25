@@ -2,9 +2,11 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/connection"
@@ -279,8 +281,11 @@ func (r *connectionRepository) List(ctx context.Context, filter *types.Connectio
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	query = r.queryOpts.ApplyTenantFilter(ctx, query)
-	query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
+	// AcrossTenants is the cross-tenant exception of the root AGENTS.md; see types.ConnectionFilter.
+	if filter == nil || !filter.AcrossTenants {
+		query = r.queryOpts.ApplyTenantFilter(ctx, query)
+		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
+	}
 	query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
 
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
@@ -544,8 +549,11 @@ func (r *connectionRepository) Count(ctx context.Context, filter *types.Connecti
 	client := r.client.Reader(ctx)
 
 	query := client.Connection.Query()
-	query = r.queryOpts.ApplyTenantFilter(ctx, query)
-	query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
+	// AcrossTenants is the cross-tenant exception of the root AGENTS.md; see types.ConnectionFilter.
+	if filter == nil || !filter.AcrossTenants {
+		query = r.queryOpts.ApplyTenantFilter(ctx, query)
+		query = r.queryOpts.ApplyEnvironmentFilter(ctx, query)
+	}
 	query = r.queryOpts.ApplyStatusFilter(query, string(types.StatusPublished))
 
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
@@ -664,74 +672,6 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
 	r.deleteAllPublishedCache(ctx)
 	return nil
-}
-
-func (r *connectionRepository) PatchMetadata(ctx context.Context, c *domainConnection.Connection, patch map[string]interface{}, secret *types.ConnectionMetadata) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "connection", "patch_metadata", map[string]interface{}{"connection_id": c.ID})
-	defer FinishSpan(span)
-
-	patchJSON, err := json.Marshal(patch)
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
-	}
-	var secretJSON []byte
-	if secret != nil {
-		if secretJSON, err = json.Marshal(convertConnectionMetadataToMap(*secret, c.ProviderType)); err != nil {
-			SetSpanError(span, err)
-			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrValidation)
-		}
-	}
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		UPDATE connections
-		SET metadata = coalesce(metadata, '{}'::jsonb) || $1::jsonb,
-		    encrypted_secret_data = coalesce($2::jsonb, encrypted_secret_data),
-		    updated_at = now(), updated_by = $3
-		WHERE id = $4 AND tenant_id = $5 AND environment_id = $6 AND status = 'published'
-		RETURNING metadata`,
-		string(patchJSON), nullableJSON(secretJSON), types.GetUserID(ctx), c.ID, c.TenantID, c.EnvironmentID)
-	if err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			SetSpanError(span, err)
-			return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
-		}
-		err := ierr.NewError("connection not found").
-			WithHintf("Connection with ID %s was not found", c.ID).
-			Mark(ierr.ErrNotFound)
-		SetSpanError(span, err)
-		return err
-	}
-	var stored []byte
-	if err := rows.Scan(&stored); err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to update connection").Mark(ierr.ErrDatabase)
-	}
-	metadata := map[string]interface{}{}
-	if err := json.Unmarshal(stored, &metadata); err != nil {
-		SetSpanError(span, err)
-		return ierr.WithError(err).WithHint("Failed to read connection metadata").Mark(ierr.ErrDatabase)
-	}
-	c.Metadata = metadata
-	if secret != nil {
-		c.EncryptedSecretData = *secret
-	}
-	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
-	r.deleteAllPublishedCache(ctx)
-	return nil
-}
-
-// nullableJSON passes an empty document as SQL NULL.
-func nullableJSON(b []byte) interface{} {
-	if len(b) == 0 {
-		return nil
-	}
-	return string(b)
 }
 
 func (r *connectionRepository) Delete(ctx context.Context, c *domainConnection.Connection) error {
@@ -862,6 +802,16 @@ func (o ConnectionQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 		query = query.Where(connection.BillingEntityID(f.BillingEntityID))
 	}
 
+	if len(f.ExcludeConnectionIDs) > 0 {
+		query = query.Where(connection.IDNotIn(f.ExcludeConnectionIDs...))
+	}
+
+	if f.GrantHash != "" {
+		query = query.Where(predicate.Connection(func(s *sql.Selector) {
+			s.Where(sqljson.ValueEQ(connection.FieldMetadata, f.GrantHash, sqljson.Path("grant_hash")))
+		}))
+	}
+
 	if f.Filters != nil {
 		query, err = dsl.ApplyFilters[ConnectionQuery, predicate.Connection](
 			query,
@@ -937,86 +887,48 @@ func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
 	})
 }
 
-func (r *connectionRepository) HoldsGrantForShare(ctx context.Context, id, grantHash string) (bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "connection", "holds_grant_for_share", map[string]interface{}{"connection_id": id})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT status = 'published' AND metadata->>'grant_hash' = $4 FROM connections
-		WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 FOR SHARE`,
-		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), grantHash)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
-	}
-	defer rows.Close()
-	holds := false
-	if rows.Next() {
-		if err := rows.Scan(&holds); err != nil {
-			SetSpanError(span, err)
-			return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		SetSpanError(span, err)
-		return false, ierr.WithError(err).WithHint("Failed to read the connection").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return holds, nil
+// GetForUpdate reads a connection of the tenant and environment in ctx, archived or not, past the cache, and locks
+// its row until the surrounding transaction ends.
+func (r *connectionRepository) GetForUpdate(ctx context.Context, id string) (*domainConnection.Connection, error) {
+	return r.getLocked(ctx, id, "FOR UPDATE")
 }
 
-func (r *connectionRepository) FindPublishedMailbox(ctx context.Context, address string) (string, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "connection", "find_published_mailbox", nil)
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT id FROM connections
-		WHERE tenant_id = $1 AND environment_id = $2 AND provider_type = 'nylas' AND status = 'published'
-		  AND lower(metadata->>'email_address') = lower($3)
-		LIMIT 1`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), address)
-	if err != nil {
-		SetSpanError(span, err)
-		return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			SetSpanError(span, err)
-			return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
-		}
-		SetSpanSuccess(span)
-		return "", ierr.NewError("mailbox not connected").WithHint("No connection holds this mailbox").Mark(ierr.ErrNotFound)
-	}
-	var id string
-	if err := rows.Scan(&id); err != nil {
-		SetSpanError(span, err)
-		return "", ierr.WithError(err).WithHint("Failed to check the mailbox").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return id, nil
+// GetForShare is GetForUpdate with a share lock: readers do not wait for each other, while an update waits for them.
+func (r *connectionRepository) GetForShare(ctx context.Context, id string) (*domainConnection.Connection, error) {
+	return r.getLocked(ctx, id, "FOR SHARE")
 }
 
-// GrantHeldElsewhere deliberately spans tenants: Nylas issues one grant per mailbox per app, so a grant connected in
-// two environments must not be revoked while either still holds it.
-func (r *connectionRepository) GrantHeldElsewhere(ctx context.Context, connectionID, grantHash string) (bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "connection", "grant_held_elsewhere", map[string]interface{}{"connection_id": connectionID})
+func (r *connectionRepository) getLocked(ctx context.Context, id, lock string) (*domainConnection.Connection, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "connection", "get_locked", map[string]interface{}{"connection_id": id, "lock": lock})
 	defer FinishSpan(span)
 
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT 1 FROM connections
-		WHERE provider_type = 'nylas' AND status = 'published' AND metadata->>'grant_hash' = $1 AND id <> $2
-		LIMIT 1`,
-		grantHash, connectionID)
+	client := r.client.Writer(ctx)
+	// Raw only for the row lock: ent here is generated without the sql/lock feature.
+	rows, err := client.QueryContext(ctx, `SELECT id FROM connections WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 `+lock,
+		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err != nil {
 		SetSpanError(span, err)
-		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+		return nil, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
 	}
-	defer rows.Close()
-	held := rows.Next()
-	if err := rows.Err(); err != nil {
+	if _, err := drainRows(rows); err != nil {
 		SetSpanError(span, err)
-		return false, ierr.WithError(err).WithHint("Failed to check the mailbox grant").Mark(ierr.ErrDatabase)
+		return nil, ierr.WithError(err).WithHint("Failed to lock the connection").Mark(ierr.ErrDatabase)
+	}
+	c, err := client.Connection.Query().
+		Where(
+			connection.ID(id),
+			connection.TenantID(types.GetTenantID(ctx)),
+			connection.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).WithHintf("Connection with ID %s was not found", id).
+				WithReportableDetails(map[string]any{"connection_id": id}).Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).WithHint("Failed to get connection").Mark(ierr.ErrDatabase)
 	}
 	SetSpanSuccess(span)
-	return held, nil
+	return domainConnection.FromEnt(c), nil
 }
