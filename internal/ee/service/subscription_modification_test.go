@@ -2660,6 +2660,8 @@ func (s *SubscriptionModificationServiceSuite) createUsageCharge(sub *subscripti
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
+	sub.SyncedPriceSequence = p.Sequence
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 
 	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{
 		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),

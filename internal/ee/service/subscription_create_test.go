@@ -354,15 +354,24 @@ func (s *SubscriptionServiceSuite) seedCollidingCheckoutSession(idempKey string)
 // subscriptionForPlan finds the subscription a gated create wrote, including archived ones — the
 // rollback path soft deletes, so the row is still there.
 func (s *SubscriptionServiceSuite) subscriptionForPlan(planID string) *subscription.Subscription {
-	subs, err := s.GetStores().SubscriptionRepo.List(s.GetContext(), types.NewNoLimitSubscriptionFilter())
-	s.Require().NoError(err)
-
-	for _, sub := range subs {
-		if sub.PlanID == planID {
-			return sub
-		}
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.PlanID = planID
+	subs := s.publishedAndArchived(filter)
+	if len(subs) == 0 {
+		return nil
 	}
-	return nil
+	return subs[0]
+}
+
+func (s *SubscriptionServiceSuite) publishedAndArchived(filter *types.SubscriptionFilter) []*subscription.Subscription {
+	var found []*subscription.Subscription
+	for _, status := range []types.Status{types.StatusPublished, types.StatusArchived} {
+		filter.Status = &status
+		subs, err := s.GetStores().SubscriptionRepo.List(s.GetContext(), filter)
+		s.Require().NoError(err)
+		found = append(found, subs...)
+	}
+	return found
 }
 
 // draftInvoiceForPlan finds the invoice the gated create priced, by the plan its subscription used.
@@ -1393,9 +1402,7 @@ func (s *SubscriptionServiceSuite) groupedChildrenOf(parentID string) []*subscri
 	filter := types.NewNoLimitSubscriptionFilter()
 	filter.ParentSubscriptionIDs = []string{parentID}
 	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(s.GetContext(), filter)
-	s.Require().NoError(err)
-	return children
+	return s.publishedAndArchived(filter)
 }
 
 // The point of the whole phase: one payment link whose amount covers the parent AND every inline

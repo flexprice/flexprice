@@ -55,6 +55,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 | `internal/repository/ent/`, `internal/repository/clickhouse/` | Repository implementations | The only packages that run queries; see `internal/repository/ent/AGENTS.md` |
 | `internal/ee/service/` | All business logic; `ServiceParams` in `factory.go` wires it | Keep related helpers with their service. Name new files for distinct responsibilities. |
 | `internal/ee/service/{admin,revenue,selfbilling}/` | Sub-domains with their own `AGENTS.md` | |
+| `internal/ee/journeys/` | Tests that follow one customer through several features and periods | See its `AGENTS.md` |
 | `internal/api/v1/`, `internal/api/dto/` | Public handlers and wire types | Parse, validate, delegate, respond |
 | `internal/api/admin/` | Operator handlers, admin mode only | Never mounted on the public router |
 | `internal/integration/<provider>/` | Provider adapters behind `internal/integration/factory.go` | Gateway SDK types stay here |
