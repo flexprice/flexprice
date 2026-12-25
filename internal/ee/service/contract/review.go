@@ -15,6 +15,7 @@ import (
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -36,7 +37,7 @@ type reviewDoc struct {
 	Confirmed      []string                             `json:"confirmed,omitempty"`
 	Customer       *dto.ContractReviewCustomer          `json:"customer,omitempty"`
 	Products       map[string]dto.ContractReviewProduct `json:"products,omitempty"`
-	AddedCharges   []string                             `json:"added_charges,omitempty"`
+	AddedCharges   []types.ContractChargeKind           `json:"added_charges,omitempty"`
 	RemovedCharges []string                             `json:"removed_charges,omitempty"`
 	// Promises are the saved performance obligations; nil means one per charge.
 	Promises *[]dto.ContractReviewPromise `json:"promises,omitempty"`
@@ -190,6 +191,11 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *revi
 			t.Value = value
 		}
 	}
+	// A price set on the review ends the waiver; set back to zero, the charge is waived again.
+	for i := range r.Charges {
+		amount, err := decimal.NewFromString(r.Charges[i].Amount.Value)
+		r.Charges[i].Waived = r.Charges[i].Waived && err == nil && amount.IsZero()
+	}
 	for _, path := range doc.RemovedCharges {
 		if i, ok := c.chargeIndex(path, len(r.Charges)); ok {
 			r.Charges[i].Removed = true
@@ -198,10 +204,10 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *revi
 	return &r, nil
 }
 
-func (c *contractIngestService) blankCharge(kind string) extraction.Charge {
+func (c *contractIngestService) blankCharge(kind types.ContractChargeKind) extraction.Charge {
 	empty := extraction.Term{Options: []string{}}
 	return extraction.Charge{
-		Kind: kind, Name: empty, Amount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
+		Kind: kind, Name: empty, Amount: empty, ListAmount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
 		IncludedQuantity: empty, Unit: empty, Tiers: []extraction.Tier{}, Trigger: empty, RevenueRecognition: empty,
 		PromiseName: empty, ServiceStart: empty, ServiceEnd: empty, ServiceMonths: empty, DeliveryDate: empty,
 		Added: true,
@@ -339,7 +345,7 @@ func (c *contractIngestService) reviewChecks(r *extraction.Result, promises []dt
 	}
 
 	for i, ch := range r.Charges {
-		if ch.Removed || ch.Kind != contractagent.ChargeKindRecurringFixed || !monthsOK {
+		if ch.Removed || ch.Kind != types.ContractChargeKindRecurringFixed || !monthsOK {
 			continue
 		}
 		every := types.MonthsPerPeriod(types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value)))
@@ -538,7 +544,7 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 		path := "charges[" + strconv.Itoa(i) + "]"
 		p := dto.ContractReviewPromise{Source: path, ProductName: ch.Name.Value, Value: c.chargeValue(ch, months), Kind: promiseKindFixed,
 			Recognition: string(types.RecognitionMethodPointInTime), DeliveryDate: date(ch.DeliveryDate, contractStart)}
-		if ch.Kind != contractagent.ChargeKindOneTime {
+		if ch.Kind != types.ContractChargeKindOneTime {
 			p.Recognition, p.DeliveryDate = string(types.RecognitionMethodStraightLine), ""
 			start, startOK := c.parseDate(ch.ServiceStart.Value)
 			n, monthsOK := validMonths(ch.ServiceMonths.Value)
@@ -611,7 +617,7 @@ func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int
 		return ""
 	}
 	quotedOver := types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value))
-	if ch.Kind == contractagent.ChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
+	if ch.Kind == types.ContractChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
 		amount = amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver)))
 	}
 	return amount.Round(2).String()
@@ -770,7 +776,7 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validCount(value)
 	case "auto_renew":
 		return value == "true" || value == "false"
-	case "amount", "included_quantity", "contract_value":
+	case "amount", "list_amount", "included_quantity", "contract_value":
 		return c.validAmount(value)
 	case "amount_period", "billing_period", "period":
 		return c.validPeriod(value)
@@ -778,6 +784,8 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validTiming(value)
 	case "contract_type":
 		return value == contractagent.ContractTypeNew || value == contractagent.ContractTypeAmendment || value == contractagent.ContractTypeRenewal
+	case "address_country":
+		return validator.GetValidator().Var(value, "iso3166_1_alpha2") == nil
 	case "currency":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
 	}

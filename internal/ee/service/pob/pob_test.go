@@ -405,6 +405,9 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		"price_setup":   {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 		"price_api":     {ProductID: "prod_api", Type: types.PRICE_TYPE_USAGE, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
 		"price_other":   {ProductID: "prod_other", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+
+		"price_license_monthly": {ProductID: "prod_license", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
+		"price_support_once":    {ProductID: "prod_support", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ONETIME},
 	} {
 		pr.ID, pr.BaseModel = id, types.GetDefaultBaseModel(ctx)
 		require.NoError(t, prices.Create(ctx, pr))
@@ -416,6 +419,9 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		"pob_access": {"prod_platform", types.RecognitionMethodStraightLine},
 		"pob_setup":  {"prod_platform", types.RecognitionMethodPointInTime},
 		"pob_api":    {"prod_api", types.RecognitionMethodAsConsumed},
+
+		"pob_license": {"prod_license", types.RecognitionMethodPointInTime},
+		"pob_support": {"prod_support", types.RecognitionMethodStraightLine},
 	} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID(id).WithContractID("contract_1").WithProductID(key.productID).
 			WithRecognitionMethod(key.method).WithStatus(types.StatusPublished).Build()))
@@ -430,6 +436,8 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 		{name: "recurring fee of a product → its straight-line POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: lo.ToPtr("price_monthly")}, want: "pob_access"},
 		{name: "one-time fee of the same product → its point-in-time POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_2"), PriceID: lo.ToPtr("price_setup")}, want: "pob_setup"},
 		{name: "usage → its as-consumed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_3"), PriceID: lo.ToPtr("price_api")}, want: "pob_api"},
+		{name: "monthly charge on delivery → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_5"), PriceID: lo.ToPtr("price_license_monthly")}, want: "pob_license"},
+		{name: "one-time fee evenly → the product's only fixed POB", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_7"), PriceID: lo.ToPtr("price_support_once")}, want: "pob_support"},
 		{name: "no subscription line item has no POB", line: &invoice.InvoiceLineItem{PriceID: lo.ToPtr("price_monthly")}, want: ""},
 		{name: "a product with no POB in the contract is not found", line: &invoice.InvoiceLineItem{SubscriptionLineItemID: lo.ToPtr("sli_4"), PriceID: lo.ToPtr("price_other")}, wantErr: true},
 	}

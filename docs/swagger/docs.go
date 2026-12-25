@@ -35327,11 +35327,7 @@ const docTemplate = `{
                     "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
                     "type": "array",
                     "items": {
-                        "type": "string",
-                        "enum": [
-                            "recurring_fixed",
-                            "one_time"
-                        ]
+                        "$ref": "#/definitions/types.ContractChargeKind"
                     }
                 },
                 "confirmed": {
@@ -41097,6 +41093,14 @@ const docTemplate = `{
                 "kind": {
                     "type": "string"
                 },
+                "list_amount": {
+                    "description": "ListAmount is the struck-out price the amount replaces.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
@@ -41139,6 +41143,10 @@ const docTemplate = `{
                 },
                 "unit": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "waived": {
+                    "description": "Waived marks a zero amount the contract says is waived.",
+                    "type": "boolean"
                 }
             }
         },
@@ -41208,8 +41216,36 @@ const docTemplate = `{
         "extraction.Customer": {
             "type": "object",
             "properties": {
-                "billing_address": {
+                "address_city": {
                     "$ref": "#/definitions/extraction.Term"
+                },
+                "address_country": {
+                    "description": "Country is a two-letter ISO 3166-1 code.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "address_line1": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_line2": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_postal_code": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "address_state": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_address": {
+                    "description": "BillingAddress is the address parts on one line, kept for the portal that still reads it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
                 },
                 "billing_email": {
                     "$ref": "#/definitions/extraction.Term"
@@ -43397,9 +43433,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
+                3600000000000,
                 604800000000000,
-                3600000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -43410,9 +43446,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -49099,6 +49135,17 @@ const docTemplate = `{
                 "CollectionsColumnChasing",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
+            ]
+        },
+        "types.ContractChargeKind": {
+            "type": "string",
+            "enum": [
+                "recurring_fixed",
+                "one_time"
+            ],
+            "x-enum-varnames": [
+                "ContractChargeKindRecurringFixed",
+                "ContractChargeKindOneTime"
             ]
         },
         "types.ContractDocument": {

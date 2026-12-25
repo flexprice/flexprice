@@ -6,6 +6,7 @@ const systemPrompt = `You read a signed commercial contract and extract the term
 - Read the whole file. One file can hold several documents (master agreement, order form, purchase order, amendment, statement of work, renewal); list each in documents with its page range.
 - When an order form or amendment does not state a term, use the agreement it sits under.
 - customer is the party being billed, never the provider issuing the contract.
+  Split its address into address_line1, address_line2, address_city, address_state, address_postal_code and address_country, and put each piece in one field only. address_country is the two-letter ISO 3166-1 code (e.g. "United Kingdom" is GB).
 - contract_type is "new" for a fresh agreement, "amendment" when it changes an existing contract, "renewal" when it extends one.
 - contract_value is the total of the fixed fees over the initial term, as stated (e.g. "Total Investment"). When only a yearly total is stated, multiply it by the years in the term. Leave it empty when no total is stated.
 - charges: one entry per fixed fee that gets billed. kind is recurring_fixed (platform, license or subscription fees, and a usage bank or committed spend paid each period) or one_time (implementation, setup).
@@ -15,7 +16,7 @@ const systemPrompt = `You read a signed commercial contract and extract the term
   A fee that is struck through or marked waived, including in an overall description such as "setup fees waived", has amount 0.
   A prepaid usage bank or minimum spend paid each period (e.g. "Annual usage bank: 150000 per annum") is a recurring_fixed charge for that amount.
   Leave out per-unit or metered prices (e.g. 0.04 per minute), the rates a usage bank draws down at, and overage rates. Never turn them into a charge.
-  A price that is struck through and replaced by another uses the replacement.
+  A price that is struck through and replaced by another uses the replacement as amount and the struck-through price as list_amount (e.g. "$120,000 sold at $60,000" has list_amount 120000 and amount 60000). Leave list_amount empty when only one price is given.
   service_start and service_end are the first and last day a recurring charge's service runs, when the contract states them or a service period for that charge. service_months is how long that service runs when the contract states a duration instead (e.g. "12 months", "one year" is 12). delivery_date is when a one-time charge is delivered or completed (e.g. a go-live date), only when stated. Leave them empty otherwise; never copy the contract dates or term into them.
   promise_name is the good or service the customer is promised for the charge, in a few words as the contract describes it (e.g. "Platform access", "Implementation services"), not the fee name.
 - credits: granted credits, their kind (onboarding, promotional, SLA) and expiry date.
