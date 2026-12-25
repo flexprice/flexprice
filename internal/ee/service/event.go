@@ -625,22 +625,26 @@ func (s *eventService) BulkGetUsageByMeterSync(ctx context.Context, req []*dto.G
 
 func (s *eventService) combineResults(historicUsage, currentUsage *events.AggregationResult, m *meter.Meter) *events.AggregationResult {
 	var totalValue decimal.Decimal
+	var eventCount uint64
 
 	if historicUsage != nil {
 		totalValue = totalValue.Add(historicUsage.Value)
+		eventCount += historicUsage.EventCount
 	}
 
 	if currentUsage != nil {
 		totalValue = totalValue.Add(currentUsage.Value)
+		eventCount += currentUsage.EventCount
 	}
 
 	return &events.AggregationResult{
-		Value:     totalValue,
-		Results:   currentUsage.Results,
-		EventName: m.EventName,
-		Type:      m.Aggregation.Type,
-		PriceID:   currentUsage.PriceID,
-		MeterID:   currentUsage.MeterID,
+		Value:      totalValue,
+		EventCount: eventCount,
+		Results:    currentUsage.Results,
+		EventName:  m.EventName,
+		Type:       m.Aggregation.Type,
+		PriceID:    currentUsage.PriceID,
+		MeterID:    currentUsage.MeterID,
 	}
 }
 
