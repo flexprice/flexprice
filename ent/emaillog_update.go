@@ -70,34 +70,6 @@ func (_u *EmailLogUpdate) ClearUpdatedBy() *EmailLogUpdate {
 	return _u
 }
 
-// SetTemplateKey sets the "template_key" field.
-func (_u *EmailLogUpdate) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpdate {
-	_u.mutation.SetTemplateKey(v)
-	return _u
-}
-
-// SetNillableTemplateKey sets the "template_key" field if the given value is not nil.
-func (_u *EmailLogUpdate) SetNillableTemplateKey(v *types.EmailTemplateKey) *EmailLogUpdate {
-	if v != nil {
-		_u.SetTemplateKey(*v)
-	}
-	return _u
-}
-
-// SetTrigger sets the "trigger" field.
-func (_u *EmailLogUpdate) SetTrigger(v types.EmailTrigger) *EmailLogUpdate {
-	_u.mutation.SetTrigger(v)
-	return _u
-}
-
-// SetNillableTrigger sets the "trigger" field if the given value is not nil.
-func (_u *EmailLogUpdate) SetNillableTrigger(v *types.EmailTrigger) *EmailLogUpdate {
-	if v != nil {
-		_u.SetTrigger(*v)
-	}
-	return _u
-}
-
 // SetFromAddress sets the "from_address" field.
 func (_u *EmailLogUpdate) SetFromAddress(v string) *EmailLogUpdate {
 	_u.mutation.SetFromAddress(v)
@@ -461,16 +433,6 @@ func (_u *EmailLogUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdate) check() error {
-	if v, ok := _u.mutation.TemplateKey(); ok {
-		if err := emaillog.TemplateKeyValidator(string(v)); err != nil {
-			return &ValidationError{Name: "template_key", err: fmt.Errorf(`ent: validator failed for field "EmailLog.template_key": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.Trigger(); ok {
-		if err := emaillog.TriggerValidator(string(v)); err != nil {
-			return &ValidationError{Name: "trigger", err: fmt.Errorf(`ent: validator failed for field "EmailLog.trigger": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.FromAddress(); ok {
 		if err := emaillog.FromAddressValidator(v); err != nil {
 			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
@@ -528,12 +490,6 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
-	}
-	if value, ok := _u.mutation.TemplateKey(); ok {
-		_spec.SetField(emaillog.FieldTemplateKey, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Trigger(); ok {
-		_spec.SetField(emaillog.FieldTrigger, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.FromAddress(); ok {
 		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)
@@ -699,34 +655,6 @@ func (_u *EmailLogUpdateOne) SetNillableUpdatedBy(v *string) *EmailLogUpdateOne 
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *EmailLogUpdateOne) ClearUpdatedBy() *EmailLogUpdateOne {
 	_u.mutation.ClearUpdatedBy()
-	return _u
-}
-
-// SetTemplateKey sets the "template_key" field.
-func (_u *EmailLogUpdateOne) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpdateOne {
-	_u.mutation.SetTemplateKey(v)
-	return _u
-}
-
-// SetNillableTemplateKey sets the "template_key" field if the given value is not nil.
-func (_u *EmailLogUpdateOne) SetNillableTemplateKey(v *types.EmailTemplateKey) *EmailLogUpdateOne {
-	if v != nil {
-		_u.SetTemplateKey(*v)
-	}
-	return _u
-}
-
-// SetTrigger sets the "trigger" field.
-func (_u *EmailLogUpdateOne) SetTrigger(v types.EmailTrigger) *EmailLogUpdateOne {
-	_u.mutation.SetTrigger(v)
-	return _u
-}
-
-// SetNillableTrigger sets the "trigger" field if the given value is not nil.
-func (_u *EmailLogUpdateOne) SetNillableTrigger(v *types.EmailTrigger) *EmailLogUpdateOne {
-	if v != nil {
-		_u.SetTrigger(*v)
-	}
 	return _u
 }
 
@@ -1106,16 +1034,6 @@ func (_u *EmailLogUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdateOne) check() error {
-	if v, ok := _u.mutation.TemplateKey(); ok {
-		if err := emaillog.TemplateKeyValidator(string(v)); err != nil {
-			return &ValidationError{Name: "template_key", err: fmt.Errorf(`ent: validator failed for field "EmailLog.template_key": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.Trigger(); ok {
-		if err := emaillog.TriggerValidator(string(v)); err != nil {
-			return &ValidationError{Name: "trigger", err: fmt.Errorf(`ent: validator failed for field "EmailLog.trigger": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.FromAddress(); ok {
 		if err := emaillog.FromAddressValidator(v); err != nil {
 			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
@@ -1190,12 +1108,6 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
-	}
-	if value, ok := _u.mutation.TemplateKey(); ok {
-		_spec.SetField(emaillog.FieldTemplateKey, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Trigger(); ok {
-		_spec.SetField(emaillog.FieldTrigger, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.FromAddress(); ok {
 		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)

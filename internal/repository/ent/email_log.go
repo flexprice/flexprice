@@ -213,8 +213,6 @@ func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.Email
 		SetProvider(e.Provider).
 		SetFromAddress(e.FromAddress).
 		SetReplyTo(e.ReplyTo).
-		SetTemplateKey(e.TemplateKey).
-		SetTrigger(e.Trigger).
 		SetDirection(lo.CoalesceOrEmpty(e.Direction, types.EmailDirectionOutbound)).
 		SetDeliveryStatus(e.DeliveryStatus).
 		SetMetadata(e.Metadata).
