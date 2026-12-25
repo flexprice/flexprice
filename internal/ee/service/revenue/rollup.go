@@ -127,6 +127,9 @@ func (s *revenueService) rollupSubscriptionForPeriod(ctx context.Context, sub *s
 	if err != nil {
 		return false, err
 	}
+	if err := billingSvc.CollectRoundOff(ctx, &dto.CollectRoundOffParams{Invoice: invReq}); err != nil {
+		return false, err
+	}
 
 	if len(invReq.LineItems) == 0 {
 		return false, nil
