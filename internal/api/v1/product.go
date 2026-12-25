@@ -186,3 +186,70 @@ func (h *ProductHandler) DeleteProduct(c *gin.Context) {
 
 	c.JSON(http.StatusOK, dto.SuccessResponse{Message: "product deleted successfully"})
 }
+
+// @Summary Assign product
+// @ID assignProduct
+// @Description Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background.
+// @Tags Products
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Product ID"
+// @Param items body dto.ProductItemsRequest true "Items"
+// @Success 200 {object} dto.ProductItemsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /products/{id}/assign [post]
+// @x-scope "write"
+func (h *ProductHandler) AssignProduct(c *gin.Context) {
+	var req dto.ProductItemsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.AssignProduct(c.Request.Context(), c.Param("id"), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Change product
+// @ID changeProduct
+// @Description Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. An item whose last change is still running is refused.
+// @Tags Products
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Product ID"
+// @Param items body dto.ProductItemsRequest true "Items"
+// @Success 200 {object} dto.ProductItemsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "Last product change already in progress"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /products/{id}/change [post]
+// @x-scope "write"
+func (h *ProductHandler) ChangeProduct(c *gin.Context) {
+	var req dto.ProductItemsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ChangeProduct(c.Request.Context(), c.Param("id"), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

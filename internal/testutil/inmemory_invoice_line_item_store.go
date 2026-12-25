@@ -65,6 +65,50 @@ func (s *InMemoryInvoiceLineItemStore) Update(ctx context.Context, item *invoice
 	return nil
 }
 
+func lineOffProduct(ctx context.Context, line *invoice.InvoiceLineItem, filter *types.InvoiceLineItemFilter, productID string) bool {
+	if !CheckTenantFilter(ctx, line.TenantID) || !CheckEnvironmentFilter(ctx, line.EnvironmentID) || line.Status != types.StatusPublished {
+		return false
+	}
+	if line.Amount.IsZero() || lo.FromPtr(line.ProductID) == productID {
+		return false
+	}
+	if len(filter.InvoiceIDs) > 0 && !lo.Contains(filter.InvoiceIDs, line.InvoiceID) {
+		return false
+	}
+	if line.CommitmentID != nil && line.SubscriptionLineItemID == nil {
+		return lo.Contains(filter.CommitmentIDs, *line.CommitmentID)
+	}
+	return line.PriceID != nil && lo.Contains(filter.PriceIDs, *line.PriceID)
+}
+
+func (s *InMemoryInvoiceLineItemStore) ListInvoicesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var invoiceIDs []string
+	for _, line := range s.data {
+		if lineOffProduct(ctx, line, filter, productID) {
+			invoiceIDs = append(invoiceIDs, line.InvoiceID)
+		}
+	}
+	return lo.Uniq(invoiceIDs), nil
+}
+
+func (s *InMemoryInvoiceLineItemStore) SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids []string
+	for id, line := range s.data {
+		if !lineOffProduct(ctx, line, filter, productID) {
+			continue
+		}
+		cp := *line
+		cp.ProductID = &productID
+		s.data[id] = &cp
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func (s *InMemoryInvoiceLineItemStore) Delete(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

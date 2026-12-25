@@ -403,6 +403,9 @@ func creditNoteFilterFn(ctx context.Context, cn *creditnote.CreditNote, filter i
 	}
 
 	// Invoice ID filter
+	if len(f.InvoiceIDs) > 0 && !lo.Contains(f.InvoiceIDs, cn.InvoiceID) {
+		return false
+	}
 	if f.InvoiceID != "" && cn.InvoiceID != f.InvoiceID {
 		return false
 	}

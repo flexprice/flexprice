@@ -31,6 +31,8 @@ type ARRService interface {
 	CalcVersion(ctx context.Context) (int, error)
 	StartBackfill(ctx context.Context, force bool) (workflowID string, started bool, err error)
 	StartReplay(ctx context.Context, windowEnd time.Time) (workflowID string, started bool, err error)
+	// StartProductCompute recomputes every subscription on the product, once per runID; it does nothing when ARR is off.
+	StartProductCompute(ctx context.Context, productID, runID string) error
 	ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error)
 	ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (subscriptionID string, bulkScope types.ARRComputeScope, bulkScopeID string, err error)
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)

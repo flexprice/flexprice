@@ -587,6 +587,24 @@ func (r *invoiceRepository) GetForUpdate(ctx context.Context, id string) (*domai
 	return result, nil
 }
 
+func (r *invoiceRepository) LockForUpdate(ctx context.Context, ids []string) error {
+	span := StartRepositorySpan(ctx, "invoice", "lock_for_update", map[string]interface{}{
+		"count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).ExecContext(ctx,
+		`SELECT id FROM invoices WHERE id = ANY($1) AND tenant_id = $2 AND environment_id = $3 ORDER BY id FOR UPDATE`,
+		pq.Array(ids), types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("invoice lock failed").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *invoiceRepository) Update(ctx context.Context, inv *domainInvoice.Invoice) error {
 	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "invoice", "update", map[string]interface{}{

@@ -27,6 +27,7 @@ type CommitmentService interface {
 	Get(ctx context.Context, id string) (*dto.CommitmentResponse, error)
 	List(ctx context.Context, filter *commitment.Filter) (*dto.ListCommitmentsResponse, error)
 	Update(ctx context.Context, id string, req dto.UpdateCommitmentRequest) (*dto.CommitmentResponse, error)
+	SetProduct(ctx context.Context, id, productID string) error
 	Terminate(ctx context.Context, id string, req dto.TerminateCommitmentRequest) (*dto.CommitmentResponse, error)
 	TerminateForSubscription(ctx context.Context, subscriptionID string, effectiveAt time.Time) error
 	// GetBillingTerms returns the commitment's published terms and its current instalments.
@@ -508,7 +509,7 @@ func (s *commitmentService) Update(
 		if req.ProductID != nil && *req.ProductID != "" && *req.ProductID != lo.FromPtr(c.ProductID) {
 			if lo.FromPtr(c.ProductID) != "" {
 				return ierr.NewError("product_id cannot be changed").
-					WithHint("A commitment's product can be set once and never changed").
+					WithHint("This commitment already has a product. Use change product instead.").
 					WithReportableDetails(map[string]any{
 						"commitment_id": id,
 						"product_id":    *c.ProductID,
@@ -530,6 +531,26 @@ func (s *commitmentService) Update(
 
 	s.publishSystemEvent(ctx, types.WebhookEventCommitmentUpdated, updated)
 	return s.response(ctx, updated)
+}
+
+func (s *commitmentService) SetProduct(ctx context.Context, id, productID string) error {
+	return s.DB.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.lockCommitment(ctx, id); err != nil {
+			return err
+		}
+
+		c, err := s.CommitmentRepo.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+
+		updated, err := s.CommitmentRepo.Update(ctx, commitment.NewCommitmentBuilder(c).WithProductID(&productID).Build())
+		if err != nil {
+			return err
+		}
+		s.publishSystemEvent(ctx, types.WebhookEventCommitmentUpdated, updated)
+		return nil
+	})
 }
 
 // Terminate ends an active commitment at effective_at, which defaults to now and may not be in the future. A

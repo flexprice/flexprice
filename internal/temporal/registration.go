@@ -39,6 +39,7 @@ import (
 	paddleActivities "github.com/flexprice/flexprice/internal/temporal/activities/paddle"
 	planActivities "github.com/flexprice/flexprice/internal/temporal/activities/plan"
 	prepareProcessedEventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/prepareprocessedevents"
+	productActivities "github.com/flexprice/flexprice/internal/temporal/activities/product"
 	qbActivities "github.com/flexprice/flexprice/internal/temporal/activities/quickbooks"
 	razorpayActivities "github.com/flexprice/flexprice/internal/temporal/activities/razorpay"
 	stripeActivities "github.com/flexprice/flexprice/internal/temporal/activities/stripe"
@@ -191,6 +192,7 @@ func RegisterWorkflowsAndActivities(
 	subscriptionService := service.NewSubscriptionService(params)
 
 	arrService := service.NewARRService(params)
+	productActivities := productActivities.NewProductActivities(service.NewProductService(params), arrService, params.Logger)
 	arrActs := arrActivities.NewARRActivities(params.SubRepo, systemEventRepo, arrService, params.Logger)
 
 	scheduleBillingActivities := subscriptionActivities.NewSubscriptionActivities(subscriptionService)
@@ -422,6 +424,7 @@ func RegisterWorkflowsAndActivities(
 			workflowTrackingActivities,
 			planActivities,
 			addonActivities,
+			productActivities,
 			prepareEventsActivities,
 			taskActivities,
 			taskActivity,
@@ -481,6 +484,7 @@ func buildWorkerConfig(
 	workflowTrackingActivities *workflowActivities.WorkflowTrackingActivities,
 	planActivities *planActivities.PlanActivities,
 	addonActivities *addonActivities.AddonActivities,
+	productActivities *productActivities.ProductActivities,
 	prepareEventsActivities *prepareProcessedEventsActivities.PrepareProcessedEventsActivities,
 	taskActivities *taskActivities.TaskActivities,
 	taskActivity *exportActivities.TaskActivity,
@@ -610,12 +614,14 @@ func buildWorkerConfig(
 			workflows.PriceSyncWorkflow,
 			workflows.PriceSyncV2Workflow,
 			workflows.AddonPriceSyncWorkflow,
+			workflows.ProductMoveWorkflow,
 			workflows.QuickBooksPriceSyncWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			planActivities.SyncPlanPrices,
 			planActivities.SyncPlanPricesV2,
 			addonActivities.SyncAddonPrices,
+			productActivities.MoveProduct,
 			qbPriceSyncActivities.SyncPriceToQuickBooks,
 		)
 

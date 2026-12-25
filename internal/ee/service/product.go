@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -9,17 +10,29 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/product"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
+	"github.com/flexprice/flexprice/internal/postgres"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
 // productReferencesLimit is the page size of each list in a product's references.
 const productReferencesLimit = 20
+
+const (
+	productMoveBatchSize        = 500
+	productMoveInvoiceBatchSize = 100
+)
+
+var productTemporalService = temporalservice.GetGlobalTemporalService
 
 type ProductService = interfaces.ProductService
 
@@ -303,4 +316,394 @@ func (s *productService) ValidateProduct(ctx context.Context, productID string) 
 			Mark(ierr.ErrValidation)
 	}
 	return nil
+}
+
+func (s *productService) AssignProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+	in := models.ProductMoveWorkflowInput{
+		ProductID:     productID,
+		FeatureIDs:    lo.Uniq(req.FeatureIDs),
+		PriceIDs:      lo.Uniq(req.PriceIDs),
+		CommitmentIDs: lo.Uniq(req.CommitmentIDs),
+	}
+	products, err := s.itemProducts(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	var assigned []string
+	for id, current := range products {
+		if current != "" {
+			assigned = append(assigned, id)
+		}
+	}
+	if len(assigned) > 0 {
+		return nil, ierr.NewError("item already has a product").
+			WithHint("This item already has a product. Use change product instead.").
+			WithReportableDetails(map[string]any{"item_ids": assigned}).
+			Mark(ierr.ErrValidation)
+	}
+	return s.startProductMove(ctx, in)
+}
+
+func (s *productService) ChangeProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
+	itemIDs := slices.Concat(req.FeatureIDs, req.PriceIDs, req.CommitmentIDs)
+	if len(itemIDs) != 1 {
+		return nil, ierr.NewError("change product takes one item").
+			WithHint("Change the product of one feature, price or commitment at a time.").
+			Mark(ierr.ErrValidation)
+	}
+
+	in := models.ProductMoveWorkflowInput{
+		ProductID:     productID,
+		FeatureIDs:    req.FeatureIDs,
+		PriceIDs:      req.PriceIDs,
+		CommitmentIDs: req.CommitmentIDs,
+	}
+	products, err := s.itemProducts(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	in.FromProductID = products[itemIDs[0]]
+	if in.FromProductID == "" {
+		return nil, ierr.NewError("item has no product to change").
+			WithHint("This item has no product yet. Use assign product instead.").
+			WithReportableDetails(map[string]any{"item_id": itemIDs[0]}).
+			Mark(ierr.ErrValidation)
+	}
+	return s.startProductMove(ctx, in)
+}
+
+// itemProducts returns the current product of each item, "" for an item with none.
+func (s *productService) itemProducts(ctx context.Context, in models.ProductMoveWorkflowInput) (map[string]string, error) {
+	// A read replica can still show the product an item had before its last change.
+	ctx = types.WithForceWriter(ctx)
+	products := map[string]string{}
+
+	for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {
+		// ListByIDs can return the product a feature had before a change saved on another server.
+		filter := types.NewNoLimitFeatureFilter()
+		filter.FeatureIDs = ids
+		features, err := s.FeatureRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range features {
+			products[f.ID] = f.ProductID
+		}
+	}
+
+	for _, ids := range lo.Chunk(in.PriceIDs, productMoveBatchSize) {
+		prices, err := s.PriceRepo.ListByIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range prices {
+			products[p.ID] = p.ProductID
+		}
+	}
+
+	for _, ids := range lo.Chunk(in.CommitmentIDs, productMoveBatchSize) {
+		filter := commitment.NewNoLimitFilter()
+		filter.IDs = ids
+		commitments, err := s.CommitmentRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range commitments {
+			products[c.ID] = lo.FromPtr(c.ProductID)
+		}
+	}
+
+	for _, id := range slices.Concat(in.FeatureIDs, in.PriceIDs, in.CommitmentIDs) {
+		if _, ok := products[id]; !ok {
+			return nil, ierr.NewError("item not found").
+				WithHintf("Item with ID %s was not found", id).
+				WithReportableDetails(map[string]any{"item_id": id}).
+				Mark(ierr.ErrNotFound)
+		}
+	}
+	return products, nil
+}
+
+// pricesToMove returns, for each feature and price in the input, the prices that follow it: the versions and
+// overrides of a price, and a feature's prices that are on its old product, the new one or none.
+func (s *productService) pricesToMove(ctx context.Context, in models.ProductMoveWorkflowInput) (map[string][]*price.Price, error) {
+	ctx = types.WithForceWriter(ctx)
+	pricesByItem := map[string][]*price.Price{}
+
+	for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {
+		features, err := s.FeatureRepo.ListByIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		featureByMeter := map[string]string{}
+		for _, f := range features {
+			if f.MeterID != "" {
+				featureByMeter[f.MeterID] = f.ID
+			}
+		}
+		if len(featureByMeter) == 0 {
+			continue
+		}
+
+		filter := types.NewNoLimitPriceFilter()
+		filter.AllowExpiredPrices = true
+		filter.MeterIDs = lo.Keys(featureByMeter)
+		prices, err := s.PriceRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range prices {
+			if lo.Contains([]string{"", in.FromProductID, in.ProductID}, p.ProductID) {
+				featureID := featureByMeter[p.MeterID]
+				pricesByItem[featureID] = append(pricesByItem[featureID], p)
+			}
+		}
+	}
+
+	for _, ids := range lo.Chunk(in.PriceIDs, productMoveBatchSize) {
+		versionsByItem, err := s.versionsAndOverrides(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		pricesByItem = lo.Assign(pricesByItem, versionsByItem)
+	}
+	return pricesByItem, nil
+}
+
+// versionsAndOverrides returns every version and override of each price. For an override it returns only the override
+// and its own versions, so its plan price and the other overrides stay.
+func (s *productService) versionsAndOverrides(ctx context.Context, priceIDs []string) (map[string][]*price.Price, error) {
+	requested, err := s.PriceRepo.ListByIDs(ctx, priceIDs)
+	if err != nil {
+		return nil, err
+	}
+	requestedByRoot := lo.GroupBy(requested, func(p *price.Price) string { return p.GetRootPriceID() })
+
+	roots, err := s.PriceRepo.ListByIDs(ctx, lo.Keys(requestedByRoot))
+	if err != nil {
+		return nil, err
+	}
+	filter := types.NewNoLimitPriceFilter()
+	filter.AllowExpiredPrices = true
+	filter.ParentPriceIDs = lo.Keys(requestedByRoot)
+	children, err := s.PriceRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	rootsByID := lo.KeyBy(roots, func(p *price.Price) string { return p.ID })
+	pricesByItem := map[string][]*price.Price{}
+	for _, p := range append(children, roots...) {
+		for _, item := range requestedByRoot[p.GetRootPriceID()] {
+			root := rootsByID[item.GetRootPriceID()]
+			isOverride := root == nil || root.EntityID != item.EntityID
+			if isOverride && p.EntityID != item.EntityID {
+				continue
+			}
+			pricesByItem[item.ID] = append(pricesByItem[item.ID], p)
+		}
+	}
+	return pricesByItem, nil
+}
+
+// itemsInContract returns the items that would move a charge a contract uses. A contract's revenue finds its performance
+// obligation by the product of the price, so that product can't change.
+func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput) ([]string, error) {
+	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	usedByContract := lo.Keyify(contractPriceIDs)
+
+	pricesByItem, err := s.pricesToMove(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	var itemIDs []string
+	for itemID, prices := range pricesByItem {
+		for _, p := range prices {
+			if _, used := usedByContract[p.ID]; used && p.ProductID != in.ProductID {
+				itemIDs = append(itemIDs, itemID)
+				break
+			}
+		}
+	}
+
+	if len(in.CommitmentIDs) > 0 {
+		filter := commitment.NewNoLimitFilter()
+		filter.IDs = in.CommitmentIDs
+		filter.ExcludeContractCharges = true
+		outside, err := s.CommitmentRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		outsideIDs := lo.Map(outside, func(c *commitment.Commitment, _ int) string { return c.ID })
+		itemIDs = append(itemIDs, lo.Without(in.CommitmentIDs, outsideIDs...)...)
+	}
+	return itemIDs, nil
+}
+
+func (s *productService) startProductMove(ctx context.Context, in models.ProductMoveWorkflowInput) (*dto.ProductItemsResponse, error) {
+	if err := s.ValidateProduct(ctx, in.ProductID); err != nil {
+		return nil, err
+	}
+
+	inContract, err := s.itemsInContract(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if len(inContract) > 0 {
+		return nil, ierr.NewError("charge is in a contract").
+			WithHint("This charge is in a contract, so its product can't change.").
+			WithReportableDetails(map[string]any{"item_ids": inContract}).
+			Mark(ierr.ErrValidation)
+	}
+
+	temporalSvc := productTemporalService()
+	if temporalSvc == nil {
+		return nil, ierr.NewError("temporal service not initialized").
+			WithHint("Product changes are not available right now").
+			Mark(ierr.ErrInternal)
+	}
+
+	resp := &dto.ProductItemsResponse{}
+	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
+		for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {
+			if err := s.FeatureRepo.SetProduct(ctx, ids, in.ProductID); err != nil {
+				return err
+			}
+		}
+		for _, ids := range lo.Chunk(in.PriceIDs, productMoveBatchSize) {
+			if err := s.PriceRepo.SetProduct(ctx, ids, in.ProductID); err != nil {
+				return err
+			}
+		}
+		for _, id := range in.CommitmentIDs {
+			if err := NewCommitmentService(s.ServiceParams).SetProduct(ctx, id, in.ProductID); err != nil {
+				return err
+			}
+		}
+
+		// Started inside the transaction, so an item whose last change is still running keeps its product.
+		run, err := temporalSvc.ExecuteWorkflow(ctx, types.TemporalProductMoveWorkflow, in)
+		if err != nil {
+			return err
+		}
+		resp.WorkflowID = run.GetID()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (s *productService) MoveProduct(ctx context.Context, in models.ProductMoveWorkflowInput) error {
+	products, err := s.itemProducts(ctx, in)
+	if err != nil {
+		return err
+	}
+	pricesByItem, err := s.pricesToMove(ctx, in)
+	if err != nil {
+		return err
+	}
+
+	// The run can start before the request commits, so an item may still show its old product. Any other product means it
+	// was changed again since, and that change has its own run.
+	expected := []string{"", in.FromProductID, in.ProductID}
+
+	var priceIDs, outdated []string
+	for itemID, prices := range pricesByItem {
+		if !lo.Contains(expected, products[itemID]) {
+			continue
+		}
+		for _, p := range prices {
+			priceIDs = append(priceIDs, p.ID)
+			if p.ProductID != in.ProductID {
+				outdated = append(outdated, p.ID)
+			}
+		}
+	}
+	for _, ids := range lo.Chunk(outdated, productMoveBatchSize) {
+		if err := s.PriceRepo.SetProduct(ctx, ids, in.ProductID); err != nil {
+			return err
+		}
+	}
+	for _, id := range lo.Uniq(priceIDs) {
+		if err := s.moveInvoices(ctx, types.InvoiceLineItemFilter{PriceIDs: []string{id}}, in.ProductID); err != nil {
+			return err
+		}
+	}
+
+	for _, id := range in.CommitmentIDs {
+		if !lo.Contains(expected, products[id]) {
+			continue
+		}
+		if products[id] != in.ProductID {
+			if err := NewCommitmentService(s.ServiceParams).SetProduct(ctx, id, in.ProductID); err != nil {
+				return err
+			}
+		}
+		if err := s.moveInvoices(ctx, types.InvoiceLineItemFilter{CommitmentIDs: []string{id}}, in.ProductID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveInvoices moves the past invoice lines of the filter's one price or commitment, a batch of invoices at a time.
+func (s *productService) moveInvoices(ctx context.Context, filter types.InvoiceLineItemFilter, productID string) error {
+	invoiceIDs, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &filter, productID)
+	if err != nil {
+		return err
+	}
+
+	// Every batch locks in the same order, so two runs never wait on each other.
+	slices.Sort(invoiceIDs)
+	for _, ids := range lo.Chunk(invoiceIDs, productMoveInvoiceBatchSize) {
+		filter.InvoiceIDs = ids
+		if err := s.moveInvoiceBatch(ctx, &filter); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveInvoiceBatch gives the filter's lines, and their journal lines, the current product of their price or commitment.
+// It holds the lock that posting and recognition take, and the row lock a draft recompute takes.
+func (s *productService) moveInvoiceBatch(ctx context.Context, filter *types.InvoiceLineItemFilter) error {
+	return s.DB.WithTx(ctx, func(ctx context.Context) error {
+		lockKeys := lo.Map(filter.InvoiceIDs, func(id string, _ int) string { return domainJournal.InvoiceLockKey(id) })
+		if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Keys: lockKeys}); err != nil {
+			return err
+		}
+		if err := s.InvoiceRepo.LockForUpdate(ctx, filter.InvoiceIDs); err != nil {
+			return err
+		}
+
+		products, err := s.itemProducts(ctx, models.ProductMoveWorkflowInput{PriceIDs: filter.PriceIDs, CommitmentIDs: filter.CommitmentIDs})
+		if err != nil {
+			return err
+		}
+		productID := products[slices.Concat(filter.PriceIDs, filter.CommitmentIDs)[0]]
+
+		lineIDs, err := s.InvoiceLineItemRepo.SetProduct(ctx, filter, productID)
+		if err != nil || len(lineIDs) == 0 {
+			return err
+		}
+
+		creditNotes := types.NewNoLimitCreditNoteFilter()
+		creditNotes.InvoiceIDs = filter.InvoiceIDs
+		notes, err := s.CreditNoteRepo.List(ctx, creditNotes)
+		if err != nil {
+			return err
+		}
+		sourceIDs := slices.Clone(filter.InvoiceIDs)
+		for _, note := range notes {
+			sourceIDs = append(sourceIDs, note.ID)
+		}
+		return s.JournalRepo.SetLineProduct(ctx, sourceIDs, lineIDs, productID)
+	})
 }

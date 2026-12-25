@@ -13,6 +13,8 @@ type Repository interface {
 	CreateAssociation(ctx context.Context, a *domainContract.Association) error
 	GetByID(ctx context.Context, id string) (*domainContract.Contract, error)
 	GetBySubscriptionID(ctx context.Context, subscriptionID string) (*domainContract.Contract, error)
+	// ListPriceIDs returns the prices on published line items of every subscription that belongs to a contract.
+	ListPriceIDs(ctx context.Context) ([]string, error)
 	ListAssociations(ctx context.Context, contractID string) ([]*domainContract.Association, error)
 	// Update writes every field except the review; it writes the name only until a review is saved.
 	Update(ctx context.Context, c *domainContract.Contract) error

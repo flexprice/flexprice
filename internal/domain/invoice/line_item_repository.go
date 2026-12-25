@@ -24,6 +24,11 @@ type LineItemRepository interface {
 	// Update updates mutable fields on a line item: PrepaidCreditsApplied,
 	// LineItemDiscount, InvoiceLevelDiscount, Metadata, Status, timestamps.
 	Update(ctx context.Context, item *InvoiceLineItem) error
+	// ListInvoicesOffProduct returns the invoices with a line that has an amount, is not on the product and follows the
+	// filter's price or commitment.
+	ListInvoicesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error)
+	// SetProduct sets the product of the same lines on the filter's invoices, and returns the lines it changed.
+	SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error)
 
 	// Delete soft-deletes a line item.
 	Delete(ctx context.Context, id string) error

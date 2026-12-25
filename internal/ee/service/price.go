@@ -1098,7 +1098,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
-				WithHint("A price's product can be set once and never changed").
+				WithHint("This price already has a product. Use change product instead.").
 				WithReportableDetails(map[string]interface{}{
 					"price_id":   id,
 					"product_id": existingPrice.ProductID,

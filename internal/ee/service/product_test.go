@@ -9,7 +9,10 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -17,6 +20,8 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -35,6 +40,47 @@ type ProductServiceSuite struct {
 	contractRepo   *testutil.InMemoryContractStore
 	pobRepo        *testutil.InMemoryPOBStore
 	params         ServiceParams
+	lineItems      *testutil.InMemorySubscriptionLineItemStore
+	temporal       *productMoveTemporal
+}
+
+type productMoveTemporal struct {
+	temporalservice.TemporalService
+	started []models.ProductMoveWorkflowInput
+	err     error
+}
+
+type productMoveRun struct {
+	models.WorkflowRun
+	id string
+}
+
+func (r productMoveRun) GetID() string { return r.id }
+
+func (t *productMoveTemporal) ExecuteWorkflow(_ context.Context, _ types.TemporalWorkflowType, params interface{}) (models.WorkflowRun, error) {
+	if t.err != nil {
+		return nil, t.err
+	}
+	move := params.(models.ProductMoveWorkflowInput)
+	t.started = append(t.started, move)
+	return productMoveRun{id: "wf_1"}, nil
+}
+
+// staleFeatureRepo answers ListByIDs from a server's cache and List from a read replica, both behind the last change.
+type staleFeatureRepo struct {
+	feature.Repository
+	stale *feature.Feature
+}
+
+func (r staleFeatureRepo) ListByIDs(context.Context, []string) ([]*feature.Feature, error) {
+	return []*feature.Feature{r.stale}, nil
+}
+
+func (r staleFeatureRepo) List(ctx context.Context, filter *types.FeatureFilter) ([]*feature.Feature, error) {
+	if types.ShouldForceWriter(ctx) {
+		return r.Repository.List(ctx, filter)
+	}
+	return []*feature.Feature{r.stale}, nil
 }
 
 func TestProductService(t *testing.T) {
@@ -50,8 +96,19 @@ func (s *ProductServiceSuite) SetupTest() {
 	s.commitmentRepo = testutil.NewInMemoryCommitmentStore()
 	s.commitmentRepo.Contracts = s.contractRepo
 	s.featureRepo = testutil.NewInMemoryFeatureStore()
+	s.lineItems = testutil.NewInMemorySubscriptionLineItemStore()
+	s.contractRepo.LineItems = s.lineItems
+	invoiceLines := testutil.NewInMemoryInvoiceLineItemStore()
+	invoices := testutil.NewInMemoryInvoiceStore()
+	invoices.SetLineItemStore(invoiceLines)
+	s.temporal = &productMoveTemporal{}
+	productTemporalService = func() temporalservice.TemporalService { return s.temporal }
 	log := logger.NewNoopLogger()
 	s.params = ServiceParams{
+		InvoiceRepo:              invoices,
+		InvoiceLineItemRepo:      invoiceLines,
+		CreditNoteRepo:           testutil.NewInMemoryCreditNoteStore(),
+		JournalRepo:              testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()),
 		ProductRepo:              testutil.NewInMemoryProductStore(),
 		PriceRepo:                s.priceRepo,
 		FeatureRepo:              s.featureRepo,
@@ -61,13 +118,17 @@ func (s *ProductServiceSuite) SetupTest() {
 		AddonRepo:                testutil.NewInMemoryAddonStore(),
 		MeterRepo:                testutil.NewInMemoryMeterStore(),
 		SubRepo:                  testutil.NewInMemorySubscriptionStore(),
-		SubscriptionLineItemRepo: testutil.NewInMemorySubscriptionLineItemStore(),
+		SubscriptionLineItemRepo: s.lineItems,
 		SettingsRepo:             testutil.NewInMemorySettingsStore(),
 		Logger:                   log,
 		DB:                       testutil.NewMockPostgresClient(log),
 	}
 	s.productService = NewProductService(s.params)
 	s.priceService = NewPriceService(s.params).(*priceService)
+}
+
+func (s *ProductServiceSuite) TearDownTest() {
+	productTemporalService = temporalservice.GetGlobalTemporalService
 }
 
 func (s *ProductServiceSuite) createProduct(lookupKey string) *dto.ProductResponse {
@@ -573,4 +634,268 @@ func (s *ProductServiceSuite) TestPriceProductIsSetOnce() {
 	stored, err := s.priceRepo.Get(s.ctx, p.ID)
 	s.Require().NoError(err)
 	s.Equal(first.ID, stored.ProductID)
+}
+
+func onMeter(meterID string) func(*price.Price) {
+	return func(p *price.Price) { p.MeterID = meterID }
+}
+
+// seedContractSubscription puts the subscription in a contract, with a line item on each price.
+func (s *ProductServiceSuite) seedContractSubscription(subscriptionID string, priceIDs ...string) {
+	c := s.seedContract(types.ContractStatusActive)
+	s.Require().NoError(s.contractRepo.CreateAssociation(s.ctx, contract.NewAssociationBuilder(nil).
+		WithID("assoc_"+subscriptionID).
+		WithContractID(c.ID()).
+		WithEntityType(types.RevRecEntityTypeSubscription).
+		WithEntityID(subscriptionID).
+		WithStatus(types.StatusPublished).
+		Build()))
+	for _, priceID := range priceIDs {
+		s.Require().NoError(s.lineItems.Create(s.ctx, &subscription.SubscriptionLineItem{
+			ID:             "sli_" + priceID,
+			SubscriptionID: subscriptionID,
+			PriceID:        priceID,
+			EnvironmentID:  types.GetEnvironmentID(s.ctx),
+			BaseModel:      types.GetDefaultBaseModel(s.ctx),
+		}))
+	}
+}
+
+func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
+	oldID := s.createProduct("old").ID
+	newID := s.createProduct("new").ID
+
+	s.Run("assign saves the product on every item and starts one run", func() {
+		f := s.seedFeature("", types.StatusPublished)
+		p := s.seedPrice("")
+		c := s.seedCommitment("", "subs_assign")
+		req := dto.ProductItemsRequest{FeatureIDs: []string{f.ID}, PriceIDs: []string{p.ID}, CommitmentIDs: []string{c.ID}}
+
+		got, err := s.productService.AssignProduct(s.ctx, newID, req)
+		s.Require().NoError(err)
+		s.Equal("wf_1", got.WorkflowID)
+		s.Equal([]models.ProductMoveWorkflowInput{{
+			ProductID: newID, FeatureIDs: req.FeatureIDs, PriceIDs: req.PriceIDs, CommitmentIDs: req.CommitmentIDs,
+		}}, s.temporal.started)
+
+		savedFeature, err := s.featureRepo.Get(s.ctx, f.ID)
+		s.Require().NoError(err)
+		s.Equal(newID, savedFeature.ProductID)
+		savedPrice, err := s.priceRepo.Get(s.ctx, p.ID)
+		s.Require().NoError(err)
+		s.Equal(newID, savedPrice.ProductID)
+		savedCommitment, err := s.commitmentRepo.Get(s.ctx, c.ID)
+		s.Require().NoError(err)
+		s.Equal(newID, lo.FromPtr(savedCommitment.ProductID))
+	})
+
+	s.Run("change passes the old product to the run", func() {
+		s.temporal.started = nil
+		p := s.seedPrice(oldID)
+		_, err := s.productService.ChangeProduct(s.ctx, newID, dto.ProductItemsRequest{PriceIDs: []string{p.ID}})
+		s.Require().NoError(err)
+		s.Equal([]models.ProductMoveWorkflowInput{{ProductID: newID, FromProductID: oldID, PriceIDs: []string{p.ID}}}, s.temporal.started)
+	})
+
+	s.Run("a change already running is refused", func() {
+		s.temporal.err = ierr.NewError("running").Mark(ierr.ErrAlreadyExists)
+		defer func() { s.temporal.err = nil }()
+		_, err := s.productService.ChangeProduct(s.ctx, newID, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID}})
+		s.True(ierr.IsAlreadyExists(err))
+	})
+
+	s.temporal.started = nil
+	inContract := s.seedPrice(oldID, onMeter("meter_contract"))
+	version := s.seedPrice(oldID)
+	s.seedPrice(oldID, onSubscription("subs_contract", version.ID), func(p *price.Price) { p.ID = "price_override" })
+	s.seedContractSubscription("subs_contract", inContract.ID, "price_override")
+	contractFeature := s.seedFeature(oldID, types.StatusPublished)
+	contractFeature.MeterID = "meter_contract"
+	s.Require().NoError(s.featureRepo.Update(s.ctx, contractFeature))
+
+	refused := []struct {
+		name string
+		call func(context.Context, string, dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+		req  dto.ProductItemsRequest
+	}{
+		{"assign an item that has a product", s.productService.AssignProduct, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID}}},
+		{"change an item that has none", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice("").ID}}},
+		{"change two items at once", s.productService.ChangeProduct,
+			dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID, s.seedPrice(oldID).ID}}},
+		{"price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{inContract.ID}}},
+		{"price whose override is in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{version.ID}}},
+		{"feature with a price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{FeatureIDs: []string{contractFeature.ID}}},
+		{"commitment on a contract subscription", s.productService.ChangeProduct,
+			dto.ProductItemsRequest{CommitmentIDs: []string{s.seedCommitment(oldID, "subs_contract").ID}}},
+	}
+	for _, tt := range refused {
+		s.Run(tt.name, func() {
+			_, err := tt.call(s.ctx, newID, tt.req)
+			s.True(ierr.IsValidation(err), "got %v", err)
+			s.Empty(s.temporal.started)
+		})
+	}
+}
+
+func (s *ProductServiceSuite) TestMoveProductPrices() {
+	root := s.seedPrice("prod_old", onMeter("meter_1"))
+	version := s.seedPrice("prod_old", func(p *price.Price) {
+		p.ParentPriceID = root.ID
+		p.EndDate = lo.ToPtr(time.Now().Add(-time.Hour))
+	})
+	override := s.seedPrice("prod_third", onSubscription("subs_1", root.ID))
+	noProduct := s.seedPrice("", onMeter("meter_1"))
+	ownProduct := s.seedPrice("prod_third", onMeter("meter_1"))
+	otherMeter := s.seedPrice("prod_old", onMeter("meter_2"))
+	f := s.seedFeature("prod_new", types.StatusPublished)
+	f.MeterID = "meter_1"
+	s.Require().NoError(s.featureRepo.Update(s.ctx, f))
+
+	products := func(more ...string) map[string]string {
+		got := map[string]string{}
+		for _, id := range append(more, root.ID, version.ID, override.ID, noProduct.ID, ownProduct.ID, otherMeter.ID) {
+			p, err := s.priceRepo.Get(s.ctx, id)
+			s.Require().NoError(err)
+			got[id] = p.ProductID
+		}
+		return got
+	}
+
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_new", FromProductID: "prod_old", FeatureIDs: []string{f.ID},
+	}))
+	s.Equal(map[string]string{
+		root.ID: "prod_new", noProduct.ID: "prod_new",
+		version.ID: "prod_old", override.ID: "prod_third", ownProduct.ID: "prod_third", otherMeter.ID: "prod_old",
+	}, products(), "a feature moves its meter's prices that are on its old product or none")
+
+	s.Require().NoError(s.priceRepo.SetProduct(s.ctx, []string{root.ID}, "prod_next"))
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_next", FromProductID: "prod_new", PriceIDs: []string{root.ID},
+	}))
+	s.Equal(map[string]string{
+		root.ID: "prod_next", version.ID: "prod_next", override.ID: "prod_next",
+		noProduct.ID: "prod_new", ownProduct.ID: "prod_third", otherMeter.ID: "prod_old",
+	}, products(), "a price moves every version and override")
+
+	otherOverride := s.seedPrice("prod_next", onSubscription("subs_2", root.ID))
+	overrideVersion := s.seedPrice("prod_next", onSubscription("subs_1", root.ID))
+	s.Require().NoError(s.priceRepo.SetProduct(s.ctx, []string{override.ID}, "prod_override"))
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_override", FromProductID: "prod_next", PriceIDs: []string{override.ID},
+	}))
+	got := products(otherOverride.ID, overrideVersion.ID)
+	s.Equal("prod_override", got[override.ID])
+	s.Equal("prod_override", got[overrideVersion.ID], "an override moves its own versions")
+	s.Equal("prod_next", got[root.ID], "an override leaves its plan price")
+	s.Equal("prod_next", got[version.ID])
+	s.Equal("prod_next", got[otherOverride.ID], "an override leaves the other overrides")
+
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_stale", PriceIDs: []string{root.ID},
+	}))
+	s.Equal("prod_next", products()[version.ID], "a run leaves an item that was changed again since")
+
+	stale := *f
+	stale.ProductID = "prod_old"
+	s.Require().NoError(s.featureRepo.SetProduct(s.ctx, []string{f.ID}, "prod_fixed"))
+	s.params.FeatureRepo = staleFeatureRepo{Repository: s.featureRepo, stale: &stale}
+	s.Require().NoError(NewProductService(s.params).MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_fixed", FromProductID: "prod_new", FeatureIDs: []string{f.ID},
+	}))
+	s.Equal("prod_fixed", products()[noProduct.ID], "a second change moves the prices while the cache and the replica still show the first product")
+}
+
+func (s *ProductServiceSuite) TestMoveProductInvoicesAndJournal() {
+	p := s.seedPrice("prod_new")
+	c := s.seedCommitment("prod_new", "subs_1")
+
+	line := func(id string, priceID, commitmentID, subscriptionLineItemID string) *invoice.InvoiceLineItem {
+		return &invoice.InvoiceLineItem{
+			ID: id, InvoiceID: "inv_1", CustomerID: "cust_1", Currency: "usd", Amount: decimal.NewFromInt(100),
+			PriceID: lo.EmptyableToPtr(priceID), CommitmentID: lo.EmptyableToPtr(commitmentID),
+			SubscriptionLineItemID: lo.EmptyableToPtr(subscriptionLineItemID), ProductID: lo.ToPtr("prod_old"),
+			EnvironmentID: types.GetEnvironmentID(s.ctx), BaseModel: types.GetDefaultBaseModel(s.ctx),
+		}
+	}
+	lines := []*invoice.InvoiceLineItem{
+		line("line_price", p.ID, "", "sli_1"),
+		line("line_price_under_commitment", p.ID, c.ID, "sli_1"),
+		line("line_commitment", p.ID, c.ID, ""),
+		line("line_other_price", "price_other", "", "sli_2"),
+		line("line_zero", p.ID, "", "sli_1"),
+	}
+	lines[4].Amount = decimal.Zero
+	s.Require().NoError(s.params.InvoiceRepo.Create(s.ctx, &invoice.Invoice{
+		ID: "inv_1", CustomerID: "cust_1", Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
+		EnvironmentID: types.GetEnvironmentID(s.ctx), BaseModel: types.GetDefaultBaseModel(s.ctx),
+	}))
+	for _, l := range lines {
+		s.Require().NoError(s.params.InvoiceLineItemRepo.Create(s.ctx, l))
+	}
+	s.Require().NoError(s.params.CreditNoteRepo.Create(s.ctx, &creditnote.CreditNote{
+		ID: "cn_1", InvoiceID: "inv_1", EnvironmentID: types.GetEnvironmentID(s.ctx), BaseModel: types.GetDefaultBaseModel(s.ctx),
+	}))
+
+	post := func(id string, sourceType types.RevRecEntityType, sourceID, pobID string) {
+		var journalLines []*domainJournal.Line
+		for i, direction := range []types.JournalDirection{types.JournalDirectionDebit, types.JournalDirectionCredit} {
+			journalLines = append(journalLines, domainJournal.NewLineBuilder(nil).
+				WithID(fmt.Sprintf("%s_%d", id, i)).
+				WithAccount(types.LedgerAccountDeferredRevenue).
+				WithDirection(direction).
+				WithAmount(decimal.NewFromInt(100)).
+				WithProductID("prod_old").
+				WithPOBID(pobID).
+				WithInvoiceLineItemID("line_price").
+				Build())
+		}
+		s.Require().NoError(s.params.JournalRepo.CreateWithLines(s.ctx, domainJournal.NewBuilder(nil).
+			WithID(id).
+			WithSource(sourceType, sourceID).
+			WithEntryStatus(types.JournalEntryStatusFinalized).
+			WithLines(journalLines).
+			Build()))
+	}
+	post("entry_invoice", types.RevRecEntityTypeInvoice, "inv_1", "")
+	post("entry_credit_note", types.RevRecEntityTypeCreditNote, "cn_1", "")
+	post("entry_contract", types.RevRecEntityTypeInvoice, "inv_1", "pob_1")
+	post("entry_other_source", types.RevRecEntityTypeInvoice, "inv_2", "")
+
+	lineProducts := func() map[string]string {
+		got := map[string]string{}
+		for _, l := range lines {
+			saved, err := s.params.InvoiceLineItemRepo.Get(s.ctx, l.ID)
+			s.Require().NoError(err)
+			s.True(saved.Amount.Equal(l.Amount))
+			got[l.ID] = lo.FromPtr(saved.ProductID)
+		}
+		return got
+	}
+
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{ProductID: "prod_new", PriceIDs: []string{p.ID}}))
+	s.Equal(map[string]string{
+		"line_price": "prod_new", "line_price_under_commitment": "prod_new",
+		"line_commitment": "prod_old", "line_other_price": "prod_old", "line_zero": "prod_old",
+	}, lineProducts())
+
+	for id, want := range map[string]string{
+		"entry_invoice": "prod_new", "entry_credit_note": "prod_new", "entry_contract": "prod_old", "entry_other_source": "prod_old",
+	} {
+		entry, err := s.params.JournalRepo.Get(s.ctx, id)
+		s.Require().NoError(err)
+		for _, l := range entry.Lines() {
+			s.Equal(want, l.ProductID(), id)
+			s.True(l.Amount().Equal(decimal.NewFromInt(100)))
+		}
+	}
+
+	// The commitment still shows its old product, as when the run starts before the request commits.
+	s.Require().NoError(s.productService.MoveProduct(s.ctx, models.ProductMoveWorkflowInput{
+		ProductID: "prod_commitment", FromProductID: "prod_new", CommitmentIDs: []string{c.ID},
+	}))
+	s.Equal(map[string]string{
+		"line_price": "prod_new", "line_price_under_commitment": "prod_new",
+		"line_commitment": "prod_commitment", "line_other_price": "prod_old", "line_zero": "prod_old",
+	}, lineProducts())
 }

@@ -307,6 +307,23 @@ func (s *ARREventsSuite) TestBulkEventsStartWorkflow() {
 	}
 }
 
+func (s *ARREventsSuite) TestStartProductCompute() {
+	s.Require().NoError(s.svc.StartProductCompute(s.GetContext(), "prod_1", "run_1"))
+	s.Empty(s.temporalSvc.calls, "ARR is off")
+
+	s.enableARR(3)
+	s.Require().NoError(s.svc.StartProductCompute(s.GetContext(), "prod_1", "run_1"))
+	s.Require().Len(s.temporalSvc.calls, 1)
+	s.Equal("arr-compute-run_1", s.temporalSvc.calls[0].opts.ID)
+	s.Equal(models.ARRComputeInput{
+		TenantID:       types.GetTenantID(s.GetContext()),
+		EnvironmentID:  types.GetEnvironmentID(s.GetContext()),
+		Scope:          types.ARRComputeScopeProduct,
+		ScopeID:        "prod_1",
+		ARRCalcVersion: 3,
+	}, s.temporalSvc.calls[0].input)
+}
+
 func (s *ARREventsSuite) TestErrorHandlingAndIdempotency() {
 	s.enableARR(1)
 

@@ -141,6 +141,29 @@ func (s *InMemoryJournalStore) UpdatePreviewLines(ctx context.Context, entryID s
 	return s.InMemoryStore.Update(ctx, entryID, journal.NewBuilder(e).WithLines(updated).Build())
 }
 
+func (s *InMemoryJournalStore) SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error {
+	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !s.owned(ctx, e.ID()) || !lo.Contains(sourceIDs, e.SourceEntityID()) {
+			continue
+		}
+		var lines []*journal.Line
+		for _, l := range e.Lines() {
+			if l.POBID() == "" && lo.Contains(invoiceLineItemIDs, l.InvoiceLineItemID()) {
+				l = journal.NewLineBuilder(l).WithProductID(productID).Build()
+			}
+			lines = append(lines, l)
+		}
+		if err := s.InMemoryStore.Update(ctx, e.ID(), journal.NewBuilder(e).WithLines(lines).Build()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {
 	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
 	if err != nil {

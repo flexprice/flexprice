@@ -219,3 +219,11 @@ func (s *arrService) startARRComputeForEvent(ctx context.Context, eventID string
 	_, err = s.startARRComputeWorkflow(ctx, "arr-compute-"+eventID, enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY, input)
 	return err
 }
+
+func (s *arrService) StartProductCompute(ctx context.Context, productID, runID string) error {
+	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	if err != nil || !enabled {
+		return err
+	}
+	return s.startARRComputeForEvent(ctx, runID, types.ARRComputeScopeProduct, productID)
+}
