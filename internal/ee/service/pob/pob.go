@@ -239,10 +239,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto
 
 	earned := make([]map[string]decimal.Decimal, len(req.AsOfs))
 	for i := range earned {
-		earned[i] = make(map[string]decimal.Decimal, len(pobs))
-		for _, p := range pobs {
-			earned[i][p.ID()] = decimal.Zero
-		}
+		earned[i] = lo.SliceToMap(pobs, func(p *domainPOB.PerformanceObligation) (string, decimal.Decimal) { return p.ID(), decimal.Zero })
 	}
 	if len(pobs) == 0 || len(req.AsOfs) == 0 {
 		return earned, nil
