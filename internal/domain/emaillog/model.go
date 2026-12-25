@@ -48,6 +48,12 @@ type EmailLog struct {
 	Attachments []string `json:"attachments,omitempty"`
 	// AnsweredEmailLogID is the thread message a console reply answers.
 	AnsweredEmailLogID *string `json:"answered_email_log_id,omitempty"`
+	// NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.
+	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	// PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and
+	// PendingProviderThreadCursor the page of it to read next.
+	PendingProviderThreadID     *string `json:"pending_provider_thread_id,omitempty"`
+	PendingProviderThreadCursor *string `json:"pending_provider_thread_cursor,omitempty"`
 	types.BaseModel
 }
 
@@ -84,6 +90,10 @@ func FromEnt(e *ent.EmailLog) *EmailLog {
 		BodyText:           e.BodyText,
 		Attachments:        e.Attachments,
 		AnsweredEmailLogID: e.AnsweredEmailLogID,
+		NextAttemptAt:      e.NextAttemptAt,
+
+		PendingProviderThreadID:     e.PendingProviderThreadID,
+		PendingProviderThreadCursor: e.PendingProviderThreadCursor,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

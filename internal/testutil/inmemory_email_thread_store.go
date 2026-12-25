@@ -3,29 +3,24 @@ package testutil
 import (
 	"context"
 	"sort"
-	"strings"
 	"sync"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
-// InMemoryEmailThreadStore implements emailthread.Repository for tests, reading thread messages from logs. The methods
-// that join connections or walk the console reply chain are not emulated: they return ErrNotImplemented and are
-// covered by the real-Postgres tests in internal/repository/ent and internal/ee/service.
+// InMemoryEmailThreadStore implements emailthread.Repository for tests.
 type InMemoryEmailThreadStore struct {
 	mu      sync.Mutex
 	threads map[string]*emailthread.EmailThread
-	logs    *InMemoryEmailLogStore
 }
 
-func NewInMemoryEmailThreadStore(logs *InMemoryEmailLogStore) *InMemoryEmailThreadStore {
-	s := &InMemoryEmailThreadStore{logs: logs}
+// NewInMemoryEmailThreadStore returns an empty store; the email log store is not needed and kept for callers.
+func NewInMemoryEmailThreadStore(_ *InMemoryEmailLogStore) *InMemoryEmailThreadStore {
+	s := &InMemoryEmailThreadStore{}
 	s.Clear()
 	return s
 }
@@ -41,190 +36,112 @@ func threadInScope(ctx context.Context, tenantID, environmentID string) bool {
 	return tenantID == types.GetTenantID(ctx) && environmentID == types.GetEnvironmentID(ctx)
 }
 
-func (s *InMemoryEmailThreadStore) UpsertForProviderThread(ctx context.Context, t *emailthread.EmailThread) (string, error) {
+// Create refuses a second live thread for a connection's provider thread, as the partial unique index does.
+func (s *InMemoryEmailThreadStore) Create(ctx context.Context, t *emailthread.EmailThread) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if t.EnvironmentID == "" {
+		t.EnvironmentID = types.GetEnvironmentID(ctx)
+	}
+	if _, ok := s.threads[t.ID]; ok {
+		return ierr.NewError("email thread already exists").Mark(ierr.ErrAlreadyExists)
+	}
 	for _, cur := range s.threads {
-		if threadInScope(ctx, cur.TenantID, cur.EnvironmentID) && cur.Status == types.StatusPublished &&
-			cur.ConnectionID != nil && t.ConnectionID != nil && *cur.ConnectionID == *t.ConnectionID &&
-			cur.ProviderThreadID == t.ProviderThreadID {
-			cur.LastMessageAt = laterOf(cur.LastMessageAt, t.LastMessageAt)
-			cur.UpdatedAt = clock.Now()
-			return cur.ID, nil
+		if cur.TenantID == t.TenantID && cur.EnvironmentID == t.EnvironmentID && cur.Status == types.StatusPublished &&
+			t.Status == types.StatusPublished && cur.ConnectionID != nil && t.ConnectionID != nil &&
+			*cur.ConnectionID == *t.ConnectionID && cur.ProviderThreadID == t.ProviderThreadID {
+			return ierr.NewError("provider thread already recorded").Mark(ierr.ErrAlreadyExists)
 		}
 	}
-	next := *t
-	next.EnvironmentID = types.GetEnvironmentID(ctx)
-	next.BaseModel = types.GetDefaultBaseModel(ctx)
-	s.threads[next.ID] = &next
-	return next.ID, nil
-}
-
-func (s *InMemoryEmailThreadStore) CloseForEntity(ctx context.Context, entityType types.SystemEntityType, entityID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, t := range s.threads {
-		if !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.Status != types.StatusPublished ||
-			t.EntityType != entityType || t.EntityID != entityID || t.ThreadStatus == types.EmailThreadStatusClosed {
-			continue
-		}
-		t.ThreadStatus, t.UpdatedAt = types.EmailThreadStatusClosed, clock.Now()
-	}
+	stored := *t
+	s.threads[t.ID] = &stored
 	return nil
 }
 
-func (s *InMemoryEmailThreadStore) TouchLastMessageAt(ctx context.Context, threadID string, at time.Time) error {
+// Get returns a copy of the thread of the tenant and environment in ctx, archived or not.
+func (s *InMemoryEmailThreadStore) Get(ctx context.Context, id string) (*emailthread.EmailThread, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.threads[threadID]
+	t, ok := s.threads[id]
 	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		return errThreadNotFound()
+		return nil, ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
 	}
-	t.LastMessageAt = laterOf(t.LastMessageAt, &at)
-	t.UpdatedAt = clock.Now()
+	cp := *t
+	return &cp, nil
+}
+
+func (s *InMemoryEmailThreadStore) GetForUpdate(ctx context.Context, id string) (*emailthread.EmailThread, error) {
+	return s.Get(ctx, id)
+}
+
+// Update saves the fields the Postgres repository saves.
+func (s *InMemoryEmailThreadStore) Update(ctx context.Context, t *emailthread.EmailThread) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.threads[t.ID]
+	if !ok || !threadInScope(ctx, cur.TenantID, cur.EnvironmentID) {
+		return ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
+	}
+	next := *cur
+	next.Subject, next.ThreadStatus, next.LastMessageAt = t.Subject, t.ThreadStatus, t.LastMessageAt
+	next.AwaitingReply, next.LastExchangeAt = t.AwaitingReply, t.LastExchangeAt
+	if t.Status != "" {
+		next.Status = t.Status
+	}
+	next.UpdatedAt, next.UpdatedBy = clock.Now(), types.GetUserID(ctx)
+	s.threads[t.ID] = &next
 	return nil
 }
 
-func (s *InMemoryEmailThreadStore) GetInvoiceID(ctx context.Context, threadID string) (string, error) {
+func (s *InMemoryEmailThreadStore) List(ctx context.Context, filter *types.EmailThreadFilter) ([]*emailthread.EmailThread, error) {
+	if filter == nil {
+		filter = types.NewEmailThreadFilter()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.threads[threadID]
-	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.EntityType != types.SystemEntityTypeInvoice {
-		return "", errThreadNotFound()
-	}
-	return t.EntityID, nil
-}
-
-// RecomputeReplyState applies the repository's rule to the thread's live messages, ordered as the repository orders
-// them.
-func (s *InMemoryEmailThreadStore) RecomputeReplyState(ctx context.Context, threadID, mailbox string) error {
-	messages := s.logs.threadMessages(ctx, threadID)
-	var customer *emaillog.EmailLog
-	for _, m := range messages {
-		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) {
-			customer = m
-		}
-	}
-	awaiting := customer != nil
-	var at *time.Time
-	if customer != nil {
-		at = customer.SentAt
-	}
-	for _, m := range messages {
-		covers := s.answerCovers(ctx, threadID, m)
-		if covers == nil {
-			continue
-		}
-		at = laterOf(at, m.SentAt)
-		if customer != nil && !s.logs.writtenBefore(covers, customer) {
-			awaiting = false
-		}
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.threads[threadID]
-	if !ok || !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
-		return errThreadNotFound()
-	}
-	if t.AwaitingReply != awaiting || !sameTime(t.LastExchangeAt, at) {
-		t.AwaitingReply, t.LastExchangeAt, t.UpdatedAt = awaiting, at, clock.Now()
-	}
-	return nil
-}
-
-// answerCovers returns the message up to which m answers the customer: m itself for a mailbox answer not held for a
-// console reply, the message a sent console reply answered, or nil for anything else.
-func (s *InMemoryEmailThreadStore) answerCovers(ctx context.Context, threadID string, m *emaillog.EmailLog) *emaillog.EmailLog {
-	switch {
-	case m.Direction == types.EmailDirectionOutbound && m.Trigger == types.EmailTriggerExternal:
-		if m.Metadata[emaillog.MetaHeldForConsoleReply] == "true" {
-			return nil
-		}
-		return m
-	case m.TemplateKey == types.EmailTemplateDunningReply && m.DeliveryStatus == types.EmailDeliveryStatusSent:
-		answered := s.logs.threadLog(ctx, threadID, lo.FromPtr(m.AnsweredEmailLogID))
-		if answered == nil || answered.SentAt == nil {
-			return nil
-		}
-		return answered
-	}
-	return nil
-}
-
-func (s *InMemoryEmailThreadStore) ListByInvoice(ctx context.Context, invoiceID string) ([]*emailthread.ThreadWithMessages, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []*emailthread.ThreadWithMessages
+	var out []*emailthread.EmailThread
 	for _, t := range s.threads {
-		if !threadInScope(ctx, t.TenantID, t.EnvironmentID) || t.Status != types.StatusPublished ||
-			t.EntityType != types.SystemEntityTypeInvoice || t.EntityID != invoiceID {
-			continue
+		if threadMatches(ctx, t, filter) {
+			cp := *t
+			out = append(out, &cp)
 		}
-		copied := *t
-		out = append(out, &emailthread.ThreadWithMessages{Thread: &copied, Messages: s.logs.threadMessages(ctx, t.ID)})
 	}
+	desc := filter.GetOrder() != types.OrderAsc
 	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].Thread.LastMessageAt, out[j].Thread.LastMessageAt
-		if a == nil || b == nil {
-			return b == nil && a != nil
+		a, b := out[i].CreatedAt, out[j].CreatedAt
+		if filter.GetSort() == "updated_at" {
+			a, b = out[i].UpdatedAt, out[j].UpdatedAt
 		}
-		return a.After(*b)
+		if !a.Equal(b) {
+			return a.After(b) == desc
+		}
+		return (out[i].ID > out[j].ID) == desc
 	})
+	if !filter.IsUnlimited() {
+		out = lo.Slice(out, filter.GetOffset(), filter.GetOffset()+filter.GetLimit())
+	}
 	return out, nil
 }
 
-// InboundSince orders by the answered message even once it is archived, as the repository does; only live inbound
-// messages count.
-func (s *InMemoryEmailThreadStore) InboundSince(ctx context.Context, threadID, answeredID, mailbox string) (bool, error) {
-	answered := s.logs.threadLog(ctx, threadID, answeredID)
-	if answered != nil && answered.SentAt == nil {
-		answered = nil
+func (s *InMemoryEmailThreadStore) Count(ctx context.Context, filter *types.EmailThreadFilter) (int, error) {
+	if filter == nil {
+		filter = types.NewEmailThreadFilter()
 	}
-	for _, m := range s.logs.threadMessages(ctx, threadID) {
-		if m.Direction == types.EmailDirectionInbound && !strings.EqualFold(m.FromAddress, mailbox) &&
-			(answered == nil || s.logs.writtenBefore(answered, m)) {
-			return true, nil
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return lo.CountBy(lo.Values(s.threads), func(t *emailthread.EmailThread) bool { return threadMatches(ctx, t, filter) }), nil
+}
+
+func threadMatches(ctx context.Context, t *emailthread.EmailThread, f *types.EmailThreadFilter) bool {
+	if !f.AcrossTenants && !threadInScope(ctx, t.TenantID, t.EnvironmentID) {
+		return false
 	}
-	return false, nil
-}
-
-// GetReplyTarget needs the thread's mailbox from connections; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) GetReplyTarget(context.Context, string, string) (*emailthread.ReplyTarget, error) {
-	return nil, notEmulated()
-}
-
-// FindByGrant needs the grant's connections; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) FindByGrant(context.Context, string, string) ([]*emailthread.GrantThreadMatch, error) {
-	return nil, notEmulated()
-}
-
-// UnmatchedGrantThread needs the grant's connections and email logs; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) UnmatchedGrantThread(context.Context, string, string) (*emailthread.UnmatchedGrantThread, error) {
-	return nil, notEmulated()
-}
-
-// LatestUnrecordedMessage needs the console reply logs; it is covered by the real-Postgres tests.
-func (s *InMemoryEmailThreadStore) LatestUnrecordedMessage(context.Context, string, string, time.Time, time.Duration) (*emailthread.LatestMessage, error) {
-	return nil, notEmulated()
-}
-
-func errThreadNotFound() error {
-	return ierr.NewError("email thread not found").Mark(ierr.ErrNotFound)
-}
-
-func notEmulated() error {
-	return ierr.NewError("not supported by the in-memory email thread store").Mark(ierr.ErrNotImplemented)
-}
-
-func laterOf(a, b *time.Time) *time.Time {
-	if a == nil || (b != nil && b.After(*a)) {
-		return b
+	if string(t.Status) != lo.CoalesceOrEmpty(f.GetStatus(), string(types.StatusPublished)) {
+		return false
 	}
-	return a
-}
-
-func sameTime(a, b *time.Time) bool {
-	return (a == nil) == (b == nil) && (a == nil || a.Equal(*b))
+	if (f.EntityType != "" && t.EntityType != f.EntityType) || (f.Provider != "" && t.Provider != f.Provider) {
+		return false
+	}
+	return matchesAny(f.EntityIDs, t.EntityID) && matchesAny(f.ThreadIDs, t.ID) && matchesAnyPtr(f.ConnectionIDs, t.ConnectionID) &&
+		matchesAny(f.ProviderThreadIDs, t.ProviderThreadID) && matchesAny(f.ThreadStatuses, t.ThreadStatus)
 }

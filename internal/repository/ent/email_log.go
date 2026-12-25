@@ -2,7 +2,6 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/internal/clock"
 	domainEmailLog "github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -79,7 +79,10 @@ func (r *emailLogRepository) Create(ctx context.Context, e *domainEmailLog.Email
 		SetNillableConnectionID(e.ConnectionID).
 		SetNillableFromName(e.FromName).
 		SetNillableBodyText(e.BodyText).
-		SetNillableAnsweredEmailLogID(e.AnsweredEmailLogID)
+		SetNillableAnsweredEmailLogID(e.AnsweredEmailLogID).
+		SetNillableNextAttemptAt(e.NextAttemptAt).
+		SetNillablePendingProviderThreadID(e.PendingProviderThreadID).
+		SetNillablePendingProviderThreadCursor(e.PendingProviderThreadCursor)
 	if e.Attachments != nil {
 		create = create.SetAttachments(e.Attachments)
 	}
@@ -98,6 +101,11 @@ func (r *emailLogRepository) Create(ctx context.Context, e *domainEmailLog.Email
 				return ierr.WithError(err).
 					WithHint("An email with this idempotency key already exists").
 					WithReportableDetails(map[string]any{"idempotency_key": lo.FromPtr(e.IdempotencyKey)}).
+					Mark(ierr.ErrAlreadyExists)
+			case schema.Idx_email_log_provider_message:
+				return ierr.WithError(err).
+					WithHint("This provider message is already stored").
+					WithReportableDetails(map[string]any{"provider_message_id": lo.FromPtr(e.ProviderMessageID)}).
 					Mark(ierr.ErrAlreadyExists)
 			}
 		}
@@ -194,42 +202,10 @@ func (r *emailLogRepository) GetForUpdate(ctx context.Context, id string) (*doma
 }
 
 func (r *emailLogRepository) Update(ctx context.Context, e *domainEmailLog.EmailLog) error {
-	span := StartRepositorySpan(ctx, "email_log", "update", map[string]interface{}{"email_log_id": e.ID})
+	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "update", map[string]interface{}{"email_log_id": e.ID})
 	defer FinishSpan(span)
 
-	update := r.client.Writer(ctx).EmailLog.UpdateOneID(e.ID).
-		Where(
-			emaillog.TenantID(types.GetTenantID(ctx)),
-			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
-		).
-		SetNillableProviderMessageID(e.ProviderMessageID).
-		SetDeliveryStatus(e.DeliveryStatus).
-		SetNillableStatusReason(e.StatusReason).
-		SetNillableSentAt(e.SentAt).
-		SetNillableDeliveredAt(e.DeliveredAt).
-		SetMetadata(e.Metadata).
-		SetNillableEmailThreadID(e.EmailThreadID).
-		SetNillableFromName(e.FromName).
-		SetNillableBodyText(e.BodyText).
-		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx))
-	if e.Attachments != nil {
-		update = update.SetAttachments(e.Attachments)
-	}
-	_, err := update.Save(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return r.notFoundOrDatabase(err, "Email log was not found", map[string]any{"email_log_id": e.ID})
-	}
-	SetSpanSuccess(span)
-	return nil
-}
-
-func (r *emailLogRepository) SwitchSender(ctx context.Context, e *domainEmailLog.EmailLog) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "switch_sender", map[string]interface{}{"email_log_id": e.ID})
-	defer FinishSpan(span)
-
-	update := r.client.Writer(ctx).EmailLog.UpdateOneID(e.ID).
+	u := r.client.Writer(ctx).EmailLog.UpdateOneID(e.ID).
 		Where(
 			emaillog.TenantID(types.GetTenantID(ctx)),
 			emaillog.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -237,21 +213,47 @@ func (r *emailLogRepository) SwitchSender(ctx context.Context, e *domainEmailLog
 		SetProvider(e.Provider).
 		SetFromAddress(e.FromAddress).
 		SetReplyTo(e.ReplyTo).
+		SetTemplateKey(e.TemplateKey).
+		SetTrigger(e.Trigger).
+		SetDirection(lo.CoalesceOrEmpty(e.Direction, types.EmailDirectionOutbound)).
+		SetDeliveryStatus(e.DeliveryStatus).
 		SetMetadata(e.Metadata).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
-	if e.ConnectionID == nil {
-		update = update.ClearConnectionID()
-	} else {
-		update = update.SetConnectionID(*e.ConnectionID)
+	if e.Status != "" {
+		u.SetStatus(string(e.Status))
 	}
-	_, err := update.Save(ctx)
-	if err != nil {
+	setOrClearField(e.ProviderMessageID, u.SetProviderMessageID, u.ClearProviderMessageID)
+	setOrClearField(e.StatusReason, u.SetStatusReason, u.ClearStatusReason)
+	setOrClearField(e.SentAt, u.SetSentAt, u.ClearSentAt)
+	setOrClearField(e.DeliveredAt, u.SetDeliveredAt, u.ClearDeliveredAt)
+	setOrClearField(e.EmailThreadID, u.SetEmailThreadID, u.ClearEmailThreadID)
+	setOrClearField(e.ConnectionID, u.SetConnectionID, u.ClearConnectionID)
+	setOrClearField(e.FromName, u.SetFromName, u.ClearFromName)
+	setOrClearField(e.BodyText, u.SetBodyText, u.ClearBodyText)
+	setOrClearField(e.NextAttemptAt, u.SetNextAttemptAt, u.ClearNextAttemptAt)
+	setOrClearField(e.PendingProviderThreadID, u.SetPendingProviderThreadID, u.ClearPendingProviderThreadID)
+	setOrClearField(e.PendingProviderThreadCursor, u.SetPendingProviderThreadCursor, u.ClearPendingProviderThreadCursor)
+	if e.Attachments == nil {
+		u.ClearAttachments()
+	} else {
+		u.SetAttachments(e.Attachments)
+	}
+	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
 		return r.notFoundOrDatabase(err, "Email log was not found", map[string]any{"email_log_id": e.ID})
 	}
 	SetSpanSuccess(span)
 	return nil
+}
+
+// setOrClearField sets an optional column to v, or clears it when v is nil.
+func setOrClearField[T any, R any](v *T, set func(T) R, clear func() R) {
+	if v != nil {
+		set(*v)
+		return
+	}
+	clear()
 }
 
 func (r *emailLogRepository) List(ctx context.Context, filter *types.EmailLogFilter) ([]*domainEmailLog.EmailLog, error) {
@@ -261,8 +263,10 @@ func (r *emailLogRepository) List(ctx context.Context, filter *types.EmailLogFil
 	span := StartRepositorySpan(ctx, "email_log", "list", map[string]interface{}{"filter": filter})
 	defer FinishSpan(span)
 
-	query := r.queryOpts.applyEntityQueryOptions(filter, r.client.Reader(ctx).EmailLog.Query())
-	query = ApplyQueryOptions(ctx, query, filter, r.queryOpts)
+	query := r.applyScope(ctx, filter, r.client.Reader(ctx).EmailLog.Query())
+	query = r.queryOpts.applyEntityQueryOptions(filter, query)
+	query = ApplySorting(query, filter, r.queryOpts)
+	query = ApplyPagination(query, filter, r.queryOpts)
 
 	rows, err := query.All(ctx)
 	if err != nil {
@@ -283,7 +287,7 @@ func (r *emailLogRepository) Count(ctx context.Context, filter *types.EmailLogFi
 	span := StartRepositorySpan(ctx, "email_log", "count", map[string]interface{}{"filter": filter})
 	defer FinishSpan(span)
 
-	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).EmailLog.Query(), filter, r.queryOpts)
+	query := r.applyScope(ctx, filter, r.client.Reader(ctx).EmailLog.Query())
 	query = r.queryOpts.applyEntityQueryOptions(filter, query)
 
 	count, err := query.Count(ctx)
@@ -326,6 +330,7 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 	span := StartRepositorySpan(ctx, "email_log", "list_queued", map[string]interface{}{"limit": limit})
 	defer FinishSpan(span)
 
+	now := clock.Now()
 	rows, err := r.client.Reader(ctx).EmailLog.Query().
 		Where(
 			emaillog.TenantID(types.GetTenantID(ctx)),
@@ -336,18 +341,14 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 			// A console reply is sent and recorded by its request, which owns its log; one left queued may have gone
 			// out, and the dispatcher has no composer for it.
 			emaillog.TemplateKeyNEQ(types.EmailTemplateDunningReply),
-			// A mailbox email waiting out a rate limit is left out, so a long wait cannot fill every batch and hold
-			// back ready emails behind it. It comes back once its wait ends, once it is a day old (so the 24-hour send
-			// deadline still fails it), or once its mailbox is no longer usable, so it can fall back to the shared sender.
-			func(s *sql.Selector) {
-				s.Where(sql.ExprP(fmt.Sprintf(
-					`NOT (COALESCE(NULLIF(%[1]s->>'nylas_retry_not_before', ''), '-infinity')::timestamptz > now() AND %[2]s > now() - interval '24 hours'
-					  AND EXISTS (SELECT 1 FROM connections c WHERE c.id = %[5]s AND c.tenant_id = %[3]s
-					    AND c.environment_id = %[4]s AND c.provider_type = 'nylas' AND c.status = 'published'
-					    AND COALESCE(c.metadata->>'sender_status', '') <> 'reauth_required'))`,
-					s.C(emaillog.FieldMetadata), s.C(emaillog.FieldCreatedAt), s.C(emaillog.FieldTenantID), s.C(emaillog.FieldEnvironmentID),
-					s.C(emaillog.FieldConnectionID))))
-			},
+			// An email waiting out a rate limit is left out, so a long wait cannot fill every batch and hold back ready
+			// emails behind it. It comes back once its wait ends, or once it is a day old so the 24-hour send deadline
+			// still fails it.
+			emaillog.Or(
+				emaillog.NextAttemptAtIsNil(),
+				emaillog.NextAttemptAtLTE(now),
+				emaillog.CreatedAtLTE(now.Add(-24*time.Hour)),
+			),
 		).
 		Order(
 			func(s *sql.Selector) {
@@ -368,257 +369,16 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 	return domainEmailLog.FromEntList(rows), nil
 }
 
-func (r *emailLogRepository) RecordThreadMessage(ctx context.Context, e *domainEmailLog.EmailLog) (string, bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "record_thread_message", map[string]interface{}{"email_thread_id": lo.FromPtr(e.EmailThreadID)})
-	defer FinishSpan(span)
-
-	id, recorded, err := r.recordThreadMessage(ctx, e)
-	if err != nil {
-		SetSpanError(span, err)
-		return "", false, err
+// applyScope keeps the tenant and environment in ctx unless the filter reads across tenants, and published emails
+// unless it asks for any status or names one.
+func (r *emailLogRepository) applyScope(ctx context.Context, f *types.EmailLogFilter, query EmailLogQuery) EmailLogQuery {
+	if !f.AcrossTenants {
+		query = r.queryOpts.ApplyEnvironmentFilter(ctx, r.queryOpts.ApplyTenantFilter(ctx, query))
 	}
-	SetSpanSuccess(span)
-	return id, recorded, nil
-}
-
-func (r *emailLogRepository) recordThreadMessage(ctx context.Context, e *domainEmailLog.EmailLog) (string, bool, error) {
-	threadID, providerMessageID := lo.FromPtr(e.EmailThreadID), lo.FromPtr(e.ProviderMessageID)
-	if existing, err := r.threadMessageID(ctx, threadID, providerMessageID); err == nil {
-		return existing, false, nil
-	} else if !ierr.IsNotFound(err) {
-		return "", false, err
+	if !f.AnyStatus {
+		query = r.queryOpts.ApplyStatusFilter(query, f.GetStatus())
 	}
-
-	to, err := json.Marshal(e.ToAddresses)
-	if err != nil {
-		return "", false, ierr.WithError(err).WithHint("Failed to record the email").Mark(ierr.ErrValidation)
-	}
-	var attachments []byte
-	if len(e.Attachments) > 0 {
-		if attachments, err = json.Marshal(e.Attachments); err != nil {
-			return "", false, ierr.WithError(err).WithHint("Failed to record the email").Mark(ierr.ErrValidation)
-		}
-	}
-	// Created with the statement's own clock, so messages recorded in one transaction keep their recording order.
-	res, err := r.client.Writer(ctx).ExecContext(ctx, `
-		INSERT INTO email_logs (id, tenant_id, environment_id, status, entity_type, entity_id, customer_id, template_key,
-		                        trigger, from_address, reply_to, to_addresses, subject, provider, provider_message_id,
-		                        delivery_status, sent_at, direction, email_thread_id, connection_id, from_name, body_text,
-		                        attachments, metadata, created_at, updated_at, created_by, updated_by)
-		VALUES ($1, $2, $3, 'published', $4, $5, $6, $7, $8, lower($9), lower($10), $11, $12, $13, NULLIF($14, ''), $15, $16,
-		        $17, $18, NULLIF($19, ''), NULLIF($20, ''), $21, $22::jsonb, '{}', clock_timestamp(), clock_timestamp(), $23, $23)
-		ON CONFLICT DO NOTHING`,
-		e.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), e.EntityType, e.EntityID, e.CustomerID, e.TemplateKey,
-		e.Trigger, e.FromAddress, e.ReplyTo, to, e.Subject, e.Provider, providerMessageID,
-		e.DeliveryStatus, e.SentAt, e.Direction, threadID, lo.FromPtr(e.ConnectionID), lo.FromPtr(e.FromName), lo.FromPtr(e.BodyText),
-		nullableJSON(attachments), types.GetUserID(ctx))
-	if err != nil {
-		return "", false, dbError(err, "Failed to record the email")
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		return e.ID, true, nil
-	}
-	// A concurrent delivery of the same message won, or the provider message is stored outside this thread.
-	existing, err := r.threadMessageID(ctx, threadID, providerMessageID)
-	if err != nil && !ierr.IsNotFound(err) {
-		return "", false, err
-	}
-	return existing, false, nil
-}
-
-// threadMessageID returns the id of the thread's email with the provider message id, or ErrNotFound.
-func (r *emailLogRepository) threadMessageID(ctx context.Context, threadID, providerMessageID string) (string, error) {
-	if threadID == "" || providerMessageID == "" {
-		return "", ierr.NewError("no provider message").Mark(ierr.ErrNotFound)
-	}
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT id FROM email_logs
-		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND provider_message_id = $4 LIMIT 1`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, providerMessageID)
-	if err != nil {
-		return "", dbError(err, "Failed to read the email thread")
-	}
-	return scanOneString(rows, "Failed to read the email thread")
-}
-
-// MarkMessageSent rewrites the row's kind with its direction, since the stored copy was taken for the customer's.
-func (r *emailLogRepository) MarkMessageSent(ctx context.Context, threadID, providerMessageID, mailbox string) (bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "mark_thread_message_sent", map[string]interface{}{"email_thread_id": threadID})
-	defer FinishSpan(span)
-
-	res, err := r.client.Writer(ctx).ExecContext(ctx, `
-		UPDATE email_logs
-		SET direction = $6, template_key = $7, trigger = $8, delivery_status = $9, reply_to = lower($5),
-		    updated_at = clock_timestamp()
-		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND provider_message_id = $4
-		  AND direction = $10 AND lower(from_address) = lower($5)`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, providerMessageID, mailbox,
-		types.EmailDirectionOutbound, types.EmailTemplateMailboxMessage, types.EmailTriggerExternal, types.EmailDeliveryStatusSent,
-		types.EmailDirectionInbound)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to update the email")
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to update the email")
-	}
-	SetSpanSuccess(span)
-	return n > 0, nil
-}
-
-func (r *emailLogRepository) SupersedeMailboxCopy(ctx context.Context, threadID, providerMessageID, mailbox string) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "supersede_mailbox_copy", map[string]interface{}{"email_thread_id": threadID})
-	defer FinishSpan(span)
-
-	if _, err := r.client.Writer(ctx).ExecContext(ctx, `
-		UPDATE email_logs SET status = 'archived', provider_message_id = NULL, updated_at = clock_timestamp()
-		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND provider_message_id = $4
-		  AND trigger IN ($5, $6) AND lower(from_address) = lower($7)`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, providerMessageID,
-		types.EmailTriggerInbound, types.EmailTriggerExternal, mailbox); err != nil {
-		SetSpanError(span, err)
-		return dbError(err, "Failed to update the email thread")
-	}
-	SetSpanSuccess(span)
-	return nil
-}
-
-func (r *emailLogRepository) SetAnswerHeld(ctx context.Context, threadID, id string, held bool) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "set_thread_answer_held", map[string]interface{}{"email_thread_id": threadID, "held": held})
-	defer FinishSpan(span)
-
-	res, err := r.client.Writer(ctx).ExecContext(ctx, `
-		UPDATE email_logs
-		SET metadata = CASE WHEN $5 THEN coalesce(metadata, '{}'::jsonb) || jsonb_build_object($6::text, 'true')
-		                    ELSE metadata - $6::text END
-		WHERE tenant_id = $1 AND environment_id = $2 AND email_thread_id = $3 AND id = $4`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, id, held, domainEmailLog.MetaHeldForConsoleReply)
-	if err != nil {
-		SetSpanError(span, err)
-		return dbError(err, "Failed to update the email")
-	}
-	if err := requireRowAffected(res, "Email was not found in the thread"); err != nil {
-		SetSpanError(span, err)
-		return err
-	}
-	SetSpanSuccess(span)
-	return nil
-}
-
-// The console reply queries join email_threads only to tie a log to its invoice thread; they answer a question about
-// email logs, so they live here.
-
-func (r *emailLogRepository) ConsoleReplyInFlight(ctx context.Context, threadID string, window time.Duration) (bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "console_reply_in_flight", map[string]interface{}{"thread_id": threadID})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM email_logs l JOIN email_threads t
-			  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
-			WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND t.entity_type = 'invoice' AND l.entity_id = t.entity_id
-			  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
-			  AND l.email_thread_id = $3 AND l.created_at > now() - make_interval(secs => $4)
-			  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' IS DISTINCT FROM 'true')`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, window.Seconds())
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to check for a reply being sent")
-	}
-	inFlight, err := scanOneBool(rows, "Failed to check for a reply being sent")
-	if err != nil {
-		SetSpanError(span, err)
-		return false, err
-	}
-	SetSpanSuccess(span)
-	return inFlight, nil
-}
-
-func (r *emailLogRepository) UncertainConsoleAnswer(ctx context.Context, threadID string, window time.Duration) (string, bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "uncertain_console_answer", map[string]interface{}{"thread_id": threadID})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT COALESCE(l.answered_email_log_id, '') FROM email_logs l JOIN email_threads t
-		  ON t.id = $3 AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
-		WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.entity_type = 'invoice' AND t.entity_type = 'invoice' AND l.entity_id = t.entity_id
-		  AND l.template_key = 'dunning_reply' AND l.delivery_status = 'queued' AND l.status = 'published'
-		  AND l.email_thread_id = $3 AND l.created_at > now() - make_interval(secs => $4)
-		  AND l.metadata->>'`+domainEmailLog.MetaSendUncertain+`' = 'true'
-		ORDER BY l.created_at DESC LIMIT 1`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), threadID, window.Seconds())
-	if err != nil {
-		SetSpanError(span, err)
-		return "", false, dbError(err, "Failed to check for an uncertain reply")
-	}
-	answered, found := "", false
-	err = scanRows(rows, func() error {
-		found = true
-		return rows.Scan(&answered)
-	})
-	if err != nil {
-		SetSpanError(span, err)
-		return "", false, dbError(err, "Failed to check for an uncertain reply")
-	}
-	SetSpanSuccess(span)
-	return answered, found, nil
-}
-
-// ListUnrecordedThreads reads ids across tenants for a maintenance sweep, which must scope each follow-up to the
-// row's tenant and environment and join the root AGENTS.md Multi-tenancy list with its caller. Served by the
-// small partial index on the mark.
-func (r *emailLogRepository) ListUnrecordedThreads(ctx context.Context, limit int) ([]*domainEmailLog.EmailLog, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "list_unrecorded_threads", map[string]interface{}{"limit": limit})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).EmailLog.Query().
-		Where(
-			func(s *sql.Selector) {
-				s.Where(sql.ExprP(fmt.Sprintf("(%s ->> 'nylas_unrecorded_thread'::text) IS NOT NULL", s.C(emaillog.FieldMetadata))))
-			},
-			emaillog.ProviderEQ(types.EmailProviderNylas),
-			emaillog.Status(string(types.StatusPublished)),
-		).
-		Order(ent.Asc(emaillog.FieldUpdatedAt)).
-		Limit(limit).
-		Select(emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldEnvironmentID).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list mailbox emails to reconcile").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return domainEmailLog.FromEntList(rows), nil
-}
-
-// ListStalledConsoleReplies reads ids across tenants for a maintenance sweep, under the same rule as
-// ListUnrecordedThreads.
-func (r *emailLogRepository) ListStalledConsoleReplies(ctx context.Context, age time.Duration, limit int) ([]*domainEmailLog.EmailLog, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "email_log", "list_stalled_console_replies", map[string]interface{}{"limit": limit})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).EmailLog.Query().
-		Where(
-			emaillog.DeliveryStatus(types.EmailDeliveryStatusQueued),
-			emaillog.TemplateKey(types.EmailTemplateDunningReply),
-			emaillog.Status(string(types.StatusPublished)),
-			func(s *sql.Selector) {
-				s.Where(sql.ExprP(fmt.Sprintf("%s < now() - make_interval(secs => %f)", s.C(emaillog.FieldCreatedAt), age.Seconds())))
-				s.Where(sql.ExprP(fmt.Sprintf("%s->>'%s' IS DISTINCT FROM 'true'", s.C(emaillog.FieldMetadata), domainEmailLog.MetaSendUncertain)))
-			},
-		).
-		Order(ent.Asc(emaillog.FieldCreatedAt)).
-		Limit(limit).
-		Select(emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldEnvironmentID).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list stalled console replies").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return domainEmailLog.FromEntList(rows), nil
+	return query
 }
 
 func (r *emailLogRepository) notFoundOrDatabase(err error, hint string, details map[string]any) error {
@@ -692,7 +452,10 @@ func (o EmailLogQueryOptions) applyEntityQueryOptions(f *types.EmailLogFilter, q
 	if len(f.Triggers) > 0 {
 		query = query.Where(emaillog.TriggerIn(f.Triggers...))
 	}
-	query = query.Where(emaillog.DirectionEQ(f.GetDirection()))
+	if !f.AllDirections {
+		query = query.Where(emaillog.DirectionEQ(f.GetDirection()))
+	}
+	query = o.applyConversationOptions(f, query)
 	if f.TimeRangeFilter != nil {
 		if f.StartTime != nil {
 			query = query.Where(emaillog.CreatedAtGTE(*f.StartTime))
@@ -702,4 +465,48 @@ func (o EmailLogQueryOptions) applyEntityQueryOptions(f *types.EmailLogFilter, q
 		}
 	}
 	return query
+}
+
+// applyConversationOptions applies the filters services use to read conversations and their pending work.
+func (o EmailLogQueryOptions) applyConversationOptions(f *types.EmailLogFilter, query EmailLogQuery) EmailLogQuery {
+	if len(f.EmailThreadIDs) > 0 {
+		query = query.Where(emaillog.EmailThreadIDIn(f.EmailThreadIDs...))
+	}
+	if len(f.ConnectionIDs) > 0 {
+		query = query.Where(emaillog.ConnectionIDIn(f.ConnectionIDs...))
+	}
+	if len(f.TemplateKeys) > 0 {
+		query = query.Where(emaillog.TemplateKeyIn(f.TemplateKeys...))
+	}
+	if f.Provider != "" {
+		query = query.Where(emaillog.ProviderEQ(f.Provider))
+	}
+	if len(f.ProviderMessageIDs) > 0 {
+		query = query.Where(emaillog.ProviderMessageIDIn(f.ProviderMessageIDs...))
+	}
+	if f.SentOnly {
+		query = query.Where(emaillog.SentAtNotNil())
+	}
+	if f.HasPendingProviderThread {
+		query = query.Where(emaillog.PendingProviderThreadIDNotNil())
+	}
+	if len(f.PendingProviderThreadIDs) > 0 {
+		query = query.Where(emaillog.PendingProviderThreadIDIn(f.PendingProviderThreadIDs...))
+	}
+	for _, key := range f.MetadataTrue {
+		query = query.Where(metadataFlag(key, "="))
+	}
+	for _, key := range f.MetadataNotTrue {
+		query = query.Where(metadataFlag(key, "IS DISTINCT FROM"))
+	}
+	return query
+}
+
+// metadataFlag compares a metadata key with "true"; IS DISTINCT FROM also keeps rows without the key.
+func metadataFlag(key, op string) predicate.EmailLog {
+	return func(s *sql.Selector) {
+		s.Where(sql.P(func(b *sql.Builder) {
+			b.WriteString("(" + s.C(emaillog.FieldMetadata) + " ->> ").Arg(key).WriteString(") " + op + " 'true'")
+		}))
+	}
 }

@@ -662,14 +662,6 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 	return nil
 }
 
-// nullableJSON passes an empty document as SQL NULL.
-func nullableJSON(b []byte) interface{} {
-	if len(b) == 0 {
-		return nil
-	}
-	return string(b)
-}
-
 func (r *connectionRepository) Delete(ctx context.Context, c *domainConnection.Connection) error {
 	client := r.client.Writer(ctx)
 
