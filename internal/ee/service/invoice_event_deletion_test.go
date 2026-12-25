@@ -339,7 +339,7 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_RefusedWhileADeletionCoversT
 	err := s.paymentSvc.validateInvoicePaymentEligibility(s.GetContext(), inv, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   inv.ID,
-		Amount:          inv.AmountDue,
+		Amount:          decimal.NewNullDecimal(inv.AmountDue),
 		Currency:        inv.Currency,
 		ProcessPayment:  true,
 	})
@@ -356,7 +356,7 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_GatewayCollectedPaymentStill
 	err := s.paymentSvc.validateInvoicePaymentEligibility(s.GetContext(), inv, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   inv.ID,
-		Amount:          inv.AmountDue,
+		Amount:          decimal.NewNullDecimal(inv.AmountDue),
 		Currency:        inv.Currency,
 		ProcessPayment:  false,
 	})
@@ -425,7 +425,7 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTh
 	err := s.paymentSvc.validateInvoicePaymentEligibility(s.GetContext(), inv, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   inv.ID,
-		Amount:          inv.AmountDue,
+		Amount:          decimal.NewNullDecimal(inv.AmountDue),
 		Currency:        inv.Currency,
 	})
 

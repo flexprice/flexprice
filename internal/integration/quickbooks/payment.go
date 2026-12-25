@@ -76,22 +76,7 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 		return err
 	}
 
-	// Find invoice references in payment lines
-	var qbInvoiceID string
-	var paymentAmount float64
-	for _, line := range qbPayment.Line {
-		for _, txn := range line.LinkedTxn {
-			if txn.TxnType == "Invoice" {
-				qbInvoiceID = txn.TxnId
-				paymentAmount = line.Amount // Get actual payment amount
-				break
-			}
-		}
-		if qbInvoiceID != "" {
-			break
-		}
-	}
-
+	qbInvoiceID := firstLinkedInvoiceID(qbPayment)
 	if qbInvoiceID == "" {
 		s.logger.Debug(ctx, "no invoice linked to QuickBooks payment, skipping",
 			"quickbooks_payment_id", qbPaymentID)
@@ -118,16 +103,22 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 	s.logger.Info(ctx, "found Flexprice invoice for QuickBooks payment",
 		"flexprice_invoice_id", flexpriceInvoiceID,
 		"quickbooks_invoice_id", qbInvoiceID,
-		"quickbooks_payment_id", qbPaymentID,
-		"payment_amount", paymentAmount)
+		"quickbooks_payment_id", qbPaymentID)
 
-	amount := decimal.NewFromFloat(paymentAmount)
+	amount, allocationKnown := invoiceAllocation(qbPayment, qbInvoiceID)
 	applied := false
 	err = db.WithTx(ctx, func(txCtx context.Context) error {
 		if lockErr := db.LockWithWait(txCtx, postgres.LockRequest{Key: "quickbooks_payment:" + qbPayment.ID}); lockErr != nil {
 			return lockErr
 		}
-		created, createErr := s.createExternalPaymentRecord(txCtx, qbPayment, qbInvoiceID, invoiceMapping.ID, flexpriceInvoiceID, paymentService, invoiceService)
+		imported, importedErr := isImported(txCtx, qbPayment.ID, paymentService)
+		if importedErr != nil || imported {
+			return importedErr
+		}
+		if !allocationKnown {
+			return errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID)
+		}
+		created, createErr := s.createExternalPaymentRecord(txCtx, qbPayment, qbInvoiceID, invoiceMapping.ID, flexpriceInvoiceID, amount, paymentService, invoiceService)
 		if createErr != nil || !created {
 			return createErr
 		}
@@ -163,26 +154,7 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 // createExternalPaymentRecord records the QuickBooks payment as succeeded.
 // It must run under the payment lock and returns true only when this call
 // moved an unfinished payment to succeeded.
-func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPayment *PaymentResponse, qbInvoiceID, entityMappingID, invoiceID string, paymentService interfaces.PaymentService, invoiceService interfaces.InvoiceService) (bool, error) {
-	// Any row with this gateway ID was already processed.
-	filter := types.NewNoLimitPaymentFilter()
-	filter.GatewayPaymentID = &qbPayment.ID
-	listResp, err := paymentService.ListPayments(ctx, filter)
-	if err != nil {
-		return false, err
-	}
-	if listResp != nil && len(listResp.Items) > 0 {
-		return false, nil
-	}
-
-	// Extract actual payment amount from payment lines
-	var paymentAmount float64
-	for _, line := range qbPayment.Line {
-		paymentAmount += line.Amount
-	}
-
-	amount := decimal.NewFromFloat(paymentAmount)
-
+func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPayment *PaymentResponse, qbInvoiceID, entityMappingID, invoiceID string, amount decimal.Decimal, paymentService interfaces.PaymentService, invoiceService interfaces.InvoiceService) (bool, error) {
 	// Get invoice to get currency
 	invoiceResp, err := invoiceService.GetInvoice(ctx, invoiceID)
 	if err != nil {
@@ -206,7 +178,7 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 	createReq := &dto.CreatePaymentRequest{
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     invoiceID,
-		Amount:            amount,
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          invoiceResp.Currency,
 		PaymentMethodType: methodType,
 		ProcessPayment:    false, // Don't process - already succeeded in QuickBooks
@@ -276,6 +248,65 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 		"amount", amount)
 
 	return true, nil
+}
+
+// isImported reports whether a payment row already carries this QuickBooks payment ID.
+func isImported(ctx context.Context, qbPaymentID string, paymentService interfaces.PaymentService) (bool, error) {
+	filter := types.NewNoLimitPaymentFilter()
+	filter.GatewayPaymentID = &qbPaymentID
+	listResp, err := paymentService.ListPayments(ctx, filter)
+	if err != nil {
+		return false, err
+	}
+	return listResp != nil && len(listResp.Items) > 0, nil
+}
+
+// firstLinkedInvoiceID returns the first QuickBooks invoice the payment is applied to.
+func firstLinkedInvoiceID(qbPayment *PaymentResponse) string {
+	for _, line := range qbPayment.Line {
+		for _, txn := range line.LinkedTxn {
+			if txn.TxnType == "Invoice" {
+				return txn.TxnId
+			}
+		}
+	}
+	return ""
+}
+
+// invoiceAllocation returns the amount the payment applies to one QuickBooks invoice: the sum of the lines linked to
+// it. Lines for other invoices, credit memos and any unapplied remainder are not part of it. ok is false when a line
+// links the invoice together with other transactions, because QuickBooks gives one amount for the whole line.
+func invoiceAllocation(qbPayment *PaymentResponse, qbInvoiceID string) (decimal.Decimal, bool) {
+	allocated := decimal.Zero
+	for _, line := range qbPayment.Line {
+		linksInvoice := false
+		for _, txn := range line.LinkedTxn {
+			if txn.TxnType == "Invoice" && txn.TxnId == qbInvoiceID {
+				linksInvoice = true
+			}
+		}
+		if !linksInvoice {
+			continue
+		}
+		if len(line.LinkedTxn) > 1 {
+			return decimal.Zero, false
+		}
+		allocated = allocated.Add(decimal.NewFromFloat(line.Amount))
+	}
+	return allocated, true
+}
+
+// errUnknownInvoiceAllocation fails the webhook with a server error, so nothing is recorded and a later delivery can
+// still import the payment. Recording only part of it would mark it imported, and the dedupe on the QuickBooks payment
+// ID would drop the rest for good.
+func errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID string) error {
+	return ierr.NewError("QuickBooks payment line covers several transactions").
+		WithHint("Apply the QuickBooks payment to each invoice on its own line so its share of the invoice is known").
+		WithReportableDetails(map[string]interface{}{
+			"quickbooks_payment_id": qbPaymentID,
+			"quickbooks_invoice_id": qbInvoiceID,
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 // reconcileInvoiceWithExternalPayment reconciles an invoice with an external QuickBooks payment

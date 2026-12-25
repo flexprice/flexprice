@@ -2471,7 +2471,7 @@ func (s *invoiceService) autoChargeRazorpayInvoice(ctx context.Context, inv *inv
 		PaymentMethodType: token.Method,
 		PaymentMethodID:   token.GatewayMethodID,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeRazorpay),
-		Amount:            freshInv.AmountRemaining,
+		Amount:            decimal.NewNullDecimal(freshInv.AmountRemaining),
 		Currency:          freshInv.Currency,
 		PaymentTrigger:    types.PaymentTriggerInvoiceAutoCharge,
 	})

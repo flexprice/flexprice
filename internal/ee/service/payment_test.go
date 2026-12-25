@@ -115,7 +115,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentWithPaymentLink() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            decimal.NewFromFloat(100),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromFloat(100)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately
 	}
@@ -138,7 +138,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentLink_InitiatedStatus() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            decimal.NewFromInt(1000),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately to avoid Stripe calls
 	}
@@ -166,7 +166,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentLink_TaxIDCollection() {
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypePaymentLink,
 			PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-			Amount:            decimal.NewFromInt(1000),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 			Currency:          "usd",
 			ProcessPayment:    false, // Don't process immediately to avoid Stripe calls
 		}
@@ -234,7 +234,7 @@ func (s *PaymentServiceSuite) TestPaymentProcessor_PaymentLinkFlow() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            decimal.NewFromInt(1000),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately
 	}
@@ -502,7 +502,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 			DestinationType:   types.PaymentDestinationTypeCustomer,
 			DestinationID:     "cust_does_not_exist",
 			PaymentMethodType: types.PaymentMethodTypeCard,
-			Amount:            decimal.NewFromInt(100),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -516,7 +516,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 			DestinationType:   types.PaymentDestinationTypeCustomer,
 			DestinationID:     s.testData.customer.ID,
 			PaymentMethodType: types.PaymentMethodTypeCard,
-			Amount:            decimal.NewFromInt(100),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -544,7 +544,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_RetryIsIdempotent() {
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount:            decimal.NewFromInt(100),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -572,7 +572,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_DistinctIdempotencyKeysCreateDis
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount:            decimal.NewFromInt(100),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 			IdempotencyKey:    key,
@@ -607,7 +607,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_ConcurrentRetriesReturnSamePayme
 				DestinationType:   types.PaymentDestinationTypeInvoice,
 				DestinationID:     s.testData.invoice.ID,
 				PaymentMethodType: types.PaymentMethodTypeOffline,
-				Amount:            decimal.NewFromInt(100),
+				Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 				Currency:          "usd",
 				ProcessPayment:    false,
 			})
@@ -1037,7 +1037,7 @@ func (s *PaymentServiceSuite) TestPaymentCreationCountedWithCheckoutLabel() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeRazorpay),
-		Amount:            decimal.NewFromInt(10),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(10)),
 		Currency:          "usd",
 	})
 	s.NoError(err)
@@ -1348,7 +1348,7 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: method,
-			Amount:            decimal.NewFromInt(amount),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(amount)),
 			Currency:          "usd",
 			ProcessPayment:    process,
 		}
@@ -1505,7 +1505,14 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 			status:      types.PaymentStatusPending,
 			staleStatus: types.PaymentStatusSucceeded,
 			run: func(params ServiceParams, id string) error {
-				_, err := NewPaymentProcessorService(params).ProcessPayment(s.GetContext(), id)
+				ctx := s.GetContext()
+				inv := s.newCappedInvoice(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE))
+				p, err := s.GetStores().PaymentRepo.Get(ctx, id)
+				s.Require().NoError(err)
+				p.DestinationID = inv.ID
+				s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+				_, err = NewPaymentProcessorService(params).ProcessPayment(ctx, id)
 				return err
 			},
 			verify: func(id string) {
@@ -1706,7 +1713,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 		return &dto.CreatePaymentRequest{
 			IdempotencyKey: types.GenerateUUID(), DestinationType: types.PaymentDestinationTypeInvoice,
 			DestinationID: s.testData.invoice.ID, PaymentMethodType: method,
-			Amount: decimal.NewFromInt(40), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
+			Amount: decimal.NewNullDecimal(decimal.NewFromInt(40)), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
 		}
 	}
 	tests := []struct {
@@ -1840,4 +1847,191 @@ func (s *PaymentServiceSuite) TestProcessPayment_ConcurrentClaimDoesNotDebitWall
 	walletAfter, err := s.GetStores().WalletRepo.GetWalletByID(ctx, creditsWallet.ID)
 	s.Require().NoError(err)
 	s.True(decimal.NewFromFloat(100).Equal(walletAfter.Balance))
+}
+
+func (s *PaymentServiceSuite) newCappedInvoice(id string) *invoice.Invoice {
+	inv := &invoice.Invoice{
+		ID:              id,
+		CustomerID:      s.testData.customer.ID,
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		AmountDue:       decimal.NewFromInt(100),
+		AmountPaid:      decimal.Zero,
+		AmountRemaining: decimal.NewFromInt(100),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(s.GetContext(), inv))
+	return inv
+}
+
+func (s *PaymentServiceSuite) storeInvoicePayment(id, invoiceID string, method types.PaymentMethodType, status types.PaymentStatus, amount int64) *payment.Payment {
+	ctx := s.GetContext()
+	p := &payment.Payment{
+		ID:                id,
+		IdempotencyKey:    id,
+		DestinationType:   types.PaymentDestinationTypeInvoice,
+		DestinationID:     invoiceID,
+		PaymentMethodType: method,
+		PaymentStatus:     status,
+		Amount:            decimal.NewFromInt(amount),
+		Currency:          "usd",
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+	return p
+}
+
+// An omitted amount pays the remaining balance; an explicit amount must be positive and, when processed, fit it.
+func (s *PaymentServiceSuite) TestCreatePayment_AmountWithinInvoiceRemaining() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	tests := []struct {
+		name       string
+		amount     decimal.NullDecimal
+		process    bool
+		wantAmount decimal.Decimal
+		wantErr    bool
+	}{
+		{name: "omitted pays the remaining balance", wantAmount: decimal.NewFromInt(100)},
+		{name: "explicit zero is refused", amount: decimal.NewNullDecimal(decimal.Zero), wantErr: true},
+		{name: "negative is refused", amount: decimal.NewNullDecimal(decimal.NewFromInt(-10)), wantErr: true},
+		{name: "processed above the remaining balance is refused", amount: decimal.NewNullDecimal(decimal.NewFromInt(150)), process: true, wantErr: true},
+		{name: "processed partial payment succeeds", amount: decimal.NewNullDecimal(decimal.NewFromInt(60)), process: true, wantAmount: decimal.NewFromInt(60)},
+		{name: "processed exact remaining balance succeeds", amount: decimal.NewNullDecimal(decimal.NewFromInt(100)), process: true, wantAmount: decimal.NewFromInt(100)},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := s.newCappedInvoice(fmt.Sprintf("inv_capped_create_%d", i))
+
+			created, err := s.service.CreatePayment(ctx, &dto.CreatePaymentRequest{
+				DestinationType:   types.PaymentDestinationTypeInvoice,
+				DestinationID:     inv.ID,
+				PaymentMethodType: types.PaymentMethodTypeOffline,
+				Amount:            tt.amount,
+				Currency:          "usd",
+				ProcessPayment:    tt.process,
+			})
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "got %v", err)
+				invoiceID := inv.ID
+				payments, listErr := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{
+					QueryFilter:   types.NewNoLimitQueryFilter(),
+					DestinationID: &invoiceID,
+				})
+				s.Require().NoError(listErr)
+				s.Empty(payments)
+				return
+			}
+			s.Require().NoError(err)
+			s.True(tt.wantAmount.Equal(created.Amount), "got %s", created.Amount)
+		})
+	}
+}
+
+// Processing re-checks the amount against the invoice balance net of other succeeded and in-flight payments, for
+// every method, so no wallet is debited beyond what the invoice owes.
+func (s *PaymentServiceSuite) TestProcessPayment_AmountWithinInvoiceRemaining() {
+	ctx := s.GetContext()
+	tests := []struct {
+		name    string
+		method  types.PaymentMethodType
+		amount  int64
+		other   types.PaymentStatus
+		otherAt int64
+		wantErr bool
+	}{
+		{name: "offline above the remaining balance", method: types.PaymentMethodTypeOffline, amount: 150, wantErr: true},
+		{name: "credits above the remaining balance", method: types.PaymentMethodTypeCredits, amount: 150, wantErr: true},
+		{name: "offline beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusProcessing, otherAt: 70, wantErr: true},
+		{name: "offline beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusSucceeded, otherAt: 70, wantErr: true},
+		{name: "offline that fits beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 30, other: types.PaymentStatusProcessing, otherAt: 70},
+		{name: "offline that fits beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 30, other: types.PaymentStatusSucceeded, otherAt: 70},
+		{name: "offline beside a failed payment", method: types.PaymentMethodTypeOffline, amount: 100, other: types.PaymentStatusFailed, otherAt: 100},
+		{name: "offline for the exact remaining balance", method: types.PaymentMethodTypeOffline, amount: 100},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := s.newCappedInvoice(fmt.Sprintf("inv_capped_process_%d", i))
+			creditsWallet := &wallet.Wallet{
+				ID:             fmt.Sprintf("wallet_capped_process_%d", i),
+				CustomerID:     s.testData.customer.ID,
+				Currency:       "usd",
+				Balance:        decimal.NewFromInt(500),
+				CreditBalance:  decimal.NewFromInt(500),
+				ConversionRate: decimal.NewFromInt(1),
+				WalletStatus:   types.WalletStatusActive,
+				WalletType:     types.WalletTypePostPaid,
+				BaseModel:      types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, creditsWallet))
+
+			if tt.other != "" {
+				s.storeInvoicePayment(fmt.Sprintf("pay_capped_other_%d", i), inv.ID, types.PaymentMethodTypeOffline, tt.other, tt.otherAt)
+			}
+			p := s.storeInvoicePayment(fmt.Sprintf("pay_capped_process_%d", i), inv.ID, tt.method, types.PaymentStatusPending, tt.amount)
+			if tt.method == types.PaymentMethodTypeCredits {
+				p.PaymentMethodID = creditsWallet.ID
+				s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+			}
+
+			processor := NewPaymentProcessorService(ServiceParams{
+				Logger:           s.GetLogger(),
+				Config:           s.GetConfig(),
+				DB:               s.GetDB(),
+				PaymentRepo:      s.GetStores().PaymentRepo,
+				InvoiceRepo:      s.GetStores().InvoiceRepo,
+				CustomerRepo:     s.GetStores().CustomerRepo,
+				WalletRepo:       s.GetStores().WalletRepo,
+				TenantRepo:       s.GetStores().TenantRepo,
+				EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+				SettingsRepo:     s.GetStores().SettingsRepo,
+				EventPublisher:   s.GetPublisher(),
+				WebhookPublisher: s.GetWebhookPublisher(),
+			})
+			_, err := processor.ProcessPayment(ctx, p.ID)
+
+			got, getErr := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+			s.Require().NoError(getErr)
+			if !tt.wantErr {
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+				return
+			}
+
+			s.True(ierr.IsValidation(err), "got %v", err)
+			s.Equal(types.PaymentStatusPending, got.PaymentStatus)
+
+			walletAfter, walletErr := s.GetStores().WalletRepo.GetWalletByID(ctx, creditsWallet.ID)
+			s.Require().NoError(walletErr)
+			s.True(decimal.NewFromInt(500).Equal(walletAfter.Balance), "wallet debited: %s", walletAfter.Balance)
+		})
+	}
+}
+
+// A retry of a partial payment that already succeeded returns the original instead of tripping the balance cap.
+func (s *PaymentServiceSuite) TestCreatePayment_RetryOfPartialPaymentReturnsOriginal() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	inv := s.newCappedInvoice("inv_capped_retry")
+	req := func() *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			DestinationType:   types.PaymentDestinationTypeInvoice,
+			DestinationID:     inv.ID,
+			PaymentMethodType: types.PaymentMethodTypeOffline,
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(60)),
+			Currency:          "usd",
+			ProcessPayment:    true,
+		}
+	}
+
+	first, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+
+	paidInvoice, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Require().True(decimal.NewFromInt(40).Equal(paidInvoice.AmountRemaining), "got %s", paidInvoice.AmountRemaining)
+
+	retried, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+	s.Equal(first.ID, retried.ID)
 }

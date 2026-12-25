@@ -122,6 +122,12 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 			if err := invoices.requireFreshDraft(txCtx, inv); err != nil {
 				return err
 			}
+
+			if starting {
+				if err := p.requireWithinInvoiceRemaining(txCtx, inv, paymentObj); err != nil {
+					return err
+				}
+			}
 		}
 
 		if !starting {
@@ -280,6 +286,42 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 	}
 
 	return paymentObj, nil
+}
+
+// requireWithinInvoiceRemaining refuses a payment larger than what the invoice still owes after the payments that
+// succeeded or are in flight. The caller holds the invoice lock and claims the payment under it, so two payments
+// cannot both take the same balance. Succeeded payments are summed too, as one may not be applied to the invoice yet.
+func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, inv *invoice.Invoice, incoming *payment.Payment) error {
+	destinationType := string(types.PaymentDestinationTypeInvoice)
+	invoiceID := inv.ID
+	invoicePayments, err := p.PaymentRepo.List(ctx, &types.PaymentFilter{
+		QueryFilter:     types.NewNoLimitQueryFilter(),
+		DestinationType: &destinationType,
+		DestinationID:   &invoiceID,
+	})
+	if err != nil {
+		return err
+	}
+
+	succeeded := decimal.Zero
+	inFlight := decimal.Zero
+	for _, other := range invoicePayments {
+		switch {
+		case other.ID == incoming.ID:
+			continue
+		case other.PaymentStatus == types.PaymentStatusSucceeded:
+			succeeded = succeeded.Add(other.Amount)
+		case other.IsChargeInFlight():
+			inFlight = inFlight.Add(other.Amount)
+		}
+	}
+
+	remaining := decimal.Min(inv.AmountRemaining, inv.AmountDue.Sub(succeeded)).Sub(inFlight)
+	if incoming.Amount.GreaterThan(remaining) {
+		return errPaymentExceedsRemaining(inv.ID, decimal.Max(remaining, decimal.Zero))
+	}
+
+	return nil
 }
 
 // claimPayment moves the payment to PROCESSING only while it is still in the status this request read, so
@@ -533,14 +575,7 @@ func (p *paymentProcessor) handleRazorpayTokenCharge(ctx context.Context, paymen
 		return err
 	}
 	if paymentObj.Amount.GreaterThan(inv.AmountRemaining) {
-		return ierr.NewError("payment amount exceeds invoice remaining balance").
-			WithHint("Payment amount cannot exceed the invoice's remaining balance").
-			WithReportableDetails(map[string]interface{}{
-				"payment_id":        paymentObj.ID,
-				"payment_amount":    paymentObj.Amount.String(),
-				"invoice_remaining": inv.AmountRemaining.String(),
-			}).
-			Mark(ierr.ErrValidation)
+		return errPaymentExceedsRemaining(inv.ID, inv.AmountRemaining)
 	}
 
 	razorpayIntegration, err := p.IntegrationFactory.GetRazorpayIntegration(ctx)

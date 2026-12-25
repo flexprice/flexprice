@@ -7,6 +7,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 // PayInvoice collects against an invoice that already exists. Deliberately not a
@@ -48,7 +49,7 @@ func (s *customerPortalService) PayInvoice(ctx context.Context, invoiceID string
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(gateway),
-		Amount:            inv.AmountRemaining,
+		Amount:            decimal.NewNullDecimal(inv.AmountRemaining),
 		Currency:          inv.Currency,
 		SuccessURL:        lo.FromPtr(req.SuccessURL),
 		CancelURL:         lo.FromPtr(req.CancelURL),

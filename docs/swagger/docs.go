@@ -28192,7 +28192,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "amount": {
-                    "description": "Amount defaults to the invoice's amount remaining for invoice payments when zero or omitted.",
+                    "description": "Amount defaults to the invoice's amount remaining for invoice payments when omitted; when set it must be positive.",
                     "type": "string"
                 },
                 "cancel_url": {
