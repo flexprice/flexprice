@@ -31,6 +31,10 @@ type Meter struct {
 	// It also defines the possible values on which later the charges will be applied
 	Filters []Filter `db:"filters" json:"filters"`
 
+	// FilterExpression is an optional CEL expression over the whole event that must be true, on top
+	// of the filters, for the event to count. For ex event.hour >= 18, in UTC
+	FilterExpression string `db:"filter_expression" json:"filter_expression,omitempty"`
+
 	// ResetUsage defines whether the usage should be reset periodically or not
 	// For ex meters tracking total storage used do not get reset but meters tracking
 	// total API requests do.
