@@ -298,7 +298,11 @@ func TestEarnedToDate(t *testing.T) {
 	}
 
 	// Apr 20 is today: the open month's preview ends there but counts the credit note posted that day.
-	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(4, 22), at(5, 3), at(4, 20)}, at(4, 20))
+	byDate, err := service.EarnedToDate(ctx, dto.EarnedToDateRequest{
+		ContractID: c.ID(),
+		AsOfs:      []time.Time{at(4, 16), at(4, 22), at(5, 3), at(4, 20)},
+		Today:      at(4, 20),
+	})
 	require.NoError(t, err)
 	require.Len(t, byDate, 4, "one map per asOf")
 	midApril, credited, earned, creditedToday := byDate[0], byDate[1], byDate[2], byDate[3]
@@ -324,7 +328,7 @@ func TestEarnedToDate(t *testing.T) {
 			domainJournal.NewLineBuilder(nil).WithID("jl_ar_jun1").WithAccount(types.LedgerAccountReceivable).
 				WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(10)).Build(),
 		}).Build()))
-	firstOfMonth, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(6, 1)}, at(6, 1))
+	firstOfMonth, err := service.EarnedToDate(ctx, dto.EarnedToDateRequest{ContractID: c.ID(), AsOfs: []time.Time{at(6, 1)}, Today: at(6, 1)})
 	require.NoError(t, err)
 	require.Equal(t, "50", firstOfMonth[0][usage.ID()].String(), "a credit note on the 1st does not reduce the month before")
 }

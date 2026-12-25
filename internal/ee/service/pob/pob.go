@@ -35,7 +35,7 @@ type PerformanceObligationService interface {
 	// with every POB of the contract present. Credit notes count up to asOf's day, and an asOf on today, a local day,
 	// also counts today's unless today is a month's first. It is the one place recognition and reports read earned
 	// revenue from.
-	EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time, today time.Time) ([]map[string]decimal.Decimal, error)
+	EarnedToDate(ctx context.Context, req dto.EarnedToDateRequest) ([]map[string]decimal.Decimal, error)
 	Reconcile(ctx context.Context, contractID string) error
 	// POBIDForInvoiceLine is the contract's POB for the line's price, empty without a subscription line item; NotFound
 	// when the contract has none for it.
@@ -228,23 +228,23 @@ func (s *performanceObligationService) addEarnedToDate(ctx context.Context, item
 
 // EarnedToDate earns every POB of the contract for each asOf: a straight-line or point-in-time POB its allocation over
 // its service dates, an as-consumed POB what its subscriptions bill and accrue, one load per subscription for all asOfs.
-func (s *performanceObligationService) EarnedToDate(ctx context.Context, contractID string, asOfs []time.Time, today time.Time) ([]map[string]decimal.Decimal, error) {
+func (s *performanceObligationService) EarnedToDate(ctx context.Context, req dto.EarnedToDateRequest) ([]map[string]decimal.Decimal, error) {
 	pobs, err := s.pobRepo.List(ctx, &pobRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),
-		ContractIDs: []string{contractID},
+		ContractIDs: []string{req.ContractID},
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	earned := lo.Map(asOfs, func(time.Time, int) map[string]decimal.Decimal {
+	earned := lo.Map(req.AsOfs, func(time.Time, int) map[string]decimal.Decimal {
 		return lo.SliceToMap(pobs, func(p *domainPOB.PerformanceObligation) (string, decimal.Decimal) { return p.ID(), decimal.Zero })
 	})
-	if len(pobs) == 0 || len(asOfs) == 0 {
+	if len(pobs) == 0 || len(req.AsOfs) == 0 {
 		return earned, nil
 	}
 
-	sources, err := s.contractRepo.ListAssociations(ctx, contractID)
+	sources, err := s.contractRepo.ListAssociations(ctx, req.ContractID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 	allocated, billed := lo.FilterReject(pobs, func(p *domainPOB.PerformanceObligation, _ int) bool { return earnsAllocation(p) })
 	for _, p := range allocated {
 		end := lo.FromPtrOr(p.ServiceEnd(), p.ServiceStart())
-		for i, asOf := range asOfs {
+		for i, asOf := range req.AsOfs {
 			earned[i][p.ID()] = domainRevrec.Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
 		}
 	}
@@ -286,7 +286,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 			return nil, err
 		}
 
-		for i, asOf := range asOfs {
+		for i, asOf := range req.AsOfs {
 			for pobID, amount := range earnedByPOB(pricePOBs, inputs, asOf, types.LoadTimezone(sub.Timezone)) {
 				earned[i][pobID] = earned[i][pobID].Add(amount)
 			}
@@ -304,8 +304,8 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 		if err != nil {
 			return nil, err
 		}
-		for i, asOf := range asOfs {
-			subtractCredits(earned[i], cnEntries, utils.LocalDay(asOf, loc), today)
+		for i, asOf := range req.AsOfs {
+			subtractCredits(earned[i], cnEntries, utils.LocalDay(asOf, loc), req.Today)
 		}
 	}
 
