@@ -10945,6 +10945,11 @@ definitions:
     type: object
   SubscriptionResponse:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -11186,6 +11191,11 @@ definitions:
     type: object
   SubscriptionResponseV2:
     properties:
+      activated_at:
+        description: |-
+          ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.
+          It is null if the subscription never became active, or did so before this was recorded.
+        type: string
       active_pause_id:
         description: |-
           ActivePauseID references the current active pause configuration
@@ -15344,8 +15354,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 7200000000000
+    - 604800000000000
     - 3600000000000
     properties:
       unit:
@@ -15354,8 +15364,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:

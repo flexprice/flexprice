@@ -15,6 +15,8 @@ type Repository interface {
 
 	GetForUpdate(ctx context.Context, id string) (*Subscription, error)
 	Update(ctx context.Context, subscription *Subscription) error
+	// Activate saves the subscription as active and dates its first activation.
+	Activate(ctx context.Context, subscription *Subscription) error
 	// UpdatePlan moves the subscription to planID from startedAt.
 	UpdatePlan(ctx context.Context, id, planID string, startedAt time.Time) error
 	Delete(ctx context.Context, id string) error

@@ -50,6 +50,8 @@ const (
 	FieldCurrentPeriodStart = "current_period_start"
 	// FieldCurrentPeriodEnd holds the string denoting the current_period_end field in the database.
 	FieldCurrentPeriodEnd = "current_period_end"
+	// FieldActivatedAt holds the string denoting the activated_at field in the database.
+	FieldActivatedAt = "activated_at"
 	// FieldCancelledAt holds the string denoting the cancelled_at field in the database.
 	FieldCancelledAt = "cancelled_at"
 	// FieldCancelAt holds the string denoting the cancel_at field in the database.
@@ -212,6 +214,7 @@ var Columns = []string{
 	FieldEndDate,
 	FieldCurrentPeriodStart,
 	FieldCurrentPeriodEnd,
+	FieldActivatedAt,
 	FieldCancelledAt,
 	FieldCancelAt,
 	FieldCancelAtPeriodEnd,
@@ -417,6 +420,11 @@ func ByCurrentPeriodStart(opts ...sql.OrderTermOption) OrderOption {
 // ByCurrentPeriodEnd orders the results by the current_period_end field.
 func ByCurrentPeriodEnd(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrentPeriodEnd, opts...).ToFunc()
+}
+
+// ByActivatedAt orders the results by the activated_at field.
+func ByActivatedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldActivatedAt, opts...).ToFunc()
 }
 
 // ByCancelledAt orders the results by the cancelled_at field.
