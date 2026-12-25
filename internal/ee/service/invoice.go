@@ -4386,7 +4386,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 
 		// Get group name from batch-fetched maps. A combined row carries its latest line's id, so it
 		// groups by that line's price even when the row itself has several.
-		groupName := "--"
+		groupName := ""
 		if price, ok := priceMap[priceIDByLineID[item.ID]]; ok && price != nil && price.GroupID != "" {
 			if name, ok := groupMap[price.GroupID]; ok && name != "" {
 				groupName = name
@@ -4421,6 +4421,14 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 		}
 
 		lineItems = append(lineItems, lineItem)
+	}
+
+	// The template prints a heading when the group changes and none above ungrouped rows, so those go first.
+	// A one-off invoice keeps the order its lines were added in.
+	if inv.InvoiceType != types.InvoiceTypeOneOff {
+		slices.SortStableFunc(lineItems, func(a, b pdf.LineItemData) int {
+			return strings.Compare(a.Group, b.Group)
+		})
 	}
 
 	// Line items contain only actual billable items (subscriptions, addons)

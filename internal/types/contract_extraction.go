@@ -11,6 +11,21 @@ const (
 	ContractExtractionStatusFailed     ContractExtractionStatus = "failed"
 )
 
+// ContractChargeKind is the kind of a fixed charge read from a contract.
+type ContractChargeKind string
+
+const (
+	ContractChargeKindRecurringFixed ContractChargeKind = "recurring_fixed"
+	ContractChargeKindOneTime        ContractChargeKind = "one_time"
+)
+
+func (k ContractChargeKind) Validate() error {
+	return validateEnum("kind", k, []ContractChargeKind{
+		ContractChargeKindRecurringFixed,
+		ContractChargeKindOneTime,
+	})
+}
+
 type ContractDocument struct {
 	Key       string `json:"key"`
 	FileName  string `json:"file_name"`

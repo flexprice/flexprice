@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -3511,6 +3513,43 @@ func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_BalanceAboveCritical_NoL
 	updated, err := s.GetStores().WalletRepo.GetWalletByID(s.GetContext(), w.ID)
 	s.NoError(err)
 	s.Equal(types.AlertStateOk, updated.AlertState, "wallet alert state must be set to OK")
+}
+
+// The dropped webhook must carry the settings the alert was evaluated with,
+// whether they come from the environment or from the wallet itself.
+func (s *CheckWalletBalanceAlertSuite) TestWalletAlerts_WebhookCarriesAlertInfo() {
+	ctx := s.GetContext()
+	s.setTenantWalletAlertConfig(*s.enabledAlertSettings(decimal.NewFromInt(50)))
+
+	envWallet := s.makeWallet("wallet_env_settings", decimal.NewFromInt(20), nil, nil)
+	ownWallet := s.makeWallet("wallet_own_settings", decimal.NewFromInt(20),
+		s.enabledAlertSettings(decimal.NewFromInt(80)), nil)
+
+	s.Require().NoError(s.service.CheckWalletBalanceAlert(ctx, s.makeEvent()))
+
+	alerts := map[string]*webhookDto.WalletAlertInfo{}
+	for _, event := range s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events() {
+		if event.EventName != types.WebhookEventWalletOngoingBalanceDropped {
+			continue
+		}
+		var payload webhookDto.InternalWalletEvent
+		s.Require().NoError(json.Unmarshal(event.Payload, &payload))
+		alerts[payload.WalletID] = payload.Alert
+	}
+
+	for walletID, wantThreshold := range map[string]int64{envWallet.ID: 50, ownWallet.ID: 80} {
+		alert := alerts[walletID]
+		s.Require().NotNil(alert, "webhook for %s must include alert info", walletID)
+		s.Equal(string(types.AlertStateInAlarm), alert.State)
+		s.Equal(string(types.AlertTypeLowOngoingBalance), alert.AlertType)
+		s.True(alert.CurrentBalance.Equal(decimal.NewFromInt(20)))
+		s.True(alert.CreditBalance.Equal(decimal.NewFromInt(20)))
+		s.True(alert.AlertSettings.Critical.Threshold.Equal(decimal.NewFromInt(wantThreshold)))
+	}
+
+	stored, err := s.GetStores().WalletRepo.GetWalletByID(ctx, envWallet.ID)
+	s.Require().NoError(err)
+	s.Nil(stored.AlertSettings, "environment settings must not be saved on the wallet")
 }
 
 // ---------------------------------------------------------------------------

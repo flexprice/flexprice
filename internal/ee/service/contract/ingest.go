@@ -44,6 +44,7 @@ const (
 
 type ContractIngestService interface {
 	Upload(ctx context.Context, req *UploadRequest) (*domainContract.Contract, error)
+	DownloadDocument(ctx context.Context, contractID string) (*types.ContractDocument, []byte, error)
 	Process(ctx context.Context, contractID string) error
 	MarkFailed(ctx context.Context, contractID, reason string) error
 	MatchCustomer(ctx context.Context, contractID string) error
@@ -186,6 +187,42 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 	return contract, nil
 }
 
+func (c *contractIngestService) DownloadDocument(ctx context.Context, contractID string) (*types.ContractDocument, []byte, error) {
+	contract, err := c.contracts.GetByID(ctx, contractID)
+	if err != nil {
+		return nil, nil, err
+	}
+	doc := contract.Document()
+	if doc == nil || doc.Key == "" {
+		return nil, nil, ierr.NewError("contract has no document").
+			WithHint("This contract was not created from an uploaded file").
+			Mark(ierr.ErrNotFound)
+	}
+
+	data, err := c.readFile(ctx, doc.Key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return doc, data, nil
+}
+
+func (c *contractIngestService) readFile(ctx context.Context, key string) ([]byte, error) {
+	store, err := c.storage.ForPlatform(ctx, storage.PurposeImport)
+	if err != nil {
+		return nil, err
+	}
+	data, err := store.Download(ctx, key)
+	if ierr.IsNotFound(err) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read the contract file").
+			Mark(ierr.ErrHTTPClient)
+	}
+	return data, nil
+}
+
 func (c *contractIngestService) Process(ctx context.Context, contractID string) error {
 	contract, err := c.contracts.GetByID(ctx, contractID)
 	if err != nil {
@@ -209,15 +246,9 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 		return err
 	}
 
-	store, err := c.storage.ForPlatform(ctx, storage.PurposeImport)
+	data, err := c.readFile(ctx, doc.Key)
 	if err != nil {
 		return err
-	}
-	data, err := store.Download(ctx, doc.Key)
-	if err != nil {
-		return ierr.WithError(err).
-			WithHint("Failed to read the contract file").
-			Mark(ierr.ErrHTTPClient)
 	}
 
 	out, err := c.extractor.Extract(ctx, &extraction.ExtractRequest{
@@ -715,14 +746,13 @@ func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []d
 		resolved = append(resolved, req)
 	}
 
-	// e.g. a monthly platform charge needs a straight_line POB for the platform product; a one-time setup term needs a
-	// point_in_time one.
+	// e.g. a monthly platform charge needs a straight_line or a point_in_time POB for the platform product.
 	for _, li := range lineItems {
-		method := pobsvc.RecognitionMethod(li.Price.Type, li.Price.BillingPeriod)
-		if !seen[li.Price.ProductID+":"+string(method)] {
+		methods := pobsvc.RecognitionMethods(li.Price.Type, li.Price.BillingPeriod)
+		if !lo.SomeBy(methods, func(m types.RecognitionMethod) bool { return seen[li.Price.ProductID+":"+string(m)] }) {
 			return nil, ierr.NewError("a charge has no performance obligation for its product and recognition method").
 				WithHint("Add a performance obligation with the charge's product and recognition method").
-				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_method": method}).
+				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_methods": methods}).
 				Mark(ierr.ErrValidation)
 		}
 	}
@@ -786,7 +816,8 @@ func periodsTo(req *dto.CompleteDraftRequest, t time.Time, period types.BillingP
 }
 
 // chargeLineItems turns each of the charge's billing terms into a line item with a new fixed price of the product.
-// A term's value is its total, split evenly over its instalments, e.g. 10,000 over a year, quarterly → 2,500.
+// A term's value is its total, split evenly over its instalments and not rounded, e.g. 100,000 over a year, monthly →
+// 8,333.3333…; invoices round it.
 func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.CreateContractChargeRequest, productID string) ([]dto.CreateSubscriptionLineItemRequest, error) {
 	total := charge.TotalAmount
 	if !total.IsPositive() || !total.Equal(types.RoundToCurrencyPrecision(total, req.Currency)) {
@@ -838,7 +869,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 			remainder, remainderInstalments = j, instalments
 			continue
 		}
-		items[j].Price.Amount = lo.ToPtr(types.RoundToCurrencyPrecision(in.Value.Div(decimal.NewFromInt(int64(instalments))), req.Currency))
+		items[j].Price.Amount = lo.ToPtr(in.Value.Div(decimal.NewFromInt(int64(instalments))))
 		billed = billed.Add(*in.Value)
 	}
 
@@ -851,7 +882,7 @@ func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.Create
 
 	// The remainder term gets what the fixed terms leave, evenly over its instalments.
 	left := total.Sub(billed)
-	amount := types.RoundToCurrencyPrecision(left.Div(decimal.NewFromInt(int64(remainderInstalments))), req.Currency)
+	amount := left.Div(decimal.NewFromInt(int64(remainderInstalments)))
 	if !amount.IsPositive() {
 		return nil, ierr.Validationf("charges[%d].billing_terms[%d].value_type: the other terms leave %s of the total_amount of %s for the remainder", index, remainder, left, total)
 	}

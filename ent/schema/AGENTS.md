@@ -68,6 +68,6 @@ Old and new code run side by side during a deploy. Adding a column or index is s
 
 `make generate-migration` and `make migrate-ent` are legacy paths that bypass this flow; do not use them for a change that will ship.
 
-## The rest of the change
+## Separate PR required
 
-A schema change is never alone. In the same PR: the domain model and `FromEnt` in `internal/domain/<entity>/`, the repository method in `internal/repository/ent/`, the in-memory store in `internal/testutil/inmemory_<entity>_store.go`, and, when the entity is activity-tracked, the snapshot tags (`activity:"redact"` / `activity:"drop"`) on the new domain fields. Generated files under `ent/` are committed with the schema.
+Schema and migration changes ship in their own PR and are never auto-approved. Include only `ent/schema/`, generated files under `ent/`, and the SQL migration under `migrations/` (plus `migrations/.hashes`). Do not mix domain models, repository methods (`internal/repository/ent/`), services (`internal/ee/service/`), handlers, or in-memory stores (`internal/testutil/`) into the same PR — land the schema/migration PR after human review, then follow up with implementation in a separate PR. A PR that mixes `ent/` or `migrations/` changes with implementation code must not be approved.
