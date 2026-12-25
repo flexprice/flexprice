@@ -200,8 +200,13 @@ func (a *EnvironmentActivities) cloneFeat(
 		}
 
 		if srcFeat.ProductID != "" {
-			// Product unreachable: clear rather than point at another environment.
-			newFeature.ProductID, _ = a.resolveOrCreateProduct(sourceCtx, txCtx, srcFeat.ProductID)
+			productID, err := a.resolveOrCreateProduct(sourceCtx, txCtx, srcFeat.ProductID)
+			if err != nil && !ierr.IsNotFound(err) {
+				return err
+			}
+
+			// Empty when the source product no longer exists: clear rather than point at another environment.
+			newFeature.ProductID = productID
 		}
 
 		// Clone meter for metered features
