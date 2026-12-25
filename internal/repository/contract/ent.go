@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
 	entContractAssociation "github.com/flexprice/flexprice/ent/contractassociation"
+	entPOB "github.com/flexprice/flexprice/ent/performanceobligation"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -256,6 +257,54 @@ func (r *repository) Count(ctx context.Context, filter *Filter) (int, error) {
 
 	entRepo.SetSpanSuccess(span)
 	return count, nil
+}
+
+func (r *repository) CountByProduct(ctx context.Context, filter *Filter) (map[string]int, error) {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "count_by_product", map[string]interface{}{
+		"filter": filter,
+	})
+	defer entRepo.FinishSpan(span)
+
+	query := entRepo.ApplyBaseFilters(ctx, r.client.Reader(ctx).Contract.Query(), filter, r.queryOpts)
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []struct {
+		ProductID string `json:"product_id"`
+		Count     int    `json:"count"`
+	}
+	// Joins the filtered contracts to their published obligations on the asked products, one group per product.
+	joinObligations := func(s *sql.Selector) string {
+		t := sql.Table(entPOB.Table)
+		s.Join(t).On(s.C(entContract.FieldID), t.C(entPOB.FieldContractID))
+		s.Where(sql.And(
+			sql.EQ(t.C(entPOB.FieldTenantID), types.GetTenantID(ctx)),
+			sql.EQ(t.C(entPOB.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+			sql.EQ(t.C(entPOB.FieldStatus), string(types.StatusPublished)),
+			sql.In(t.C(entPOB.FieldProductID), lo.ToAnySlice(filter.ProductIDs)...),
+		))
+		s.GroupBy(t.C(entPOB.FieldProductID))
+		return sql.As(t.C(entPOB.FieldProductID), "product_id")
+	}
+	distinctContracts := func(s *sql.Selector) string {
+		return sql.As(sql.Count(sql.Distinct(s.C(entContract.FieldID))), "count")
+	}
+	if err := query.Aggregate(joinObligations, distinctContracts).Scan(ctx, &rows); err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count contracts by product").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByProduct := make(map[string]int, len(rows))
+	for _, row := range rows {
+		countByProduct[row.ProductID] = row.Count
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return countByProduct, nil
 }
 
 func (r *repository) Update(ctx context.Context, c *domainContract.Contract) error {
@@ -512,6 +561,9 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if len(f.SubscriptionIDs) > 0 {
 		query = query.Where(subscriptionsPredicate(ctx, f.SubscriptionIDs))
 	}
+	if len(f.ProductIDs) > 0 {
+		query = query.Where(productsPredicate(ctx, f.ProductIDs))
+	}
 	if f.EndedAtGTE != nil {
 		query = query.Where(entContract.EndedAtGTE(*f.EndedAtGTE))
 	}
@@ -564,6 +616,23 @@ func subscriptionsPredicate(ctx context.Context, subscriptionIDs []string) predi
 					sql.EQ(t.C(entContractAssociation.FieldEntityType), string(types.RevRecEntityTypeSubscription)),
 					sql.EQ(t.C(entContractAssociation.FieldStatus), string(types.StatusPublished)),
 					sql.In(t.C(entContractAssociation.FieldEntityID), lo.ToAnySlice(subscriptionIDs)...),
+				)),
+		))
+	}
+}
+
+// productsPredicate matches contracts with a published performance obligation on any of the products.
+func productsPredicate(ctx context.Context, productIDs []string) predicate.Contract {
+	return func(s *sql.Selector) {
+		t := sql.Table(entPOB.Table)
+		s.Where(sql.In(s.C(entContract.FieldID),
+			sql.Select(t.C(entPOB.FieldContractID)).
+				From(t).
+				Where(sql.And(
+					sql.EQ(t.C(entPOB.FieldTenantID), types.GetTenantID(ctx)),
+					sql.EQ(t.C(entPOB.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+					sql.EQ(t.C(entPOB.FieldStatus), string(types.StatusPublished)),
+					sql.In(t.C(entPOB.FieldProductID), lo.ToAnySlice(productIDs)...),
 				)),
 		))
 	}

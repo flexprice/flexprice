@@ -15003,6 +15003,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Set to references to include what uses the product",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15136,7 +15144,7 @@
           "Products"
         ],
         "summary": "Delete product",
-        "description": "Use when retiring a product. Fails while any published price references it.",
+        "description": "Use when retiring a product. Fails with the references in the error details while a feature, price, commitment, or draft or active contract uses it.",
         "operationId": "deleteProduct",
         "parameters": [
           {
@@ -25370,6 +25378,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract."
+          },
           "expand": {
             "type": "string"
           },
@@ -25390,6 +25402,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches commitments with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -25400,6 +25416,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "scope_entity_ids": {
             "type": "array",
@@ -25490,6 +25512,13 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "description": "ProductIDs matches contracts with a performance obligation on any of the products.",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -36027,6 +36056,10 @@
             "type": "string",
             "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
           },
+          "override_count": {
+            "type": "integer",
+            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references."
+          },
           "override_source": {
             "$ref": "#/components/schemas/types.PriceOverrideSource"
           },
@@ -36184,6 +36217,40 @@
           }
         }
       },
+      "ProductReferenceCounts": {
+        "type": "object",
+        "properties": {
+          "commitments": {
+            "type": "integer"
+          },
+          "contracts": {
+            "type": "integer"
+          },
+          "features": {
+            "type": "integer"
+          },
+          "prices": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProductReferences": {
+        "type": "object",
+        "properties": {
+          "commitments": {
+            "$ref": "#/components/schemas/ListCommitmentsResponse"
+          },
+          "contracts": {
+            "$ref": "#/components/schemas/ListContractsResponse"
+          },
+          "features": {
+            "$ref": "#/components/schemas/ListFeaturesResponse"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          }
+        }
+      },
       "ProductResponse": {
         "type": "object",
         "properties": {
@@ -36202,6 +36269,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "reference_counts": {
+            "$ref": "#/components/schemas/ProductReferenceCounts"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ProductReferences"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
@@ -45715,6 +45788,10 @@
           "name_contains": {
             "type": "string"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches features with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -45725,6 +45802,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -47016,6 +47099,14 @@
           "entity_type": {
             "$ref": "#/components/schemas/types.PriceEntityType"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out prices of a subscription that belongs to a contract."
+          },
+          "exclude_overrides": {
+            "type": "boolean",
+            "description": "ExcludeOverrides leaves out subscription prices that override a plan or add-on price."
+          },
           "expand": {
             "type": "string"
           },
@@ -47036,6 +47127,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches prices with no product. It can not be combined with product_ids."
           },
           "offset": {
             "minimum": 0,
@@ -48266,6 +48361,7 @@
           "checkout_session",
           "payment_method",
           "price",
+          "product",
           "event",
           "commitment",
           "billing_term",
@@ -48289,6 +48385,7 @@
           "SystemEntityTypeCheckoutSession",
           "SystemEntityTypePaymentMethod",
           "SystemEntityTypePrice",
+          "SystemEntityTypeProduct",
           "SystemEntityTypeEvent",
           "SystemEntityTypeCommitment",
           "SystemEntityTypeBillingTerm",

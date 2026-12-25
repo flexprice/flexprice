@@ -51,7 +51,7 @@ type CustomerService interface {
 // ProductService owns product validation and the delete guard.
 type ProductService interface {
 	CreateProduct(ctx context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error)
-	GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error)
+	GetProduct(ctx context.Context, id string, expand types.Expand) (*dto.ProductResponse, error)
 	GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error)
 	UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
 	DeleteProduct(ctx context.Context, id string) error

@@ -87,3 +87,8 @@ const (
 const (
 	FeatureArchived Action = "feature.archived"
 )
+
+// Product
+const (
+	ProductArchived Action = "product.archived"
+)

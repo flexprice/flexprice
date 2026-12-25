@@ -13,12 +13,44 @@ import (
 // InMemoryPriceStore implements price.Repository
 type InMemoryPriceStore struct {
 	*InMemoryStore[*price.Price]
+	// Contracts resolves ExcludeContractCharges; tests that use the filter set it.
+	Contracts *InMemoryContractStore
 }
 
 func NewInMemoryPriceStore() *InMemoryPriceStore {
 	return &InMemoryPriceStore{
 		InMemoryStore: NewInMemoryStore[*price.Price](),
 	}
+}
+
+// filterFn is priceFilterFn plus the filters that need the store: no product, overrides and contract charges.
+func (s *InMemoryPriceStore) filterFn(ctx context.Context, p *price.Price, filter interface{}) bool {
+	if !priceFilterFn(ctx, p, filter) {
+		return false
+	}
+
+	f, ok := filter.(*types.PriceFilter)
+	if !ok {
+		return true
+	}
+
+	if f.NoProduct && p.ProductID != "" {
+		return false
+	}
+
+	if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+		return true
+	}
+
+	if f.ExcludeOverrides {
+		// items is read directly: List and Count already hold the store's lock.
+		root, ok := s.items[p.ParentPriceID]
+		if ok && (root.EntityType == types.PRICE_ENTITY_TYPE_PLAN || root.EntityType == types.PRICE_ENTITY_TYPE_ADDON) {
+			return false
+		}
+	}
+
+	return !f.ExcludeContractCharges || s.Contracts == nil || !s.Contracts.hasContract(ctx, p.EntityID)
 }
 
 // priceFilterFn implements filtering logic for prices
@@ -166,7 +198,7 @@ func (s *InMemoryPriceStore) Get(ctx context.Context, id string) (*price.Price, 
 }
 
 func (s *InMemoryPriceStore) List(ctx context.Context, filter *types.PriceFilter) ([]*price.Price, error) {
-	prices, err := s.InMemoryStore.List(ctx, filter, priceFilterFn, priceSortFn)
+	prices, err := s.InMemoryStore.List(ctx, filter, s.filterFn, priceSortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list prices").
@@ -175,8 +207,35 @@ func (s *InMemoryPriceStore) List(ctx context.Context, filter *types.PriceFilter
 	return prices, nil
 }
 
+func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
+	matching, err := s.InMemoryStore.List(ctx, nil, func(ctx context.Context, p *price.Price, _ interface{}) bool {
+		return s.filterFn(ctx, p, filter)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	countByValue := map[string]int{}
+	for _, p := range matching {
+		value := ""
+		switch column {
+		case "product_id":
+			value = p.ProductID
+		case "parent_price_id":
+			value = p.ParentPriceID
+		default:
+			return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory price count", column).
+				Mark(ierr.ErrValidation)
+		}
+		if value != "" {
+			countByValue[value]++
+		}
+	}
+	return countByValue, nil
+}
+
 func (s *InMemoryPriceStore) Count(ctx context.Context, filter *types.PriceFilter) (int, error) {
-	count, err := s.InMemoryStore.Count(ctx, filter, priceFilterFn)
+	count, err := s.InMemoryStore.Count(ctx, filter, s.filterFn)
 	if err != nil {
 		return 0, ierr.WithError(err).
 			WithHint("Failed to count prices").

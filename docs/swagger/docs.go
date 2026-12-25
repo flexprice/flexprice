@@ -12666,6 +12666,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to references to include what uses the product",
+                        "name": "expand",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -12764,7 +12770,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when retiring a product. Fails while any published price references it.",
+                "description": "Use when retiring a product. Fails with the references in the error details while a feature, price, commitment, or draft or active contract uses it.",
                 "produces": [
                     "application/json"
                 ],
@@ -22990,6 +22996,10 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "exclude_contract_charges": {
+                    "description": "ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract.",
+                    "type": "boolean"
+                },
                 "expand": {
                     "type": "string"
                 },
@@ -23010,6 +23020,10 @@ const docTemplate = `{
                     "maximum": 1000,
                     "minimum": 1
                 },
+                "no_product": {
+                    "description": "NoProduct matches commitments with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
+                },
                 "offset": {
                     "type": "integer",
                     "minimum": 0
@@ -23020,6 +23034,12 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "scope_entity_ids": {
                     "type": "array",
@@ -23107,6 +23127,13 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "description": "ProductIDs matches contracts with a performance obligation on any of the products.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "sort": {
                     "type": "array",
@@ -34108,6 +34135,10 @@ const docTemplate = `{
                     "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
                     "type": "string"
                 },
+                "override_count": {
+                    "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references.",
+                    "type": "integer"
+                },
                 "override_source": {
                     "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
                     "allOf": [
@@ -34271,6 +34302,40 @@ const docTemplate = `{
                 }
             }
         },
+        "ProductReferenceCounts": {
+            "type": "object",
+            "properties": {
+                "commitments": {
+                    "type": "integer"
+                },
+                "contracts": {
+                    "type": "integer"
+                },
+                "features": {
+                    "type": "integer"
+                },
+                "prices": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ProductReferences": {
+            "type": "object",
+            "properties": {
+                "commitments": {
+                    "$ref": "#/definitions/ListCommitmentsResponse"
+                },
+                "contracts": {
+                    "$ref": "#/definitions/ListContractsResponse"
+                },
+                "features": {
+                    "$ref": "#/definitions/ListFeaturesResponse"
+                },
+                "prices": {
+                    "$ref": "#/definitions/ListPricesResponse"
+                }
+            }
+        },
         "ProductResponse": {
             "type": "object",
             "properties": {
@@ -34288,6 +34353,22 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "reference_counts": {
+                    "description": "ReferenceCounts is set only when the request expands reference_counts.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProductReferenceCounts"
+                        }
+                    ]
+                },
+                "references": {
+                    "description": "References is set only when the request expands references.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProductReferences"
+                        }
+                    ]
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -44145,6 +44226,10 @@ const docTemplate = `{
                 "name_contains": {
                     "type": "string"
                 },
+                "no_product": {
+                    "description": "NoProduct matches features with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
+                },
                 "offset": {
                     "type": "integer",
                     "minimum": 0
@@ -44155,6 +44240,12 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                },
+                "product_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "sort": {
                     "type": "array",
@@ -45396,6 +45487,14 @@ const docTemplate = `{
                 "entity_type": {
                     "$ref": "#/definitions/types.PriceEntityType"
                 },
+                "exclude_contract_charges": {
+                    "description": "ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.",
+                    "type": "boolean"
+                },
+                "exclude_overrides": {
+                    "description": "ExcludeOverrides leaves out subscription prices that override a plan or add-on price.",
+                    "type": "boolean"
+                },
                 "expand": {
                     "type": "string"
                 },
@@ -45416,6 +45515,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "no_product": {
+                    "description": "NoProduct matches prices with no product. It can not be combined with product_ids.",
+                    "type": "boolean"
                 },
                 "offset": {
                     "type": "integer",
@@ -46632,6 +46735,7 @@ const docTemplate = `{
                 "checkout_session",
                 "payment_method",
                 "price",
+                "product",
                 "event",
                 "commitment",
                 "billing_term",
@@ -46655,6 +46759,7 @@ const docTemplate = `{
                 "SystemEntityTypeCheckoutSession",
                 "SystemEntityTypePaymentMethod",
                 "SystemEntityTypePrice",
+                "SystemEntityTypeProduct",
                 "SystemEntityTypeEvent",
                 "SystemEntityTypeCommitment",
                 "SystemEntityTypeBillingTerm",

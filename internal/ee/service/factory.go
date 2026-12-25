@@ -82,6 +82,7 @@ import (
 	"github.com/flexprice/flexprice/internal/pubsub"
 	"github.com/flexprice/flexprice/internal/rbac"
 	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
@@ -177,6 +178,7 @@ type ServiceParams struct {
 	BillingTermRepo              billingterm.TermRepository
 	BillingInstalmentRepo        billingterm.InstalmentRepository
 	ProductRepo                  productRepo.Repository
+	ContractRepo                 contractRepo.Repository
 	ContractService              contractsvc.ContractService
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
@@ -327,6 +329,7 @@ func NewServiceParams(
 	billingTermRepo billingterm.TermRepository,
 	billingInstalmentRepo billingterm.InstalmentRepository,
 	productRepo productRepo.Repository,
+	contractRepo contractRepo.Repository,
 	contractService contractsvc.ContractService,
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
@@ -437,6 +440,7 @@ func NewServiceParams(
 		BillingTermRepo:              billingTermRepo,
 		BillingInstalmentRepo:        billingInstalmentRepo,
 		ProductRepo:                  productRepo,
+		ContractRepo:                 contractRepo,
 		ContractService:              contractService,
 		POBService:                   pobService,
 		JournalRepo:                  journalRepo,

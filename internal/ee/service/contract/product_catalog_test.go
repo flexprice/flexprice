@@ -23,7 +23,7 @@ type storeProductService struct {
 	listErr error
 }
 
-func (s *storeProductService) GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error) {
+func (s *storeProductService) GetProduct(ctx context.Context, id string, _ types.Expand) (*dto.ProductResponse, error) {
 	p, err := s.store.GetByID(ctx, id)
 	if err != nil {
 		return nil, err

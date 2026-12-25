@@ -721,6 +721,10 @@ definitions:
         type: array
       end_time:
         type: string
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out commitments of a subscription
+          that belongs to a contract.
+        type: boolean
       expand:
         type: string
       filters:
@@ -735,6 +739,10 @@ definitions:
         maximum: 1000
         minimum: 1
         type: integer
+      no_product:
+        description: NoProduct matches commitments with no product. It can not be
+          combined with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -743,6 +751,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       scope_entity_ids:
         items:
           type: string
@@ -802,6 +814,12 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        description: ProductIDs matches contracts with a performance obligation on
+          any of the products.
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -8713,6 +8731,10 @@ definitions:
           OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
           from. Set only when override_source is MARKUP.
         type: string
+      override_count:
+        description: OverrideCount is the number of subscription overrides of a plan
+          or add-on price. Set only in a product's references.
+        type: integer
       override_source:
         allOf:
         - $ref: '#/definitions/types.PriceOverrideSource'
@@ -8833,6 +8855,28 @@ definitions:
       updated_by:
         type: string
     type: object
+  ProductReferenceCounts:
+    properties:
+      commitments:
+        type: integer
+      contracts:
+        type: integer
+      features:
+        type: integer
+      prices:
+        type: integer
+    type: object
+  ProductReferences:
+    properties:
+      commitments:
+        $ref: '#/definitions/ListCommitmentsResponse'
+      contracts:
+        $ref: '#/definitions/ListContractsResponse'
+      features:
+        $ref: '#/definitions/ListFeaturesResponse'
+      prices:
+        $ref: '#/definitions/ListPricesResponse'
+    type: object
   ProductResponse:
     properties:
       created_at:
@@ -8845,6 +8889,14 @@ definitions:
         type: string
       name:
         type: string
+      reference_counts:
+        allOf:
+        - $ref: '#/definitions/ProductReferenceCounts'
+        description: ReferenceCounts is set only when the request expands reference_counts.
+      references:
+        allOf:
+        - $ref: '#/definitions/ProductReferences'
+        description: References is set only when the request expands references.
       status:
         $ref: '#/definitions/types.Status'
       updated_at:
@@ -15910,6 +15962,10 @@ definitions:
         type: array
       name_contains:
         type: string
+      no_product:
+        description: NoProduct matches features with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -15918,6 +15974,10 @@ definitions:
         - asc
         - desc
         type: string
+      product_ids:
+        items:
+          type: string
+        type: array
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -16893,6 +16953,14 @@ definitions:
         type: array
       entity_type:
         $ref: '#/definitions/types.PriceEntityType'
+      exclude_contract_charges:
+        description: ExcludeContractCharges leaves out prices of a subscription that
+          belongs to a contract.
+        type: boolean
+      exclude_overrides:
+        description: ExcludeOverrides leaves out subscription prices that override
+          a plan or add-on price.
+        type: boolean
       expand:
         type: string
       filters:
@@ -16908,6 +16976,10 @@ definitions:
         items:
           type: string
         type: array
+      no_product:
+        description: NoProduct matches prices with no product. It can not be combined
+          with product_ids.
+        type: boolean
       offset:
         minimum: 0
         type: integer
@@ -17822,6 +17894,7 @@ definitions:
     - checkout_session
     - payment_method
     - price
+    - product
     - event
     - commitment
     - billing_term
@@ -17845,6 +17918,7 @@ definitions:
     - SystemEntityTypeCheckoutSession
     - SystemEntityTypePaymentMethod
     - SystemEntityTypePrice
+    - SystemEntityTypeProduct
     - SystemEntityTypeEvent
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
@@ -29999,7 +30073,8 @@ paths:
       - Products
   /products/{id}:
     delete:
-      description: Use when retiring a product. Fails while any published price references
+      description: Use when retiring a product. Fails with the references in the error
+        details while a feature, price, commitment, or draft or active contract uses
         it.
       operationId: deleteProduct
       parameters:
@@ -30040,6 +30115,10 @@ paths:
         in: path
         name: id
         required: true
+        type: string
+      - description: Set to references to include what uses the product
+        in: query
+        name: expand
         type: string
       produces:
       - application/json

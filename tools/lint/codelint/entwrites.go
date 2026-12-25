@@ -26,6 +26,7 @@ var trackedEntities = map[string]bool{
 	"PaymentMethod":     true,
 	"Plan":              true,
 	"Price":             true,
+	"Product":           true,
 	"Refund":            true,
 	"Subscription":      true,
 	"Wallet":            true,

@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
@@ -98,6 +99,13 @@ func Registrations() *Registry {
 			Snapshot: snapshotOf(feature.FromEnt),
 			Label:    []string{"name"},
 			Actions:  []Action{FeatureArchived},
+		},
+		// The domain product has no exported fields, so the stored row is the snapshot.
+		Registration{
+			EntityType: types.SystemEntityTypeProduct, EntName: "Product",
+			Snapshot: snapshotOf(func(e *ent.Product) *ent.Product { return e }),
+			Label:    []string{"name"},
+			Actions:  []Action{ProductArchived},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeBillingTerm, EntName: "BillingTerm",

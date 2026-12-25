@@ -477,7 +477,7 @@ func (*fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProdu
 	return &dto.ProductResponse{ID: "prod_" + req.LookupKey, LookupKey: req.LookupKey}, nil
 }
 
-func (*fakeCatalogServices) GetProduct(_ context.Context, id string) (*dto.ProductResponse, error) {
+func (*fakeCatalogServices) GetProduct(_ context.Context, id string, _ types.Expand) (*dto.ProductResponse, error) {
 	if id != "prod_platform" {
 		return nil, ierr.NewError("product not found").Mark(ierr.ErrNotFound)
 	}
