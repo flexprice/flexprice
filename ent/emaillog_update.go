@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/emaillog"
 	"github.com/flexprice/flexprice/ent/predicate"
@@ -66,6 +67,76 @@ func (_u *EmailLogUpdate) SetNillableUpdatedBy(v *string) *EmailLogUpdate {
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *EmailLogUpdate) ClearUpdatedBy() *EmailLogUpdate {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetTemplateKey sets the "template_key" field.
+func (_u *EmailLogUpdate) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpdate {
+	_u.mutation.SetTemplateKey(v)
+	return _u
+}
+
+// SetNillableTemplateKey sets the "template_key" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableTemplateKey(v *types.EmailTemplateKey) *EmailLogUpdate {
+	if v != nil {
+		_u.SetTemplateKey(*v)
+	}
+	return _u
+}
+
+// SetTrigger sets the "trigger" field.
+func (_u *EmailLogUpdate) SetTrigger(v types.EmailTrigger) *EmailLogUpdate {
+	_u.mutation.SetTrigger(v)
+	return _u
+}
+
+// SetNillableTrigger sets the "trigger" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableTrigger(v *types.EmailTrigger) *EmailLogUpdate {
+	if v != nil {
+		_u.SetTrigger(*v)
+	}
+	return _u
+}
+
+// SetFromAddress sets the "from_address" field.
+func (_u *EmailLogUpdate) SetFromAddress(v string) *EmailLogUpdate {
+	_u.mutation.SetFromAddress(v)
+	return _u
+}
+
+// SetNillableFromAddress sets the "from_address" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableFromAddress(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetFromAddress(*v)
+	}
+	return _u
+}
+
+// SetReplyTo sets the "reply_to" field.
+func (_u *EmailLogUpdate) SetReplyTo(v string) *EmailLogUpdate {
+	_u.mutation.SetReplyTo(v)
+	return _u
+}
+
+// SetNillableReplyTo sets the "reply_to" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableReplyTo(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetReplyTo(*v)
+	}
+	return _u
+}
+
+// SetProvider sets the "provider" field.
+func (_u *EmailLogUpdate) SetProvider(v types.EmailProvider) *EmailLogUpdate {
+	_u.mutation.SetProvider(v)
+	return _u
+}
+
+// SetNillableProvider sets the "provider" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableProvider(v *types.EmailProvider) *EmailLogUpdate {
+	if v != nil {
+		_u.SetProvider(*v)
+	}
 	return _u
 }
 
@@ -175,6 +246,178 @@ func (_u *EmailLogUpdate) ClearMetadata() *EmailLogUpdate {
 	return _u
 }
 
+// SetDirection sets the "direction" field.
+func (_u *EmailLogUpdate) SetDirection(v types.EmailDirection) *EmailLogUpdate {
+	_u.mutation.SetDirection(v)
+	return _u
+}
+
+// SetNillableDirection sets the "direction" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableDirection(v *types.EmailDirection) *EmailLogUpdate {
+	if v != nil {
+		_u.SetDirection(*v)
+	}
+	return _u
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (_u *EmailLogUpdate) SetEmailThreadID(v string) *EmailLogUpdate {
+	_u.mutation.SetEmailThreadID(v)
+	return _u
+}
+
+// SetNillableEmailThreadID sets the "email_thread_id" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableEmailThreadID(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetEmailThreadID(*v)
+	}
+	return _u
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (_u *EmailLogUpdate) ClearEmailThreadID() *EmailLogUpdate {
+	_u.mutation.ClearEmailThreadID()
+	return _u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (_u *EmailLogUpdate) SetConnectionID(v string) *EmailLogUpdate {
+	_u.mutation.SetConnectionID(v)
+	return _u
+}
+
+// SetNillableConnectionID sets the "connection_id" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableConnectionID(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetConnectionID(*v)
+	}
+	return _u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (_u *EmailLogUpdate) ClearConnectionID() *EmailLogUpdate {
+	_u.mutation.ClearConnectionID()
+	return _u
+}
+
+// SetFromName sets the "from_name" field.
+func (_u *EmailLogUpdate) SetFromName(v string) *EmailLogUpdate {
+	_u.mutation.SetFromName(v)
+	return _u
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableFromName(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetFromName(*v)
+	}
+	return _u
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (_u *EmailLogUpdate) ClearFromName() *EmailLogUpdate {
+	_u.mutation.ClearFromName()
+	return _u
+}
+
+// SetBodyText sets the "body_text" field.
+func (_u *EmailLogUpdate) SetBodyText(v string) *EmailLogUpdate {
+	_u.mutation.SetBodyText(v)
+	return _u
+}
+
+// SetNillableBodyText sets the "body_text" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableBodyText(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetBodyText(*v)
+	}
+	return _u
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (_u *EmailLogUpdate) ClearBodyText() *EmailLogUpdate {
+	_u.mutation.ClearBodyText()
+	return _u
+}
+
+// SetAttachments sets the "attachments" field.
+func (_u *EmailLogUpdate) SetAttachments(v []string) *EmailLogUpdate {
+	_u.mutation.SetAttachments(v)
+	return _u
+}
+
+// AppendAttachments appends value to the "attachments" field.
+func (_u *EmailLogUpdate) AppendAttachments(v []string) *EmailLogUpdate {
+	_u.mutation.AppendAttachments(v)
+	return _u
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (_u *EmailLogUpdate) ClearAttachments() *EmailLogUpdate {
+	_u.mutation.ClearAttachments()
+	return _u
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (_u *EmailLogUpdate) SetNextAttemptAt(v time.Time) *EmailLogUpdate {
+	_u.mutation.SetNextAttemptAt(v)
+	return _u
+}
+
+// SetNillableNextAttemptAt sets the "next_attempt_at" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableNextAttemptAt(v *time.Time) *EmailLogUpdate {
+	if v != nil {
+		_u.SetNextAttemptAt(*v)
+	}
+	return _u
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (_u *EmailLogUpdate) ClearNextAttemptAt() *EmailLogUpdate {
+	_u.mutation.ClearNextAttemptAt()
+	return _u
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (_u *EmailLogUpdate) SetPendingProviderThreadID(v string) *EmailLogUpdate {
+	_u.mutation.SetPendingProviderThreadID(v)
+	return _u
+}
+
+// SetNillablePendingProviderThreadID sets the "pending_provider_thread_id" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillablePendingProviderThreadID(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetPendingProviderThreadID(*v)
+	}
+	return _u
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (_u *EmailLogUpdate) ClearPendingProviderThreadID() *EmailLogUpdate {
+	_u.mutation.ClearPendingProviderThreadID()
+	return _u
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (_u *EmailLogUpdate) SetPendingProviderThreadCursor(v string) *EmailLogUpdate {
+	_u.mutation.SetPendingProviderThreadCursor(v)
+	return _u
+}
+
+// SetNillablePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillablePendingProviderThreadCursor(v *string) *EmailLogUpdate {
+	if v != nil {
+		_u.SetPendingProviderThreadCursor(*v)
+	}
+	return _u
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (_u *EmailLogUpdate) ClearPendingProviderThreadCursor() *EmailLogUpdate {
+	_u.mutation.ClearPendingProviderThreadCursor()
+	return _u
+}
+
 // Mutation returns the EmailLogMutation object of the builder.
 func (_u *EmailLogUpdate) Mutation() *EmailLogMutation {
 	return _u.mutation
@@ -218,9 +461,39 @@ func (_u *EmailLogUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdate) check() error {
+	if v, ok := _u.mutation.TemplateKey(); ok {
+		if err := emaillog.TemplateKeyValidator(string(v)); err != nil {
+			return &ValidationError{Name: "template_key", err: fmt.Errorf(`ent: validator failed for field "EmailLog.template_key": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Trigger(); ok {
+		if err := emaillog.TriggerValidator(string(v)); err != nil {
+			return &ValidationError{Name: "trigger", err: fmt.Errorf(`ent: validator failed for field "EmailLog.trigger": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.FromAddress(); ok {
+		if err := emaillog.FromAddressValidator(v); err != nil {
+			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ReplyTo(); ok {
+		if err := emaillog.ReplyToValidator(v); err != nil {
+			return &ValidationError{Name: "reply_to", err: fmt.Errorf(`ent: validator failed for field "EmailLog.reply_to": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := emaillog.ProviderValidator(string(v)); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailLog.provider": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DeliveryStatus(); ok {
 		if err := emaillog.DeliveryStatusValidator(string(v)); err != nil {
 			return &ValidationError{Name: "delivery_status", err: fmt.Errorf(`ent: validator failed for field "EmailLog.delivery_status": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Direction(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "EmailLog.direction": %w`, err)}
 		}
 	}
 	return nil
@@ -256,8 +529,23 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.TemplateKey(); ok {
+		_spec.SetField(emaillog.FieldTemplateKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Trigger(); ok {
+		_spec.SetField(emaillog.FieldTrigger, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.FromAddress(); ok {
+		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ReplyTo(); ok {
+		_spec.SetField(emaillog.FieldReplyTo, field.TypeString, value)
+	}
 	if _u.mutation.CcAddressesCleared() {
 		_spec.ClearField(emaillog.FieldCcAddresses, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Provider(); ok {
+		_spec.SetField(emaillog.FieldProvider, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ProviderMessageID(); ok {
 		_spec.SetField(emaillog.FieldProviderMessageID, field.TypeString, value)
@@ -294,6 +582,65 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MetadataCleared() {
 		_spec.ClearField(emaillog.FieldMetadata, field.TypeOther)
+	}
+	if value, ok := _u.mutation.Direction(); ok {
+		_spec.SetField(emaillog.FieldDirection, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EmailThreadID(); ok {
+		_spec.SetField(emaillog.FieldEmailThreadID, field.TypeString, value)
+	}
+	if _u.mutation.EmailThreadIDCleared() {
+		_spec.ClearField(emaillog.FieldEmailThreadID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ConnectionID(); ok {
+		_spec.SetField(emaillog.FieldConnectionID, field.TypeString, value)
+	}
+	if _u.mutation.ConnectionIDCleared() {
+		_spec.ClearField(emaillog.FieldConnectionID, field.TypeString)
+	}
+	if value, ok := _u.mutation.FromName(); ok {
+		_spec.SetField(emaillog.FieldFromName, field.TypeString, value)
+	}
+	if _u.mutation.FromNameCleared() {
+		_spec.ClearField(emaillog.FieldFromName, field.TypeString)
+	}
+	if value, ok := _u.mutation.BodyText(); ok {
+		_spec.SetField(emaillog.FieldBodyText, field.TypeString, value)
+	}
+	if _u.mutation.BodyTextCleared() {
+		_spec.ClearField(emaillog.FieldBodyText, field.TypeString)
+	}
+	if value, ok := _u.mutation.Attachments(); ok {
+		_spec.SetField(emaillog.FieldAttachments, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAttachments(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, emaillog.FieldAttachments, value)
+		})
+	}
+	if _u.mutation.AttachmentsCleared() {
+		_spec.ClearField(emaillog.FieldAttachments, field.TypeJSON)
+	}
+	if _u.mutation.AnsweredEmailLogIDCleared() {
+		_spec.ClearField(emaillog.FieldAnsweredEmailLogID, field.TypeString)
+	}
+	if value, ok := _u.mutation.NextAttemptAt(); ok {
+		_spec.SetField(emaillog.FieldNextAttemptAt, field.TypeTime, value)
+	}
+	if _u.mutation.NextAttemptAtCleared() {
+		_spec.ClearField(emaillog.FieldNextAttemptAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PendingProviderThreadID(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadID, field.TypeString, value)
+	}
+	if _u.mutation.PendingProviderThreadIDCleared() {
+		_spec.ClearField(emaillog.FieldPendingProviderThreadID, field.TypeString)
+	}
+	if value, ok := _u.mutation.PendingProviderThreadCursor(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadCursor, field.TypeString, value)
+	}
+	if _u.mutation.PendingProviderThreadCursorCleared() {
+		_spec.ClearField(emaillog.FieldPendingProviderThreadCursor, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -352,6 +699,76 @@ func (_u *EmailLogUpdateOne) SetNillableUpdatedBy(v *string) *EmailLogUpdateOne 
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *EmailLogUpdateOne) ClearUpdatedBy() *EmailLogUpdateOne {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetTemplateKey sets the "template_key" field.
+func (_u *EmailLogUpdateOne) SetTemplateKey(v types.EmailTemplateKey) *EmailLogUpdateOne {
+	_u.mutation.SetTemplateKey(v)
+	return _u
+}
+
+// SetNillableTemplateKey sets the "template_key" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableTemplateKey(v *types.EmailTemplateKey) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetTemplateKey(*v)
+	}
+	return _u
+}
+
+// SetTrigger sets the "trigger" field.
+func (_u *EmailLogUpdateOne) SetTrigger(v types.EmailTrigger) *EmailLogUpdateOne {
+	_u.mutation.SetTrigger(v)
+	return _u
+}
+
+// SetNillableTrigger sets the "trigger" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableTrigger(v *types.EmailTrigger) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetTrigger(*v)
+	}
+	return _u
+}
+
+// SetFromAddress sets the "from_address" field.
+func (_u *EmailLogUpdateOne) SetFromAddress(v string) *EmailLogUpdateOne {
+	_u.mutation.SetFromAddress(v)
+	return _u
+}
+
+// SetNillableFromAddress sets the "from_address" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableFromAddress(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetFromAddress(*v)
+	}
+	return _u
+}
+
+// SetReplyTo sets the "reply_to" field.
+func (_u *EmailLogUpdateOne) SetReplyTo(v string) *EmailLogUpdateOne {
+	_u.mutation.SetReplyTo(v)
+	return _u
+}
+
+// SetNillableReplyTo sets the "reply_to" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableReplyTo(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetReplyTo(*v)
+	}
+	return _u
+}
+
+// SetProvider sets the "provider" field.
+func (_u *EmailLogUpdateOne) SetProvider(v types.EmailProvider) *EmailLogUpdateOne {
+	_u.mutation.SetProvider(v)
+	return _u
+}
+
+// SetNillableProvider sets the "provider" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableProvider(v *types.EmailProvider) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetProvider(*v)
+	}
 	return _u
 }
 
@@ -461,6 +878,178 @@ func (_u *EmailLogUpdateOne) ClearMetadata() *EmailLogUpdateOne {
 	return _u
 }
 
+// SetDirection sets the "direction" field.
+func (_u *EmailLogUpdateOne) SetDirection(v types.EmailDirection) *EmailLogUpdateOne {
+	_u.mutation.SetDirection(v)
+	return _u
+}
+
+// SetNillableDirection sets the "direction" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableDirection(v *types.EmailDirection) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetDirection(*v)
+	}
+	return _u
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (_u *EmailLogUpdateOne) SetEmailThreadID(v string) *EmailLogUpdateOne {
+	_u.mutation.SetEmailThreadID(v)
+	return _u
+}
+
+// SetNillableEmailThreadID sets the "email_thread_id" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableEmailThreadID(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetEmailThreadID(*v)
+	}
+	return _u
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (_u *EmailLogUpdateOne) ClearEmailThreadID() *EmailLogUpdateOne {
+	_u.mutation.ClearEmailThreadID()
+	return _u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (_u *EmailLogUpdateOne) SetConnectionID(v string) *EmailLogUpdateOne {
+	_u.mutation.SetConnectionID(v)
+	return _u
+}
+
+// SetNillableConnectionID sets the "connection_id" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableConnectionID(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetConnectionID(*v)
+	}
+	return _u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (_u *EmailLogUpdateOne) ClearConnectionID() *EmailLogUpdateOne {
+	_u.mutation.ClearConnectionID()
+	return _u
+}
+
+// SetFromName sets the "from_name" field.
+func (_u *EmailLogUpdateOne) SetFromName(v string) *EmailLogUpdateOne {
+	_u.mutation.SetFromName(v)
+	return _u
+}
+
+// SetNillableFromName sets the "from_name" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableFromName(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetFromName(*v)
+	}
+	return _u
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (_u *EmailLogUpdateOne) ClearFromName() *EmailLogUpdateOne {
+	_u.mutation.ClearFromName()
+	return _u
+}
+
+// SetBodyText sets the "body_text" field.
+func (_u *EmailLogUpdateOne) SetBodyText(v string) *EmailLogUpdateOne {
+	_u.mutation.SetBodyText(v)
+	return _u
+}
+
+// SetNillableBodyText sets the "body_text" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableBodyText(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetBodyText(*v)
+	}
+	return _u
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (_u *EmailLogUpdateOne) ClearBodyText() *EmailLogUpdateOne {
+	_u.mutation.ClearBodyText()
+	return _u
+}
+
+// SetAttachments sets the "attachments" field.
+func (_u *EmailLogUpdateOne) SetAttachments(v []string) *EmailLogUpdateOne {
+	_u.mutation.SetAttachments(v)
+	return _u
+}
+
+// AppendAttachments appends value to the "attachments" field.
+func (_u *EmailLogUpdateOne) AppendAttachments(v []string) *EmailLogUpdateOne {
+	_u.mutation.AppendAttachments(v)
+	return _u
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (_u *EmailLogUpdateOne) ClearAttachments() *EmailLogUpdateOne {
+	_u.mutation.ClearAttachments()
+	return _u
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (_u *EmailLogUpdateOne) SetNextAttemptAt(v time.Time) *EmailLogUpdateOne {
+	_u.mutation.SetNextAttemptAt(v)
+	return _u
+}
+
+// SetNillableNextAttemptAt sets the "next_attempt_at" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableNextAttemptAt(v *time.Time) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetNextAttemptAt(*v)
+	}
+	return _u
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (_u *EmailLogUpdateOne) ClearNextAttemptAt() *EmailLogUpdateOne {
+	_u.mutation.ClearNextAttemptAt()
+	return _u
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (_u *EmailLogUpdateOne) SetPendingProviderThreadID(v string) *EmailLogUpdateOne {
+	_u.mutation.SetPendingProviderThreadID(v)
+	return _u
+}
+
+// SetNillablePendingProviderThreadID sets the "pending_provider_thread_id" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillablePendingProviderThreadID(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetPendingProviderThreadID(*v)
+	}
+	return _u
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (_u *EmailLogUpdateOne) ClearPendingProviderThreadID() *EmailLogUpdateOne {
+	_u.mutation.ClearPendingProviderThreadID()
+	return _u
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (_u *EmailLogUpdateOne) SetPendingProviderThreadCursor(v string) *EmailLogUpdateOne {
+	_u.mutation.SetPendingProviderThreadCursor(v)
+	return _u
+}
+
+// SetNillablePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillablePendingProviderThreadCursor(v *string) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetPendingProviderThreadCursor(*v)
+	}
+	return _u
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (_u *EmailLogUpdateOne) ClearPendingProviderThreadCursor() *EmailLogUpdateOne {
+	_u.mutation.ClearPendingProviderThreadCursor()
+	return _u
+}
+
 // Mutation returns the EmailLogMutation object of the builder.
 func (_u *EmailLogUpdateOne) Mutation() *EmailLogMutation {
 	return _u.mutation
@@ -517,9 +1106,39 @@ func (_u *EmailLogUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *EmailLogUpdateOne) check() error {
+	if v, ok := _u.mutation.TemplateKey(); ok {
+		if err := emaillog.TemplateKeyValidator(string(v)); err != nil {
+			return &ValidationError{Name: "template_key", err: fmt.Errorf(`ent: validator failed for field "EmailLog.template_key": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Trigger(); ok {
+		if err := emaillog.TriggerValidator(string(v)); err != nil {
+			return &ValidationError{Name: "trigger", err: fmt.Errorf(`ent: validator failed for field "EmailLog.trigger": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.FromAddress(); ok {
+		if err := emaillog.FromAddressValidator(v); err != nil {
+			return &ValidationError{Name: "from_address", err: fmt.Errorf(`ent: validator failed for field "EmailLog.from_address": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ReplyTo(); ok {
+		if err := emaillog.ReplyToValidator(v); err != nil {
+			return &ValidationError{Name: "reply_to", err: fmt.Errorf(`ent: validator failed for field "EmailLog.reply_to": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Provider(); ok {
+		if err := emaillog.ProviderValidator(string(v)); err != nil {
+			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "EmailLog.provider": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DeliveryStatus(); ok {
 		if err := emaillog.DeliveryStatusValidator(string(v)); err != nil {
 			return &ValidationError{Name: "delivery_status", err: fmt.Errorf(`ent: validator failed for field "EmailLog.delivery_status": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Direction(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "EmailLog.direction": %w`, err)}
 		}
 	}
 	return nil
@@ -572,8 +1191,23 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(emaillog.FieldEnvironmentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.TemplateKey(); ok {
+		_spec.SetField(emaillog.FieldTemplateKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Trigger(); ok {
+		_spec.SetField(emaillog.FieldTrigger, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.FromAddress(); ok {
+		_spec.SetField(emaillog.FieldFromAddress, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ReplyTo(); ok {
+		_spec.SetField(emaillog.FieldReplyTo, field.TypeString, value)
+	}
 	if _u.mutation.CcAddressesCleared() {
 		_spec.ClearField(emaillog.FieldCcAddresses, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Provider(); ok {
+		_spec.SetField(emaillog.FieldProvider, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ProviderMessageID(); ok {
 		_spec.SetField(emaillog.FieldProviderMessageID, field.TypeString, value)
@@ -610,6 +1244,65 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	}
 	if _u.mutation.MetadataCleared() {
 		_spec.ClearField(emaillog.FieldMetadata, field.TypeOther)
+	}
+	if value, ok := _u.mutation.Direction(); ok {
+		_spec.SetField(emaillog.FieldDirection, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EmailThreadID(); ok {
+		_spec.SetField(emaillog.FieldEmailThreadID, field.TypeString, value)
+	}
+	if _u.mutation.EmailThreadIDCleared() {
+		_spec.ClearField(emaillog.FieldEmailThreadID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ConnectionID(); ok {
+		_spec.SetField(emaillog.FieldConnectionID, field.TypeString, value)
+	}
+	if _u.mutation.ConnectionIDCleared() {
+		_spec.ClearField(emaillog.FieldConnectionID, field.TypeString)
+	}
+	if value, ok := _u.mutation.FromName(); ok {
+		_spec.SetField(emaillog.FieldFromName, field.TypeString, value)
+	}
+	if _u.mutation.FromNameCleared() {
+		_spec.ClearField(emaillog.FieldFromName, field.TypeString)
+	}
+	if value, ok := _u.mutation.BodyText(); ok {
+		_spec.SetField(emaillog.FieldBodyText, field.TypeString, value)
+	}
+	if _u.mutation.BodyTextCleared() {
+		_spec.ClearField(emaillog.FieldBodyText, field.TypeString)
+	}
+	if value, ok := _u.mutation.Attachments(); ok {
+		_spec.SetField(emaillog.FieldAttachments, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAttachments(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, emaillog.FieldAttachments, value)
+		})
+	}
+	if _u.mutation.AttachmentsCleared() {
+		_spec.ClearField(emaillog.FieldAttachments, field.TypeJSON)
+	}
+	if _u.mutation.AnsweredEmailLogIDCleared() {
+		_spec.ClearField(emaillog.FieldAnsweredEmailLogID, field.TypeString)
+	}
+	if value, ok := _u.mutation.NextAttemptAt(); ok {
+		_spec.SetField(emaillog.FieldNextAttemptAt, field.TypeTime, value)
+	}
+	if _u.mutation.NextAttemptAtCleared() {
+		_spec.ClearField(emaillog.FieldNextAttemptAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PendingProviderThreadID(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadID, field.TypeString, value)
+	}
+	if _u.mutation.PendingProviderThreadIDCleared() {
+		_spec.ClearField(emaillog.FieldPendingProviderThreadID, field.TypeString)
+	}
+	if value, ok := _u.mutation.PendingProviderThreadCursor(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadCursor, field.TypeString, value)
+	}
+	if _u.mutation.PendingProviderThreadCursorCleared() {
+		_spec.ClearField(emaillog.FieldPendingProviderThreadCursor, field.TypeString)
 	}
 	_node = &EmailLog{config: _u.config}
 	_spec.Assign = _node.assignValues

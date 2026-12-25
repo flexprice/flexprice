@@ -22,6 +22,15 @@ import (
 
 const connectionPrimaryKey = "connections_pkey"
 
+// connectionOwnerProviderOld is the owner index's name between migrations 20261222110000, which renames it, and
+// 20261222110020, which drops it; until then it still refuses a second connection per owner and provider.
+const connectionOwnerProviderOld = schema.ConnectionOwnerProviderUnique + "_old"
+
+// isOwnerProviderConflict reports a unique violation of the per-owner provider index, under either name.
+func isOwnerProviderConflict(constraint string) bool {
+	return constraint == schema.ConnectionOwnerProviderUnique || constraint == connectionOwnerProviderOld
+}
+
 type connectionRepository struct {
 	client     postgres.IClient
 	log        *logger.Logger
@@ -86,10 +95,10 @@ func (r *connectionRepository) Create(ctx context.Context, c *domainConnection.C
 			hint := "Failed to create connection"
 			var pqErr *pq.Error
 			if errors.As(err, &pqErr) {
-				switch pqErr.Constraint {
-				case connectionPrimaryKey:
+				switch {
+				case pqErr.Constraint == connectionPrimaryKey:
 					hint = "A connection with this id already exists"
-				case schema.ConnectionOwnerProviderUnique:
+				case isOwnerProviderConflict(pqErr.Constraint):
 					hint = fmt.Sprintf("A published connection for provider '%s' already exists for this billing entity", c.ProviderType)
 				}
 			}
@@ -631,7 +640,7 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 				Mark(ierr.ErrNotFound)
 		}
 		var pqErr *pq.Error
-		if errors.As(err, &pqErr) && pqErr.Constraint == schema.ConnectionOwnerProviderUnique {
+		if errors.As(err, &pqErr) && isOwnerProviderConflict(pqErr.Constraint) {
 			return ierr.WithError(err).
 				WithHintf("A published connection for provider '%s' already exists for this billing entity", c.ProviderType).
 				WithReportableDetails(map[string]any{
