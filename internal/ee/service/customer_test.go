@@ -627,6 +627,7 @@ func (s *CustomerServiceSuite) TestDeleteCustomer() {
 					ID:                 "sub-1",
 					CustomerID:         "cust-2",
 					SubscriptionStatus: types.SubscriptionStatusActive,
+					BaseModel:          types.BaseModel{Status: types.StatusPublished},
 				})
 			},
 			expectedError: true,

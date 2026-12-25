@@ -196,6 +196,7 @@ func (s *InMemoryTaxRateStore) Update(ctx context.Context, tr *taxrate.TaxRate) 
 	return nil
 }
 
+// Delete archives the rate, as the ent repo does: invoices it was applied to still read it.
 func (s *InMemoryTaxRateStore) Delete(ctx context.Context, tr *taxrate.TaxRate) error {
 	if tr == nil {
 		return ierr.NewError("tax rate cannot be nil").
@@ -203,21 +204,9 @@ func (s *InMemoryTaxRateStore) Delete(ctx context.Context, tr *taxrate.TaxRate) 
 			Mark(ierr.ErrValidation)
 	}
 
-	err := s.InMemoryStore.Delete(ctx, tr.ID)
-	if err != nil {
-		if ierr.IsNotFound(err) {
-			return ierr.WithError(err).
-				WithHintf("Tax rate with ID %s was not found", tr.ID).
-				WithReportableDetails(map[string]any{
-					"tax_rate_id": tr.ID,
-				}).
-				Mark(ierr.ErrNotFound)
-		}
-		return ierr.WithError(err).
-			WithHint("Failed to delete tax rate").
-			Mark(ierr.ErrDatabase)
-	}
-	return nil
+	archived := *tr
+	archived.Status = types.StatusArchived
+	return s.Update(ctx, &archived)
 }
 
 func (s *InMemoryTaxRateStore) GetByCode(ctx context.Context, code string) (*taxrate.TaxRate, error) {
