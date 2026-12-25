@@ -1,5 +1,7 @@
 package extraction
 
+import "github.com/flexprice/flexprice/internal/types"
+
 type ExtractRequest struct {
 	FileName  string
 	MediaType string
@@ -68,10 +70,23 @@ type Document struct {
 }
 
 type Customer struct {
-	LegalName      Term `json:"legal_name"`
-	BillingAddress Term `json:"billing_address"`
+	LegalName Term `json:"legal_name"`
+	Address
+	// BillingAddress is the address parts on one line, kept for the portal that still reads it.
+	BillingAddress Term `json:"billing_address"` // TODO(FLE-3155): remove once the portal reads the parts.
 	PrimaryContact Term `json:"primary_contact"`
 	BillingEmail   Term `json:"billing_email"`
+}
+
+// Address has the fields and JSON names of dto.Address, each as a cited term.
+type Address struct {
+	Line1      Term `json:"address_line1"`
+	Line2      Term `json:"address_line2"`
+	City       Term `json:"address_city"`
+	State      Term `json:"address_state"`
+	PostalCode Term `json:"address_postal_code"`
+	// Country is a two-letter ISO 3166-1 code.
+	Country Term `json:"address_country"`
 }
 
 type ContractTerm struct {
@@ -96,9 +111,13 @@ type Billing struct {
 }
 
 type Charge struct {
-	Kind               string `json:"kind"`
-	Name               Term   `json:"name"`
-	Amount             Term   `json:"amount"`
+	Kind   types.ContractChargeKind `json:"kind" swaggertype:"string"`
+	Name   Term                     `json:"name"`
+	Amount Term                     `json:"amount"`
+	// ListAmount is the struck-out price the amount replaces.
+	ListAmount Term `json:"list_amount"`
+	// Waived marks a zero amount the contract says is waived.
+	Waived             bool   `json:"waived"`
 	AmountPeriod       Term   `json:"amount_period"`
 	BillingPeriod      Term   `json:"billing_period"`
 	BillingTiming      Term   `json:"billing_timing"`

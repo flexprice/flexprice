@@ -31310,7 +31310,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "lookup_key": {
             "maxLength": 255,
@@ -37170,11 +37170,7 @@
             "type": "array",
             "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_fixed",
-                "one_time"
-              ]
+              "$ref": "#/components/schemas/types.ContractChargeKind"
             }
           },
           "confirmed": {
@@ -41288,7 +41284,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "name": {
             "maxLength": 255,
@@ -42217,7 +42213,7 @@
           },
           "input_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "kind": {
             "type": "string"
@@ -42227,7 +42223,7 @@
           },
           "output_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "title": {
             "type": "string"
@@ -42252,7 +42248,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -42293,7 +42289,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -42570,6 +42566,9 @@
           "kind": {
             "type": "string"
           },
+          "list_amount": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -42602,6 +42601,10 @@
           },
           "unit": {
             "$ref": "#/components/schemas/extraction.Term"
+          },
+          "waived": {
+            "type": "boolean",
+            "description": "Waived marks a zero amount the contract says is waived."
           }
         }
       },
@@ -42671,6 +42674,24 @@
       "extraction.Customer": {
         "type": "object",
         "properties": {
+          "address_city": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_country": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line1": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line2": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_postal_code": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_state": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "billing_address": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -44957,14 +44978,14 @@
           }
         },
         "enum": [
-          "7200000000000",
+          "3600000000000",
           "604800000000000",
-          "3600000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -50784,6 +50805,18 @@
           "CollectionsColumnPaidThisWeek"
         ],
         "x-speakeasy-name-override": "CollectionsColumnKey"
+      },
+      "types.ContractChargeKind": {
+        "type": "string",
+        "enum": [
+          "recurring_fixed",
+          "one_time"
+        ],
+        "x-enum-varnames": [
+          "ContractChargeKindRecurringFixed",
+          "ContractChargeKindOneTime"
+        ],
+        "x-speakeasy-name-override": "ContractChargeKind"
       },
       "types.ContractDocument": {
         "type": "object",

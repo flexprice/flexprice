@@ -12,6 +12,7 @@ import (
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,6 +108,56 @@ func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
 	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
 }
 
+func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	id := extractedContract(t, ctx, f)
+
+	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{
+		"customer.address_line2": "Suite 4", "customer.address_city": "Berlin", "customer.address_country": "DE",
+		"customer.billing_address": "9 Pier Road, Tacoma", "customer.primary_contact": "Dana"}, Confirmed: []string{"customer.billing_address"}})
+	require.NoError(t, err, "the current portal saves and confirms the one-line address and the contact")
+	require.Equal(t, "1200 Harbor Boulevard", got.Result.Customer.Line1.Value)
+	require.Equal(t, "Suite 4", got.Result.Customer.Line2.Value)
+	require.Equal(t, "Berlin", got.Result.Customer.City.Value)
+	require.Equal(t, "DE", got.Result.Customer.Country.Value)
+	require.Equal(t, "9 Pier Road, Tacoma", got.Result.Customer.BillingAddress.Value)
+	require.Equal(t, "Dana", got.Result.Customer.PrimaryContact.Value)
+
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200000"}})
+	require.NoError(t, err)
+	require.Equal(t, "200000", got.Result.Charges[0].ListAmount.Value)
+	require.Equal(t, "184000", got.Result.Charges[0].Amount.Value)
+}
+
+func TestSaveReviewStep_WaivedFollowsThePrice(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	charges := f.extractor.out.Result.Charges
+	charges[1].Amount, charges[1].Waived = read("0", 95, 9, "Setup fee: waived"), true
+	charges[2].Amount = read("0", 95, 9, "$0")
+	id := extractedContract(t, ctx, f)
+
+	steps := []struct {
+		name   string
+		values map[string]string
+		want   []bool
+	}{
+		{"name and terms edited", map[string]string{"charges[1].name": "Onboarding", "charges[1].billing_period": "MONTHLY", "charges[1].list_amount": "900"}, []bool{false, true, false}},
+		{"price set", map[string]string{"charges[1].amount": "500"}, []bool{false, false, false}},
+		{"name edited while priced", map[string]string{"charges[1].name": "Setup"}, []bool{false, false, false}},
+		{"price back to zero", map[string]string{"charges[1].amount": "0.00"}, []bool{false, true, false}},
+		{"zero on a charge never waived", map[string]string{"charges[0].amount": "0"}, []bool{false, true, false}},
+	}
+	for _, step := range steps {
+		_, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: step.values})
+		require.NoError(t, err, step.name)
+		got, err := f.svc.GetReview(ctx, id)
+		require.NoError(t, err, step.name)
+		require.Equal(t, step.want, []bool{got.Result.Charges[0].Waived, got.Result.Charges[1].Waived, got.Result.Charges[2].Waived}, step.name)
+	}
+}
+
 type laggingContracts struct {
 	*testutil.InMemoryContractStore
 	snapshot *domainContract.Contract
@@ -121,12 +172,12 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{AddCharges: []string{"recurring_fixed"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}})
 	require.NoError(t, err)
 	require.Len(t, got.Result.Charges, 4, "an added charge goes after the extracted ones")
 	added := got.Result.Charges[3]
 	require.True(t, added.Added)
-	require.Equal(t, "recurring_fixed", added.Kind)
+	require.Equal(t, types.ContractChargeKindRecurringFixed, added.Kind)
 	require.False(t, added.Amount.IsSet())
 	require.Contains(t, got.ProductMatches, "charges[3]")
 
@@ -222,6 +273,12 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"bad date", stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
 		{"bad currency", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
 		{"bad billing timing", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
+		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "Germany"}}},
+		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "DEU"}}},
+		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "UK"}}},
+		{"region code that is not an ISO country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "AC"}}},
+		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_city": "Berlin"}}},
+		{"list amount that is not a number", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
 		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
 		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
 		{"contract type on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
@@ -240,8 +297,8 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"archived product", stepCharges, productReq("charges[2]", reviewChoiceExisting, "prod_impl_old")},
 		{"new product with id", stepCharges, productReq("charges[0]", reviewChoiceNew, "prod_platform")},
 		{"unknown product choice", stepCharges, productReq("charges[0]", "maybe", "")},
-		{"charge added on the overview step", stepOverview, &dto.SaveContractReviewRequest{AddCharges: []string{"recurring_fixed"}}},
-		{"usage charge added", stepCharges, &dto.SaveContractReviewRequest{AddCharges: []string{"usage"}}},
+		{"charge added on the overview step", stepOverview, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}}},
+		{"usage charge added", stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{"usage"}}},
 		{"charge removed on the overview step", stepOverview, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}}},
 		{"unknown charge removed", stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[9]"}}},
 		{"promises on the charges step", stepCharges, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},

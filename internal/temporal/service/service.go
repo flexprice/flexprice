@@ -770,67 +770,116 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 	case types.TemporalTaskProcessingWorkflow:
 		return s.buildTaskProcessingInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalHubSpotDealSyncWorkflow:
-		return s.buildHubSpotDealSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.HubSpotDealSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for HubSpot deal sync workflow", "Provide HubSpotDealSyncWorkflowInput with subscription_id")
 	case types.TemporalHubSpotInvoiceSyncWorkflow:
-		return s.buildHubSpotInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.HubSpotInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for HubSpot invoice sync workflow", "Provide HubSpotInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalScheduleSubscriptionBillingWorkflow:
 		return s.buildScheduleSubscriptionBillingWorkflowInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalProcessSubscriptionBillingWorkflow:
 		return s.buildProcessSubscriptionBillingWorkflowInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalHubSpotQuoteSyncWorkflow:
-		return s.buildHubSpotQuoteSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.HubSpotQuoteSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for HubSpot quote sync workflow", "Provide HubSpotQuoteSyncWorkflowInput with subscription_id")
 	case types.TemporalNomodInvoiceSyncWorkflow:
-		return s.buildNomodInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.NomodInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Nomod invoice sync workflow", "Provide NomodInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalMoyasarInvoiceSyncWorkflow:
-		return s.buildMoyasarInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.MoyasarInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Moyasar invoice sync workflow", "Provide MoyasarInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalPaddleInvoiceSyncWorkflow:
-		return s.buildPaddleInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.PaddleInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Paddle invoice sync workflow", "Provide PaddleInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalPaddleInvoicePullSyncWorkflow:
 		return s.buildPaddleInvoicePullSyncInput(ctx, tenantID, environmentID, params)
 	case types.TemporalStripeInvoiceSyncWorkflow:
-		return s.buildStripeInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.StripeInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Stripe invoice sync workflow", "Provide StripeInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalRazorpayInvoiceSyncWorkflow:
-		return s.buildRazorpayInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.RazorpayInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Razorpay invoice sync workflow", "Provide RazorpayInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalChargebeeInvoiceSyncWorkflow:
-		return s.buildChargebeeInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.ChargebeeInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Chargebee invoice sync workflow", "Provide ChargebeeInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalQuickBooksInvoiceSyncWorkflow:
-		return s.buildQuickBooksInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.QuickBooksInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for QuickBooks invoice sync workflow", "Provide QuickBooksInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalWhopInvoiceSyncWorkflow:
-		return s.buildWhopInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.WhopInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Whop invoice sync workflow", "Provide WhopInvoiceSyncWorkflowInput with invoice_id and customer_id")
 	case types.TemporalWhopInvoiceMarkPaidWorkflow:
-		return s.buildWhopInvoiceMarkPaidInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.WhopInvoiceMarkPaidWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Whop mark-paid workflow", "Provide WhopInvoiceMarkPaidWorkflowInput with invoice_id")
 	case types.TemporalZohoBooksInvoiceSyncWorkflow:
-		return s.buildZohoBooksInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.ZohoBooksInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Zoho Books invoice sync workflow", "Provide ZohoBooksInvoiceSyncWorkflowInput with invoice_id")
 	case types.TemporalZohoBooksInvoiceMarkPaidWorkflow:
-		return s.buildZohoBooksInvoiceMarkPaidInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.ZohoBooksInvoiceMarkPaidWorkflowInput) {
+			in.SetTenantID(tenantID)
+			in.SetEnvironmentID(environmentID)
+		}, "invalid input for Zoho Books mark-paid workflow", "Provide ZohoBooksInvoiceMarkPaidWorkflowInput with invoice_id")
 	case types.TemporalZohoBooksCreditNoteSyncWorkflow:
-		return s.buildZohoBooksCreditNoteSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.ZohoBooksCreditNoteSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Zoho Books credit note sync workflow", "Provide ZohoBooksCreditNoteSyncWorkflowInput with credit_note_id")
 	case types.TemporalTabsInvoiceSyncWorkflow:
-		return s.buildTabsInvoiceSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.TabsInvoiceSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Tabs invoice sync workflow", "Provide TabsInvoiceSyncWorkflowInput with invoice_id")
 	case types.TemporalContractExtractionWorkflow:
 		return s.buildContractExtractionInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalBankStatementClassificationWorkflow:
 		return s.buildBankStatementClassificationInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalStripeCustomerSyncWorkflow:
-		return s.buildStripeCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.StripeCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Stripe customer sync workflow", "Provide StripeCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalRazorpayCustomerSyncWorkflow:
-		return s.buildRazorpayCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.RazorpayCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Razorpay customer sync workflow", "Provide RazorpayCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalChargebeeCustomerSyncWorkflow:
-		return s.buildChargebeeCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.ChargebeeCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Chargebee customer sync workflow", "Provide ChargebeeCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalQuickBooksCustomerSyncWorkflow:
-		return s.buildQuickBooksCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.QuickBooksCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for QuickBooks customer sync workflow", "Provide QuickBooksCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalNomodCustomerSyncWorkflow:
-		return s.buildNomodCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.NomodCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Nomod customer sync workflow", "Provide NomodCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalPaddleCustomerSyncWorkflow:
-		return s.buildPaddleCustomerSyncInput(ctx, tenantID, environmentID, params)
+		return buildScopedWorkflowInput(params, func(in *models.PaddleCustomerSyncWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for Paddle customer sync workflow", "Provide PaddleCustomerSyncWorkflowInput with customer_id")
 	case types.TemporalPaddleSubscriptionSyncWorkflow:
 		return s.buildPaddleSubscriptionSyncInput(ctx, tenantID, environmentID, params)
 	case types.TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
 		return s.buildMarketplaceSubscriptionFinalUsageFlushInput(ctx, tenantID, environmentID, params)
 	case types.TemporalCustomerOnboardingWorkflow:
-		return s.buildCustomerOnboardingInput(ctx, tenantID, environmentID, userID, params)
+		return buildScopedWorkflowInput(params, func(in *models.CustomerOnboardingWorkflowInput) {
+			in.TenantID, in.EnvironmentID, in.UserID = tenantID, environmentID, userID
+		}, "invalid input for customer onboarding workflow", "Provide CustomerOnboardingWorkflowInput with customer_id and workflow_config")
 	case types.TemporalPrepareProcessedEventsWorkflow:
-		return s.buildPrepareProcessedEventsInput(ctx, tenantID, environmentID, userID, params)
+		return buildScopedWorkflowInput(params, func(in *models.PrepareProcessedEventsWorkflowInput) {
+			in.TenantID, in.EnvironmentID = tenantID, environmentID
+		}, "invalid input for prepare processed events workflow", "Provide PrepareProcessedEventsWorkflowInput with event_name and workflow_config")
 	case types.TemporalProcessInvoiceWorkflow, types.TemporalFinalizeDraftInvoiceWorkflow:
 		return s.buildProcessInvoiceInput(ctx, tenantID, environmentID, params)
 	case types.TemporalRecalculateInvoiceWorkflow:
@@ -977,181 +1026,19 @@ func (s *temporalService) buildTaskProcessingInput(ctx context.Context, tenantID
 	}, nil
 }
 
-// buildHubSpotDealSyncInput builds input for HubSpot deal sync workflow
-func (s *temporalService) buildHubSpotDealSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.HubSpotDealSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
+// buildScopedWorkflowInput unwraps a value or pointer workflow input of type T,
+// applies setScope, and returns the value.
+func buildScopedWorkflowInput[T any](params interface{}, setScope func(*T), errMsg, hint string) (interface{}, error) {
+	if input, ok := params.(*T); ok {
+		setScope(input)
 		return *input, nil
 	}
-
-	// Handle value type as well
-	if input, ok := params.(models.HubSpotDealSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
+	if input, ok := params.(T); ok {
+		setScope(&input)
 		return input, nil
 	}
-
-	return nil, errors.NewError("invalid input for HubSpot deal sync workflow").
-		WithHint("Provide HubSpotDealSyncWorkflowInput with subscription_id").
-		Mark(errors.ErrValidation)
-}
-
-// buildHubSpotInvoiceSyncInput builds input for HubSpot invoice sync workflow
-func (s *temporalService) buildHubSpotInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.HubSpotInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.HubSpotInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for HubSpot invoice sync workflow").
-		WithHint("Provide HubSpotInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-// buildHubSpotQuoteSyncInput builds input for HubSpot quote sync workflow
-func (s *temporalService) buildHubSpotQuoteSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.HubSpotQuoteSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.HubSpotQuoteSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for HubSpot quote sync workflow").
-		WithHint("Provide HubSpotQuoteSyncWorkflowInput with subscription_id").
-		Mark(errors.ErrValidation)
-}
-
-// buildCustomerOnboardingInput builds input for customer onboarding workflow
-func (s *temporalService) buildCustomerOnboardingInput(_ context.Context, tenantID, environmentID, userID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.CustomerOnboardingWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		input.UserID = userID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.CustomerOnboardingWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		input.UserID = userID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for customer onboarding workflow").
-		WithHint("Provide CustomerOnboardingWorkflowInput with customer_id and workflow_config").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildNomodInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.NomodInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.NomodInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Nomod invoice sync workflow").
-		WithHint("Provide NomodInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildWhopInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.WhopInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.WhopInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Whop invoice sync workflow").
-		WithHint("Provide WhopInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildWhopInvoiceMarkPaidInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.WhopInvoiceMarkPaidWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.WhopInvoiceMarkPaidWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Whop mark-paid workflow").
-		WithHint("Provide WhopInvoiceMarkPaidWorkflowInput with invoice_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildMoyasarInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.MoyasarInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.MoyasarInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Moyasar invoice sync workflow").
-		WithHint("Provide MoyasarInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildPaddleInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.PaddleInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	// Handle value type as well
-	if input, ok := params.(models.PaddleInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Paddle invoice sync workflow").
-		WithHint("Provide PaddleInvoiceSyncWorkflowInput with invoice_id and customer_id").
+	return nil, errors.NewError(errMsg).
+		WithHint(hint).
 		Mark(errors.ErrValidation)
 }
 
@@ -1179,150 +1066,6 @@ func (s *temporalService) buildPaddleInvoicePullSyncInput(_ context.Context, ten
 	}
 	return nil, errors.NewError("invalid input for Paddle invoice pull sync workflow").
 		WithHint("Provide PaddleInvoicePullSyncWorkflowInput with invoice_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildStripeInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.StripeInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.StripeInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Stripe invoice sync workflow").
-		WithHint("Provide StripeInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildRazorpayInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.RazorpayInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.RazorpayInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Razorpay invoice sync workflow").
-		WithHint("Provide RazorpayInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildChargebeeInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.ChargebeeInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.ChargebeeInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Chargebee invoice sync workflow").
-		WithHint("Provide ChargebeeInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildQuickBooksInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.QuickBooksInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.QuickBooksInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for QuickBooks invoice sync workflow").
-		WithHint("Provide QuickBooksInvoiceSyncWorkflowInput with invoice_id and customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildZohoBooksInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.ZohoBooksInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.ZohoBooksInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Zoho Books invoice sync workflow").
-		WithHint("Provide ZohoBooksInvoiceSyncWorkflowInput with invoice_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildZohoBooksInvoiceMarkPaidInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.ZohoBooksInvoiceMarkPaidWorkflowInput); ok {
-		input.SetTenantID(tenantID)
-		input.SetEnvironmentID(environmentID)
-		return *input, nil
-	}
-
-	if input, ok := params.(models.ZohoBooksInvoiceMarkPaidWorkflowInput); ok {
-		input.SetTenantID(tenantID)
-		input.SetEnvironmentID(environmentID)
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Zoho Books mark-paid workflow").
-		WithHint("Provide ZohoBooksInvoiceMarkPaidWorkflowInput with invoice_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildZohoBooksCreditNoteSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.ZohoBooksCreditNoteSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.ZohoBooksCreditNoteSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Zoho Books credit note sync workflow").
-		WithHint("Provide ZohoBooksCreditNoteSyncWorkflowInput with credit_note_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildTabsInvoiceSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.TabsInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.TabsInvoiceSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for Tabs invoice sync workflow").
-		WithHint("Provide TabsInvoiceSyncWorkflowInput with invoice_id").
 		Mark(errors.ErrValidation)
 }
 
@@ -1361,102 +1104,6 @@ func (s *temporalService) buildBankStatementClassificationInput(_ context.Contex
 		return nil, err
 	}
 	return input, nil
-}
-
-func (s *temporalService) buildStripeCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.StripeCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.StripeCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Stripe customer sync workflow").
-		WithHint("Provide StripeCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildRazorpayCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.RazorpayCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.RazorpayCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Razorpay customer sync workflow").
-		WithHint("Provide RazorpayCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildChargebeeCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.ChargebeeCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.ChargebeeCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Chargebee customer sync workflow").
-		WithHint("Provide ChargebeeCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildQuickBooksCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.QuickBooksCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.QuickBooksCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for QuickBooks customer sync workflow").
-		WithHint("Provide QuickBooksCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildNomodCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.NomodCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.NomodCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Nomod customer sync workflow").
-		WithHint("Provide NomodCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
-}
-
-func (s *temporalService) buildPaddleCustomerSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
-	if input, ok := params.(*models.PaddleCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-	if input, ok := params.(models.PaddleCustomerSyncWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-	return nil, errors.NewError("invalid input for Paddle customer sync workflow").
-		WithHint("Provide PaddleCustomerSyncWorkflowInput with customer_id").
-		Mark(errors.ErrValidation)
 }
 
 func (s *temporalService) buildPaddleSubscriptionSyncInput(_ context.Context, tenantID, environmentID string, params interface{}) (interface{}, error) {
@@ -1622,26 +1269,6 @@ func (s *temporalService) buildDraftAndComputeSubscriptionInvoiceInput(_ context
 		Mark(errors.ErrValidation)
 }
 
-// buildPrepareProcessedEventsInput builds input for prepare processed events workflow
-func (s *temporalService) buildPrepareProcessedEventsInput(_ context.Context, tenantID, environmentID, userID string, params interface{}) (interface{}, error) {
-	// If already correct type, just ensure context is set
-	if input, ok := params.(*models.PrepareProcessedEventsWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return *input, nil
-	}
-
-	if input, ok := params.(models.PrepareProcessedEventsWorkflowInput); ok {
-		input.TenantID = tenantID
-		input.EnvironmentID = environmentID
-		return input, nil
-	}
-
-	return nil, errors.NewError("invalid input for prepare processed events workflow").
-		WithHint("Provide PrepareProcessedEventsWorkflowInput with event_name and workflow_config").
-		Mark(errors.ErrValidation)
-}
-
 // ExecuteWorkflowSync executes a workflow synchronously and waits for completion
 func (s *temporalService) ExecuteWorkflowSync(
 	ctx context.Context,
@@ -1673,52 +1300,14 @@ func (s *temporalService) ExecuteWorkflowSync(
 	}
 
 	// Wait for workflow completion and get result
+	var result interface{}
 	switch workflowType {
 	case types.TemporalCustomerOnboardingWorkflow:
-		var result models.CustomerOnboardingWorkflowResult
-		if err := workflowRun.Get(timeoutCtx, &result); err != nil {
-			return nil, errors.WithError(err).
-				WithHint("Workflow execution failed or timed out").
-				WithReportableDetails(map[string]interface{}{
-					"workflow_id":   workflowRun.GetID(),
-					"run_id":        workflowRun.GetRunID(),
-					"workflow_type": workflowType.String(),
-					"timeout":       timeoutSeconds,
-				}).
-				Mark(errors.ErrInternal)
-		}
-		return &result, nil
-
+		result = new(models.CustomerOnboardingWorkflowResult)
 	case types.TemporalPrepareProcessedEventsWorkflow:
-		var result models.PrepareProcessedEventsWorkflowResult
-		if err := workflowRun.Get(timeoutCtx, &result); err != nil {
-			return nil, errors.WithError(err).
-				WithHint("Workflow execution failed or timed out").
-				WithReportableDetails(map[string]interface{}{
-					"workflow_id":   workflowRun.GetID(),
-					"run_id":        workflowRun.GetRunID(),
-					"workflow_type": workflowType.String(),
-					"timeout":       timeoutSeconds,
-				}).
-				Mark(errors.ErrInternal)
-		}
-		return &result, nil
-
+		result = new(models.PrepareProcessedEventsWorkflowResult)
 	case types.TemporalComputeInvoiceWorkflow:
-		var result invoiceModels.ComputeInvoiceWorkflowResult
-		if err := workflowRun.Get(timeoutCtx, &result); err != nil {
-			return nil, errors.WithError(err).
-				WithHint("Workflow execution failed or timed out").
-				WithReportableDetails(map[string]interface{}{
-					"workflow_id":   workflowRun.GetID(),
-					"run_id":        workflowRun.GetRunID(),
-					"workflow_type": workflowType.String(),
-					"timeout":       timeoutSeconds,
-				}).
-				Mark(errors.ErrInternal)
-		}
-		return &result, nil
-
+		result = new(invoiceModels.ComputeInvoiceWorkflowResult)
 	default:
 		return nil, errors.NewError("unsupported workflow type for synchronous execution").
 			WithHint("Use an explicitly supported workflow type for ExecuteWorkflowSync").
@@ -1727,6 +1316,19 @@ func (s *temporalService) ExecuteWorkflowSync(
 			}).
 			Mark(errors.ErrValidation)
 	}
+
+	if err := workflowRun.Get(timeoutCtx, result); err != nil {
+		return nil, errors.WithError(err).
+			WithHint("Workflow execution failed or timed out").
+			WithReportableDetails(map[string]interface{}{
+				"workflow_id":   workflowRun.GetID(),
+				"run_id":        workflowRun.GetRunID(),
+				"workflow_type": workflowType.String(),
+				"timeout":       timeoutSeconds,
+			}).
+			Mark(errors.ErrInternal)
+	}
+	return result, nil
 }
 
 // buildScheduleSubscriptionBillingWorkflowInput builds input for schedule subscription billing workflow
