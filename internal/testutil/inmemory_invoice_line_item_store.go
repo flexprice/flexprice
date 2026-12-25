@@ -17,6 +17,9 @@ import (
 type InMemoryInvoiceLineItemStore struct {
 	mu   sync.RWMutex
 	data map[string]*invoice.InvoiceLineItem
+
+	// invoiceStore is set by InMemoryInvoiceStore.SetLineItemStore.
+	invoiceStore *InMemoryInvoiceStore
 }
 
 func NewInMemoryInvoiceLineItemStore() *InMemoryInvoiceLineItemStore {
@@ -195,6 +198,41 @@ func (s *InMemoryInvoiceLineItemStore) GetBilledAmountsBySubscriptionLineItem(
 		}
 	}
 	return results, nil
+}
+
+// GetRoundingBalances mirrors the SQL, except that a line whose invoice is not in the store counts.
+func (s *InMemoryInvoiceLineItemStore) GetRoundingBalances(
+	ctx context.Context,
+	subscriptionIDs []string,
+	periodsBySubscriptionLineItemID map[string][]types.Period,
+	excludeInvoiceID string,
+) (map[string]decimal.Decimal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	balances := make(map[string]decimal.Decimal)
+	for _, item := range s.data {
+		id := lo.FromPtr(item.SubscriptionLineItemID)
+		periods, wanted := periodsBySubscriptionLineItemID[id]
+		if !wanted || !lo.Contains(subscriptionIDs, lo.FromPtr(item.SubscriptionID)) || item.InvoiceID == excludeInvoiceID || item.Status != types.StatusPublished ||
+			item.TenantID != types.GetTenantID(ctx) || item.EnvironmentID != types.GetEnvironmentID(ctx) {
+			continue
+		}
+		if s.invoiceStore != nil {
+			inv, err := s.invoiceStore.InMemoryStore.Get(ctx, item.InvoiceID)
+			if err == nil && (inv.InvoiceStatus == types.InvoiceStatusVoided || inv.Status != types.StatusPublished) {
+				continue
+			}
+		}
+		start, end := lo.FromPtr(item.PeriodStart), lo.FromPtr(item.PeriodEnd)
+		if lo.SomeBy(periods, func(p types.Period) bool {
+			return start.Equal(p.Start) || (start.Before(p.End) && end.After(p.Start))
+		}) {
+			continue
+		}
+		balances[id] = balances[id].Add(item.RoundingDifference)
+	}
+	return balances, nil
 }
 
 func (s *InMemoryInvoiceLineItemStore) GetRevenueByCustomer(

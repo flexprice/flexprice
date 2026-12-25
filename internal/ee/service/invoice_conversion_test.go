@@ -249,6 +249,47 @@ func TestConvertInvoiceAmounts_TieBreakLowestID(t *testing.T) {
 	require.True(t, dec("149").Equal(byID["il_b"].Amount))
 }
 
+// The API returns what round-off added in the billing currency.
+func TestConvertInvoiceAmounts_RoundOff(t *testing.T) {
+	tests := []struct {
+		name       string
+		from, to   string
+		rate       string
+		amount     string
+		difference string
+		beside     string // another line on the invoice
+		billed     string
+		roundOff   string // empty when left out
+	}{
+		{name: "no cent", from: "usd", to: "inr", rate: "90", amount: "8333.33", difference: "0.003333333333333", billed: "749999.7"},
+		{name: "a cent is 0.90 rupees", from: "usd", to: "inr", rate: "90", amount: "8333.34", difference: "-0.006666666666667", billed: "750000.6", roundOff: "0.9"},
+		{name: "a cent taken off", from: "usd", to: "inr", rate: "90", amount: "66.66", difference: "0.006666666666667", billed: "5999.4", roundOff: "-0.9"},
+		{name: "a paisa is less than a cent", from: "inr", to: "usd", rate: "0.0111", amount: "8333.34", difference: "-0.006666666666667", billed: "92.5"},
+		{name: "half a paisa rounds at the invoice's rate", from: "usd", to: "inr", rate: "90.5", amount: "8333.34", difference: "-0.006666666666667", billed: "754167.27", roundOff: "0.91"},
+		{name: "the line that takes the residual", from: "usd", to: "inr", rate: "83.45", amount: "8333.34", difference: "-0.006666666666667", beside: "10.01", billed: "695417.23", roundOff: "0.83"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line := convLine("il_1", tt.from, tt.amount)
+			line.RoundingDifference = dec(tt.difference)
+			inv := &invoice.Invoice{Currency: tt.from, LineItems: []*invoice.InvoiceLineItem{line}}
+			if tt.beside != "" {
+				inv.LineItems = append(inv.LineItems, convLine("il_2", tt.from, tt.beside))
+			}
+
+			require.NoError(t, convertInvoiceAmounts(inv, &FXRateResolution{Rate: dec(tt.rate), From: tt.from, To: tt.to}, time.Now()))
+
+			got := dto.NewInvoiceResponse(inv).LineItems[0]
+			require.Equal(t, tt.billed, got.Amount.String())
+			if tt.roundOff == "" {
+				require.Nil(t, got.RoundOff)
+				return
+			}
+			require.Equal(t, tt.roundOff, lo.FromPtr(got.RoundOff).String())
+		})
+	}
+}
+
 // A residual larger than the preferred charge line is spread over further charge lines instead of
 // turning that line negative.
 func TestConvertInvoiceAmounts_ResidualNeverFlipsChargeLine(t *testing.T) {

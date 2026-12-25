@@ -270,31 +270,59 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 		return line
 	}
 
+	stored := func(line *invoice.InvoiceLineItem, difference string) *invoice.InvoiceLineItem {
+		line.RoundingDifference = decimal.RequireFromString(difference)
+		return line
+	}
+	// Converted from US dollars at 90 to the dollar.
+	converted := func(line *invoice.InvoiceLineItem) *invoice.InvoiceLineItem {
+		line.FxConversion = &types.FxConversion{ChargeCurrency: "usd", Source: types.FxConversionSource{Subtotal: line.Amount}}
+		line.Amount = line.Amount.Mul(decimal.NewFromInt(90))
+		return line
+	}
+
 	tests := []struct {
 		name          string
 		lines         []*invoice.InvoiceLineItem
 		quantity      string
 		amount        string
 		multipleRates bool
+		roundOff      string // empty when there is none
 	}{
-		{"full months", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "100"), month(20, 30, 5, "100")}, "15", "300", false},
-		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false},
-		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false},
-		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false},
-		{"amounts no single price rounds to", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.01"), month(10, 20, 1, "0.02")}, "2", "0.03", true},
-		{"no seats and no charge in either month", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 0, "0")}, "0", "0", false},
-		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true},
-		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true},
-		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true},
+		{"full months", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "100"), month(20, 30, 5, "100")}, "15", "300", false, ""},
+		{"seats added", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 8, "160")}, "13", "260", false, ""},
+		{"amounts rounded from the same price", []*invoice.InvoiceLineItem{month(1, 10, 3, "1.00"), month(10, 20, 5, "1.67")}, "8", "2.67", false, ""},
+		{"an amount that rounds up to another cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.33"), month(10, 20, 2, "0.67")}, "3", "1", false, ""},
+		{"amounts no single price rounds to", []*invoice.InvoiceLineItem{month(1, 10, 1, "0.01"), month(10, 20, 1, "0.02")}, "2", "0.03", true, ""},
+		{"no seats and no charge in either month", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 0, "0")}, "0", "0", false, ""},
+		{"prorated by less than a cent per seat", []*invoice.InvoiceLineItem{month(1, 10, 1000, "10"), month(10, 20, 1000, "14")}, "2000", "24", true, ""},
+		{"prorated first month", []*invoice.InvoiceLineItem{month(1, 10, 5, "50"), month(10, 20, 5, "100")}, "10", "150", true, ""},
+		{"prorated middle month", []*invoice.InvoiceLineItem{month(1, 10, 5, "100"), month(10, 20, 5, "50"), month(20, 30, 5, "100")}, "15", "250", true, ""},
 		{"usage partly covered by an entitlement", []*invoice.InvoiceLineItem{
 			groupingUsage("a", "v1", "minutes", 1, 10, 100, 0), groupingUsage("b", "v1", "minutes", 10, 20, 80, 240),
-		}, "180", "240", false},
-		{"month with no seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 5, "100")}, "5", "100", true},
-		{"charge without seats, then free seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "20"), month(10, 20, 5, "0")}, "5", "20", true},
+		}, "180", "240", false, ""},
+		{"one month bills a cent owed from earlier ones", []*invoice.InvoiceLineItem{
+			stored(month(1, 10, 1, "8333.33"), "0.003333333333333"), stored(month(10, 20, 1, "8333.33"), "0.003333333333333"), stored(month(20, 30, 1, "8333.34"), "-0.006666666666667"),
+		}, "3", "25000", false, ""},
+		{"two months that lost most of a cent", []*invoice.InvoiceLineItem{
+			stored(month(1, 10, 1, "8333.33"), "0.003333333333333"), stored(month(10, 20, 1, "8333.33"), "0.003333333333333"),
+		}, "2", "16666.66", false, "-0.01"},
+		{"two months, one with the cent", []*invoice.InvoiceLineItem{
+			stored(month(1, 10, 1, "8333.33"), "0.003333333333333"), stored(month(10, 20, 1, "8333.34"), "-0.006666666666667"),
+		}, "2", "16666.67", false, ""},
+		{"a cent for earlier invoices on whole-cent months", []*invoice.InvoiceLineItem{
+			month(1, 10, 1, "100"), stored(month(10, 20, 1, "100.01"), "-0.01"),
+		}, "2", "200.01", false, "0.01"},
+		{"converted months that lost most of a cent", []*invoice.InvoiceLineItem{
+			converted(stored(month(1, 10, 1, "8333.33"), "0.003333333333333")), converted(stored(month(10, 20, 1, "8333.33"), "0.003333333333333")),
+		}, "2", "1499999.4", false, "-0.9"},
+		{"a price a cent higher", []*invoice.InvoiceLineItem{month(1, 10, 1, "8333.33"), month(10, 20, 1, "8333.34")}, "2", "16666.67", true, ""},
+		{"month with no seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "0"), month(10, 20, 5, "100")}, "5", "100", true, ""},
+		{"charge without seats, then free seats", []*invoice.InvoiceLineItem{month(1, 10, 0, "20"), month(10, 20, 5, "0")}, "5", "20", true, ""},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: tt.lines})
+			inv := dto.NewInvoiceResponse(&invoice.Invoice{LineItems: tt.lines, FxConversion: &types.FxConversion{Rate: decimal.NewFromInt(90)}})
 
 			s.Require().NoError(s.service.(*invoiceService).groupLineItems(s.GetContext(), inv))
 
@@ -303,6 +331,8 @@ func (s *InvoiceServiceSuite) TestGroupedRowRate() {
 			s.Equal(tt.quantity, row.Quantity.String())
 			s.Equal(tt.amount, row.Amount.String())
 			s.Equal(tt.multipleRates, row.PriceID == nil)
+			s.Equal(tt.roundOff == "", row.RoundOff == nil)
+			s.True(decimal.RequireFromString(lo.CoalesceOrEmpty(tt.roundOff, "0")).Equal(lo.FromPtr(row.RoundOff)), "round_off %s", row.RoundOff)
 			s.Equal("v1", lo.FromPtr(inv.LineItems[0].PriceID), "billed lines keep their price")
 		})
 	}

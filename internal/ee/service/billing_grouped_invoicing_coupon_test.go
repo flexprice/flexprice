@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -59,6 +60,7 @@ func (s *BillingGroupedInvoicingCouponSuite) SetupTest() {
 		MeterRepo:                s.GetStores().MeterRepo,
 		CustomerRepo:             s.GetStores().CustomerRepo,
 		InvoiceRepo:              s.GetStores().InvoiceRepo,
+		InvoiceLineItemRepo:      s.GetStores().InvoiceLineItemRepo,
 		EntitlementRepo:          s.GetStores().EntitlementRepo,
 		EnvironmentRepo:          s.GetStores().EnvironmentRepo,
 		FeatureRepo:              s.GetStores().FeatureRepo,
@@ -284,4 +286,34 @@ func (s *BillingGroupedInvoicingCouponSuite) TestParentOwnCouponsSurviveChildMer
 	})
 	s.Equal(s.parent.LineItems[0].ID, targetByCoupon[parentCoupon.ID], "parent's own line-item coupon must be retained")
 	s.Equal(child.LineItems[0].ID, targetByCoupon[childCoupon.ID], "child's line-item coupon must be appended")
+}
+
+// What rounding lost on a child's charge stays with that charge on the parent's invoice.
+func (s *BillingGroupedInvoicingCouponSuite) TestChildrenCollectTheirOwnRoundOff() {
+	ctx := s.GetContext()
+	two := s.seedSubscription("child_two_cents", types.SubscriptionTypeGroupedInvoicing, &s.parent.ID)
+	none := s.seedSubscription("child_no_cent", types.SubscriptionTypeGroupedInvoicing, &s.parent.ID)
+	for sub, owed := range map[*subscription.Subscription]string{s.parent: "0.01", two: "0.02", none: "0.004"} {
+		s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+			ID: "earlier_" + sub.ID, InvoiceID: "inv_earlier", CustomerID: sub.CustomerID, SubscriptionID: lo.ToPtr(sub.ID), SubscriptionLineItemID: lo.ToPtr(sub.LineItems[0].ID), Currency: "usd",
+			PeriodStart: lo.ToPtr(s.periodStart.AddDate(0, -1, 0)), PeriodEnd: lo.ToPtr(s.periodStart), RoundingDifference: decimal.RequireFromString(owed),
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	invoiced := s.prepareParentRequest()
+	s.Require().NoError(s.svc.CollectRoundOff(ctx, invoiced, ""))
+	previewed, err := s.svc.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+		Subscription: s.parent, PeriodStart: s.periodStart, PeriodEnd: s.periodEnd, ReferencePoint: types.ReferencePointPreview,
+	})
+	s.Require().NoError(err)
+
+	for name, req := range map[string]*dto.CreateInvoiceRequest{"invoice": invoiced, "preview": previewed} {
+		billed := make(map[string]string)
+		for _, line := range req.LineItems {
+			billed[lo.FromPtr(line.SubscriptionLineItemID)] = line.Amount.StringFixed(2)
+		}
+		s.Equal(map[string]string{"sli_gic_parent": "100.01", "sli_gic_child_two_cents": "100.02", "sli_gic_child_no_cent": "100.00"}, billed, name)
+		s.Equal("300.03", req.Total.StringFixed(2), name)
+	}
 }

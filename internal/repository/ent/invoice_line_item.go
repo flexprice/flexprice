@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/invoicelineitem"
 	"github.com/flexprice/flexprice/ent/predicate"
 	domaininvoice "github.com/flexprice/flexprice/internal/domain/invoice"
@@ -73,6 +74,7 @@ func (r *invoiceLineItemRepository) Create(ctx context.Context, item *domaininvo
 		SetNillablePriceUnitAmount(item.PriceUnitAmount).
 		SetNillableDisplayName(item.DisplayName).
 		SetAmount(item.Amount).
+		SetRoundingDifference(item.RoundingDifference).
 		SetQuantity(item.Quantity).
 		SetCurrency(item.Currency).
 		SetNillablePeriodStart(item.PeriodStart).
@@ -167,6 +169,7 @@ func (r *invoiceLineItemRepository) CreateBulk(ctx context.Context, items []*dom
 				SetNillablePriceUnitAmount(item.PriceUnitAmount).
 				SetNillableDisplayName(item.DisplayName).
 				SetAmount(item.Amount).
+				SetRoundingDifference(item.RoundingDifference).
 				SetQuantity(item.Quantity).
 				SetCurrency(item.Currency).
 				SetNillablePeriodStart(item.PeriodStart).
@@ -280,6 +283,7 @@ func (r *invoiceLineItemRepository) Update(ctx context.Context, item *domaininvo
 			invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
 		SetAmount(item.Amount).
+		SetRoundingDifference(item.RoundingDifference).
 		SetQuantity(item.Quantity).
 		SetCurrency(item.Currency).
 		SetPrepaidCreditsApplied(item.PrepaidCreditsApplied).
@@ -565,6 +569,66 @@ func (r *invoiceLineItemRepository) List(ctx context.Context, filter *types.Invo
 	}
 	SetSpanSuccess(span)
 	return result, nil
+}
+
+func (r *invoiceLineItemRepository) GetRoundingBalances(
+	ctx context.Context,
+	subscriptionIDs []string,
+	periodsBySubscriptionLineItemID map[string][]types.Period,
+	excludeInvoiceID string,
+) (map[string]decimal.Decimal, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "get_rounding_balances", map[string]interface{}{
+		"line_item_count": len(periodsBySubscriptionLineItemID),
+	})
+	defer FinishSpan(span)
+
+	charges := make([]predicate.InvoiceLineItem, 0, len(periodsBySubscriptionLineItemID))
+	for id, periods := range periodsBySubscriptionLineItemID {
+		charge := []predicate.InvoiceLineItem{invoicelineitem.SubscriptionLineItemID(id)}
+		for _, period := range periods {
+			// A one-time charge has an empty period, which overlaps nothing, so equal starts match too.
+			charge = append(charge, invoicelineitem.Not(invoicelineitem.Or(
+				invoicelineitem.PeriodStart(period.Start),
+				invoicelineitem.And(invoicelineitem.PeriodStartLT(period.End), invoicelineitem.PeriodEndGT(period.Start)),
+			)))
+		}
+		charges = append(charges, invoicelineitem.And(charge...))
+	}
+
+	var rows []struct {
+		ID      string          `json:"subscription_line_item_id"`
+		Balance decimal.Decimal `json:"balance"`
+	}
+	err := r.client.Reader(ctx).InvoiceLineItem.Query().
+		Where(
+			invoicelineitem.TenantID(types.GetTenantID(ctx)),
+			invoicelineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+			invoicelineitem.SubscriptionIDIn(subscriptionIDs...),
+			invoicelineitem.Status(string(types.StatusPublished)),
+			invoicelineitem.InvoiceIDNEQ(excludeInvoiceID),
+			invoicelineitem.RoundingDifferenceNEQ(decimal.Zero),
+			invoicelineitem.Or(charges...),
+			invoicelineitem.HasInvoiceWith(
+				invoice.TenantID(types.GetTenantID(ctx)),
+				invoice.EnvironmentID(types.GetEnvironmentID(ctx)),
+				invoice.Status(string(types.StatusPublished)),
+				invoice.InvoiceStatusNEQ(types.InvoiceStatusVoided),
+			),
+		).
+		GroupBy(invoicelineitem.FieldSubscriptionLineItemID).
+		Aggregate(ent.As(ent.Sum(invoicelineitem.FieldRoundingDifference), "balance")).
+		Scan(ctx, &rows)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("failed to get rounding balances").Mark(ierr.ErrDatabase)
+	}
+
+	balances := make(map[string]decimal.Decimal, len(rows))
+	for _, row := range rows {
+		balances[row.ID] = row.Balance
+	}
+	SetSpanSuccess(span)
+	return balances, nil
 }
 
 func (r *invoiceLineItemRepository) GetBilledAmountsBySubscriptionLineItem(

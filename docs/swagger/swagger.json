@@ -31607,6 +31607,10 @@
                 "quantity_display": {
                     "type": "string"
                 },
+                "round_off": {
+                    "description": "round_off is the part of amount added, or taken off when negative, for what rounding lost on the charge's invoices:\nunit price × quantity, rounded to the currency's smallest unit, plus round_off is amount. It is in the line's currency,\nso a converted line's is converted at the invoice's rate. Omitted when there is none.",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
                 },

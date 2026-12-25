@@ -400,6 +400,29 @@ func (i *Invoice) CaptureCustomCurrencyDenomination() {
 	}
 }
 
+// RoundOff is the part of a line's amount that was added, or taken off when negative, for what rounding lost on the
+// charge's invoices. It is in the line's currency, and nil when there is none.
+func (i *Invoice) RoundOff(line *InvoiceLineItem) *decimal.Decimal {
+	if line.RoundingDifference.IsZero() {
+		return nil
+	}
+
+	// The difference is in the currency the charge was priced in, so a converted line starts from its amount there.
+	amount, currency, rate := line.Amount, line.Currency, decimal.NewFromInt(1)
+	if line.FxConversion != nil {
+		amount, currency, rate = line.FxConversion.Source.Subtotal, line.FxConversion.ChargeCurrency, i.FxConversion.Rate
+	} else if line.CustomCurrency != nil {
+		amount, currency, rate = line.CustomCurrency.Amount, i.CustomCurrency.Code, i.CustomCurrency.Rate
+	}
+
+	withoutRoundOff := types.RoundToCurrencyPrecision(amount.Add(line.RoundingDifference), currency)
+	roundOff := types.RoundToCurrencyPrecision(amount.Sub(withoutRoundOff).Mul(rate), line.Currency)
+	if roundOff.IsZero() {
+		return nil
+	}
+	return &roundOff
+}
+
 // MirrorTaxIntoDenomination divides the tax totals back into the denomination. Tax is
 // calculated after the conversion, in fiat, so capture cannot pick it up — capture copies
 // the amount fields as they are, and by then they hold fiat.

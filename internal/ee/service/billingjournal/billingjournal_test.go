@@ -43,7 +43,16 @@ func TestPostInvoice(t *testing.T) {
 	newLine := func(id string, sli *string, amount int64) *invoice.InvoiceLineItem {
 		return &invoice.InvoiceLineItem{ID: id, SubscriptionLineItemID: sli, PriceID: linePrice(sli), Amount: decimal.NewFromInt(amount), BaseModel: types.GetDefaultBaseModel(ctx)}
 	}
-	sub := lo.ToPtr(testSubscriptionID)
+	sub, plainSub := lo.ToPtr(testSubscriptionID), lo.ToPtr("sub_without_contract")
+	roundedOff := func(id string, subscriptionID, sli *string, amount, difference string) func() *invoice.Invoice {
+		return func() *invoice.Invoice {
+			line := newLine("l_"+id, sli, 0)
+			line.Amount, line.RoundingDifference = decimal.RequireFromString(amount), decimal.RequireFromString(difference)
+			inv := newInvoice(id, subscriptionID, line)
+			inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt)
+			return inv
+		}
+	}
 
 	tests := []struct {
 		name    string
@@ -179,6 +188,38 @@ func TestPostInvoice(t *testing.T) {
 			wantDate: "2026-01-15",
 		},
 		{
+			name:    "a cent collected stays on the charge's own accounts",
+			invoice: roundedOff("inv_up", sub, lo.ToPtr("sli_1"), "8333.34", "-0.006666666666667"),
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 8333.34", "credit deferred_revenue 8333.34 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 8333.34", "debit deferred_revenue 8333.34 pob_1"},
+			},
+		},
+		{
+			name:    "a cent given back stays on the charge's own accounts",
+			invoice: roundedOff("inv_down", sub, lo.ToPtr("sli_1"), "66.66", "0.006666666666667"),
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 66.66", "credit deferred_revenue 66.66 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 66.66", "debit deferred_revenue 66.66 pob_1"},
+			},
+		},
+		{
+			name:    "a cent collected without a contract",
+			invoice: roundedOff("inv_up_plain", plainSub, lo.ToPtr("sli_1"), "8333.34", "-0.006666666666667"),
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 8333.34", "credit deferred_revenue 8333.34"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 8333.34", "debit deferred_revenue 8333.34"},
+			},
+		},
+		{
+			name:    "a cent given back without a contract",
+			invoice: roundedOff("inv_down_plain", plainSub, lo.ToPtr("sli_1"), "66.66", "0.006666666666667"),
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 66.66", "credit deferred_revenue 66.66"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 66.66", "debit deferred_revenue 66.66"},
+			},
+		},
+		{
 			name: "line item without a POB fails",
 			invoice: func() *invoice.Invoice {
 				return newInvoice("inv_6", sub, newLine("l_6", lo.ToPtr("sli_unsynced"), 100))
@@ -215,7 +256,7 @@ func TestPostInvoice(t *testing.T) {
 			require.Len(t, saved, len(tt.wantLines))
 			for _, e := range saved {
 				require.ElementsMatch(t, tt.wantLines[e.EventType()], lineSummary(e))
-				require.Equal(t, lo.Ternary(inv.SubscriptionID == nil, "", "contract_1"), e.ContractID())
+				require.Equal(t, lo.Ternary(lo.FromPtr(inv.SubscriptionID) == testSubscriptionID, "contract_1", ""), e.ContractID())
 				wantDate := lo.Ternary(e.EventType() == types.JournalEventInvoiceVoided, "2026-11-05", lo.CoalesceOrEmpty(tt.wantDate, "2026-11-01"))
 				require.Equal(t, wantDate, e.BusinessDate().Format(time.DateOnly), "local date in the subscription or customer timezone")
 			}
@@ -670,6 +711,7 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (journal
 
 	ist := "Asia/Kolkata"
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: testSubscriptionID, Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "sub_without_contract", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()

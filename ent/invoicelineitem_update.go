@@ -85,6 +85,26 @@ func (_u *InvoiceLineItemUpdate) SetNillableAmount(v *decimal.Decimal) *InvoiceL
 	return _u
 }
 
+// SetRoundingDifference sets the "rounding_difference" field.
+func (_u *InvoiceLineItemUpdate) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemUpdate {
+	_u.mutation.SetRoundingDifference(v)
+	return _u
+}
+
+// SetNillableRoundingDifference sets the "rounding_difference" field if the given value is not nil.
+func (_u *InvoiceLineItemUpdate) SetNillableRoundingDifference(v *decimal.Decimal) *InvoiceLineItemUpdate {
+	if v != nil {
+		_u.SetRoundingDifference(*v)
+	}
+	return _u
+}
+
+// ClearRoundingDifference clears the value of the "rounding_difference" field.
+func (_u *InvoiceLineItemUpdate) ClearRoundingDifference() *InvoiceLineItemUpdate {
+	_u.mutation.ClearRoundingDifference()
+	return _u
+}
+
 // SetQuantity sets the "quantity" field.
 func (_u *InvoiceLineItemUpdate) SetQuantity(v decimal.Decimal) *InvoiceLineItemUpdate {
 	_u.mutation.SetQuantity(v)
@@ -440,6 +460,12 @@ func (_u *InvoiceLineItemUpdate) sqlSave(ctx context.Context) (_node int, err er
 	if value, ok := _u.mutation.Amount(); ok {
 		_spec.SetField(invoicelineitem.FieldAmount, field.TypeOther, value)
 	}
+	if value, ok := _u.mutation.RoundingDifference(); ok {
+		_spec.SetField(invoicelineitem.FieldRoundingDifference, field.TypeOther, value)
+	}
+	if _u.mutation.RoundingDifferenceCleared() {
+		_spec.ClearField(invoicelineitem.FieldRoundingDifference, field.TypeOther)
+	}
 	if value, ok := _u.mutation.Quantity(); ok {
 		_spec.SetField(invoicelineitem.FieldQuantity, field.TypeOther, value)
 	}
@@ -634,6 +660,26 @@ func (_u *InvoiceLineItemUpdateOne) SetNillableAmount(v *decimal.Decimal) *Invoi
 	if v != nil {
 		_u.SetAmount(*v)
 	}
+	return _u
+}
+
+// SetRoundingDifference sets the "rounding_difference" field.
+func (_u *InvoiceLineItemUpdateOne) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemUpdateOne {
+	_u.mutation.SetRoundingDifference(v)
+	return _u
+}
+
+// SetNillableRoundingDifference sets the "rounding_difference" field if the given value is not nil.
+func (_u *InvoiceLineItemUpdateOne) SetNillableRoundingDifference(v *decimal.Decimal) *InvoiceLineItemUpdateOne {
+	if v != nil {
+		_u.SetRoundingDifference(*v)
+	}
+	return _u
+}
+
+// ClearRoundingDifference clears the value of the "rounding_difference" field.
+func (_u *InvoiceLineItemUpdateOne) ClearRoundingDifference() *InvoiceLineItemUpdateOne {
+	_u.mutation.ClearRoundingDifference()
 	return _u
 }
 
@@ -1021,6 +1067,12 @@ func (_u *InvoiceLineItemUpdateOne) sqlSave(ctx context.Context) (_node *Invoice
 	}
 	if value, ok := _u.mutation.Amount(); ok {
 		_spec.SetField(invoicelineitem.FieldAmount, field.TypeOther, value)
+	}
+	if value, ok := _u.mutation.RoundingDifference(); ok {
+		_spec.SetField(invoicelineitem.FieldRoundingDifference, field.TypeOther, value)
+	}
+	if _u.mutation.RoundingDifferenceCleared() {
+		_spec.ClearField(invoicelineitem.FieldRoundingDifference, field.TypeOther)
 	}
 	if value, ok := _u.mutation.Quantity(); ok {
 		_spec.SetField(invoicelineitem.FieldQuantity, field.TypeOther, value)

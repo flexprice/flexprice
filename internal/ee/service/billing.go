@@ -64,6 +64,12 @@ type BillingService interface {
 	// using the reference point to determine which charges to include.
 	PrepareSubscriptionInvoiceRequest(ctx context.Context, params *dto.PrepareSubscriptionInvoiceRequestParams) (*dto.CreateInvoiceRequest, error)
 
+	// CollectRoundOff moves whole currency units that rounding lost on a charge's other invoices, up or down,
+	// into the charge's last line on this one. It changes only fixed charges and the totals.
+	// A request prepared for a preview already has this done.
+	// invoiceID is the invoice being computed, whose stored lines are about to be replaced; empty when there is none.
+	CollectRoundOff(ctx context.Context, req *dto.CreateInvoiceRequest, invoiceID string) error
+
 	// ClassifyLineItems classifies line items based on cadence and type.
 	ClassifyLineItems(params *dto.ClassifyLineItemsParams) *dto.LineItemClassification
 
@@ -384,6 +390,7 @@ func (s *billingService) buildFixedInvoiceLineItem(
 		PriceUnitAmount:        lo.ToPtr(priceUnitAmount),
 		DisplayName:            lo.ToPtr(item.DisplayName),
 		Amount:                 roundedAmount,
+		RoundingDifference:     amount.Sub(roundedAmount),
 		Quantity:               item.Quantity,
 		PeriodStart:            lo.ToPtr(linePeriodStart),
 		PeriodEnd:              lo.ToPtr(linePeriodEnd),
@@ -477,6 +484,7 @@ func mergeLineItemsByBillingPeriod(items []dto.CreateInvoiceLineItemRequest) []d
 // mergeIntoLineItem folds a later window of the same charge into target.
 func mergeIntoLineItem(target, addition dto.CreateInvoiceLineItemRequest) dto.CreateInvoiceLineItemRequest {
 	target.Amount = target.Amount.Add(addition.Amount)
+	target.RoundingDifference = target.RoundingDifference.Add(addition.RoundingDifference)
 
 	// Summed for fixed charges too, so amount / quantity stays the unit price:
 	// 5 seats over 3 months is 15 seat-months at $20, not 5 seats at $60.
@@ -2651,6 +2659,12 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 		req.InvoiceType = params.InvoiceType
 	}
 
+	if params.ReferencePoint.IsPreview() {
+		if err := s.CollectRoundOff(ctx, req, ""); err != nil {
+			return nil, err
+		}
+	}
+
 	// The revenue-facts rollup needs discount amounts, which normal previews
 	// resolve later during invoice assembly — dry-run them here so the rollup
 	// gets fully priced line items without owning any coupon logic.
@@ -2661,6 +2675,57 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	}
 
 	return req, nil
+}
+
+func (s *billingService) CollectRoundOff(ctx context.Context, req *dto.CreateInvoiceRequest, invoiceID string) error {
+	owedByCharge := make(map[string]decimal.Decimal)
+	periodsByCharge := make(map[string][]types.Period)
+	lastLineByCharge := make(map[string]*dto.CreateInvoiceLineItemRequest)
+	var subscriptionIDs []string // a grouped invoice also bills child subscriptions
+	linesTotal := decimal.Zero
+	for i := range req.LineItems {
+		line := &req.LineItems[i]
+		linesTotal = linesTotal.Add(line.Amount)
+		charge := lo.FromPtr(line.SubscriptionLineItemID)
+		if lo.FromPtr(line.PriceType) != string(types.PRICE_TYPE_FIXED) || charge == "" {
+			continue
+		}
+
+		subscriptionIDs = append(subscriptionIDs, lo.FromPtr(lo.CoalesceOrEmpty(line.SubscriptionID, req.SubscriptionID)))
+		owedByCharge[charge] = owedByCharge[charge].Add(line.RoundingDifference)
+		period := types.Period{Start: lo.FromPtr(line.PeriodStart), End: lo.FromPtr(line.PeriodEnd)}
+		periodsByCharge[charge] = append(periodsByCharge[charge], period)
+
+		last := lastLineByCharge[charge]
+		if last == nil || !period.End.Before(lo.FromPtr(last.PeriodEnd)) {
+			lastLineByCharge[charge] = line
+		}
+	}
+	// A negative invoice bills zero, so a cent added to it would count as collected without being billed.
+	if len(lastLineByCharge) == 0 || linesTotal.IsNegative() {
+		return nil
+	}
+
+	balances, err := s.InvoiceLineItemRepo.GetRoundingBalances(ctx, lo.Uniq(subscriptionIDs), periodsByCharge, invoiceID)
+	if err != nil {
+		return err
+	}
+
+	collected := decimal.Zero
+	for charge, line := range lastLineByCharge {
+		// Rounded first: twelve times 100,000 / 12 leaves 0.0099999…, which is a full cent.
+		owed := owedByCharge[charge].Add(balances[charge]).Round(6).Truncate(types.GetCurrencyPrecision(req.Currency))
+		if owed.IsZero() || line.Amount.Add(owed).IsNegative() {
+			continue
+		}
+		line.Amount = line.Amount.Add(owed)
+		line.RoundingDifference = line.RoundingDifference.Sub(owed)
+		collected = collected.Add(owed)
+	}
+	req.Subtotal = decimal.Max(req.Subtotal.Add(collected), decimal.Zero)
+	req.Total = decimal.Max(req.Total.Add(collected), decimal.Zero)
+	req.AmountDue = decimal.Max(req.AmountDue.Add(collected), decimal.Zero)
+	return nil
 }
 
 // aggregateMeteredEntitlementsForBilling merges the entitlements that target the

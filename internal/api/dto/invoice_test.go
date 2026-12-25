@@ -304,6 +304,61 @@ func TestInvoiceResponse_ExposesFxConversionAndLineOriginals(t *testing.T) {
 	assert.NotContains(t, sp, `"fx_conversion"`)
 }
 
+func TestInvoiceResponse_RoundOff(t *testing.T) {
+	custom := func(rate string) *types.CustomCurrency {
+		return &types.CustomCurrency{Code: "fpc", Rate: decimal.RequireFromString(rate)}
+	}
+	tests := []struct {
+		name       string
+		currency   string
+		amount     string
+		difference string // stored: exact amount minus billed
+		custom     *types.CustomCurrency
+		source     string // the line's amount in the custom currency
+		want       string // empty when round_off is left out
+	}{
+		{name: "100,000 a year, first month", currency: "usd", amount: "8333.33", difference: "0.003333333333333"},
+		{name: "third month bills the cent", currency: "usd", amount: "8333.34", difference: "-0.006666666666667", want: "0.01"},
+		{name: "200 over three, rounded up", currency: "usd", amount: "66.67", difference: "-0.003333333333333"},
+		{name: "third takes the cent off", currency: "usd", amount: "66.66", difference: "0.006666666666667", want: "-0.01"},
+		{name: "3 at 33.333", currency: "usd", amount: "100", difference: "-0.001"},
+		{name: "3 at 33.333, tenth month", currency: "usd", amount: "99.99", difference: "0.009", want: "-0.01"},
+		{name: "three months on one line, their cent included", currency: "usd", amount: "25000", difference: "0"},
+		{name: "two months on one line, a cent short of twice the price", currency: "usd", amount: "16666.66", difference: "0.006666666666666", want: "-0.01"},
+		{name: "yen", currency: "jpy", amount: "8334", difference: "-0.666666666666667", want: "1"},
+		{name: "after a credit of 1,000", currency: "usd", amount: "7333.34", difference: "-0.006666666666667", want: "0.01"},
+		{name: "trial start", currency: "usd", amount: "0", difference: "0"},
+		{name: "usage", currency: "usd", amount: "3.955", difference: "0"},
+		{name: "custom currency at 5", currency: "usd", amount: "41666.70", difference: "-0.006666666666667", custom: custom("5"), source: "8333.34", want: "0.05"},
+		{name: "custom currency at 0.1, less than a cent", currency: "usd", amount: "833.33", difference: "-0.006666666666667", custom: custom("0.1"), source: "8333.34"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line := &invoice.InvoiceLineItem{
+				Currency: tt.currency, Amount: decimal.RequireFromString(tt.amount), RoundingDifference: decimal.RequireFromString(tt.difference),
+				LineItemDiscount: decimal.NewFromInt(5),
+			}
+			if tt.custom != nil {
+				line.CustomCurrency = &types.CustomCurrencyLineItem{Amount: decimal.RequireFromString(tt.source)}
+			}
+
+			raw, err := json.Marshal(NewInvoiceResponse(&invoice.Invoice{CustomCurrency: tt.custom, LineItems: []*invoice.InvoiceLineItem{line}}))
+			require.NoError(t, err)
+			var got struct {
+				LineItems []map[string]any `json:"line_items"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &got))
+
+			assert.NotContains(t, got.LineItems[0], "rounding_difference")
+			if tt.want == "" {
+				assert.NotContains(t, got.LineItems[0], "round_off")
+				return
+			}
+			assert.Equal(t, tt.want, got.LineItems[0]["round_off"])
+		})
+	}
+}
+
 func TestCreateInvoiceRequest_ValidateIssueDate(t *testing.T) {
 	tests := []struct {
 		name      string

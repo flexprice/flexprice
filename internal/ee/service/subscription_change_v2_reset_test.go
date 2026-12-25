@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -672,5 +673,85 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ResetBillsTheCutShortPeriodOnIts
 			s.True(decimal.NewFromInt(30).Equal(inv.TotalPrepaidCreditsApplied), "credits applied at expiry kept, got %s", inv.TotalPrepaidCreditsApplied)
 			s.Equal("50", inv.AmountDue.String(), "80 of usage less the 30 already applied")
 		})
+	}
+}
+
+// A year's open draft already collected its cents on months the reset cuts off. Both must leave that out: the draft is the
+// invoice the reset bills.
+func (s *SubscriptionChangeV2Suite) TestPreview_ResetWithAnOpenDraftMatchesExecute() {
+	ctx := s.GetContext()
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
+	s.Require().NoError(err)
+	start := s.td.periodStart.AddDate(0, -6, 10) // six months ago
+	sub.BillingPeriod, sub.StartDate, sub.BillingAnchor = types.BILLING_PERIOD_ANNUAL, start, start
+	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = start, start.AddDate(1, 0, 0)
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	monthly, err := s.GetStores().PriceRepo.Get(ctx, s.td.starterBase.ID)
+	s.Require().NoError(err)
+	monthly.Amount, monthly.InvoiceCadence = decimal.RequireFromString("0.0044"), types.InvoiceCadenceArrear
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, monthly, false))
+	target, err := s.GetStores().PriceRepo.Get(ctx, s.td.proBase.ID)
+	s.Require().NoError(err)
+	target.BillingPeriod = types.BILLING_PERIOD_ANNUAL
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, target, false))
+	base, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.td.baseLine.ID)
+	s.Require().NoError(err)
+	base.InvoiceCadence, base.StartDate = types.InvoiceCadenceArrear, start
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, base))
+	draft, _, err := NewInvoiceService(s.serviceParams()).GetOrComputeCurrentPeriodDraft(ctx, s.currentSub())
+	s.Require().NoError(err)
+	s.Require().Equal("0.05", draft.Total.String(), "twelve months are 0.0528")
+
+	cutShort := func(changed *dto.SubscriptionChangeV2Response, err error) string {
+		s.Require().NoError(err)
+		inv, ok := lo.Find(changed.ChangedResources.Invoices, func(c dto.ChangedInvoice) bool {
+			return c.Invoice != nil && c.Invoice.InvoiceType == types.InvoiceTypeSubscription
+		})
+		s.Require().True(ok, "the cut-short period is billed")
+		return inv.Invoice.Total.String()
+	}
+	s.Equal("0.02", cutShort(s.svc.PreviewPlanChange(ctx, sub.ID, s.resetRequest(s.td.pro.ID))), "preview")
+	s.Equal("0.02", cutShort(s.svc.ExecutePlanChange(ctx, sub.ID, s.resetRequest(s.td.pro.ID), time.Now().UTC())), "execute")
+}
+
+// The preview quotes the cent the cut-short period's invoice collects.
+func (s *SubscriptionChangeV2Suite) TestPreview_ResetQuotesTheRoundOff() {
+	cutShortPeriodBills := func(owed, roundOff string, execute bool) decimal.Decimal {
+		s.SetupTest()
+		ctx := s.GetContext()
+		sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
+		s.Require().NoError(err)
+		base, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.td.baseLine.ID)
+		s.Require().NoError(err)
+		base.InvoiceCadence = types.InvoiceCadenceArrear
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, base))
+		s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+			ID: "earlier", InvoiceID: "inv_earlier", CustomerID: sub.CustomerID, SubscriptionID: lo.ToPtr(sub.ID), SubscriptionLineItemID: lo.ToPtr(base.ID), Currency: "usd",
+			PeriodStart: lo.ToPtr(s.td.periodStart.AddDate(0, -1, 0)), PeriodEnd: lo.ToPtr(s.td.periodStart), RoundingDifference: decimal.RequireFromString(owed),
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+
+		var changed *dto.SubscriptionChangeV2Response
+		if execute {
+			changed, err = s.svc.ExecutePlanChange(ctx, sub.ID, s.resetRequest(s.td.pro.ID), time.Now().UTC())
+		} else {
+			changed, err = s.svc.PreviewPlanChange(ctx, sub.ID, s.resetRequest(s.td.pro.ID))
+		}
+		s.Require().NoError(err)
+		s.Require().NotEmpty(changed.ChangedResources.Invoices)
+		inv := changed.ChangedResources.Invoices[0].Invoice
+		shown := decimal.Zero
+		for _, line := range inv.LineItems {
+			shown = shown.Add(lo.FromPtr(line.RoundOff))
+		}
+		s.Equal(roundOff, shown.String(), "execute: %v", execute)
+		return inv.AmountDue
+	}
+
+	// Each against itself with nothing owed: the two prorate by months of different length. Half a cent over, so the
+	// cent is due whichever way today's part of the month rounds.
+	for _, execute := range []bool{false, true} {
+		collected := cutShortPeriodBills("0.015", "0.01", execute).Sub(cutShortPeriodBills("0", "0", execute))
+		s.Equal("0.01", collected.String(), "execute: %v", execute)
 	}
 }

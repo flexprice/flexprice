@@ -233,6 +233,7 @@ func (r *CreateInvoiceRequest) ZeroOutAmounts() {
 	r.AmountDue = decimal.Zero
 	for i := range r.LineItems {
 		r.LineItems[i].Amount = decimal.Zero
+		r.LineItems[i].RoundingDifference = decimal.Zero
 	}
 }
 
@@ -902,6 +903,9 @@ type CreateInvoiceLineItemRequest struct {
 	// BillingInstalmentID links this line item to the instalment it bills; server-set only.
 	BillingInstalmentID *string `json:"-"`
 
+	// RoundingDifference is the exact amount minus Amount; server-set only.
+	RoundingDifference decimal.Decimal `json:"-"`
+
 	// subscription_id overrides the invoice's subscription_id for this specific line item.
 	// Used for grouped invoicing where child line items belong to child subscriptions.
 	SubscriptionID *string `json:"subscription_id,omitempty"`
@@ -1018,6 +1022,7 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 		SubscriptionLineItemID:      r.SubscriptionLineItemID,
 		CommitmentID:                r.CommitmentID,
 		BillingInstalmentID:         r.BillingInstalmentID,
+		RoundingDifference:          r.RoundingDifference,
 		AdjustedEntitlementQuantity: r.AdjustedEntitlementQuantity,
 	}
 
@@ -1027,6 +1032,11 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 // InvoiceLineItemResponse represents a line item in invoice response payloads
 type InvoiceLineItemResponse struct {
 	invoice.InvoiceLineItem
+
+	// round_off is the part of amount added, or taken off when negative, for what rounding lost on the charge's invoices:
+	// unit price × quantity, rounded to the currency's smallest unit, plus round_off is amount. It is in the line's currency,
+	// so a converted line's is converted at the invoice's rate. Omitted when there is none.
+	RoundOff *decimal.Decimal `json:"round_off,omitempty" swaggertype:"string"`
 
 	QuantityDisplay string `json:"quantity_display,omitempty"`
 
@@ -1040,13 +1050,14 @@ type InvoiceLineItemResponse struct {
 	LineItemIDs []string `json:"line_item_ids,omitempty"`
 }
 
-func NewInvoiceLineItemResponse(item *invoice.InvoiceLineItem) *InvoiceLineItemResponse {
+func NewInvoiceLineItemResponse(inv *invoice.Invoice, item *invoice.InvoiceLineItem) *InvoiceLineItemResponse {
 	if item == nil {
 		return nil
 	}
 
 	return &InvoiceLineItemResponse{
 		InvoiceLineItem: lo.FromPtr(item),
+		RoundOff:        inv.RoundOff(item),
 	}
 }
 
@@ -1405,7 +1416,7 @@ func NewInvoiceResponse(inv *invoice.Invoice) *InvoiceResponse {
 	if inv.LineItems != nil {
 		lineItems := make([]*InvoiceLineItemResponse, len(inv.LineItems))
 		for i, item := range inv.LineItems {
-			lineItems[i] = NewInvoiceLineItemResponse(item)
+			lineItems[i] = NewInvoiceLineItemResponse(inv, item)
 		}
 		resp.WithLineItems(lineItems)
 	}

@@ -179,6 +179,11 @@ func Amount(v decimal.Decimal) predicate.InvoiceLineItem {
 	return predicate.InvoiceLineItem(sql.FieldEQ(FieldAmount, v))
 }
 
+// RoundingDifference applies equality check predicate on the "rounding_difference" field. It's identical to RoundingDifferenceEQ.
+func RoundingDifference(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldEQ(FieldRoundingDifference, v))
+}
+
 // Quantity applies equality check predicate on the "quantity" field. It's identical to QuantityEQ.
 func Quantity(v decimal.Decimal) predicate.InvoiceLineItem {
 	return predicate.InvoiceLineItem(sql.FieldEQ(FieldQuantity, v))
@@ -1755,6 +1760,56 @@ func AmountLT(v decimal.Decimal) predicate.InvoiceLineItem {
 // AmountLTE applies the LTE predicate on the "amount" field.
 func AmountLTE(v decimal.Decimal) predicate.InvoiceLineItem {
 	return predicate.InvoiceLineItem(sql.FieldLTE(FieldAmount, v))
+}
+
+// RoundingDifferenceEQ applies the EQ predicate on the "rounding_difference" field.
+func RoundingDifferenceEQ(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldEQ(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceNEQ applies the NEQ predicate on the "rounding_difference" field.
+func RoundingDifferenceNEQ(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldNEQ(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceIn applies the In predicate on the "rounding_difference" field.
+func RoundingDifferenceIn(vs ...decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldIn(FieldRoundingDifference, vs...))
+}
+
+// RoundingDifferenceNotIn applies the NotIn predicate on the "rounding_difference" field.
+func RoundingDifferenceNotIn(vs ...decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldNotIn(FieldRoundingDifference, vs...))
+}
+
+// RoundingDifferenceGT applies the GT predicate on the "rounding_difference" field.
+func RoundingDifferenceGT(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldGT(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceGTE applies the GTE predicate on the "rounding_difference" field.
+func RoundingDifferenceGTE(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldGTE(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceLT applies the LT predicate on the "rounding_difference" field.
+func RoundingDifferenceLT(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldLT(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceLTE applies the LTE predicate on the "rounding_difference" field.
+func RoundingDifferenceLTE(v decimal.Decimal) predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldLTE(FieldRoundingDifference, v))
+}
+
+// RoundingDifferenceIsNil applies the IsNil predicate on the "rounding_difference" field.
+func RoundingDifferenceIsNil() predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldIsNull(FieldRoundingDifference))
+}
+
+// RoundingDifferenceNotNil applies the NotNil predicate on the "rounding_difference" field.
+func RoundingDifferenceNotNil() predicate.InvoiceLineItem {
+	return predicate.InvoiceLineItem(sql.FieldNotNull(FieldRoundingDifference))
 }
 
 // QuantityEQ applies the EQ predicate on the "quantity" field.

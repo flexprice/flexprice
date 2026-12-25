@@ -40,6 +40,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/zoho"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/metrics"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -724,6 +725,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	var applyReq *dto.InvoiceComputeRequest
+	var subInvReq *dto.CreateInvoiceRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
 
 	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil {
@@ -763,7 +765,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 				params.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
 			}
 		}
-		subInvReq, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, params)
+		subInvReq, err = billingService.PrepareSubscriptionInvoiceRequest(ctx, params)
 		if err != nil {
 			return nil, false, err
 		}
@@ -782,7 +784,19 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	// 3. Take the lock — only for DB writes (line items, credits, coupons, taxes, status update).
 	var computed bool
 	var skipped, wasSkipped bool
+	// Invoices of one subscription computed together must see each other's rounding. A caller's transaction may
+	// already hold rows, and waiting here with those held could deadlock, so it goes without the lock.
+	lockRounding := subInvReq != nil && s.DB.TxFromContext(ctx) == nil &&
+		lo.SomeBy(subInvReq.LineItems, func(line dto.CreateInvoiceLineItemRequest) bool {
+			return lo.FromPtr(line.PriceType) == string(types.PRICE_TYPE_FIXED)
+		})
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if lockRounding {
+			if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: "invoice_rounding:" + *subInvReq.SubscriptionID}); err != nil {
+				return err
+			}
+		}
+
 		var lockErr error
 		inv, lockErr = s.InvoiceRepo.GetForUpdate(txCtx, invoiceID)
 		if lockErr != nil {
@@ -819,6 +833,12 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		creditsAppliedToDraft := inv.TotalPrepaidCreditsApplied
 
 		// Populate invoice from the computed request (uniform for all invoice types)
+		if subInvReq != nil && types.InvoiceBillingReason(inv.BillingReason) != types.InvoiceBillingReasonSubscriptionTrialStart {
+			if err := NewBillingService(s.ServiceParams).CollectRoundOff(txCtx, subInvReq, inv.ID); err != nil {
+				return err
+			}
+			applyReq.Subtotal, applyReq.Total, applyReq.AmountDue = subInvReq.Subtotal, subInvReq.Total, subInvReq.AmountDue
+		}
 		if applyReq != nil {
 			reconciledItems, err := s.reconcileLineItems(txCtx, inv, applyReq.LineItems)
 			if err != nil {
@@ -4993,6 +5013,9 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 			ExcludeInvoiceID: inv.ID,
 		})
 		if err != nil {
+			return err
+		}
+		if err := billingService.CollectRoundOff(txCtx, newInvoiceReq, inv.ID); err != nil {
 			return err
 		}
 		zeroTrialStartInvoiceRequest(types.InvoiceBillingReason(inv.BillingReason), newInvoiceReq)

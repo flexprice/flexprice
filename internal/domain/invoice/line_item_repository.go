@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 // LineItemRepository defines the interface for invoice line item operations.
@@ -39,6 +40,10 @@ type LineItemRepository interface {
 	// published invoices whose service period contains asOf (not the subscription
 	// period — longer-cadence charges must still match). Missing ids mean nothing billed.
 	GetBilledAmountsBySubscriptionLineItem(ctx context.Context, subscriptionLineItemIDs []string, asOf time.Time) (map[string]*BilledAmounts, error)
+
+	// GetRoundingBalances sums rounding_difference per subscription line item over its lines on published,
+	// non-voided invoices, leaving out excludeInvoiceID and lines that overlap the item's given periods. Missing ids owe nothing.
+	GetRoundingBalances(ctx context.Context, subscriptionIDs []string, periodsBySubscriptionLineItemID map[string][]types.Period, excludeInvoiceID string) (map[string]decimal.Decimal, error)
 
 	// GetRevenueByCustomer aggregates invoice line item amounts grouped by
 	// customer_id, price_type, and currency for DRAFT/FINALIZED invoices within the given period.

@@ -414,6 +414,8 @@ func (s *billingService) CalculateMeterUsageCharges(
 
 			psStart := item.GetPeriodStart(periodStart)
 			psEnd := item.GetPeriodEnd(periodEnd)
+			// TODO(FLE-3153): usage charges don't store or collect round-off yet. Tiered and windowed costs are already
+			// rounded here, and lines under a commitment must be left out.
 			usageCharges = append(usageCharges, dto.CreateInvoiceLineItemRequest{
 				EntityID:                    lo.ToPtr(item.EntityID),
 				EntityType:                  lo.ToPtr(string(item.EntityType)),

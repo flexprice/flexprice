@@ -100,6 +100,9 @@ func (b *invoiceLineItemBuilder) WithAmount(amount decimal.Decimal) *invoiceLine
 	if b == nil || b.item == nil {
 		return b
 	}
+	if !amount.Equal(b.item.Amount) {
+		b.item.RoundingDifference = decimal.Zero
+	}
 	b.item.Amount = amount
 	return b
 }

@@ -3,10 +3,11 @@ package revenue
 import (
 	"context"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
@@ -671,6 +672,48 @@ func (s *RevenueRollupSuite) enableRevenueAnalytics(ctx context.Context) {
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}
 	s.NoError(s.GetStores().SettingsRepo.Create(ctx, setting))
+}
+
+// The facts of a fixed charge add up to its invoice line, with the cent that line collects. As on the invoice, a
+// percentage coupon discounts the cent too: half of 30.01 is 15.01.
+func (s *RevenueRollupSuite) TestRollup_FixedChargeFollowsRoundOff() {
+	for _, tt := range []struct{ name, percentOff, want string }{
+		{name: "no_coupon", want: "30.01"},
+		{name: "half_off", percentOff: "50", want: "15"},
+	} {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.ctx
+			s.enableRevenueAnalytics(ctx)
+			sub := s.seedFixedOnlySubscription(ctx, tt.name, nil, "price_"+tt.name, true)
+			s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+				ID: "earlier", InvoiceID: "inv_earlier", CustomerID: sub.CustomerID, SubscriptionID: lo.ToPtr(sub.ID), SubscriptionLineItemID: lo.ToPtr(sub.LineItems[0].ID), Currency: "usd",
+				PeriodStart: lo.ToPtr(sub.CurrentPeriodStart), PeriodEnd: lo.ToPtr(sub.CurrentPeriodEnd), RoundingDifference: decimal.RequireFromString("0.01"),
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			if tt.percentOff != "" {
+				c := &coupon.Coupon{
+					ID: "coupon_roundoff", Name: "Half off", Type: types.CouponTypePercentage, PercentageOff: lo.ToPtr(decimal.RequireFromString(tt.percentOff)),
+					Cadence: types.CouponCadenceForever, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().CouponRepo.Create(ctx, c))
+				s.Require().NoError(s.GetStores().CouponAssociationRepo.Create(ctx, &coupon_association.CouponAssociation{
+					ID: "assoc_roundoff", CouponID: c.ID, Coupon: c, SubscriptionID: sub.ID, StartDate: sub.CurrentPeriodStart,
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
+
+			s.Require().NoError(s.svc.RollupSubscription(ctx, sub.ID))
+
+			rows, err := s.store.ListBySubscriptionPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd.AddDate(0, 1, 0), types.FactProvisional)
+			s.Require().NoError(err)
+			total := decimal.Zero
+			for _, row := range rows {
+				total = total.Add(row.NetAmount)
+			}
+			s.Equal(tt.want, total.String())
+		})
+	}
 }
 
 // TestRollupDirty_TallyAndErrorIsolation: RollupDirty

@@ -46,6 +46,10 @@ type InvoiceLineItem struct {
 	// invoice_level_discount is the discount amount in invoice currency applied to all line items on the invoice.
 	InvoiceLevelDiscount decimal.Decimal `json:"invoice_level_discount" swaggertype:"string"`
 
+	// rounding_difference is a fixed charge's exact amount minus its billed amount, in the currency it was priced in.
+	// It is 0 on usage charges.
+	RoundingDifference decimal.Decimal `json:"-"`
+
 	// adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.
 	// Nil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity.
 	AdjustedEntitlementQuantity *decimal.Decimal `json:"adjusted_entitlement_quantity,omitempty" swaggertype:"string"`
@@ -107,6 +111,7 @@ func (i *InvoiceLineItem) FromEnt(e *ent.InvoiceLineItem) *InvoiceLineItem {
 		PrepaidCreditsApplied:       lo.FromPtrOr(e.PrepaidCreditsApplied, decimal.Zero),
 		LineItemDiscount:            lo.FromPtrOr(e.LineItemDiscount, decimal.Zero),
 		InvoiceLevelDiscount:        lo.FromPtrOr(e.InvoiceLevelDiscount, decimal.Zero),
+		RoundingDifference:          lo.FromPtr(e.RoundingDifference),
 		AdjustedEntitlementQuantity: e.AdjustedEntitlementQuantity,
 		SubscriptionLineItemID:      e.SubscriptionLineItemID,
 		CommitmentID:                e.CommitmentID,

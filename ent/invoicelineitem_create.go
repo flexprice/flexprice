@@ -311,6 +311,20 @@ func (_c *InvoiceLineItemCreate) SetNillableAmount(v *decimal.Decimal) *InvoiceL
 	return _c
 }
 
+// SetRoundingDifference sets the "rounding_difference" field.
+func (_c *InvoiceLineItemCreate) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemCreate {
+	_c.mutation.SetRoundingDifference(v)
+	return _c
+}
+
+// SetNillableRoundingDifference sets the "rounding_difference" field if the given value is not nil.
+func (_c *InvoiceLineItemCreate) SetNillableRoundingDifference(v *decimal.Decimal) *InvoiceLineItemCreate {
+	if v != nil {
+		_c.SetRoundingDifference(*v)
+	}
+	return _c
+}
+
 // SetQuantity sets the "quantity" field.
 func (_c *InvoiceLineItemCreate) SetQuantity(v decimal.Decimal) *InvoiceLineItemCreate {
 	_c.mutation.SetQuantity(v)
@@ -771,6 +785,10 @@ func (_c *InvoiceLineItemCreate) createSpec() (*InvoiceLineItem, *sqlgraph.Creat
 		_spec.SetField(invoicelineitem.FieldAmount, field.TypeOther, value)
 		_node.Amount = value
 	}
+	if value, ok := _c.mutation.RoundingDifference(); ok {
+		_spec.SetField(invoicelineitem.FieldRoundingDifference, field.TypeOther, value)
+		_node.RoundingDifference = &value
+	}
 	if value, ok := _c.mutation.Quantity(); ok {
 		_spec.SetField(invoicelineitem.FieldQuantity, field.TypeOther, value)
 		_node.Quantity = value
@@ -971,6 +989,24 @@ func (u *InvoiceLineItemUpsert) SetAmount(v decimal.Decimal) *InvoiceLineItemUps
 // UpdateAmount sets the "amount" field to the value that was provided on create.
 func (u *InvoiceLineItemUpsert) UpdateAmount() *InvoiceLineItemUpsert {
 	u.SetExcluded(invoicelineitem.FieldAmount)
+	return u
+}
+
+// SetRoundingDifference sets the "rounding_difference" field.
+func (u *InvoiceLineItemUpsert) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldRoundingDifference, v)
+	return u
+}
+
+// UpdateRoundingDifference sets the "rounding_difference" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateRoundingDifference() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldRoundingDifference)
+	return u
+}
+
+// ClearRoundingDifference clears the value of the "rounding_difference" field.
+func (u *InvoiceLineItemUpsert) ClearRoundingDifference() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldRoundingDifference)
 	return u
 }
 
@@ -1352,6 +1388,27 @@ func (u *InvoiceLineItemUpsertOne) SetAmount(v decimal.Decimal) *InvoiceLineItem
 func (u *InvoiceLineItemUpsertOne) UpdateAmount() *InvoiceLineItemUpsertOne {
 	return u.Update(func(s *InvoiceLineItemUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetRoundingDifference sets the "rounding_difference" field.
+func (u *InvoiceLineItemUpsertOne) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetRoundingDifference(v)
+	})
+}
+
+// UpdateRoundingDifference sets the "rounding_difference" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateRoundingDifference() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateRoundingDifference()
+	})
+}
+
+// ClearRoundingDifference clears the value of the "rounding_difference" field.
+func (u *InvoiceLineItemUpsertOne) ClearRoundingDifference() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearRoundingDifference()
 	})
 }
 
@@ -1934,6 +1991,27 @@ func (u *InvoiceLineItemUpsertBulk) SetAmount(v decimal.Decimal) *InvoiceLineIte
 func (u *InvoiceLineItemUpsertBulk) UpdateAmount() *InvoiceLineItemUpsertBulk {
 	return u.Update(func(s *InvoiceLineItemUpsert) {
 		s.UpdateAmount()
+	})
+}
+
+// SetRoundingDifference sets the "rounding_difference" field.
+func (u *InvoiceLineItemUpsertBulk) SetRoundingDifference(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetRoundingDifference(v)
+	})
+}
+
+// UpdateRoundingDifference sets the "rounding_difference" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateRoundingDifference() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateRoundingDifference()
+	})
+}
+
+// ClearRoundingDifference clears the value of the "rounding_difference" field.
+func (u *InvoiceLineItemUpsertBulk) ClearRoundingDifference() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearRoundingDifference()
 	})
 }
 
