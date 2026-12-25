@@ -33,7 +33,7 @@ The v2 plan change endpoints support Latest. The v1 endpoints still require Manu
 - `plan_id` and `plan_started_at`. The new plan's charges stay derived from its prices and start at `plan_started_at`.
 - Stored copies of the new plan's charges, replacing the copies kept for the old plan. Latest reads ignore them.
 
-Settlement is the one Manual uses, so proration, credits, the setup fee, billing anchor resets and changes at period end give the same totals. A Latest change restarts every charge, including one both plans price the same. It rejects `include_price_ids`, because the subscription always follows the whole plan.
+Settlement is the one Manual uses: proration, credits, the setup fee, billing anchor resets and changes at period end follow the same rules. A Latest change restarts every charge, including one both plans price the same. Manual carries that charge over, so the totals can differ when it has tiers or free units, which start again on Latest. A Latest change rejects `include_price_ids`, because the subscription always follows the whole plan. It also rejects a change that would take effect at or before the start of the current plan.
 
 Deploy the schema and compatible API, consumer and worker versions before allowing latest signups. Stop new enrollments to pause rollout. Keep compatible readers running while any latest subscriptions exist. The down migration refuses to drop the mode while those rows remain. `plan_started_at` follows the same order: migrate, deploy every version that reads it, then change plans on Latest subscriptions. Its down migration refuses while a Latest subscription has changed plan.
 

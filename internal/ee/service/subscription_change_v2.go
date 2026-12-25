@@ -195,6 +195,20 @@ func (s *subscriptionService) resolveManualLineItems(
 // resolveLatestLineItems reads both sides of the change from plan prices. Every charge restarts on the
 // target plan, including one both plans price the same.
 func (s *subscriptionService) resolveLatestLineItems(ctx context.Context, r *planChangeRequest) error {
+	// An immediate change is timed before it locks the subscription, and a late renewal leaves the period
+	// end in the past, so another change can already have taken effect at or after this one.
+	if start := r.currentSub.PlanStartedAt; start != nil && !r.effectiveAt.After(*start) {
+		return ierr.NewError("plan change would take effect before the current plan started").
+			WithHint("The subscription moved to its current plan at or after the time this change would take effect. Check the current plan, then request the change again.").
+			WithReportableDetails(map[string]any{
+				"subscription_id": r.currentSub.ID,
+				"plan_id":         r.currentSub.PlanID,
+				"plan_started_at": *start,
+				"effective_at":    r.effectiveAt,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
 	for _, item := range r.currentSub.LineItems {
 		if !item.IsActive(r.effectiveAt) {
 			continue

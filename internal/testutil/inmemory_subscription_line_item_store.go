@@ -114,7 +114,7 @@ func lineItemFilterFn(ctx context.Context, item *subscription.SubscriptionLineIt
 		return false
 	}
 
-	if st := f.GetStatus(); st != "" && string(item.Status) != st || st == "" && item.Status == types.StatusArchived {
+	if string(item.Status) != cmp.Or(f.GetStatus(), string(types.StatusPublished)) {
 		return false
 	}
 

@@ -360,3 +360,39 @@ func (s *SubscriptionChangeV2Suite) TestLatestPlanChangeRejections() {
 		})
 	}
 }
+
+// Requests are timed before they lock the subscription, and a late renewal leaves the period end in the
+// past. Neither may put a new plan ahead of the one it replaces.
+func (s *SubscriptionChangeV2Suite) TestLatestPlanChangeCannotPrecedeTheCurrentPlan() {
+	startedAt := clock.Now().Truncate(time.Hour)
+	for _, tc := range []struct {
+		name        string
+		start       time.Time
+		effectiveAt time.Time
+		changeAt    *types.ScheduleType
+	}{
+		{"timed before a change that committed first", startedAt.AddDate(0, 0, -10), startedAt.Add(-time.Second), nil},
+		{"timed with a change that committed first", startedAt.AddDate(0, 0, -10), startedAt, nil},
+		{"at a period end that already passed", startedAt.AddDate(0, 0, -40), clock.Now(), lo.ToPtr(types.ScheduleTypePeriodEnd)},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			from, current, to := s.createPlan("From", "from"), s.createPlan("Current", "current"), s.createPlan("To", "to")
+			s.addPlanPrice(from, 30, nil)
+			s.addPlanPrice(current, 60, nil)
+			s.addPlanPrice(to, 90, nil)
+			sub := s.subscribe(types.SubscriptionPricingLatest, from.ID, tc.start)
+			_, err := s.svc.ExecutePlanChange(ctx, sub.ID, s.changeRequest(current.ID, types.ProrationBehaviorNone), startedAt)
+			s.Require().NoError(err)
+			sub, history := s.reload(sub.ID), s.planHistory(sub)
+
+			req := s.changeRequest(to.ID, types.ProrationBehaviorNone)
+			req.ChangeAt = tc.changeAt
+			_, err = s.svc.ExecutePlanChange(ctx, sub.ID, req, tc.effectiveAt)
+			s.True(ierr.IsValidation(err), "%v", err)
+			s.Equal(sub, s.reload(sub.ID))
+			s.Equal(history, s.planHistory(sub))
+		})
+	}
+}
