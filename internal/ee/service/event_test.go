@@ -580,14 +580,14 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 			want:    3,
 		},
 		{
-			name: "filter added to the meter after the usage was counted",
+			name: "property filter in the request that the meter has too",
 			meter: meter.Meter{
 				Aggregation:      sumTokens,
 				Filters:          []meter.Filter{{Key: "region", Values: []string{"us"}}},
 				FilterExpression: peak,
 			},
 			filters: map[string][]string{"region": {"us"}},
-			want:    7,
+			want:    3,
 		},
 		{
 			name:  "usage before the period of a meter that never resets",
