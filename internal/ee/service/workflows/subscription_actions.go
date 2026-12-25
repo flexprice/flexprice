@@ -1,0 +1,222 @@
+package workflows
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/workflows/actions"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+type subscriptionActions struct {
+	service.ServiceParams
+	subscriptions service.SubscriptionService
+	runs          runStepGuard
+}
+
+// NewSubscriptionActions prepares subscription actions for the workflow worker.
+func NewSubscriptionActions(params service.ServiceParams, subscriptions service.SubscriptionService, runs runStepGuard) *subscriptionActions {
+	return &subscriptionActions{
+		ServiceParams: params,
+		subscriptions: subscriptions,
+		runs:          runs,
+	}
+}
+
+const workflowDefinitionCustomerLockTimeout = 10 * time.Second
+
+// ChangePlan creates, changes or keeps the customer's one billing subscription so it is on the plan.
+func (s *subscriptionActions) ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+
+	p, err := s.PlanRepo.Get(ctx, in.PlanID)
+	if err != nil && !ierr.IsNotFound(err) {
+		return nil, err
+	}
+	if err != nil || p.Status != types.StatusPublished {
+		return nil, &actions.StepError{Message: fmt.Sprintf("Plan %s was not found.", in.PlanID)}
+	}
+
+	var (
+		out      *actions.ChangePlanOutput
+		applyErr error
+	)
+	lock := postgres.LockRequest{
+		Key:     fmt.Sprintf("workflows:customer:%s:%s:%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx), in.CustomerID),
+		Timeout: lo.ToPtr(workflowDefinitionCustomerLockTimeout),
+	}
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, lock); err != nil {
+			return err
+		}
+
+		// ctx, not txCtx: subscription create and plan change commit on their own and run their post-commit work.
+		out, applyErr = s.decideAndApplySubscription(ctx, runID, stepID, in)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, applyErr
+}
+
+func (s *subscriptionActions) decideAndApplySubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+	facts, err := s.changePlanFacts(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	outcome := actions.DecideChangePlan(facts)
+	switch outcome.Kind {
+	case actions.OutcomeFail:
+		return nil, outcome.Err
+	case actions.OutcomeCreate:
+		return s.createSubscription(ctx, runID, stepID, in)
+	case actions.OutcomeChange:
+		out, err := s.changeSubscriptionPlan(ctx, runID, stepID, in, outcome)
+		if err == nil || !(ierr.IsValidation(err) || ierr.IsNotFound(err)) {
+			return out, err
+		}
+		return s.decideAfterRefusal(ctx, in, err)
+	default:
+		return &actions.ChangePlanOutput{SubscriptionID: outcome.SubscriptionID}, nil
+	}
+}
+
+// decideAfterRefusal decides once more after plan change v2 refused, for a state the facts didn't show.
+func (s *subscriptionActions) decideAfterRefusal(ctx context.Context, in actions.ChangePlanInput, refusal error) (*actions.ChangePlanOutput, error) {
+	facts, err := s.changePlanFacts(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+
+	outcome := actions.DecideChangePlan(facts)
+	switch outcome.Kind {
+	case actions.OutcomeFail:
+		return nil, outcome.Err
+	case actions.OutcomeUnchanged, actions.OutcomeScheduled:
+		return &actions.ChangePlanOutput{SubscriptionID: outcome.SubscriptionID}, nil
+	default:
+		return nil, &actions.StepError{Message: ierr.DisplayMessage(refusal)}
+	}
+}
+
+func (s *subscriptionActions) changePlanFacts(ctx context.Context, in actions.ChangePlanInput) (actions.ChangePlanFacts, error) {
+	facts := actions.ChangePlanFacts{
+		CustomerID: in.CustomerID,
+		PlanID:     in.PlanID,
+		ChangeAt:   in.ChangeAt,
+	}
+
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.CustomerID = in.CustomerID
+	filter.Limit = lo.ToPtr(2)
+	filter.SubscriptionStatus = types.BillableSubscriptionStatuses()
+	subs, err := s.SubRepo.List(ctx, filter)
+	if err != nil {
+		return facts, err
+	}
+
+	for _, sub := range subs {
+		if len(subs) > 1 {
+			facts.Subscriptions = append(facts.Subscriptions, actions.SubscriptionFact{ID: sub.ID, Status: sub.SubscriptionStatus})
+			continue
+		}
+		fact, err := s.subscriptionFact(ctx, sub)
+		if err != nil {
+			return facts, err
+		}
+		facts.Subscriptions = append(facts.Subscriptions, fact)
+	}
+
+	return facts, nil
+}
+
+func (s *subscriptionActions) subscriptionFact(ctx context.Context, sub *subscription.Subscription) (actions.SubscriptionFact, error) {
+	fact := actions.SubscriptionFact{
+		ID:                  sub.ID,
+		PlanID:              sub.PlanID,
+		Status:              sub.SubscriptionStatus,
+		PauseStatus:         sub.PauseStatus,
+		PendingCancellation: sub.CancelAtPeriodEnd || sub.CancelAt != nil,
+	}
+
+	cancellation, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypeCancellation)
+	if err != nil {
+		return fact, err
+	}
+	if cancellation != nil {
+		fact.PendingCancellation = true
+	}
+
+	change, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypePlanChange)
+	if err != nil || change == nil {
+		return fact, err
+	}
+
+	config, err := change.GetPlanChangeV2Config()
+	if err != nil {
+		return fact, err
+	}
+	fact.PendingPlanChangeTo = config.TargetPlanID
+
+	return fact, nil
+}
+
+func (s *subscriptionActions) createSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
+		return nil, err
+	}
+
+	created, err := s.subscriptions.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:    in.CustomerID,
+		PlanID:        in.PlanID,
+		Currency:      in.Currency,
+		BillingCycle:  lo.CoalesceOrEmpty(in.BillingCycle, types.BillingCycleAnniversary),
+		BillingPeriod: in.BillingPeriod,
+
+		CollectionMethod: lo.EmptyableToPtr(in.CollectionMethod),
+		PaymentTermsType: in.PaymentTermsType,
+		PaymentTermsDays: in.PaymentTermsDays,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &actions.ChangePlanOutput{SubscriptionID: created.ID}, nil
+}
+
+func (s *subscriptionActions) changeSubscriptionPlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.ChangePlanOutcome) (*actions.ChangePlanOutput, error) {
+	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
+		return nil, err
+	}
+
+	req := dto.SubscriptionChangeV2Request{
+		TargetPlanID:      in.PlanID,
+		ProrationBehavior: in.ProrationBehavior,
+		IdempotencyKey:    lo.ToPtr(runID + ":" + stepID),
+	}
+	if in.ChangeAt != "" {
+		req.ChangeAt = lo.ToPtr(in.ChangeAt)
+	}
+	if outcome.Supersede {
+		req.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: types.OnPendingSchedulePolicySupersede}
+	}
+
+	if _, err := s.subscriptions.ExecutePlanChange(ctx, outcome.SubscriptionID, req, clock.Now()); err != nil {
+		return nil, err
+	}
+
+	return &actions.ChangePlanOutput{SubscriptionID: outcome.SubscriptionID}, nil
+}

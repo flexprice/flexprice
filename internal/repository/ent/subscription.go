@@ -7,12 +7,15 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/coupon"
 	"github.com/flexprice/flexprice/ent/couponassociation"
+	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
@@ -44,15 +47,14 @@ func NewSubscriptionRepository(client postgres.IClient, logger *logger.Logger, r
 }
 
 func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subscription) error {
-	client := r.client.Writer(ctx)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "create", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "create", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"customer_id":     sub.CustomerID,
 		"plan_id":         sub.PlanID,
 	})
 	defer FinishSpan(span)
+
+	client := r.client.Writer(ctx)
 
 	// Set environment ID from context if not already set
 	if sub.EnvironmentID == "" {
@@ -61,7 +63,12 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 
 	paymentTerms, err := storedPaymentTerms(sub)
 	if err != nil {
+		SetSpanError(span, err)
 		return err
+	}
+
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && sub.ActivatedAt == nil {
+		sub.ActivatedAt = lo.ToPtr(clock.Now())
 	}
 
 	create := client.Subscription.Create().
@@ -78,6 +85,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableEndDate(sub.EndDate).
 		SetCurrentPeriodStart(sub.CurrentPeriodStart).
 		SetCurrentPeriodEnd(sub.CurrentPeriodEnd).
+		SetNillableActivatedAt(sub.ActivatedAt).
 		SetNillableCancelledAt(sub.CancelledAt).
 		SetNillableCancelAt(sub.CancelAt).
 		SetCancelAtPeriodEnd(sub.CancelAtPeriodEnd).
@@ -98,6 +106,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetEnvironmentID(sub.EnvironmentID).
 		SetTimezone(sub.Timezone).
 		SetProrationBehavior(sub.ProrationBehavior).
+		SetPricingMode(sub.PricingMode.Default()).
 		SetLineItemGrouping(sub.LineItemGrouping.Default()).
 		SetVersion(1).
 		SetMetadata(sub.Metadata).
@@ -109,6 +118,10 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableParentSubscriptionID(sub.ParentSubscriptionID).
 		SetNillablePaymentTerms(paymentTerms).
 		SetSyncedPriceSequence(sub.SyncedPriceSequence)
+	if sub.PricingMode == types.SubscriptionPricingLatest && !sub.CreatedAt.IsZero() {
+		create.SetCreatedAt(sub.CreatedAt)
+	}
+
 	// SetSettings(nil) would store JSON null, so leave the column NULL when there are no overrides.
 	if sub.Settings != nil {
 		create.SetSettings(sub.Settings)
@@ -127,8 +140,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 }
 
 func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub.Subscription, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "get", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -136,6 +148,7 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	inTx := r.client.TxFromContext(ctx) != nil
 	if !inTx {
 		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+			SetSpanSuccess(span)
 			return cachedSub, nil
 		}
 	}
@@ -198,7 +211,7 @@ func (r *subscriptionRepository) GetTimezone(ctx context.Context, id string) (st
 
 // GetForUpdate row-locks the subscription and bypasses cache (cache can't hold a lock).
 func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*domainSub.Subscription, error) {
-	span := StartRepositorySpan(ctx, "subscription", "get_for_update", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get_for_update", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -222,10 +235,12 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 		return nil, ierr.WithError(rowErr).WithHint("subscription lock failed").Mark(ierr.ErrDatabase)
 	}
 	if !hasRow {
-		return nil, ierr.NewError("subscription not found").
+		err := ierr.NewError("subscription not found").
 			WithHint("Subscription not found").
 			WithReportableDetails(map[string]any{"id": id}).
 			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return nil, err
 	}
 
 	// Read on the same connection, so this sees the locked row.
@@ -254,12 +269,17 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 	return domainSub.GetSubscriptionFromEnt(sub), nil
 }
 
+func (r *subscriptionRepository) Activate(ctx context.Context, sub *domainSub.Subscription) error {
+	sub.SubscriptionStatus = types.SubscriptionStatusActive
+	sub.ActivatedAt = lo.CoalesceOrEmpty(sub.ActivatedAt, lo.ToPtr(clock.Now()))
+	return r.Update(ctx, sub)
+}
+
 func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subscription) error {
 	client := r.client.Writer(ctx)
 	now := clock.Now()
 
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "update", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "update", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"version":         sub.Version,
 	})
@@ -332,6 +352,10 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 		query.SetTrialEnd(*sub.TrialEnd)
 	} else {
 		query.ClearTrialEnd()
+	}
+
+	if sub.ActivatedAt != nil {
+		query.SetActivatedAt(*sub.ActivatedAt)
 	}
 
 	if sub.CancelledAt != nil {
@@ -478,6 +502,12 @@ func (r *subscriptionRepository) Delete(ctx context.Context, id string) error {
 
 // List retrieves a list of subscriptions based on the provided filter
 func (r *subscriptionRepository) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*domainSub.Subscription, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "list", map[string]interface{}{
+		"tenant_id":      types.GetTenantID(ctx),
+		"environment_id": types.GetEnvironmentID(ctx),
+	})
+	defer FinishSpan(span)
+
 	r.logger.Debug(ctx, "listing subscriptions", "filter", filter)
 
 	if filter == nil {
@@ -486,25 +516,13 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 		}
 	}
 
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "list", map[string]interface{}{
-		"filter": filter,
-	})
-	defer FinishSpan(span)
-
 	if err := filter.Validate(); err != nil {
 		SetSpanError(span, err)
-		return nil, fmt.Errorf("invalid filter: %w", err)
+		return nil, err
 	}
 
 	client := r.client.Reader(ctx)
 	query := client.Subscription.Query()
-
-	if filter.WithLineItems {
-		query = query.WithLineItems(func(q *ent.SubscriptionLineItemQuery) {
-			q.Where(subscriptionlineitem.Status(string(types.StatusPublished)))
-		})
-	}
 
 	if filter.WithCouponAssociations {
 		query = query.WithCouponAssociations(func(q *ent.CouponAssociationQuery) {
@@ -519,9 +537,7 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to apply query options").
-			Mark(ierr.ErrDatabase)
+		return nil, err
 	}
 
 	// Apply common query options
@@ -531,17 +547,66 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 	if err != nil {
 		SetSpanError(span, err)
 		r.logger.Error(ctx, "failed to list subscriptions", "error", err)
-		return nil, fmt.Errorf("listing subscriptions: %w", err)
+		return nil, ierr.WithError(err).WithHint("Failed to list subscriptions").Mark(ierr.ErrDatabase)
 	}
 
-	// Convert to domain model
-	result := make([]*domainSub.Subscription, len(subs))
-	for i, sub := range subs {
-		result[i] = domainSub.GetSubscriptionFromEnt(sub)
+	result := domainSub.FromEntList(subs)
+	if filter.WithLineItems {
+		if err := r.loadSubscriptionLines(ctx, result); err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
 	}
 
 	SetSpanSuccess(span)
 	return result, nil
+}
+
+// Resolve each subscription from one source, even on a mixed customer page.
+func (r *subscriptionRepository) loadSubscriptionLines(ctx context.Context, subs []*domainSub.Subscription) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "load_subscription_lines", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"environment_id":     types.GetEnvironmentID(ctx),
+		"subscription_count": len(subs),
+	})
+	defer FinishSpan(span)
+
+	manual := make(map[string]*domainSub.Subscription)
+	for _, sub := range subs {
+		if sub.PricingMode.Default() == types.SubscriptionPricingManual {
+			sub.LineItems = []*domainSub.SubscriptionLineItem{}
+			manual[sub.ID] = sub
+		}
+	}
+
+	client := r.client.Reader(ctx)
+	if len(manual) > 0 {
+		stored, err := client.SubscriptionLineItem.Query().Where(
+			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
+			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+			subscriptionlineitem.Status(string(types.StatusPublished)),
+			subscriptionlineitem.SubscriptionIDIn(lo.Keys(manual)...),
+		).All(ctx)
+		if err != nil {
+			SetSpanError(span, err)
+			return ierr.WithError(err).WithHint("Failed to load subscription charges").Mark(ierr.ErrDatabase)
+		}
+
+		for _, row := range stored {
+			owner := manual[row.SubscriptionID]
+			owner.LineItems = append(owner.LineItems, domainSub.SubscriptionLineItemFromEnt(row))
+		}
+	}
+
+	if len(manual) < len(subs) {
+		if err := loadLineItemsFromPlanPrices(ctx, client, subs, nil); err != nil {
+			SetSpanError(span, err)
+			return err
+		}
+	}
+
+	SetSpanSuccess(span)
+	return nil
 }
 
 // ListActiveSubscriptionsDueForRenewal retrieves all active subscriptions that are due for renewal in 24 hours
@@ -696,11 +761,7 @@ func (o SubscriptionQueryOptions) ApplyTenantFilter(ctx context.Context, query S
 }
 
 func (o SubscriptionQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query SubscriptionQuery) SubscriptionQuery {
-	environmentID := types.GetEnvironmentID(ctx)
-	if environmentID != "" {
-		return query.Where(subscription.EnvironmentIDEQ(environmentID))
-	}
-	return query
+	return query.Where(subscription.EnvironmentID(types.GetEnvironmentID(ctx)))
 }
 
 func (o SubscriptionQueryOptions) ApplyStatusFilter(query SubscriptionQuery, status string) SubscriptionQuery {
@@ -757,51 +818,93 @@ func (o SubscriptionQueryOptions) filtersConstrainSubscriptionStatus(filters []*
 	return false
 }
 
-// applyEntityQueryOptions applies subscription-specific filters to the query
-func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) (SubscriptionQuery, error) {
-	var err error
-	if f == nil {
-		return query, nil
+func (o *SubscriptionQueryOptions) applyPricingFilters(ctx context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) SubscriptionQuery {
+	if f.PricingMode != "" {
+		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
 	}
 
-	// Apply subscription IDs filter
+	if f.PriceCurrency != "" {
+		query = query.Where(subscription.CurrencyEqualFold(f.PriceCurrency))
+	}
+
+	if f.PricePeriodCount == 1 {
+		query = query.Where(subscription.BillingPeriodCountLTE(1))
+	} else if f.PricePeriodCount > 1 {
+		query = query.Where(subscription.BillingPeriodCountEQ(f.PricePeriodCount))
+	}
+
+	if f.PlanID != "" {
+		query = query.Where(subscription.PlanID(f.PlanID))
+	}
+
+	if f.HasSubscriptionGrant {
+		query = query.Where(func(sel *sql.Selector) {
+			grants := sel.New().Select(entitlement.FieldEntityID).From(sql.Table(entitlement.Table))
+			entitlement.TenantID(types.GetTenantID(ctx))(grants)
+			entitlement.EnvironmentID(types.GetEnvironmentID(ctx))(grants)
+			entitlement.Status(string(types.StatusPublished))(grants)
+			entitlement.EntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION)(grants)
+			entitlement.GrantScope(types.EntitlementGrantScopeSubscription)(grants)
+			sel.Where(sql.In(sel.C(subscription.FieldID), grants))
+		})
+	}
+
+	if f.AddonID != "" {
+		query = query.Where(func(sel *sql.Selector) {
+			associations := sel.New().Select(addonassociation.FieldEntityID).From(sql.Table(addonassociation.Table))
+			addonassociation.TenantID(types.GetTenantID(ctx))(associations)
+			addonassociation.EnvironmentID(types.GetEnvironmentID(ctx))(associations)
+			addonassociation.Status(string(types.StatusPublished))(associations)
+			addonassociation.EntityType(string(types.AddonAssociationEntityTypeSubscription))(associations)
+			addonassociation.AddonID(f.AddonID)(associations)
+			sel.Where(sql.In(sel.C(subscription.FieldID), associations))
+		})
+	}
+
+	return query
+}
+
+func (o *SubscriptionQueryOptions) applyIDFilters(f *types.SubscriptionFilter, query SubscriptionQuery) SubscriptionQuery {
 	if len(f.SubscriptionIDs) > 0 {
 		query = query.Where(subscription.IDIn(f.SubscriptionIDs...))
 	}
 
-	// Apply parent subscription IDs filter
 	if len(f.ParentSubscriptionIDs) > 0 {
 		query = query.Where(subscription.ParentSubscriptionIDIn(f.ParentSubscriptionIDs...))
 	}
 
-	// Apply subscription type filter
 	if len(f.SubscriptionTypes) > 0 {
 		query = query.Where(subscription.SubscriptionTypeIn(f.SubscriptionTypes...))
 	}
 
-	// Apply customer filter
 	if f.CustomerID != "" {
 		query = query.Where(subscription.CustomerID(f.CustomerID))
 	}
 
-	// Apply customer IDs filter
 	if len(f.CustomerIDs) > 0 {
 		query = query.Where(subscription.CustomerIDIn(f.CustomerIDs...))
 	}
 
-	// Apply invoicing customer filter
 	if len(f.InvoicingCustomerIDs) > 0 {
 		query = query.Where(subscription.InvoicingCustomerIDIn(f.InvoicingCustomerIDs...))
-	}
-
-	// Apply plan filter
-	if f.PlanID != "" {
-		query = query.Where(subscription.PlanID(f.PlanID))
 	}
 
 	if f.IDAfter != "" {
 		query = query.Where(subscription.IDGT(f.IDAfter))
 	}
+
+	return query
+}
+
+// applyEntityQueryOptions applies subscription-specific filters to the query
+func (o *SubscriptionQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types.SubscriptionFilter, query SubscriptionQuery) (SubscriptionQuery, error) {
+	var err error
+	if f == nil {
+		return query, nil
+	}
+
+	query = o.applyIDFilters(f, query)
+	query = o.applyPricingFilters(ctx, f, query)
 
 	// Apply subscription status filter
 	if len(f.SubscriptionStatus) > 0 {
@@ -904,17 +1007,26 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 
 // Add new methods for line items
 func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *domainSub.Subscription, items []*domainSub.SubscriptionLineItem) error {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "create_with_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "create_with_line_items", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"item_count":      len(items),
 	})
 	defer FinishSpan(span)
 
+	if len(items) > 0 {
+		if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+			SetSpanError(span, err)
+			return err
+		}
+	}
+
 	err := r.client.WithTx(ctx, func(ctx context.Context) error {
 		// Create subscription first
 		if err := r.Create(ctx, sub); err != nil {
-			return fmt.Errorf("failed to create subscription: %w", err)
+			return err
+		}
+		if len(items) == 0 {
+			return nil
 		}
 
 		// Create line items
@@ -985,7 +1097,7 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 				end = len(bulk)
 			}
 			if err := client.SubscriptionLineItem.CreateBulk(bulk[i:end]...).Exec(ctx); err != nil {
-				return fmt.Errorf("failed to create subscription line items: %w", err)
+				return ierr.WithError(err).WithHint("Failed to create subscription line items").Mark(ierr.ErrDatabase)
 			}
 		}
 
@@ -1002,8 +1114,7 @@ func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *d
 }
 
 func (r *subscriptionRepository) GetWithLineItems(ctx context.Context, id string) (*domainSub.Subscription, []*domainSub.SubscriptionLineItem, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "get_with_line_items", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "get_with_line_items", map[string]interface{}{
 		"subscription_id": id,
 	})
 	defer FinishSpan(span)
@@ -1037,14 +1148,12 @@ func (r *subscriptionRepository) GetWithLineItems(ctx context.Context, id string
 	lineItems, err := lineItemRepo.ListBySubscription(ctx, s)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, nil, ierr.WithError(err).
-			WithHint("Failed to get subscription line items").
-			Mark(ierr.ErrDatabase)
+		return nil, nil, err
 	}
 
-	s.LineItems = lineItems
+	s = domainSub.NewSubscriptionBuilder(s).WithLineItems(lineItems).Build()
 	SetSpanSuccess(span)
-	return s, s.LineItems, nil
+	return s, lineItems, nil
 }
 
 // CreatePause creates a new subscription pause
@@ -1260,7 +1369,6 @@ func (r *subscriptionRepository) GetWithPauses(ctx context.Context, id string) (
 }
 
 func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Subscription) {
-	// Uncommitted rows must not become visible through the shared cache.
 	if r.client.TxFromContext(ctx) != nil {
 		return
 	}
@@ -1274,6 +1382,10 @@ func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Su
 }
 
 func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domainSub.Subscription {
+	if r.client.TxFromContext(ctx) != nil {
+		return nil
+	}
+
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})
@@ -1575,7 +1687,7 @@ func (r *subscriptionRepository) MarkOverdueGatedSubscriptionsIncomplete(ctx con
 }
 
 func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
-	span := StartRepositorySpan(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
 		"scope":    scope,
 		"scope_id": scopeID,
 		"limit":    limit,
@@ -1618,13 +1730,19 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 			),
 		)
 	case types.ARRComputeScopePrice:
+		stored := subscription.HasLineItemsWith(
+			subscriptionlineitem.TenantID(tenantID),
+			subscriptionlineitem.EnvironmentID(envID),
+			subscriptionlineitem.Status(string(types.StatusPublished)),
+			subscriptionlineitem.PriceIDEQ(scopeID),
+		)
+		projected := matchesPlanPriceFilter(ctx, &types.SubscriptionLineItemFilter{PriceIDs: []string{scopeID}})
+
 		query = query.Where(
 			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
-			subscription.HasLineItemsWith(
-				subscriptionlineitem.TenantID(tenantID),
-				subscriptionlineitem.EnvironmentID(envID),
-				subscriptionlineitem.Status(string(types.StatusPublished)),
-				subscriptionlineitem.PriceIDEQ(scopeID),
+			subscription.Or(
+				subscription.And(subscription.PricingModeEQ(types.SubscriptionPricingManual), stored),
+				subscription.And(subscription.PricingModeEQ(types.SubscriptionPricingLatest), projected),
 			),
 		)
 	case types.ARRComputeScopeEnvironment:

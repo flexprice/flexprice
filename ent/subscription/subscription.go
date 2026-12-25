@@ -50,6 +50,8 @@ const (
 	FieldCurrentPeriodStart = "current_period_start"
 	// FieldCurrentPeriodEnd holds the string denoting the current_period_end field in the database.
 	FieldCurrentPeriodEnd = "current_period_end"
+	// FieldActivatedAt holds the string denoting the activated_at field in the database.
+	FieldActivatedAt = "activated_at"
 	// FieldCancelledAt holds the string denoting the cancelled_at field in the database.
 	FieldCancelledAt = "cancelled_at"
 	// FieldCancelAt holds the string denoting the cancel_at field in the database.
@@ -92,6 +94,8 @@ const (
 	FieldTimezone = "timezone"
 	// FieldProrationBehavior holds the string denoting the proration_behavior field in the database.
 	FieldProrationBehavior = "proration_behavior"
+	// FieldPricingMode holds the string denoting the pricing_mode field in the database.
+	FieldPricingMode = "pricing_mode"
 	// FieldLineItemGrouping holds the string denoting the line_item_grouping field in the database.
 	FieldLineItemGrouping = "line_item_grouping"
 	// FieldEnableTrueUp holds the string denoting the enable_true_up field in the database.
@@ -208,6 +212,7 @@ var Columns = []string{
 	FieldEndDate,
 	FieldCurrentPeriodStart,
 	FieldCurrentPeriodEnd,
+	FieldActivatedAt,
 	FieldCancelledAt,
 	FieldCancelAt,
 	FieldCancelAtPeriodEnd,
@@ -229,6 +234,7 @@ var Columns = []string{
 	FieldGatewayPaymentMethodID,
 	FieldTimezone,
 	FieldProrationBehavior,
+	FieldPricingMode,
 	FieldLineItemGrouping,
 	FieldEnableTrueUp,
 	FieldInvoicingCustomerID,
@@ -308,6 +314,8 @@ var (
 	DefaultProrationBehavior types.ProrationBehavior
 	// ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	ProrationBehaviorValidator func(string) error
+	// DefaultPricingMode holds the default value on creation for the "pricing_mode" field.
+	DefaultPricingMode types.SubscriptionPricingMode
 	// DefaultLineItemGrouping holds the default value on creation for the "line_item_grouping" field.
 	DefaultLineItemGrouping types.LineItemGrouping
 	// DefaultEnableTrueUp holds the default value on creation for the "enable_true_up" field.
@@ -411,6 +419,11 @@ func ByCurrentPeriodEnd(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrentPeriodEnd, opts...).ToFunc()
 }
 
+// ByActivatedAt orders the results by the activated_at field.
+func ByActivatedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldActivatedAt, opts...).ToFunc()
+}
+
 // ByCancelledAt orders the results by the cancelled_at field.
 func ByCancelledAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCancelledAt, opts...).ToFunc()
@@ -509,6 +522,11 @@ func ByTimezone(opts ...sql.OrderTermOption) OrderOption {
 // ByProrationBehavior orders the results by the proration_behavior field.
 func ByProrationBehavior(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProrationBehavior, opts...).ToFunc()
+}
+
+// ByPricingMode orders the results by the pricing_mode field.
+func ByPricingMode(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPricingMode, opts...).ToFunc()
 }
 
 // ByLineItemGrouping orders the results by the line_item_grouping field.

@@ -18,11 +18,11 @@ func ErrorHandler() gin.HandlerFunc {
 			// Single call resolves both HTTP status and machine-readable code
 			status, code := ierr.ResolveError(err)
 
-			trace.SpanFromContext(c.Request.Context()).SetAttributes(attribute.String("app.error_code", string(code)))
+			trace.SpanFromContext(c.Request.Context()).SetAttributes(attribute.String("error_code", string(code)))
 
 			response := ierr.ErrorResponse{
 				Code:           code,
-				Message:        getDisplayMessage(err),
+				Message:        ierr.DisplayMessage(err),
 				HTTPStatusCode: status,
 				Details:        ierr.ReportableDetails(err),
 			}
@@ -30,11 +30,4 @@ func ErrorHandler() gin.HandlerFunc {
 			c.JSON(status, response)
 		}
 	}
-}
-
-func getDisplayMessage(err error) string {
-	if hint := ierr.Hint(err); hint != "" {
-		return hint
-	}
-	return "An unexpected error occurred"
 }

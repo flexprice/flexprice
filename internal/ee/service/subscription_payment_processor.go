@@ -79,13 +79,20 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 		)
 
 		// If payment succeeded completely, mark subscription as active
-		if result.Success && sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
+		if result.Success {
+			// Payment reconciliation may already have activated it; read what it saved.
+			latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+			if err != nil {
+				return err
+			}
+			if latestSub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+				return nil
+			}
 			s.Logger.Info(ctx, "manual flow payment successful - activating subscription",
 				"subscription_id", sub.ID,
 				"amount_paid", result.AmountPaid,
 			)
-			sub.SubscriptionStatus = types.SubscriptionStatusActive
-			return s.SubRepo.Update(ctx, sub)
+			return s.saveStatus(ctx, latestSub, types.SubscriptionStatusActive, flowType)
 		}
 
 		// A failed renewal charge marks the subscription incomplete.
@@ -134,8 +141,7 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 			"invoice_id", inv.ID,
 			"amount_due", inv.AmountDue,
 		)
-		sub.SubscriptionStatus = types.SubscriptionStatusActive
-		return s.SubRepo.Update(ctx, sub)
+		return s.saveStatus(ctx, sub, types.SubscriptionStatusActive, flowType)
 
 	case types.PaymentBehaviorDefaultIncomplete:
 		// Nothing owed → active; renewals stay active until the overdue pass flips them at due date.
@@ -143,8 +149,7 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 			if sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 				return nil
 			}
-			sub.SubscriptionStatus = types.SubscriptionStatusActive
-			return s.SubRepo.Update(ctx, sub)
+			return s.saveStatus(ctx, sub, types.SubscriptionStatusActive, flowType)
 		}
 		if flowType != types.InvoiceFlowSubscriptionCreation {
 			return nil
@@ -155,8 +160,7 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 			"invoice_id", inv.ID,
 			"amount_due", inv.AmountDue,
 		)
-		sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
-		return s.SubRepo.Update(ctx, sub)
+		return s.saveStatus(ctx, sub, types.SubscriptionStatusIncomplete, flowType)
 
 	default:
 		return ierr.NewError("unsupported payment behavior for send_invoice").
@@ -256,13 +260,12 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 
 	// Only update if the subscription status needs to change
 	if latestSub.SubscriptionStatus != targetStatus && latestSub.SubscriptionStatus != types.SubscriptionStatusCancelled {
-		latestSub.SubscriptionStatus = targetStatus
-		err := s.SubRepo.Update(ctx, latestSub)
-		if err != nil {
+		if err := s.saveStatus(ctx, latestSub, targetStatus, flowType); err != nil {
 			return err
 		}
 		// Update the original subscription object for consistency
 		sub.SubscriptionStatus = latestSub.SubscriptionStatus
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -273,6 +276,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 
@@ -289,6 +293,13 @@ func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 		// Don't update subscription status here - let the payment processor handle it
 		// This prevents version conflicts when both this method and payment processor try to update
 		sub.SubscriptionStatus = types.SubscriptionStatusActive
+		latestSub, err := s.SubRepo.Get(ctx, sub.ID)
+		if err != nil {
+			// The customer is already charged, so creation must not fail here.
+			s.Logger.Error(ctx, "failed to get latest subscription after successful payment", "error", err, "subscription_id", sub.ID)
+			return nil
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
 
@@ -353,8 +364,11 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Only update if the subscription status needs to change
 	if latestSub.SubscriptionStatus != targetStatus {
-		latestSub.SubscriptionStatus = targetStatus
-		return s.SubRepo.Update(ctx, latestSub)
+		if err := s.saveStatus(ctx, latestSub, targetStatus, flowType); err != nil {
+			return err
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
+		return nil
 	}
 
 	s.Logger.Info(ctx, "subscription status already matches target, skipping update",
@@ -364,6 +378,34 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
+	return nil
+}
+
+// saveStatus persists sub at status and announces a change, since ARR recomputes a subscription only on its
+// events. Creation and cancel are skipped: those flows publish their own event for the status they commit.
+func (s *subscriptionPaymentProcessor) saveStatus(ctx context.Context, sub *subscription.Subscription, status types.SubscriptionStatus, flowType types.InvoiceFlowType) error {
+	changed := sub.SubscriptionStatus != status
+	var err error
+	if changed && status == types.SubscriptionStatusActive {
+		err = s.SubRepo.Activate(ctx, sub)
+	} else {
+		sub.SubscriptionStatus = status
+		err = s.SubRepo.Update(ctx, sub)
+	}
+	if err != nil {
+		return err
+	}
+	if !changed || flowType == types.InvoiceFlowSubscriptionCreation || flowType == types.InvoiceFlowCancel {
+		return nil
+	}
+
+	eventName := types.WebhookEventSubscriptionUpdated
+	if status == types.SubscriptionStatusActive {
+		eventName = types.WebhookEventSubscriptionActivated
+	}
+	subSvc := &subscriptionService{ServiceParams: *s.ServiceParams}
+	subSvc.publishSystemEvent(ctx, eventName, sub.ID)
 	return nil
 }
 

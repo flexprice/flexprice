@@ -133,6 +133,7 @@ func (s *InvoiceServiceSuite) setupService() {
 		PriceRepo:                    s.GetStores().PriceRepo,
 		EventRepo:                    s.eventRepo,
 		MeterRepo:                    s.GetStores().MeterRepo,
+		MeterUsageRepo:               s.GetStores().MeterUsageRepo,
 		CustomerRepo:                 s.GetStores().CustomerRepo,
 		InvoiceRepo:                  s.invoiceRepo,
 		HostedInvoiceTokenRepo:       s.GetStores().HostedInvoiceTokenRepo,
@@ -140,6 +141,7 @@ func (s *InvoiceServiceSuite) setupService() {
 		EntitlementRepo:              s.GetStores().EntitlementRepo,
 		EnvironmentRepo:              s.GetStores().EnvironmentRepo,
 		FeatureRepo:                  s.GetStores().FeatureRepo,
+		GroupRepo:                    s.GetStores().GroupRepo,
 		AddonAssociationRepo:         s.GetStores().AddonAssociationRepo,
 		TenantRepo:                   s.GetStores().TenantRepo,
 		UserRepo:                     s.GetStores().UserRepo,
@@ -4693,4 +4695,66 @@ func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
 			s.Equal("50", line.Amount.String())
 		})
 	}
+}
+
+// A price change splits one meter's charge into a line per price; each line owns only its own period's usage.
+func (s *InvoiceServiceSuite) TestUsageBreakdownStaysInItsLinePeriod() {
+	ctx := s.GetContext()
+	day := func(d int) time.Time { return time.Date(2026, 6, d, 0, 0, 0, 0, time.UTC) }
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "feat_storage", MeterID: s.testData.meters.storage.ID, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	usage := func(id string, d int, qty int64) *events.MeterUsage {
+		return &events.MeterUsage{
+			Event: events.Event{
+				ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+				ExternalCustomerID: s.testData.customer.ExternalID, Timestamp: day(d), Source: "api",
+			},
+			MeterID: s.testData.meters.storage.ID, QtyTotal: decimal.NewFromInt(qty),
+		}
+	}
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		usage("before", 5, 100), usage("after", 15, 80),
+	}))
+	line := func(id string, from, to int) *dto.InvoiceLineItemResponse {
+		return &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
+			ID: id, PriceID: lo.ToPtr(s.testData.prices.storage.ID), MeterID: lo.ToPtr(s.testData.meters.storage.ID),
+			PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)), PeriodStart: lo.ToPtr(day(from)), PeriodEnd: lo.ToPtr(day(to)),
+		}}
+	}
+	before, after := line("line_before", 1, 11), line("line_after", 11, 21)
+
+	breakdown, err := s.service.CalculateUsageBreakdown(ctx, &dto.InvoiceResponse{
+		Invoice:   invoice.Invoice{ID: "inv", CustomerID: s.testData.customer.ID},
+		LineItems: []*dto.InvoiceLineItemResponse{before, after},
+	}, []string{"source"}, false)
+
+	s.Require().NoError(err)
+	s.Equal("100", before.Quantity.String())
+	s.Equal("80", after.Quantity.String())
+	s.Require().Len(breakdown[before.ID], 1)
+	s.Equal("100.00", lo.FromPtr(breakdown[before.ID][0].Usage))
+	s.Require().Len(breakdown[after.ID], 1)
+	s.Equal("80.00", lo.FromPtr(breakdown[after.ID][0].Usage))
+
+	stored := &invoice.Invoice{
+		ID: "inv_breakdown", CustomerID: s.testData.customer.ID, InvoiceType: types.InvoiceTypeOneOff, Currency: "inr",
+		InvoiceStatus: types.InvoiceStatusFinalized, BaseModel: types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{
+			groupingUsage("a", s.testData.prices.storage.ID, s.testData.meters.storage.ID, 1, 11, 1, 1),
+			groupingUsage("b", s.testData.prices.storage.ID, s.testData.meters.storage.ID, 11, 21, 1, 1),
+		},
+	}
+	for _, item := range stored.LineItems {
+		item.BaseModel = types.GetDefaultBaseModel(ctx)
+	}
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, stored))
+
+	got, err := s.service.GetInvoiceWithBreakdown(ctx, dto.GetInvoiceWithBreakdownRequest{ID: stored.ID, GroupBy: []string{"source"}})
+
+	s.Require().NoError(err)
+	s.Require().Len(got.GroupedLineItems, 1)
+	s.Equal("180", got.GroupedLineItems[0].Quantity.String(), "the row sums what the breakdown measured, not the stored quantities")
+	s.Require().Len(got.GroupedLineItems[0].UsageBreakdown, 1)
+	s.Equal("180.00", lo.FromPtr(got.GroupedLineItems[0].UsageBreakdown[0].Usage))
 }

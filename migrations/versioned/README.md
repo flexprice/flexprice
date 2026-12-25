@@ -73,9 +73,9 @@ rule above: the running old code keeps working against the migrated schema, and
 a rejected approval leaves a schema the old image still serves.
 
 The Job prints `--status` before applying, so the log says what was pending even
-when a migration then fails. dbmate commits one file at a time, so a failed run
-leaves the database at a known prefix of the timeline — never a half-applied
-file.
+when a migration then fails. dbmate commits transactional files one at a time.
+A concurrent index build runs outside a transaction and can finish before
+dbmate records the migration version.
 
 To see what a database would receive without touching it:
 
@@ -142,6 +142,15 @@ before retrying:
 ```bash
 psql "$URL" -c "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;"
 ```
+
+If the index name exists after an interruption, check the migration version
+in `schema_migrations` and inspect the intended index with `pg_get_indexdef`
+and `pg_index.indisvalid`. For an invalid build, drop just that index with
+`DROP INDEX CONCURRENTLY` outside a transaction and retry the migration.
+If the index is valid and the version is missing, verify the table, columns,
+uniqueness and predicate against the single-statement migration. Once they
+match, reconcile that one version in the migration ledger before resuming.
+Stop on a mismatch. An existence check alone cannot distinguish these cases.
 
 In a transactional file use `SET LOCAL`, never plain `SET`: a plain `SET` stays on
 the connection and applies to every later file in the same run.

@@ -157,6 +157,7 @@ const PlanChangeConfigVersionV2 = "v2"
 type PlanChangeV2Configuration struct {
 	Version                string                       `json:"version"`
 	TargetPlanID           string                       `json:"target_plan_id"`
+	IncludePriceIDs        *[]string                    `json:"include_price_ids,omitempty"`
 	EntityPolicies         *EntityChangePoliciesConfig  `json:"entity_policies,omitempty"`
 	IdempotencyKey         *string                      `json:"idempotency_key,omitempty"`
 	ChangeMetadata         map[string]string            `json:"change_metadata,omitempty"`

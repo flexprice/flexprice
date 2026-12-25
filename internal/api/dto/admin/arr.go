@@ -52,15 +52,13 @@ type StartARRBackfillResponse struct {
 	Items      []ARRBackfillEnvironmentResult `json:"items"`
 }
 
-// WorkflowStatusResponse reports generic Temporal workflow execution state for admin inspection.
-type WorkflowStatusResponse struct {
-	WorkflowID   string     `json:"workflow_id"`
-	RunID        string     `json:"run_id"`
-	WorkflowType string     `json:"workflow_type"`
-	Status       string     `json:"status"`
-	StartTime    time.Time  `json:"start_time"`
-	CloseTime    *time.Time `json:"close_time,omitempty"`
-	DurationMs   *int64     `json:"duration_ms,omitempty"`
-	TaskQueue    string     `json:"task_queue,omitempty"`
-	HistorySize  int64      `json:"history_size,omitempty"`
+// WorkflowRun reports the state of a background admin job running on Temporal.
+type WorkflowRun struct {
+	WorkflowID string       `json:"workflow_id"`
+	RunID      string       `json:"run_id"`
+	Status     ReplayStatus `json:"status"`
+	Attempt    int32        `json:"attempt,omitempty"`
+	LastError  string       `json:"last_error,omitempty"`
+	StartedAt  *time.Time   `json:"started_at,omitempty"`
+	ClosedAt   *time.Time   `json:"closed_at,omitempty"`
 }

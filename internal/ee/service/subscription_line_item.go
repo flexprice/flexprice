@@ -38,6 +38,10 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 		return nil, err
 	}
 
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+		return nil, err
+	}
+
 	req.ApplyDefaults()
 	// 2. Validate request (including date bounds when sub is passed)
 	if err := req.Validate(nil, sub); err != nil {
@@ -370,11 +374,18 @@ func validateLineItemEndDateChange(lineItem *subscription.SubscriptionLineItem, 
 		Mark(ierr.ErrValidation)
 }
 
+func (s *subscriptionService) editableLineItem(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
+	if subscription.ProjectedLineItemOwnerID(id) != "" {
+		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
+	}
+	return s.SubscriptionLineItemRepo.Get(ctx, id)
+}
+
 // DeleteSubscriptionLineItem is the public delete path. A line item that has
 // not started yet can only be reverted immediately. Scheduling a later delete of a
 // scheduled version is rejected so we do not stack scheduled changes.
 func (s *subscriptionService) DeleteSubscriptionLineItem(ctx context.Context, lineItemID string, req dto.DeleteSubscriptionLineItemRequest) (*dto.SubscriptionLineItemResponse, error) {
-	lineItem, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
+	lineItem, err := s.editableLineItem(ctx, lineItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +484,7 @@ func (s *subscriptionService) deleteSubscriptionLineItem(ctx context.Context, li
 	}
 
 	// Get the line item
-	lineItem, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
+	lineItem, err := s.editableLineItem(ctx, lineItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -826,7 +837,7 @@ func (s *subscriptionService) UpdateSubscriptionLineItem(ctx context.Context, li
 	}
 
 	// Get the existing line item
-	existingLineItem, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
+	existingLineItem, err := s.editableLineItem(ctx, lineItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -1495,12 +1506,7 @@ func (s *subscriptionService) ListSubscriptionLineItems(ctx context.Context, fil
 		return nil, err
 	}
 
-	items, err := s.SubscriptionLineItemRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-
-	count, err := s.SubscriptionLineItemRepo.Count(ctx, filter)
+	items, count, err := s.SubscriptionLineItemRepo.ListWithCount(ctx, filter)
 	if err != nil {
 		return nil, err
 	}

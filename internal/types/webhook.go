@@ -145,6 +145,12 @@ const (
 	WebhookEventCommitmentTerminated WebhookEventName = "commitment.terminated"
 )
 
+// workflow run event names
+const (
+	WebhookEventWorkflowRunCompleted WebhookEventName = "workflow_run.completed"
+	WebhookEventWorkflowRunFailed    WebhookEventName = "workflow_run.failed"
+)
+
 // billing term and instalment event names
 const (
 	WebhookEventBillingTermsCreated        WebhookEventName = "billing_terms.created"

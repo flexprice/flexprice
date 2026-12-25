@@ -240,6 +240,7 @@ func main() {
 			repository.NewGroupRepository,
 			repository.NewWorkflowDefinitionRepository,
 			repository.NewWorkflowDefinitionVersionRepository,
+			repository.NewWorkflowRunRepository,
 			repository.NewScheduledTaskRepository,
 			repository.NewCustomerDeletionRepository,
 			repository.NewPriceUnitRepository,
@@ -398,6 +399,7 @@ func main() {
 			service.NewAlertService,
 			service.NewGroupService,
 			workflows.NewDefinitionService,
+			workflows.NewRunService,
 			service.NewScheduledTaskService,
 			service.NewWalletPaymentService,
 			service.NewWalletBalanceAlertService,
@@ -510,6 +512,7 @@ func provideHandlers(
 	alertService service.AlertService,
 	groupService service.GroupService,
 	workflowDefinitionService workflows.DefinitionService,
+	workflowRunService workflows.RunService,
 	integrationFactory *integration.Factory,
 	db postgres.IClient,
 	scheduledTaskService service.ScheduledTaskService,
@@ -593,6 +596,7 @@ func provideHandlers(
 		SetupIntent:              v1.NewSetupIntentHandler(integrationFactory, customerService, billingEntityService, cfg, logger),
 		Group:                    v1.NewGroupHandler(groupService, logger),
 		WorkflowDefinition:       v1.NewWorkflowDefinitionHandler(workflowDefinitionService, logger),
+		WorkflowRun:              v1.NewWorkflowRunHandler(workflowRunService, logger),
 		ScheduledTask:            v1.NewScheduledTaskHandler(scheduledTaskService, logger),
 		AlertLogsHandler:         v1.NewAlertLogsHandler(alertLogsService, customerService, walletService, featureService, logger),
 		AlertSettingsHandler:     v1.NewAlertSettingsHandler(alertService, logger),
@@ -725,8 +729,8 @@ func provideTemporalWorkerManager(temporalClient client.TemporalClient, log *log
 	return worker.NewTemporalWorkerManager(temporalClient, log)
 }
 
-func provideTemporalService(temporalClient client.TemporalClient, workerManager worker.TemporalWorkerManager, log *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) temporalservice.TemporalService {
-	temporalservice.InitializeGlobalTemporalService(temporalClient, workerManager, log, tracingSvc, cfg)
+func provideTemporalService(temporalClient client.TemporalClient, workerManager worker.TemporalWorkerManager, log *logger.Logger, tracingSvc *tracing.Service, cfg *config.Configuration) temporalservice.TemporalService {
+	temporalservice.InitializeGlobalTemporalService(temporalClient, workerManager, log, tracingSvc, &cfg.Temporal, cfg.Workflows)
 	return temporalservice.GetGlobalTemporalService()
 }
 

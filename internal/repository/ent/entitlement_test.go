@@ -93,3 +93,24 @@ func TestEntitlementUpdate_DoesNotReopenAClosedEntitlement(t *testing.T) {
 	require.NotNil(t, reloaded.EndDate, "but it did not reopen the window")
 	require.True(t, closedAt.Equal(reloaded.EndDate.UTC()))
 }
+
+func TestEntitlementList_FiltersByEntityTypeAndID(t *testing.T) {
+	repo := newTestEntitlementRepository(t)
+	ctx := testCouponContext()
+	subGrant := newTestEntitlement(t)
+	subGrant.GrantScope = types.EntitlementGrantScopeSubscription
+	subGrant.FeatureID = ""
+	created, err := repo.Create(ctx, subGrant)
+	require.NoError(t, err)
+
+	filter := types.NewNoLimitEntitlementFilter().WithEntityIDs([]string{created.EntityID})
+	filter.GrantScopes = []types.EntitlementGrantScopeEntityType{types.EntitlementGrantScopeSubscription}
+	got, err := repo.List(ctx, filter.WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION))
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, created.ID, got[0].ID)
+
+	got, err = repo.List(ctx, filter.WithEntityType(types.ENTITLEMENT_ENTITY_TYPE_PLAN))
+	require.NoError(t, err)
+	require.Empty(t, got)
+}

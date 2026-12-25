@@ -99,4 +99,8 @@ type EntrySumFilter struct {
 	EntryStatuses    []types.JournalEntryStatus
 	SourceEntityType types.RevRecEntityType
 	SourceEntityIDs  []string
+	Currency         string
+	CustomerIDs      []string
+	// SubscriptionIDs matches entries sourced by the subscriptions' invoices, payments or credit notes.
+	SubscriptionIDs []string
 }
