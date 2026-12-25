@@ -40,6 +40,8 @@ const (
 
 	// Integration scope key: the billing entity whose connections apply
 	CtxBillingEntityID ContextKey = "ctx_billing_entity_id"
+	// Integration scope key: the connection a request named, such as a webhook URL's ?connection=
+	CtxConnectionID ContextKey = "ctx_connection_id"
 
 	// Tenant internal state
 	CtxTenantInternalStatus ContextKey = "ctx_tenant_internal_status"
@@ -146,6 +148,19 @@ func SetBillingEntityID(ctx context.Context, id string) context.Context {
 // GetBillingEntityID returns the billing entity ID from the context
 func GetBillingEntityID(ctx context.Context) string {
 	if id, ok := ctx.Value(CtxBillingEntityID).(string); ok {
+		return id
+	}
+	return ""
+}
+
+// SetConnectionID sets the connection a request named, which provider lookups resolve to
+func SetConnectionID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, CtxConnectionID, id)
+}
+
+// GetConnectionID returns the connection the request named, or "" when it named none
+func GetConnectionID(ctx context.Context) string {
+	if id, ok := ctx.Value(CtxConnectionID).(string); ok {
 		return id
 	}
 	return ""

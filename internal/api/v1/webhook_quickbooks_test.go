@@ -75,7 +75,7 @@ func setupQuickBooksWebhookHandler(t *testing.T, verifierToken string) *WebhookH
 		nil,
 	)
 
-	billingEntitySvc := service.NewBillingEntityService(service.ServiceParams{EnvironmentRepo: testutil.NewInMemoryEnvironmentStore(), SettingsRepo: testutil.NewInMemorySettingsStore()})
+	billingEntitySvc := service.NewBillingEntityService(service.ServiceParams{EnvironmentRepo: testutil.NewInMemoryEnvironmentStore(), SettingsRepo: testutil.NewInMemorySettingsStore(), ConnectionRepo: connRepo})
 	return NewWebhookHandler(cfg, nil, log, factory, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, billingEntitySvc, nil, nil)
 }
 

@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -39,4 +40,56 @@ func WithOwner(ctx context.Context, c *Connection) context.Context {
 		return types.SetBillingEntityID(ctx, owner)
 	}
 	return ctx
+}
+
+// WithNamed scopes ctx to the connection a request named, so provider lookups resolve to exactly it.
+func WithNamed(ctx context.Context, c *Connection) context.Context {
+	return types.SetConnectionID(WithOwner(ctx, c), c.ID)
+}
+
+// ForProvider picks the provider's connection from the published connections for ctx: the connection
+// ctx names when it is the provider's, else the first one in scope.
+func ForProvider(ctx context.Context, published []*Connection, provider types.SecretProvider) (*Connection, error) {
+	var candidates []*Connection
+	for _, c := range InScope(ctx, published) {
+		if c.ProviderType == provider {
+			candidates = append(candidates, c)
+		}
+	}
+
+	if namedID := types.GetConnectionID(ctx); namedID != "" && namesProvider(published, namedID, provider) {
+		return namedCandidate(candidates, namedID, provider)
+	}
+
+	if len(candidates) == 0 {
+		return nil, providerNotFound(provider)
+	}
+	return candidates[0], nil
+}
+
+// namesProvider reports whether the named connection is the provider's. One no longer published counts,
+// so a lookup for the provider fails rather than falling back to another connection.
+func namesProvider(published []*Connection, namedID string, provider types.SecretProvider) bool {
+	for _, c := range published {
+		if c.ID == namedID {
+			return c.ProviderType == provider
+		}
+	}
+	return true
+}
+
+func namedCandidate(candidates []*Connection, namedID string, provider types.SecretProvider) (*Connection, error) {
+	for _, c := range candidates {
+		if c.ID == namedID {
+			return c, nil
+		}
+	}
+	return nil, providerNotFound(provider)
+}
+
+func providerNotFound(provider types.SecretProvider) error {
+	return ierr.NewError("connection not found").
+		WithHintf("Connection with provider %s was not found in this environment", provider).
+		WithReportableDetails(map[string]any{"provider_type": provider}).
+		Mark(ierr.ErrNotFound)
 }

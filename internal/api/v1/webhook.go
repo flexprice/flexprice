@@ -101,8 +101,8 @@ func NewWebhookHandler(
 // webhookConnectionQueryParam names the query parameter that ties a webhook to one connection.
 const webhookConnectionQueryParam = "connection"
 
-// webhookContext sets the URL's tenant and environment, then the entity that owns the connection named by ?connection=,
-// or the default entity when the URL names no connection.
+// webhookContext sets the URL's tenant and environment, then pins the connection named by ?connection=. A URL that
+// names none gets the default entity and the provider's one connection there; several are ambiguous.
 func (h *WebhookHandler) webhookContext(c *gin.Context, provider types.SecretProvider) (context.Context, error) {
 	ctx := types.SetTenantID(c.Request.Context(), c.Param("tenant_id"))
 	ctx = types.SetEnvironmentID(ctx, c.Param("environment_id"))
@@ -119,6 +119,9 @@ func (h *WebhookHandler) webhookContext(c *gin.Context, provider types.SecretPro
 				"environment_id", c.Param("environment_id"))
 			err = nil
 		}
+		if err == nil {
+			ctx, err = h.billingEntityService.ScopeToOnlyConnection(ctx, provider)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -127,9 +130,19 @@ func (h *WebhookHandler) webhookContext(c *gin.Context, provider types.SecretPro
 	return ctx, nil
 }
 
-// rejectWebhookContext answers 404 for an unknown or mismatched connection in the URL and 500 otherwise.
+// rejectWebhookContext answers 404 for an unknown or mismatched connection in the URL, 409 when the URL names
+// none and several connections could take the webhook, and 500 otherwise.
 func (h *WebhookHandler) rejectWebhookContext(c *gin.Context, err error) {
 	ctx := c.Request.Context()
+	if ierr.IsInvalidOperation(err) {
+		h.logger.Info(ctx, "webhook rejected: several connections match and the URL names none",
+			"tenant_id", c.Param("tenant_id"),
+			"environment_id", c.Param("environment_id"))
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+			"error": "Several connections match this webhook; add ?connection=<connection id> to the webhook URL",
+		})
+		return
+	}
 	if ierr.IsNotFound(err) && c.Query(webhookConnectionQueryParam) != "" {
 		h.logger.Info(ctx, "webhook connection not found",
 			"tenant_id", c.Param("tenant_id"),

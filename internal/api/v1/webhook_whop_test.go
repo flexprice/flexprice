@@ -36,12 +36,10 @@ func signWhopWebhookTestPayload(secretB64, webhookID, timestamp, body string) st
 	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// setupWhopWebhookHandler builds a WebhookHandler wired to a real integration.Factory
-// backed by an in-memory connection repository containing a single published Whop
-// connection. All non-Whop service dependencies are left nil: when signature
-// verification fails, HandleWhopWebhook must return before touching any of them,
-// so a nil-dereference would itself prove the processing path was reached.
-func setupWhopWebhookHandler(t *testing.T, webhookSecret string) (*WebhookHandler, *logger.Logger) {
+// setupWhopWebhookHandler wires a real integration.Factory to one published Whop connection
+// per webhook secret ("" for none) and returns their ids. Other services stay nil, so reaching
+// event processing after a failed verification panics.
+func setupWhopWebhookHandler(t *testing.T, webhookSecrets ...string) (*WebhookHandler, []string) {
 	t.Helper()
 
 	cfg := &config.Configuration{
@@ -56,39 +54,16 @@ func setupWhopWebhookHandler(t *testing.T, webhookSecret string) (*WebhookHandle
 
 	connRepo := testutil.NewInMemoryConnectionStore()
 
-	encryptedAPIKey, err := encryptionSvc.Encrypt("test-api-key")
-	require.NoError(t, err)
-	encryptedCompanyID, err := encryptionSvc.Encrypt("biz_test123")
-	require.NoError(t, err)
-
-	whopMetadata := &types.WhopConnectionMetadata{
-		APIKey:    encryptedAPIKey,
-		CompanyID: encryptedCompanyID,
-	}
-	if webhookSecret != "" {
-		encryptedSecret, err := encryptionSvc.Encrypt(webhookSecret)
-		require.NoError(t, err)
-		whopMetadata.WebhookSecret = encryptedSecret
-	}
-
-	conn := &connection.Connection{
-		ID:           types.GenerateUUIDWithPrefix("conn"),
-		Name:         "test-whop-connection",
-		ProviderType: types.SecretProviderWhop,
-		EncryptedSecretData: types.ConnectionMetadata{
-			Whop: whopMetadata,
-		},
-		EnvironmentID: "env_test",
-		BaseModel: types.BaseModel{
-			TenantID: "tenant_test",
-			Status:   types.StatusPublished,
-		},
-	}
-
 	ctx := context.Background()
 	ctx = types.SetTenantID(ctx, "tenant_test")
 	ctx = types.SetEnvironmentID(ctx, "env_test")
-	require.NoError(t, connRepo.Create(ctx, conn))
+
+	connectionIDs := make([]string, 0, len(webhookSecrets))
+	for _, webhookSecret := range webhookSecrets {
+		conn := newWhopTestConnection(t, encryptionSvc, webhookSecret)
+		require.NoError(t, connRepo.Create(ctx, conn))
+		connectionIDs = append(connectionIDs, conn.ID)
+	}
 
 	factory := integration.NewFactory(
 		cfg,
@@ -126,12 +101,49 @@ func setupWhopWebhookHandler(t *testing.T, webhookSecret string) (*WebhookHandle
 		nil, // refundService
 		nil, // db
 		nil, // webhookService
-		service.NewBillingEntityService(service.ServiceParams{EnvironmentRepo: testutil.NewInMemoryEnvironmentStore(), SettingsRepo: testutil.NewInMemorySettingsStore()}),
+		service.NewBillingEntityService(service.ServiceParams{
+			ConnectionRepo:  connRepo,
+			EnvironmentRepo: testutil.NewInMemoryEnvironmentStore(),
+			SettingsRepo:    testutil.NewInMemorySettingsStore(),
+		}),
 		nil, // emailNotificationService
 		nil, // webhookPublisher
 	)
 
-	return handler, log
+	return handler, connectionIDs
+}
+
+func newWhopTestConnection(t *testing.T, encryptionSvc security.EncryptionService, webhookSecret string) *connection.Connection {
+	t.Helper()
+
+	encryptedAPIKey, err := encryptionSvc.Encrypt("test-api-key")
+	require.NoError(t, err)
+	encryptedCompanyID, err := encryptionSvc.Encrypt("biz_test123")
+	require.NoError(t, err)
+
+	whopMetadata := &types.WhopConnectionMetadata{
+		APIKey:    encryptedAPIKey,
+		CompanyID: encryptedCompanyID,
+	}
+	if webhookSecret != "" {
+		encryptedSecret, err := encryptionSvc.Encrypt(webhookSecret)
+		require.NoError(t, err)
+		whopMetadata.WebhookSecret = encryptedSecret
+	}
+
+	return &connection.Connection{
+		ID:           types.GenerateUUIDWithPrefix("conn"),
+		Name:         "test-whop-connection",
+		ProviderType: types.SecretProviderWhop,
+		EncryptedSecretData: types.ConnectionMetadata{
+			Whop: whopMetadata,
+		},
+		EnvironmentID: "env_test",
+		BaseModel: types.BaseModel{
+			TenantID: "tenant_test",
+			Status:   types.StatusPublished,
+		},
+	}
 }
 
 // testWhopWebhookSecretB64 mimics the base64-encoded secret Whop issues from its
@@ -234,4 +246,51 @@ func TestHandleWhopWebhook_RejectsWhenSecretNotConfigured(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
+// With several Whop connections in one environment, only the connection the URL names may verify
+// the webhook, and a URL that names none is rejected rather than verified against an arbitrary one.
+func TestHandleWhopWebhook_SeveralConnections(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	secretA := base64.StdEncoding.EncodeToString([]byte("connection_a_secret"))
+	secretB := base64.StdEncoding.EncodeToString([]byte("connection_b_secret"))
+
+	tests := []struct {
+		name          string
+		signingSecret string
+		namedIndex    int // -1 names no connection
+		wantStatus    int
+	}{
+		{name: "named_connection_verifies_with_its_secret", signingSecret: secretB, namedIndex: 1, wantStatus: http.StatusOK},
+		{name: "named_connection_rejects_another_connections_secret", signingSecret: secretA, namedIndex: 1, wantStatus: http.StatusUnauthorized},
+		{name: "unnamed_url_is_rejected_as_ambiguous", signingSecret: secretA, namedIndex: -1, wantStatus: http.StatusConflict},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler, connectionIDs := setupWhopWebhookHandler(t, secretA, secretB)
+
+			router := gin.New()
+			router.POST("/v1/webhooks/whop/:tenant_id/:environment_id", handler.HandleWhopWebhook)
+
+			url := "/v1/webhooks/whop/tenant_test/env_test"
+			if tt.namedIndex >= 0 {
+				url += "?connection=" + connectionIDs[tt.namedIndex]
+			}
+
+			body := `{"type":"no-op.event","data":{}}`
+			webhookID := "msg_test123"
+			timestamp := fmt.Sprintf("%d", time.Now().Unix())
+
+			req := httptest.NewRequest(http.MethodPost, url, strings.NewReader(body))
+			req.Header.Set("webhook-id", webhookID)
+			req.Header.Set("webhook-timestamp", timestamp)
+			req.Header.Set("webhook-signature", signWhopWebhookTestPayload(tt.signingSecret, webhookID, timestamp, body))
+			w := httptest.NewRecorder()
+
+			require.NotPanics(t, func() { router.ServeHTTP(w, req) })
+			require.Equal(t, tt.wantStatus, w.Code)
+		})
+	}
 }
