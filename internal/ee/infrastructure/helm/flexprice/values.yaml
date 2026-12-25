@@ -988,6 +988,9 @@ clickhouse:
       busyTimeoutMs: 50
       maxDataSize: 10485760   # 10 MiB
       staleTimeoutMs: 1000
+      # true: INSERT returns only after the flush, so a rejected flush errors
+      # to the client instead of being lost. Adds up to busyTimeoutMs per insert.
+      waitForAsyncInsert: false
     nodeSelector: {}
     tolerations: []
     # Same rationale as standalone: clickhouse-server already runs as uid 101 and
