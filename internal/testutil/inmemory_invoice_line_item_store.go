@@ -65,7 +65,10 @@ func (s *InMemoryInvoiceLineItemStore) Update(ctx context.Context, item *invoice
 	return nil
 }
 
-func lineOffProduct(line *invoice.InvoiceLineItem, filter *types.InvoiceLineItemFilter, productID string) bool {
+func lineOffProduct(ctx context.Context, line *invoice.InvoiceLineItem, filter *types.InvoiceLineItemFilter, productID string) bool {
+	if !CheckTenantFilter(ctx, line.TenantID) || !CheckEnvironmentFilter(ctx, line.EnvironmentID) || line.Status != types.StatusPublished {
+		return false
+	}
 	if line.Amount.IsZero() || lo.FromPtr(line.ProductID) == productID {
 		return false
 	}
@@ -78,24 +81,24 @@ func lineOffProduct(line *invoice.InvoiceLineItem, filter *types.InvoiceLineItem
 	return line.PriceID != nil && lo.Contains(filter.PriceIDs, *line.PriceID)
 }
 
-func (s *InMemoryInvoiceLineItemStore) ListInvoicesOffProduct(_ context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+func (s *InMemoryInvoiceLineItemStore) ListInvoicesOffProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var invoiceIDs []string
 	for _, line := range s.data {
-		if lineOffProduct(line, filter, productID) {
+		if lineOffProduct(ctx, line, filter, productID) {
 			invoiceIDs = append(invoiceIDs, line.InvoiceID)
 		}
 	}
 	return lo.Uniq(invoiceIDs), nil
 }
 
-func (s *InMemoryInvoiceLineItemStore) SetProduct(_ context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
+func (s *InMemoryInvoiceLineItemStore) SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var ids []string
 	for id, line := range s.data {
-		if !lineOffProduct(line, filter, productID) {
+		if !lineOffProduct(ctx, line, filter, productID) {
 			continue
 		}
 		cp := *line
