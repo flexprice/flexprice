@@ -239,6 +239,20 @@ func (_c *SubscriptionCreate) SetNillableCurrentPeriodEnd(v *time.Time) *Subscri
 	return _c
 }
 
+// SetActivatedAt sets the "activated_at" field.
+func (_c *SubscriptionCreate) SetActivatedAt(v time.Time) *SubscriptionCreate {
+	_c.mutation.SetActivatedAt(v)
+	return _c
+}
+
+// SetNillableActivatedAt sets the "activated_at" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableActivatedAt(v *time.Time) *SubscriptionCreate {
+	if v != nil {
+		_c.SetActivatedAt(*v)
+	}
+	return _c
+}
+
 // SetCancelledAt sets the "cancelled_at" field.
 func (_c *SubscriptionCreate) SetCancelledAt(v time.Time) *SubscriptionCreate {
 	_c.mutation.SetCancelledAt(v)
@@ -1179,6 +1193,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 		_spec.SetField(subscription.FieldCurrentPeriodEnd, field.TypeTime, value)
 		_node.CurrentPeriodEnd = value
 	}
+	if value, ok := _c.mutation.ActivatedAt(); ok {
+		_spec.SetField(subscription.FieldActivatedAt, field.TypeTime, value)
+		_node.ActivatedAt = &value
+	}
 	if value, ok := _c.mutation.CancelledAt(); ok {
 		_spec.SetField(subscription.FieldCancelledAt, field.TypeTime, value)
 		_node.CancelledAt = &value
@@ -1631,6 +1649,24 @@ func (u *SubscriptionUpsert) SetCurrentPeriodEnd(v time.Time) *SubscriptionUpser
 // UpdateCurrentPeriodEnd sets the "current_period_end" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateCurrentPeriodEnd() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldCurrentPeriodEnd)
+	return u
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (u *SubscriptionUpsert) SetActivatedAt(v time.Time) *SubscriptionUpsert {
+	u.Set(subscription.FieldActivatedAt, v)
+	return u
+}
+
+// UpdateActivatedAt sets the "activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateActivatedAt() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldActivatedAt)
+	return u
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (u *SubscriptionUpsert) ClearActivatedAt() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldActivatedAt)
 	return u
 }
 
@@ -2319,6 +2355,27 @@ func (u *SubscriptionUpsertOne) SetCurrentPeriodEnd(v time.Time) *SubscriptionUp
 func (u *SubscriptionUpsertOne) UpdateCurrentPeriodEnd() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateCurrentPeriodEnd()
+	})
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (u *SubscriptionUpsertOne) SetActivatedAt(v time.Time) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetActivatedAt(v)
+	})
+}
+
+// UpdateActivatedAt sets the "activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateActivatedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateActivatedAt()
+	})
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (u *SubscriptionUpsertOne) ClearActivatedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearActivatedAt()
 	})
 }
 
@@ -3246,6 +3303,27 @@ func (u *SubscriptionUpsertBulk) SetCurrentPeriodEnd(v time.Time) *SubscriptionU
 func (u *SubscriptionUpsertBulk) UpdateCurrentPeriodEnd() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateCurrentPeriodEnd()
+	})
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (u *SubscriptionUpsertBulk) SetActivatedAt(v time.Time) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetActivatedAt(v)
+	})
+}
+
+// UpdateActivatedAt sets the "activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateActivatedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateActivatedAt()
+	})
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (u *SubscriptionUpsertBulk) ClearActivatedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearActivatedAt()
 	})
 }
 

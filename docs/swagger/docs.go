@@ -37284,6 +37284,10 @@ const docTemplate = `{
         "SubscriptionResponse": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -37575,6 +37579,10 @@ const docTemplate = `{
         "SubscriptionResponseV2": {
             "type": "object",
             "properties": {
+                "activated_at": {
+                    "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+                    "type": "string"
+                },
                 "active_pause_id": {
                     "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled",
                     "type": "string"
@@ -43419,9 +43427,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
+                7200000000000,
                 604800000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -43432,9 +43440,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

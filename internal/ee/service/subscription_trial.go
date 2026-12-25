@@ -277,8 +277,7 @@ func (s *subscriptionService) cascadeTrialActivationToInherited(ctx context.Cont
 	}
 	activatedIDs := make([]string, 0, len(children))
 	for _, child := range children {
-		child.SubscriptionStatus = types.SubscriptionStatusActive
-		if err := s.SubRepo.Update(ctx, child); err != nil {
+		if err := s.SubRepo.Activate(ctx, child); err != nil {
 			return nil, err
 		}
 		activatedIDs = append(activatedIDs, child.ID)
