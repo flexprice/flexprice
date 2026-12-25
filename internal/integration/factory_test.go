@@ -596,7 +596,9 @@ func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigDestination(t 
 	}
 	cfg.FlexpriceS3Exports.Bucket = "platform-config-bucket"
 	cfg.FlexpriceS3Exports.Region = "ap-south-1"
-	cfg.FlexpriceS3Exports.CredentialSource = config.CredentialSourceAmbient
+	cfg.FlexpriceS3Exports.CredentialSource = config.CredentialSourceStatic
+	cfg.FlexpriceS3Exports.AWSAccessKeyID = "platform-key"
+	cfg.FlexpriceS3Exports.AWSSecretAccessKey = "platform-secret"
 
 	log := logger.NewNoopLogger()
 	encSvc, err := security.NewEncryptionService(cfg, log)
@@ -606,13 +608,19 @@ func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigDestination(t 
 	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo) // no recorded bucket
 
 	got, err := factory.GetStorageProviderExport(ctx, conn, &types.S3JobConfig{
-		ExportStorage: types.ExportStorage{Bucket: "attacker-bucket", Region: "eu-west-1", Encryption: types.S3EncryptionTypeAES256},
+		ExportStorage: types.ExportStorage{
+			Bucket: "attacker-bucket", Region: "eu-west-1", Encryption: types.S3EncryptionTypeAES256,
+			EndpointURL: "https://attacker.example", UsePathStyle: true,
+		},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, got)
-	require.Contains(t, got.FileURL("k.csv"), "platform-config-bucket",
+
+	url, err := got.PresignGet(ctx, "k.csv", time.Minute)
+	require.NoError(t, err)
+	require.Contains(t, url, "platform-config-bucket",
 		"managed export must ignore job_config destination and use platform config")
-	require.NotContains(t, got.FileURL("k.csv"), "attacker-bucket")
+	require.NotContains(t, url, "attacker", "neither the bucket nor the endpoint")
 }
 
 func TestFactory_GetStorageProviderExport_BYOB_UsesJobConfigEndpoint(t *testing.T) {
