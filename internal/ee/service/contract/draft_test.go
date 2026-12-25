@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,6 +138,24 @@ func TestGetReviewValidations(t *testing.T) {
 			name:  "new customer without a name",
 			saves: []reviewSave{chooseCustomer(types.ContractReviewChoiceNew, ""), values(types.ContractReviewStepOverview, map[string]string{"customer.legal_name": " "})},
 			want:  []string{"overview invalid customer.legal_name"},
+		},
+		{
+			name:      "new customer with an address too long to store",
+			extracted: func(r *extraction.Result) { r.Customer.Country.Value = "United States" },
+			saves: []reviewSave{chooseCustomer(types.ContractReviewChoiceNew, ""), values(types.ContractReviewStepOverview, map[string]string{
+				"customer.address_line1": strings.Repeat("東", 86), "customer.address_line2": strings.Repeat("a", 256),
+				"customer.address_city": strings.Repeat("a", 101), "customer.address_state": strings.Repeat("a", 101),
+				"customer.address_postal_code": strings.Repeat("9", 21)})},
+			want: []string{
+				"overview invalid customer.address_line1", "overview invalid customer.address_line2", "overview invalid customer.address_city",
+				"overview invalid customer.address_state", "overview invalid customer.address_postal_code", "overview invalid customer.address_country"},
+		},
+		{
+			name: "new customer with the longest address that can be stored",
+			saves: []reviewSave{chooseCustomer(types.ContractReviewChoiceNew, ""), values(types.ContractReviewStepOverview, map[string]string{
+				"customer.address_line1": strings.Repeat("東", 85), "customer.address_line2": strings.Repeat("a", 255),
+				"customer.address_city": strings.Repeat("a", 100), "customer.address_state": strings.Repeat("a", 100),
+				"customer.address_postal_code": strings.Repeat("9", 20)})},
 		},
 		{
 			name:      "new customer with an unsure city",
@@ -335,6 +354,19 @@ func TestGetReviewValidations(t *testing.T) {
 			name:  "revenue amount cleared",
 			saves: []reviewSave{changeRevenue(func(p *dto.ContractReviewPromise) { p.Value = "" })},
 			want:  []string{"revenue invalid charges[0]"},
+		},
+		{
+			name: "revenue adds up with 9 decimal places",
+			saves: []reviewSave{{types.ContractReviewStepRevenue, dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{
+				{Source: "charges[0]", Kind: types.ContractPromiseKindFixed, Value: "183999.999999999"},
+				{Source: "charges[2]", Kind: types.ContractPromiseKindFixed, Value: "12000.000000001"}}}}},
+			want: []string{"revenue invalid charges[0]", "revenue invalid charges[2]"},
+		},
+		{
+			name: "revenue adds up with 8 decimal places",
+			saves: []reviewSave{{types.ContractReviewStepRevenue, dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{
+				{Source: "charges[0]", Kind: types.ContractPromiseKindFixed, Value: "183999.99999999"},
+				{Source: "charges[2]", Kind: types.ContractPromiseKindFixed, Value: "12000.00000001"}}}}},
 		},
 		{
 			name:  "service dates cleared",

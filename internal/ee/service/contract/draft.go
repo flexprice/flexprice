@@ -135,6 +135,26 @@ func (c *contractIngestService) draftCustomer(ctx context.Context, contractID st
 	if _, ok := broken["Email"]; ok {
 		flag(billingEmailPath, "Enter a valid billing email, or leave it empty.")
 	}
+
+	// Creation counts bytes, not letters.
+	address := []struct {
+		path, value, label string
+		longest            int
+	}{
+		{addressLine1Path, req.Customer.AddressLine1, "address", 255},
+		{addressLine2Path, req.Customer.AddressLine2, "second address line", 255},
+		{addressCityPath, req.Customer.AddressCity, "city", 100},
+		{addressStatePath, req.Customer.AddressState, "state", 100},
+		{addressPostalCodePath, req.Customer.AddressPostalCode, "postal code", 20},
+	}
+	for _, field := range address {
+		if len(field.value) > field.longest {
+			flag(field.path, fmt.Sprintf("The %s is too long. Shorten it to %d characters.", field.label, field.longest))
+		}
+	}
+	if _, ok := broken["AddressCountry"]; ok {
+		flag(addressCountryPath, "Choose the country.")
+	}
 	return validations, nil
 }
 
@@ -348,6 +368,9 @@ func (c *contractIngestService) draftRevenue(r *extraction.Result, doc *reviewDo
 			if doc.Revenue[line.Source].Kind != "" {
 				flag(line.Source, "Enter the revenue amount of “%s”.", charge.DisplayName)
 			}
+		}
+		if !value.Equal(value.Truncate(8)) {
+			flag(line.Source, "The revenue amount of “%s” has more than 8 decimal places. Round it.", charge.DisplayName)
 		}
 		total = total.Add(value)
 		products = products.Add(charge.TotalAmount)
