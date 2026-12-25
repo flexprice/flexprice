@@ -386,6 +386,8 @@ func TestPushCreditNoteVendorSync(t *testing.T) {
 			refunds: []*refund.Refund{refundRow("ref_1", types.RefundStatusSucceeded), refundRow("ref_2", types.RefundStatusFailed)}, wantErr: errTemporalUnavailable, wantConnCheck: true, wantMapping: true, wantRefunds: true},
 		{name: "refund credit note with a refund in progress is rejected", cn: refundNote, conn: zohoConnection(true, true),
 			refunds: []*refund.Refund{refundRow("ref_1", types.RefundStatusSucceeded), refundRow("ref_2", types.RefundStatusProcessing)}, wantValidation: true, wantConnCheck: true, wantRefunds: true},
+		{name: "push limited to Zoho Books starts the sync", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true),
+			opts: []DispatchOption{OnlyProvider(types.SecretProviderZohoBooks)}, wantErr: errTemporalUnavailable, wantConnCheck: true, wantMapping: true},
 		{name: "push limited to a provider without credit note sync is rejected before any lookup", cn: adjustment(types.CreditNoteStatusFinalized), conn: zohoConnection(true, true),
 			opts: []DispatchOption{OnlyProvider(types.SecretProviderStripe)}, wantValidation: true},
 	}

@@ -115,6 +115,12 @@ func TestRedactor_Body(t *testing.T) {
 			contentType: jsonType,
 			want:        `{"data":{"verification_code":"[redacted]","webhook_id":"wh_1"}}`,
 		},
+		{
+			name:        "metadata keeps only our flexprice_ ids",
+			body:        `{"metadata":{"flexprice_invoice_id":"inv_1","owner":"Jane"},"meta_data":"{\"x\":1}"}`,
+			contentType: jsonType,
+			want:        `{"meta_data":"[redacted]","metadata":{"flexprice_invoice_id":"inv_1","owner":"[redacted]"}}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
