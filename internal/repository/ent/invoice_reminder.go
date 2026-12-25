@@ -23,6 +23,9 @@ import (
 
 // The board reads below are raw SQL: invoices and invoice_reminders have no ent edge, and the totals need exact
 // decimal sums per lower(currency). Every query takes $1 tenant, $2 environment and $3 the live record status.
+// They join email_threads and email_logs, an exception to CRUD-only repositories: the board filters, counts,
+// sorts and pages by reply state across every overdue invoice, which a per-page lookup in the service cannot do.
+
 // An empty currency, search text or customer and an empty status list mean "no filter".
 
 // replyStateJoinSQL joins each invoice to the reply state of its thread with the newest exchange as rp, reading the
