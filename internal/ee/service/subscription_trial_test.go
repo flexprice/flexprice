@@ -82,6 +82,21 @@ func TestSetCreateSubscriptionTrialWindow_RequestOverrideDays(t *testing.T) {
 	assert.Nil(t, sub2.TrialEnd)
 }
 
+func TestSetCreateSubscriptionTrialWindow_InternalBounds(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	trialEnd := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
+	sub := &subscription.Subscription{StartDate: start}
+	req := &dto.CreateSubscriptionRequest{
+		TrialStart: &start,
+		TrialEnd:   &trialEnd,
+	}
+
+	err := setCreateSubscriptionTrialWindow(req, sub, nil)
+	require.NoError(t, err)
+	assert.Equal(t, &start, sub.TrialStart)
+	assert.Equal(t, &trialEnd, sub.TrialEnd)
+}
+
 func TestSyncTrialingStateFromCreateRequest_ExplicitActiveNoPromote(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	te := time.Date(2026, 1, 14, 0, 0, 0, 0, time.UTC)
@@ -514,19 +529,4 @@ func (s *SubscriptionTrialProrationSuite) TestTrialEndPublishesStatusEvents() {
 			}
 		})
 	}
-}
-
-func TestSetCreateSubscriptionTrialWindow_InternalBounds(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	trialEnd := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{StartDate: start}
-	req := &dto.CreateSubscriptionRequest{
-		TrialStart: &start,
-		TrialEnd:   &trialEnd,
-	}
-
-	err := setCreateSubscriptionTrialWindow(req, sub, nil)
-	require.NoError(t, err)
-	assert.Equal(t, &start, sub.TrialStart)
-	assert.Equal(t, &trialEnd, sub.TrialEnd)
 }

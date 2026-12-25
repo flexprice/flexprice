@@ -427,6 +427,76 @@ func (s *CreditGrantServiceTestSuite) TestFailedCreditGrantApplicationRetry() {
 	// Note: Failure reason is NOT cleared on success - it's preserved for audit/history purposes
 }
 
+// Test Case 9: Test subscription end prevents next period CGA creation
+func (s *CreditGrantServiceTestSuite) TestSubscriptionEndPreventsNextPeriodCGA() {
+	// Create subscription with end date soon
+	endingSoon := s.testData.now.Add(15 * 24 * time.Hour) // Ends in 15 days
+	subscriptionWithEnd := &subscription.Subscription{
+		ID:                 "sub_ending_123",
+		PlanID:             s.testData.plan.ID,
+		CustomerID:         s.testData.customer.ID,
+		StartDate:          s.testData.now,
+		EndDate:            &endingSoon,
+		CurrentPeriodStart: s.testData.now,
+		CurrentPeriodEnd:   s.testData.now.Add(30 * 24 * time.Hour), // 30 days (extends beyond end date)
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
+	}
+
+	lineItems := []*subscription.SubscriptionLineItem{}
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithEnd, lineItems))
+
+	// Create recurring credit grant
+	creditGrantReq := dto.CreateCreditGrantRequest{
+		Name:           "Ending Subscription Grant",
+		Scope:          types.CreditGrantScopeSubscription,
+		Credits:        decimal.NewFromInt(50),
+		Cadence:        types.CreditGrantCadenceRecurring,
+		Period:         lo.ToPtr(types.CREDIT_GRANT_PERIOD_MONTHLY),
+		PeriodCount:    lo.ToPtr(1),
+		ExpirationType: types.CreditGrantExpiryTypeNever,
+		Priority:       lo.ToPtr(1),
+		PlanID:         &s.testData.plan.ID,
+		StartDate:      &s.testData.now,
+		Metadata:       types.Metadata{"test": "ending_subscription"},
+	}
+
+	creditGrantReq.SubscriptionID = &subscriptionWithEnd.ID
+	creditGrantResp, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
+	s.NoError(err)
+
+	// No need to call ApplyCreditGrant, it's handled by initializeCreditGrantWorkflow via CreateCreditGrant
+
+	// Check applications created
+	filter := &types.CreditGrantApplicationFilter{
+		CreditGrantIDs:  []string{creditGrantResp.CreditGrant.ID},
+		SubscriptionIDs: []string{subscriptionWithEnd.ID},
+		QueryFilter:     types.NewDefaultQueryFilter(),
+	}
+
+	applications, err := s.GetStores().CreditGrantApplicationRepo.List(s.GetContext(), filter)
+	s.NoError(err)
+
+	// There might be 2 applications created, but the second one should be for a period that ends at subscription end date
+	s.GreaterOrEqual(len(applications), 1)
+
+	// Find the applied application (current period)
+	var appliedApp *creditgrantapplication.CreditGrantApplication
+	for _, app := range applications {
+		if app.ApplicationStatus == types.ApplicationStatusApplied {
+			appliedApp = app
+			break
+		}
+	}
+
+	s.NotNil(appliedApp)
+	s.Equal(types.ApplicationStatusApplied, appliedApp.ApplicationStatus)
+	s.Equal(decimal.NewFromInt(50), appliedApp.Credits)
+}
+
 // Test Case 10: Test error scenarios
 func (s *CreditGrantServiceTestSuite) TestErrorScenarios() {
 	s.Run("Invalid Plan ID", func() {
@@ -2710,74 +2780,4 @@ func TestCreditGrantFollowsBilling(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Test Case 9: Test subscription end prevents next period CGA creation
-func (s *CreditGrantServiceTestSuite) TestSubscriptionEndPreventsNextPeriodCGA() {
-	// Create subscription with end date soon
-	endingSoon := s.testData.now.Add(15 * 24 * time.Hour) // Ends in 15 days
-	subscriptionWithEnd := &subscription.Subscription{
-		ID:                 "sub_ending_123",
-		PlanID:             s.testData.plan.ID,
-		CustomerID:         s.testData.customer.ID,
-		StartDate:          s.testData.now,
-		EndDate:            &endingSoon,
-		CurrentPeriodStart: s.testData.now,
-		CurrentPeriodEnd:   s.testData.now.Add(30 * 24 * time.Hour), // 30 days (extends beyond end date)
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-	}
-
-	lineItems := []*subscription.SubscriptionLineItem{}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithEnd, lineItems))
-
-	// Create recurring credit grant
-	creditGrantReq := dto.CreateCreditGrantRequest{
-		Name:           "Ending Subscription Grant",
-		Scope:          types.CreditGrantScopeSubscription,
-		Credits:        decimal.NewFromInt(50),
-		Cadence:        types.CreditGrantCadenceRecurring,
-		Period:         lo.ToPtr(types.CREDIT_GRANT_PERIOD_MONTHLY),
-		PeriodCount:    lo.ToPtr(1),
-		ExpirationType: types.CreditGrantExpiryTypeNever,
-		Priority:       lo.ToPtr(1),
-		PlanID:         &s.testData.plan.ID,
-		StartDate:      &s.testData.now,
-		Metadata:       types.Metadata{"test": "ending_subscription"},
-	}
-
-	creditGrantReq.SubscriptionID = &subscriptionWithEnd.ID
-	creditGrantResp, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
-	s.NoError(err)
-
-	// No need to call ApplyCreditGrant, it's handled by initializeCreditGrantWorkflow via CreateCreditGrant
-
-	// Check applications created
-	filter := &types.CreditGrantApplicationFilter{
-		CreditGrantIDs:  []string{creditGrantResp.CreditGrant.ID},
-		SubscriptionIDs: []string{subscriptionWithEnd.ID},
-		QueryFilter:     types.NewDefaultQueryFilter(),
-	}
-
-	applications, err := s.GetStores().CreditGrantApplicationRepo.List(s.GetContext(), filter)
-	s.NoError(err)
-
-	// There might be 2 applications created, but the second one should be for a period that ends at subscription end date
-	s.GreaterOrEqual(len(applications), 1)
-
-	// Find the applied application (current period)
-	var appliedApp *creditgrantapplication.CreditGrantApplication
-	for _, app := range applications {
-		if app.ApplicationStatus == types.ApplicationStatusApplied {
-			appliedApp = app
-			break
-		}
-	}
-
-	s.NotNil(appliedApp)
-	s.Equal(types.ApplicationStatusApplied, appliedApp.ApplicationStatus)
-	s.Equal(decimal.NewFromInt(50), appliedApp.Credits)
 }

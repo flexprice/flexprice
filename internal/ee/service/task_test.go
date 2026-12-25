@@ -376,6 +376,23 @@ func (s *TaskServiceSuite) TestUpdateTaskStatus() {
 	}
 }
 
+// Guard against a regression in the PROCESSING→PROCESSING short-circuit that
+// makes ProcessTaskWithStreaming safe under Temporal retries.
+func (s *TaskServiceSuite) TestProcessTaskWithStreamingIdempotent() {
+	s.NoError(s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing))
+
+	// A direct UpdateTaskStatus call is intentionally NOT idempotent — the
+	// transition validator refuses PROCESSING→PROCESSING. ProcessTaskWithStreaming
+	// must skip that transition check for the retry case.
+	err := s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing)
+	s.Error(err)
+	s.Contains(err.Error(), "invalid status transition from PROCESSING to PROCESSING")
+
+	got, err := s.GetStores().TaskRepo.Get(s.GetContext(), s.testData.task.ID)
+	s.NoError(err)
+	s.Equal(types.TaskStatusProcessing, got.TaskStatus)
+}
+
 // --- fakes ------------------------------------------------------------------
 
 // fakeImportStorage is a minimal in-memory storagetypes.Storage. Only
@@ -393,9 +410,11 @@ func (f *fakeImportStorage) put(key string, data []byte) { f.objects[key] = data
 func (f *fakeImportStorage) Upload(context.Context, *storagetypes.UploadRequest) (*storagetypes.UploadResponse, error) {
 	return nil, nil
 }
+
 func (f *fakeImportStorage) UploadStream(context.Context, *storagetypes.StreamUploadRequest) (*storagetypes.UploadResponse, error) {
 	return nil, nil
 }
+
 func (f *fakeImportStorage) Download(_ context.Context, key string) ([]byte, error) {
 	b, ok := f.objects[key]
 	if !ok {
@@ -403,21 +422,28 @@ func (f *fakeImportStorage) Download(_ context.Context, key string) ([]byte, err
 	}
 	return b, nil
 }
+
 func (f *fakeImportStorage) Exists(_ context.Context, key string) (bool, error) {
 	_, ok := f.objects[key]
 	return ok, nil
 }
+
 func (f *fakeImportStorage) PresignGet(_ context.Context, key string, _ time.Duration) (string, error) {
 	return "https://fake/" + key, nil
 }
+
 func (f *fakeImportStorage) Delete(_ context.Context, key string) error {
 	delete(f.objects, key)
 	return nil
 }
-func (f *fakeImportStorage) ValidateConnection(context.Context) error    { return nil }
+
+func (f *fakeImportStorage) ValidateConnection(context.Context) error { return nil }
+
 func (f *fakeImportStorage) ValidateWrite(context.Context, string) error { return nil }
-func (f *fakeImportStorage) FileURL(key string) string                   { return "s3://fake/" + key }
-func (f *fakeImportStorage) Provider() storagetypes.Provider             { return storagetypes.ProviderS3 }
+
+func (f *fakeImportStorage) FileURL(key string) string { return "s3://fake/" + key }
+
+func (f *fakeImportStorage) Provider() storagetypes.Provider { return storagetypes.ProviderS3 }
 
 type fakeImportResolver struct {
 	bucket string
@@ -430,13 +456,17 @@ func (r *fakeImportResolver) ForPlatform(_ context.Context, purpose storage.Purp
 	}
 	return r.store, nil
 }
+
 func (r *fakeImportResolver) ForConnection(context.Context, string) (storagetypes.Storage, error) {
 	return nil, nil
 }
+
 func (r *fakeImportResolver) ForConnectionExport(context.Context, *connection.Connection, *types.S3JobConfig) (storagetypes.Storage, error) {
 	return nil, nil
 }
+
 func (r *fakeImportResolver) Provider() storage.Provider { return storage.ProviderS3 }
+
 func (r *fakeImportResolver) BucketConfigFor(purpose storage.Purpose) (config.BucketConfig, error) {
 	if purpose != storage.PurposeImport {
 		return config.BucketConfig{}, notFoundErr(string(purpose))
@@ -447,21 +477,5 @@ func (r *fakeImportResolver) BucketConfigFor(purpose storage.Purpose) (config.Bu
 type notFoundError struct{ what string }
 
 func (e *notFoundError) Error() string { return "not found: " + e.what }
-func notFoundErr(what string) error    { return &notFoundError{what: what} }
 
-// Guard against a regression in the PROCESSING→PROCESSING short-circuit that
-// makes ProcessTaskWithStreaming safe under Temporal retries.
-func (s *TaskServiceSuite) TestProcessTaskWithStreamingIdempotent() {
-	s.NoError(s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing))
-
-	// A direct UpdateTaskStatus call is intentionally NOT idempotent — the
-	// transition validator refuses PROCESSING→PROCESSING. ProcessTaskWithStreaming
-	// must skip that transition check for the retry case.
-	err := s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing)
-	s.Error(err)
-	s.Contains(err.Error(), "invalid status transition from PROCESSING to PROCESSING")
-
-	got, err := s.GetStores().TaskRepo.Get(s.GetContext(), s.testData.task.ID)
-	s.NoError(err)
-	s.Equal(types.TaskStatusProcessing, got.TaskStatus)
-}
+func notFoundErr(what string) error { return &notFoundError{what: what} }

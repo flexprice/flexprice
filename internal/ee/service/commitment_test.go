@@ -442,6 +442,30 @@ func (r *lateKeyRepo) GetByIdempotencyKey(ctx context.Context, key string) (*com
 	return r.Repository.GetByIdempotencyKey(ctx, key)
 }
 
+func (s *CommitmentServiceSuite) TestCreate_KeyReplayedUnderLockReturnsOriginalWithoutWrites() {
+	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
+	req.IdempotencyKey = lo.ToPtr("contract-2")
+	first, err := s.svc.Create(s.GetContext(), req)
+	s.Require().NoError(err)
+	pricesBefore, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
+	s.Require().NoError(err)
+
+	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+	publisher.Reset()
+
+	params := fullServiceParams(&s.BaseServiceTestSuite)
+	repo := &lateKeyRepo{Repository: params.CommitmentRepo, misses: 1}
+	params.CommitmentRepo = repo
+	got, err := NewCommitmentService(params).Create(s.GetContext(), req)
+	s.Require().NoError(err)
+	s.Equal(first.ID, got.ID)
+	s.Equal(2, repo.lookups)
+	pricesAfter, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
+	s.Require().NoError(err)
+	s.Equal(pricesBefore, pricesAfter)
+	s.Empty(publisher.Events(), "a replayed key must not publish commitment.created again")
+}
+
 // Each replay site — before the transaction, under the lock, and after losing the insert race — rejects a key
 // that belongs to another subscription instead of returning that subscription's commitment.
 func (s *CommitmentServiceSuite) TestCreate_IdempotencyKeyFromAnotherSubscriptionIsRejected() {
@@ -1629,28 +1653,4 @@ func (s *CommitmentServiceSuite) TestCreate_TakesDatesJustPastAPeriodEdgeAsTheEd
 	s.True(created.EndDate.Equal(edge.AddDate(1, 0, 0)), "end %s", created.EndDate)
 	// Eleven whole periods of 8 units at 0.048; a half-second sliver would add a fraction of a cent.
 	s.True(created.CommitmentValue.Equal(decimal.RequireFromString("4.224")), "value %s", created.CommitmentValue)
-}
-
-func (s *CommitmentServiceSuite) TestCreate_KeyReplayedUnderLockReturnsOriginalWithoutWrites() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.IdempotencyKey = lo.ToPtr("contract-2")
-	first, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-	pricesBefore, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
-	s.Require().NoError(err)
-
-	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
-	publisher.Reset()
-
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	repo := &lateKeyRepo{Repository: params.CommitmentRepo, misses: 1}
-	params.CommitmentRepo = repo
-	got, err := NewCommitmentService(params).Create(s.GetContext(), req)
-	s.Require().NoError(err)
-	s.Equal(first.ID, got.ID)
-	s.Equal(2, repo.lookups)
-	pricesAfter, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
-	s.Require().NoError(err)
-	s.Equal(pricesBefore, pricesAfter)
-	s.Empty(publisher.Events(), "a replayed key must not publish commitment.created again")
 }

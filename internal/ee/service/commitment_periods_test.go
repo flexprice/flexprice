@@ -189,6 +189,26 @@ func TestCommitmentPeriods_ProratesAgainstTheFullBillingPeriod(t *testing.T) {
 	}
 }
 
+func TestCommitmentPeriods_BucketStraddlingAPeriodBoundaryCountsOnce(t *testing.T) {
+	// Weekly (Monday) buckets on a monthly subscription: the bucket starting Mon 26 Jan 2026
+	// runs into February. It belongs to February, where it ends; January's period must not count it too.
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := &commitment.Commitment{
+		Type:        types.COMMITMENT_TYPE_QUANTITY,
+		Value:       decimal.NewFromInt(1),
+		Measurement: types.CommitmentMeasurementWindow,
+		StartDate:   jan,
+		EndDate:     lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
+	}
+
+	periods, err := commitmentPeriods(c, monthlySub(jan), mulFn(decimal.NewFromInt(1)), types.WindowSizeWeek, types.Period{Start: c.StartDate, End: *c.EndDate})
+	require.NoError(t, err)
+	require.Len(t, periods, 2)
+	require.Equal(t, int64(4), periods[0].ActiveBuckets) // Mondays 29 Dec, 5, 12, 19 Jan; 29 Dec ends inside the term
+	require.Equal(t, int64(4), periods[1].ActiveBuckets) // Mondays 26 Jan, 2, 9, 16 Feb; 23 Feb ends after the term
+	require.True(t, commitmentValue(periods).Equal(decimal.NewFromInt(8)))
+}
+
 func TestCommitmentPeriods_CountsPartialEdgeBuckets(t *testing.T) {
 	// A term holds the buckets ending within it: the minute its start cuts, not the minute its end cuts.
 	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -756,24 +776,4 @@ func TestAtPeriodEdge(t *testing.T) {
 			require.True(t, got.Equal(tc.want), "got %s", got)
 		})
 	}
-}
-
-func TestCommitmentPeriods_BucketStraddlingAPeriodBoundaryCountsOnce(t *testing.T) {
-	// Weekly (Monday) buckets on a monthly subscription: the bucket starting Mon 26 Jan 2026
-	// runs into February. It belongs to February, where it ends; January's period must not count it too.
-	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &commitment.Commitment{
-		Type:        types.COMMITMENT_TYPE_QUANTITY,
-		Value:       decimal.NewFromInt(1),
-		Measurement: types.CommitmentMeasurementWindow,
-		StartDate:   jan,
-		EndDate:     lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
-	}
-
-	periods, err := commitmentPeriods(c, monthlySub(jan), mulFn(decimal.NewFromInt(1)), types.WindowSizeWeek, types.Period{Start: c.StartDate, End: *c.EndDate})
-	require.NoError(t, err)
-	require.Len(t, periods, 2)
-	require.Equal(t, int64(4), periods[0].ActiveBuckets) // Mondays 29 Dec, 5, 12, 19 Jan; 29 Dec ends inside the term
-	require.Equal(t, int64(4), periods[1].ActiveBuckets) // Mondays 26 Jan, 2, 9, 16 Feb; 23 Feb ends after the term
-	require.True(t, commitmentValue(periods).Equal(decimal.NewFromInt(8)))
 }
