@@ -374,3 +374,22 @@ func (r *customerCapturingMeterUsageRepo) CountMeterUsageForExport(ctx context.C
 	r.countedCustomers = externalCustomerIDs
 	return r.MeterUsageRepository.CountMeterUsageForExport(ctx, startTime, endTime, externalCustomerIDs)
 }
+
+func TestExportDays(t *testing.T) {
+	day := func(d, h int) time.Time { return time.Date(2026, 12, d, h, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		name       string
+		start, end time.Time
+		want       [][2]time.Time
+	}{
+		{"inside one day", day(10, 2), day(10, 5), [][2]time.Time{{day(10, 2), day(10, 5)}}},
+		{"whole day", day(10, 0), day(11, 0), [][2]time.Time{{day(10, 0), day(11, 0)}}},
+		{"crosses midnight newest first", day(9, 22), day(10, 3), [][2]time.Time{{day(10, 0), day(10, 3)}, {day(9, 22), day(10, 0)}}},
+		{"empty window", day(10, 0), day(10, 0), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, exportDays(tt.start, tt.end))
+		})
+	}
+}

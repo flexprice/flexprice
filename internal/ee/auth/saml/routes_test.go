@@ -251,6 +251,7 @@ func TestInResponseToAcceptsEveryValidSerialisation(t *testing.T) {
 		{"double quotes", `<Response InResponseTo="id-abc" Version="2.0"></Response>`, "id-abc"},
 		{"single quotes", `<Response InResponseTo='id-abc' Version='2.0'></Response>`, "id-abc"},
 		{"namespaced root", `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" InResponseTo="id-abc"></samlp:Response>`, "id-abc"},
+		{"xml declaration first", `<?xml version="1.0"?><Response InResponseTo="id-abc"></Response>`, "id-abc"},
 		{"absent attribute", `<Response Version="2.0"></Response>`, ""},
 		{"not xml at all", `this is not xml`, ""},
 	}

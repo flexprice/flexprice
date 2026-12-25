@@ -83,6 +83,25 @@ func TestReconcileLineItem(t *testing.T) {
 
 }
 
+func TestReconcileInvoice(t *testing.T) {
+	rows := []*revenuefact.RevenueFact{
+		{NetAmount: decimal.RequireFromString("100")},
+		{NetAmount: decimal.RequireFromString("200")},
+	}
+
+	t.Run("matches subtotal minus discount", func(t *testing.T) {
+		residual, ok := reconcileInvoice(rows, decimal.RequireFromString("300"))
+		assert.True(t, ok)
+		assert.True(t, residual.Abs().LessThanOrEqual(reconcileEpsilon))
+	})
+
+	t.Run("mismatch vs subtotal minus discount", func(t *testing.T) {
+		residual, ok := reconcileInvoice(rows, decimal.RequireFromString("250"))
+		assert.False(t, ok)
+		assert.True(t, residual.Equal(decimal.RequireFromString("50")))
+	})
+}
+
 // TestReconcileRow_ChecksEveryDecomposedRow: the identity is claimed by every
 // decomposed row, not just usage ones — the commitment split maintains it for
 // overage rows too, and leaving them unchecked meant claiming exactness we

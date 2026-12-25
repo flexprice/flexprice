@@ -423,3 +423,15 @@ func TestGetExporter_RequiresItsRepositories(t *testing.T) {
 	}
 	require.Nil(t, full.getExporter(t.Context(), "nope"))
 }
+
+func TestExport_NoCompressionUploadsPlainBody(t *testing.T) {
+	store := &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}
+	svc := managedService(store, nil, &panicConnRepo{})
+
+	_, err := svc.executeExport(context.Background(), managedRequest(true, platformCfg("exports/t1/e1/st_1")), csvExporter{})
+
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(store.keys[0], ".csv"), store.keys[0])
+	require.False(t, store.gzipped[0])
+	require.Equal(t, "a,b\n1,2\n", string(store.bodies[0]))
+}

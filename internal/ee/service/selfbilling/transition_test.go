@@ -561,6 +561,21 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, "sub_new_us:t1", fc.subs["us:t1"].id)
 	})
 
+	t.Run("suspended to trialing cancels existing live subscription discovered after legacy customer rekey", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.onEnsure = func(extID string) {
+			fc.subs[extID] = &remoteSubscription{id: "sub_legacy", planID: "plan_1", status: types.SubscriptionStatusActive}
+		}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"sub_legacy|admin_suspended"}, fc.cancelledSubs)
+		assert.Equal(t, 1, fc.trialsStarted)
+	})
+
 	t.Run("suspended to trialing leaves tenant suspended when remote trial creation fails", func(t *testing.T) {
 		fc := newFakeClient()
 		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}

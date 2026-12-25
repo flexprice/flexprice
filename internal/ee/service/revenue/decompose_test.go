@@ -188,6 +188,22 @@ func TestIsMultiPeriodCommitment(t *testing.T) {
 // --- worked example: $30 advance fixed + usage(2000/day, 20k
 // included, $0.01/call) + $500 commitment, summing to $530 over 30 days ---
 
+// The commitment has rows of its own for these lines, so a fixed row would count the money twice.
+func TestDecomposeFixed_ExcludesTrueupAndOverage(t *testing.T) {
+	january := revenuePeriod{
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+	}
+	fee := previewLineItem{SubLineItemID: "li_fee", Currency: "usd", EngineAmount: decimal.NewFromInt(30)}
+	assert.NotNil(t, decomposeFixed(fee, january))
+
+	for _, key := range []string{types.MetadataKeyIsCommitmentTrueup, types.MetadataKeyIsOverage} {
+		synthetic := fee
+		synthetic.Metadata = types.Metadata{key: "true"}
+		assert.Nil(t, decomposeFixed(synthetic, january), key)
+	}
+}
+
 // TestListRate_PerUnit: the list rate is per unit, whatever shape the price
 // takes. A package price's Amount buys a block, so charging the whole block
 // amount per unit inflated usage_at_list_rate and entitlement_amount by the
