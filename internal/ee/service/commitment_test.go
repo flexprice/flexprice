@@ -1630,3 +1630,27 @@ func (s *CommitmentServiceSuite) TestCreate_TakesDatesJustPastAPeriodEdgeAsTheEd
 	// Eleven whole periods of 8 units at 0.048; a half-second sliver would add a fraction of a cent.
 	s.True(created.CommitmentValue.Equal(decimal.RequireFromString("4.224")), "value %s", created.CommitmentValue)
 }
+
+func (s *CommitmentServiceSuite) TestCreate_KeyReplayedUnderLockReturnsOriginalWithoutWrites() {
+	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
+	req.IdempotencyKey = lo.ToPtr("contract-2")
+	first, err := s.svc.Create(s.GetContext(), req)
+	s.Require().NoError(err)
+	pricesBefore, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
+	s.Require().NoError(err)
+
+	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
+	publisher.Reset()
+
+	params := fullServiceParams(&s.BaseServiceTestSuite)
+	repo := &lateKeyRepo{Repository: params.CommitmentRepo, misses: 1}
+	params.CommitmentRepo = repo
+	got, err := NewCommitmentService(params).Create(s.GetContext(), req)
+	s.Require().NoError(err)
+	s.Equal(first.ID, got.ID)
+	s.Equal(2, repo.lookups)
+	pricesAfter, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
+	s.Require().NoError(err)
+	s.Equal(pricesBefore, pricesAfter)
+	s.Empty(publisher.Events(), "a replayed key must not publish commitment.created again")
+}

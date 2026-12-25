@@ -82,6 +82,11 @@ func TestFilterValidPricesForSubscription_IncludeIDsSemantics(t *testing.T) {
 			// to reject the whole request BEFORE reaching this filter.
 			want: []string{"q1"},
 		},
+		{
+			name:       "all-compatible-ids explicit — same as if we listed them",
+			includeIDs: &[]string{"q1", "m1", "m2", "ot"},
+			want:       []string{"q1", "m1", "m2", "ot"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

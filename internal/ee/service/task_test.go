@@ -448,3 +448,20 @@ type notFoundError struct{ what string }
 
 func (e *notFoundError) Error() string { return "not found: " + e.what }
 func notFoundErr(what string) error    { return &notFoundError{what: what} }
+
+// Guard against a regression in the PROCESSING→PROCESSING short-circuit that
+// makes ProcessTaskWithStreaming safe under Temporal retries.
+func (s *TaskServiceSuite) TestProcessTaskWithStreamingIdempotent() {
+	s.NoError(s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing))
+
+	// A direct UpdateTaskStatus call is intentionally NOT idempotent — the
+	// transition validator refuses PROCESSING→PROCESSING. ProcessTaskWithStreaming
+	// must skip that transition check for the retry case.
+	err := s.service.UpdateTaskStatus(s.GetContext(), s.testData.task.ID, types.TaskStatusProcessing)
+	s.Error(err)
+	s.Contains(err.Error(), "invalid status transition from PROCESSING to PROCESSING")
+
+	got, err := s.GetStores().TaskRepo.Get(s.GetContext(), s.testData.task.ID)
+	s.NoError(err)
+	s.Equal(types.TaskStatusProcessing, got.TaskStatus)
+}

@@ -524,3 +524,18 @@ func (s *CouponApplicationServiceSuite) TestCreateCoupon_CustomCurrencyEnforceme
 		})
 	}
 }
+
+// A percentage coupon has no currency, so enforcement does not apply to it.
+func (s *CouponApplicationServiceSuite) TestCreateCoupon_PercentageCouponUnrestricted() {
+	percentageOff := decimal.NewFromInt(10)
+	couponSvc := NewCouponService(s.newServiceParams())
+
+	resp, err := couponSvc.CreateCoupon(s.GetContext(), dto.CreateCouponRequest{
+		Name:          "Ten percent",
+		Type:          types.CouponTypePercentage,
+		PercentageOff: &percentageOff,
+		Cadence:       types.CouponCadenceOnce,
+	})
+	s.NoError(err)
+	s.Empty(resp.Currency)
+}

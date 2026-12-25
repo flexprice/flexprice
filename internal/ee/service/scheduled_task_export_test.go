@@ -844,6 +844,7 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 		name            string
 		interval        types.ScheduledTaskInterval
 		enabledRow      bool
+		scheduleID      string
 		toggleTo        bool
 		sched           *exportSchedulerFake
 		handle          *exportHandleFake
@@ -885,6 +886,10 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			name: "manual resume skips scheduler", interval: types.ScheduledTaskIntervalManual, toggleTo: true, sched: &exportSchedulerFake{},
 			wantSaves: 1, wantEnabled: true,
 		},
+		{
+			name: "resume keeps existing schedule id", scheduleID: "st_old", toggleTo: true, sched: &exportSchedulerFake{},
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -893,7 +898,7 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 				row.Interval = tt.interval
 			}
 			row.Enabled = tt.enabledRow
-			row.TemporalScheduleID = ""
+			row.TemporalScheduleID = tt.scheduleID
 			repo := &exportRepoFake{task: row, settingsErr: tt.repoErr}
 			s := newExportService(repo, &exportTemporalFake{})
 			s.scheduler = nil
@@ -1068,6 +1073,7 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 	}{
 		{name: "any", enabled: ""},
 		{name: "enabled only", enabled: "true", want: enabledFilter(true)},
+		{name: "disabled only", enabled: "false", want: enabledFilter(false)},
 	}
 	for _, tt := range tests {
 		t.Run("list "+tt.name, func(t *testing.T) {

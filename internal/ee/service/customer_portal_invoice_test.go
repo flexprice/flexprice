@@ -56,6 +56,11 @@ func TestValidateInvoiceIsPayable(t *testing.T) {
 			invoice: payable(func(i *dto.InvoiceResponse) { i.AmountRemaining = decimal.Zero }),
 			wantErr: true,
 		},
+		{
+			name:    "voided is not payable",
+			invoice: payable(func(i *dto.InvoiceResponse) { i.InvoiceStatus = types.InvoiceStatusVoided }),
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

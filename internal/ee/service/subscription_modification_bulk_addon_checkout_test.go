@@ -876,3 +876,33 @@ func (s *SubscriptionServiceSuite) TestAddonsCheckout_Overrides_CleanupDeletesMi
 
 	s.Zero(s.subscriptionScopedPrices(sub.ID))
 }
+
+// Same for a grouped batch: an override on the child that turns the group net into a credit applies immediately.
+func (s *SubscriptionServiceSuite) TestGroupedModifyCheckout_Overrides_NetNotPositive_AppliesImmediately() {
+	ctx := s.GetContext()
+	parent, child := s.seedAddonGroup()
+
+	s.seedFixedPriceAddon("addon_grpo_out", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
+	s.seedFixedPriceAddon("addon_grpo_in", decimal.NewFromInt(90), types.InvoiceCadenceAdvance)
+	outgoing := s.attachForRemoval("addon_grpo_out", 30)
+
+	at := parent.CurrentPeriodStart.Add(15 * 24 * time.Hour)
+	req := s.groupedModifyRequest(
+		dto.GroupedInvoicingChange{SubscriptionID: parent.ID, AddonBulkParams: &dto.SubModifyBulkAddonParams{
+			Removes: []*dto.RemoveAddonRequest{s.modifyRemove(outgoing, at)},
+		}},
+		dto.GroupedInvoicingChange{SubscriptionID: child.ID, AddonBulkParams: &dto.SubModifyBulkAddonParams{
+			Adds: []*dto.AddAddonToSubscriptionRequest{s.overriddenAdd("addon_grpo_in", at, 10)},
+		}},
+	)
+	req.Checkout = s.razorpayCheckoutParams()
+
+	resp, err := s.modificationService().Execute(ctx, parent.ID, req)
+	s.Require().NoError(err)
+
+	s.Nil(resp.CheckoutSession)
+	lineItems := s.addonLineItemsFor(child.ID, "addon_grpo_in")
+	s.Require().Len(lineItems, 1)
+	s.NotEqual("price_addon_grpo_in", lineItems[0].PriceID, "the child's addon applied at the override price")
+	s.Empty(s.oneOffInvoicesFor(child.ID))
+}
