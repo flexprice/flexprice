@@ -99,56 +99,59 @@ func NewNoLimitQueryFilter() *QueryFilter {
 }
 
 // IsUnlimited returns true if this is an unlimited query
-func (f QueryFilter) IsUnlimited() bool {
+func (f *QueryFilter) IsUnlimited() bool {
+	if f == nil {
+		return false
+	}
 	return f.Limit == nil
 }
 
 // GetLimit returns the limit value or default if not set
-func (f QueryFilter) GetLimit() int {
+func (f *QueryFilter) GetLimit() int {
+	if f == nil {
+		return *NewDefaultQueryFilter().Limit
+	}
 	if f.IsUnlimited() {
 		return 0 // No limit for unlimited queries
-	}
-	if f.Limit == nil {
-		return *NewDefaultQueryFilter().Limit
 	}
 	return *f.Limit
 }
 
 // GetOffset returns the offset value or default if not set
-func (f QueryFilter) GetOffset() int {
-	if f.Offset == nil {
+func (f *QueryFilter) GetOffset() int {
+	if f == nil || f.Offset == nil {
 		return *NewDefaultQueryFilter().Offset
 	}
 	return *f.Offset
 }
 
 // GetSort returns the sort value or default if not set
-func (f QueryFilter) GetSort() string {
-	if f.Sort == nil {
+func (f *QueryFilter) GetSort() string {
+	if f == nil || f.Sort == nil {
 		return *NewDefaultQueryFilter().Sort
 	}
 	return *f.Sort
 }
 
 // GetOrder returns the order value or default if not set
-func (f QueryFilter) GetOrder() string {
-	if f.Order == nil {
+func (f *QueryFilter) GetOrder() string {
+	if f == nil || f.Order == nil {
 		return *NewDefaultQueryFilter().Order
 	}
 	return *f.Order
 }
 
 // GetExpand returns the parsed Expand object from the filter
-func (f QueryFilter) GetExpand() Expand {
-	if f.Expand == nil {
+func (f *QueryFilter) GetExpand() Expand {
+	if f == nil || f.Expand == nil {
 		return NewExpand("")
 	}
 	return NewExpand(*f.Expand)
 }
 
 // GetStatus returns the status value or default if not set
-func (f QueryFilter) GetStatus() string {
-	if f.Status == nil {
+func (f *QueryFilter) GetStatus() string {
+	if f == nil || f.Status == nil {
 		return ""
 	}
 	return string(*f.Status)

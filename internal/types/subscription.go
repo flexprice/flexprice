@@ -467,61 +467,6 @@ func (f SubscriptionFilter) Validate() error {
 	return nil
 }
 
-// GetLimit implements BaseFilter interface
-func (f *SubscriptionFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *SubscriptionFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetSort implements BaseFilter interface
-func (f *SubscriptionFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *SubscriptionFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
-// GetStatus implements BaseFilter interface
-func (f *SubscriptionFilter) GetStatus() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetStatus()
-	}
-	return f.QueryFilter.GetStatus()
-}
-
-// GetExpand implements BaseFilter interface
-func (f *SubscriptionFilter) GetExpand() Expand {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetExpand()
-	}
-	return f.QueryFilter.GetExpand()
-}
-
-func (f *SubscriptionFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
-}
-
 // SubscriptionChangeType defines the type of subscription change
 type SubscriptionChangeType string
 

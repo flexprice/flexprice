@@ -191,13 +191,6 @@ func (f *WorkflowDefinitionFilter) Validate() error {
 	return nil
 }
 
-func (f *WorkflowDefinitionFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
-}
-
 // WorkflowActionFilter represents the filter options for workflow actions
 type WorkflowActionFilter struct {
 	*QueryFilter
@@ -210,13 +203,6 @@ func NewWorkflowActionFilter() *WorkflowActionFilter {
 	return &WorkflowActionFilter{
 		QueryFilter: NewDefaultQueryFilter(),
 	}
-}
-
-func (f *WorkflowActionFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
 }
 
 func (f *WorkflowActionFilter) GetOffset() int {
