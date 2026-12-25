@@ -108,7 +108,7 @@ func (t Target) maskedKey() string {
 //	]
 func loadTargets() ([]Target, error) {
 	if path := os.Getenv("FLEXPRICE_TARGETS_FILE"); path != "" {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) // #nosec G703 -- the path is set by whoever runs the suite
 		if err != nil {
 			return nil, fmt.Errorf("read FLEXPRICE_TARGETS_FILE %q: %w", path, err)
 		}
