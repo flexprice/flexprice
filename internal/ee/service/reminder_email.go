@@ -227,7 +227,7 @@ func (s *emailNotificationService) replyStopsReminder(ctx context.Context, e *em
 	if at, err := time.Parse(time.RFC3339Nano, e.Metadata[emailMetaApprovedAt]); err == nil {
 		since = at
 	}
-	awaiting, err := s.InvoiceReminderRepo.AwaitingReplySince(ctx, e.EntityID, since)
+	awaiting, err := awaitingReplySince(ctx, s.ServiceParams, e.EntityID, since)
 	if err != nil {
 		return err
 	}

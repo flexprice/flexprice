@@ -253,12 +253,10 @@ const invoicesWithRemindersSQL = `
 SELECT i.id, coalesce(i.invoice_number, ''), i.customer_id, lower(i.currency),
        i.amount_due, i.amount_remaining, i.due_date, i.paid_at,
        r.id, r.reminder_status, r.status_reason, r.approved_at, r.metadata,
-       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by,
-       coalesce(cs.reply_count, 0), cs.last_reply_at
+       r.tone, r.subject, r.body, r.created_at, r.updated_at, r.created_by, r.updated_by
 FROM invoices i
 LEFT JOIN invoice_reminders r
   ON r.tenant_id = i.tenant_id AND r.environment_id = i.environment_id AND r.invoice_id = i.id AND r.status = $3
-` + conversationLateralSQL + `
 WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = $3
   AND i.id = ANY($5::text[])
   AND i.invoice_status = 'FINALIZED' AND i.payment_status <> 'SUCCEEDED' AND i.amount_remaining > 0
@@ -386,8 +384,9 @@ func scanInvoices(rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
 	return list, err
 }
 
-// scanInvoicesWithReminders reads rows of the eight invoice columns, the twelve reminder columns and the three reply columns.
-func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collections.InvoiceWithReminder, error) {
+// scanInvoicesWithReminders reads rows of the eight invoice columns and the twelve reminder columns, followed by the
+// two reply columns when withReplies is set.
+func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows, withReplies bool) ([]collections.InvoiceWithReminder, error) {
 	list := []collections.InvoiceWithReminder{}
 	err := scanRows(rows, func() error {
 		var (
@@ -402,9 +401,12 @@ func scanInvoicesWithReminders(ctx context.Context, rows *sql.Rows) ([]collectio
 			replyCount                       int
 			lastReplyAt                      sql.NullTime
 		)
-		if err := rows.Scan(&id, &number, &customerID, &currency, &amountDue, &amountRemaining, &dueDate, &paidAt,
-			&reminderID, &status, &reason, &approvedAt, &metadata, &tone, &subject, &body, &createdAt, &updatedAt, &createdBy, &updatedBy,
-			&replyCount, &lastReplyAt); err != nil {
+		dest := []any{&id, &number, &customerID, &currency, &amountDue, &amountRemaining, &dueDate, &paidAt,
+			&reminderID, &status, &reason, &approvedAt, &metadata, &tone, &subject, &body, &createdAt, &updatedAt, &createdBy, &updatedBy}
+		if withReplies {
+			dest = append(dest, &replyCount, &lastReplyAt)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
 
@@ -685,7 +687,7 @@ func listOverdue(ctx context.Context, db queryer, q collections.Query, f collect
 	if err != nil {
 		return nil, err
 	}
-	return scanInvoicesWithReminders(ctx, rows)
+	return scanInvoicesWithReminders(ctx, rows, true)
 }
 
 func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collections.Query) (collections.ReminderSummary, error) {
@@ -737,59 +739,6 @@ func (r *collectionsRepository) SummarizeReminders(ctx context.Context, q collec
 	return *collections.NewReminderSummaryBuilder(nil).WithTotals(totalsOf(totals)).WithCounts(invoices, customers).WithStatuses(statuses).WithReplies(replies).Build(), nil
 }
 
-func (r *invoiceReminderRepository) AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error) {
-	span := StartRepositorySpan(ctx, "invoice_reminder", "awaiting_reply_since", map[string]interface{}{"invoice_id": invoiceID})
-	defer FinishSpan(span)
-
-	// Inside a send's transaction the invoice's conversation lock is taken first, so a reply being recorded waits for
-	// the send. The reply is read in a second statement, whose fresh snapshot sees one that committed while the lock
-	// was awaited. A reply counts by when Flexprice recorded it, not its sender's timestamp: one written before the
-	// approval but received after it was still unseen by whoever approved.
-	if r.client.TxFromContext(ctx) != nil {
-		if err := r.client.LockWithWait(ctx, postgres.LockRequest{Key: collections.ConversationLockKey(ctx, invoiceID)}); err != nil {
-			SetSpanError(span, err)
-			return false, dbError(err, "Failed to lock the invoice's email conversation")
-		}
-	}
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, `
-		SELECT coalesce((
-		         SELECT t.awaiting_reply FROM email_threads t
-		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.entity_type = 'invoice' AND t.entity_id = $4
-		           AND t.last_exchange_at IS NOT NULL
-		         ORDER BY t.last_exchange_at DESC, t.id DESC
-		         LIMIT 1), false)
-		   AND EXISTS (
-		         SELECT 1 FROM email_threads t
-		         JOIN email_logs m ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id
-		         WHERE t.tenant_id = $1 AND t.environment_id = $2 AND t.status = $3 AND t.entity_type = 'invoice' AND t.entity_id = $4
-		           AND m.status = $3 AND m.direction = 'inbound' AND m.created_at > $5
-		           -- As at intake: a message claiming the mailbox as sender, not confirmed in Sent, is not a reply.
-		           AND NOT EXISTS (
-		             SELECT 1 FROM connections mb
-		             WHERE mb.id = t.connection_id AND mb.tenant_id = t.tenant_id AND mb.environment_id = t.environment_id
-		               AND lower(m.from_address) = lower(coalesce(mb.metadata->>'email_address', ''))))`,
-		append(scopeArgs(ctx), invoiceID, since)...)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to read the invoice's replies")
-	}
-	defer rows.Close()
-	awaiting := false
-	if rows.Next() {
-		var got sql.NullBool
-		if err := rows.Scan(&got); err != nil {
-			SetSpanError(span, err)
-			return false, dbError(err, "Failed to read the invoice's replies")
-		}
-		awaiting = got.Valid && got.Bool
-	}
-	if err := rows.Err(); err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to read the invoice's replies")
-	}
-	return awaiting, nil
-}
-
 func (r *invoiceReminderRepository) GetInvoicesWithReminders(ctx context.Context, asOf time.Time, invoiceIDs []string) ([]collections.InvoiceWithReminder, error) {
 	if len(invoiceIDs) == 0 {
 		return nil, nil
@@ -804,7 +753,7 @@ func (r *invoiceReminderRepository) GetInvoicesWithReminders(ctx context.Context
 		return nil, dbError(err, "Failed to read overdue invoices")
 	}
 
-	list, err := scanInvoicesWithReminders(ctx, rows)
+	list, err := scanInvoicesWithReminders(ctx, rows, false)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, dbError(err, "Failed to read overdue invoices")

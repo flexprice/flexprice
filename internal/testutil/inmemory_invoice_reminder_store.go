@@ -47,13 +47,6 @@ func (s *InMemoryInvoiceReminderStore) awaitingReplies() map[string]time.Time {
 	return lo.Assign(map[string]time.Time{}, s.replies)
 }
 
-func (s *InMemoryInvoiceReminderStore) AwaitingReplySince(_ context.Context, invoiceID string, since time.Time) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	at, ok := s.replies[invoiceID]
-	return ok && at.After(since), nil
-}
-
 // Writes is the number of Create, CreateMany and Update calls so far.
 func (s *InMemoryInvoiceReminderStore) Writes() int {
 	s.mu.Lock()

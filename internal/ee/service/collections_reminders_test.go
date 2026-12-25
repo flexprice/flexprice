@@ -122,6 +122,7 @@ type reminderFixture struct {
 	board     *testutil.InMemoryCollectionsStore
 	svc       ReminderService
 	logs      *testutil.InMemoryEmailLogStore
+	threads   *testutil.InMemoryEmailThreadStore
 	settings  *testutil.InMemorySettingsStore
 	conns     *testutil.InMemoryConnectionStore
 	tokens    *testutil.InMemoryHostedInvoiceTokenStore
@@ -141,7 +142,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 	f := &reminderFixture{
 		invoices: invoices, customers: customers, tenants: testutil.NewInMemoryTenantStore(),
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
-		logs: testutil.NewInMemoryEmailLogStore(), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
+		logs: testutil.NewInMemoryEmailLogStore(), threads: testutil.NewInMemoryEmailThreadStore(nil), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
 		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
 		subs: testutil.NewInMemorySubscriptionStore(),
 	}
@@ -174,7 +175,7 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 	return ServiceParams{
 		EncryptionService: enc,
 		Logger:            log, DB: testutil.NewMockPostgresClient(log), CustomerRepo: f.customers, TenantRepo: f.tenants, InvoiceRepo: f.invoices,
-		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailProvider: f.sent,
+		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
 		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs,

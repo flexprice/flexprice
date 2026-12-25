@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -59,6 +60,19 @@ func (f *reminderFixture) emails(t *testing.T, ctx context.Context, invoiceID st
 	logs, err := f.logs.List(ctx, filter)
 	require.NoError(t, err)
 	return logs
+}
+
+// customerReplied records a customer reply to the invoice, received at, that its thread still awaits an answer to.
+func (f *reminderFixture) customerReplied(t *testing.T, ctx context.Context, invoiceID string, at time.Time) {
+	t.Helper()
+	threadID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD)
+	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
+		ID: threadID, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, Provider: types.EmailProviderNylas,
+		ProviderThreadID: "pthread-" + threadID, AwaitingReply: true, LastExchangeAt: &at, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	reply := customerMessage(ctx, threadID, invoiceID, "msg-"+threadID, at)
+	reply.CreatedAt, reply.UpdatedAt = at, at
+	require.NoError(t, f.logs.Create(ctx, reply))
 }
 
 func emailFixture(t *testing.T, o emailSetup) (*reminderFixture, context.Context) {
@@ -715,7 +729,7 @@ func TestReminderEmail_ReplyBetweenApprovalAndQueueingStopsTheReminder(t *testin
 	// Widen the gap between approval and queueing so the reply lands inside it.
 	e.Metadata[emailMetaApprovedAt] = e.CreatedAt.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
 	require.NoError(t, f.logs.Update(ctx, e))
-	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(-30*time.Second))
+	f.customerReplied(t, ctx, "a1", e.CreatedAt.Add(-30*time.Second))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all(), "the reply came after the approval, even though before the email was queued")
@@ -726,7 +740,7 @@ func TestReminderEmail_CustomerReplyAfterApprovalStopsTheReminder(t *testing.T) 
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(time.Minute))
+	f.customerReplied(t, ctx, "a1", e.CreatedAt.Add(time.Minute))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all(), "the reminder would talk past the customer's reply")
@@ -741,7 +755,7 @@ func TestReminderEmail_ReminderApprovedAfterTheReplyStillGoes(t *testing.T) {
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
 	e := f.emails(t, ctx, "a1")[0]
-	f.reminders.SetAwaitingReply("a1", e.CreatedAt.Add(-time.Minute))
+	f.customerReplied(t, ctx, "a1", e.CreatedAt.Add(-time.Minute))
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "approving after reading the reply is a deliberate choice")
 }

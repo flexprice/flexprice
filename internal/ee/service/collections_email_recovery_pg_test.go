@@ -872,14 +872,13 @@ func TestMessageClaimingTheMailboxDoesNotStopAnApprovedReminder(t *testing.T) {
 	claim := f.reply("pthread-lost")
 	claim.From, claim.To = []nylas.Address{{Email: "AR@flex.test"}}, []nylas.Address{{Email: "ap@acme.test"}}
 	require.NoError(t, f.svc.recordNylasMessage(ctx, claim, false, false))
-	repo := entrepo.NewInvoiceReminderRepository(f.svc.DB, f.svc.Logger)
 	sctx := types.SetEnvironmentID(types.SetTenantID(ctx, f.tenantID), recoveryEnv)
-	got, err := repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
+	got, err := awaitingReplySince(sctx, f.svc.ServiceParams, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.False(t, got, "not a reply at intake, so not one here")
 
 	require.NoError(t, f.svc.recordNylasMessage(ctx, f.reply("pthread-lost"), false, false))
-	got, err = repo.AwaitingReplySince(sctx, invoiceID, approvedAt)
+	got, err = awaitingReplySince(sctx, f.svc.ServiceParams, invoiceID, approvedAt)
 	require.NoError(t, err)
 	require.True(t, got, "the customer wrote after the approval")
 }

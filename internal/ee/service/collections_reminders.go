@@ -295,6 +295,9 @@ func (s *reminderService) load(ctx context.Context, ids []string) ([]collections
 	if err != nil {
 		return nil, nil, rc, err
 	}
+	if err := attachReplies(ctx, s.ServiceParams, invoices); err != nil {
+		return nil, nil, rc, err
+	}
 
 	found := map[string]collections.InvoiceWithReminder{}
 	for _, row := range invoices {

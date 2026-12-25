@@ -90,10 +90,9 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		return recomputeReplyState(txCtx, p, threadID, "ar@flex.test")
 	}))
 
-	repo := entrepo.NewInvoiceReminderRepository(db, log)
 	var replied bool
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
-		replied, err = repo.AwaitingReplySince(txCtx, invoiceID, approvedAt)
+		replied, err = awaitingReplySince(txCtx, p, invoiceID, approvedAt)
 		return err
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")

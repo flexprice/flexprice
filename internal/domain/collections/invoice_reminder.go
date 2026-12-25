@@ -110,7 +110,7 @@ type InvoiceWithReminder struct {
 	DueDate         *time.Time
 	PaidAt          *time.Time
 	Reminder        *InvoiceReminder
-	// ReplyCount and LastReplyAt count the customer's replies in the invoice's email threads.
+	// ReplyCount and LastReplyAt describe the customer's replies in the row's email threads.
 	ReplyCount  int
 	LastReplyAt *time.Time
 }
@@ -162,7 +162,4 @@ type InvoiceReminderRepository interface {
 	Create(ctx context.Context, reminder *InvoiceReminder) error
 	CreateMany(ctx context.Context, reminders []*InvoiceReminder) error
 	Update(ctx context.Context, reminder *InvoiceReminder, previous *InvoiceReminder) error
-	// AwaitingReplySince reports whether the invoice awaits an answer to a customer reply recorded after since.
-	// Inside a transaction it locks the case row, so a reply cannot be recorded until the transaction ends.
-	AwaitingReplySince(ctx context.Context, invoiceID string, since time.Time) (bool, error)
 }
