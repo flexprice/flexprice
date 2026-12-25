@@ -50434,6 +50434,16 @@
       "suggestion.InvoiceSuggestion": {
         "type": "object",
         "properties": {
+          "candidates": {
+            "type": "array",
+            "description": "Candidates are the invoice sets that each pay the whole amount when more than one does, so none is picked;\nset only then.",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/suggestion.InvoiceCandidate"
+              }
+            }
+          },
           "evidence": {
             "$ref": "#/components/schemas/suggestion.SuggestionEvidence"
           },

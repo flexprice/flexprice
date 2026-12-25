@@ -71,6 +71,9 @@ type InvoiceSuggestion struct {
 	Invoices        []*InvoiceCandidate `json:"invoices"`
 	UnappliedAmount decimal.Decimal     `json:"unapplied_amount" swaggertype:"string"`
 	Evidence        *SuggestionEvidence `json:"evidence"`
+	// Candidates are the invoice sets that each pay the whole amount when more than one does, so none is picked;
+	// set only then.
+	Candidates [][]*InvoiceCandidate `json:"candidates,omitempty"`
 }
 
 type InvoiceCandidate struct {

@@ -48761,6 +48761,16 @@ const docTemplate = `{
         "suggestion.InvoiceSuggestion": {
             "type": "object",
             "properties": {
+                "candidates": {
+                    "description": "Candidates are the invoice sets that each pay the whole amount when more than one does, so none is picked;\nset only then.",
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/suggestion.InvoiceCandidate"
+                        }
+                    }
+                },
                 "evidence": {
                     "$ref": "#/definitions/suggestion.SuggestionEvidence"
                 },

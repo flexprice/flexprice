@@ -19455,6 +19455,15 @@ definitions:
     type: object
   suggestion.InvoiceSuggestion:
     properties:
+      candidates:
+        description: |-
+          Candidates are the invoice sets that each pay the whole amount when more than one does, so none is picked;
+          set only then.
+        items:
+          items:
+            $ref: '#/definitions/suggestion.InvoiceCandidate'
+          type: array
+        type: array
       evidence:
         $ref: '#/definitions/suggestion.SuggestionEvidence'
       invoices:
