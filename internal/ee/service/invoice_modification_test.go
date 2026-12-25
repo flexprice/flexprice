@@ -990,6 +990,50 @@ func (s *InvoiceModificationServiceSuite) createFinalizedInvoiceWithLineItem() (
 	return inv, li
 }
 
+func (s *InvoiceModificationServiceSuite) TestExecuteOnPaidFinalizedInvoiceIsRejected() {
+	tests := []struct {
+		name          string
+		amountPaid    decimal.Decimal
+		paymentStatus types.PaymentStatus
+	}{
+		{name: "partial payment still pending", amountPaid: decimal.NewFromInt(2), paymentStatus: types.PaymentStatusPending},
+		{name: "succeeded", amountPaid: decimal.NewFromInt(100), paymentStatus: types.PaymentStatusSucceeded},
+		{name: "partially refunded", amountPaid: decimal.NewFromInt(100), paymentStatus: types.PaymentStatusPartiallyRefunded},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			inv, li := s.createFinalizedInvoiceWithLineItem()
+			inv.AmountPaid = tt.amountPaid
+			inv.PaymentStatus = tt.paymentStatus
+			s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+
+			_, err := s.service.ModifyInvoice(ctx, inv.ID, dto.ExecuteInvoiceModifyRequest{
+				Type: dto.InvoiceModifyTypeLineItem,
+				LineItemParams: &dto.InvoiceModifyLineItemParams{
+					Action:     dto.InvoiceModifyLineItemActionUpdate,
+					LineItemID: li.ID,
+					Update:     &dto.UpdateLineItemRequest{Amount: lo.ToPtr(decimal.NewFromInt(250))},
+				},
+			})
+			s.Require().Error(err)
+			s.True(ierr.IsInvalidOperation(err), "want invalid operation, got %v", err)
+
+			original, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusFinalized, original.InvoiceStatus)
+			s.Equal(tt.paymentStatus, original.PaymentStatus)
+			s.True(original.RefundedAmount.IsZero())
+			s.Nil(original.RecalculatedInvoiceID)
+
+			wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, inv.CustomerID)
+			s.Require().NoError(err)
+			s.Empty(wallets)
+		})
+	}
+}
+
 func (s *InvoiceModificationServiceSuite) TestExecuteUpdateOnFinalizedVoidsAndRecreatesDraft() {
 	ctx := s.GetContext()
 	inv, li := s.createFinalizedInvoiceWithLineItem()

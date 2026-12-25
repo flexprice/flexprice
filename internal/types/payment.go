@@ -54,6 +54,17 @@ func (s PaymentStatus) BlocksDraftChanges() bool {
 	return s == PaymentStatusPending || s == PaymentStatusProcessing || s == PaymentStatusSucceeded
 }
 
+// RecordsCollectedMoney reports whether an invoice in this status has received money,
+// whether or not some of it has since been returned.
+func (s PaymentStatus) RecordsCollectedMoney() bool {
+	switch s {
+	case PaymentStatusSucceeded, PaymentStatusOverpaid, PaymentStatusRefunded, PaymentStatusPartiallyRefunded:
+		return true
+	default:
+		return false
+	}
+}
+
 // IsDeletable reports whether a payment in this status may be deleted.
 // Statuses that record settled or in-flight money movement are not deletable:
 // removing one hides it from reconciliation while the money it records still

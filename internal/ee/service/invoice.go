@@ -5147,7 +5147,7 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 
 	// All non-mutating prerequisites passed — safe to void now.
 	if inv.InvoiceStatus != types.InvoiceStatusVoided {
-		inv, err = s.VoidInvoice(ctx, id, dto.InvoiceVoidRequest{})
+		inv, err = s.voidForRecalculation(ctx, id)
 		if err != nil {
 			return nil, err
 		}
