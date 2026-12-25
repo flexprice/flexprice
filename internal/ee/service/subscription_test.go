@@ -12165,7 +12165,8 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 		autoProcessOff bool
 		// checkMidPeriodDraft computes a cycle draft mid-period, as credit expiry does, and expects it held to period end.
 		checkMidPeriodDraft bool
-		// planChangePending leaves a plan change waiting for the period end, on the child when there is one.
+		// planChangePending leaves a plan change waiting for the period end, on the child when there is one. The
+		// rollover never applies a grouped child's change, so that one must not hold the invoice.
 		planChangePending bool
 		wantSubtotal      int64
 	}{
@@ -12180,13 +12181,6 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
 		},
 		{name: "pending plan change bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), planChangePending: true},
-		{
-			name:              "parent whose child has a pending plan change bills at period end",
-			leadDays:          5,
-			renewsAt:          now.Add(72 * time.Hour),
-			child:             lo.ToPtr(types.PRICE_TYPE_FIXED),
-			planChangePending: true,
-		},
 		{name: "auto_process off bills at period end", leadDays: 5, renewsAt: now.Add(72 * time.Hour), autoProcessOff: true},
 		{
 			name:         "fixed advance and arrears share one early draft",
@@ -12201,6 +12195,14 @@ func (s *SubscriptionServiceSuite) TestEarlyCycleInvoice() {
 			renewsAt:     now.Add(72 * time.Hour),
 			child:        lo.ToPtr(types.PRICE_TYPE_FIXED),
 			wantSubtotal: 200,
+		},
+		{
+			name:              "parent whose child has a pending plan change bills both early",
+			leadDays:          5,
+			renewsAt:          now.Add(72 * time.Hour),
+			child:             lo.ToPtr(types.PRICE_TYPE_FIXED),
+			planChangePending: true,
+			wantSubtotal:      200,
 		},
 		{
 			name:     "parent with a usage child bills at period end",
