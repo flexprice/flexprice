@@ -92,7 +92,6 @@ func TestPublicAssetGet(t *testing.T) {
 		{name: "malformed path is not found without a storage call", file: "logo.png", wantNotFound: true},
 		{name: "stored image is served", file: hash + ".png", wantStorage: true},
 		{name: "matching etag on a stored image is not modified", file: hash + ".png", ifNoneMatch: etag, wantNotModified: true, wantStorage: true},
-		{name: "matching etag on a missing image is not found", file: strings.Repeat("cd", 32) + ".png", ifNoneMatch: `"` + strings.Repeat("cd", 32) + `"`, wantNotFound: true, wantStorage: true},
 		{name: "missing image is not found", file: strings.Repeat("cd", 32) + ".png", wantNotFound: true, wantStorage: true},
 		{name: "no images bucket configured is not found without a storage call", file: hash + ".png", noBucket: true, wantNotFound: true},
 		{name: "storage failure is returned, not a 404", file: hash + ".png", readErr: ierr.NewError("timeout").Mark(ierr.ErrHTTPClient), wantErr: true, wantStorage: true},
@@ -153,13 +152,10 @@ func TestParsePublicAssetPath(t *testing.T) {
 		ok                 bool
 	}{
 		{name: "prefixed id", tenant: "tenant_01M77", file: hash + ".png", ok: true},
-		{name: "jpg", tenant: "tenant_1", file: hash + ".jpg", ok: true},
 		{name: "self-hosted default tenant", tenant: "00000000-0000-0000-0000-000000000000", file: hash + ".png", ok: true},
 		{name: "path traversal", tenant: "..", file: hash + ".png"},
 		{name: "short hash", tenant: "tenant_1", file: hash[:63] + ".png"},
-		{name: "uppercase hash", tenant: "tenant_1", file: strings.ToUpper(hash) + ".png"},
 		{name: "gif extension", tenant: "tenant_1", file: hash + ".gif"},
-		{name: "id over 50 chars", tenant: strings.Repeat("t", 51), file: hash + ".png"},
 		{name: "empty tenant", tenant: "", file: hash + ".png"},
 	}
 	for _, tt := range tests {

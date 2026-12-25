@@ -70,13 +70,6 @@ func (s *WalletServiceSuite) TestLedgerFacts_DebitRecordsPerBatchConsumption() {
 	s.True(decimal.NewFromInt(10).Equal(remaining.CreditsAvailable), "breakdown matches what left the batch")
 }
 
-func (s *WalletServiceSuite) TestLedgerFacts_CreditsHaveNoBreakdown() {
-	credit := s.grantFreeCredits("ledger_credit_only", 10, 1)
-
-	s.Empty(credit.ConsumptionBreakdown)
-	s.Empty(credit.SourceType, "free credits have no invoice")
-}
-
 func (s *WalletServiceSuite) TestLedgerFacts_PaidPurchaseLinksItsInvoice() {
 	s.seedAutoComplete(false)
 

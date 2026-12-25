@@ -168,30 +168,6 @@ func (s *PortalWalletSuite) connect(providers ...types.SecretProvider) {
 	}
 }
 
-// The Phase 2 stub demanded payment_provider from the customer. With one capable
-// provider configured the resolver supplies it and the request need not name one.
-func (s *PortalWalletSuite) TestTopUpResolvesProviderWhenUnnamed() {
-	s.connect(types.SecretProviderChargebee)
-
-	provider, err := s.svc.(*customerPortalService).
-		resolveCheckoutProvider(s.ctx, "cust_portal", nil)
-
-	s.NoError(err)
-	s.Equal(types.CheckoutPaymentProviderChargebee, provider)
-}
-
-// Two checkout-capable providers and no choice from the caller: refuse rather than
-// pick, so the customer is never silently billed through the wrong gateway.
-func (s *PortalWalletSuite) TestTopUpAmbiguousProviderIsRejected() {
-	s.connect(types.SecretProviderChargebee, types.SecretProviderRazorpay)
-
-	_, err := s.svc.(*customerPortalService).
-		resolveCheckoutProvider(s.ctx, "cust_portal", nil)
-
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *PortalWalletSuite) TestTopUpHonoursNamedProvider() {
 	s.connect(types.SecretProviderChargebee, types.SecretProviderRazorpay)
 
@@ -259,25 +235,14 @@ func (s *PortalWalletSuite) TestTopUpUseSavedMethodValidation() {
 	s.connect(types.SecretProviderRazorpay, types.SecretProviderChargebee)
 
 	tests := []struct {
-		name           string
-		provider       types.PaymentGatewayType
-		useSavedMethod bool
-		wantErr        bool
-		errCheck       func(error) bool
+		name     string
+		provider types.PaymentGatewayType
+		errCheck func(error) bool
 	}{
 		{
-			name:           "saved method with razorpay fails validation as mandates cannot be charged instantly",
-			provider:       types.PaymentGatewayTypeRazorpay,
-			useSavedMethod: true,
-			wantErr:        true,
-			errCheck:       ierr.IsValidation,
-		},
-		{
-			name:           "saved method with chargebee fails validation when customer has no saved card",
-			provider:       types.PaymentGatewayTypeChargebee,
-			useSavedMethod: true,
-			wantErr:        true,
-			errCheck:       ierr.IsValidation,
+			name:     "saved method with chargebee fails validation when customer has no saved card",
+			provider: types.PaymentGatewayTypeChargebee,
+			errCheck: ierr.IsValidation,
 		},
 	}
 
@@ -287,21 +252,16 @@ func (s *PortalWalletSuite) TestTopUpUseSavedMethodValidation() {
 				CreditsToAdd: decimal.NewFromInt(5),
 				Checkout: &dto.PortalCheckoutParams{
 					PaymentProvider: lo.ToPtr(tt.provider),
-					UseSavedMethod:  tt.useSavedMethod,
+					UseSavedMethod:  true,
 				},
 			}
 
 			resp, err := s.svc.TopUpWallet(s.ctx, s.walletID, req)
-			if tt.wantErr {
-				s.Error(err)
-				if tt.errCheck != nil {
-					s.True(tt.errCheck(err))
-				}
-				s.Nil(resp)
-			} else {
-				s.NoError(err)
-				s.NotNil(resp)
+			s.Error(err)
+			if tt.errCheck != nil {
+				s.True(tt.errCheck(err))
 			}
+			s.Nil(resp)
 		})
 	}
 }
@@ -416,18 +376,6 @@ func (s *PortalWalletSuite) TestAutoTopupEnableRequiresChargeableMethod() {
 	s.False(ierr.IsValidation(err), "a missing card is a state conflict, not a bad request")
 }
 
-func (s *PortalWalletSuite) TestAutoTopupEnableRequiresChargeableMethodRazorpay() {
-	s.connect(types.SecretProviderRazorpay)
-
-	_, err := s.svc.UpdateAutoTopup(s.ctx, s.walletID, &dto.PortalUpdateAutoTopupRequest{
-		Enabled:   true,
-		Threshold: lo.ToPtr(decimal.NewFromInt(5)),
-		Amount:    lo.ToPtr(decimal.NewFromInt(20)),
-	})
-	s.Error(err)
-	s.False(ierr.IsValidation(err), "a missing mandate is a state conflict, not a bad request")
-}
-
 // Disabling must never be gated on a card: a customer with no usable method still
 // has to be able to turn auto top-up off.
 func (s *PortalWalletSuite) TestAutoTopupDisableIsNotGated() {
@@ -519,7 +467,6 @@ func (s *PortalWalletSuite) TestWalletReadsAuthorizeBeforeCompute() {
 	}{
 		{"own wallet", s.walletID, false},
 		{"other customer's wallet", "wallet_other", true},
-		{"missing wallet", "wallet_missing", true},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {

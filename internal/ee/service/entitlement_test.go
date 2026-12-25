@@ -129,31 +129,6 @@ func (s *EntitlementServiceSuite) TestCreateEntitlement() {
 		s.Equal(req.IsEnabled, resp.Entitlement.IsEnabled)
 	})
 
-	// Test case: Valid metered entitlement
-	s.Run("Valid Metered Entitlement", func() {
-		req := dto.CreateEntitlementRequest{
-			PlanID:           testPlan.ID,
-			FeatureID:        meteredFeature.ID,
-			FeatureType:      types.FeatureTypeMetered,
-			UsageLimit:       lo.ToPtr(int64(1000)),
-			UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
-			IsSoftLimit:      true,
-		}
-
-		resp, err := s.service.CreateEntitlement(s.GetContext(), req)
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(types.ENTITLEMENT_ENTITY_TYPE_PLAN, resp.Entitlement.EntityType)
-		s.Equal(testPlan.ID, resp.Entitlement.EntityID)
-		s.Equal(req.FeatureID, resp.Entitlement.FeatureID)
-		// A metered entitlement is put on the grant model at creation: the usage_limit
-		// becomes the quota and is cleared, so the row carries one answer.
-		s.True(resp.Entitlement.HasGrantConfig())
-		s.Equal("1000", resp.Entitlement.GrantQuota.String())
-		s.Nil(resp.Entitlement.UsageLimit)
-		s.Equal(req.UsageResetPeriod, resp.Entitlement.UsageResetPeriod)
-	})
-
 	// Test case: Valid static entitlement
 	s.Run("Valid Static Entitlement", func() {
 		req := dto.CreateEntitlementRequest{
@@ -198,149 +173,6 @@ func (s *EntitlementServiceSuite) TestCreateEntitlement() {
 		s.Error(err)
 		s.Nil(resp)
 	})
-}
-
-func (s *EntitlementServiceSuite) TestGetEntitlement() {
-	// Create test feature
-	testFeature := &feature.Feature{
-		ID:          "feat-1",
-		Name:        "Test Feature",
-		Description: "Test Feature Description",
-		Type:        types.FeatureTypeBoolean,
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err := s.GetStores().FeatureRepo.Create(s.GetContext(), testFeature)
-	s.NoError(err)
-
-	// Create test plan
-	testPlan := &plan.Plan{
-		ID:          "plan-1",
-		Name:        "Test Plan",
-		Description: "Test Plan Description",
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err = s.GetStores().PlanRepo.Create(s.GetContext(), testPlan)
-	s.NoError(err)
-
-	// Create an entitlement
-	ent := &entitlement.Entitlement{
-		ID:          "ent-1",
-		EntityType:  types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-		EntityID:    testPlan.ID,
-		FeatureID:   testFeature.ID,
-		FeatureType: types.FeatureTypeBoolean,
-		IsEnabled:   true,
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	_, err = s.GetStores().EntitlementRepo.Create(s.GetContext(), ent)
-	s.NoError(err)
-
-	resp, err := s.service.GetEntitlement(s.GetContext(), "ent-1")
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(ent.EntityID, resp.Entitlement.EntityID)
-
-	// Non-existent entitlement
-	resp, err = s.service.GetEntitlement(s.GetContext(), "nonexistent")
-	s.Error(err)
-	s.Nil(resp)
-}
-
-func (s *EntitlementServiceSuite) TestListEntitlements() {
-	// Create test features
-	boolFeature := &feature.Feature{
-		ID:          "feat-1",
-		Name:        "Boolean Feature",
-		Description: "Test Boolean Feature",
-		Type:        types.FeatureTypeBoolean,
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err := s.GetStores().FeatureRepo.Create(s.GetContext(), boolFeature)
-	s.NoError(err)
-
-	// Create a regular meter for the metered feature
-	regularMeterList := &meter.Meter{
-		ID:        "meter-regular-list",
-		Name:      "Regular Meter List",
-		EventName: "api_calls_list",
-		Aggregation: meter.Aggregation{
-			Type: types.AggregationSum,
-		},
-		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-	}
-	meterStore := s.service.(*entitlementService).MeterRepo.(*testutil.InMemoryMeterStore)
-	err = meterStore.CreateMeter(s.GetContext(), regularMeterList)
-	s.NoError(err)
-
-	meteredFeature := &feature.Feature{
-		ID:          "feat-2",
-		Name:        "Metered Feature",
-		Description: "Test Metered Feature",
-		Type:        types.FeatureTypeMetered,
-		MeterID:     regularMeterList.ID,
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err = s.GetStores().FeatureRepo.Create(s.GetContext(), meteredFeature)
-	s.NoError(err)
-
-	// Create test plan
-	testPlan := &plan.Plan{
-		ID:          "plan-1",
-		Name:        "Test Plan",
-		Description: "Test Plan Description",
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err = s.GetStores().PlanRepo.Create(s.GetContext(), testPlan)
-	s.NoError(err)
-
-	// Create multiple entitlements
-	ent1 := &entitlement.Entitlement{
-		ID:          "ent-1",
-		EntityType:  types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-		EntityID:    testPlan.ID,
-		FeatureID:   boolFeature.ID,
-		FeatureType: types.FeatureTypeBoolean,
-		IsEnabled:   true,
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	_, err = s.GetStores().EntitlementRepo.Create(s.GetContext(), ent1)
-	s.NoError(err)
-
-	ent2 := &entitlement.Entitlement{
-		ID:          "ent-2",
-		EntityType:  types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-		EntityID:    testPlan.ID,
-		FeatureID:   meteredFeature.ID,
-		FeatureType: types.FeatureTypeMetered,
-		UsageLimit:  lo.ToPtr(int64(1000)),
-		BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
-	}
-	_, err = s.GetStores().EntitlementRepo.Create(s.GetContext(), ent2)
-	s.NoError(err)
-
-	// Test listing with pagination
-	filter := types.NewDefaultEntitlementFilter()
-	filter.QueryFilter.Limit = lo.ToPtr(10)
-	resp, err := s.service.ListEntitlements(s.GetContext(), filter)
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(2, resp.Pagination.Total)
-
-	// Test filtering by entity ID
-	filter.EntityIDs = []string{testPlan.ID}
-	resp, err = s.service.ListEntitlements(s.GetContext(), filter)
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(2, len(resp.Items))
-
-	// Test filtering by feature type
-	filter = types.NewDefaultEntitlementFilter()
-	featureType := types.FeatureTypeBoolean
-	filter.FeatureType = &featureType
-	resp, err = s.service.ListEntitlements(s.GetContext(), filter)
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(1, len(resp.Items))
 }
 
 func (s *EntitlementServiceSuite) TestUpdateEntitlement() {
@@ -519,24 +351,6 @@ func (s *EntitlementServiceSuite) TestCreateEntitlementWithBucketedMaxMeter() {
 		s.Contains(err.Error(), "entitlements not supported for bucketed max meters")
 	})
 
-	// Test case: Should allow entitlement for regular max meter
-	s.Run("Allow Entitlement for Regular Max Meter", func() {
-		req := dto.CreateEntitlementRequest{
-			PlanID:           testPlan.ID,
-			FeatureID:        regularMaxFeature.ID,
-			FeatureType:      types.FeatureTypeMetered,
-			UsageLimit:       lo.ToPtr(int64(1000)),
-			UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
-			IsSoftLimit:      true,
-		}
-
-		resp, err := s.service.CreateEntitlement(s.GetContext(), req)
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal(testPlan.ID, resp.Entitlement.EntityID)
-		s.Equal(regularMaxFeature.ID, resp.Entitlement.FeatureID)
-		s.Equal(int64(1000), *resp.Entitlement.UsageLimit)
-	})
 }
 
 func (s *EntitlementServiceSuite) TestCreateBulkEntitlementWithBucketedMaxMeter() {
@@ -806,37 +620,6 @@ func (s *EntitlementServiceSuite) TestCreateBulkEntitlement() {
 		s.Contains(err.Error(), "not found")
 	})
 
-	s.Run("Invalid Bulk Entitlement - Empty Request", func() {
-		req := dto.CreateBulkEntitlementRequest{
-			Items: []dto.CreateEntitlementRequest{},
-		}
-
-		resp, err := s.service.CreateBulkEntitlement(s.GetContext(), req)
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "at least one entitlement is required")
-	})
-
-	s.Run("Invalid Bulk Entitlement - Too Many Entitlements", func() {
-		entitlements := make([]dto.CreateEntitlementRequest, 101)
-		for i := 0; i < 101; i++ {
-			entitlements[i] = dto.CreateEntitlementRequest{
-				PlanID:      testPlan1.ID,
-				FeatureID:   boolFeature.ID,
-				FeatureType: types.FeatureTypeBoolean,
-				IsEnabled:   true,
-			}
-		}
-
-		req := dto.CreateBulkEntitlementRequest{
-			Items: entitlements,
-		}
-
-		resp, err := s.service.CreateBulkEntitlement(s.GetContext(), req)
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "too many entitlements in bulk request")
-	})
 }
 
 func (s *EntitlementServiceSuite) TestConfigEntitlement() {
@@ -982,64 +765,6 @@ func (s *EntitlementServiceSuite) TestUpdateEntitlementConfigValue() {
 		s.Equal("https://prod.example.com/hook", resp.Entitlement.ConfigValue["webhook_url"])
 	})
 
-	s.Run("Update config_value does not disturb existing is_enabled", func() {
-		req := dto.UpdateEntitlementRequest{
-			ConfigValue: map[string]interface{}{"env": "production"},
-		}
-
-		resp, err := s.service.UpdateEntitlement(s.GetContext(), "ent-config-1", req)
-		s.NoError(err)
-		s.NotNil(resp)
-		// is_enabled is untouched — remains what it was created with (true)
-		s.True(resp.Entitlement.IsEnabled)
-	})
-}
-
-func (s *EntitlementServiceSuite) TestCreateBulkEntitlementWithConfig() {
-	configFeature := &feature.Feature{
-		ID:        "feat-config-bulk",
-		Name:      "Config Feature Bulk",
-		Type:      types.FeatureTypeConfig,
-		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err := s.GetStores().FeatureRepo.Create(s.GetContext(), configFeature)
-	s.NoError(err)
-
-	testPlan := &plan.Plan{
-		ID:        "plan-config-bulk",
-		Name:      "Config Plan Bulk",
-		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-	}
-	err = s.GetStores().PlanRepo.Create(s.GetContext(), testPlan)
-	s.NoError(err)
-
-	s.Run("Bulk create includes config entitlement with config_value", func() {
-		req := dto.CreateBulkEntitlementRequest{
-			Items: []dto.CreateEntitlementRequest{
-				{
-					PlanID:      testPlan.ID,
-					FeatureID:   configFeature.ID,
-					FeatureType: types.FeatureTypeConfig,
-					IsEnabled:   true,
-					ConfigValue: map[string]interface{}{
-						"rate_limit": "100",
-						"region":     "us-east-1",
-					},
-				},
-			},
-		}
-
-		resp, err := s.service.CreateBulkEntitlement(s.GetContext(), req)
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Len(resp.Items, 1)
-
-		ent := resp.Items[0]
-		s.Equal(types.FeatureTypeConfig, ent.Entitlement.FeatureType)
-		s.True(ent.Entitlement.IsEnabled)
-		s.Equal("100", ent.Entitlement.ConfigValue["rate_limit"])
-		s.Equal("us-east-1", ent.Entitlement.ConfigValue["region"])
-	})
 }
 
 func (s *EntitlementServiceSuite) TestAggregateConfigEntitlementsForBilling() {

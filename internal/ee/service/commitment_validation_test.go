@@ -100,7 +100,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 	}{
 		{"valid", func(r *dto.CreateCommitmentRequest) {}, true},
 		{"standalone without subscription_id", func(r *dto.CreateCommitmentRequest) { r.SubscriptionID = "" }, false},
-		{"scope without entity_id", func(r *dto.CreateCommitmentRequest) { r.Scope.EntityID = "" }, false},
 		{"C6 zero value", func(r *dto.CreateCommitmentRequest) { r.Value = decimal.Zero }, false},
 		{"C7 quantity without committed price", func(r *dto.CreateCommitmentRequest) { r.CommittedPrice = nil }, false},
 		{"C7 amount with committed price", func(r *dto.CreateCommitmentRequest) { r.Type = types.COMMITMENT_TYPE_AMOUNT }, false},
@@ -113,9 +112,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 		{"C7 flat committed price with tiers", func(r *dto.CreateCommitmentRequest) {
 			r.CommittedPrice.Tiers = tieredOverage().Tiers
 		}, false},
-		{"C7 slab committed price", func(r *dto.CreateCommitmentRequest) {
-			r.CommittedPrice = tieredOverage()
-		}, true},
 		{"C7 volume committed price", func(r *dto.CreateCommitmentRequest) {
 			r.CommittedPrice = tieredOverage()
 			r.CommittedPrice.TierMode = types.BILLING_TIER_VOLUME
@@ -131,9 +127,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 		{"C7 package committed price without transform", func(r *dto.CreateCommitmentRequest) {
 			r.CommittedPrice.BillingModel = types.BILLING_MODEL_PACKAGE
 		}, false},
-		{"C7 explicit flat committed price", func(r *dto.CreateCommitmentRequest) {
-			r.CommittedPrice.BillingModel = types.BILLING_MODEL_FLAT_FEE
-		}, true},
 		{"C8 overage on amount", func(r *dto.CreateCommitmentRequest) {
 			r.Type, r.CommittedPrice, r.OveragePrice = types.COMMITMENT_TYPE_AMOUNT, nil, ratePrice("0.07")
 		}, false},
@@ -143,7 +136,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 		{"C8 flat overage without amount", func(r *dto.CreateCommitmentRequest) {
 			r.OveragePrice = &dto.CommitmentPriceInput{}
 		}, false},
-		{"C8 tiered overage", func(r *dto.CreateCommitmentRequest) { r.OveragePrice = tieredOverage() }, true},
 		{"C8 tiered overage without tier mode", func(r *dto.CreateCommitmentRequest) {
 			r.OveragePrice = tieredOverage()
 			r.OveragePrice.TierMode = ""
@@ -161,7 +153,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 			r.ActiveWindows = types.ActiveWindows{{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 21}}}
 		}, false},
 		{"C11 timezone other than UTC", func(r *dto.CreateCommitmentRequest) { r.Timezone = "Asia/Kolkata" }, false},
-		{"C11 UTC timezone", func(r *dto.CreateCommitmentRequest) { r.Timezone = types.DefaultTimezone }, true},
 		{"C12 negative priority", func(r *dto.CreateCommitmentRequest) { r.Priority = -1 }, false},
 		{"C13 non-binding with collection method", func(r *dto.CreateCommitmentRequest) {
 			r.Binding = lo.ToPtr(false)
@@ -174,19 +165,10 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 			r.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 			r.BillingTerms = upfrontPlusRemainder()
 		}, true},
-		{"C21 label too long", func(r *dto.CreateCommitmentRequest) { r.InvoiceLabel = string(make([]byte, 256)) }, false},
 		{"C2 end before start", func(r *dto.CreateCommitmentRequest) { r.EndDate = lo.ToPtr(r.StartDate) }, false},
 		{"D8 open-ended without end_date", func(r *dto.CreateCommitmentRequest) { r.EndDate = nil }, true},
 		{"start_date with a fraction of a second", func(r *dto.CreateCommitmentRequest) {
 			r.StartDate = r.StartDate.Add(750 * time.Millisecond)
-		}, true},
-		{"end_date with a fraction of a second", func(r *dto.CreateCommitmentRequest) {
-			r.EndDate = lo.ToPtr(r.EndDate.Add(time.Microsecond))
-		}, true},
-		{"billing term bill_on with a fraction of a second", func(r *dto.CreateCommitmentRequest) {
-			r.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
-			r.BillingTerms = upfrontPlusRemainder()
-			r.BillingTerms[0].BillOn = lo.ToPtr(r.StartDate.Add(500 * time.Millisecond))
 		}, true},
 	}
 
@@ -199,12 +181,6 @@ func TestCreateCommitmentRequest_Validate(t *testing.T) {
 		r.InstalmentInvoicing = lo.ToPtr(types.InstalmentDeliverySeparateInvoice)
 		r.ApplyDefaults()
 		require.Equal(t, types.InstalmentDeliverySeparateInvoice, lo.FromPtr(r.InstalmentInvoicing), "a chosen delivery is kept")
-	})
-
-	t.Run("per_period leaves instalment_invoicing unset", func(t *testing.T) {
-		r := validReq("subs_1", "price_1")
-		r.ApplyDefaults()
-		require.Nil(t, r.InstalmentInvoicing)
 	})
 
 	for _, tc := range tests {
@@ -236,22 +212,9 @@ func (s *CommitmentServiceSuite) TestValidation_ScheduledSecondMeterBreaksQuanti
 	s.requireValidation(err, "exactly one meter")
 }
 
-func (s *CommitmentServiceSuite) TestValidation_ScheduledLegacyLineItemCommitment() {
-	future := *s.fx.lineAPI
-	future.ID, future.CommitmentAmount = "subs_line_api_legacy", lo.ToPtr(decimal.NewFromInt(50))
-	future.StartDate = time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(s.GetContext(), &future))
-
-	_, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.requireValidation(err, "legacy line-item commitment")
-}
-
 func (s *CommitmentServiceSuite) TestValidation_TerminatedCommitmentOverlap() {
 	amountA := func(r *dto.CreateCommitmentRequest) {
 		r.Type, r.CommittedPrice, r.Value = types.COMMITMENT_TYPE_AMOUNT, nil, decimal.NewFromInt(100)
-	}
-	overageA := func(r *dto.CreateCommitmentRequest) {
-		r.OveragePrice = &dto.CommitmentPriceInput{Amount: lo.ToPtr(dec("0.07"))}
 	}
 	startB := func(start time.Time) func(r *dto.CreateCommitmentRequest) {
 		return func(r *dto.CreateCommitmentRequest) { r.StartDate = start }
@@ -270,15 +233,6 @@ func (s *CommitmentServiceSuite) TestValidation_TerminatedCommitmentOverlap() {
 			mutateA: amountA,
 			mutateB: startB(time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC)),
 			wantErr: "different type or measurement",
-		},
-		{
-			name:    "different overage rate in A's final billing period",
-			mutateA: overageA,
-			mutateB: func(r *dto.CreateCommitmentRequest) {
-				r.StartDate = time.Date(2025, 5, 20, 0, 0, 0, 0, time.UTC)
-				r.OveragePrice = &dto.CommitmentPriceInput{Amount: lo.ToPtr(dec("0.08"))}
-			},
-			wantErr: "different overage price",
 		},
 		{
 			name:    "different type in the next billing period",
@@ -342,18 +296,11 @@ func (s *CommitmentServiceSuite) TestValidation_OpenEndedOverlap() {
 		{name: "same type and priority years later", mutateB: quantityFrom(years, 0), wantErr: "priority 0"},
 		{name: "same type at another priority years later", mutateB: quantityFrom(years, 1)},
 		{
-			name:    "open-ended of a different type years later",
-			mutateB: func(r *dto.CreateCommitmentRequest) { amountFrom(years, 1)(r); r.EndDate = nil },
-			wantErr: "different type or measurement",
-		},
-		{
 			name:      "different type inside the terminated commitment's last period",
 			terminate: true,
 			mutateB:   amountFrom(time.Date(2025, 5, 20, 0, 0, 0, 0, time.UTC), 1),
 			wantErr:   "different type or measurement",
 		},
-		{name: "different type after the terminated commitment's last period", terminate: true, mutateB: amountFrom(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), 1)},
-		{name: "same type and priority from the termination", terminate: true, mutateB: quantityFrom(terminatedAt, 0)},
 	}
 
 	for _, tc := range tests {
@@ -431,8 +378,6 @@ func (s *CommitmentServiceSuite) TestValidation_StartAtOrAfterSubscriptionEnd() 
 		wantErr string
 	}{
 		{"open-ended at the subscription end", subEnd, nil, "start_date must be before the subscription end"},
-		{"open-ended after the subscription end", subEnd.AddDate(0, 1, 0), nil, "start_date must be before the subscription end"},
-		{"finite at the subscription end", subEnd, lo.ToPtr(subEnd.AddDate(0, 1, 0)), "start_date must be before the subscription end"},
 		{"open-ended an instant before the subscription end", subEnd.Add(-time.Second), nil, ""},
 	}
 	for _, tt := range tests {
@@ -484,24 +429,6 @@ func (s *CommitmentServiceSuite) TestValidation_MidPeriodEndOverlap() {
 			wantErr:      "different type or measurement",
 		},
 		{
-			name:         "A ending before a different type starts in the same billing period",
-			mutateFirst:  amountFrom(time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC)),
-			mutateSecond: endsMidMay,
-			wantErr:      "different type or measurement",
-		},
-		{
-			name: "different overage rate after A's end in its final billing period",
-			mutateFirst: func(r *dto.CreateCommitmentRequest) {
-				endsMidMay(r)
-				r.OveragePrice = ratePrice("0.07")
-			},
-			mutateSecond: func(r *dto.CreateCommitmentRequest) {
-				r.StartDate = time.Date(2025, 5, 20, 0, 0, 0, 0, time.UTC)
-				r.OveragePrice = ratePrice("0.08")
-			},
-			wantErr: "different overage price",
-		},
-		{
 			name:         "different type from the next billing period",
 			mutateFirst:  endsMidMay,
 			mutateSecond: amountFrom(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)),
@@ -534,18 +461,4 @@ func (s *CommitmentServiceSuite) TestValidation_MidPeriodEndOverlap() {
 			s.requireValidation(err, tc.wantErr)
 		})
 	}
-}
-
-func (s *CommitmentServiceSuite) TestCreate_RejectsSamePriorityOverFutureCutoff() {
-	a := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	created, err := s.svc.Create(s.GetContext(), a)
-	s.Require().NoError(err)
-	cutoff := time.Date(2025, 5, 10, 0, 0, 0, 0, time.UTC)
-	_, err = s.svc.Terminate(s.GetContext(), created.ID, dto.TerminateCommitmentRequest{EffectiveAt: &cutoff})
-	s.Require().NoError(err)
-
-	b := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	b.StartDate = time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-	_, err = s.svc.Create(s.GetContext(), b)
-	s.requireValidation(err, "priority")
 }

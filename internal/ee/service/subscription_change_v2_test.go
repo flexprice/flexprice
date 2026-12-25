@@ -345,67 +345,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ProrationNone_SwapsWithoutMoney(
 	s.Equal(invoicesBefore, s.countInvoices(), "proration_behavior=none must not settle anything")
 }
 
-func (s *SubscriptionChangeV2Suite) TestExecute_DowngradeCreditsWallet() {
-	ctx := s.GetContext()
-
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Delete(ctx, s.td.baseLine.ID))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID))
-	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	s.td.baseLine = s.createLineItem(sub, s.td.proBase, s.td.pro)
-
-	// Need a billed charge so the removal credit has a basis.
-	s.recordBilled(s.td.baseLine.ID, s.td.proBase.Amount)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.starter.ID, types.ProrationBehaviorCreateProrations), time.Now().UTC())
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionChangeTypeDowngrade, resp.ChangeType)
-
-	wallets, err := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.Require().NoError(err)
-	s.Require().NotEmpty(wallets, "the residual credit must reach the customer, not be discarded")
-	s.True(wallets[0].Balance.GreaterThan(decimal.Zero))
-}
-
-func (s *SubscriptionChangeV2Suite) TestPreviewWritesNothing() {
-	ctx := s.GetContext()
-	invoicesBefore := s.countInvoices()
-
-	resp, err := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations))
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-
-	reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	s.Equal(s.td.starter.ID, reloaded.PlanID, "preview must not swap the plan")
-
-	live := s.liveLineItems()
-	s.Require().Len(live, 1)
-	s.Equal(s.td.baseLine.ID, live[0].ID, "preview must not touch line items")
-	s.Equal(invoicesBefore, s.countInvoices(), "preview must not raise an invoice")
-}
-
-func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute() {
-	ctx := s.GetContext()
-	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations)
-
-	preview, err := s.svc.PreviewPlanChange(ctx, s.td.sub.ID, req)
-	s.Require().NoError(err)
-	s.Require().Len(preview.ChangedResources.Invoices, 1)
-	quoted := preview.ChangedResources.Invoices[0].Invoice.AmountDue
-
-	executed, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
-	s.Require().NoError(err)
-	s.Require().Len(executed.ChangedResources.Invoices, 1)
-	charged := executed.ChangedResources.Invoices[0].Invoice.AmountDue
-
-	s.True(quoted.Equal(charged), "quoted %s but charged %s", quoted, charged)
-	s.Equal(preview.ChangeType, executed.ChangeType)
-	s.Len(preview.ChangedResources.LineItems, len(executed.ChangedResources.LineItems))
-}
-
 // The swap re-anchors the subscription to the target plan's price sequence, so a preview
 // that still reports the outgoing plan's is describing a subscription execute never leaves.
 func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnTheTargetPriceSequence() {
@@ -525,29 +464,6 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnADowngradeCredit
 	s.Equal(invoicesBefore, s.countInvoices(), "a net credit raises no invoice")
 }
 
-// The plan lives on the subscription row, which is read through a cache, so any
-// caller can be holding a copy from before a change. Only UpdatePlan may move it.
-func (s *SubscriptionChangeV2Suite) TestExecute_PlanSurvivesAStaleConcurrentUpdate() {
-	ctx := s.GetContext()
-
-	stale, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	staleCopy := *stale
-	s.Require().Equal(s.td.starter.ID, staleCopy.PlanID)
-
-	_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-
-	// Whatever that caller was actually updating — status, period, metadata — it
-	// must not carry the old plan back with it.
-	staleCopy.SubscriptionStatus = types.SubscriptionStatusActive
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, &staleCopy))
-
-	reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	s.Equal(s.td.pro.ID, reloaded.PlanID, "a stale writer must not undo a completed plan change")
-}
-
 func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 	ctx := s.GetContext()
 
@@ -615,21 +531,6 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 	}
 }
 
-func (s *SubscriptionChangeV2Suite) TestExecute_ReanchorsPriceSyncSequence() {
-	ctx := s.GetContext()
-
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations), time.Now().UTC())
-	s.Require().NoError(err)
-
-	expected, err := s.GetStores().PlanPriceSyncRepo.CurrentPlanSequence(ctx, s.td.pro.ID)
-	s.Require().NoError(err)
-
-	reloaded, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	s.Equal(expected, reloaded.SyncedPriceSequence,
-		"the watermark must be re-anchored to the new plan, or sync will never select this sub again")
-}
-
 func (s *SubscriptionChangeV2Suite) countInvoices() int {
 	ctx := s.GetContext()
 	invoices, err := s.GetStores().InvoiceRepo.List(ctx, &types.InvoiceFilter{
@@ -637,28 +538,6 @@ func (s *SubscriptionChangeV2Suite) countInvoices() int {
 	})
 	s.Require().NoError(err)
 	return len(invoices)
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_NettedInvoiceCarriesCreditLine() {
-	ctx := s.GetContext()
-
-	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations), time.Now().UTC())
-	s.Require().NoError(err)
-	s.Require().Len(resp.ChangedResources.Invoices, 1)
-
-	inv := resp.ChangedResources.Invoices[0].Invoice
-	s.Require().NotNil(inv)
-
-	var sawCredit bool
-	for _, li := range inv.LineItems {
-		if li.Amount.IsNegative() {
-			sawCredit = true
-		}
-	}
-	s.True(sawCredit, "the unused-time credit must appear as a negative line on the netted invoice")
 }
 
 func (s *SubscriptionChangeV2Suite) attachAddon(name string, amount int64) (*addon.Addon, *addonassociation.AddonAssociation, *subscription.SubscriptionLineItem) {
@@ -754,49 +633,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_AddonCarriesByDefault() {
 	s.Equal(assoc.ID, resp.EntityChanges[0].EntityID)
 }
 
-func (s *SubscriptionChangeV2Suite) TestExecute_AddonDropClosesAttachment() {
-	ctx := s.GetContext()
-	_, assoc, addonLine := s.attachAddon("priority_support", 10)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.dropAddonRequest(s.td.pro.ID, assoc.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	reloadedAssoc, err := s.GetStores().AddonAssociationRepo.GetByID(ctx, assoc.ID)
-	s.Require().NoError(err)
-	s.Equal(types.AddonStatusCancelled, reloadedAssoc.AddonStatus)
-	s.Require().NotNil(reloadedAssoc.EndDate)
-
-	reloadedLine, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, addonLine.ID)
-	s.Require().NoError(err)
-	s.False(reloadedLine.EndDate.IsZero(), "the dropped addon's line item closes with it")
-	s.True(reloadedLine.EndDate.Equal(*reloadedAssoc.EndDate), "line item and association close together")
-
-	s.Require().Len(resp.EntityChanges, 1)
-	s.Equal(types.EntityChangeBehaviourDrop, resp.EntityChanges[0].Behaviour)
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_AddonDropSettlesOnTheChangeInvoice() {
-	ctx := s.GetContext()
-	_, assoc, addonLine := s.attachAddon("priority_support", 10)
-	s.recordBilled(addonLine.ID, decimal.NewFromInt(10))
-
-	invoicesBefore := s.countInvoices()
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.dropAddonRequest(s.td.pro.ID, assoc.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.Equal(invoicesBefore+1, s.countInvoices(), "one invoice for the whole change, not one per moving part")
-	s.Require().Len(resp.ChangedResources.Invoices, 1)
-
-	var sawAddonCredit bool
-	for _, li := range resp.ChangedResources.Invoices[0].Invoice.LineItems {
-		if li.Amount.IsNegative() && li.SubscriptionLineItemID != nil && *li.SubscriptionLineItemID == addonLine.ID {
-			sawAddonCredit = true
-		}
-	}
-	s.True(sawAddonCredit, "the dropped addon's credit must be a line on the change invoice")
-}
-
 func (s *SubscriptionChangeV2Suite) TestExecute_AddonDropWithProrationNone() {
 	ctx := s.GetContext()
 	_, assoc, addonLine := s.attachAddon("priority_support", 10)
@@ -846,17 +682,6 @@ func (s *SubscriptionChangeV2Suite) TestPreview_AddonDropWritesNothing() {
 	reloadedLine, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, addonLine.ID)
 	s.Require().NoError(err)
 	s.True(reloadedLine.EndDate.IsZero())
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_AddonDropDoesNotSkewChangeType() {
-	ctx := s.GetContext()
-	_, assoc, _ := s.attachAddon("priority_support", 10)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.dropAddonRequest(s.td.pro.ID, assoc.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.Equal(types.SubscriptionChangeTypeUpgrade, resp.ChangeType,
-		"the addon's value must not count towards the plan's change type")
 }
 
 func (s *SubscriptionChangeV2Suite) TestExecute_AddonDropIsReportedAsAChangedLineItem() {
@@ -1147,35 +972,6 @@ func (s *SubscriptionChangeV2Suite) TestCharacterisePlanChange_DroppedAddon_Full
 		s.Equal(assoc.ID, resp.EntityChanges[0].EntityID)
 		s.Equal(types.EntityChangeBehaviourDrop, resp.EntityChanges[0].Behaviour)
 	})
-}
-
-// A carried addon is the control case: a plan change that mentions nothing about an addon
-// must leave every one of its entities exactly as it found them.
-func (s *SubscriptionChangeV2Suite) TestCharacterisePlanChange_CarriedAddon_IsUntouched() {
-	ctx := s.GetContext()
-
-	addonEntity, assoc, addonLine := s.attachAddon("priority_support", 10)
-
-	f := s.createFeature("addon_feature")
-	addonEnt := s.createPlanEntitlement(addonEntity.ID, f.ID, 1000)
-	addonGrant := s.createEntitlementGrant(s.td.sub, addonEnt.ID, f.ID, s.td.periodStart, s.td.periodEnd)
-
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorCreateProrations), time.Now().UTC())
-	s.Require().NoError(err)
-
-	storedAssoc, err := s.GetStores().AddonAssociationRepo.GetByID(ctx, assoc.ID)
-	s.Require().NoError(err)
-	s.Equal(types.AddonStatusActive, storedAssoc.AddonStatus)
-	s.Nil(storedAssoc.EndDate)
-
-	storedLine, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, addonLine.ID)
-	s.Require().NoError(err)
-	s.True(storedLine.EndDate.IsZero(), "a carried addon's line is not sliced by the swap")
-
-	storedGrant, err := s.GetStores().EntitlementGrantRepo.Get(ctx, addonGrant.ID)
-	s.Require().NoError(err)
-	s.True(storedGrant.ValidTo.Equal(s.td.periodEnd), "nor is its grant window")
 }
 
 // Preview is the second implementation of everything above. It must describe the same

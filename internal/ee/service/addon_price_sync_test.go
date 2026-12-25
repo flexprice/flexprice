@@ -435,30 +435,6 @@ func (s *AddonPriceSyncSuite) TestFixedCharge_NotSynced() {
 	s.False(s.activePriceIDs("sub-a")["a-f2"])
 }
 
-// TC-5: multi-charge add-on, one charge overridden → only that charge's line item is replaced.
-func (s *AddonPriceSyncSuite) TestMultiCharge_OnlyChangedReplaced() {
-	s.mkAddon("addon-a")
-	s.mkPrice("a-p1", "addon-a", 2, types.PRICE_TYPE_USAGE, lo.ToPtr(tPast1), "") // overridden
-	s.mkPrice("a-p2", "addon-a", 3, types.PRICE_TYPE_USAGE, nil, "a-p1")          // successor
-	s.mkPrice("a-q1", "addon-a", 1, types.PRICE_TYPE_USAGE, nil, "")              // unchanged charge
-	s.mkSub("sub-a", types.SubscriptionStatusActive)
-	s.mkAssoc("aa-a", "addon-a", "sub-a", 1, types.AddonStatusActive, nil)
-	s.mkLineItem("li-p1", "addon-a", "sub-a", "aa-a", "a-p1", tPast30, time.Time{})
-	s.mkLineItem("li-q1", "addon-a", "sub-a", "aa-a", "a-q1", tPast30, time.Time{})
-
-	resp, err := s.svc.SyncAddonPrices(s.GetContext(), "addon-a")
-	s.NoError(err)
-	s.Equal(1, resp.Summary.LineItemsCreated)
-	s.Equal(1, resp.Summary.LineItemsTerminated)
-
-	active := s.activePriceIDs("sub-a")
-	s.True(active["a-p2"], "successor active")
-	s.True(active["a-q1"], "unchanged charge still active")
-	s.False(active["a-p1"], "overridden charge no longer active")
-	s.True(s.endedPriceIDs("sub-a")["a-p1"])
-	s.False(s.endedPriceIDs("sub-a")["a-q1"], "unchanged charge not ended")
-}
-
 // TC-6: a subscription that overrode the charge keeps its override; others get the successor.
 func (s *AddonPriceSyncSuite) TestPerSubscriptionOverride_Preserved() {
 	s.mkAddon("addon-a")

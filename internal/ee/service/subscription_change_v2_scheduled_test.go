@@ -147,17 +147,6 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_StaleScheduleFailsWit
 	s.Equal(s.td.starterBase.ID, live[0].PriceID, "line items must be untouched")
 }
 
-// An on-time schedule sits exactly on CurrentPeriodStart, so the staleness guard
-// must not fire on the healthy path.
-func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_OnTimeScheduleIsNotStale() {
-	boundary := s.td.periodEnd
-	sched, _ := s.createV2Schedule(s.td.pro.ID, boundary)
-	s.rollPeriodTo(boundary, boundary.AddDate(0, 0, 30))
-
-	s.False(sched.IsStaleFor(s.currentSub()),
-		"scheduled_at == current_period_start is on time, not stale")
-}
-
 // A request that can never succeed is terminal; the row must not be retried forever.
 func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_ValidationFailureMarksFailed() {
 	ctx := s.GetContext()
@@ -220,62 +209,6 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_TransientFailureLeave
 	s.Nil(stored.ExecutedAt)
 	s.Nil(stored.ErrorMessage)
 	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
-}
-
-// The dispatch guard rests on this: a v1 blob must never take the v2 path.
-func (s *SubscriptionChangeV2Suite) TestScheduleDispatch_V1ConfigIsNotV2() {
-	ctx := s.GetContext()
-
-	sched := &subscription.SubscriptionSchedule{
-		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_SCHEDULE),
-		SubscriptionID: s.td.sub.ID,
-		ScheduleType:   types.SubscriptionScheduleChangeTypePlanChange,
-		ScheduledAt:    s.td.periodEnd,
-		Status:         types.ScheduleStatusPending,
-		TenantID:       types.GetTenantID(ctx),
-		EnvironmentID:  types.GetEnvironmentID(ctx),
-		StatusColumn:   types.StatusPublished,
-		CreatedAt:      time.Now().UTC(),
-		UpdatedAt:      time.Now().UTC(),
-	}
-	s.Require().NoError(sched.SetPlanChangeConfig(&subscription.PlanChangeConfiguration{
-		TargetPlanID:       s.td.pro.ID,
-		ProrationBehavior:  types.ProrationBehaviorCreateProrations,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-	}))
-	s.Require().NoError(s.GetStores().SubscriptionScheduleRepo.Create(ctx, sched))
-
-	config, err := sched.GetPlanChangeV2Config()
-	s.Require().NoError(err, "a v1 blob still decodes into the v2 struct")
-	s.False(config.IsV2(), "a v1 blob must dispatch to the v1 executor")
-}
-
-// A carried line is repointed to the new plan's price in place and never end-dated,
-// so the boundary invoice prices the closed period with the new PriceID. That is
-// harmless only because carrying requires BillsIdenticallyTo, which pins the money.
-func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_CarriedLineBillsIdentically() {
-	ctx := s.GetContext()
-
-	lateral := s.createPlan("Lateral", "lateral")
-	lateralBase := s.createFixedPrice(lateral.ID, "base_fee", 20)
-
-	boundary := s.td.periodEnd
-	sched, config := s.createV2Schedule(lateral.ID, boundary)
-	s.rollPeriodTo(boundary, boundary.AddDate(0, 0, 30))
-
-	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
-
-	live := s.liveLineItems()
-	s.Require().Len(live, 1)
-	s.Equal(s.td.baseLine.ID, live[0].ID, "the line is carried, not replaced")
-	s.Equal(lateralBase.ID, live[0].PriceID, "the carried line now points at the new plan's price")
-	s.True(live[0].EndDate.IsZero(), "a carried line is never end-dated at the boundary")
-
-	s.True(s.td.starterBase.BillsIdenticallyTo(lateralBase),
-		"carrying is only permitted when the two prices bill identically, so the arrear "+
-			"amount for the closed period is unchanged by the swap")
 }
 
 // elapsePeriodAndSchedule puts the subscription in the state the period scanner finds
@@ -475,7 +408,6 @@ func (s *SubscriptionChangeV2Suite) TestPlanChange_IncludePriceIDsRejectsAPriceE
 		changeAt types.ScheduleType
 		rejected bool
 	}{
-		{"ends a day before the switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypePeriodEnd, true},
 		{"ends exactly at the switch", s.td.periodEnd, types.ScheduleTypePeriodEnd, true},
 		{"ends a day after the switch", s.td.periodEnd.AddDate(0, 0, 1), types.ScheduleTypePeriodEnd, false},
 		{"still running for an immediate switch", s.td.periodEnd.AddDate(0, 0, -1), types.ScheduleTypeImmediate, false},

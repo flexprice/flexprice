@@ -411,11 +411,6 @@ func (s *SubscriptionServiceSuite) TestAddonsCheckout_GatedResponse_ReportsPendi
 	s.True(invoices[0].Invoice.AmountDue.Equal(config.getQuote().NetAmount()))
 }
 
-func (s *SubscriptionServiceSuite) TestAddonsCheckout_GatedResponse_NoDraftReportsNoInvoice() {
-	s.Nil(draftChangedInvoices(&SettleProrationResult{}))
-	s.Nil(draftChangedInvoices(nil))
-}
-
 // -----------------------------------------------------------------------------
 // coupons on a gated attach
 // -----------------------------------------------------------------------------

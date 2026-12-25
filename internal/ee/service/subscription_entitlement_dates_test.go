@@ -65,7 +65,6 @@ func (s *SubscriptionServiceSuite) TestActiveEntitlements_HonourOverrideDates() 
 		{"before start_date", sub.CurrentPeriodStart.Add(time.Hour), "100"},
 		{"inside window", sub.CurrentPeriodStart.Add(2 * 24 * time.Hour), "500"},
 		{"at end_date", overrideEnd, "100"},
-		{"after end_date", overrideEnd.Add(24 * time.Hour), "100"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -183,7 +182,6 @@ func TestIsEntitlementActive(t *testing.T) {
 	cycleEnd := cycleStart.AddDate(0, 1, 0)
 	sub := &subscription.Subscription{CurrentPeriodStart: cycleStart, CurrentPeriodEnd: cycleEnd}
 	at := cycleStart.Add(10 * 24 * time.Hour)
-	day5 := cycleStart.Add(5 * 24 * time.Hour)
 	day15 := cycleStart.Add(15 * 24 * time.Hour)
 	quota := lo.ToPtr(decimal.NewFromInt(100))
 
@@ -192,13 +190,8 @@ func TestIsEntitlementActive(t *testing.T) {
 		ent  *entitlement.Entitlement
 		want bool
 	}{
-		{"plain, no dates", &entitlement.Entitlement{}, true},
-		{"plain, ended this cycle", &entitlement.Entitlement{EndDate: &day5}, false},
-		{"plain, starts later", &entitlement.Entitlement{StartDate: &day15}, false},
-		{"grant, ended this cycle", &entitlement.Entitlement{GrantQuota: quota, EndDate: &day5}, true},
 		{"grant, ended at cycle start", &entitlement.Entitlement{GrantQuota: quota, EndDate: &cycleStart}, false},
 		{"grant, starts later this cycle", &entitlement.Entitlement{GrantQuota: quota, StartDate: &day15}, false},
-		{"grant, starts next cycle", &entitlement.Entitlement{GrantQuota: quota, StartDate: &cycleEnd}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

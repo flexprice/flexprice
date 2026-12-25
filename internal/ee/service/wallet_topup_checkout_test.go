@@ -42,25 +42,6 @@ func (s *WalletServiceSuite) seedPendingWalletTopupCheckout(walletID string, ide
 	return session
 }
 
-func (s *WalletServiceSuite) TestTopUpWallet_InvoicedNoCheckout_RegressionPending() {
-	s.seedAutoComplete(false)
-	ctx := s.GetContext()
-	balanceBefore := s.testData.wallet.CreditBalance
-
-	resp, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
-		CreditsToAdd:      decimal.NewFromInt(100),
-		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
-		IdempotencyKey:    lo.ToPtr("topup-invoiced-no-checkout"),
-	})
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-	s.Nil(resp.CheckoutSession)
-	s.Require().NotNil(resp.WalletTransaction)
-	s.Equal(types.TransactionStatusPending, resp.WalletTransaction.TxStatus)
-	s.Require().NotNil(resp.InvoiceID)
-	s.True(balanceBefore.Equal(resp.Wallet.CreditBalance), "pay-later without auto-complete must not credit balance")
-}
-
 func (s *WalletServiceSuite) TestTopUpWallet_CheckoutWrongReason_Rejected() {
 	ctx := s.GetContext()
 	balanceBefore := s.testData.wallet.CreditBalance

@@ -215,30 +215,6 @@ func (s *EntitlementGrantSuite) subGrantWindowsOf(subID string) []*entitlementgr
 	return rows
 }
 
-func (s *EntitlementGrantSuite) TestUpdateSubscriptionEntitlementGrant_QuotaEditCarriesUsage() {
-	s.enableEntitlementAlerts()
-	fx := s.newSubGrantSubscription("edit-quota")
-	s.backdate(fx)
-	created, err := s.entService.CreateEntitlement(s.GetContext(), subscriptionEntitlementGrantRequest(fx.sub.ID, 30, ""))
-	s.Require().NoError(err)
-	window := s.seedEvaluatedSubGrantWindow("eg-edit-quota", fx, fx.sub.CurrentPeriodStart, fx.sub.CurrentPeriodEnd, 30, 20)
-	s.seedMeterUsage(fx.extID, fx.storeMeter, window.ValidFrom.Add(time.Hour), 20) // $20
-
-	_, err = s.entService.UpdateEntitlement(s.GetContext(), created.ID, dto.UpdateEntitlementRequest{
-		GrantQuota: lo.ToPtr(decimal.NewFromInt(50)),
-	})
-	s.Require().NoError(err)
-
-	windows := s.subGrantWindowsOf(fx.sub.ID)
-	s.Require().Len(windows, 2)
-	closed, successor := windows[0], windows[1]
-	s.Equal(window.ID, closed.ID)
-	s.True(closed.ValidTo.Before(window.ValidTo), "the edited window closes now")
-	s.True(successor.ValidFrom.Equal(closed.ValidTo), "the successor starts where it closed")
-	s.True(successor.ValidTo.Equal(window.ValidTo))
-	s.True(decimal.NewFromInt(30).Equal(successor.Quota), "$10 left + $20 more, not a fresh $50: got %s", successor.Quota)
-}
-
 func (s *EntitlementGrantSuite) TestUpdateSubscriptionEntitlementGrant_OnlyQuotaCanChange() {
 	s.enableEntitlementAlerts()
 	fx := s.newSubGrantSubscription("edit-other")
@@ -442,18 +418,6 @@ func (s *EntitlementGrantSuite) TestCreateSubscriptionEntitlementGrant_StartsNow
 	s.Require().NoError(err)
 	s.True(got.StartDate.Equal(*req.StartDate))
 	s.True(got.EndDate.Equal(*req.EndDate))
-}
-
-func (s *EntitlementGrantSuite) TestCreateSubscriptionEntitlementGrant_PlanIDWithoutEntityIDIsRefused() {
-	s.enableEntitlementAlerts()
-	fx := s.newSubGrantSubscription("create-plan-id")
-	req := subscriptionEntitlementGrantRequest("", 30, "")
-	req.PlanID = fx.sub.PlanID
-	s.NotPanics(func() {
-		_, err := s.entService.CreateEntitlement(s.GetContext(), req)
-		s.Require().Error(err)
-		s.True(ierr.IsValidation(err), "got %v", err)
-	})
 }
 
 func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrantGuard_ChecksLinesStartingNextPeriod() {

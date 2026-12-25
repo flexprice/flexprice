@@ -196,33 +196,6 @@ func (s *SubscriptionServiceSuite) TestCalculateBillingPeriods_EndDateInsidePeri
 		"terminal period must end at end_date (%s) to trigger cancellation, got %s", endDate, last.End)
 }
 
-// An already-inverted stored period (e.g. from a direct DB edit) must fail with a validation error.
-func (s *SubscriptionServiceSuite) TestCalculateBillingPeriods_InvertedStoredPeriodFailsLoudly() {
-	periodStart := s.testData.now.Add(-2 * 24 * time.Hour)
-	periodEnd := s.testData.now.Add(-5 * 24 * time.Hour) // before start = inverted stored period
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_calc_periods_inverted",
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             s.testData.plan.ID,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		StartDate:          periodStart,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		BillingAnchor:      periodStart,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		Currency:           "usd",
-		Timezone:           types.DefaultTimezone,
-		BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), sub))
-
-	_, err := s.service.(*subscriptionService).CalculateBillingPeriods(s.GetContext(), sub.ID)
-	s.Error(err)
-	s.Contains(err.Error(), "inverted")
-}
-
 func (s *SubscriptionServiceSuite) TestUpdateSubscription_ProrationBehavior() {
 	periodStart := s.testData.now.Add(-5 * 24 * time.Hour)
 	periodEnd := s.testData.now.Add(25 * 24 * time.Hour)

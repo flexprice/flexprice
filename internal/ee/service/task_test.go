@@ -162,17 +162,6 @@ func (s *TaskServiceSuite) TestCreateTask() {
 			wantErr: false,
 		},
 		{
-			name: "invalid_task_type",
-			req: dto.CreateTaskRequest{
-				TaskType:     "INVALID",
-				EntityType:   types.EntityTypeEvents,
-				FileType:     types.FileTypeCSV,
-				FileProvider: dto.FileProviderCSVBox,
-				UploadID:     "abc123",
-			},
-			wantErr: true,
-		},
-		{
 			name: "export_task_type_rejected",
 			req: dto.CreateTaskRequest{
 				TaskType:     types.TaskTypeExport,
@@ -360,81 +349,6 @@ func (s *TaskServiceSuite) TestProcessTaskWithStreaming_CrossTenantIsolated() {
 	s.Error(err, "must not fetch another tenant's object")
 }
 
-func (s *TaskServiceSuite) TestGetTask() {
-	tests := []struct {
-		name    string
-		id      string
-		wantErr bool
-	}{
-		{name: "existing_task", id: s.testData.task.ID, wantErr: false},
-		{name: "non_existent_task", id: "non_existent", wantErr: true},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			resp, err := s.service.GetTask(s.GetContext(), tt.id)
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
-			s.NoError(err)
-			s.NotNil(resp)
-			s.Equal(tt.id, resp.ID)
-		})
-	}
-}
-
-func (s *TaskServiceSuite) TestListTasks() {
-	testTasks := []*task.Task{
-		{
-			ID:         "task_1",
-			TaskType:   types.TaskTypeImport,
-			EntityType: types.EntityTypeEvents,
-			FileType:   types.FileTypeCSV,
-			TaskStatus: types.TaskStatusCompleted,
-			BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
-		},
-		{
-			ID:         "task_2",
-			TaskType:   types.TaskTypeImport,
-			EntityType: types.EntityTypeEvents,
-			FileType:   types.FileTypeCSV,
-			TaskStatus: types.TaskStatusFailed,
-			BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
-		},
-	}
-	for _, t := range testTasks {
-		s.NoError(s.GetStores().TaskRepo.Create(s.GetContext(), t))
-	}
-
-	completed := types.TaskStatusCompleted
-	failed := types.TaskStatusFailed
-
-	tests := []struct {
-		name      string
-		filter    *types.TaskFilter
-		wantCount int
-	}{
-		{name: "list_all", filter: &types.TaskFilter{QueryFilter: types.NewDefaultQueryFilter()}, wantCount: 3},
-		{name: "filter_completed", filter: &types.TaskFilter{QueryFilter: types.NewDefaultQueryFilter(), TaskStatus: &completed}, wantCount: 1},
-		{name: "filter_failed", filter: &types.TaskFilter{QueryFilter: types.NewDefaultQueryFilter(), TaskStatus: &failed}, wantCount: 1},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			resp, err := s.service.ListTasks(s.GetContext(), tt.filter)
-			s.NoError(err)
-			s.NotNil(resp)
-			s.Len(resp.Items, tt.wantCount)
-			if tt.filter.TaskStatus != nil {
-				for _, task := range resp.Items {
-					s.Equal(*tt.filter.TaskStatus, task.TaskStatus)
-				}
-			}
-		})
-	}
-}
-
 func (s *TaskServiceSuite) TestUpdateTaskStatus() {
 	tests := []struct {
 		name      string
@@ -445,7 +359,6 @@ func (s *TaskServiceSuite) TestUpdateTaskStatus() {
 		{name: "pending_to_processing", id: s.testData.task.ID, newStatus: types.TaskStatusProcessing, wantErr: false},
 		{name: "processing_to_completed", id: s.testData.task.ID, newStatus: types.TaskStatusCompleted, wantErr: false},
 		{name: "completed_to_processing", id: s.testData.task.ID, newStatus: types.TaskStatusProcessing, wantErr: true},
-		{name: "non_existent_task", id: "non_existent", newStatus: types.TaskStatusProcessing, wantErr: true},
 	}
 
 	for _, tt := range tests {

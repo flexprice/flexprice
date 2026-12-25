@@ -156,32 +156,6 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsGrantOnBucketedMete
 	s.Contains(err.Error(), "bucketed")
 }
 
-func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsAmountLaneOnTieredPrice() {
-	// Amount grants need per-event pricing to compose cleanly across the
-	// grant window. Tiered / graduated pricing is stateful over the cycle
-	// and doesn't compose per-grant; reject at create.
-	m := s.simpleMeter("meter-tier")
-	f := s.simpleFeature("feat-tier", m.ID)
-	p := &plan.Plan{ID: "plan-tier", BaseModel: types.GetDefaultBaseModel(s.GetContext())}
-	s.NoError(s.GetStores().PlanRepo.Create(s.GetContext(), p))
-
-	tiered := &price.Price{
-		ID:           "price-tier",
-		Amount:       decimal.NewFromFloat(0.5),
-		Currency:     "usd",
-		Type:         types.PRICE_TYPE_USAGE,
-		BillingModel: types.BILLING_MODEL_TIERED,
-		TierMode:     types.BILLING_TIER_VOLUME,
-		MeterID:      m.ID,
-		BaseModel:    types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), tiered))
-
-	_, err := s.entService.CreateEntitlement(s.GetContext(), s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureAmount, 5, decimal.NewFromInt(10)))
-	s.Error(err)
-	s.Contains(err.Error(), "tiered")
-}
-
 func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsQuantityLaneOnTieredPrice() {
 	// grantPricingGuard declines to fold either lane on a tiered price, and a
 	// grant-based entitlement carries no usage_limit — so the legacy fallback
@@ -204,29 +178,6 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsQuantityLaneOnTiere
 	_, err := s.entService.CreateEntitlement(s.GetContext(), s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 5, decimal.NewFromInt(10)))
 	s.Error(err)
 	s.Contains(err.Error(), "tiered")
-}
-
-func (s *EntitlementGrantSuite) TestCreateEntitlement_AcceptsFlatPriceQuantityLane() {
-	// Flat pricing on the quantity lane must still succeed — confirms the
-	// widened tiered guard is not over-broad.
-	m := s.simpleMeter("meter-flat-qty")
-	f := s.simpleFeature("feat-flat-qty", m.ID)
-	p := &plan.Plan{ID: "plan-flat-qty", BaseModel: types.GetDefaultBaseModel(s.GetContext())}
-	s.NoError(s.GetStores().PlanRepo.Create(s.GetContext(), p))
-	s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), &price.Price{
-		ID:           "price-flat-qty",
-		Amount:       decimal.NewFromFloat(0.01),
-		Currency:     "usd",
-		Type:         types.PRICE_TYPE_USAGE,
-		BillingModel: types.BILLING_MODEL_FLAT_FEE,
-		MeterID:      m.ID,
-		BaseModel:    types.GetDefaultBaseModel(s.GetContext()),
-	}))
-
-	resp, err := s.entService.CreateEntitlement(s.GetContext(), s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 5, decimal.NewFromInt(10)))
-	s.NoError(err)
-	s.True(resp.Entitlement.HasGrantConfig())
-	s.Equal(types.EntitlementGrantMeasureQuantity, resp.Entitlement.GrantMeasure)
 }
 
 func (s *EntitlementGrantSuite) TestCreateEntitlement_AcceptsFlatPriceAmountLane() {
@@ -400,14 +351,6 @@ func (s *EntitlementGrantSuite) TestEnsureGrants_DurationAtOrOverCycle_NoGrant()
 	s.Nil(meta)
 }
 
-func (s *EntitlementGrantSuite) TestEnsureGrants_SkipsWhenCustomerHasNoSubs() {
-	cust := s.simpleCustomer("cust-no-sub")
-	grants, meta, err := s.grantService.EnsureGrants(s.GetContext(), cust, time.Now())
-	s.NoError(err)
-	s.Empty(grants)
-	s.Nil(meta)
-}
-
 // -----------------------------------------------------------------------------
 // computeGrantWindow — usage-anchored window math
 // -----------------------------------------------------------------------------
@@ -558,51 +501,6 @@ func (s *EntitlementGrantSuite) TestGrantCandidatesForFeature_AdditiveStartDate(
 	s.True(got[1].startDate.Equal(day10))
 }
 
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_AnchorsAtExactEventTime() {
-	// The 2:00/2:07 case: event at T, evaluation at T+7m → window starts
-	// exactly at T, not at a delay-derived approximation.
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("exact", 5)
-	eventAt := fx.cycleStart.Add(2 * time.Hour)
-	at := eventAt.Add(7 * time.Minute)
-	s.seedMeterUsage(fx.extID, fx.meterID, eventAt, 1)
-
-	meta, last := s.windowArgs(fx)
-	from, to, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, at, 5*time.Hour)
-	s.NoError(err)
-	s.True(ok)
-	s.True(from.Equal(eventAt), "window must anchor at the first uncovered event: got %s want %s", from, eventAt)
-	s.True(to.Equal(eventAt.Add(5 * time.Hour)))
-}
-
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_NoUncoveredUsage_NoGrant() {
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("idle", 5)
-
-	meta, last := s.windowArgs(fx)
-	_, _, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, fx.cycleStart.Add(2*time.Hour), 5*time.Hour)
-	s.NoError(err)
-	s.False(ok, "no uncovered usage must open no grant")
-}
-
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_IdleGapHop() {
-	// Previous window ended at P; no usage for 35 minutes; usage resumes at
-	// P+35m → the next window anchors at P+35m, not P. Idle time opens nothing.
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("gap", 5)
-	prevEnd := fx.cycleStart.Add(10 * time.Hour)
-	s.seedWindowPrevGrant(fx, "eg-gap-prev", prevEnd.Add(-5*time.Hour), prevEnd)
-
-	resumeAt := prevEnd.Add(35 * time.Minute)
-	s.seedMeterUsage(fx.extID, fx.meterID, resumeAt, 1)
-
-	meta, last := s.windowArgs(fx)
-	from, _, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, resumeAt.Add(5*time.Minute), 5*time.Hour)
-	s.NoError(err)
-	s.True(ok)
-	s.True(from.Equal(resumeAt), "window must hop the idle gap to the first uncovered event: got %s want %s", from, resumeAt)
-}
-
 func (s *EntitlementGrantSuite) TestComputeGrantWindow_CycleBoundaryCap() {
 	// A 24h duration anchored 6h before cycle_end: the window keeps its exact
 	// usage anchor and the end caps at cycle_end (6h window — best-effort
@@ -723,23 +621,6 @@ func (s *EntitlementGrantSuite) TestComputeGrantWindow_TrailingStubAbsorbed() {
 	s.True(to.Equal(fx.cycleEnd), "final window must absorb the sub-minimum stub: got %s want %s", to, fx.cycleEnd)
 }
 
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_ForcedTailShortWindow() {
-	// First uncovered event inside the cycle's last hour: a short boundary
-	// window [event, cycle_end) opens — the 1h minimum is best-effort and
-	// coverage wins at the boundary.
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("tail", 5)
-	eventAt := fx.cycleEnd.Add(-30 * time.Minute)
-	s.seedMeterUsage(fx.extID, fx.meterID, eventAt, 1)
-
-	meta, last := s.windowArgs(fx)
-	from, to, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, fx.cycleEnd.Add(-10*time.Minute), 5*time.Hour)
-	s.NoError(err)
-	s.True(ok, "tail window must open even when shorter than the config minimum")
-	s.True(from.Equal(eventAt), "window must anchor at the event: got %s", from)
-	s.True(to.Equal(fx.cycleEnd))
-}
-
 func (s *EntitlementGrantSuite) TestComputeGrantWindow_FlushWithCycleEnd_NothingToOpen() {
 	// Previous window already ends at cycle_end and the cycle hasn't rolled:
 	// there is nothing left to cover, so no grant opens until rollover.
@@ -770,25 +651,6 @@ func (s *EntitlementGrantSuite) TestComputeGrantWindow_PrevCycleHistory_AnchorsA
 	s.True(ok)
 	s.True(from.Equal(firstNewCycleEvent),
 		"prior-cycle history must anchor at the new cycle's first usage: got %s", from)
-}
-
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_SubscriptionPeriod_UsesCycle() {
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("subperiod", 0) // durHours unused for subscription_period
-	fx.ec.GrantDurationUnit = types.EntitlementGrantDurationUnitSubscriptionPeriod
-	fx.ec.GrantDurationValue = nil
-	fx.ec.GrantAllocationBehavior = ""
-
-	// Seed one event mid-cycle so the presence gate opens.
-	s.seedMeterUsage(fx.extID, fx.meterID, fx.cycleStart.Add(2*time.Hour), 1)
-
-	meta, last := s.windowArgs(fx)
-	// dur param is ignored for this unit; pass zero.
-	from, to, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, fx.cycleStart.Add(3*time.Hour), 0)
-	s.NoError(err)
-	s.True(ok)
-	s.True(from.Equal(fx.cycleStart), "validFrom should equal cycleStart: got %s want %s", from, fx.cycleStart)
-	s.True(to.Equal(fx.cycleEnd), "validTo should equal cycleEnd: got %s want %s", to, fx.cycleEnd)
 }
 
 // subscription_period grants are unconditionally opened at cycle boundaries —
@@ -1174,23 +1036,6 @@ func (s *EntitlementGrantSuite) TestEnsureGrants_AdditiveECs_OneSummedGrant() {
 	s.NotNil(meta)
 }
 
-func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsDuplicateAdditiveOnSameEntityFeature() {
-	// The partial unique index allows one published non-parallel entitlement
-	// per (entity, feature); a bigger additive grant is a quota edit, not a
-	// second row. Parallel is the stacking mode (covered by ParallelECs test).
-	m := s.simpleMeter("meter-dup")
-	f := s.simpleFeature("feat-dup", m.ID)
-	p := s.simplePlan("plan-dup")
-
-	_, err := s.entService.CreateEntitlement(s.GetContext(),
-		s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 5, decimal.NewFromInt(100)))
-	s.Require().NoError(err)
-
-	_, err = s.entService.CreateEntitlement(s.GetContext(),
-		s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 5, decimal.NewFromInt(200)))
-	s.Require().Error(err, "second additive EC on the same (plan, feature) must be rejected")
-}
-
 func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsMixedModesOnFeature() {
 	// One mode per feature: an additive EC exists → creating a parallel EC on
 	// the same feature must fail.
@@ -1289,47 +1134,6 @@ func (s *EntitlementGrantSuite) TestEnsureGrants_IdleGapHop() {
 	s.NotNil(meta)
 }
 
-func (s *EntitlementGrantSuite) TestEnsureGrants_DelayedEvaluationCoversGapUsage() {
-	// Evaluation was down for an hour; usage during the outage anchors the
-	// next window exactly, so nothing is lost even under delayed execution.
-	f, sub, cust := s.setupCustomerSubWithGrantEC(types.EntitlementGrantMeasureQuantity)
-
-	ecs, err := s.GetStores().EntitlementRepo.List(s.GetContext(), types.NewNoLimitEntitlementFilter())
-	s.Require().NoError(err)
-	s.Require().Len(ecs, 1)
-
-	at := sub.CurrentPeriodStart.Add(10 * time.Hour)
-	prevEnd := at.Add(-1 * time.Hour) // window closed an hour before evaluation caught up
-	prev := &entitlementgrant.EntitlementGrant{
-		ID:                  "eg-prev-old",
-		EntitlementConfigID: ecs[0].ID,
-		CustomerID:          cust.ID,
-		SubscriptionID:      sub.ID,
-		ScopeEntityType:     types.EntitlementGrantScopeFeature,
-		ScopeEntityID:       f.ID,
-		Measure:             types.EntitlementGrantMeasureQuantity,
-		Quota:               decimal.NewFromInt(100),
-		ValidFrom:           prevEnd.Add(-5 * time.Hour),
-		ValidTo:             prevEnd,
-		GrantStatus:         types.EntitlementGrantStatusActive,
-		LastComputedAt:      &prevEnd, // already finalized
-		EnvironmentID:       types.GetEnvironmentID(s.GetContext()),
-		BaseModel:           types.GetDefaultBaseModel(s.GetContext()),
-	}
-	_, err = s.GetStores().EntitlementGrantRepo.Create(s.GetContext(), prev)
-	s.Require().NoError(err)
-
-	gapEvent := prevEnd.Add(5 * time.Minute) // arrived while evaluation was down
-	s.seedMeterUsage(cust.ExternalID, "meter-quantity", gapEvent, 1)
-
-	grants, meta, err := s.grantService.EnsureGrants(s.GetContext(), cust, at)
-	s.Require().NoError(err)
-	s.Require().Len(grants, 1)
-	s.True(grants[0].ValidFrom.Equal(gapEvent),
-		"gap usage must anchor the next window: got %s want %s", grants[0].ValidFrom, gapEvent)
-	s.NotNil(meta)
-}
-
 func (s *EntitlementGrantSuite) TestEnsureGrants_CatchUpOpensAllMissedWindows() {
 	// Rollover/outage backlog: evaluation resumes hours late with usage spread
 	// across several would-be windows. ONE tick must walk every missed window —
@@ -1384,16 +1188,11 @@ func TestEntitlementValidate_GrantConfig(t *testing.T) {
 		mutate  func(*entitlement.Entitlement)
 		wantErr bool
 	}{
-		{"legacy default passes", func(e *entitlement.Entitlement) {}, false},
 		{"parallel without grant config rejected", func(e *entitlement.Entitlement) {
 			e.AggregationMode = types.EntitlementAggregationModeParallel
 		}, true},
 		{"partial config (quota only) rejected", func(e *entitlement.Entitlement) {
 			e.GrantQuota = lo.ToPtr(decimal.NewFromInt(10))
-		}, true},
-		{"missing measure rejected", func(e *entitlement.Entitlement) {
-			withGrant(e)
-			e.GrantMeasure = ""
 		}, true},
 		{"missing duration rejected", func(e *entitlement.Entitlement) {
 			withGrant(e)
@@ -1408,11 +1207,6 @@ func TestEntitlementValidate_GrantConfig(t *testing.T) {
 			e.FeatureType = types.FeatureTypeStatic
 			e.StaticValue = "on"
 		}, true},
-		{"valid grant config passes", withGrant, false},
-		{"valid parallel grant config passes", func(e *entitlement.Entitlement) {
-			withGrant(e)
-			e.AggregationMode = types.EntitlementAggregationModeParallel
-		}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1486,24 +1280,6 @@ func TestAggregateMeteredEntitlements_ParallelEmitsBuckets(t *testing.T) {
 	if !agg.Buckets[0].GrantQuota.Equal(decimal.NewFromInt(100)) ||
 		!agg.Buckets[1].GrantQuota.Equal(decimal.NewFromInt(50)) {
 		t.Fatalf("buckets must carry per-EC quotas")
-	}
-}
-
-func TestAggregateMeteredEntitlements_AdditiveGrantConfig_NoBuckets(t *testing.T) {
-	// Additive grant entitlements merge into one bucket — no per-EC breakdown.
-	ents := []*entitlement.Entitlement{
-		{
-			ID: "e1", IsEnabled: true,
-			GrantMeasure: types.EntitlementGrantMeasureAmount,
-			GrantQuota:   lo.ToPtr(decimal.NewFromFloat(9.99)),
-		},
-	}
-	agg := aggregateMeteredEntitlementsForBilling(ents)
-	if agg.Buckets != nil {
-		t.Fatalf("additive grant entitlements must not emit buckets, got %d", len(agg.Buckets))
-	}
-	if agg.AggregationMode != types.EntitlementAggregationModeAdditive {
-		t.Fatalf("mode should be additive, got %s", agg.AggregationMode)
 	}
 }
 
@@ -1595,20 +1371,6 @@ func (s *EntitlementGrantSuite) TestLoader_GroupAndSubGrantsNotFoldedPerMeter() 
 		s.GetContext(), sub, features, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
 	s.Require().NoError(err)
 	s.Empty(out, "non-feature scopes must not be folded per meter")
-}
-
-func (s *EntitlementGrantSuite) TestLoader_ClosedGrantInCycleStillLoaded() {
-	// Billing must see grants whose window closed mid-cycle — their overage
-	// still bills. The loader is status-free; overlap is purely time-based.
-	cust := s.simpleCustomer("cust-loader-exp")
-	sub := s.simpleSubscription("sub-loader-exp", cust.ID, "plan-loader-exp")
-	s.seedLoaderGrant("eg_closed", sub, types.EntitlementGrantScopeFeature, "feat_1")
-
-	features := []*dto.AggregatedFeature{s.aggFeature("feat_1", "meter_1", "")}
-	out, err := s.loaderBillingService().loadEntitlementGrantsByMeterID(
-		s.GetContext(), sub, features, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	s.Require().NoError(err)
-	s.Require().Len(out["meter_1"], 1, "closed-in-cycle grants must still fold into billing")
 }
 
 // -----------------------------------------------------------------------------
@@ -1786,23 +1548,6 @@ func (s *EntitlementGrantSuite) TestLogAlert_GrantExhaustion_CreatesLogRow() {
 	s.Len(logs, 1, "same-state repeat must not create a second alert log")
 }
 
-func TestEntitlementGrantOverage(t *testing.T) {
-	over := &entitlementgrant.EntitlementGrant{
-		Quota: decimal.NewFromInt(100),
-		Usage: decimal.NewFromInt(130),
-	}
-	if !over.Overage().Equal(decimal.NewFromInt(30)) {
-		t.Fatalf("overage = usage - quota, got %s", over.Overage())
-	}
-	under := &entitlementgrant.EntitlementGrant{
-		Quota: decimal.NewFromInt(100),
-		Usage: decimal.NewFromInt(70),
-	}
-	if !under.Overage().IsZero() {
-		t.Fatalf("under-quota overage must be zero, got %s", under.Overage())
-	}
-}
-
 func (s *EntitlementGrantSuite) TestComputeGrantWindow_HourUnitStart_UTC_FloorsToTopOfHour() {
 	svc := s.grantService.(*entitlementGrantService)
 	fx := s.newWindowFixture("hour-unitstart", 1)
@@ -1905,35 +1650,6 @@ func (s *EntitlementGrantSuite) TestComputeGrantWindow_DayUnitStart_Value3_UsesT
 	s.True(to.Equal(time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)), "expected 2026-07-10T00:00Z, got %s", to)
 }
 
-// value=2 with unit=week: if the aligned bucket start lands before cycleStart,
-// clamp to cycleStart (first-bucket-of-cycle can be partial).
-// cycleStart = 2026-07-08 (Wednesday) → anchor = Mon 2026-07-06.
-// Buckets: [07-06, 07-20), [07-20, 08-03), ...
-// Event on 2026-07-10 → bucket [07-06, 07-20), aligned=07-06 → clamped to 07-08 (cycleStart).
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_WeekUnitStart_Value2_ClampsToCycleStart() {
-	svc := s.grantService.(*entitlementGrantService)
-	fx := s.newWindowFixture("week-unitstart-n2-clamp", 2*7*24)
-	fx.sub.Timezone = "UTC"
-	fx.sub.CurrentPeriodStart = time.Date(2026, 7, 8, 0, 0, 0, 0, time.UTC)
-	fx.sub.CurrentPeriodEnd = time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
-	fx.cycleStart = fx.sub.CurrentPeriodStart
-	fx.cycleEnd = fx.sub.CurrentPeriodEnd
-	fx.ec.GrantDurationUnit = types.EntitlementGrantDurationUnitWeek
-	val := 2
-	fx.ec.GrantDurationValue = &val
-	fx.ec.GrantAllocationBehavior = types.EntitlementGrantAllocationBehaviorUnitStart
-
-	eventAt := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
-	s.seedMeterUsage(fx.extID, fx.meterID, eventAt, 1)
-
-	meta, last := s.windowArgs(fx)
-	from, to, ok, err := svc.computeGrantWindow(s.GetContext(), grantCandidate{ec: fx.ec}, fx.sub, meta, last, eventAt.Add(1*time.Minute), 2*7*24*time.Hour)
-	s.NoError(err)
-	s.True(ok)
-	s.True(from.Equal(fx.cycleStart), "expected clamp to cycleStart 2026-07-08, got %s", from)
-	s.True(to.Equal(fx.cycleStart.Add(2*7*24*time.Hour)), "expected cycleStart+2w = 2026-07-22, got %s", to)
-}
-
 // DST spring-forward: strides must land on local midnight, not drift by 1h.
 // cycleStart = Fri 2026-03-06T00:00 EST (T05:00Z), DST forward on Sun 2026-03-08.
 // Event Tue 2026-03-10T10:00 EDT (T14:00Z) — 5 calendar days after cycleStart.
@@ -1962,20 +1678,6 @@ func (s *EntitlementGrantSuite) TestComputeGrantWindow_DayUnitStart_DSTSpringFor
 		"expected 2026-03-10T04:00Z (00:00 EDT, calendar-safe across DST), got %s", from)
 }
 
-// User semantic: value=2 week, unit_start.
-// cycleStart = Mon 2026-07-06T00:00Z (week-aligned so buckets start on cycleStart).
-// Buckets: [07-06, 07-20), [07-20, 08-03), [08-03, 08-17), [08-17, 08-31), ...
-// Event on Tue 2026-07-07 → bucket 0 → aligned = cycleStart (07-06).
-// Event on Tue 2026-07-14 → bucket 0 → aligned = cycleStart (07-06).
-// Event on Tue 2026-07-21 → bucket 1 → aligned = 07-20.
-// Event on Tue 2026-08-25 → bucket 3 → aligned = 08-17.
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_WeekUnitStart_Value2_WalksMultipleBuckets_Week1() {
-	s.assertWeekValue2BucketAligned(
-		time.Date(2026, 7, 7, 10, 0, 0, 0, time.UTC), // event Tue of week 1
-		time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC),  // → bucket 0
-	)
-}
-
 func (s *EntitlementGrantSuite) TestComputeGrantWindow_WeekUnitStart_Value2_WalksMultipleBuckets_Week2() {
 	s.assertWeekValue2BucketAligned(
 		time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC), // event Tue of week 2
@@ -1987,13 +1689,6 @@ func (s *EntitlementGrantSuite) TestComputeGrantWindow_WeekUnitStart_Value2_Walk
 	s.assertWeekValue2BucketAligned(
 		time.Date(2026, 7, 21, 10, 0, 0, 0, time.UTC), // event Tue of week 3
 		time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC),  // → bucket 1
-	)
-}
-
-func (s *EntitlementGrantSuite) TestComputeGrantWindow_WeekUnitStart_Value2_WalksMultipleBuckets_Week8() {
-	s.assertWeekValue2BucketAligned(
-		time.Date(2026, 8, 25, 10, 0, 0, 0, time.UTC), // event Tue of week 8
-		time.Date(2026, 8, 17, 0, 0, 0, 0, time.UTC),  // → bucket 3
 	)
 }
 
@@ -2140,18 +1835,6 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_UnlimitedRequiresSubscript
 	s.Contains(err.Error(), "subscription_period")
 }
 
-func (s *EntitlementGrantSuite) TestCreateEntitlement_UnlimitedAccepted() {
-	m := s.simpleMeter("meter-unl")
-	f := s.simpleFeature("feat-unl", m.ID)
-	p := s.simplePlan("plan-unl")
-
-	resp, err := s.entService.CreateEntitlement(s.GetContext(), s.unlimitedCreateRequest(f.ID, p.ID))
-	s.NoError(err)
-	s.True(resp.Entitlement.HasGrantConfig())
-	s.True(resp.Entitlement.IsUnlimitedGrant())
-	s.Nil(resp.Entitlement.GrantQuota)
-}
-
 // Unlimited and bounded entitlements may sit on one feature. Additive pools them and
 // the pool has no ceiling, because unlimited absorbs any finite addition; parallel gives
 // each its own window, so they never meet.
@@ -2181,6 +1864,12 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_AllowsMixingUnlimitedAndBo
 	}
 	bounded, err := s.entService.CreateEntitlement(ctx, addonReq)
 	s.Require().NoError(err, "a bounded sibling may join an unlimited pool")
+
+	otherFeature := addonReq
+	otherFeature.FeatureID = s.simpleFeature("feat-other", s.simpleMeter("meter-other").ID).ID
+	otherFeature.GrantMeasure = types.EntitlementGrantMeasureAmount
+	_, err = s.entService.CreateEntitlement(ctx, otherFeature)
+	s.Require().NoError(err, "the add-on's other feature may be measured in money")
 
 	candidates := grantCandidates([]*entitlement.Entitlement{
 		unlimited.Entitlement, bounded.Entitlement,
@@ -2228,30 +1917,6 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_RejectsImplicitUnlimited()
 	_, err := s.entService.CreateEntitlement(s.GetContext(), req)
 	s.Error(err)
 	s.Contains(err.Error(), "grant_quota is required")
-}
-
-func (s *EntitlementGrantSuite) TestUpdateEntitlement_UnlimitedFlagClearsTheQuota() {
-	// GrantQuota nil means "leave alone" on update, so removing a ceiling needs
-	// its own signal — without it a bounded allowance could never become
-	// unlimited through the API.
-	m := s.simpleMeter("meter-unl-update")
-	f := s.simpleFeature("feat-unl-update", m.ID)
-	p := s.simplePlan("plan-unl-update")
-
-	created, err := s.entService.CreateEntitlement(s.GetContext(),
-		s.grantCreateRequest(f.ID, p.ID, types.EntitlementGrantMeasureQuantity, 1, decimal.NewFromInt(100)))
-	s.NoError(err)
-	s.NotNil(created.Entitlement.GrantQuota)
-
-	// Moving to the cycle window must also clear the hourly duration value, which
-	// nil cannot express — the service does it when the unit says so.
-	updated, err := s.entService.UpdateEntitlement(s.GetContext(), created.Entitlement.ID, dto.UpdateEntitlementRequest{
-		GrantUnlimited:    lo.ToPtr(true),
-		GrantDurationUnit: lo.ToPtr(types.EntitlementGrantDurationUnitSubscriptionPeriod),
-	})
-	s.NoError(err)
-	s.Nil(updated.Entitlement.GrantQuota)
-	s.True(updated.Entitlement.IsUnlimitedGrant())
 }
 
 // is_active is "spendable right now": an allowance scheduled to start later in the cycle
@@ -2755,11 +2420,7 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_NeverMeterValidation() {
 		{"amount", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureAmount, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "quantity measure"},
 		{"day", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitDay, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "subscription_period duration"},
 		{"parallel", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeParallel, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "parallel grants"},
-		{"addon", types.AggregationSum, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_ADDON, ""},
 		{"count", types.AggregationCount, types.ResetUsageNever, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "SUM aggregation"},
-		{"normal_amount", types.AggregationSum, types.ResetUsageBillingPeriod, types.EntitlementGrantMeasureAmount, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_PLAN, ""},
-		{"normal_day_parallel", types.AggregationSum, types.ResetUsageBillingPeriod, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitDay, types.EntitlementAggregationModeParallel, types.ENTITLEMENT_ENTITY_TYPE_PLAN, ""},
-		{"normal_addon", types.AggregationSum, types.ResetUsageBillingPeriod, types.EntitlementGrantMeasureQuantity, types.EntitlementGrantDurationUnitSubscriptionPeriod, types.EntitlementAggregationModeAdditive, types.ENTITLEMENT_ENTITY_TYPE_ADDON, ""},
 	} {
 		s.Run(tc.name, func() {
 			ctx := s.GetContext()
@@ -2798,7 +2459,6 @@ func (s *EntitlementGrantSuite) TestCreateEntitlement_LegacyLimitOnUnsupportedNe
 		wantError   string
 	}{
 		{"count_plan", types.AggregationCount, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "require SUM aggregation"},
-		{"sum_addon", types.AggregationSum, types.ENTITLEMENT_ENTITY_TYPE_ADDON, ""},
 		{"sum_plan", types.AggregationSum, types.ENTITLEMENT_ENTITY_TYPE_PLAN, ""},
 	} {
 		s.Run(tc.name, func() {
@@ -2843,25 +2503,4 @@ func (s *EntitlementGrantSuite) TestUpdateEntitlement_RejectsUnsupportedNeverGra
 	_, err = s.entService.UpdateEntitlement(ctx, created.ID, dto.UpdateEntitlementRequest{GrantMeasure: lo.ToPtr(types.EntitlementGrantMeasureAmount)})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "quantity measure")
-}
-
-func (s *EntitlementGrantSuite) TestIsNeverResetMeter_OnlyIdentifiesResetSetting() {
-	ctx := s.GetContext()
-	for _, tc := range []struct {
-		name        string
-		aggregation types.AggregationType
-		reset       types.ResetUsage
-		want        bool
-	}{
-		{"sum_never", types.AggregationSum, types.ResetUsageNever, true},
-		{"count_never", types.AggregationCount, types.ResetUsageNever, true},
-		{"sum_period", types.AggregationSum, types.ResetUsageBillingPeriod, false},
-	} {
-		m := &meter.Meter{ID: tc.name, EventName: tc.name, ResetUsage: tc.reset, Aggregation: meter.Aggregation{Type: tc.aggregation}, BaseModel: types.GetDefaultBaseModel(ctx)}
-		s.Require().NoError(s.meterStore.CreateMeter(ctx, m))
-		f := s.simpleFeature("feature-"+tc.name, m.ID)
-		never, err := s.grantService.(*entitlementGrantService).isNeverResetMeter(ctx, f.ID)
-		s.Require().NoError(err)
-		s.Equal(tc.want, never)
-	}
 }

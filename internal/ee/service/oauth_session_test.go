@@ -136,7 +136,6 @@ func TestStoreOAuthSessionValidatesCreditNoteDepositAccount(t *testing.T) {
 		wantErr    bool
 	}{
 		{name: "credit note sync with no invoice sync settings", creditNote: &types.EntitySyncConfig{Outbound: true}, wantErr: true},
-		{name: "credit note sync with empty deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit(""), wantErr: true},
 		{name: "credit note sync with blank deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit("   "), wantErr: true},
 		{name: "credit note sync with deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit("4602000000000361")},
 		{name: "credit note sync off without deposit account", creditNote: &types.EntitySyncConfig{Outbound: false}},

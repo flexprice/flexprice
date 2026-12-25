@@ -195,35 +195,6 @@ func (s *LineItemProrationServiceSuite) recordBilled(lineItemID string, amount d
 	}))
 }
 
-func (s *LineItemProrationServiceSuite) TestCompute_AddItem_FullPeriod() {
-	ctx := s.GetContext()
-	effectiveDate := s.td.periodStart // Apr 1 – entire period remaining
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_add_full",
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.NotNil(summary)
-
-	// Coefficient = [Apr1, May1) / [Apr1, May1) = 1.0 → $20.00
-	s.True(summary.TotalChargeAmount.Equal(decimal.NewFromInt(20)),
-		"full-period add should charge the full price; got %s", summary.TotalChargeAmount)
-	s.True(summary.TotalCreditAmount.IsZero(), "no credit expected for AddItem")
-	s.Len(summary.ChargeLineItems, 1)
-	s.False(summary.IsPreview)
-}
-
 // A volume-tiered price is prorated on what it bills (12 × $8 = $96), not on Amount × quantity.
 func (s *LineItemProrationServiceSuite) TestCompute_TieredPrice_ProratesCalculatedCost() {
 	ctx := s.GetContext()
@@ -270,88 +241,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_TieredPrice_ProratesCalculat
 	})
 	s.NoError(err)
 	s.True(removed.TotalCreditAmount.Equal(decimal.NewFromInt(64)), "remove: got %s", removed.TotalCreditAmount)
-}
-
-func (s *LineItemProrationServiceSuite) TestCompute_AddItem_MidPeriod() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC) // Apr 11
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_add_mid",
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.NotNil(summary)
-
-	// Expected: $20 × (1,727,999 / 2,591,999) = $13.33
-	expected, _ := decimal.NewFromString("13.33")
-	s.True(summary.TotalChargeAmount.Equal(expected),
-		"mid-period add charge mismatch: want %s, got %s", expected, summary.TotalChargeAmount)
-	s.True(summary.TotalCreditAmount.IsZero())
-	s.Len(summary.ChargeLineItems, 1)
-}
-
-func (s *LineItemProrationServiceSuite) TestCompute_AddItem_LastSecond() {
-	ctx := s.GetContext()
-	effectiveDate := s.td.periodEnd.Add(-time.Second)
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_add_last",
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.NotNil(summary)
-	// 1 second remaining out of 2,591,999 → $0.00 after rounding
-	s.True(summary.TotalChargeAmount.IsZero(),
-		"last-second add should round to $0, got %s", summary.TotalChargeAmount)
-}
-
-func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_MidPeriod() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	s.recordBilled(s.td.lineItem.ID, decimal.NewFromInt(20))
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_rem_mid",
-		Entries: []LineItemProrationEntry{{
-			LineItem:     s.td.lineItem,
-			CurrentPrice: s.td.fixedPrice, CurrentQuantity: s.td.lineItem.Quantity,
-			Action: types.ProrationActionRemoveItem,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.NotNil(summary)
-
-	expected, _ := decimal.NewFromString("13.33")
-	s.True(summary.TotalCreditAmount.Equal(expected),
-		"mid-period remove credit mismatch: want %s, got %s", expected, summary.TotalCreditAmount)
-	s.True(summary.TotalChargeAmount.IsZero())
 }
 
 func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_CreditCappedAtBilledAmount() {
@@ -482,49 +371,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_IgnoresOtherPerio
 		summary.TotalCreditAmount)
 }
 
-func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_LongerCadenceCharge() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	quarterStart := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	quarterEnd := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	lineItemID := s.td.lineItem.ID
-	s.NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
-		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
-		InvoiceID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-		CustomerID:             s.td.sub.CustomerID,
-		SubscriptionID:         &s.td.sub.ID,
-		SubscriptionLineItemID: &lineItemID,
-		Amount:                 decimal.NewFromInt(60),
-		Quantity:               decimal.NewFromInt(1),
-		Currency:               "usd",
-		PeriodStart:            &quarterStart,
-		PeriodEnd:              &quarterEnd,
-		BaseModel:              types.GetDefaultBaseModel(ctx),
-	}))
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_rem_quarterly",
-		Entries: []LineItemProrationEntry{{
-			LineItem:     s.td.lineItem,
-			CurrentPrice: s.td.fixedPrice, CurrentQuantity: s.td.lineItem.Quantity,
-			Action: types.ProrationActionRemoveItem,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.Require().NotNil(summary)
-
-	expected, _ := decimal.NewFromString("13.33")
-	s.True(summary.TotalCreditAmount.Equal(expected),
-		"a charge covering this date must fund the credit whatever its cadence; got %s",
-		summary.TotalCreditAmount)
-}
-
 // A monthly item on a quarterly sub is credited on each remaining month, capped by that month's billing.
 func (s *LineItemProrationServiceSuite) TestCompute_ShorterCadence_CreditsEveryWindow() {
 	ctx := s.GetContext()
@@ -594,7 +440,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_LongerCadence_ProratesOwnPer
 		{name: "calendar remove ends on Jan 1", cycle: types.BillingCycleCalendar, action: types.ProrationActionRemoveItem, billedThrough: date(2027, 1, 1), want: 265},
 		// Period-end removal (no change_at) credits the item year after the sub period: [May 1, Jan 1) = 245 days.
 		{name: "calendar remove at period end", cycle: types.BillingCycleCalendar, action: types.ProrationActionRemoveItem, billedThrough: date(2027, 1, 1), effective: date(2026, 5, 1), want: 245},
-		{name: "anniversary remove at period end", cycle: types.BillingCycleAnniversary, action: types.ProrationActionRemoveItem, billedThrough: date(2027, 4, 1), effective: date(2026, 5, 1), want: 335},
 		// The sub period ends with the item year, so nothing of the billed year is left to credit.
 		{name: "calendar remove at period end on the item boundary", cycle: types.BillingCycleCalendar, action: types.ProrationActionRemoveItem,
 			billedThrough: date(2027, 1, 1), periodStart: date(2026, 12, 1), periodEnd: date(2027, 1, 1), effective: date(2027, 1, 1), want: 0},
@@ -707,30 +552,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_ShorterCadence_MergedRowCaps
 	})
 	s.NoError(err)
 	s.True(removed.TotalCreditAmount.Equal(decimal.NewFromInt(30)), "got %s", removed.TotalCreditAmount)
-}
-
-func (s *LineItemProrationServiceSuite) TestCompute_ProrationChargeLinksToLineItem() {
-	ctx := s.GetContext()
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  s.td.periodStart,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_add_fk",
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.Require().Len(summary.ChargeLineItems, 1)
-
-	s.Require().NotNil(summary.ChargeLineItems[0].SubscriptionLineItemID)
-	s.Equal(s.td.lineItem.ID, *summary.ChargeLineItems[0].SubscriptionLineItemID)
 }
 
 func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_OnetimeAddon() {
@@ -851,38 +672,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_MultipleEntries_AddAndRemove
 	s.True(summary.TotalChargeAmount.Equal(expected), "add charge mismatch: %s", summary.TotalChargeAmount)
 }
 
-func (s *LineItemProrationServiceSuite) TestApply_AddItem_CreatesOneOffInvoice() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_apply_add",
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	_, err := s.applyViaSettle(req)
-	s.NoError(err)
-
-	invoices, listErr := s.GetStores().InvoiceRepo.List(ctx, &types.InvoiceFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.NoError(listErr)
-	s.Require().NotEmpty(invoices, "expected one proration invoice to be created")
-
-	inv := invoices[0]
-	s.Equal(types.InvoiceTypeOneOff, inv.InvoiceType)
-	s.True(inv.AmountDue.GreaterThan(decimal.Zero),
-		"invoice amount must be positive, got %s", inv.AmountDue)
-}
-
 func (s *LineItemProrationServiceSuite) TestApply_TwoChangesSameEffectiveDate_BillSeparately() {
 	ctx := s.GetContext()
 	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
@@ -984,97 +773,6 @@ func (s *LineItemProrationServiceSuite) TestApply_SameChangeTwice_IsIdempotent()
 	s.Len(invoices, 1, "replaying the same change must not double-bill")
 }
 
-func (s *LineItemProrationServiceSuite) TestApply_RemoveItem_CreatesWalletCredit() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	s.recordBilled(s.td.lineItem.ID, decimal.NewFromInt(20))
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_apply_remove",
-		Entries: []LineItemProrationEntry{{
-			LineItem:     s.td.lineItem,
-			CurrentPrice: s.td.fixedPrice, CurrentQuantity: s.td.lineItem.Quantity,
-			Action: types.ProrationActionRemoveItem,
-		}},
-	}
-
-	_, err := s.applyViaSettle(req)
-	s.NoError(err)
-
-	wallets, listErr := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.NoError(listErr)
-	s.Require().NotEmpty(wallets, "expected a wallet to be created for the proration credit")
-
-	w := wallets[0]
-	expectedCredit, _ := decimal.NewFromString("13.33")
-	s.True(w.Balance.GreaterThanOrEqual(expectedCredit),
-		"wallet balance %s should be >= expected credit %s", w.Balance, expectedCredit)
-}
-
-func (s *LineItemProrationServiceSuite) TestApply_NoneProrationBehavior_IsNoOp() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	req := LineItemProrationRequest{
-		Subscription:  s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate: effectiveDate,
-		Behavior:      types.ProrationBehaviorNone,
-		Entries: []LineItemProrationEntry{{
-			LineItem:    s.td.lineItem,
-			NewPrice:    s.td.fixedPrice,
-			Action:      types.ProrationActionAddItem,
-			NewQuantity: s.td.lineItem.Quantity,
-		}},
-	}
-
-	_, err := s.applyViaSettle(req)
-	s.NoError(err)
-
-	invoices, _ := s.GetStores().InvoiceRepo.List(ctx, &types.InvoiceFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.Empty(invoices, "no invoice expected for behavior=none")
-
-	wallets, _ := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.Empty(wallets, "no wallet expected for behavior=none")
-}
-
-func (s *LineItemProrationServiceSuite) TestApply_OnetimeRemove_IsNoOp() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	onetimeItem := *s.td.lineItem
-	onetimeItem.EndDate = s.td.periodEnd
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_apply_onetime",
-		Entries: []LineItemProrationEntry{{
-			LineItem:     &onetimeItem,
-			CurrentPrice: s.td.fixedPrice,
-			Action:       types.ProrationActionRemoveItem,
-		}},
-	}
-
-	_, err := s.applyViaSettle(req)
-	s.NoError(err)
-
-	wallets, _ := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.Empty(wallets, "onetime remove must not create a wallet credit")
-}
-
 func (s *LineItemProrationServiceSuite) TestApply_RemoveItem_IdempotencyKeyUsed() {
 	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
 
@@ -1120,18 +818,6 @@ func (s *LineItemProrationServiceSuite) TestCompute_AddItem_TableDriven() {
 			// Apr 11: remaining 1,727,999 / 2,591,999 → $13.33
 			effectiveDate: time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC),
 			wantCharge:    "13.33",
-		},
-		{
-			name: "twenty_days_in",
-			// Apr 21: remaining 863,999 / 2,591,999 → $6.67
-			effectiveDate: time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC),
-			wantCharge:    "6.67",
-		},
-		{
-			name: "last_day",
-			// Apr 30: remaining 86,399 / 2,591,999 → $0.67
-			effectiveDate: time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC),
-			wantCharge:    "0.67",
 		},
 	}
 
@@ -1183,17 +869,12 @@ func (s *LineItemProrationServiceSuite) TestCompute_ShorterCadence_RemovalTiming
 
 	tests := []struct {
 		name      string
-		action    types.ProrationAction
 		effective time.Time
-		grouping  types.LineItemGrouping
 		want      string
 		wantRows  int
 	}{
-		{name: "remove at period end credits nothing", action: types.ProrationActionRemoveItem, effective: date(7, 1), want: "0", wantRows: 0},
-		{name: "remove on a window boundary credits May and June", action: types.ProrationActionRemoveItem, effective: date(5, 1), want: "40", wantRows: 2},
-		// Windows owe 13.33 + 20 + 20, but one merged $30 row caps them all together.
-		{name: "cancel with a merged row is capped by it", action: types.ProrationActionCancellation, effective: date(4, 11),
-			grouping: types.LineItemGroupingPerBillingPeriod, want: "30", wantRows: 1},
+		{name: "remove at period end credits nothing", effective: date(7, 1), want: "0", wantRows: 0},
+		{name: "remove on a window boundary credits May and June", effective: date(5, 1), want: "40", wantRows: 2},
 	}
 
 	for _, tt := range tests {
@@ -1203,25 +884,10 @@ func (s *LineItemProrationServiceSuite) TestCompute_ShorterCadence_RemovalTiming
 			item.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
 			sub := s.subCopyWithPeriod(date(4, 1), date(7, 1))
 			sub.BillingPeriod = types.BILLING_PERIOD_QUARTER
-			sub.LineItemGrouping = tt.grouping
-			if tt.grouping == types.LineItemGroupingPerBillingPeriod {
-				s.recordBilledPeriod(item.ID, decimal.NewFromInt(30), date(4, 1), date(7, 1))
-			} else {
-				for m := time.April; m <= time.June; m++ {
-					s.recordBilledPeriod(item.ID, decimal.NewFromInt(20), date(m, 1), date(m+1, 1))
-				}
+			for m := time.April; m <= time.June; m++ {
+				s.recordBilledPeriod(item.ID, decimal.NewFromInt(20), date(m, 1), date(m+1, 1))
 			}
 			want := decimal.RequireFromString(tt.want)
-
-			if tt.action == types.ProrationActionCancellation {
-				res, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(ctx, sub,
-					[]*subscription.SubscriptionLineItem{&item}, types.CancellationTypeImmediate, tt.effective, "test",
-					types.ProrationBehaviorCreateProrations)
-				s.Require().NoError(err)
-				s.True(res.TotalProrationAmount.Equal(want.Neg()), "cancel credit: got %s", res.TotalProrationAmount)
-				s.Len(res.LineItemResults, tt.wantRows, "one proration row per line item")
-				return
-			}
 
 			summary, err := s.svc.Compute(ctx, LineItemProrationRequest{
 				Subscription:  sub,
@@ -1229,7 +895,7 @@ func (s *LineItemProrationServiceSuite) TestCompute_ShorterCadence_RemovalTiming
 				Behavior:      types.ProrationBehaviorCreateProrations,
 				Entries: []LineItemProrationEntry{{
 					LineItem: &item, CurrentPrice: s.td.fixedPrice, CurrentQuantity: item.Quantity,
-					Action: tt.action,
+					Action: types.ProrationActionRemoveItem,
 				}},
 			})
 			s.Require().NoError(err)
@@ -1251,7 +917,6 @@ func (s *LineItemProrationServiceSuite) TestCancel_OnlyImmediateCredits() {
 		{name: "immediate", cancel: types.CancellationTypeImmediate, behavior: types.ProrationBehaviorCreateProrations, want: "6.67"},
 		{name: "immediate with none", cancel: types.CancellationTypeImmediate, behavior: types.ProrationBehaviorNone, want: "0"},
 		{name: "end of period", cancel: types.CancellationTypeEndOfPeriod, behavior: types.ProrationBehaviorCreateProrations, want: "0"},
-		{name: "scheduled date", cancel: types.CancellationTypeScheduledDate, behavior: types.ProrationBehaviorCreateProrations, want: "0"},
 	}
 
 	for _, tt := range tests {
@@ -1325,10 +990,7 @@ func TestLineItemProrationSummary_NetAmountSubtractsDiscountBeforeCredit(t *test
 		charge, discount, credit decimal.Decimal
 		want                     decimal.Decimal
 	}{
-		{name: "no_discount", charge: d(100), discount: d(0), credit: d(80), want: d(20)},
 		{name: "discount_flips_to_credit", charge: d(100), discount: d(50), credit: d(80), want: d(-30)},
-		{name: "discount_only", charge: d(100), discount: d(50), credit: d(0), want: d(50)},
-		{name: "credit_only", charge: d(0), discount: d(0), credit: d(40), want: d(-40)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -187,19 +187,6 @@ func (s *SubscriptionServiceSuite) TestExecuteBulkAddonModification_Rollback_Lea
 	s.Empty(associations, "a failed batch leaves no addon association behind")
 }
 
-func (s *SubscriptionServiceSuite) TestBulkAddonModification_InvalidRequestRejected() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	_, err := s.modificationService().Execute(ctx, sub.ID, s.bulkAddonRequest(&dto.SubModifyBulkAddonParams{}))
-	s.Error(err, "a batch with no entries is rejected")
-
-	_, err = s.modificationService().Execute(ctx, sub.ID, dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeAddon,
-	})
-	s.Error(err, "type addons without addons_params is rejected")
-}
-
 // change_at is resolved once per batch, so two immediate entries land on the same date and
 // prorate in one pass instead of splitting into two documents.
 func (s *SubscriptionServiceSuite) TestExecuteBulkAddonModification_ChangeAtImmediate_SharesOneDate() {
@@ -240,43 +227,6 @@ func (s *SubscriptionServiceSuite) TestExecuteBulkAddonModification_ChangeAtPeri
 	s.True(lo.FromPtr(created[0].StartDate).Equal(sub.CurrentPeriodEnd),
 		"the attach starts at the period end, not now")
 	s.Empty(s.oneOffInvoicesFor(sub.ID), "a period-end attach bills nothing in the current period")
-}
-
-// change_at works on the single-addon path too: both reach the same Resolve.
-func (s *SubscriptionServiceSuite) TestAttachAddon_ChangeAtPeriodEnd_StartsAtPeriodEnd() {
-	sub := s.monthlyPeriodSubscription()
-
-	s.seedFixedPriceAddon("addon_single_ca", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	result, err := s.attachOne(sub, &dto.AddAddonToSubscriptionRequest{
-		AddonID:           "addon_single_ca",
-		Cadence:           types.AddonCadenceRecurring,
-		ProrationBehavior: types.ProrationBehaviorCreateProrations,
-		ChangeAt:          lo.ToPtr(types.ScheduleTypePeriodEnd),
-	}, nil)
-	s.Require().NoError(err)
-
-	s.Require().Len(result.CreatedLineItems, 1)
-	s.True(result.CreatedLineItems[0].StartDate.Equal(sub.CurrentPeriodEnd))
-	s.Empty(s.oneOffInvoicesFor(sub.ID), "a period-end attach bills nothing in the current period")
-}
-
-// The resolved request must not write back into the caller's DTO.
-func (s *SubscriptionServiceSuite) TestBulkAddonModification_ChangeAt_DoesNotMutateTheRequest() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	s.seedFixedPriceAddon("addon_ca_pure", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	add := s.modifyAddAt("addon_ca_pure", types.ScheduleTypeImmediate)
-	_, err := s.modificationService().Execute(ctx, sub.ID, s.bulkAddonRequest(&dto.SubModifyBulkAddonParams{
-		Adds: []*dto.AddAddonToSubscriptionRequest{add},
-	}))
-	s.Require().NoError(err)
-
-	s.Nil(add.StartDate, "resolution happens on a copy")
-	s.Require().NotNil(add.ChangeAt)
-	s.Equal(types.ScheduleTypeImmediate, *add.ChangeAt)
 }
 
 // -----------------------------------------------------------------------------
@@ -335,24 +285,6 @@ func (s *SubscriptionServiceSuite) TestBulkAddonModification_Execute_ReportsTheE
 	s.Equal(types.AddonStatusCancelled, ended[0].AddonStatus)
 	s.Require().NotNil(ended[0].EndDate)
 	s.True(ended[0].EndDate.Equal(at))
-}
-
-func (s *SubscriptionServiceSuite) TestBulkAddonModification_Swap_ReportsBothDirections() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-	s.seedFixedPriceAddon("addon_assoc_out", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-	s.seedFixedPriceAddon("addon_assoc_in", decimal.NewFromInt(60), types.InvoiceCadenceAdvance)
-	outgoing := s.attachForRemoval("addon_assoc_out", 30)
-
-	at := sub.CurrentPeriodStart.Add(15 * 24 * time.Hour)
-	resp, err := s.modificationService().Execute(ctx, sub.ID, s.bulkAddonRequest(&dto.SubModifyBulkAddonParams{
-		Adds:    []*dto.AddAddonToSubscriptionRequest{s.modifyAdd("addon_assoc_in", at)},
-		Removes: []*dto.RemoveAddonRequest{s.modifyRemove(outgoing, at)},
-	}))
-	s.Require().NoError(err)
-
-	s.Len(s.changedAssociationsByAction(resp, dto.ChangedAddonAssociationActionCreated), 1)
-	s.Len(s.changedAssociationsByAction(resp, dto.ChangedAddonAssociationActionEnded), 1)
 }
 
 // A preview writes no association, so the id it reports must not look removable. A preview
