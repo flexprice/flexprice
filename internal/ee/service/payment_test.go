@@ -527,6 +527,177 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 	})
 }
 
+// newForeignCustomerWallet creates a postpaid wallet owned by a customer other than the test invoice's.
+func (s *PaymentServiceSuite) newForeignCustomerWallet() *wallet.Wallet {
+	ctx := s.GetContext()
+	other := &customer.Customer{
+		ID:         "cust_wallet_owner",
+		ExternalID: "ext_cust_wallet_owner",
+		Name:       "Wallet Owner",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, other))
+
+	w := &wallet.Wallet{
+		ID:             "wallet_foreign_customer",
+		CustomerID:     other.ID,
+		Currency:       "usd",
+		Balance:        decimal.NewFromInt(100),
+		CreditBalance:  decimal.NewFromInt(100),
+		ConversionRate: decimal.NewFromInt(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, w))
+	return w
+}
+
+func (s *PaymentServiceSuite) TestCreatePayment_CreditsRejectWalletOfAnotherCustomer() {
+	ctx := s.GetContext()
+	foreignWallet := s.newForeignCustomerWallet()
+
+	destinations := map[types.PaymentDestinationType]string{
+		types.PaymentDestinationTypeInvoice:  s.testData.invoice.ID,
+		types.PaymentDestinationTypeCustomer: s.testData.customer.ID,
+	}
+	for destinationType, destinationID := range destinations {
+		s.Run(string(destinationType), func() {
+			_, err := s.service.CreatePayment(ctx, &dto.CreatePaymentRequest{
+				DestinationType:   destinationType,
+				DestinationID:     destinationID,
+				PaymentMethodType: types.PaymentMethodTypeCredits,
+				PaymentMethodID:   foreignWallet.ID,
+				Amount:            decimal.NewFromInt(40),
+				Currency:          "usd",
+				ProcessPayment:    true,
+			})
+			s.Require().Error(err)
+			s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+
+			payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{
+				QueryFilter:   types.NewNoLimitQueryFilter(),
+				DestinationID: lo.ToPtr(destinationID),
+			})
+			s.Require().NoError(err)
+			s.Empty(payments)
+		})
+	}
+
+	got, err := s.GetStores().WalletRepo.GetWalletByID(ctx, foreignWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(100).Equal(got.Balance))
+}
+
+func (s *PaymentServiceSuite) TestCreatePayment_CreditsAcceptOwnWallet() {
+	ctx := s.GetContext()
+	ownWallet := &wallet.Wallet{
+		ID:             "wallet_own_customer",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		Balance:        decimal.NewFromInt(100),
+		CreditBalance:  decimal.NewFromInt(100),
+		ConversionRate: decimal.NewFromInt(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, ownWallet))
+
+	destinations := map[types.PaymentDestinationType]string{
+		types.PaymentDestinationTypeInvoice:  s.testData.invoice.ID,
+		types.PaymentDestinationTypeCustomer: s.testData.customer.ID,
+	}
+	for destinationType, destinationID := range destinations {
+		s.Run(string(destinationType), func() {
+			resp, err := s.service.CreatePayment(ctx, &dto.CreatePaymentRequest{
+				DestinationType:   destinationType,
+				DestinationID:     destinationID,
+				PaymentMethodType: types.PaymentMethodTypeCredits,
+				PaymentMethodID:   ownWallet.ID,
+				Amount:            decimal.NewFromInt(40),
+				Currency:          "usd",
+			})
+			s.Require().NoError(err)
+			s.Equal(ownWallet.ID, resp.PaymentMethodID)
+		})
+	}
+}
+
+// A pending credits payment recorded with another customer's wallet is refused when processed.
+func (s *PaymentServiceSuite) TestProcessPayment_CreditsRejectWalletOfAnotherCustomer() {
+	ctx := s.GetContext()
+	foreignWallet := s.newForeignCustomerWallet()
+	p := s.newMetricsPayment("pay_foreign_wallet", "", types.PaymentMethodTypeCredits, types.PaymentStatusPending)
+	p.PaymentMethodID = foreignWallet.ID
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+	processed, err := s.newCreditsProcessor().ProcessPayment(ctx, p.ID)
+	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+	s.Equal(types.PaymentStatusFailed, processed.PaymentStatus)
+
+	got, err := s.GetStores().WalletRepo.GetWalletByID(ctx, foreignWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(100).Equal(got.Balance))
+
+	inv, err := s.GetStores().InvoiceRepo.Get(ctx, s.testData.invoice.ID)
+	s.Require().NoError(err)
+	s.True(inv.AmountPaid.IsZero())
+}
+
+func (s *PaymentServiceSuite) TestProcessPayment_CreditsAcceptOwnWallet() {
+	ctx := s.GetContext()
+	ownWallet := &wallet.Wallet{
+		ID:             "wallet_own_customer_process",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		ConversionRate: decimal.NewFromInt(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, ownWallet))
+	s.Require().NoError(NewWalletService(s.creditsParams()).CreditWallet(ctx, &wallet.WalletOperation{
+		WalletID:          ownWallet.ID,
+		Type:              types.TransactionTypeCredit,
+		CreditAmount:      decimal.NewFromInt(200),
+		TransactionReason: types.TransactionReasonFreeCredit,
+	}))
+	p := s.newMetricsPayment("pay_own_wallet", "", types.PaymentMethodTypeCredits, types.PaymentStatusPending)
+	p.PaymentMethodID = ownWallet.ID
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+	processed, err := s.newCreditsProcessor().ProcessPayment(ctx, p.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusSucceeded, processed.PaymentStatus)
+
+	got, err := s.GetStores().WalletRepo.GetWalletByID(ctx, ownWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(100).Equal(got.Balance))
+}
+
+func (s *PaymentServiceSuite) newCreditsProcessor() PaymentProcessorService {
+	return NewPaymentProcessorService(s.creditsParams())
+}
+
+func (s *PaymentServiceSuite) creditsParams() ServiceParams {
+	return ServiceParams{
+		Logger:           s.GetLogger(),
+		Config:           s.GetConfig(),
+		DB:               s.GetDB(),
+		PaymentRepo:      s.GetStores().PaymentRepo,
+		InvoiceRepo:      s.GetStores().InvoiceRepo,
+		CustomerRepo:     s.GetStores().CustomerRepo,
+		WalletRepo:       s.GetStores().WalletRepo,
+		TenantRepo:       s.GetStores().TenantRepo,
+		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+		SettingsRepo:     s.GetStores().SettingsRepo,
+		AlertLogsRepo:    s.GetStores().AlertLogsRepo,
+		EventPublisher:   s.GetPublisher(),
+		WebhookPublisher: s.GetWebhookPublisher(),
+	}
+}
+
 // The VAPT finding: CreatePayment previously auto-generated its idempotency key
 // from time.Now() at second precision, so a client timeout + retry produced a
 // different key, bypassed the unique constraint, and inserted a second payment
