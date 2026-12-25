@@ -67,6 +67,26 @@ func TestBuildDailyUsageQuery_SumsQtyTotal(t *testing.T) {
 	assert.Contains(t, q, "SUM(qty_total)")
 }
 
+// TestBuildDailyUsageQuery_BoundsMaxMemoryUsage proves the query
+// carries the same inline 90GB max_memory_usage bound as its sibling
+// meter_usage.go queries (AGENTS.md: every ClickHouse query bounded by 90GB).
+func TestBuildDailyUsageQuery_BoundsMaxMemoryUsage(t *testing.T) {
+	qb := NewMeterUsageQueryBuilder()
+
+	q, _ := qb.BuildDailyUsageQuery(&events.DailyUsageParams{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		MeterIDs:      []string{"m1"},
+		StartTime:     day("2026-09-01"),
+		EndTime:       day("2026-10-01"),
+		UseFinal:      true,
+	})
+
+	assert.Contains(t, q, "SETTINGS")
+	assert.Contains(t, q, "max_memory_usage = 96636764160")
+	assert.Contains(t, q, "do_not_merge_across_partitions_select_final = 1")
+}
+
 // TestBuildDailyUsageQuery_BatchesMeters proves several meters go out in one
 // query, keyed by meter in the projection. One query per line item is what made
 // a full rollup pass take hours.
@@ -142,24 +162,4 @@ func TestBuildUsageActivityQuery_SelectsRealColumns(t *testing.T) {
 	// timestamp is bounded too, or the probe scans every partition ever written.
 	assert.Contains(t, q, "timestamp >= ?")
 	assert.Len(t, args, 4)
-}
-
-// TestBuildDailyUsageQuery_BoundsMaxMemoryUsage proves the query
-// carries the same inline 90GB max_memory_usage bound as its sibling
-// meter_usage.go queries (AGENTS.md: every ClickHouse query bounded by 90GB).
-func TestBuildDailyUsageQuery_BoundsMaxMemoryUsage(t *testing.T) {
-	qb := NewMeterUsageQueryBuilder()
-
-	q, _ := qb.BuildDailyUsageQuery(&events.DailyUsageParams{
-		TenantID:      "t1",
-		EnvironmentID: "e1",
-		MeterIDs:      []string{"m1"},
-		StartTime:     day("2026-09-01"),
-		EndTime:       day("2026-10-01"),
-		UseFinal:      true,
-	})
-
-	assert.Contains(t, q, "SETTINGS")
-	assert.Contains(t, q, "max_memory_usage = 96636764160")
-	assert.Contains(t, q, "do_not_merge_across_partitions_select_final = 1")
 }
