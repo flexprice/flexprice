@@ -3267,6 +3267,10 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 		})
 	}
 
+	if err := s.setLineProducts(ctx, invReq.LineItems); err != nil {
+		return nil, err
+	}
+
 	// Create a draft invoice object for preview; ToInvoice does not resolve discounts or tax
 	inv, err := invReq.ToInvoice(ctx)
 	if err != nil {
@@ -3341,6 +3345,10 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 		invReq.LineItems = lo.Filter(invReq.LineItems, func(item dto.CreateInvoiceLineItemRequest, _ int) bool {
 			return !item.Amount.IsZero() || item.Metadata[metadataKeySubscriptionEntitlementGrantAllowance] != ""
 		})
+	}
+
+	if err := s.setLineProducts(ctx, invReq.LineItems); err != nil {
+		return nil, err
 	}
 
 	// Create a draft invoice object for preview; ToInvoice does not resolve discounts or tax
