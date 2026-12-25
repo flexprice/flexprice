@@ -224,54 +224,6 @@ func (f *TaxRateFilter) Validate() error {
 	return nil
 }
 
-// GetLimit returns the limit for the TaxRateFilter
-func (f *TaxRateFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *TaxRateFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetSort implements BaseFilter interface
-func (f *TaxRateFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *TaxRateFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
-// GetStatus implements BaseFilter interface
-func (f *TaxRateFilter) GetStatus() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetStatus()
-	}
-	return f.QueryFilter.GetStatus()
-}
-
-// GetExpand implements BaseFilter interface
-func (f *TaxRateFilter) GetExpand() Expand {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetExpand()
-	}
-	return f.QueryFilter.GetExpand()
-}
-
 // IsUnlimited implements BaseFilter interface
 func (f *TaxRateFilter) IsUnlimited() bool {
 	if f.QueryFilter == nil {

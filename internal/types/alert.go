@@ -186,22 +186,6 @@ func (f *AlertLogFilter) Validate() error {
 	return nil
 }
 
-// GetLimit implements BaseFilter interface
-func (f *AlertLogFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *AlertLogFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
 // GetExpand returns the Expand for the filter
 func (f *AlertLogFilter) GetExpand() Expand {
 	if f.Expand == nil || *f.Expand == "" {
@@ -271,54 +255,6 @@ func (f *AlertSettingsFilter) Validate() error {
 	}
 
 	return nil
-}
-
-// GetLimit implements BaseFilter interface
-func (f *AlertSettingsFilter) GetLimit() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetLimit()
-	}
-	return f.QueryFilter.GetLimit()
-}
-
-// GetOffset implements BaseFilter interface
-func (f *AlertSettingsFilter) GetOffset() int {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOffset()
-	}
-	return f.QueryFilter.GetOffset()
-}
-
-// GetStatus implements BaseFilter interface
-func (f *AlertSettingsFilter) GetStatus() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetStatus()
-	}
-	return f.QueryFilter.GetStatus()
-}
-
-// GetSort implements BaseFilter interface
-func (f *AlertSettingsFilter) GetSort() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetSort()
-	}
-	return f.QueryFilter.GetSort()
-}
-
-// GetOrder implements BaseFilter interface
-func (f *AlertSettingsFilter) GetOrder() string {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().GetOrder()
-	}
-	return f.QueryFilter.GetOrder()
-}
-
-// IsUnlimited implements BaseFilter interface
-func (f *AlertSettingsFilter) IsUnlimited() bool {
-	if f.QueryFilter == nil {
-		return NewDefaultQueryFilter().IsUnlimited()
-	}
-	return f.QueryFilter.IsUnlimited()
 }
 
 // GetExpand returns the Expand for the filter
