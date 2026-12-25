@@ -35,6 +35,10 @@ func (f *fakeARRService) CalcVersion(_ context.Context) (int, error)            
 func (f *fakeARRService) StartReplay(_ context.Context, _ time.Time) (string, bool, error) {
 	return "", false, nil
 }
+func (f *fakeARRService) StartProductCompute(ctx context.Context, productID, runID string) error {
+	return f.real.StartProductCompute(ctx, productID, runID)
+}
+
 func (f *fakeARRService) ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
 	return f.real.ListEnabledEnvironments(ctx)
 }

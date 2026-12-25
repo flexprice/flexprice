@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/ent/couponassociation"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
@@ -1729,14 +1730,27 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 				subscriptionlineitem.EntityIDEQ(scopeID),
 			),
 		)
-	case types.ARRComputeScopePrice:
+	case types.ARRComputeScopePrice, types.ARRComputeScopeProduct:
+		onPrice := subscriptionlineitem.PriceIDEQ(scopeID)
+		matchesPrice := price.ID(scopeID)
+		if scope == types.ARRComputeScopeProduct {
+			matchesPrice = price.ProductID(scopeID)
+			onPrice = func(s *sql.Selector) {
+				prices := sql.Select(price.FieldID).From(sql.Table(price.Table))
+				price.TenantID(tenantID)(prices)
+				price.EnvironmentID(envID)(prices)
+				matchesPrice(prices)
+				s.Where(sql.In(s.C(subscriptionlineitem.FieldPriceID), prices))
+			}
+		}
+
 		stored := subscription.HasLineItemsWith(
 			subscriptionlineitem.TenantID(tenantID),
 			subscriptionlineitem.EnvironmentID(envID),
 			subscriptionlineitem.Status(string(types.StatusPublished)),
-			subscriptionlineitem.PriceIDEQ(scopeID),
+			onPrice,
 		)
-		projected := matchesPlanPriceFilter(ctx, &types.SubscriptionLineItemFilter{PriceIDs: []string{scopeID}})
+		projected := matchesPlanPriceFilter(ctx, &types.SubscriptionLineItemFilter{}, matchesPrice)
 
 		query = query.Where(
 			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
@@ -1751,7 +1765,7 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 		)
 	default:
 		err := ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
-			WithHint("Scope must be customer, plan, addon, price, or environment").
+			WithHint("Scope must be customer, plan, addon, price, product, or environment").
 			Mark(ierr.ErrValidation)
 		SetSpanError(span, err)
 		return nil, err
