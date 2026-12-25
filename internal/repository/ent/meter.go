@@ -404,7 +404,7 @@ func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, id)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
 	return nil
 }
 

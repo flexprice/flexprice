@@ -328,8 +328,10 @@ func (r *featureRepository) Update(ctx context.Context, f *domainFeature.Feature
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, f.ID)
-	r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, f.ID)
+		r.deleteFeatureCacheByMeterID(ctx, f.MeterID)
+	})
 	return nil
 }
 

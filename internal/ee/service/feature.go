@@ -357,14 +357,17 @@ func (s *featureService) UpdateFeature(ctx context.Context, id string, req dto.U
 			WithHint("Only a metered feature can have a filter expression").
 			Mark(ierr.ErrValidation)
 	}
-	if hasMeter && (req.Filters != nil || req.FilterExpression != nil) {
-		meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), FilterExpression: req.FilterExpression}
-		if _, err := NewMeterService(s.MeterRepo).UpdateMeter(ctx, feature.MeterID, meterReq); err != nil {
-			return nil, err
-		}
-	}
 
-	if err := s.FeatureRepo.Update(ctx, feature); err != nil {
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if hasMeter && (req.Filters != nil || req.FilterExpression != nil) {
+			meterReq := dto.UpdateMeterRequest{Filters: lo.FromPtr(req.Filters), FilterExpression: req.FilterExpression}
+			if _, err := NewMeterService(s.MeterRepo).UpdateMeter(txCtx, feature.MeterID, meterReq); err != nil {
+				return err
+			}
+		}
+		return s.FeatureRepo.Update(txCtx, feature)
+	})
+	if err != nil {
 		return nil, err
 	}
 
