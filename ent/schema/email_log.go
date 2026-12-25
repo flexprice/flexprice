@@ -70,8 +70,9 @@ func (EmailLog) Fields() []ent.Field {
 			Immutable().
 			GoType(types.EmailTrigger("")),
 
-		// From, Reply-To and provider change only when a queued email falls back from a disconnected mailbox
-		// to the shared sender, before anything was sent.
+		// From, Reply-To and provider stay mutable: a queued email whose mailbox is disconnected before sending
+		// falls back to the shared sender in place. A new row would change the email id callers already hold and
+		// collide with the archived row on the idempotency and one-auto-email indexes.
 		field.String("from_address").
 			SchemaType(varchar("320")).
 			NotEmpty(),
@@ -93,6 +94,7 @@ func (EmailLog) Fields() []ent.Field {
 		field.Text("subject").
 			Immutable(),
 
+		// Mutable for the shared-sender fallback, like from_address.
 		field.String("provider").
 			SchemaType(varchar("20")).
 			NotEmpty().
