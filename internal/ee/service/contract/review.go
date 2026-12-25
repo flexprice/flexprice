@@ -621,8 +621,8 @@ func (c *contractIngestService) revenueLines(r *extraction.Result, doc *reviewDo
 
 // chargePromises proposes one fixed promise per charge, for the charge's product and its value over the term:
 // a one-time charge on its delivery date (else the contract start), any other straight-line over the period it
-// states (a start with an end or months), else over the months it states or the term, counted from the contract
-// start. Each is named for what the charge promises, else its product.
+// states (a start with an end or months, or up to the contract's end), else over the months it states or the term,
+// counted from the contract start. Each is named for what the charge promises, else its product.
 func (c *contractIngestService) chargePromises(r *extraction.Result, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct, productNames map[string]string) []dto.ContractReviewPromise {
 	months, _ := c.parseInt(r.Term.TermMonths.Value)
 	contractStart, contractEnd := r.Term.EffectiveDate.Value, ""
@@ -657,6 +657,8 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, ch.ServiceEnd.Value
 			case startOK && monthsOK:
 				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, types.AddMonthsClamped(start, n).AddDate(0, 0, -1).Format(dateLayout)
+			case startOK && contractEnd != "" && ch.ServiceStart.Value != contractStart:
+				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, contractEnd
 			case monthsOK:
 				p.ServiceDuration, p.ServiceDurationUnit = c.duration(n)
 			case termOK:

@@ -164,6 +164,37 @@ func TestSaveReviewStep_FourStages(t *testing.T) {
 		Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-01-10"}, got.Revenue[0])
 }
 
+func TestSaveReviewStep_RevenueFollowsTheServiceStart(t *testing.T) {
+	straightLine := func(change dto.ContractReviewPromise) dto.ContractReviewPromise {
+		change.Recognition = types.RecognitionMethodStraightLine
+		return change
+	}
+	year := straightLine(dto.ContractReviewPromise{ServiceDuration: 1, ServiceDurationUnit: types.ContractServiceDurationYear})
+	tests := []struct {
+		name   string
+		values map[string]string
+		want   dto.ContractReviewPromise
+	}{
+		{"no start", map[string]string{"charges[0].service_start": ""}, year},
+		{"the contract's own start", nil, year},
+		{"a later start", map[string]string{"charges[0].service_start": "2026-12-01"},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-10-31"})},
+		{"a later start with months", map[string]string{"charges[0].service_start": "2026-12-01", "charges[0].service_months": "3"},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-02-28"})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			f.extractor.out.Result.Charges[0].ServiceEnd = missing()
+			id := extractedContract(t, ctx, f)
+			got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Values: tt.values})
+			require.NoError(t, err)
+			require.Equal(t, tt.want, f.svc.revenueTiming(got.Revenue[0]))
+		})
+	}
+}
+
 func TestSaveReviewStep_RevenueKeepsOnlyChanges(t *testing.T) {
 	platform := dto.ContractReviewPromise{Source: "charges[0]", Value: "184000.00", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}
 	tests := []struct {
