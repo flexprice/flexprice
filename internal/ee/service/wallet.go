@@ -2059,6 +2059,7 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 	if req.AutoTopup != nil {
 		// Preserve existing fields so ent validator still gets required values
 		current := existing.AutoTopup
+		wasEnabled := current != nil && lo.FromPtr(current.Enabled)
 		if current == nil {
 			current = &types.AutoTopup{}
 		}
@@ -2079,6 +2080,15 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 				current.Cooldown = nil
 			} else {
 				current.Cooldown = req.AutoTopup.Cooldown
+			}
+		}
+		if current.Enabled != nil && *current.Enabled {
+			// Running legacy configs already run direct.
+			if wasEnabled && current.Invoicing == nil {
+				current.Invoicing = new(false)
+			}
+			if err := current.Validate(); err != nil {
+				return nil, err
 			}
 		}
 		existing.AutoTopup = current
@@ -4533,6 +4543,14 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 
 	if w.AutoTopup == nil || w.AutoTopup.Enabled == nil || !*w.AutoTopup.Enabled {
 		s.Logger.Debug(ctx, "auto top-up not enabled, skipping",
+			"wallet_id", w.ID,
+		)
+		return nil
+	}
+
+	// Rows saved before update validation existed.
+	if w.AutoTopup.Threshold == nil || w.AutoTopup.Amount == nil {
+		s.Logger.Info(ctx, "auto top-up missing threshold or amount, skipping",
 			"wallet_id", w.ID,
 		)
 		return nil

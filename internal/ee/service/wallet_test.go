@@ -3276,6 +3276,112 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_CooldownZeroClears() {
 	s.Nil(updated.AutoTopup.Cooldown, "omitting cooldown must not restore a cleared cooldown")
 }
 
+func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAutoTopup() {
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name          string
+		existing      *types.AutoTopup
+		autoTopup     *types.AutoTopup
+		wantErr       bool
+		wantInvoicing *bool
+	}{
+		{
+			name:      "enabled without threshold and amount",
+			autoTopup: &types.AutoTopup{Enabled: new(true)},
+			wantErr:   true,
+		},
+		{
+			name:      "disabled without threshold and amount",
+			autoTopup: &types.AutoTopup{Enabled: new(false)},
+		},
+		{
+			name: "zero amount",
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.Zero),
+				Invoicing: new(false),
+			},
+			wantErr: true,
+		},
+		{
+			name: "new config without invoicing",
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.NewFromInt(25)),
+			},
+			wantErr: true,
+		},
+		{
+			name:     "legacy config without invoicing defaults to direct",
+			existing: &types.AutoTopup{Enabled: new(true)},
+			autoTopup: &types.AutoTopup{
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.NewFromInt(25)),
+			},
+			wantInvoicing: new(false),
+		},
+		{
+			name:     "disabled stub without invoicing requires invoicing on enable",
+			existing: &types.AutoTopup{Enabled: new(false)},
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.NewFromInt(25)),
+			},
+			wantErr: true,
+		},
+		{
+			name: "enabled with complete config",
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(20)),
+				Amount:    new(decimal.NewFromInt(30)),
+				Invoicing: new(true),
+			},
+			wantInvoicing: new(true),
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.wallet.AutoTopup = tt.existing
+			s.NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, s.wallet.ID, s.wallet))
+
+			_, err := s.svc().UpdateWallet(ctx, s.wallet.ID, &dto.UpdateWalletRequest{AutoTopup: tt.autoTopup})
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err))
+				return
+			}
+			s.NoError(err)
+
+			w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.wallet.ID)
+			s.NoError(err)
+			s.Require().NotNil(w.AutoTopup)
+			s.Equal(tt.autoTopup.Threshold, w.AutoTopup.Threshold)
+			s.Equal(tt.autoTopup.Amount, w.AutoTopup.Amount)
+			s.Equal(tt.wantInvoicing, w.AutoTopup.Invoicing)
+		})
+	}
+}
+
+func (s *WalletAutoTopupDirectSuite) TestTriggerAutoTopup_SkipsIncompleteStoredConfig() {
+	ctx := s.GetContext()
+	s.wallet.AutoTopup = &types.AutoTopup{Enabled: new(true)}
+	s.NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, s.wallet.ID, s.wallet))
+
+	s.NotPanics(func() {
+		s.NoError(s.svc().triggerAutoTopup(ctx, s.wallet, decimal.NewFromInt(5), ""))
+	})
+	s.Equal(0, s.countCompletedAutoTopupTxns())
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.wallet.ID)
+	s.NoError(err)
+	s.True(w.CreditBalance.Equal(decimal.NewFromInt(5)))
+}
+
 func (s *WalletAutoTopupDirectSuite) TestDirect_WithCooldown_OneShotPerWindow() {
 	ctx := s.GetContext()
 	s.wallet.AutoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
