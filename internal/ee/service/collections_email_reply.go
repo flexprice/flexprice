@@ -104,13 +104,13 @@ func (s *reminderService) recordSentReply(ctx context.Context, log *emaillog.Ema
 			return err
 		}
 		// Its copy from the mailbox may have been recorded first; this log is the message now.
-		if err := s.EmailLogRepo.SupersedeMailboxCopy(txCtx, threadID, providerMessageID, log.FromAddress); err != nil {
+		if err := supersedeMailboxCopy(txCtx, s.ServiceParams, threadID, providerMessageID, log.FromAddress); err != nil {
 			return err
 		}
 		if err := s.EmailLogRepo.Update(txCtx, sent); err != nil {
 			return err
 		}
-		if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
+		if err := touchThread(txCtx, s.ServiceParams, threadID, sentAt); err != nil {
 			return err
 		}
 		// Its own copy is superseded above, so a mailbox answer held while it was sending is the merchant's and applies
@@ -189,15 +189,14 @@ type replyThread struct {
 }
 
 func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, threadID string) (*replyThread, error) {
-	target, err := s.EmailThreadRepo.GetReplyTarget(ctx, invoiceID, threadID)
+	thread, latest, err := replyTarget(ctx, s.ServiceParams, invoiceID, threadID)
 	if err != nil {
 		return nil, err
 	}
-	latest := target.Message
 	result := replyThread{
-		connectionID:     lo.FromPtr(target.Thread.ConnectionID),
-		providerThreadID: target.Thread.ProviderThreadID,
-		subject:          lo.FromPtr(target.Thread.Subject),
+		connectionID:     lo.FromPtr(thread.ConnectionID),
+		providerThreadID: thread.ProviderThreadID,
+		subject:          lo.FromPtr(thread.Subject),
 		answeredID:       latest.ID,
 		replyToMessageID: lo.FromPtr(latest.ProviderMessageID),
 		recipient:        latest.FromAddress,
@@ -246,7 +245,7 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 		// Its echo, if it arrived while an uncertain send was running, was held for it and applies now, unless the
 		// customer wrote after the message it answered.
 		if uncertain {
-			newer, err := s.EmailThreadRepo.InboundSince(txCtx, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
+			newer, err := inboundSince(txCtx, s.ServiceParams, threadID, lo.FromPtr(log.AnsweredEmailLogID), log.FromAddress)
 			if err != nil || newer {
 				return err
 			}
@@ -271,7 +270,7 @@ func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Cli
 	var sendErr error
 	sent := false
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, connectionID, s.EncryptionService.Hash(grantID))
+		live, err := mailboxHoldsGrant(txCtx, s.ServiceParams, connectionID, s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}

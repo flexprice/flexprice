@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/mail"
+	"sort"
 	"strconv"
 	"time"
 
@@ -117,7 +118,7 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	}
 	// Archiving the mailbox waits for this share lock, so a send that starts after an archive or reconnect is deferred;
 	// the next dispatch falls back or uses the new grant.
-	live, err := s.ConnectionRepo.HoldsGrantForShare(ctx, send.conn.ID, s.EncryptionService.Hash(grantID))
+	live, err := mailboxHoldsGrant(ctx, s.ServiceParams, send.conn.ID, s.EncryptionService.Hash(grantID), false)
 	if err != nil {
 		return err
 	}
@@ -127,7 +128,11 @@ func (s *emailNotificationService) sendFromMailboxLocked(ctx context.Context, id
 	send.email.IdempotencyKey = mailboxSendKey(cur)
 	if a.res, a.sendErr = client.Send(ctx, grantID, send.email, ""); a.sendErr != nil {
 		next := *cur
-		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, mailboxFailureMarks(cur, a.sendErr))
+		marks, retryAt := mailboxFailureMarks(cur, a.sendErr)
+		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, marks)
+		if retryAt != nil {
+			next.NextAttemptAt = retryAt
+		}
 		return s.EmailLogRepo.Update(ctx, &next)
 	}
 	a.sent = true
@@ -183,7 +188,7 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 			return err
 		}
 		// Its copy from the mailbox may have been recorded first, when the send joined a thread already recorded.
-		if err := s.EmailLogRepo.SupersedeMailboxCopy(ctx, threadID, res.ProviderMessageID, bareAddress(cur.FromAddress)); err != nil {
+		if err := supersedeMailboxCopy(ctx, s.ServiceParams, threadID, res.ProviderMessageID, bareAddress(cur.FromAddress)); err != nil {
 			return err
 		}
 		attachments := lo.Map(send.composed.attachments, func(a email.Attachment, _ int) string { return a.Filename })
@@ -193,14 +198,14 @@ func (s *emailNotificationService) recordMailboxSend(ctx context.Context, cur *e
 		if send.resumed && res.ProviderThreadID != "" {
 			// Saved with the sent status: replies may already be in the thread, and are read from the mailbox until
 			// that succeeds (reconcileMailboxThread).
-			b = b.WithMetadata(emailMetaUnrecordedThread, res.ProviderThreadID)
+			b = b.WithPendingProviderThread(res.ProviderThreadID)
 		}
 	}
 	if err := s.EmailLogRepo.Update(ctx, b.Build()); err != nil || threadID == "" {
 		return err
 	}
 	// A copy superseded above may have counted as the merchant's answer; the email replacing it never does.
-	return s.EmailThreadRepo.RecomputeReplyState(ctx, threadID, bareAddress(cur.FromAddress))
+	return recomputeReplyState(ctx, s.ServiceParams, threadID, bareAddress(cur.FromAddress))
 }
 
 // openMailboxThread records the dunning thread a mailbox email started, or moves on the one it was sent into.
@@ -244,7 +249,7 @@ func (s *emailNotificationService) recordAfterFailedRecording(ctx context.Contex
 			WithSentAt(clock.Now()).WithDeliveryStatus(types.EmailDeliveryStatusSent)
 		if cur.EntityType == types.SystemEntityTypeInvoice && res.ProviderThreadID != "" {
 			// The customer's reply lands in this provider thread; the webhook records the thread from it.
-			b = b.WithMetadata(emailMetaUnrecordedThread, res.ProviderThreadID)
+			b = b.WithPendingProviderThread(res.ProviderThreadID)
 		}
 		return b.Build()
 	})
@@ -288,17 +293,18 @@ func mailboxKeyExpired(e *emaillog.EmailLog) bool {
 // mailboxFailureMarks records what a failed send means for the next attempt. A 429 sent nothing: the next attempt
 // gets a new key, after the wait Nylas asked for. Any other failure may have reached Nylas, so the email is marked as
 // possibly sent: it is only ever retried from this mailbox under the same key, never moved to the shared sender.
-func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) types.Metadata {
+// It returns the metadata to merge and, after a 429, when the next attempt may run.
+func mailboxFailureMarks(cur *emaillog.EmailLog, sendErr error) (types.Metadata, *time.Time) {
 	if !nylas.IsRateLimited(sendErr) {
-		return types.Metadata{emailMetaSendUncertain: "true"}
+		return types.Metadata{emailMetaSendUncertain: "true"}, nil
 	}
 	prev, _ := strconv.Atoi(cur.Metadata[emailMetaSendAttempt])
+	retryAt := clock.Now().Add(mailboxRetryDelay(sendErr, prev+1))
 	return types.Metadata{
-		emailMetaSendAttempt:    strconv.Itoa(prev + 1),
-		emailMetaRetryNotBefore: clock.Now().Add(mailboxRetryDelay(sendErr, prev+1)).UTC().Format(time.RFC3339),
-		emailMetaKeyFirstUsed:   "", // the next attempt uses a new key
-		emailMetaKeyGrant:       "",
-	}
+		emailMetaSendAttempt:  strconv.Itoa(prev + 1),
+		emailMetaKeyFirstUsed: "", // the next attempt uses a new key
+		emailMetaKeyGrant:     "",
+	}, &retryAt
 }
 
 // Without a Retry-After, a rate-limited mailbox send waits 30s, doubling per attempt up to 30 minutes.
@@ -328,8 +334,44 @@ var errSenderSwitched = errors.New("email moved to the shared sender")
 
 // mailboxBackingOff reports a mailbox email still inside its rate-limit wait.
 func mailboxBackingOff(e *emaillog.EmailLog) bool {
-	at, err := time.Parse(time.RFC3339, e.Metadata[emailMetaRetryNotBefore])
-	return err == nil && clock.Now().Before(at)
+	return e.NextAttemptAt != nil && clock.Now().Before(*e.NextAttemptAt)
+}
+
+// queuedForDispatch returns up to limit queued emails of the environment in ctx, manual sends first, then oldest first:
+// ListQueued's batch, plus mailbox emails waiting out a rate limit whose mailbox is no longer usable, so they fall
+// back to the shared sender at once rather than after the wait.
+func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit int) ([]*emaillog.EmailLog, error) {
+	ready, err := s.EmailLogRepo.ListQueued(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	mailboxes, err := s.ConnectionRepo.List(ctx, &types.ConnectionFilter{ProviderType: types.SecretProviderNylas})
+	if err != nil {
+		return nil, err
+	}
+	usable := lo.FilterMap(mailboxes, func(c *connection.Connection, _ int) (string, bool) {
+		return c.ID, metadataString(c.Metadata, "sender_status") != "reauth_required"
+	})
+	now := clock.Now()
+	stranded, err := s.EmailLogRepo.List(ctx, &types.EmailLogFilter{
+		QueryFilter:      &types.QueryFilter{Limit: lo.ToPtr(limit), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr(types.OrderAsc)},
+		TimeRangeFilter:  &types.TimeRangeFilter{StartTime: lo.ToPtr(now.Add(-24 * time.Hour))},
+		DeliveryStatuses: []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued},
+		RetryWaitingAt:   &now, ExcludeConnectionIDs: usable,
+	})
+	if err != nil {
+		return nil, err
+	}
+	queued := lo.UniqBy(append(ready, stranded...), func(e *emaillog.EmailLog) string { return e.ID })
+	queued = lo.Reject(queued, func(e *emaillog.EmailLog, _ int) bool { return e.TemplateKey == types.EmailTemplateDunningReply })
+	sort.SliceStable(queued, func(i, j int) bool {
+		mi, mj := queued[i].Trigger == types.EmailTriggerManual, queued[j].Trigger == types.EmailTriggerManual
+		if mi != mj {
+			return mi
+		}
+		return queued[i].CreatedAt.Before(queued[j].CreatedAt)
+	})
+	return lo.Slice(queued, 0, limit), nil
 }
 
 // fallBackIfMailboxUnusable checks the queued mailbox before anything is sent. When it is disconnected or Nylas is
@@ -371,7 +413,7 @@ func (s *emailNotificationService) fallBackIfMailboxUnusable(ctx context.Context
 		next.Metadata = lo.Assign(types.Metadata{}, cur.Metadata, types.Metadata{emailMetaMailboxFallback: reason})
 		next.ConnectionID = nil
 		moved, switched = &next, true
-		return s.EmailLogRepo.SwitchSender(txCtx, &next)
+		return s.EmailLogRepo.Update(txCtx, &next)
 	})
 	if err != nil {
 		return e, err

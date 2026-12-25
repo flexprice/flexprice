@@ -16,8 +16,8 @@ import (
 )
 
 // The dunning conversation lives in email_threads (one per provider conversation about an invoice, EmailThreadRepo)
-// and the email logs placed in them, sent or received (EmailLogRepo). Every write runs in the caller's transaction,
-// after lockInvoiceConversation.
+// and the email logs placed in them, sent or received (EmailLogRepo); collections_email_conversation.go composes it.
+// Every write runs in the caller's transaction, after lockInvoiceConversation.
 
 // Metadata keys on an email log sent from a connected mailbox, which its connection_id names.
 const (
@@ -33,13 +33,6 @@ const (
 	emailMetaKeyFirstUsed = "nylas_key_first_used_at"
 	// emailMetaKeyGrant is the hash of the grant the current key was first sent through; Nylas keys are per grant.
 	emailMetaKeyGrant = "nylas_key_grant_hash"
-	// emailMetaRetryNotBefore holds when a rate-limited mailbox email may be tried again (RFC 3339).
-	emailMetaRetryNotBefore = "nylas_retry_not_before"
-	// emailMetaUnrecordedThread is the provider thread of a sent mailbox email not yet fully recorded: its thread
-	// failed to record, or a resumed send may have replies in the mailbox. Cleared by reconcileMailboxThread.
-	emailMetaUnrecordedThread = "nylas_unrecorded_thread"
-	// emailMetaUnrecordedCursor is the page of the marked thread to read next, so a long thread resumes where it stopped.
-	emailMetaUnrecordedCursor = "nylas_unrecorded_cursor"
 	// emailMetaReconcileFailedAt is when reconciling the marked thread last failed; writing it requeues the email.
 	emailMetaReconcileFailedAt = "nylas_reconcile_failed_at"
 )
@@ -56,7 +49,7 @@ func lockInvoiceConversation(ctx context.Context, p ServiceParams, invoiceID str
 // lockThreadInvoice takes the conversation lock of the invoice a thread belongs to, before the thread or its messages
 // are written.
 func lockThreadInvoice(ctx context.Context, p ServiceParams, threadID string) error {
-	invoiceID, err := p.EmailThreadRepo.GetInvoiceID(ctx, threadID)
+	invoiceID, err := threadInvoiceID(ctx, p, threadID)
 	if err != nil {
 		return err
 	}
@@ -76,17 +69,17 @@ func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.Em
 	if invoiceSettled(inv) {
 		t.ThreadStatus = types.EmailThreadStatusClosed
 	}
-	return p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
+	return upsertProviderThread(ctx, p, t)
 }
 
 // closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it. Every path that
 // settles an owed invoice calls it in the transaction of its invoice update, without the conversation lock
-// (emailthread.Repository.CloseForEntity).
+// (closeEntityThreads).
 func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
 	if !invoiceSettled(inv) {
 		return nil
 	}
-	return p.EmailThreadRepo.CloseForEntity(ctx, types.SystemEntityTypeInvoice, inv.ID)
+	return closeEntityThreads(ctx, p, types.SystemEntityTypeInvoice, inv.ID)
 }
 
 // invoiceSettled reports whether nothing is left to collect: a gateway can report SUCCEEDED for a partial payment.

@@ -840,6 +840,16 @@ type ConnectionFilter struct {
 	ProviderType  SecretProvider     `json:"provider_type,omitempty" form:"provider_type" validate:"omitempty"`
 	// BillingEntityID keeps only connections owned by this billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id" validate:"omitempty"`
+
+	// The fields below are set by services only; requests never bind them.
+
+	// ExcludeConnectionIDs leaves these connections out.
+	ExcludeConnectionIDs []string `json:"-" form:"-"`
+	// GrantHash keeps connections whose metadata holds this grant hash.
+	GrantHash string `json:"-" form:"-"`
+	// AcrossTenants drops the tenant and environment scope. It is the cross-tenant exception of the root AGENTS.md,
+	// only for finding a Nylas grant's holders; every follow-up runs scoped to each holder's tenant and environment.
+	AcrossTenants bool `json:"-" form:"-"`
 }
 
 // NewConnectionFilter creates a new ConnectionFilter with default values

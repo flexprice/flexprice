@@ -66,7 +66,7 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 	}
 	queues := make([][]*emaillog.EmailLog, 0, len(envs))
 	for _, env := range envs {
-		queued, err := s.EmailLogRepo.ListQueued(types.WithForceWriter(envContext(ctx, env.TenantID, env.EnvironmentID)), emailDispatchBatchSize)
+		queued, err := s.queuedForDispatch(types.WithForceWriter(envContext(ctx, env.TenantID, env.EnvironmentID)), emailDispatchBatchSize)
 		if err != nil {
 			return nil, err
 		}

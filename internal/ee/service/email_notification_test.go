@@ -70,9 +70,9 @@ func TestMailboxRetryDelay(t *testing.T) {
 	assert.Equal(t, 30*time.Minute, mailboxRetryDelay(asked, 20), "capped")
 
 	now := time.Now().UTC()
-	e := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaRetryNotBefore: now.Add(time.Minute).Format(time.RFC3339)}}
+	e := &emaillog.EmailLog{NextAttemptAt: lo.ToPtr(now.Add(time.Minute))}
 	assert.True(t, mailboxBackingOff(e))
-	e.Metadata[emailMetaRetryNotBefore] = now.Add(-time.Minute).Format(time.RFC3339)
+	e.NextAttemptAt = lo.ToPtr(now.Add(-time.Minute))
 	assert.False(t, mailboxBackingOff(e))
 	assert.False(t, mailboxBackingOff(&emaillog.EmailLog{Metadata: types.Metadata{}}))
 }
@@ -242,16 +242,16 @@ func TestMailboxFailureMarks(t *testing.T) {
 	require.True(t, nylas.IsRateLimited(rateLimited))
 
 	cur := &emaillog.EmailLog{Metadata: types.Metadata{emailMetaSendAttempt: "2"}}
-	marks := mailboxFailureMarks(cur, rateLimited)
+	marks, retryAt := mailboxFailureMarks(cur, rateLimited)
 	assert.Equal(t, "3", marks[emailMetaSendAttempt], "a 429 sent nothing: the next attempt gets a new key")
-	notBefore, err := time.Parse(time.RFC3339, marks[emailMetaRetryNotBefore])
-	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now().Add(2*time.Hour), notBefore, time.Minute, "Nylas's full Retry-After, not capped")
+	require.NotNil(t, retryAt)
+	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAt, time.Minute, "Nylas's full Retry-After, not capped")
 	assert.Empty(t, marks[emailMetaSendUncertain])
 
-	marks = mailboxFailureMarks(cur, errors.New("connection reset"))
+	marks, retryAt = mailboxFailureMarks(cur, errors.New("connection reset"))
 	assert.Equal(t, "true", marks[emailMetaSendUncertain], "any other failure may have sent the email")
 	assert.Empty(t, marks[emailMetaSendAttempt])
+	assert.Nil(t, retryAt, "the email is retried under the same key, without a wait")
 }
 
 func TestMailboxKeyExpired(t *testing.T) {

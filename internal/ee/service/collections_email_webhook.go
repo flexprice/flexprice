@@ -9,7 +9,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
-	"github.com/flexprice/flexprice/internal/domain/emailthread"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -140,7 +139,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		live, err := s.ConnectionRepo.HoldsGrantForShare(txCtx, lo.FromPtr(row.ConnectionID), s.EncryptionService.Hash(grantID))
+		live, err := mailboxHoldsGrant(txCtx, s.ServiceParams, lo.FromPtr(row.ConnectionID), s.EncryptionService.Hash(grantID), false)
 		if err != nil {
 			return err
 		}
@@ -151,13 +150,13 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
 			return err
 		}
-		id, isNew, err := s.EmailLogRepo.RecordThreadMessage(txCtx, row)
+		id, isNew, err := recordThreadMessage(txCtx, s.ServiceParams, row)
 		if err != nil {
 			return err
 		}
 		recorded = isNew
 		if isNew {
-			if err := s.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, sentAt); err != nil {
+			if err := touchThread(txCtx, s.ServiceParams, threadID, sentAt); err != nil {
 				return err
 			}
 		}
@@ -167,7 +166,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		}
 		if !recorded && outbound {
 			// Seen before, outside Sent; now filed there, it is the merchant's answer after all.
-			if recorded, err = s.EmailLogRepo.MarkMessageSent(txCtx, threadID, providerMessageID, mailbox); err != nil {
+			if recorded, err = markMessageSent(txCtx, s.ServiceParams, threadID, providerMessageID, mailbox); err != nil {
 				return err
 			}
 		}
@@ -191,16 +190,16 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 			return err
 		}
 		if held {
-			if err := s.EmailLogRepo.SetAnswerHeld(ctx, threadID, id, true); err != nil {
+			if err := setAnswerHeld(ctx, s.ServiceParams, threadID, id, true); err != nil {
 				return err
 			}
 		}
 	}
-	return s.EmailThreadRepo.RecomputeReplyState(ctx, threadID, mailbox)
+	return recomputeReplyState(ctx, s.ServiceParams, threadID, mailbox)
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
-func nylasMessageRow(match *emailthread.GrantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
+func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Message) *emaillog.EmailLog {
 	from, fromName := "", ""
 	if len(msg.From) > 0 {
 		from, fromName = strings.ToLower(msg.From[0].Email), msg.From[0].Name
@@ -251,9 +250,12 @@ func asMailboxMessage(row *emaillog.EmailLog, mailbox string) {
 
 // findNylasThread finds the live dunning thread of a grant's provider thread, or nil when the message is not part
 // of one. The grant is matched by its hash, since connections store the grant id encrypted.
-// The repository reads the writer: a thread committed moments ago may not have reached a replica yet.
-func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*emailthread.GrantThreadMatch, error) {
-	matches, err := s.EmailThreadRepo.FindByGrant(ctx, s.EncryptionService.Hash(grantID), providerThreadID)
+func (s *reminderService) findNylasThread(ctx context.Context, grantID, providerThreadID string) (*grantThreadMatch, error) {
+	mailboxes, err := grantHolders(ctx, s.ServiceParams, s.EncryptionService.Hash(grantID))
+	if err != nil {
+		return nil, err
+	}
+	matches, err := grantThreads(ctx, s.ServiceParams, mailboxes, providerThreadID)
 	if err != nil || len(matches) == 0 {
 		return nil, err
 	}
@@ -274,7 +276,7 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 		return nil
 	}
 	grantHash := s.EncryptionService.Hash(grantID)
-	holders, err := s.ConnectionRepo.ListGrantHolders(ctx, grantHash)
+	holders, err := grantHolders(ctx, s.ServiceParams, grantHash)
 	if err != nil {
 		return err
 	}
@@ -282,12 +284,12 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 	for _, h := range holders {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, h.TenantID), h.EnvironmentID)
 		err := s.DB.WithTx(envCtx, func(txCtx context.Context) error {
-			return s.markConnectionDisconnected(txCtx, h.ConnectionID, grantHash)
+			return s.markConnectionDisconnected(txCtx, h.ID, grantHash)
 		})
 		if err == nil {
 			continue
 		}
-		s.Logger.Error(envCtx, "could not mark a mailbox of an expired grant disconnected", "error", err, "connection_id", h.ConnectionID)
+		s.Logger.Error(envCtx, "could not mark a mailbox of an expired grant disconnected", "error", err, "connection_id", h.ID)
 		if firstErr == nil {
 			firstErr = err
 		}
@@ -299,7 +301,7 @@ func (s *reminderService) markGrantDisconnected(ctx context.Context, grantID str
 // notification named. The row is locked and the grant re-checked first, so a reconnect that installed a new grant
 // meanwhile is neither undone nor marked disconnected.
 func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, grantHash string) error {
-	held, err := s.ConnectionRepo.HoldsGrantForUpdate(ctx, id, grantHash)
+	held, err := mailboxHoldsGrant(ctx, s.ServiceParams, id, grantHash, true)
 	if err != nil || !held {
 		return err
 	}
@@ -307,7 +309,7 @@ func (s *reminderService) markConnectionDisconnected(ctx context.Context, id, gr
 	if err != nil {
 		return err
 	}
-	if err := s.ConnectionRepo.PatchMetadata(ctx, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
+	if err := patchMailboxMetadata(ctx, s.ServiceParams, conn, map[string]interface{}{"sender_status": "reauth_required"}, nil); err != nil {
 		return err
 	}
 	s.Logger.Info(ctx, "mailbox grant disconnected", "connection_id", id)
@@ -322,15 +324,15 @@ const consoleReplyWindow = 10 * time.Minute
 func consoleAnswerHeld(ctx context.Context, p ServiceParams, threadID, mailbox string) (bool, error) {
 	// A console reply is in flight while queued within the window; one whose send ended uncertain is not, as its echo
 	// is the only confirmation it will get.
-	inFlight, err := p.EmailLogRepo.ConsoleReplyInFlight(ctx, threadID, consoleReplyWindow)
-	if err != nil || inFlight {
-		return inFlight, err
+	inFlight, err := queuedConsoleReplies(ctx, p, threadID, consoleReplyWindow, false)
+	if err != nil || len(inFlight) > 0 {
+		return len(inFlight) > 0, err
 	}
-	answered, uncertain, err := p.EmailLogRepo.UncertainConsoleAnswer(ctx, threadID, consoleReplyWindow)
-	if err != nil || !uncertain {
+	uncertain, err := queuedConsoleReplies(ctx, p, threadID, consoleReplyWindow, true)
+	if err != nil || len(uncertain) == 0 {
 		return false, err
 	}
-	return p.EmailThreadRepo.InboundSince(ctx, threadID, answered, mailbox)
+	return inboundSince(ctx, p, threadID, lo.FromPtr(uncertain[0].AnsweredEmailLogID), mailbox)
 }
 
 // settleAnswerHeldForConsoleReply releases a mailbox answer held by console replies, then recomputes the reply state:
@@ -350,19 +352,19 @@ func settleAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threa
 				return err
 			}
 		}
-		return p.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, mailbox)
+		return recomputeReplyState(txCtx, p, threadID, mailbox)
 	})
 }
 
 // releaseAnswerHeldForConsoleReply releases the thread's newest message but recorded console replies when it is a
 // mailbox answer recorded once the chain of console replies ending at queuedAt began.
 func releaseAnswerHeldForConsoleReply(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time) error {
-	latest, err := p.EmailThreadRepo.LatestUnrecordedMessage(ctx, threadID, mailbox, queuedAt, consoleReplyWindow)
+	latest, err := latestUnrecordedMessage(ctx, p, threadID, mailbox, queuedAt, consoleReplyWindow)
 	if err != nil {
 		return err
 	}
-	if latest == nil || latest.Direction != types.EmailDirectionOutbound || !latest.AfterChain {
+	if latest == nil || latest.direction != types.EmailDirectionOutbound || !latest.afterChain {
 		return nil
 	}
-	return p.EmailLogRepo.SetAnswerHeld(ctx, threadID, latest.ID, false)
+	return setAnswerHeld(ctx, p, threadID, latest.id, false)
 }

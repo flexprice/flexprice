@@ -70,16 +70,20 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 	if err := p.DB.LockWithWait(ctx, postgres.LockRequest{Key: "nylas_mailbox:" + tenantID + ":" + envID + ":" + address}); err != nil {
 		return err
 	}
-	existing, err := p.ConnectionRepo.FindPublishedMailbox(ctx, address)
-	if ierr.IsNotFound(err) {
-		return nil
-	}
+	// Read from the database, not the cached published list, so a mailbox connected moments ago is seen.
+	mailboxes, err := p.ConnectionRepo.List(ctx, &types.ConnectionFilter{ProviderType: types.SecretProviderNylas})
 	if err != nil {
 		return err
 	}
+	existing, found := lo.Find(mailboxes, func(c *connection.Connection) bool {
+		return strings.EqualFold(metadataString(c.Metadata, "email_address"), address)
+	})
+	if !found {
+		return nil
+	}
 	return ierr.NewError("mailbox already connected").
 		WithHint("This mailbox is already connected in this environment").
-		WithReportableDetails(map[string]any{"existing_connection_id": existing}).
+		WithReportableDetails(map[string]any{"existing_connection_id": existing.ID}).
 		Mark(ierr.ErrAlreadyExists)
 }
 

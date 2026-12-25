@@ -53,7 +53,7 @@ LEFT JOIN (
 ) cs ON cs.entity_id = i.id`
 
 // conversationColumnsSQL is what both conversation joins aggregate over threads t. A customer reply is an inbound
-// message not from the thread's mailbox, as RecomputeReplyState counts it: an unconfirmed mailbox copy is stored inbound.
+// message not from the thread's mailbox, as the service's recomputeReplyState counts it: an unconfirmed mailbox copy is stored inbound.
 const conversationColumnsSQL = `count(m.id) FILTER (WHERE ` + customerReplySQL + `) AS reply_count,
          max(m.sent_at) FILTER (WHERE ` + customerReplySQL + `) AS last_reply_at,
          (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)

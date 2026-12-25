@@ -14,15 +14,15 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		return nil, err
 	}
 
-	threads, err := s.EmailThreadRepo.ListByInvoice(ctx, invoiceID)
+	threads, err := listInvoiceThreads(ctx, s.ServiceParams, invoiceID)
 	if err != nil {
 		return nil, err
 	}
 
 	resp := &dto.EmailThreadsResponse{Threads: make([]dto.EmailThreadResponse, 0, len(threads))}
 	for _, t := range threads {
-		thread := threadResponse(t.Thread)
-		for _, m := range t.Messages {
+		thread := threadResponse(t.thread)
+		for _, m := range t.messages {
 			thread.Messages = append(thread.Messages, messageResponse(m))
 		}
 		resp.Threads = append(resp.Threads, thread)

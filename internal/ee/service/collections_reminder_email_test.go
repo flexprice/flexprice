@@ -529,7 +529,7 @@ func queueForMailbox(ctx context.Context, t *testing.T, f *reminderFixture, shar
 	if sharedReplyTo != "" {
 		e.Metadata[emailMetaSharedReplyTo] = sharedReplyTo
 	}
-	require.NoError(t, f.logs.SwitchSender(ctx, e))
+	require.NoError(t, f.logs.Update(ctx, e))
 	return e
 }
 
@@ -699,7 +699,7 @@ func TestReminderEmail_MailboxEmailWithAnUnfinishedSendNeverMovesToTheSharedSend
 func TestReminderEmail_MailboxLostDuringARateLimitWaitFallsBackAtOnce(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	e := queueForMailbox(ctx, t, f, "billing@flex.test")
-	e.Metadata[emailMetaRetryNotBefore] = time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	e.NextAttemptAt = lo.ToPtr(time.Now().Add(2 * time.Hour).UTC())
 	require.NoError(t, f.logs.Update(ctx, e))
 
 	require.Equal(t, 1, f.dispatch(t, ctx).Sent, "the shared sender does not wait out the lost mailbox's rate limit")

@@ -1557,20 +1557,20 @@ func (s *InvoiceServiceSuite) owedInvoiceWithThread(ctx context.Context) string 
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
-	_, err := s.GetStores().EmailThreadRepo.UpsertForProviderThread(ctx, &emailthread.EmailThread{
+	_, err := upsertProviderThread(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo}, &emailthread.EmailThread{
 		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_THREAD), EntityType: types.SystemEntityTypeInvoice, EntityID: inv.ID,
 		ConnectionID: lo.ToPtr("conn_1"), Provider: types.EmailProviderNylas, ProviderThreadID: "pthread-" + inv.ID,
-		ThreadStatus: types.EmailThreadStatusOpen,
+		ThreadStatus: types.EmailThreadStatusOpen, LastMessageAt: lo.ToPtr(time.Now().UTC()),
 	})
 	s.Require().NoError(err)
 	return inv.ID
 }
 
 func (s *InvoiceServiceSuite) threadStatus(ctx context.Context, invoiceID string) types.EmailThreadStatus {
-	threads, err := s.GetStores().EmailThreadRepo.ListByInvoice(ctx, invoiceID)
+	threads, err := listInvoiceThreads(ctx, ServiceParams{EmailThreadRepo: s.GetStores().EmailThreadRepo, EmailLogRepo: s.GetStores().EmailLogRepo}, invoiceID)
 	s.Require().NoError(err)
 	s.Require().Len(threads, 1)
-	return threads[0].Thread.ThreadStatus
+	return threads[0].thread.ThreadStatus
 }
 
 func (s *InvoiceServiceSuite) TestUpdatePaymentStatusWithPayments() {
