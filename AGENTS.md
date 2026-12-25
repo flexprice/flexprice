@@ -150,7 +150,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
 - Before you push: the `self-review` skill, then `make check-changed` with `LINT_BASE` set to the PR target ref (see the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
-- CI runs the full suite, loglint and the agent-docs check on every pull request, and changed-line checks on every PR except releases into `main`. Stacked PRs compare against their immediate base.
+- CI runs the full suite, loglint and the agent-docs check on every pull request, the race detector after a merge into `develop` or `main`, and changed-line checks on every PR except releases into `main`. Stacked PRs compare against their immediate base.
 
 ## Pull requests
 

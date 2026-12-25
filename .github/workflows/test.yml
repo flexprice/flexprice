@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its run. A push to develop or main gets
+# a group of its own, because each one saves the cache pull requests use.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Run Tests
@@ -19,24 +25,39 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: '1.27.2'
-          cache: true
-
-      - name: Install dependencies
-        run: go mod download
+        id: go
+        uses: ./.github/actions/setup-go
 
       - name: Run Tests
-        run: |
-          make test-coverage
+        run: make test
 
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - name: Save the build for pull requests
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          files: ./coverage.out
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.cache-key }}
+
+  race:
+    name: Race detector
+    # Race builds share nothing with the cached ones and take several times as
+    # long, so they run after the merge. make check-changed still runs the
+    # changed packages with -race before a push.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+
+      - name: Run Tests with the race detector
+        run: make test-race
 
   lint:
     name: Run Loglint
@@ -50,13 +71,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: '1.27.2'
-          cache: true
-
-      - name: Install dependencies
-        run: go mod download
+        uses: ./.github/actions/setup-go
 
       - name: Run loglint
         run: make lint-ci
@@ -73,15 +88,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: '1.27.2'
-          cache: true
-
-      - name: Install dependencies
-        run: go mod download
+        uses: ./.github/actions/setup-go
 
       - name: Lint tool tests
         run: cd tools/lint && go test -count=1 ./...
@@ -101,18 +111,21 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: '1.27.2'
-          cache: true
+        uses: ./.github/actions/setup-go
 
-      - name: golangci-lint
+      - name: Install golangci-lint
         uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
         with:
           version: v2.15.0
-          args: --new-from-merge-base=${{ github.event.pull_request.base.sha }} ./internal/... ./cmd/...
+          install-only: true
+
+      - name: golangci-lint on the changed packages
+        env:
+          LINT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: make lint-go GOLANGCI_LINT=golangci-lint
 
   e2eprobe:
     name: e2eprobe module tests

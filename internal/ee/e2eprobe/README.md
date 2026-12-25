@@ -333,7 +333,7 @@ history behind the bundle across pod reschedules.
 ## Module boundary
 
 The probe is its own Go module (`internal/ee/e2eprobe/go.mod`). It depends on
-the public SDK and not on the server, so the server's `make test`, coverage
+the public SDK and not on the server, so the server's `make test`
 and lint targets never run it, and its image builds from this directory alone.
 `make test-e2eprobe` (or `go test -C internal/ee/e2eprobe -race ./...`) runs
 its tests; CI runs them in their own job. Keep it that way: when a scenario
