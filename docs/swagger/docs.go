@@ -3909,7 +3909,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
+                "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3932,6 +3932,9 @@ const docTemplate = `{
                     {
                         "enum": [
                             "overview",
+                            "products",
+                            "invoicing",
+                            "revenue",
                             "customer",
                             "charges",
                             "promises",
@@ -3980,6 +3983,60 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/validations": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to list what still stops an uploaded contract from being created from its saved review, for every stage at once. Empty when it can be created, and once it is.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract validations",
+                "operationId": "getContractValidations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractValidationsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/costs": {
@@ -26155,8 +26212,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason is exact_name, lookup_key or similar_name.",
-                    "type": "string"
+                    "$ref": "#/definitions/types.ContractProductMatchReason"
                 }
             }
         },
@@ -26173,8 +26229,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "description": "Status is matched, possible, new or unavailable.",
-                    "type": "string"
+                    "$ref": "#/definitions/types.ContractProductMatchStatus"
                 }
             }
         },
@@ -26258,7 +26313,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "step": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.ContractReviewStep"
                 }
             }
         },
@@ -26269,10 +26324,14 @@ const docTemplate = `{
             ],
             "properties": {
                 "choice": {
-                    "type": "string",
                     "enum": [
                         "existing",
                         "new"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ContractReviewChoice"
+                        }
                     ]
                 },
                 "customer_id": {
@@ -26287,11 +26346,19 @@ const docTemplate = `{
             ],
             "properties": {
                 "choice": {
-                    "type": "string",
                     "enum": [
                         "existing",
                         "new"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ContractReviewChoice"
+                        }
                     ]
+                },
+                "name": {
+                    "description": "Name is a new product's name.",
+                    "type": "string"
                 },
                 "product_id": {
                     "type": "string"
@@ -26300,11 +26367,6 @@ const docTemplate = `{
         },
         "ContractReviewPromise": {
             "type": "object",
-            "required": [
-                "kind",
-                "recognition",
-                "value"
-            ],
             "properties": {
                 "delivery_date": {
                     "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
@@ -26313,9 +26375,13 @@ const docTemplate = `{
                 },
                 "kind": {
                     "description": "Kind is fixed; only fixed promises count towards the contract value.",
-                    "type": "string",
                     "enum": [
                         "fixed"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ContractPromiseKind"
+                        }
                     ]
                 },
                 "name": {
@@ -26331,10 +26397,14 @@ const docTemplate = `{
                 },
                 "recognition": {
                     "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
-                    "type": "string",
                     "enum": [
                         "straight_line",
                         "point_in_time"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.RecognitionMethod"
+                        }
                     ]
                 },
                 "service_duration": {
@@ -26342,11 +26412,15 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "service_duration_unit": {
-                    "type": "string",
                     "enum": [
                         "day",
                         "month",
                         "year"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ContractServiceDurationUnit"
+                        }
                     ]
                 },
                 "service_end": {
@@ -26363,7 +26437,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "value": {
-                    "description": "Value is a plain decimal in the contract's currency.",
+                    "description": "Value is a plain decimal in the contract's currency; empty when it was cleared.",
                     "type": "string"
                 }
             }
@@ -26372,7 +26446,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "checks": {
-                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "description": "Checks are what does not add up across the contract.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ContractReviewCheck"
@@ -26420,11 +26494,59 @@ const docTemplate = `{
                 "result": {
                     "$ref": "#/definitions/extraction.Result"
                 },
+                "revenue": {
+                    "description": "Revenue has one line per billed product: Ferry AI's, with the reviewer's changes from the revenue step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
+                },
                 "suggested_promises": {
                     "description": "SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ContractReviewPromise"
+                    }
+                }
+            }
+        },
+        "ContractValidation": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is the term it is about, e.g. charges[0].amount, or the product, e.g. charges[0].",
+                    "type": "string"
+                },
+                "stage": {
+                    "description": "Stage is the review stage that fixes it.",
+                    "type": "string",
+                    "enum": [
+                        "overview",
+                        "products",
+                        "invoicing",
+                        "revenue"
+                    ]
+                },
+                "type": {
+                    "description": "Type is needs_review for a value to confirm or change, or invalid for one creation would refuse.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ContractValidationType"
+                        }
+                    ]
+                }
+            }
+        },
+        "ContractValidationsResponse": {
+            "type": "object",
+            "properties": {
+                "validations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractValidation"
                     }
                 }
             }
@@ -35324,21 +35446,21 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "add_charges": {
-                    "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
+                    "description": "AddCharges appends a blank charge of each kind after the existing ones; products step only.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/types.ContractChargeKind"
                     }
                 },
                 "confirmed": {
-                    "description": "Confirmed replaces the step's confirmed term paths; omit it to keep them.",
+                    "description": "Confirmed adds to the confirmed term paths.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "customer": {
-                    "description": "Customer is the customer decision, saved on the customer step only.",
+                    "description": "Customer is the customer decision, saved on the overview step only.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/ContractReviewCustomer"
@@ -35346,21 +35468,21 @@ const docTemplate = `{
                     ]
                 },
                 "products": {
-                    "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; charges step only.\nOmit it to keep them.",
+                    "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; products step only.\nOmit it to keep them.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/ContractReviewProduct"
                     }
                 },
                 "promises": {
-                    "description": "Promises replaces the performance obligations; promises step only. Omit it to keep them.",
+                    "description": "Promises are the revenue lines the reviewer changed, each naming its product in source; revenue step only. They\nreplace the earlier changes; omit it to keep them. An amount or timing left out keeps following its product.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ContractReviewPromise"
                     }
                 },
                 "removed_charges": {
-                    "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; charges step only. Omit it to keep them.",
+                    "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; products step only. Omit it to keep them.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -41104,6 +41226,10 @@ const docTemplate = `{
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
+                "product_id": {
+                    "description": "ProductID is the one existing product the charge's name matched when the contract was read.",
+                    "type": "string"
+                },
                 "promise_name": {
                     "description": "PromiseName is what the customer is promised for the charge.",
                     "allOf": [
@@ -41289,7 +41415,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.ContractCustomerMatchStatus"
                 },
                 "steps": {
                     "type": "integer"
@@ -41436,9 +41562,6 @@ const docTemplate = `{
                 },
                 "term": {
                     "$ref": "#/definitions/extraction.ContractTerm"
-                },
-                "to_check": {
-                    "$ref": "#/definitions/extraction.ToCheck"
                 }
             }
         },
@@ -41488,29 +41611,6 @@ const docTemplate = `{
                 },
                 "up_to": {
                     "type": "string"
-                }
-            }
-        },
-        "extraction.ToCheck": {
-            "type": "object",
-            "properties": {
-                "charges": {
-                    "type": "integer"
-                },
-                "customer": {
-                    "type": "integer"
-                },
-                "overview": {
-                    "type": "integer"
-                },
-                "promises": {
-                    "type": "integer"
-                },
-                "terms": {
-                    "type": "integer"
-                },
-                "total": {
-                    "type": "integer"
                 }
             }
         },
@@ -43433,9 +43533,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
+                7200000000000,
                 604800000000000,
-                7200000000000
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -43446,9 +43546,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -49148,6 +49248,23 @@ const docTemplate = `{
                 "ContractChargeKindOneTime"
             ]
         },
+        "types.ContractCustomerMatchStatus": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "existing",
+                "possible",
+                "new",
+                "unavailable"
+            ],
+            "x-enum-varnames": [
+                "ContractCustomerMatchPending",
+                "ContractCustomerMatchExisting",
+                "ContractCustomerMatchPossible",
+                "ContractCustomerMatchNew",
+                "ContractCustomerMatchUnavailable"
+            ]
+        },
         "types.ContractDocument": {
             "type": "object",
             "properties": {
@@ -49181,6 +49298,101 @@ const docTemplate = `{
                 "ContractExtractionStatusProcessing",
                 "ContractExtractionStatusCompleted",
                 "ContractExtractionStatusFailed"
+            ]
+        },
+        "types.ContractProductMatchReason": {
+            "type": "string",
+            "enum": [
+                "exact_name",
+                "lookup_key",
+                "similar_name"
+            ],
+            "x-enum-varnames": [
+                "ContractProductMatchReasonExactName",
+                "ContractProductMatchReasonLookupKey",
+                "ContractProductMatchReasonSimilarName"
+            ]
+        },
+        "types.ContractProductMatchStatus": {
+            "type": "string",
+            "enum": [
+                "matched",
+                "possible",
+                "new",
+                "unavailable"
+            ],
+            "x-enum-varnames": [
+                "ContractProductMatchMatched",
+                "ContractProductMatchPossible",
+                "ContractProductMatchNew",
+                "ContractProductMatchUnavailable"
+            ]
+        },
+        "types.ContractPromiseKind": {
+            "type": "string",
+            "enum": [
+                "fixed"
+            ],
+            "x-enum-varnames": [
+                "ContractPromiseKindFixed"
+            ]
+        },
+        "types.ContractReviewChoice": {
+            "type": "string",
+            "enum": [
+                "existing",
+                "new"
+            ],
+            "x-enum-varnames": [
+                "ContractReviewChoiceExisting",
+                "ContractReviewChoiceNew"
+            ]
+        },
+        "types.ContractReviewStep": {
+            "type": "string",
+            "enum": [
+                "overview",
+                "products",
+                "invoicing",
+                "revenue",
+                "customer",
+                "charges",
+                "promises",
+                "terms"
+            ],
+            "x-enum-varnames": [
+                "ContractReviewStepOverview",
+                "ContractReviewStepProducts",
+                "ContractReviewStepInvoicing",
+                "ContractReviewStepRevenue",
+                "ContractReviewStepCustomer",
+                "ContractReviewStepCharges",
+                "ContractReviewStepPromises",
+                "ContractReviewStepTerms"
+            ]
+        },
+        "types.ContractServiceDurationUnit": {
+            "type": "string",
+            "enum": [
+                "day",
+                "month",
+                "year"
+            ],
+            "x-enum-varnames": [
+                "ContractServiceDurationDay",
+                "ContractServiceDurationMonth",
+                "ContractServiceDurationYear"
+            ]
+        },
+        "types.ContractValidationType": {
+            "type": "string",
+            "enum": [
+                "needs_review",
+                "invalid"
+            ],
+            "x-enum-varnames": [
+                "ContractValidationNeedsReview",
+                "ContractValidationInvalid"
             ]
         },
         "types.CustomerDeletionCategoryType": {

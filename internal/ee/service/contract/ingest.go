@@ -50,7 +50,9 @@ type ContractIngestService interface {
 	MatchCustomer(ctx context.Context, contractID string) error
 	MarkCustomerMatchUnavailable(ctx context.Context, contractID, reason string) error
 	GetReview(ctx context.Context, contractID string) (*dto.ContractReviewResponse, error)
-	SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
+	SaveReviewStep(ctx context.Context, contractID string, step types.ContractReviewStep, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
+	// GetReviewValidations lists what stops the reviewed contract from being created.
+	GetReviewValidations(ctx context.Context, contractID string) (*dto.ContractValidationsResponse, error)
 	// CompleteDraft attaches a draft subscription and draft POBs to the draft contract, and activates the subscription when asked.
 	CompleteDraft(ctx context.Context, contractID string, req *dto.CompleteDraftRequest) (*dto.ContractResponse, error)
 	// Activate starts a completed draft contract's subscriptions on the term start; the contract and its POBs follow them.
@@ -263,6 +265,12 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 		return err
 	}
 
+	matches := c.productMatches(ctx, contractID, out.Result.Charges)
+	for i := range out.Result.Charges {
+		if match := matches[c.catalog.chargePath(i)]; match.Status == types.ContractProductMatchMatched {
+			out.Result.Charges[i].ProductID = match.ProductID
+		}
+	}
 	out.Result.CustomerMatch = c.initialMatch()
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -620,9 +628,13 @@ func (c *contractIngestService) activate(ctx context.Context, contractID string,
 
 // canCompleteDraft checks the contract is a draft with no subscription or running extraction, and agrees with the requested currency.
 func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *domainContract.Contract, req *dto.CompleteDraftRequest) error {
-	if contract.ContractStatus() != types.ContractStatusDraft {
-		return ierr.NewError("contract is not a draft").
-			WithHint("Only a draft contract can be completed").
+	created, err := c.isCreated(ctx, contract)
+	if err != nil {
+		return err
+	}
+	if created {
+		return ierr.NewError("contract is already completed").
+			WithHint("Only a draft contract without a subscription can be completed").
 			WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
 			Mark(ierr.ErrInvalidOperation)
 	}
@@ -639,18 +651,17 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 			Mark(ierr.ErrValidation)
 	}
 
-	linked, err := c.contracts.ListAssociations(ctx, contract.ID())
-	if err != nil {
-		return err
-	}
-
-	if len(linked) > 0 {
-		return ierr.NewError("contract is already completed").
-			WithHint("The contract already has a subscription").
-			Mark(ierr.ErrInvalidOperation)
-	}
-
 	return nil
+}
+
+// isCreated reports whether the contract is no longer a draft, or a draft that already has its subscription: one
+// whose activation failed.
+func (c *contractIngestService) isCreated(ctx context.Context, contract *domainContract.Contract) (bool, error) {
+	if contract.ContractStatus() != types.ContractStatusDraft {
+		return true, nil
+	}
+	linked, err := c.contracts.ListAssociations(ctx, contract.ID())
+	return len(linked) > 0, err
 }
 
 // contractCustomer puts the customer in the contract's timezone, since the subscription takes it from the customer.

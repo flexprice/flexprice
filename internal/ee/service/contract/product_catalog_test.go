@@ -21,6 +21,7 @@ type storeProductService struct {
 	interfaces.ProductService
 	store   *testutil.InMemoryProductStore
 	listErr error
+	listed  []*productRepo.Filter
 }
 
 func (s *storeProductService) GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error) {
@@ -32,6 +33,7 @@ func (s *storeProductService) GetProduct(ctx context.Context, id string) (*dto.P
 }
 
 func (s *storeProductService) GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error) {
+	s.listed = append(s.listed, filter)
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
@@ -71,21 +73,21 @@ func TestProductCatalog_Match(t *testing.T) {
 	tests := []struct {
 		name        string
 		charge      string
-		wantStatus  string
+		wantStatus  types.ContractProductMatchStatus
 		wantProduct string
 		wantIDs     []string
-		wantReasons []string
+		wantReasons []types.ContractProductMatchReason
 	}{
-		{"exact name, similar ranked after", "platform fee.", ProductMatchMatched, "prod_platform",
-			[]string{"prod_platform", "prod_platform_license"}, []string{productReasonExactName, productReasonSimilarName}},
-		{"lookup key", "User Seats", ProductMatchMatched, "prod_seats",
-			[]string{"prod_seats"}, []string{productReasonLookupKey}},
-		{"similar only", "Platform Licence Fee", ProductMatchPossible, "",
-			[]string{"prod_platform", "prod_platform_license"}, []string{productReasonSimilarName, productReasonSimilarName}},
-		{"two exact names", "Premium Support", ProductMatchPossible, "",
-			[]string{"prod_support_a", "prod_support_b"}, []string{productReasonExactName, productReasonExactName}},
-		{"nothing close", "Implementation Fee", ProductMatchNew, "", []string{}, []string{}},
-		{"empty name", "  ", ProductMatchNew, "", []string{}, []string{}},
+		{"exact name, similar ranked after", "platform fee.", types.ContractProductMatchMatched, "prod_platform",
+			[]string{"prod_platform", "prod_platform_license"}, []types.ContractProductMatchReason{types.ContractProductMatchReasonExactName, types.ContractProductMatchReasonSimilarName}},
+		{"lookup key", "User Seats", types.ContractProductMatchMatched, "prod_seats",
+			[]string{"prod_seats"}, []types.ContractProductMatchReason{types.ContractProductMatchReasonLookupKey}},
+		{"similar only", "Platform Licence Fee", types.ContractProductMatchPossible, "",
+			[]string{"prod_platform", "prod_platform_license"}, []types.ContractProductMatchReason{types.ContractProductMatchReasonSimilarName, types.ContractProductMatchReasonSimilarName}},
+		{"two exact names", "Premium Support", types.ContractProductMatchPossible, "",
+			[]string{"prod_support_a", "prod_support_b"}, []types.ContractProductMatchReason{types.ContractProductMatchReasonExactName, types.ContractProductMatchReasonExactName}},
+		{"nothing close", "Implementation Fee", types.ContractProductMatchNew, "", []string{}, []types.ContractProductMatchReason{}},
+		{"empty name", "  ", types.ContractProductMatchNew, "", []string{}, []types.ContractProductMatchReason{}},
 	}
 	catalog := newProductCatalog(nil)
 	for _, tt := range tests {
@@ -94,7 +96,7 @@ func TestProductCatalog_Match(t *testing.T) {
 			require.Equal(t, tt.wantStatus, got.Status)
 			require.Equal(t, tt.wantProduct, got.ProductID)
 			require.Equal(t, tt.wantIDs, lo.Map(got.Candidates, func(c dto.ContractProductCandidate, _ int) string { return c.ProductID }))
-			require.Equal(t, tt.wantReasons, lo.Map(got.Candidates, func(c dto.ContractProductCandidate, _ int) string { return c.Reason }))
+			require.Equal(t, tt.wantReasons, lo.Map(got.Candidates, func(c dto.ContractProductCandidate, _ int) types.ContractProductMatchReason { return c.Reason }))
 		})
 	}
 }
@@ -108,16 +110,12 @@ func TestGetReview_ProductMatches(t *testing.T) {
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
 	require.Len(t, got.ProductMatches, 3)
-	require.Equal(t, ProductMatchMatched, got.ProductMatches["charges[0]"].Status)
+	require.Equal(t, types.ContractProductMatchMatched, got.ProductMatches["charges[0]"].Status)
 	require.Equal(t, "prod_platform", got.ProductMatches["charges[0]"].ProductID)
-	require.Equal(t, ProductMatchPossible, got.ProductMatches["charges[1]"].Status)
+	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[1]"].Status)
 	require.Equal(t, "prod_api_overage", got.ProductMatches["charges[1]"].Candidates[0].ProductID)
-	require.Equal(t, ProductMatchNew, got.ProductMatches["charges[2]"].Status, "an archived product is not suggested")
-	require.Empty(t, got.Products)
-
-	_, stored := storedMatch(t, ctx, f, id)
-	require.Equal(t, stored.Charges+2, got.Result.ToCheck.Charges, "the possible and the new charge are left to check")
-	require.Equal(t, stored.Total+3, got.Result.ToCheck.Total, "and the promises, one charge having no amount")
+	require.Equal(t, types.ContractProductMatchNew, got.ProductMatches["charges[2]"].Status, "an archived product is not suggested")
+	require.Equal(t, map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform}, got.Products, "only the clear match is chosen")
 }
 
 func TestSaveReviewStep_ProductDecisions(t *testing.T) {
@@ -129,31 +127,30 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 	require.NoError(t, err)
 
 	decisions := map[string]dto.ContractReviewProduct{
-		"charges[1]": {Choice: reviewChoiceExisting, ProductID: "prod_api_overage"},
-		"charges[2]": {Choice: reviewChoiceNew},
+		"charges[1]": {Choice: types.ContractReviewChoiceExisting, ProductID: "prod_api_overage"},
+		"charges[2]": {Choice: types.ContractReviewChoiceNew},
 	}
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: decisions})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: decisions})
 	require.NoError(t, err)
-	require.Equal(t, decisions, got.Products)
-	require.Equal(t, before.Result.ToCheck.Charges-2, got.Result.ToCheck.Charges)
+	want := map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform, "charges[1]": decisions["charges[1]"], "charges[2]": decisions["charges[2]"]}
+	require.Equal(t, want, got.Products, "the clear match stays beside the decisions")
 
 	reloaded, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, got, reloaded)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].unit": "license"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].unit": "license"}})
 	require.NoError(t, err)
-	require.Equal(t, decisions, got.Products, "omitting products keeps them")
+	require.Equal(t, want, got.Products, "omitting products keeps them")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
 	require.NoError(t, err)
-	require.Empty(t, got.Products, "products replaces the whole map")
-	require.Equal(t, before.Result.ToCheck.Charges, got.Result.ToCheck.Charges)
+	require.Equal(t, before.Products, got.Products, "products replaces the whole map")
 
 	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
 		WithID("prod_onboarding").WithName("Onboarding Package").WithStatus(types.StatusPublished).Build()))
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
-		"charges[2]": {Choice: reviewChoiceExisting, ProductID: "prod_onboarding"},
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
+		"charges[2]": {Choice: types.ContractReviewChoiceExisting, ProductID: "prod_onboarding"},
 	}})
 	require.NoError(t, err)
 	require.Equal(t, "prod_onboarding", got.Promises[2].ProductID)
@@ -173,13 +170,10 @@ func TestReview_ProductMatchOnATruncatedCatalog(t *testing.T) {
 
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, ProductMatchPossible, got.ProductMatches["charges[0]"].Status, "an unread product could match too")
+	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[0]"].Status, "an unread product could match too")
 	require.Empty(t, got.ProductMatches["charges[0]"].ProductID)
-	require.Equal(t, ProductMatchPossible, got.ProductMatches["charges[2]"].Status, "an unread product could match")
+	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[2]"].Status, "an unread product could match")
 	require.Empty(t, got.Promises[0].ProductID, "no product is assigned without a decision")
-
-	_, stored := storedMatch(t, ctx, f, id)
-	require.Equal(t, stored.Charges+3, got.Result.ToCheck.Charges, "every charge needs a product decision")
 }
 
 func TestReview_ProductMatchFollowsTheEditedName(t *testing.T) {
@@ -188,10 +182,14 @@ func TestReview_ProductMatchFollowsTheEditedName(t *testing.T) {
 	seedProducts(t, ctx, f.products)
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[2].name": "Platform License Fee"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[2].name": "Platform License Fee"}})
 	require.NoError(t, err)
-	require.Equal(t, ProductMatchMatched, got.ProductMatches["charges[2]"].Status)
+	require.Equal(t, types.ContractProductMatchMatched, got.ProductMatches["charges[2]"].Status)
 	require.Equal(t, "prod_platform_license", got.ProductMatches["charges[2]"].ProductID)
+
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].name": "Onboarding"}})
+	require.NoError(t, err)
+	require.NotContains(t, got.Products, "charges[0]", "a renamed charge loses the product its old name matched")
 }
 
 func TestReview_ProductMatchUnavailable(t *testing.T) {
@@ -203,9 +201,7 @@ func TestReview_ProductMatchUnavailable(t *testing.T) {
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err, "a failed product lookup does not fail the review")
 	for _, m := range got.ProductMatches {
-		require.Equal(t, ProductMatchUnavailable, m.Status)
+		require.Equal(t, types.ContractProductMatchUnavailable, m.Status)
 		require.Empty(t, m.Candidates)
 	}
-	_, stored := storedMatch(t, ctx, f, id)
-	require.Equal(t, stored.Charges+3, got.Result.ToCheck.Charges)
 }

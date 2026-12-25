@@ -17,15 +17,6 @@ import (
 )
 
 const (
-	ProductMatchMatched     = "matched"
-	ProductMatchPossible    = "possible"
-	ProductMatchNew         = "new"
-	ProductMatchUnavailable = "unavailable"
-
-	productReasonExactName   = "exact_name"
-	productReasonLookupKey   = "lookup_key"
-	productReasonSimilarName = "similar_name"
-
 	catalogPageSize      = 100
 	catalogMaxPages      = 10
 	maxProductCandidates = 5
@@ -73,7 +64,7 @@ func (p *productCatalog) Match(ctx context.Context, charges []extraction.Charge)
 	for i := range charges {
 		m := p.match(charges[i].Name.Value, products)
 		if !complete {
-			m.Status, m.ProductID = ProductMatchPossible, ""
+			m.Status, m.ProductID = types.ContractProductMatchPossible, ""
 		}
 		matches[p.chargePath(i)] = m
 	}
@@ -84,7 +75,7 @@ func (p *productCatalog) Match(ctx context.Context, charges []extraction.Charge)
 func (p *productCatalog) Unavailable(charges []extraction.Charge) map[string]*dto.ContractProductMatch {
 	matches := make(map[string]*dto.ContractProductMatch, len(charges))
 	for i := range charges {
-		matches[p.chargePath(i)] = &dto.ContractProductMatch{Status: ProductMatchUnavailable, Candidates: []dto.ContractProductCandidate{}}
+		matches[p.chargePath(i)] = &dto.ContractProductMatch{Status: types.ContractProductMatchUnavailable, Candidates: []dto.ContractProductCandidate{}}
 	}
 	return matches
 }
@@ -97,7 +88,7 @@ func (p *productCatalog) chargePath(i int) string {
 // only similar names or several exact ones are found, and new when nothing is close.
 func (p *productCatalog) match(chargeName string, products []*dto.ProductResponse) *dto.ContractProductMatch {
 	name := p.normalize(chargeName)
-	out := &dto.ContractProductMatch{Status: ProductMatchNew, Candidates: []dto.ContractProductCandidate{}}
+	out := &dto.ContractProductMatch{Status: types.ContractProductMatchNew, Candidates: []dto.ContractProductCandidate{}}
 	if name == "" {
 		return out
 	}
@@ -121,10 +112,10 @@ func (p *productCatalog) match(chargeName string, products []*dto.ProductRespons
 		return ranked[i].candidate.Name < ranked[j].candidate.Name
 	})
 
-	exact := lo.CountBy(ranked, func(r rankedProduct) bool { return r.candidate.Reason != productReasonSimilarName })
-	out.Status = ProductMatchPossible
+	exact := lo.CountBy(ranked, func(r rankedProduct) bool { return r.candidate.Reason != types.ContractProductMatchReasonSimilarName })
+	out.Status = types.ContractProductMatchPossible
 	if exact == 1 {
-		out.Status = ProductMatchMatched
+		out.Status = types.ContractProductMatchMatched
 		out.ProductID = ranked[0].candidate.ProductID
 	}
 	for _, r := range lo.Slice(ranked, 0, maxProductCandidates) {
@@ -142,15 +133,15 @@ func (p *productCatalog) rank(name string, prod *dto.ProductResponse) (rankedPro
 	}}
 	switch {
 	case p.normalize(prod.Name) == name:
-		r.candidate.Reason, r.rank, r.score = productReasonExactName, 3, 1
+		r.candidate.Reason, r.rank, r.score = types.ContractProductMatchReasonExactName, 3, 1
 	case p.normalize(prod.LookupKey) == name:
-		r.candidate.Reason, r.rank, r.score = productReasonLookupKey, 2, 1
+		r.candidate.Reason, r.rank, r.score = types.ContractProductMatchReasonLookupKey, 2, 1
 	default:
 		r.score = p.similarity(name, p.normalize(prod.Name))
 		if r.score < minNameSimilarity {
 			return r, false
 		}
-		r.candidate.Reason, r.rank = productReasonSimilarName, 1
+		r.candidate.Reason, r.rank = types.ContractProductMatchReasonSimilarName, 1
 	}
 	return r, true
 }

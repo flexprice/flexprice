@@ -10,21 +10,13 @@ import (
 const DefaultReviewThreshold = 90
 
 const (
-	CustomerMatchPending     = "pending"
-	CustomerMatchExisting    = "existing"
-	CustomerMatchPossible    = "possible"
-	CustomerMatchNew         = "new"
-	CustomerMatchUnavailable = "unavailable"
-)
-
-const (
 	DefaultExistingThreshold = 85
 	DefaultPossibleThreshold = 40
 )
 
 const maxConfidence = 100
 
-// enrich adds the derived dates and review counts to an extracted result.
+// enrich adds the name and derived dates to an extracted result.
 func (c *contractIngestService) enrich(result *extraction.Result) error {
 	if result == nil {
 		return ierr.NewError("result is required").Mark(ierr.ErrValidation)
@@ -34,6 +26,5 @@ func (c *contractIngestService) enrich(result *extraction.Result) error {
 		result.ContractName = extraction.Term{Value: suggestedContractName(result), Confidence: 100}
 	}
 	result.Derived = c.derive(result)
-	result.ToCheck = c.countToCheck(result, c.reviewThreshold, nil)
 	return nil
 }

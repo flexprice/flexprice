@@ -267,18 +267,19 @@ func (r *CreatePOBRequest) Validate() error {
 type SaveContractReviewRequest struct {
 	// Values sets terms of this step by path, e.g. "charges[0].amount": "184000". "" clears a term.
 	Values map[string]string `json:"values,omitempty"`
-	// Confirmed replaces the step's confirmed term paths; omit it to keep them.
+	// Confirmed adds to the confirmed term paths.
 	Confirmed []string `json:"confirmed,omitempty"`
-	// Customer is the customer decision, saved on the customer step only.
+	// Customer is the customer decision, saved on the overview step only.
 	Customer *ContractReviewCustomer `json:"customer,omitempty"`
-	// Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
+	// Products replaces the product decisions by charge path, e.g. "charges[0]"; products step only.
 	// Omit it to keep them.
 	Products map[string]ContractReviewProduct `json:"products,omitempty" validate:"omitempty,dive"`
-	// AddCharges appends a blank charge of each kind after the existing ones; charges step only.
+	// AddCharges appends a blank charge of each kind after the existing ones; products step only.
 	AddCharges []types.ContractChargeKind `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time"`
-	// RemovedCharges replaces the removed charge paths, e.g. "charges[1]"; charges step only. Omit it to keep them.
+	// RemovedCharges replaces the removed charge paths, e.g. "charges[1]"; products step only. Omit it to keep them.
 	RemovedCharges []string `json:"removed_charges,omitempty"`
-	// Promises replaces the performance obligations; promises step only. Omit it to keep them.
+	// Promises are the revenue lines the reviewer changed, each naming its product in source; revenue step only. They
+	// replace the earlier changes; omit it to keep them. An amount or timing left out keeps following its product.
 	Promises []ContractReviewPromise `json:"promises,omitempty" validate:"omitempty,dive"`
 }
 
@@ -291,17 +292,17 @@ type ContractReviewPromise struct {
 	// ProductID is an existing product; leave it empty for a new product named ProductName.
 	ProductID   string `json:"product_id,omitempty"`
 	ProductName string `json:"product_name,omitempty"`
-	// Value is a plain decimal in the contract's currency.
-	Value string `json:"value" validate:"required"`
+	// Value is a plain decimal in the contract's currency; empty when it was cleared.
+	Value string `json:"value"`
 	// Kind is fixed; only fixed promises count towards the contract value.
-	Kind string `json:"kind" validate:"required,oneof=fixed"`
+	Kind types.ContractPromiseKind `json:"kind" validate:"omitempty,oneof=fixed"`
 	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
 	// (on DeliveryDate).
-	Recognition string `json:"recognition" validate:"required,oneof=straight_line point_in_time"`
+	Recognition types.RecognitionMethod `json:"recognition" validate:"omitempty,oneof=straight_line point_in_time"`
 	// ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
 	// contract's effective date; set it or the period, never both.
-	ServiceDuration     int    `json:"service_duration,omitempty"`
-	ServiceDurationUnit string `json:"service_duration_unit,omitempty" validate:"omitempty,oneof=day month year"`
+	ServiceDuration     int                               `json:"service_duration,omitempty"`
+	ServiceDurationUnit types.ContractServiceDurationUnit `json:"service_duration_unit,omitempty" validate:"omitempty,oneof=day month year"`
 	// ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
 	ServiceStart string `json:"service_start,omitempty" format:"date"`
 	ServiceEnd   string `json:"service_end,omitempty" format:"date"`
@@ -310,30 +311,30 @@ type ContractReviewPromise struct {
 }
 
 type ContractReviewCustomer struct {
-	Choice     string `json:"choice" validate:"required,oneof=existing new"`
-	CustomerID string `json:"customer_id,omitempty"`
+	Choice     types.ContractReviewChoice `json:"choice" validate:"required,oneof=existing new"`
+	CustomerID string                     `json:"customer_id,omitempty"`
 }
 
 type ContractReviewProduct struct {
-	Choice    string `json:"choice" validate:"required,oneof=existing new"`
-	ProductID string `json:"product_id,omitempty"`
+	Choice    types.ContractReviewChoice `json:"choice" validate:"required,oneof=existing new"`
+	ProductID string                     `json:"product_id,omitempty"`
+	// Name is a new product's name.
+	Name string `json:"name,omitempty"`
 }
 
 // ContractProductMatch suggests existing products for one charge, best first.
 type ContractProductMatch struct {
-	// Status is matched, possible, new or unavailable.
-	Status     string                     `json:"status"`
-	ProductID  string                     `json:"product_id,omitempty"`
-	Candidates []ContractProductCandidate `json:"candidates"`
+	Status     types.ContractProductMatchStatus `json:"status"`
+	ProductID  string                           `json:"product_id,omitempty"`
+	Candidates []ContractProductCandidate       `json:"candidates"`
 }
 
 type ContractProductCandidate struct {
-	ProductID   string `json:"product_id"`
-	Name        string `json:"name"`
-	LookupKey   string `json:"lookup_key"`
-	Description string `json:"description,omitempty"`
-	// Reason is exact_name, lookup_key or similar_name.
-	Reason string `json:"reason"`
+	ProductID   string                           `json:"product_id"`
+	Name        string                           `json:"name"`
+	LookupKey   string                           `json:"lookup_key"`
+	Description string                           `json:"description,omitempty"`
+	Reason      types.ContractProductMatchReason `json:"reason"`
 }
 
 // ContractReviewResponse is the reviewer's working copy of the contract terms. Before the first save it
@@ -352,13 +353,30 @@ type ContractReviewResponse struct {
 	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
-	// Checks are what does not add up across the contract, each counted in to_check under its step.
+	// Revenue has one line per billed product: Ferry AI's, with the reviewer's changes from the revenue step.
+	Revenue []ContractReviewPromise `json:"revenue"`
+	// Checks are what does not add up across the contract.
 	Checks []ContractReviewCheck `json:"checks"`
 }
 
 // ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
 type ContractReviewCheck struct {
-	Step    string `json:"step"`
+	Step    types.ContractReviewStep `json:"step"`
+	Path    string                   `json:"path"`
+	Message string                   `json:"message"`
+}
+
+// ContractValidationsResponse is what stops a reviewed contract from being created; empty when nothing does.
+type ContractValidationsResponse struct {
+	Validations []ContractValidation `json:"validations"`
+}
+
+type ContractValidation struct {
+	// Stage is the review stage that fixes it.
+	Stage types.ContractReviewStep `json:"stage" swaggertype:"string" enums:"overview,products,invoicing,revenue"`
+	// Type is needs_review for a value to confirm or change, or invalid for one creation would refuse.
+	Type types.ContractValidationType `json:"type"`
+	// Path is the term it is about, e.g. charges[0].amount, or the product, e.g. charges[0].
 	Path    string `json:"path"`
 	Message string `json:"message"`
 }

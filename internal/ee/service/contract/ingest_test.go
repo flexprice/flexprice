@@ -334,8 +334,7 @@ func TestProcess_StoresExtraction(t *testing.T) {
 	require.Equal(t, "test/model", got.Model)
 	require.Equal(t, 4, got.Usage.Pages)
 	require.Equal(t, "Northwind Health, Inc.", got.Result.Customer.LegalName.Value)
-	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, got.Result.ToCheck)
-	require.Equal(t, &extraction.CustomerMatch{Status: CustomerMatchPending}, got.Result.CustomerMatch)
+	require.Equal(t, &extraction.CustomerMatch{Status: types.ContractCustomerMatchPending}, got.Result.CustomerMatch)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 
 	require.NoError(t, f.svc.Process(ctx, c.ID()))
@@ -441,6 +440,7 @@ type fakeCatalogServices struct {
 	interfaces.CustomerService
 	interfaces.ProductService
 	customers []dto.CreateCustomerRequest
+	timezone  string
 }
 
 // fakePlans keeps the plans it creates, so a lookup finds them.
@@ -469,8 +469,8 @@ func (f *fakeCatalogServices) CreateCustomer(_ context.Context, req dto.CreateCu
 	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_" + req.ExternalID, Timezone: req.Timezone}}, nil
 }
 
-func (*fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
-	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: "Asia/Kolkata"}}, nil
+func (f *fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
+	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: lo.CoalesceOrEmpty(f.timezone, "Asia/Kolkata")}}, nil
 }
 
 func (*fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error) {

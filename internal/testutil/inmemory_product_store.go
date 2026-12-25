@@ -83,5 +83,10 @@ func productFilterFn(_ context.Context, p *product.Product, filter interface{}) 
 	if len(f.LookupKeys) > 0 && !lo.Contains(f.LookupKeys, p.LookupKey()) {
 		return false
 	}
+	for _, condition := range f.Filters {
+		if lo.FromPtr(condition.Field) == "name" && lo.FromPtr(condition.Operator) == types.IN && !lo.Contains(condition.Value.Array, p.Name()) {
+			return false
+		}
+	}
 	return true
 }

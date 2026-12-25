@@ -29,11 +29,6 @@ func TestGetReview_StartsFromTheExtraction(t *testing.T) {
 	require.Equal(t, northwind().Charges[0].Amount.Value, got.Result.Charges[0].Amount.Value)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 
-	_, wantToCheck := storedMatch(t, ctx, f, id)
-	wantToCheck.Charges += 3
-	wantToCheck.Promises++
-	wantToCheck.Total += 4
-	require.Equal(t, wantToCheck, got.Result.ToCheck, "with no products every charge needs a product decision, and a charge with no amount leaves the promises to check")
 	require.Empty(t, got.Products)
 }
 
@@ -41,10 +36,8 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
-	before, err := f.svc.GetReview(ctx, id)
-	require.NoError(t, err)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{
 		Values:    map[string]string{"charges[0].amount": "200000", "charges[2].name": "Implementation Fee"},
 		Confirmed: []string{"charges[1].name"},
 	})
@@ -54,7 +47,6 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	require.Equal(t, "200000", got.Result.Charges[0].Amount.Value)
 	require.Equal(t, 9, got.Result.Charges[0].Amount.Page, "an edited term keeps where it was found")
 	require.Equal(t, "50000.00", got.Result.Derived.InvoiceSchedules[0].AmountPerInvoice)
-	require.Equal(t, before.Result.ToCheck.Charges-1, got.Result.ToCheck.Charges)
 
 	reloaded, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
@@ -68,7 +60,7 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	require.JSONEq(t, `{"values":{"charges[0].amount":"200000"},"confirmed":["charges[1].name"]}`, string(stored.Review()),
 		"only the changes are stored")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "184000"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "184000"}})
 	require.NoError(t, err)
 	require.Empty(t, got.Edited, "setting the extracted value back undoes the edit")
 	stored, err = f.contracts.GetByID(ctx, id)
@@ -82,30 +74,207 @@ func TestSaveReviewStep_UnchangedValueIsNotRevalidated(t *testing.T) {
 	f.extractor.out.Result.Credits[0].Expiry.Value = "end of January 2027"
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"credits[0].expiry": "end of January 2027"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"credits[0].expiry": "end of January 2027"}})
 	require.NoError(t, err)
 	require.Empty(t, got.Edited)
 
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"credits[0].expiry": "late January"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"credits[0].expiry": "late January"}})
 	require.True(t, ierr.IsValidation(err), "a changed value must be a date, got %v", err)
 }
 
-func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
+func TestSaveReviewStep_ConfirmedAdds(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Confirmed: []string{"billing.currency"}})
-	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"charges[1].name"}})
-	require.NoError(t, err)
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{}})
-	require.NoError(t, err)
-	require.Equal(t, []string{"billing.currency"}, got.Confirmed)
+	want := []string{}
+	for _, save := range []struct {
+		step types.ContractReviewStep
+		path string
+	}{
+		{types.ContractReviewStepCustomer, "customer.legal_name"},
+		{types.ContractReviewStepOverview, "billing.currency"},
+		{types.ContractReviewStepOverview, "term.term_months"},
+		{types.ContractReviewStepProducts, "charges[1].name"},
+		{types.ContractReviewStepCharges, "charges[2].amount"},
+		{types.ContractReviewStepRevenue, "charges[2].delivery_date"},
+	} {
+		got, err := f.svc.SaveReviewStep(ctx, id, save.step, &dto.SaveContractReviewRequest{Confirmed: []string{save.path}})
+		require.NoError(t, err, save.path)
+		want = append(want, save.path)
+		require.ElementsMatch(t, want, got.Confirmed, "%s keeps what the other steps confirmed", save.step)
+	}
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"charges[2].amount"}})
 	require.NoError(t, err)
-	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
+	require.ElementsMatch(t, want, got.Confirmed, "confirming again adds nothing")
+}
+
+func TestSaveReviewStep_FourStages(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	seedCustomers(t, ctx, f.customers)
+	id := extractedContract(t, ctx, f)
+
+	values := map[types.ContractReviewStep]map[string]string{
+		types.ContractReviewStepOverview: {
+			"contract_type": "renewal", "contract_name": "Northwind MSA", "contract_value": "200000", "billing.currency": "EUR",
+			"customer.legal_name": "Northwind Labs", "customer.address_city": "Berlin", "customer.address_country": "DE", "customer.billing_email": "ap@example.com",
+			"term.signed_date": "2026-10-01", "term.effective_date": "2026-12-01", "term.term_months": "24",
+		},
+		types.ContractReviewStepProducts:  {"charges[0].name": "Platform", "charges[0].amount": "190000", "charges[0].list_amount": "200000", "charges[0].amount_period": "MONTHLY"},
+		types.ContractReviewStepInvoicing: {"charges[0].billing_period": "MONTHLY", "charges[0].billing_timing": "arrears", "billing.payment_terms": "45 NET"},
+		types.ContractReviewStepRevenue:   {"charges[0].service_start": "2026-12-01", "charges[0].service_end": "2027-11-30", "charges[1].service_months": "9", "charges[2].delivery_date": "2027-01-10"},
+	}
+	edited := []string{}
+	for step, saved := range values {
+		_, err := f.svc.SaveReviewStep(ctx, id, step, &dto.SaveContractReviewRequest{Values: saved})
+		require.NoError(t, err, step)
+		for path := range saved {
+			edited = append(edited, path)
+			for other := range values {
+				if other == step {
+					continue
+				}
+				_, err := f.svc.SaveReviewStep(ctx, id, other, &dto.SaveContractReviewRequest{Confirmed: []string{path}})
+				require.True(t, ierr.IsValidation(err), "%s on %s: got %v", path, other, err)
+			}
+		}
+	}
+
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"}})
+	require.NoError(t, err)
+	products := map[string]dto.ContractReviewProduct{"charges[0]": {Choice: types.ContractReviewChoiceNew, Name: "Northwind Platform"}}
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{
+		Products: products, AddCharges: []types.ContractChargeKind{types.ContractChargeKindOneTime}, RemovedCharges: []string{"charges[1]"}})
+	require.NoError(t, err)
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{
+		{Source: "charges[0]", Value: "200000", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-01-10"}}})
+	require.NoError(t, err)
+
+	got, err := f.svc.GetReview(ctx, id)
+	require.NoError(t, err)
+	require.ElementsMatch(t, edited, got.Edited)
+	require.Equal(t, "cust_nw", got.Customer.CustomerID)
+	require.Equal(t, products, got.Products, "a new product keeps its name")
+	require.Len(t, got.Result.Charges, 4)
+	require.True(t, got.Result.Charges[1].Removed)
+	require.Len(t, got.Revenue, 3, "one line per product that is not removed")
+	require.Equal(t, dto.ContractReviewPromise{Name: "Northwind Platform", Source: "charges[0]", ProductName: "Northwind Platform", Value: "200000",
+		Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-01-10"}, got.Revenue[0])
+}
+
+func TestSaveReviewStep_RevenueFollowsTheServiceStart(t *testing.T) {
+	straightLine := func(change dto.ContractReviewPromise) dto.ContractReviewPromise {
+		change.Recognition = types.RecognitionMethodStraightLine
+		return change
+	}
+	year := straightLine(dto.ContractReviewPromise{ServiceDuration: 1, ServiceDurationUnit: types.ContractServiceDurationYear})
+	tests := []struct {
+		name   string
+		values map[string]string
+		want   dto.ContractReviewPromise
+	}{
+		{"no start", map[string]string{"charges[0].service_start": ""}, year},
+		{"the contract's own start", nil, year},
+		{"a later start", map[string]string{"charges[0].service_start": "2026-12-01"},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-10-31"})},
+		{"a later start with months", map[string]string{"charges[0].service_start": "2026-12-01", "charges[0].service_months": "3"},
+			straightLine(dto.ContractReviewPromise{ServiceStart: "2026-12-01", ServiceEnd: "2027-02-28"})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			f.extractor.out.Result.Charges[0].ServiceEnd = missing()
+			id := extractedContract(t, ctx, f)
+			got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Values: tt.values})
+			require.NoError(t, err)
+			require.Equal(t, tt.want, f.svc.revenueTiming(got.Revenue[0]))
+		})
+	}
+}
+
+func TestSaveReviewStep_RevenueKeepsOnlyChanges(t *testing.T) {
+	platform := dto.ContractReviewPromise{Source: "charges[0]", Value: "184000.00", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}
+	tests := []struct {
+		name       string
+		change     func(p *dto.ContractReviewPromise)
+		wantStored map[string]dto.ContractReviewPromise
+		// wantValue is the line's amount after the price goes from 184,000 to 200,000.
+		wantValue string
+	}{
+		{name: "unchanged line", change: func(*dto.ContractReviewPromise) {}, wantValue: "200000"},
+		{name: "nothing sent but the product", change: func(p *dto.ContractReviewPromise) { *p = dto.ContractReviewPromise{Source: p.Source} }, wantValue: "200000"},
+		{name: "only the dates changed", change: func(p *dto.ContractReviewPromise) { p.ServiceEnd = "2027-04-30" }, wantValue: "200000",
+			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-04-30"}}},
+		{name: "only the amount changed", change: func(p *dto.ContractReviewPromise) { p.Value = "100000" }, wantValue: "100000",
+			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Kind: types.ContractPromiseKindFixed, Value: "100000"}}},
+		{name: "amount cleared", change: func(p *dto.ContractReviewPromise) { p.Value = "" }, wantValue: "",
+			wantStored: map[string]dto.ContractReviewPromise{"charges[0]": {Source: "charges[0]", Kind: types.ContractPromiseKindFixed}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			id := extractedContract(t, ctx, f)
+			line := platform
+			tt.change(&line)
+			_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{line}})
+			require.NoError(t, err)
+
+			stored, err := f.contracts.GetByID(ctx, id)
+			require.NoError(t, err)
+			var doc reviewDoc
+			require.NoError(t, json.Unmarshal(stored.Review(), &doc))
+			require.Equal(t, tt.wantStored, doc.Revenue)
+			require.Nil(t, doc.Promises)
+
+			got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "200000"}})
+			require.NoError(t, err)
+			require.Equal(t, tt.wantValue, got.Revenue[0].Value)
+			require.Equal(t, "200000", got.SuggestedPromises[0].Value)
+		})
+	}
+}
+
+func TestSaveReviewStep_RefusedOnceCreated(t *testing.T) {
+	tests := []struct {
+		name   string
+		create func(t *testing.T, ctx context.Context, f *ingestFixture, id string)
+	}{
+		{"active contract", func(t *testing.T, ctx context.Context, f *ingestFixture, id string) {
+			stored, err := f.contracts.GetByID(ctx, id)
+			require.NoError(t, err)
+			require.NoError(t, f.contracts.Update(ctx, domainContract.NewBuilder(stored).WithContractStatus(types.ContractStatusActive).Build()))
+		}},
+		{"draft whose activation failed", func(t *testing.T, ctx context.Context, f *ingestFixture, id string) {
+			require.NoError(t, f.contracts.CreateAssociation(ctx, domainContract.NewAssociationBuilder(nil).
+				WithContractID(id).WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_1").WithStatus(types.StatusPublished).Build()))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			id := extractedContract(t, ctx, f)
+			_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "190000"}})
+			require.NoError(t, err)
+			tt.create(t, ctx, f, id)
+			before, err := f.contracts.GetByID(ctx, id)
+			require.NoError(t, err)
+
+			_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Changed"}})
+			require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
+
+			after, err := f.contracts.GetByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, string(before.Review()), string(after.Review()))
+			require.Equal(t, before.Name(), after.Name())
+			_, err = f.svc.GetReview(ctx, id)
+			require.NoError(t, err, "Summary still reads the review")
+		})
+	}
 }
 
 func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
@@ -113,7 +282,7 @@ func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{
 		"customer.address_line2": "Suite 4", "customer.address_city": "Berlin", "customer.address_country": "DE",
 		"customer.billing_address": "9 Pier Road, Tacoma", "customer.primary_contact": "Dana"}, Confirmed: []string{"customer.billing_address"}})
 	require.NoError(t, err, "the current portal saves and confirms the one-line address and the contact")
@@ -124,7 +293,7 @@ func TestSaveReviewStep_AddressAndListAmount(t *testing.T) {
 	require.Equal(t, "9 Pier Road, Tacoma", got.Result.Customer.BillingAddress.Value)
 	require.Equal(t, "Dana", got.Result.Customer.PrimaryContact.Value)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200000"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200000"}})
 	require.NoError(t, err)
 	require.Equal(t, "200000", got.Result.Charges[0].ListAmount.Value)
 	require.Equal(t, "184000", got.Result.Charges[0].Amount.Value)
@@ -150,7 +319,7 @@ func TestSaveReviewStep_WaivedFollowsThePrice(t *testing.T) {
 		{"zero on a charge never waived", map[string]string{"charges[0].amount": "0"}, []bool{false, true, false}},
 	}
 	for _, step := range steps {
-		_, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: step.values})
+		_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: step.values})
 		require.NoError(t, err, step.name)
 		got, err := f.svc.GetReview(ctx, id)
 		require.NoError(t, err, step.name)
@@ -172,7 +341,7 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}})
 	require.NoError(t, err)
 	require.Len(t, got.Result.Charges, 4, "an added charge goes after the extracted ones")
 	added := got.Result.Charges[3]
@@ -181,10 +350,10 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	require.False(t, added.Amount.IsSet())
 	require.Contains(t, got.ProductMatches, "charges[3]")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{
 		Values: map[string]string{"charges[3].name": "Support", "charges[3].amount": "1200", "charges[3].amount_period": "ANNUAL"}})
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{
 		Values: map[string]string{"charges[3].billing_period": "MONTHLY"}})
 	require.NoError(t, err)
 	before, err := f.svc.GetReview(ctx, id)
@@ -194,19 +363,18 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	require.Equal(t, []int{0, 3}, scheduleIndexes(before.Result.Derived.InvoiceSchedules))
 	require.Equal(t, "100.00", before.Result.Derived.InvoiceSchedules[1].AmountPerInvoice)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}})
 	require.NoError(t, err)
 	require.True(t, got.Result.Charges[0].Removed, "a removed charge keeps its place")
 	require.Equal(t, "Support", got.Result.Charges[3].Name.Value)
 	require.NotContains(t, got.ProductMatches, "charges[0]")
 	require.Equal(t, []int{3}, scheduleIndexes(got.Result.Derived.InvoiceSchedules), "a removed charge is not invoiced")
-	require.Less(t, got.Result.ToCheck.Charges, before.Result.ToCheck.Charges, "a removed charge has nothing to check")
 
 	stored, err := f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"values":{"charges[3].name":"Support","charges[3].amount":"1200","charges[3].amount_period":"ANNUAL","charges[3].billing_period":"MONTHLY"},"added_charges":["recurring_fixed"],"removed_charges":["charges[0]"]}`, string(stored.Review()))
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{}})
 	require.NoError(t, err)
 	require.False(t, got.Result.Charges[0].Removed, "an empty list restores every charge")
 	require.Len(t, got.Result.Charges, 4)
@@ -220,36 +388,31 @@ func TestSaveReviewStep_Promises(t *testing.T) {
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, []dto.ContractReviewPromise{
-		{Name: "Platform Fee", Source: "charges[0]", ProductName: "Platform Fee", Value: "184000", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"},
-		{Name: "API calls", Source: "charges[1]", ProductName: "API calls", Value: "", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 6, ServiceDurationUnit: "month"},
-		{Name: "Implementation services", Source: "charges[2]", ProductName: "Implementation Fee", Value: "12000", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-12-15"},
+		{Name: "Platform Fee", Source: "charges[0]", ProductName: "Platform Fee", Value: "184000", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"},
+		{Name: "API calls", Source: "charges[1]", ProductName: "API calls", Value: "", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 6, ServiceDurationUnit: "month"},
+		{Name: "Implementation services", Source: "charges[2]", ProductName: "Implementation Fee", Value: "12000", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-12-15"},
 	}, got.Promises, "one promise per charge, valued over the 12-month term, over the charge's own period or months")
 	require.Equal(t, got.Promises, got.SuggestedPromises)
-	require.Equal(t, 1, got.Result.ToCheck.Promises, "a charge with no amount is unknown, not waived, even when the others add up")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].amount": "0"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].amount": "0"}})
 	require.NoError(t, err)
 	require.Equal(t, "0", got.Promises[1].Value)
-	require.Zero(t, got.Result.ToCheck.Promises, "the promises add up to the contract value")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "200000"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "200000"}})
 	require.NoError(t, err)
-	require.Equal(t, 1, got.Result.ToCheck.Promises, "a contract value the promises fall short of")
 
 	promises := []dto.ContractReviewPromise{
-		{Name: "Platform licence", ProductName: "Platform", Value: "150000", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 365, ServiceDurationUnit: "day"},
-		{ProductName: "Usage bank", Value: "50000", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"},
+		{Name: "Platform licence", ProductName: "Platform", Value: "150000", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 365, ServiceDurationUnit: "day"},
+		{ProductName: "Usage bank", Value: "50000", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"},
 	}
-	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Promises: promises})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: promises})
 	require.NoError(t, err)
 	require.Equal(t, promises, got.Promises)
 	require.Len(t, got.SuggestedPromises, 3, "suggestions stay after a save")
-	require.Zero(t, got.Result.ToCheck.Promises)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{}})
 	require.NoError(t, err)
 	require.Empty(t, got.Promises, "an empty list removes every promise")
-	require.Equal(t, 1, got.Result.ToCheck.Promises)
 }
 
 func scheduleIndexes(schedules []extraction.InvoiceSchedule) []int {
@@ -263,65 +426,75 @@ func scheduleIndexes(schedules []extraction.InvoiceSchedule) []int {
 func TestSaveReviewStep_Rejects(t *testing.T) {
 	tests := []struct {
 		name string
-		step string
+		step types.ContractReviewStep
 		req  *dto.SaveContractReviewRequest
 	}{
 		{"unknown step", "review", &dto.SaveContractReviewRequest{}},
-		{"term of another step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}}},
-		{"unknown path", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[9].amount": "1"}}},
-		{"confirmed term of another step", stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"customer.legal_name"}}},
-		{"bad date", stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
-		{"bad currency", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
-		{"bad billing timing", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
-		{"country name", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "Germany"}}},
-		{"three-letter country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "DEU"}}},
-		{"country customer creation refuses", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "UK"}}},
-		{"region code that is not an ISO country", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "AC"}}},
-		{"address on the overview step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_city": "Berlin"}}},
-		{"list amount that is not a number", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
-		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
-		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
-		{"contract type on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
-		{"unknown contract type", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "addendum"}}},
-		{"customer on the charges step", stepCharges, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceNew}}},
-		{"existing customer without id", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceExisting}}},
-		{"existing customer not found", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceExisting, CustomerID: "cust_missing"}}},
-		{"new customer with id", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceNew, CustomerID: "cust_nw"}}},
-		{"unknown choice", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: "maybe"}}},
-		{"products on the overview step", stepOverview, productReq("charges[0]", reviewChoiceNew, "")},
-		{"product for a charge past the last", stepCharges, productReq("charges[3]", reviewChoiceNew, "")},
-		{"product for a term path", stepCharges, productReq("charges[0].name", reviewChoiceNew, "")},
-		{"product for a padded index", stepCharges, productReq("charges[01]", reviewChoiceNew, "")},
-		{"existing product without id", stepCharges, productReq("charges[0]", reviewChoiceExisting, "")},
-		{"existing product not found", stepCharges, productReq("charges[0]", reviewChoiceExisting, "prod_missing")},
-		{"archived product", stepCharges, productReq("charges[2]", reviewChoiceExisting, "prod_impl_old")},
-		{"new product with id", stepCharges, productReq("charges[0]", reviewChoiceNew, "prod_platform")},
-		{"unknown product choice", stepCharges, productReq("charges[0]", "maybe", "")},
-		{"charge added on the overview step", stepOverview, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}}},
-		{"usage charge added", stepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{"usage"}}},
-		{"charge removed on the overview step", stepOverview, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}}},
-		{"unknown charge removed", stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[9]"}}},
-		{"promises on the charges step", stepCharges, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise without a product", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise with a negative value", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "-1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise for a missing product", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductID: "prod_missing", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise of an unknown kind", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: "usage", Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"straight-line promise without an end", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01"}}}},
-		{"promise ending before it starts", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2026-10-01"}}}},
-		{"straight-line promise without a start", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceEnd: "2027-10-31"}}}},
-		{"straight-line promise with a delivery date", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31", DeliveryDate: "2026-11-01"}}}},
-		{"point-in-time promise without a delivery date", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time"}}}},
-		{"straight-line promise with a duration and a period", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 1, ServiceDurationUnit: "year", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}}}},
-		{"straight-line promise over too many years", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 11, ServiceDurationUnit: "year"}}}},
-		{"straight-line promise with a duration but no unit", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 12}}}},
-		{"straight-line promise with a unit but no duration", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDurationUnit: "month"}}}},
-		{"point-in-time promise with a duration", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceDuration: 1, ServiceDurationUnit: "year"}}}},
-		{"point-in-time promise with a service start", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceStart: "2026-11-01"}}}},
-		{"point-in-time promise with an end", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceEnd: "2026-12-01"}}}},
-		{"promise from a charge past the last", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Source: "charges[3]", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise from a malformed charge path", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Source: "charge 1", Value: "1", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
-		{"promise of an unknown recognition", stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: promiseKindFixed, Recognition: "ratable", DeliveryDate: "2026-11-01"}}}},
-		{"contract value that is not a number", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "196k"}}},
+		{"term of another step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}}},
+		{"joined address on the overview step", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.billing_address": "1 Main St"}}},
+		{"unknown path", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[9].amount": "1"}}},
+		{"confirmed term of another step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"customer.legal_name"}}},
+		{"bad date", types.ContractReviewStepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
+		{"bad currency", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
+		{"bad billing timing", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
+		{"country name", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "Germany"}}},
+		{"three-letter country", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "DEU"}}},
+		{"country customer creation refuses", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "UK"}}},
+		{"region code that is not an ISO country", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_country": "AC"}}},
+		{"address on the products step", types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.address_city": "Berlin"}}},
+		{"list amount that is not a number", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].list_amount": "200k"}}},
+		{"currency on the charges step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
+		{"contract type on the customer step", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
+		{"contract type on the charges step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
+		{"unknown contract type", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "addendum"}}},
+		{"customer on the charges step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceNew}}},
+		{"existing customer without id", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting}}},
+		{"existing customer not found", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_missing"}}},
+		{"new customer with id", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceNew, CustomerID: "cust_nw"}}},
+		{"unknown choice", types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: "maybe"}}},
+		{"customer on the products step", types.ContractReviewStepProducts, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceNew}}},
+		{"products on the invoicing step", types.ContractReviewStepInvoicing, productReq("charges[0]", types.ContractReviewChoiceNew, "")},
+		{"charge added on the revenue step", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}}},
+		{"revenue line of no product", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Value: "1", Kind: types.ContractPromiseKindFixed}}}},
+		{"revenue line of an unknown product", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Source: "charges[9]"}}}},
+		{"revenue amount that is not a number", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Source: "charges[0]", Value: "1k"}}}},
+		{"revenue date that is not a date", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Source: "charges[0]", Recognition: "point_in_time", DeliveryDate: "Nov 1"}}}},
+		{"revenue duration of eleven years", types.ContractReviewStepRevenue, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Source: "charges[0]", Recognition: "straight_line", ServiceDuration: 11, ServiceDurationUnit: types.ContractServiceDurationYear}}}},
+		{"promises on the invoicing step", types.ContractReviewStepInvoicing, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"products on the overview step", types.ContractReviewStepOverview, productReq("charges[0]", types.ContractReviewChoiceNew, "")},
+		{"product for a charge past the last", types.ContractReviewStepCharges, productReq("charges[3]", types.ContractReviewChoiceNew, "")},
+		{"product for a term path", types.ContractReviewStepCharges, productReq("charges[0].name", types.ContractReviewChoiceNew, "")},
+		{"product for a padded index", types.ContractReviewStepCharges, productReq("charges[01]", types.ContractReviewChoiceNew, "")},
+		{"existing product without id", types.ContractReviewStepCharges, productReq("charges[0]", types.ContractReviewChoiceExisting, "")},
+		{"existing product not found", types.ContractReviewStepCharges, productReq("charges[0]", types.ContractReviewChoiceExisting, "prod_missing")},
+		{"archived product", types.ContractReviewStepCharges, productReq("charges[2]", types.ContractReviewChoiceExisting, "prod_impl_old")},
+		{"new product with id", types.ContractReviewStepCharges, productReq("charges[0]", types.ContractReviewChoiceNew, "prod_platform")},
+		{"unknown product choice", types.ContractReviewStepCharges, productReq("charges[0]", "maybe", "")},
+		{"charge added on the overview step", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{types.ContractChargeKindRecurringFixed}}},
+		{"usage charge added", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{AddCharges: []types.ContractChargeKind{"usage"}}},
+		{"charge removed on the overview step", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}}},
+		{"unknown charge removed", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[9]"}}},
+		{"promises on the charges step", types.ContractReviewStepCharges, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise without a product", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise with a negative value", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "-1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise for a missing product", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductID: "prod_missing", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise of an unknown kind", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: "usage", Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"straight-line promise without an end", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01"}}}},
+		{"promise ending before it starts", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2026-10-01"}}}},
+		{"straight-line promise without a start", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceEnd: "2027-10-31"}}}},
+		{"straight-line promise with a delivery date", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31", DeliveryDate: "2026-11-01"}}}},
+		{"point-in-time promise without a delivery date", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time"}}}},
+		{"straight-line promise with a duration and a period", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 1, ServiceDurationUnit: "year", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}}}},
+		{"straight-line promise over too many years", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 11, ServiceDurationUnit: "year"}}}},
+		{"straight-line promise with a duration but no unit", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 12}}}},
+		{"straight-line promise with a unit but no duration", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDurationUnit: "month"}}}},
+		{"point-in-time promise with a duration", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceDuration: 1, ServiceDurationUnit: "year"}}}},
+		{"point-in-time promise with a service start", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceStart: "2026-11-01"}}}},
+		{"point-in-time promise with an end", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01", ServiceEnd: "2026-12-01"}}}},
+		{"promise from a charge past the last", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Source: "charges[3]", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise from a malformed charge path", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Source: "charge 1", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"}}}},
+		{"promise of an unknown recognition", types.ContractReviewStepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{{ProductName: "Platform", Value: "1", Kind: types.ContractPromiseKindFixed, Recognition: "ratable", DeliveryDate: "2026-11-01"}}}},
+		{"contract value that is not a number", types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "196k"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -353,15 +526,13 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 
 	before, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, CustomerMatchPossible, before.Result.CustomerMatch.Status)
+	require.Equal(t, types.ContractCustomerMatchPossible, before.Result.CustomerMatch.Status)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{
-		Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceExisting, CustomerID: "cust_nw"},
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{
+		Customer: &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, &dto.ContractReviewCustomer{Choice: reviewChoiceExisting, CustomerID: "cust_nw"}, got.Customer)
-	require.Equal(t, before.Result.ToCheck.Customer-1, got.Result.ToCheck.Customer)
-	require.Equal(t, before.Result.ToCheck.Total-1, got.Result.ToCheck.Total)
+	require.Equal(t, &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: "cust_nw"}, got.Customer)
 }
 
 func TestReview_SurvivesALaterMatch(t *testing.T) {
@@ -370,11 +541,11 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 	f.matcher.result = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}
 	id := extractedContract(t, ctx, f)
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
 	require.NoError(t, err)
 	matchRead, err := f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
 	require.NoError(t, err)
 	f.svc.contracts = &laggingContracts{InMemoryContractStore: f.contracts, snapshot: matchRead}
 	require.NoError(t, f.svc.MatchCustomer(ctx, id), "the match read the contract before the rename")
@@ -386,7 +557,7 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Northwind MSA", stored.Name(), "a later match keeps the reviewer's name")
 	require.Equal(t, "24", got.Result.Term.TermMonths.Value)
-	require.Equal(t, CustomerMatchNew, got.Result.CustomerMatch.Status, "the review shows the latest match")
+	require.Equal(t, types.ContractCustomerMatchNew, got.Result.CustomerMatch.Status, "the review shows the latest match")
 }
 
 func TestSaveReviewStep_NamesTheContract(t *testing.T) {
@@ -400,16 +571,16 @@ func TestSaveReviewStep_NamesTheContract(t *testing.T) {
 	}
 	require.Equal(t, "Northwind Health · Order Form · Nov 2026", name())
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.legal_name": "Northwind Labs LLC"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"customer.legal_name": "Northwind Labs LLC"}})
 	require.NoError(t, err)
 	require.Equal(t, "Northwind Labs · Order Form · Nov 2026", name(), "a correction renames the contract")
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": " Northwind MSA "}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": " Northwind MSA "}})
 	require.NoError(t, err)
 	require.Equal(t, "Northwind MSA", name())
 	require.Equal(t, " Northwind MSA ", got.Result.ContractName.Value)
 
-	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": ""}})
+	_, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": ""}})
 	require.NoError(t, err)
 	require.Equal(t, "Northwind Labs · Order Form · Nov 2026", name(), "clearing the name goes back to the suggestion")
 }
@@ -424,7 +595,7 @@ func TestGetReview_BeforeExtraction(t *testing.T) {
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 }
 
-func productReq(path, choice, productID string) *dto.SaveContractReviewRequest {
+func productReq(path string, choice types.ContractReviewChoice, productID string) *dto.SaveContractReviewRequest {
 	return &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{path: {Choice: choice, ProductID: productID}}}
 }
 
@@ -433,12 +604,12 @@ func TestSaveReviewStep_ContractType(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}})
 	require.NoError(t, err)
 	require.Equal(t, "renewal", got.Result.ContractType.Value)
 	require.Equal(t, []string{"contract_type"}, got.Edited)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Confirmed: []string{"contract_type"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{Confirmed: []string{"contract_type"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_type"}, got.Confirmed)
 }
@@ -447,7 +618,7 @@ func TestReviewChecks(t *testing.T) {
 	f := newIngestFixture()
 	svc := f.svc
 	priced := func(r *extraction.Result) { r.Charges[1].Amount = read("0", 95, 9, "") }
-	platform := dto.ContractReviewPromise{Name: "Platform", Value: "196000", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}
+	platform := dto.ContractReviewPromise{Name: "Platform", Value: "196000", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}
 
 	tests := []struct {
 		name     string
@@ -460,32 +631,32 @@ func TestReviewChecks(t *testing.T) {
 		{
 			name: "charges miss the contract value",
 			edit: func(r *extraction.Result) { priced(r); r.ContractValue = read("200000", 95, 9, "") },
-			want: []dto.ContractReviewCheck{{Step: stepCharges, Path: "contract_value", Message: "The charges come to 196000 over the term, not the contract value of 200000."}},
+			want: []dto.ContractReviewCheck{{Step: types.ContractReviewStepCharges, Path: "contract_value", Message: "The charges come to 196000 over the term, not the contract value of 200000."}},
 		},
 		{
 			name: "a quarterly charge in a 10-month term",
 			edit: func(r *extraction.Result) { r.Term.TermMonths = read("10", 95, 3, "") },
-			want: []dto.ContractReviewCheck{{Step: stepCharges, Path: "charges[0].billing_period", Message: "“Platform Fee” is invoiced every 3 months, which does not divide the 10-month term."}},
+			want: []dto.ContractReviewCheck{{Step: types.ContractReviewStepCharges, Path: "charges[0].billing_period", Message: "“Platform Fee” is invoiced every 3 months, which does not divide the 10-month term."}},
 		},
 		{
 			name: "promises outside the term",
 			edit: priced,
 			promises: []dto.ContractReviewPromise{
 				platform,
-				{Name: "Go-live", Value: "0", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-11-01"},
-				{ProductName: "Support", Value: "0", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 13, ServiceDurationUnit: durationMonth},
-				{ProductName: "Onboarding", Value: "0", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-10-01", ServiceEnd: "2026-12-31"},
+				{Name: "Go-live", Value: "0", Kind: types.ContractPromiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-11-01"},
+				{ProductName: "Support", Value: "0", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceDuration: 13, ServiceDurationUnit: types.ContractServiceDurationMonth},
+				{ProductName: "Onboarding", Value: "0", Kind: types.ContractPromiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-10-01", ServiceEnd: "2026-12-31"},
 			},
 			want: []dto.ContractReviewCheck{
-				{Step: stepPromises, Path: "promises[1]", Message: "“Go-live” falls outside the contract term, 2026-11-01 to 2027-10-31."},
-				{Step: stepPromises, Path: "promises[2]", Message: "“Support” falls outside the contract term, 2026-11-01 to 2027-10-31."},
-				{Step: stepPromises, Path: "promises[3]", Message: "“Onboarding” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+				{Step: types.ContractReviewStepPromises, Path: "promises[1]", Message: "“Go-live” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+				{Step: types.ContractReviewStepPromises, Path: "promises[2]", Message: "“Support” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+				{Step: types.ContractReviewStepPromises, Path: "promises[3]", Message: "“Onboarding” falls outside the contract term, 2026-11-01 to 2027-10-31."},
 			},
 		},
 		{
 			name: "a stated end date the term length contradicts",
 			edit: func(r *extraction.Result) { priced(r); r.Term.EndDate = read("2027-12-31", 90, 3, "") },
-			want: []dto.ContractReviewCheck{{Step: stepTerms, Path: "term.term_months", Message: "The contract states an end date of 2027-12-31, but a 12-month term from 2026-11-01 ends on 2027-10-31."}},
+			want: []dto.ContractReviewCheck{{Step: types.ContractReviewStepTerms, Path: "term.term_months", Message: "The contract states an end date of 2027-12-31, but a 12-month term from 2026-11-01 ends on 2027-10-31."}},
 		},
 		{name: "a stated end date the term length agrees with", edit: func(r *extraction.Result) { priced(r); r.Term.EndDate = read("2027-10-31", 90, 3, "") }, want: []dto.ContractReviewCheck{}},
 	}
