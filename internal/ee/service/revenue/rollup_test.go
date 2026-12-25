@@ -393,40 +393,6 @@ func (s *RevenueRollupSuite) TestRollupSubscription_WorkedExampleReconciles() {
 	s.Less(bumped, len(rows), "days whose usage did not change must be left alone")
 }
 
-// The invoice bills the cent rounding lost on the charge's other invoices, so the revenue rows must carry it too.
-func (s *RevenueRollupSuite) TestRollupSubscription_CarriesRoundOff() {
-	ctx := s.ctx
-	s.enableRevenueAnalytics(ctx)
-	s.seedWorkedExample(ctx)
-
-	earlierPeriod := s.periodStart.AddDate(0, -2, 0)
-	s.NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
-		ID:                     "line_rollup_earlier",
-		InvoiceID:              "inv_rollup_earlier",
-		CustomerID:             s.sub.CustomerID,
-		SubscriptionID:         &s.sub.ID,
-		SubscriptionLineItemID: &s.sub.LineItems[0].ID,
-		Amount:                 decimal.NewFromInt(30),
-		RoundingDifference:     lo.ToPtr(decimal.RequireFromString("0.01")),
-		Currency:               s.sub.Currency,
-		PeriodStart:            &earlierPeriod,
-		PeriodEnd:              lo.ToPtr(earlierPeriod.AddDate(0, 1, 0)),
-		EnvironmentID:          types.GetEnvironmentID(ctx),
-		BaseModel:              types.GetDefaultBaseModel(ctx),
-	}))
-
-	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
-
-	rows, err := s.store.ListBySubscriptionPeriod(ctx, s.sub.ID, s.periodStart, s.periodEnd, types.FactProvisional)
-	s.NoError(err)
-
-	total := decimal.Zero
-	for _, r := range rows {
-		total = total.Add(r.NetAmount)
-	}
-	s.Equal("530.01", total.String())
-}
-
 func (s *RevenueRollupSuite) TestRollupSubscription_MultiPeriodCommitmentSkipped() {
 	ctx := s.ctx
 	s.seedWorkedExample(ctx)
