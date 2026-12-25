@@ -795,9 +795,13 @@ func (s *CommitmentE2ESuite) TestRoundOff_TrialStart() {
 	}
 }
 
-// storeRoundingDifference stores a line of the charge, on a later period, that lost the difference to rounding.
+// storeRoundingDifference stores an invoice with a line of the charge, on a later period, that lost the difference to rounding.
 func (s *CommitmentE2ESuite) storeRoundingDifference(subscriptionID, charge, difference string) {
 	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+		ID: "inv_other", CustomerID: s.customer.ID, SubscriptionID: &subscriptionID, Currency: "usd", InvoiceStatus: types.InvoiceStatusFinalized,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
 	s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
 		ID: types.GenerateUUID(), InvoiceID: "inv_other", CustomerID: s.customer.ID, SubscriptionID: &subscriptionID, SubscriptionLineItemID: &charge,
 		Currency: "usd", PeriodStart: lo.ToPtr(s.jan.AddDate(1, 0, 0)), PeriodEnd: lo.ToPtr(s.jan.AddDate(1, 1, 0)),

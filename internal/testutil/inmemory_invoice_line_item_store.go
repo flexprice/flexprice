@@ -201,7 +201,6 @@ func (s *InMemoryInvoiceLineItemStore) GetBilledAmountsBySubscriptionLineItem(
 	return results, nil
 }
 
-// Mirrors the SQL, except that a line whose invoice is not in the store counts.
 func (s *InMemoryInvoiceLineItemStore) GetRoundingDifferences(
 	ctx context.Context,
 	req invoice.RoundingDifferencesRequest,
@@ -224,7 +223,7 @@ func (s *InMemoryInvoiceLineItemStore) GetRoundingDifferences(
 		}
 		if s.invoiceStore != nil {
 			inv, err := s.invoiceStore.InMemoryStore.Get(ctx, item.InvoiceID)
-			if err == nil && (inv.InvoiceStatus == types.InvoiceStatusVoided || inv.Status != types.StatusPublished) {
+			if err != nil || inv.InvoiceStatus == types.InvoiceStatusVoided || inv.Status != types.StatusPublished {
 				continue
 			}
 		}
