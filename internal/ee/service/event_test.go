@@ -545,23 +545,27 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 		windowSize  types.WindowSize
 		filters     map[string][]string
 		want        int64
+		wantEvents  uint64
 		wantBuckets []int64
 	}{
 		{
-			name:  "filter expression",
-			meter: meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
-			want:  7,
+			name:       "filter expression",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			want:       7,
+			wantEvents: 2,
 		},
 		{
-			name:  "aggregation expression",
-			meter: meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Expression: "tokens * 1"}},
-			want:  7,
+			name:       "aggregation expression",
+			meter:      meter.Meter{Aggregation: meter.Aggregation{Type: types.AggregationSum, Expression: "tokens * 1"}},
+			want:       7,
+			wantEvents: 2,
 		},
 		{
 			name:        "per hour",
 			meter:       meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
 			windowSize:  types.WindowSizeHour,
 			want:        7,
+			wantEvents:  2,
 			wantBuckets: []int64{3, 4},
 		},
 		{
@@ -571,13 +575,15 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 				FilterExpression: peak,
 			},
 			want:        4,
+			wantEvents:  2,
 			wantBuckets: []int64{4},
 		},
 		{
-			name:    "property filter in the request",
-			meter:   meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
-			filters: map[string][]string{"region": {"us"}},
-			want:    3,
+			name:       "property filter in the request",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak},
+			filters:    map[string][]string{"region": {"us"}},
+			want:       3,
+			wantEvents: 1,
 		},
 		{
 			name: "property filter in the request that the meter has too",
@@ -586,13 +592,15 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 				Filters:          []meter.Filter{{Key: "region", Values: []string{"us"}}},
 				FilterExpression: peak,
 			},
-			filters: map[string][]string{"region": {"us"}},
-			want:    3,
+			filters:    map[string][]string{"region": {"us"}},
+			want:       3,
+			wantEvents: 1,
 		},
 		{
-			name:  "usage before the period of a meter that never resets",
-			meter: meter.Meter{Aggregation: sumTokens, FilterExpression: peak, ResetUsage: types.ResetUsageNever},
-			want:  12,
+			name:       "usage before the period of a meter that never resets",
+			meter:      meter.Meter{Aggregation: sumTokens, FilterExpression: peak, ResetUsage: types.ResetUsageNever},
+			want:       12,
+			wantEvents: 3,
 		},
 		{
 			name:  "no expression reads raw events",
@@ -635,6 +643,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter_Expression() {
 			})
 			s.Require().NoError(err)
 			s.Equal(decimal.NewFromInt(tt.want).String(), usage.Value.String())
+			s.Equal(tt.wantEvents, usage.EventCount)
 
 			var buckets []int64
 			for _, bucket := range usage.Results {
