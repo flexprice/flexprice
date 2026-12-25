@@ -124,16 +124,6 @@ func (s *InMemoryAlertLogsStore) ListByEntity(ctx context.Context, entityType ty
 	return s.List(ctx, filter)
 }
 
-// ListByAlertType retrieves alert logs for a specific alert type with limit
-func (s *InMemoryAlertLogsStore) ListByAlertType(ctx context.Context, alertType types.AlertType, limit int) ([]*domainAlertLogs.AlertLog, error) {
-	filter := &types.AlertLogFilter{
-		QueryFilter: &types.QueryFilter{Limit: &limit},
-		AlertType:   alertType,
-	}
-
-	return s.List(ctx, filter)
-}
-
 // alertLogFilterFn implements filtering logic for alert logs
 func alertLogFilterFn(ctx context.Context, alertLog *domainAlertLogs.AlertLog, filter interface{}) bool {
 	if alertLog == nil {

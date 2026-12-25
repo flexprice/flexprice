@@ -99,33 +99,6 @@ func (r *costsheetRepository) GetByID(ctx context.Context, id string) (*domainCo
 	return r.entToDomain(entCostsheet), nil
 }
 
-// GetByTenantAndEnvironment retrieves costsheet records for a specific tenant and environment.
-func (r *costsheetRepository) GetByTenantAndEnvironment(ctx context.Context, tenantID, environmentID string) ([]*domainCostsheet.Costsheet, error) {
-	entCostsheets, err := r.client.Reader(ctx).Costsheet.Query().
-		Where(
-			costsheet.TenantID(tenantID),
-			costsheet.EnvironmentID(environmentID),
-			costsheet.Status(string(types.StatusPublished)),
-		).
-		Order(ent.Asc(costsheet.FieldCreatedAt)).
-		All(ctx)
-
-	if err != nil {
-		r.logger.Error(ctx, "Failed to get costsheet records by tenant and environment",
-			"error", err, "tenant_id", tenantID, "environment_id", environmentID)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to retrieve costsheet records").
-			Mark(ierr.ErrDatabase)
-	}
-
-	costsheets := make([]*domainCostsheet.Costsheet, len(entCostsheets))
-	for i, entCostsheet := range entCostsheets {
-		costsheets[i] = r.entToDomain(entCostsheet)
-	}
-
-	return costsheets, nil
-}
-
 // List retrieves costsheet records based on the provided filter.
 func (r *costsheetRepository) List(ctx context.Context, filter *domainCostsheet.Filter) ([]*domainCostsheet.Costsheet, error) {
 	query := r.client.Reader(ctx).Costsheet.Query()
@@ -455,33 +428,6 @@ func (r *costsheetRepository) GetByLookupKey(ctx context.Context, tenantID, envi
 	}
 
 	return r.entToDomain(entCostsheet), nil
-}
-
-// ListByStatus retrieves costsheet records filtered by status.
-func (r *costsheetRepository) ListByStatus(ctx context.Context, tenantID, environmentID string, status types.Status) ([]*domainCostsheet.Costsheet, error) {
-	entCostsheets, err := r.client.Reader(ctx).Costsheet.Query().
-		Where(
-			costsheet.TenantID(tenantID),
-			costsheet.EnvironmentID(environmentID),
-			costsheet.Status(string(status)),
-		).
-		Order(ent.Asc(costsheet.FieldCreatedAt)).
-		All(ctx)
-
-	if err != nil {
-		r.logger.Error(ctx, "Failed to get costsheet records by status",
-			"error", err, "tenant_id", tenantID, "environment_id", environmentID, "status", status)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to retrieve costsheet records by status").
-			Mark(ierr.ErrDatabase)
-	}
-
-	costsheets := make([]*domainCostsheet.Costsheet, len(entCostsheets))
-	for i, entCostsheet := range entCostsheets {
-		costsheets[i] = r.entToDomain(entCostsheet)
-	}
-
-	return costsheets, nil
 }
 
 // domainToEnt converts a domain costsheet to an Ent costsheet.
