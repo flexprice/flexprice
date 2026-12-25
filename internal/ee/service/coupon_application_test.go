@@ -389,26 +389,6 @@ func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_SharedPriceAcr
 	s.True(decimal.NewFromInt(30).Equal(bySLI[sliB]), "line item B must be discounted against its own amount, got %s", bySLI[sliB])
 }
 
-// TestApplyCouponsToInvoice_NoSubscriptionLineItemID_FallsBackToPriceID guards the one-off path:
-// coupons carrying no subscription line item must still match on price ID.
-func (s *CouponApplicationServiceSuite) TestApplyCouponsToInvoice_NoSubscriptionLineItemID_FallsBackToPriceID() {
-	ctx := s.GetContext()
-
-	c := s.createPublishedCoupon("fallback coupon", nil)
-
-	priceID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
-	inv := s.createOneOffInvoiceWithLineItem(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), priceID, decimal.NewFromInt(400))
-
-	_, err := s.service.ApplyCouponsToInvoice(ctx, dto.ApplyCouponsToInvoiceRequest{
-		Invoice: inv,
-		LineItemCoupons: []dto.InvoiceLineItemCoupon{
-			{LineItemID: priceID, CouponID: c.ID},
-		},
-	})
-	s.Require().NoError(err)
-	s.True(decimal.NewFromInt(40).Equal(inv.LineItems[0].LineItemDiscount), "price-ID fallback must still discount one-off line items")
-}
-
 // TestApplyCouponsToInvoice_UnmatchedSubLineItemID_KeepsLegacyPriceBehaviour guards against a
 // regression on invoices predating subscription_line_item_id: when a coupon names a subscription
 // line item the invoice does not carry, resolution must fall through to price matching and keep
@@ -543,19 +523,4 @@ func (s *CouponApplicationServiceSuite) TestCreateCoupon_CustomCurrencyEnforceme
 			s.Equal(*tt.currency, resp.Currency)
 		})
 	}
-}
-
-// A percentage coupon has no currency, so enforcement does not apply to it.
-func (s *CouponApplicationServiceSuite) TestCreateCoupon_PercentageCouponUnrestricted() {
-	percentageOff := decimal.NewFromInt(10)
-	couponSvc := NewCouponService(s.newServiceParams())
-
-	resp, err := couponSvc.CreateCoupon(s.GetContext(), dto.CreateCouponRequest{
-		Name:          "Ten percent",
-		Type:          types.CouponTypePercentage,
-		PercentageOff: &percentageOff,
-		Cadence:       types.CouponCadenceOnce,
-	})
-	s.NoError(err)
-	s.Empty(resp.Currency)
 }

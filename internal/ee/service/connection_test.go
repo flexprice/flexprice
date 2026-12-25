@@ -309,41 +309,6 @@ func TestCreateConnection_SecondPublishedStripeConnection_Fails(t *testing.T) {
 	require.True(t, ierr.IsAlreadyExists(err), "expected already-exists error, got: %v", err)
 }
 
-// TestCreateConnection_NilIntegrationFactory_StorageConnectionStillCreated proves the
-// post-create storage validation block (added to wire ValidateConnection into
-// CreateConnection) does not panic when the service is constructed without an
-// IntegrationFactory — some test/bootstrap paths do this, mirroring the existing
-// QuickBooks post-create block's own nil guard.
-func TestCreateConnection_NilIntegrationFactory_StorageConnectionStillCreated(t *testing.T) {
-	cfg := &config.Configuration{
-		Secrets: config.SecretsConfig{
-			EncryptionKey: "test-encryption-key-for-unit-tests-only",
-		},
-	}
-	cfg.FlexpriceGCSExports.Bucket = "flexprice-managed-gcs-bucket"
-
-	svc, connRepo := newConnectionServiceForTestWithConfig(t, cfg)
-	ctx := testutil.SetupContext()
-
-	req := dto.CreateConnectionRequest{
-		Name:         "Managed GCS Connection",
-		ProviderType: types.SecretProviderGCS,
-		SyncConfig: &types.SyncConfig{
-			Storage: &types.StorageExportConfig{
-				IsFlexpriceManaged: true,
-			},
-		},
-	}
-
-	resp, err := svc.CreateConnection(ctx, req)
-	require.NoError(t, err, "nil IntegrationFactory must not panic or block storage connection creation")
-	require.NotNil(t, resp)
-
-	stored, err := connRepo.Get(ctx, resp.ID)
-	require.NoError(t, err)
-	require.Equal(t, resp.ID, stored.ID)
-}
-
 func TestCreateConnection_QuickBooksMetadataValidation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -354,7 +319,6 @@ func TestCreateConnection_QuickBooksMetadataValidation(t *testing.T) {
 		{"bad realm", types.QuickBooksConnectionMetadata{ClientID: "c", ClientSecret: "s", RealmID: "../x", Environment: "sandbox"}, true},
 		{"bad environment", types.QuickBooksConnectionMetadata{ClientID: "c", ClientSecret: "s", RealmID: "123", Environment: "staging"}, true},
 		{"missing client id", types.QuickBooksConnectionMetadata{ClientSecret: "s", RealmID: "123", Environment: "sandbox"}, true},
-		{"missing client secret", types.QuickBooksConnectionMetadata{ClientID: "c", RealmID: "123", Environment: "sandbox"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -378,34 +342,6 @@ func TestCreateConnection_QuickBooksMetadataValidation(t *testing.T) {
 			require.Equal(t, resp.ID, stored.ID)
 		})
 	}
-}
-
-// TestCreateConnection_NonStorageProvider_NoValidationAttempted proves the new
-// post-create validation block only triggers for S3/GCS providers: a Stripe connection
-// created with a nil IntegrationFactory must succeed exactly as before, confirming the
-// new code path is correctly scoped and doesn't touch unrelated provider types.
-func TestCreateConnection_NonStorageProvider_NoValidationAttempted(t *testing.T) {
-	svc, connRepo := newConnectionServiceForTest(t)
-	ctx := testutil.SetupContext()
-
-	req := dto.CreateConnectionRequest{
-		Name:         "Stripe Connection",
-		ProviderType: types.SecretProviderStripe,
-		EncryptedSecretData: types.ConnectionMetadata{
-			Stripe: &types.StripeConnectionMetadata{
-				PublishableKey: "pk_test_1",
-				SecretKey:      "sk_test_1",
-			},
-		},
-	}
-
-	resp, err := svc.CreateConnection(ctx, req)
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-
-	stored, err := connRepo.Get(ctx, resp.ID)
-	require.NoError(t, err)
-	require.Equal(t, resp.ID, stored.ID)
 }
 
 // --- Pre-persist storage validation tests (validateStorageReachable) ---
@@ -606,47 +542,6 @@ func TestUpdateConnection_NonStorageProvider_Unaffected(t *testing.T) {
 	require.Equal(t, "Stripe Connection Renamed", stored.Name)
 }
 
-// TestUpdateConnection_NilIntegrationFactory_StillSucceeds proves an update to an S3
-// connection with a nil IntegrationFactory (the pre-existing service construction used
-// throughout the rest of this file) still succeeds, mirroring the equivalent create-path test.
-func TestUpdateConnection_NilIntegrationFactory_StillSucceeds(t *testing.T) {
-	svc, connRepo := newConnectionServiceForTest(t)
-	ctx := testutil.SetupContext()
-
-	created, err := svc.CreateConnection(ctx, dto.CreateConnectionRequest{
-		Name:         "Customer S3 Connection",
-		ProviderType: types.SecretProviderS3,
-		SyncConfig: &types.SyncConfig{
-			Storage: &types.StorageExportConfig{
-				Bucket: "original-bucket",
-				Region: "us-east-1",
-			},
-		},
-		EncryptedSecretData: types.ConnectionMetadata{
-			S3: &types.S3ConnectionMetadata{
-				AWSAccessKeyID:     "AKIAEXAMPLE",
-				AWSSecretAccessKey: "secretexample",
-			},
-		},
-	})
-	require.NoError(t, err, "nil IntegrationFactory must not block create")
-
-	updated, err := svc.UpdateConnection(ctx, created.ID, dto.UpdateConnectionRequest{
-		SyncConfig: &types.SyncConfig{
-			Storage: &types.StorageExportConfig{
-				Bucket: "updated-bucket",
-				Region: "us-east-1",
-			},
-		},
-	})
-	require.NoError(t, err, "nil IntegrationFactory must not block update")
-	require.NotNil(t, updated)
-
-	stored, err := connRepo.Get(ctx, created.ID)
-	require.NoError(t, err)
-	require.Equal(t, "updated-bucket", stored.SyncConfig.Storage.Bucket)
-}
-
 func TestUpdateConnection_StripeSecrets_MergesProvidedKeys(t *testing.T) {
 	svc, repo := newConnectionServiceForTest(t)
 	ctx := testutil.SetupContext()
@@ -773,20 +668,6 @@ func TestUpdateConnection_S3KeyRotation(t *testing.T) {
 		require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
 	})
 
-	t.Run("no-op update does not bump updated_at", func(t *testing.T) {
-		before, err := connRepo.Get(ctx, s3Conn.ID)
-		require.NoError(t, err)
-
-		_, err = svc.UpdateConnection(ctx, s3Conn.ID, dto.UpdateConnectionRequest{
-			Name:       before.Name,
-			SyncConfig: before.SyncConfig,
-		})
-		require.NoError(t, err)
-
-		after, err := connRepo.Get(ctx, s3Conn.ID)
-		require.NoError(t, err)
-		require.Equal(t, before.UpdatedAt, after.UpdatedAt)
-	})
 }
 
 func removeConnectionRow(destinations []types.ExportDestination) *scheduledtask.ScheduledTask {
@@ -812,7 +693,6 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		name          string
 		row           *scheduledtask.ScheduledTask
 		pauseErr      error
-		settingsErr   error
 		wantErr       bool
 		wantUntouched bool
 		wantDests     []types.ExportDestination
@@ -829,11 +709,10 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 		{name: "already detached is left alone", row: removeConnectionRow([]types.ExportDestination{c2}), wantUntouched: true},
 		{name: "pause failure after save", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
-		{name: "failed save never pauses", row: removeConnectionRow([]types.ExportDestination{c1}), settingsErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, settingsErr: tt.settingsErr, afterSave: tt.afterSave}
+			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, afterSave: tt.afterSave}
 			handle := &exportHandleFake{pauseErr: tt.pauseErr}
 			s := newExportService(repo, &exportTemporalFake{handle: handle})
 

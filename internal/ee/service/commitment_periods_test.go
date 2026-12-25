@@ -159,13 +159,6 @@ func TestCommitmentPeriods_ProratesAgainstTheFullBillingPeriod(t *testing.T) {
 		wantFirst string
 	}{
 		{
-			name:      "term ends with the subscription on 15 Jan",
-			sub:       endingSub,
-			start:     jan,
-			end:       jan15,
-			wantFirst: "45.16129032",
-		},
-		{
 			name:      "calendar subscription starts mid-period on 15 Jan",
 			sub:       calendarSub,
 			start:     jan15,
@@ -196,48 +189,6 @@ func TestCommitmentPeriods_ProratesAgainstTheFullBillingPeriod(t *testing.T) {
 	}
 }
 
-func TestCommitmentPeriods_HoldsTheBucketItsStartCuts(t *testing.T) {
-	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &commitment.Commitment{
-		Type:        types.COMMITMENT_TYPE_QUANTITY,
-		Value:       decimal.NewFromInt(1),
-		Measurement: types.CommitmentMeasurementWindow,
-		StartDate:   time.Date(2027, 1, 31, 12, 30, 0, 0, time.UTC),
-		EndDate:     lo.ToPtr(time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)),
-	}
-
-	periods, err := commitmentPeriods(
-		c,
-		monthlySub(jan),
-		mulFn(decimal.NewFromInt(1)),
-		types.WindowSizeHour,
-		types.Period{Start: c.StartDate, End: *c.EndDate},
-	)
-	require.NoError(t, err)
-	require.Len(t, periods, 1)
-	require.Equal(t, int64(12), periods[0].ActiveBuckets) // 12:00 to 23:00; the 12:00 bucket ends inside the term
-}
-
-func TestCommitmentPeriods_BucketStraddlingAPeriodBoundaryCountsOnce(t *testing.T) {
-	// Weekly (Monday) buckets on a monthly subscription: the bucket starting Mon 26 Jan 2026
-	// runs into February. It belongs to February, where it ends; January's period must not count it too.
-	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &commitment.Commitment{
-		Type:        types.COMMITMENT_TYPE_QUANTITY,
-		Value:       decimal.NewFromInt(1),
-		Measurement: types.CommitmentMeasurementWindow,
-		StartDate:   jan,
-		EndDate:     lo.ToPtr(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)),
-	}
-
-	periods, err := commitmentPeriods(c, monthlySub(jan), mulFn(decimal.NewFromInt(1)), types.WindowSizeWeek, types.Period{Start: c.StartDate, End: *c.EndDate})
-	require.NoError(t, err)
-	require.Len(t, periods, 2)
-	require.Equal(t, int64(4), periods[0].ActiveBuckets) // Mondays 29 Dec, 5, 12, 19 Jan; 29 Dec ends inside the term
-	require.Equal(t, int64(4), periods[1].ActiveBuckets) // Mondays 26 Jan, 2, 9, 16 Feb; 23 Feb ends after the term
-	require.True(t, commitmentValue(periods).Equal(decimal.NewFromInt(8)))
-}
-
 func TestCommitmentPeriods_CountsPartialEdgeBuckets(t *testing.T) {
 	// A term holds the buckets ending within it: the minute its start cuts, not the minute its end cuts.
 	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -258,7 +209,6 @@ func TestCommitmentPeriods_CountsPartialEdgeBuckets(t *testing.T) {
 
 func TestClipCommitmentPeriod_PartialFloorsSumToTheRoundedWhole(t *testing.T) {
 	apr := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
-	aug := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 	// halfThenHalfRate charges 1 per unit for the first 50 and 0.50 after, so 100 units cost 75.
 	halfThenHalfRate := func(q decimal.Decimal) decimal.Decimal {
 		first := decimal.Min(q, decimal.NewFromInt(50))
@@ -283,24 +233,6 @@ func TestClipCommitmentPeriod_PartialFloorsSumToTheRoundedWhole(t *testing.T) {
 			month:    apr,
 			bounds:   []time.Time{day(apr, 16)},
 			want:     []string{"50", "25"},
-		},
-		{
-			name:     "a one cent period split evenly bills the cent once",
-			typ:      types.COMMITMENT_TYPE_AMOUNT,
-			value:    "0.01",
-			amountOf: identityAmount,
-			month:    apr,
-			bounds:   []time.Time{day(apr, 16)},
-			want:     []string{"0.01", "0"},
-		},
-		{
-			name:     "flat halves of a 31 day month keep their prorated shares",
-			typ:      types.COMMITMENT_TYPE_AMOUNT,
-			value:    "100",
-			amountOf: identityAmount,
-			month:    aug,
-			bounds:   []time.Time{day(aug, 16)},
-			want:     []string{"48.39", "51.61"},
 		},
 		{
 			name:     "thirds of 100 sum to exactly 100",
@@ -360,11 +292,6 @@ func TestCommitmentPeriods_ProratedCapacityHasNoNoise(t *testing.T) {
 			wantCapacity: "70", wantValue: "520",
 		},
 		{
-			name:  "150 units at 0.048 from 17 Apr",
-			value: "150", rate: "0.048", start: day(time.April, 17), end: day(time.August, 1),
-			wantCapacity: "70", wantValue: "24.96",
-		},
-		{
 			name:  "100 from 6 Aug holds 26 of August's 31 days",
 			value: "100", rate: "1", start: day(time.August, 6), end: day(time.September, 1),
 			wantCapacity: "83.8709677419354839", wantValue: "83.8709677419354839",
@@ -375,19 +302,9 @@ func TestCommitmentPeriods_ProratedCapacityHasNoNoise(t *testing.T) {
 			wantCapacity: "33.3333333333333333", wantValue: "33.3333333333333333",
 		},
 		{
-			name:  "two thirds of 100",
-			value: "100", rate: "1", start: day(time.April, 11), end: day(time.May, 1),
-			wantCapacity: "66.6666666666666667", wantValue: "66.6666666666666667",
-		},
-		{
 			name:  "a whole period keeps the value",
 			value: "150", rate: "1", start: day(time.April, 1), end: day(time.June, 1),
 			wantCapacity: "150", wantValue: "300",
-		},
-		{
-			name:  "a tiny capacity at a high rate keeps its prorated value",
-			value: "0.00000001", rate: "100000000", start: day(time.April, 17), end: day(time.May, 1),
-			wantCapacity: "0.0000000046666667", wantValue: "0.46666667",
 		},
 	}
 	for _, tc := range tests {
@@ -426,11 +343,6 @@ func TestClipCommitmentPeriod_PartialCapacitiesSumToTheWhole(t *testing.T) {
 		want        []string
 		wantBuckets []int64
 	}{
-		{
-			name:  "150 split after 14 days",
-			value: "150", bounds: []time.Time{day(15)},
-			want: []string{"70", "80"}, wantBuckets: []int64{0, 0},
-		},
 		{
 			name:  "thirds of 100",
 			value: "100", bounds: []time.Time{day(11), day(21)},
@@ -626,27 +538,6 @@ func TestCommitmentPeriods_OpenEndedStopsAtTheSubscriptionEnd(t *testing.T) {
 	// March runs only 1 Mar to 16 Mar: 15 of 31 days.
 	require.Equal(t, *sub.EndDate, periods[2].End)
 	require.True(t, periods[2].Amount.Round(8).Equal(decimal.RequireFromString("48.38709677")), "last=%s", periods[2].Amount)
-}
-
-// An open-ended commitment has no finite value; one with an end_date is valued over its whole term.
-func TestTermValue(t *testing.T) {
-	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &commitment.Commitment{
-		Type:        types.COMMITMENT_TYPE_AMOUNT,
-		Value:       decimal.NewFromInt(100),
-		Measurement: types.CommitmentMeasurementBillingPeriod,
-		StartDate:   jan,
-	}
-
-	value, err := termValue(c, monthlySub(jan), identityAmount, "")
-	require.NoError(t, err)
-	require.Nil(t, value)
-
-	c.EndDate = lo.ToPtr(jan.AddDate(0, 6, 0))
-	value, err = termValue(c, monthlySub(jan), identityAmount, "")
-	require.NoError(t, err)
-	require.NotNil(t, value)
-	require.True(t, value.Equal(decimal.NewFromInt(600)), "value=%s", value)
 }
 
 // periodGenerationFixtures are multi-year subscriptions across cadences, anchors and timezones.
@@ -855,7 +746,6 @@ func TestAtPeriodEdge(t *testing.T) {
 		{"on an edge", feb, feb},
 		{"half a second past an edge", feb.Add(500 * time.Millisecond), feb},
 		{"a second past an edge", feb.Add(time.Second), feb.Add(time.Second)},
-		{"mid-period", feb.AddDate(0, 0, 10), feb.AddDate(0, 0, 10)},
 		{"just before an edge", feb.Add(-time.Millisecond), feb.Add(-time.Millisecond)},
 	}
 

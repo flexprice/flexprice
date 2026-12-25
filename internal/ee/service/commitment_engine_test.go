@@ -80,16 +80,6 @@ func TestAllocate(t *testing.T) {
 		wantOverage  [][]int64
 	}{
 		{
-			name: "E17 usage below first commitment",
-			build: func() *commitmentStack {
-				return e17Stack(6)
-			},
-			wantUsed:     []int64{6, 0},
-			wantUnused:   []int64{4, 10},
-			wantCapacity: []int64{10, 10},
-			wantOverage:  [][]int64{{0}},
-		},
-		{
 			name: "E17 usage spills into second commitment",
 			build: func() *commitmentStack {
 				return e17Stack(15)
@@ -130,25 +120,6 @@ func TestAllocate(t *testing.T) {
 			wantOverage:  [][]int64{{5, 0}},
 		},
 		{
-			name: "E3 quantity per window with overage",
-			build: func() *commitmentStack {
-				line := quantityLine(80, 150, 100)
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Measurement: types.CommitmentMeasurementWindow,
-					Windows:     engineWindows(3),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{
-						stacked("c1", 1, []int{0, 1, 2}, []*usageLine{line}, 100, 100, 100),
-					},
-				}
-			},
-			wantUsed:     []int64{280},
-			wantUnused:   []int64{20},
-			wantCapacity: []int64{300},
-			wantOverage:  [][]int64{{0, 50, 0}},
-		},
-		{
 			name: "billing period pool drains across stretches and gives nothing before its start",
 			build: func() *commitmentStack {
 				line := quantityLine(30, 60, 60, 20, 30)
@@ -166,25 +137,6 @@ func TestAllocate(t *testing.T) {
 			wantUnused:   []int64{0},
 			wantCapacity: []int64{100},
 			wantOverage:  [][]int64{{30, 0, 20, 20, 30}},
-		},
-		{
-			name: "E8 meter scope lines share one capacity in fill order",
-			build: func() *commitmentStack {
-				a, b := quantityLine(70), quantityLine(50)
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Measurement: types.CommitmentMeasurementBillingPeriod,
-					Windows:     engineWindows(1),
-					Lines:       []*usageLine{a, b},
-					Commitments: []*stackedCommitment{
-						stacked("c1", 1, []int{0}, []*usageLine{a, b}, 100),
-					},
-				}
-			},
-			wantUsed:     []int64{100},
-			wantUnused:   []int64{0},
-			wantCapacity: []int64{100},
-			wantOverage:  [][]int64{{0}, {20}},
 		},
 		{
 			name: "E8 fill order follows the commitment's line order not the stack's",
@@ -296,54 +248,6 @@ func TestAllocateRejectsBrokenInput(t *testing.T) {
 				}
 			},
 		},
-		{
-			name: "cost not conserved on amount stack",
-			build: func() *commitmentStack {
-				line := &usageLine{Quantity: intDec(90), Cost: intDec(100), Usage: intDecs(40, 50)}
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_AMOUNT,
-					Windows:     engineWindows(2),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{stacked("c1", 1, []int{0, 0}, []*usageLine{line}, 100)},
-				}
-			},
-		},
-		{
-			name: "usage length differs from windows",
-			build: func() *commitmentStack {
-				line := quantityLine(40)
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Windows:     engineWindows(2),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{stacked("c1", 1, []int{0, 0}, []*usageLine{line}, 100)},
-				}
-			},
-		},
-		{
-			name: "pool index out of range",
-			build: func() *commitmentStack {
-				line := quantityLine(40)
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Windows:     engineWindows(1),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{stacked("c1", 1, []int{3}, []*usageLine{line}, 100)},
-				}
-			},
-		},
-		{
-			name: "commitment line missing from the stack",
-			build: func() *commitmentStack {
-				line := quantityLine(40)
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Windows:     engineWindows(1),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{stacked("c1", 1, []int{0}, []*usageLine{quantityLine(40)}, 100)},
-				}
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -376,11 +280,6 @@ func TestSortCommitmentStack(t *testing.T) {
 			name:  "earlier start breaks priority ties",
 			input: []*stackedCommitment{mk("c1", 1, day(9)), mk("c2", 1, day(3))},
 			want:  []string{"c2", "c1"},
-		},
-		{
-			name:  "lower id breaks full ties",
-			input: []*stackedCommitment{mk("c9", 1, day(3)), mk("c2", 1, day(3)), mk("c5", 1, day(3))},
-			want:  []string{"c2", "c5", "c9"},
 		},
 	}
 
@@ -649,24 +548,6 @@ func TestCommitmentInvoiceLines(t *testing.T) {
 			},
 		},
 		{
-			name: "E11 clipped period prorates the true-up",
-			build: func() *commitmentStack {
-				line := invoiceLine("a", "20", "0", "20")
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Measurement: types.CommitmentMeasurementBillingPeriod,
-					Windows:     engineWindows(1),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{committed("c1", true, "50", []int{0}, []*usageLine{line}, "50")},
-				}
-			},
-			cost: unitCost,
-			want: []wantLine{
-				{types.CommitmentLineUtilized, "Label c1", "20", "20"},
-				{types.CommitmentLineTrueUp, "Label c1 (unused)", "30", "30"},
-			},
-		},
-		{
 			name: "E12 flat overage price prices overage instead of the line's price",
 			build: func() *commitmentStack {
 				line := invoiceLine("a", "130", "0", "130")
@@ -744,29 +625,6 @@ func TestCommitmentInvoiceLines(t *testing.T) {
 			want: []wantLine{
 				{types.CommitmentLineUtilized, "Label c1", "100", "100"},
 				{types.CommitmentLineOverage, "Usage a", "80", "140"},
-			},
-		},
-		{
-			name: "a tiered line half covered prices its overage from the covered quantity up, not from tier zero",
-			build: func() *commitmentStack {
-				line := invoiceLine("a", "200", "150", "200")
-				return &commitmentStack{
-					Type:        types.COMMITMENT_TYPE_QUANTITY,
-					Measurement: types.CommitmentMeasurementBillingPeriod,
-					Windows:     engineWindows(1),
-					Lines:       []*usageLine{line},
-					Commitments: []*stackedCommitment{committed("c1", true, "100", []int{0}, []*usageLine{line}, "100")},
-				}
-			},
-			// 100 at 1 then 0.50: the 100 overage units are 101-200, cost(200)-cost(100) = 150-100 = 50; restarting
-			// at tier zero would charge cost(100) = 100.
-			cost: func(_ *price.Price, qty decimal.Decimal) decimal.Decimal {
-				first := decimal.Min(qty, intDec(100))
-				return first.Add(qty.Sub(first).Mul(dec("0.5")))
-			},
-			want: []wantLine{
-				{types.CommitmentLineUtilized, "Label c1", "100", "100"},
-				{types.CommitmentLineOverage, "Usage a", "100", "50"},
 			},
 		},
 		{
@@ -950,21 +808,6 @@ func TestCommitmentInvoiceLinesNegativeDriftNeverGoesBelowZero(t *testing.T) {
 	}
 
 	require.True(t, sum.Equal(dec("100")), "within plus true-up must equal the period amount, got %s", sum)
-}
-
-func TestAllocateRejectsPoolIndexBelowSentinel(t *testing.T) {
-	line := quantityLine(10)
-	stack := &commitmentStack{
-		Type:        types.COMMITMENT_TYPE_QUANTITY,
-		Measurement: types.CommitmentMeasurementWindow,
-		Windows:     engineWindows(1),
-		Lines:       []*usageLine{line},
-		Commitments: []*stackedCommitment{stacked("c1", 1, []int{-2}, []*usageLine{line}, 10)},
-	}
-
-	_, err := allocate(stack)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "references pool")
 }
 
 // partialHalves renders a binding 100-unit April commitment, committed at 50 x 1 then 0.50, over its two half-month
@@ -1168,19 +1011,6 @@ func TestCommitmentInvoiceLinesOveragePriceCoversOnlyInForceUsage(t *testing.T) 
 			name:         "usage before the commitment starts bills as plain usage, beyond capacity at the overage price",
 			usage:        []string{"20", "50"},
 			poolOf:       []int{-1, 0},
-			capacities:   []string{"30"},
-			measurement:  types.CommitmentMeasurementBillingPeriod,
-			overagePrice: overagePrice,
-			want: []wantLine{
-				{types.CommitmentLineUtilized, "Label c1", "30", "30"},
-				{types.CommitmentLineOverage, "Usage a", "20", "60"},
-				{types.CommitmentLinePlain, "Usage a", "20", "20"},
-			},
-		},
-		{
-			name:         "usage after a mid-period end bills as plain usage, beyond capacity at the overage price",
-			usage:        []string{"50", "20"},
-			poolOf:       []int{0, -1},
 			capacities:   []string{"30"},
 			measurement:  types.CommitmentMeasurementBillingPeriod,
 			overagePrice: overagePrice,

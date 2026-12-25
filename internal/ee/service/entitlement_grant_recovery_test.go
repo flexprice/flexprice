@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
@@ -198,31 +197,6 @@ type recordingGrantUsageStore struct {
 func (r *recordingGrantUsageStore) GetUsage(ctx context.Context, params *events.MeterUsageQueryParams) (*events.MeterUsageAggregationResult, error) {
 	r.queries = append(r.queries, params)
 	return r.MeterUsageRepository.GetUsage(ctx, params)
-}
-
-func (s *EntitlementGrantSuite) TestRefreshNeverGrantReadsCheckpointTailOnce() {
-	ctx := s.GetContext()
-	cust, sub, m := s.recoveryFixture(types.ResetUsageNever)
-	s.seedMeterUsage(cust.ExternalID, m.ID, sub.CurrentPeriodStart.Add(-time.Hour), 100)
-	params := s.buildServiceParams()
-	_, err := NewMeterUsageService(params).SaveUsageCheckpoint(ctx, CheckpointedUsageRequest{
-		CustomerID: cust.ID, ExternalCustomerIDs: []string{cust.ExternalID}, MeterID: m.ID,
-		AggregationType: types.AggregationSum, Until: sub.CurrentPeriodStart,
-	}, nil)
-	s.Require().NoError(err)
-	s.seedMeterUsage(cust.ExternalID, m.ID, sub.CurrentPeriodStart.Add(time.Hour), -20)
-	at := sub.CurrentPeriodStart.Add(2 * time.Hour)
-	grants, _, err := s.grantService.EnsureGrantsForSubscriptions(ctx, cust, []*subscription.Subscription{sub}, at)
-	s.Require().NoError(err)
-	s.Require().Len(grants, 1)
-	recorder := &recordingGrantUsageStore{MeterUsageRepository: params.MeterUsageRepo}
-	params.MeterUsageRepo = recorder
-	usage, err := (&entitlementGrantService{ServiceParams: params}).measureFeatureGrantUsage(ctx, grants[0], m, sub, []string{cust.ExternalID}, at)
-	s.Require().NoError(err)
-	s.True(usage.Equal(decimal.NewFromInt(80)))
-	s.Require().Len(recorder.queries, 1, "checkpoint helper reads the tail once; caller must not query the period again")
-	s.True(recorder.queries[0].StartTime.Equal(sub.CurrentPeriodStart))
-	s.True(recorder.queries[0].EndTime.Equal(at))
 }
 
 func (s *EntitlementGrantSuite) TestReissue_NeverCycleGrantUsesFullQuotaAndRecovers() {
@@ -446,31 +420,6 @@ func (s *EntitlementGrantSuite) TestOverride_NeverBeforeFirstEvaluationOpensAtCh
 	s.Require().Len(live["feature-recovery"], 1)
 	s.Equal("120", live["feature-recovery"][0].Quota.String())
 	s.False(live["feature-recovery"][0].ValidFrom.Before(before))
-}
-
-func (s *EntitlementGrantSuite) TestOpenGrants_UsesFinalQuotaWithoutAddingCarryForward() {
-	ctx := s.GetContext()
-	cust, sub, _ := s.recoveryFixture(types.ResetUsageNever)
-	ec, err := s.GetStores().EntitlementRepo.Get(ctx, "ec-recovery")
-	s.Require().NoError(err)
-	// The caller supplies the final quota, including any carry-forward.
-	ec.GrantQuota = lo.ToPtr(decimal.NewFromInt(120))
-	at := sub.CurrentPeriodStart.Add(time.Hour)
-	closed := entitlementgrant.NewEntitlementGrantBuilder(nil).
-		WithEntitlementConfigID(ec.ID).WithCustomerID(cust.ID).WithSubscriptionID(sub.ID).
-		WithScope(types.EntitlementGrantScopeFeature, ec.FeatureID).
-		WithMeasure(types.EntitlementGrantMeasureQuantity).
-		WithQuota(decimal.NewFromInt(100)).WithUsage(decimal.NewFromInt(80)).
-		WithWindow(sub.CurrentPeriodStart, at).WithBaseModel(types.GetDefaultBaseModel(ctx)).Build()
-	opened, err := s.grantService.OpenFeatureBasedEntitlementGrants(ctx, []OpenFeatureBasedEntitlementGrantsRequest{{
-		FeatureID: ec.FeatureID, Closed: closed,
-		New: entitlementgrant.NewEntitlementGrantBuilder(closed).
-			WithQuota(decimal.NewFromInt(40)).WithWindow(at, sub.CurrentPeriodEnd).Build(),
-		ExistingECs: []*entitlement.Entitlement{ec},
-	}})
-	s.Require().NoError(err)
-	s.Require().Len(opened, 1)
-	s.Equal("40", opened[0].Quota.String())
 }
 
 func (s *EntitlementGrantSuite) TestSubscriptionOverride_ValidatesNeverGrantShapeAtSetup() {

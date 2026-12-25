@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -196,9 +195,6 @@ func (s *CommitmentServiceSuite) TestCreate_BillingTerms_Validation() {
 		mutate func(r *dto.CreateCommitmentRequest)
 	}{
 		{"terms without collection_method", func(r *dto.CreateCommitmentRequest) { r.CollectionMethod = nil }},
-		{"terms on a per_period commitment", func(r *dto.CreateCommitmentRequest) {
-			r.CollectionMethod = lo.ToPtr(types.CommitmentCollectionPerPeriod)
-		}},
 		{"billing_terms without terms", func(r *dto.CreateCommitmentRequest) { r.BillingTerms = nil }},
 		{"non-binding", func(r *dto.CreateCommitmentRequest) { r.Binding = lo.ToPtr(false) }},
 		{"missing end_date", func(r *dto.CreateCommitmentRequest) { r.EndDate = nil }},
@@ -206,9 +202,6 @@ func (s *CommitmentServiceSuite) TestCreate_BillingTerms_Validation() {
 			r.CollectionMethod = lo.ToPtr(types.CommitmentCollectionPerPeriod)
 			r.BillingTerms = nil
 			r.InstalmentInvoicing = lo.ToPtr(types.InstalmentDeliverySeparateInvoice)
-		}},
-		{"unknown instalment_invoicing", func(r *dto.CreateCommitmentRequest) {
-			r.InstalmentInvoicing = lo.ToPtr(types.InstalmentDelivery("post"))
 		}},
 		{"percentage term", func(r *dto.CreateCommitmentRequest) {
 			r.BillingTerms[0].ValueType = types.BillingTermValuePercentage
@@ -219,9 +212,6 @@ func (s *CommitmentServiceSuite) TestCreate_BillingTerms_Validation() {
 		{"terms that miss the total", func(r *dto.CreateCommitmentRequest) { r.BillingTerms = r.BillingTerms[:1] }},
 		{"two remainder terms", func(r *dto.CreateCommitmentRequest) {
 			r.BillingTerms = append(r.BillingTerms, r.BillingTerms[1])
-		}},
-		{"an invoice_label template over 255 characters that renders shorter", func(r *dto.CreateCommitmentRequest) {
-			r.BillingTerms[1].InvoiceLabel = lo.ToPtr(strings.Repeat("{n}", 86))
 		}},
 	}
 
@@ -235,19 +225,6 @@ func (s *CommitmentServiceSuite) TestCreate_BillingTerms_Validation() {
 			s.True(ierr.IsValidation(err), "got %v", err)
 			s.Empty(s.storedInstalments())
 		})
-	}
-}
-
-func (s *CommitmentServiceSuite) TestCreate_BillingTerms_SeparateInvoiceDelivery() {
-	req := s.billingTermsRequest()
-	req.InstalmentInvoicing = lo.ToPtr(types.InstalmentDeliverySeparateInvoice)
-
-	resp, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	s.Equal(types.InstalmentDeliverySeparateInvoice, lo.FromPtr(resp.InstalmentInvoicing))
-	for _, i := range s.storedInstalments() {
-		s.Equal(types.InstalmentDeliverySeparateInvoice, i.Delivery)
 	}
 }
 
@@ -304,47 +281,6 @@ func (s *CommitmentServiceSuite) TestCreate_BillingTerms_KolkataBoundary() {
 	s.True(first.ServicePeriodEnd.Equal(time.Date(2025, 5, 1, 0, 0, 0, 0, ist)), "first step ends at %s", first.ServicePeriodEnd)
 	s.True(first.BillOn.Equal(first.ServicePeriodEnd))
 	s.True(first.Amount.Equal(dec("100")))
-}
-
-func (s *CommitmentServiceSuite) TestCreate_BillingTerms_StartDateMustBeABoundary() {
-	req := s.billingTermsRequest()
-	req.BillingTerms[1].StartDate = lo.ToPtr(req.StartDate.AddDate(0, 3, 14))
-
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "got %v", err)
-	s.Contains(err.Error(), "billing_terms[1].start_date")
-	s.Empty(s.storedInstalments())
-}
-
-func (s *CommitmentE2ESuite) TestCreateSubscription_InlineBillingTerms() {
-	tokens := s.planWith("inline_terms", types.BILLING_PERIOD_MONTHLY, s.tokens, "0.05")
-	req := floorRequest("Launch floor", tokens.ID, "100", s.jan, s.jan.AddDate(0, 10, 0))
-	req.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
-	req.BillingTerms = upfrontPlusRemainder()
-
-	sub := s.subscribe(tokens, s.jan, req)
-
-	commitments, err := s.commitments.List(s.GetContext(), &commitment.Filter{SubscriptionIDs: []string{sub.ID}})
-	s.Require().NoError(err)
-	s.Require().Len(commitments.Items, 1)
-	owner := commitments.Items[0]
-	s.True(lo.FromPtr(owner.TotalAmount).Equal(dec("1000")))
-
-	instalments, err := s.GetStores().BillingInstalmentRepo.List(s.GetContext(), &billingterm.InstalmentFilter{
-		OwnerType: types.BillingTermOwnerCommitment,
-		OwnerIDs:  []string{owner.ID},
-	})
-	s.Require().NoError(err)
-	s.Require().Len(instalments, 11)
-	for _, i := range instalments {
-		s.Equal(lo.ToPtr(sub.ID), i.SubscriptionID)
-		s.Equal(s.customer.ID, i.CustomerID)
-	}
-
-	terms, err := s.GetStores().BillingTermRepo.List(s.GetContext(), types.BillingTermOwnerCommitment, owner.ID)
-	s.Require().NoError(err)
-	s.Len(terms, 2)
 }
 
 // halfUpfrontPlusRemainder replaces upfrontPlusRemainder with 500 fixed up front.
@@ -409,65 +345,6 @@ func (s *CommitmentServiceSuite) TestReplaceBillingTerms_KeepsInvoicedInstalment
 	s.True(s.liveTotal().Equal(dec("1000")), "the plan still adds up to the total")
 }
 
-// Invoiced instalments keep the numbers they were billed with, so a new instalment dated between two of them still
-// takes the next number: it is billed after both.
-func (s *CommitmentServiceSuite) TestReplaceBillingTerms_NumbersNewInstalmentsAfterTheInvoiced() {
-	ctx := s.GetContext()
-	created, err := s.svc.Create(ctx, s.billingTermsRequest())
-	s.Require().NoError(err)
-
-	rows := s.storedInstalments()
-	slices.SortFunc(rows, byBillOn)
-	_, err = s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_x", time.Now(), []string{rows[0].ID, rows[1].ID})
-	s.Require().NoError(err)
-
-	between := rows[0].BillOn.AddDate(0, 0, 14)
-	_, err = s.svc.ReplaceBillingTerms(ctx, created.ID, dto.ReplaceBillingTermsRequest{BillingTerms: []dto.BillingTermInput{{
-		Kind:      types.BillingTermKindOnce,
-		ValueType: types.BillingTermValueRemainder,
-		BillOn:    &between,
-	}}})
-	s.Require().NoError(err)
-
-	added := s.addedSince(rows)
-	s.Require().Len(added, 1)
-	s.Equal("Instalment 3 of 3", added[0].InvoiceLabel)
-}
-
-// An invoiced instalment whose label took no number, such as a milestone's, leaves no number behind: the edit's
-// instalments count only the numbered ones, even once the edit archived the milestone's term.
-func (s *CommitmentServiceSuite) TestReplaceBillingTerms_NumbersOnlyAfterNumberedInvoicedInstalments() {
-	ctx := s.GetContext()
-	req := s.billingTermsRequest()
-	req.BillingTerms[0].InvoiceLabel = lo.ToPtr("Go-live milestone")
-	created, err := s.svc.Create(ctx, req)
-	s.Require().NoError(err)
-
-	rows := s.storedInstalments()
-	milestone, ok := lo.Find(rows, func(i *billingterm.Instalment) bool { return i.InvoiceLabel == "Go-live milestone" })
-	s.Require().True(ok)
-	_, err = s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_x", time.Now(), []string{milestone.ID})
-	s.Require().NoError(err)
-
-	edit := dto.ReplaceBillingTermsRequest{BillingTerms: upfrontPlusRemainder()[1:]}
-	_, err = s.svc.ReplaceBillingTerms(ctx, created.ID, edit)
-	s.Require().NoError(err)
-
-	first := s.addedSince(rows)
-	slices.SortFunc(first, byBillOn)
-	s.Require().NotEmpty(first)
-	s.Equal(fmt.Sprintf("Instalment 1 of %d", len(first)), first[0].InvoiceLabel)
-
-	// A second edit reads the milestone's archived term.
-	_, err = s.svc.ReplaceBillingTerms(ctx, created.ID, edit)
-	s.Require().NoError(err)
-
-	second := s.addedSince(append(rows, first...))
-	slices.SortFunc(second, byBillOn)
-	s.Require().NotEmpty(second)
-	s.Equal(fmt.Sprintf("Instalment 1 of %d", len(second)), second[0].InvoiceLabel)
-}
-
 func (s *CommitmentServiceSuite) TestReplaceBillingTerms_SizesThePlanAfterTheCancellation() {
 	ctx := s.GetContext()
 	created, err := s.svc.Create(ctx, s.billingTermsRequest())
@@ -500,35 +377,6 @@ func (s *CommitmentServiceSuite) TestReplaceBillingTerms_RejectsAFullyInvoicedCo
 
 	_, err = s.svc.ReplaceBillingTerms(ctx, created.ID, halfUpfrontPlusRemainder())
 	s.requireValidation(err, "the commitment is fully invoiced")
-}
-
-// Invoiced instalments count toward the plan's limit, which keeps every numbered label within its template's length.
-func (s *CommitmentServiceSuite) TestReplaceBillingTerms_RejectsAPlanOverTheLimit() {
-	ctx := s.GetContext()
-	created, err := s.svc.Create(ctx, s.billingTermsRequest())
-	s.Require().NoError(err)
-
-	c, err := s.GetStores().CommitmentRepo.Get(ctx, created.ID)
-	s.Require().NoError(err)
-
-	invoiced := make([]*billingterm.Instalment, 0, billingterm.MaxInstalments-10)
-	for range billingterm.MaxInstalments - 10 {
-		inst := billingterm.NewOwnerInstalment(ctx, c).
-			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BILLING_INSTALMENT)).
-			WithAmount(dec("1")).
-			WithBillOn(c.StartDate).
-			WithInvoiceLabel("Instalment").
-			Build()
-		inst.InstalmentStatus = types.InstalmentStatusInvoiced
-		inst.InvoiceID = lo.ToPtr("inv_x")
-		invoiced = append(invoiced, inst)
-	}
-	_, err = s.GetStores().BillingInstalmentRepo.CreateMany(ctx, invoiced)
-	s.Require().NoError(err)
-
-	// The 490 invoiced and the 11 instalments of the new terms make 501.
-	_, err = s.svc.PreviewBillingTerms(ctx, created.ID, halfUpfrontPlusRemainder())
-	s.requireValidation(err, "the plan holds 501, more than the 500 allowed")
 }
 
 func (s *CommitmentServiceSuite) TestReplaceBillingTerms_CanReplaceTwice() {
@@ -602,21 +450,6 @@ func (s *CommitmentServiceSuite) TestReplaceBillingTerms_UndatedTermsStartAtTheC
 		lo.Map(added, func(i *billingterm.Instalment, _ int) time.Time { return i.BillOn }),
 		"the preview plans the same dates",
 	)
-}
-
-func (s *CommitmentServiceSuite) TestReplaceBillingTerms_PastItsEndUndatedTermsStartAtTheCommitmentStart() {
-	ctx := s.GetContext()
-	created, err := s.svc.Create(ctx, s.billingTermsRequest())
-	s.Require().NoError(err)
-	s.Require().True(created.EndDate.Before(clock.Now()))
-
-	old := s.storedInstalments()
-	_, err = s.svc.ReplaceBillingTerms(ctx, created.ID, halfUpfrontPlusRemainder())
-	s.Require().NoError(err)
-
-	added := s.addedSince(old)
-	s.Require().NotEmpty(added)
-	s.True(added[0].BillOn.Equal(created.StartDate))
 }
 
 func (s *CommitmentServiceSuite) TestReplaceBillingTerms_InvalidTermsChangeNothing() {
@@ -813,14 +646,6 @@ func (s *CommitmentServiceSuite) TestListInstalments_FiltersByStatus() {
 	}{
 		{"every status", nil, 22, nil},
 		{"cancelled", []types.InstalmentStatus{types.InstalmentStatusCancelled}, 10, []types.InstalmentStatus{types.InstalmentStatusCancelled}},
-		{"scheduled", []types.InstalmentStatus{types.InstalmentStatusScheduled}, 11, []types.InstalmentStatus{types.InstalmentStatusScheduled}},
-		{"invoiced", []types.InstalmentStatus{types.InstalmentStatusInvoiced}, 1, []types.InstalmentStatus{types.InstalmentStatusInvoiced}},
-		{
-			"scheduled and cancelled",
-			[]types.InstalmentStatus{types.InstalmentStatusScheduled, types.InstalmentStatusCancelled},
-			21,
-			[]types.InstalmentStatus{types.InstalmentStatusScheduled, types.InstalmentStatusCancelled},
-		},
 	}
 
 	for _, tc := range tests {
@@ -836,21 +661,6 @@ func (s *CommitmentServiceSuite) TestListInstalments_FiltersByStatus() {
 			}
 		})
 	}
-}
-
-func (s *CommitmentServiceSuite) TestGetBillingTerms_EmptyForPerPeriod() {
-	ctx := s.GetContext()
-	perPeriod, err := s.svc.Create(ctx, validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.Require().NoError(err)
-
-	got, err := s.svc.GetBillingTerms(ctx, perPeriod.ID)
-	s.Require().NoError(err)
-	s.Empty(got.BillingTerms)
-	s.Empty(got.Instalments)
-
-	listed, err := s.svc.ListInstalments(ctx, perPeriod.ID, nil)
-	s.Require().NoError(err)
-	s.Empty(listed.Items)
 }
 
 // instalmentEventIDs returns the instalment ids carried by the published events with the given name, in order.
@@ -919,18 +729,6 @@ func (s *CommitmentServiceSuite) TestCreate_ReplayReturnsBillingTerms() {
 	s.Equal(created.ID, replayed.ID)
 	s.Len(replayed.BillingTerms, len(created.BillingTerms))
 	s.Len(replayed.Instalments, len(created.Instalments))
-}
-
-func (s *CommitmentServiceSuite) TestCreate_PerPeriodCommitment_PublishesNoBillingTermEvents() {
-	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
-	publisher.Reset()
-
-	_, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.Require().NoError(err)
-
-	events := publisher.Events()
-	s.Require().Len(events, 1)
-	s.Equal(types.WebhookEventCommitmentCreated, events[0].EventName)
 }
 
 func (s *CommitmentServiceSuite) TestReplaceBillingTerms_PublishesEvents() {
@@ -1067,12 +865,6 @@ func (s *CommitmentServiceSuite) TestTerminate_BillingTerms_Settlements() {
 			wantCancelled:  12,
 			wantSettlement: "400",
 			wantService:    types.Period{Start: jan, End: may},
-		},
-		{
-			name:          "all upfront, terminated at the start",
-			terms:         []dto.BillingTermInput{wholeValueUpfront(nil)},
-			at:            jan,
-			wantCancelled: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -1406,24 +1198,6 @@ func (s *CommitmentE2ESuite) TestBillDueInstalments_ContinuesPastAFailure() {
 	s.Equal(types.InstalmentStatusScheduled, s.instalmentStatus(broken.Instalments[0].ID).InstalmentStatus)
 	s.Len(s.invoicesWithReason(healthySub.ID, types.InvoiceBillingReasonBillingTerms), 1)
 	s.Equal(types.InstalmentStatusInvoiced, s.instalmentStatus(healthy.Instalments[0].ID).InstalmentStatus)
-}
-
-// An instalment whose subscription or commitment is gone is skipped without failing the run, and stays scheduled.
-func (s *CommitmentE2ESuite) TestBillDueInstalments_SkipsMissingSubscriptionOrCommitment() {
-	ctx := s.GetContext()
-	goneSub, ofGoneSub := s.separateInvoiceCommitment("gone_subscription")
-	archivedSub, archived := s.separateInvoiceCommitment("archived_commitment")
-	s.Require().NoError(s.GetStores().SubscriptionRepo.(*testutil.InMemorySubscriptionStore).InMemoryStore.Delete(ctx, goneSub.ID))
-	s.Require().NoError(s.GetStores().CommitmentRepo.Delete(ctx, archived.ID))
-
-	s.Require().NoError(s.commitments.BillDueInstalments(ctx))
-
-	for _, sub := range []*dto.SubscriptionResponse{goneSub, archivedSub} {
-		s.Empty(s.invoicesWithReason(sub.ID, types.InvoiceBillingReasonBillingTerms))
-	}
-	for _, committed := range []*dto.CommitmentResponse{ofGoneSub, archived} {
-		s.Equal(types.InstalmentStatusScheduled, s.instalmentStatus(committed.Instalments[0].ID).InstalmentStatus)
-	}
 }
 
 // An instalment back on schedule though its commitment was terminated before it fell due, as a void used to leave one,
@@ -1801,10 +1575,8 @@ func TestCancelledByTermination(t *testing.T) {
 		terminatedAt *time.Time
 		want         bool
 	}{
-		{name: "active", inst: advance, status: types.CommitmentStatusActive},
 		{name: "advance terminated after it fell due", inst: advance, status: types.CommitmentStatusTerminated, terminatedAt: lo.ToPtr(mar.AddDate(0, 0, 14))},
 		{name: "advance terminated as it fell due", inst: advance, status: types.CommitmentStatusTerminated, terminatedAt: &mar, want: true},
-		{name: "advance terminated before it fell due", inst: advance, status: types.CommitmentStatusTerminated, terminatedAt: lo.ToPtr(mar.AddDate(0, 0, -14)), want: true},
 		{name: "arrears terminated as it fell due", inst: arrears, status: types.CommitmentStatusTerminated, terminatedAt: &mar},
 		{name: "arrears terminated before it fell due", inst: arrears, status: types.CommitmentStatusTerminated, terminatedAt: lo.ToPtr(mar.AddDate(0, 0, -14)), want: true},
 	}

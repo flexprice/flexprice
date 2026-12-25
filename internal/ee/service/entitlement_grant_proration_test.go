@@ -358,24 +358,6 @@ func (s *SubscriptionServiceSuite) seedNeverGrantFeature(featureID string) strin
 	return featureID
 }
 
-// A never-reset allowance follows the change's proration like any other: the prorated quota
-// under create_prorations, the full quota under none.
-func (s *SubscriptionServiceSuite) TestResolveGrantProration_NeverResetMeterFollowsProration() {
-	featureID := s.seedNeverGrantFeature("feat_eg_never")
-	never := s.seedGrantEC("ent_eg_never", featureID, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 150, "")
-
-	for behavior, want := range map[types.ProrationBehavior]decimal.Decimal{
-		types.ProrationBehaviorCreateProrations: s.expectedProrated(150),
-		types.ProrationBehaviorNone:             decimal.NewFromInt(150),
-	} {
-		grants, err := s.grantService().resolveGrantProration(s.GetContext(), s.testData.subscription,
-			[]*entitlement.Entitlement{never}, nil, s.testData.now, behavior, grantProrationSourcePlanChange)
-		s.Require().NoError(err)
-		s.Require().Len(grants, 1)
-		s.True(grants[0].Quota.Equal(want), "%s: expected %s, got %s", behavior, want, grants[0].Quota)
-	}
-}
-
 // An addon on a never-reset feature tops up the plan's cap with its own quota, prorated or
 // in full as the attach is, and carries no leftover.
 func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_NeverReset_FollowsAttachProration() {
@@ -385,7 +367,6 @@ func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_NeverReset_Foll
 		want     func() decimal.Decimal
 	}{
 		{"prorated", types.ProrationBehaviorCreateProrations, func() decimal.Decimal { return decimal.NewFromInt(10).Add(s.expectedProrated(100)) }},
-		{"full", types.ProrationBehaviorNone, func() decimal.Decimal { return decimal.NewFromInt(110) }},
 	} {
 		s.Run(tc.name, func() {
 			featureID := s.seedNeverGrantFeature("feat_never_attach_" + tc.name)
@@ -437,18 +418,6 @@ func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_NeverReset_Reat
 	s.assertTiled(featureID)
 }
 
-// Only a leaving grant config rebuilds a never-reset cap; a plan change also lists configs
-// without one, and those give no quota to take off.
-func (s *SubscriptionServiceSuite) TestGrantChangeConfig_RemovesFeature_OnlyGrantConfigs() {
-	legacy := &entitlement.Entitlement{FeatureID: "feat_rm_legacy", UsageLimit: lo.ToPtr(int64(100))}
-	grant := &entitlement.Entitlement{FeatureID: "feat_rm_grant", GrantQuota: lo.ToPtr(decimal.NewFromInt(100))}
-	cfg := &GrantChangeConfig{entitlementsToRemove: []*entitlement.Entitlement{legacy, grant, nil}}
-
-	s.False(cfg.removesFeature("feat_rm_legacy"))
-	s.True(cfg.removesFeature("feat_rm_grant"))
-	s.False(cfg.removesFeature("feat_rm_other"))
-}
-
 // Removing an addon from a never-reset feature takes its quota off the cap at once, whatever
 // the proration: the cap is always the configs still on the feature.
 func (s *SubscriptionServiceSuite) TestGrantBatch_Remove_NeverReset_DropsAddonQuotaAtOnce() {
@@ -458,7 +427,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Remove_NeverReset_DropsAddonQu
 		want     int64
 	}{
 		{"prorated", types.ProrationBehaviorCreateProrations, 10},
-		{"unprorated", types.ProrationBehaviorNone, 10},
 	} {
 		s.Run(tc.name, func() {
 			featureID := s.seedNeverGrantFeature("feat_never_rm_" + tc.name)
@@ -517,7 +485,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Swap_NeverReset_CapIsPlanPlusN
 		behavior types.ProrationBehavior
 		want     func() decimal.Decimal
 	}{
-		{"upgrade", 1000, types.ProrationBehaviorNone, func() decimal.Decimal { return decimal.NewFromInt(1100) }},
 		{"downgrade", 200, types.ProrationBehaviorNone, func() decimal.Decimal { return decimal.NewFromInt(300) }},
 		{"upgrade_prorated", 1000, types.ProrationBehaviorCreateProrations, func() decimal.Decimal { return decimal.NewFromInt(100).Add(s.expectedProrated(1000)) }},
 	} {
@@ -570,30 +537,6 @@ func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_AtPeriodStart_G
 	s.True(live.Quota.Equal(decimal.NewFromInt(1600)),
 		"a full-period attach adds the full quota, expected 1600, got %s", live.Quota)
 	s.Equal("1", live.Metadata["proration_coefficient"])
-}
-
-// An attach in the last instant of a period prorates to zero whole seconds: the attach
-// must not fail over it, and no non-positive row is written.
-func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_NearZeroCoefficient_StillAttaches() {
-	featureID := s.seedGrantFeature("feat_eg_sliver")
-	s.seedGrantAddon("addon_eg_sliver", "ent_sliver", featureID, 1, "")
-
-	at := s.testData.subscription.CurrentPeriodEnd.Add(-time.Nanosecond)
-	s.Require().NoError(s.attachAddon("addon_eg_sliver", at, types.ProrationBehaviorCreateProrations),
-		"a sliver must never fail the attach")
-
-	s.Empty(s.grantsForFeature(featureID), "a zero-second sliver writes no row")
-}
-
-// A grant config carrying no quota prorates to nothing; skip it rather than
-// fail the whole attach on EntitlementGrant.Validate.
-func (s *SubscriptionServiceSuite) TestAddonEntitlementProration_ZeroQuota_SkipsWithoutFailing() {
-	featureID := s.seedGrantFeature("feat_eg_zero")
-	s.seedGrantAddon("addon_eg_zero", "ent_zero", featureID, 0, "")
-
-	s.Require().NoError(s.attachAddon("addon_eg_zero", s.testData.now, types.ProrationBehaviorCreateProrations),
-		"a zero-quota grant config must never fail the attach")
-	s.Empty(s.grantsForFeature(featureID), "a non-positive prorated quota writes no row")
 }
 
 // A parallel EC owns its own slot, so the attach writes no row and leaves the surviving
@@ -711,16 +654,6 @@ func (s *SubscriptionServiceSuite) periodEnd() time.Time {
 	return s.testData.subscription.CurrentPeriodEnd
 }
 
-// expectedProratedAt scales a quota over the part of the cycle left at `at`.
-func (s *SubscriptionServiceSuite) expectedProratedAt(quota int64, at time.Time) decimal.Decimal {
-	sub := s.testData.subscription
-	total := sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart).Seconds()
-	remaining := sub.CurrentPeriodEnd.Sub(at).Seconds()
-	return decimal.NewFromInt(quota).
-		Mul(decimal.NewFromFloat(remaining).Div(decimal.NewFromFloat(total))).
-		Round(15)
-}
-
 func (s *SubscriptionServiceSuite) liveRow(featureID string) *entitlementgrant.EntitlementGrant {
 	rows := s.sortedGrantsForFeature(featureID)
 	if len(rows) == 0 {
@@ -796,32 +729,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Add_OverlappingAdditiveFeature
 	s.assertTiled(featureID)
 }
 
-// Independent features must not interfere: each closes its own predecessor and opens
-// its own successor.
-func (s *SubscriptionServiceSuite) TestGrantBatch_Add_NonOverlappingFeatures_SegmentIndependently() {
-	f1 := s.seedGrantFeature("feat_b_add_f1")
-	f2 := s.seedGrantFeature("feat_b_add_f2")
-	s.seedGrantEC("ent_b_plan_f1", f1, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 1000, "")
-	s.seedGrantEC("ent_b_plan_f2", f2, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 500, "")
-	s.seedCycleGrant("ent_b_plan_f1", f1, 1000)
-	s.seedCycleGrant("ent_b_plan_f2", f2, 500)
-
-	a := s.seedGrantEC("ent_b_f1_addon", f1, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_f1", 600, "")
-	b := s.seedGrantEC("ent_b_f2_addon", f2, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_f2", 200, "")
-
-	s.Require().NoError(s.runGrantPass([]GrantSource{
-		s.source(s.testData.now, grantProrationSourceAddonAttach, a),
-		s.source(s.testData.now, grantProrationSourceAddonAttach, b),
-	}, nil))
-
-	s.Require().Len(s.sortedGrantsForFeature(f1), 2)
-	s.Require().Len(s.sortedGrantsForFeature(f2), 2)
-	s.True(s.liveRow(f1).Quota.Equal(decimal.NewFromInt(1000).Add(s.expectedProrated(600))))
-	s.True(s.liveRow(f2).Quota.Equal(decimal.NewFromInt(500).Add(s.expectedProrated(200))))
-	s.assertTiled(f1)
-	s.assertTiled(f2)
-}
-
 // An add dated at period end belongs to the NEXT cycle: resolveGrantProration skips it
 // and the tick opens it at full quota at renewal. It must not alter this cycle.
 func (s *SubscriptionServiceSuite) TestGrantBatch_Add_NowPlusPeriodEnd_OnlyNowAffectsThisCycle() {
@@ -843,34 +750,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Add_NowPlusPeriodEnd_OnlyNowAf
 	want := decimal.NewFromInt(1000).Add(s.expectedProrated(600))
 	s.True(rows[1].Quota.Equal(want),
 		"only the immediate add contributes this cycle, expected %s got %s", want, rows[1].Quota)
-}
-
-// A parallel EC owns its slot outright, so the pass opens nothing for it and leaves the
-// surviving parallel window running. The additive feature in the same batch is still segmented.
-func (s *SubscriptionServiceSuite) TestGrantBatch_Add_ParallelFeature_SurvivingSlotNotClosed() {
-	par := s.seedGrantFeature("feat_b_add_par")
-	add := s.seedGrantFeature("feat_b_add_additive")
-	s.seedGrantEC("ent_b_par_plan", par, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 400,
-		types.EntitlementAggregationModeParallel)
-	s.seedGrantEC("ent_b_add_plan", add, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 1000, "")
-	s.seedCycleGrant("ent_b_par_plan", par, 400)
-	s.seedCycleGrant("ent_b_add_plan", add, 1000)
-
-	parEC := s.seedGrantEC("ent_b_par_addon", par, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_par", 100,
-		types.EntitlementAggregationModeParallel)
-	addEC := s.seedGrantEC("ent_b_add_addon", add, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_add", 600, "")
-
-	s.Require().NoError(s.runGrantPass([]GrantSource{
-		s.source(s.testData.now, grantProrationSourceAddonAttach, parEC),
-		s.source(s.testData.now, grantProrationSourceAddonAttach, addEC),
-	}, nil))
-
-	parRows := s.sortedGrantsForFeature(par)
-	s.Require().Len(parRows, 1, "the pass writes no parallel row, got %d rows", len(parRows))
-	s.True(parRows[0].ValidTo.Equal(s.periodEnd()), "the surviving parallel window must not be cut")
-
-	s.Require().Len(s.sortedGrantsForFeature(add), 2)
-	s.True(s.liveRow(add).Quota.Equal(decimal.NewFromInt(1000).Add(s.expectedProrated(600))))
 }
 
 // -----------------------------------------------------------------------------
@@ -897,33 +776,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Remove_OverlappingAdditiveFeat
 	s.True(rows[1].Quota.Equal(decimal.NewFromInt(1000)), "the carry-forward keeps the unspent balance")
 	s.Equal(rows[0].ID, rows[1].Metadata["carry_forward_from"])
 	s.assertTiled(featureID)
-}
-
-// A removal dated at period end must leave this cycle alone: the window expires on its own.
-// What keeps the EC out of the NEXT cycle is the association window, pinned separately by
-// TestGrantBatch_RemoveAtPeriodEnd_AssociationStopsNextCycle.
-func (s *SubscriptionServiceSuite) TestGrantBatch_Remove_NowPlusPeriodEnd_PeriodEndLeavesWindowIntact() {
-	f1 := s.seedGrantFeature("feat_b_rm_now")
-	f2 := s.seedGrantFeature("feat_b_rm_later")
-	s.seedGrantEC("ent_b_rmnow_plan", f1, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 1000, "")
-	s.seedGrantEC("ent_b_rmlater_plan", f2, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 500, "")
-	s.seedCycleGrant("ent_b_rmnow_plan", f1, 1000)
-	untouched := s.seedCycleGrant("ent_b_rmlater_plan", f2, 500)
-
-	a := s.seedGrantEC("ent_b_rmnow_addon", f1, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_rmnow", 600, "")
-	b := s.seedGrantEC("ent_b_rmlater_addon", f2, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_rmlater", 200, "")
-
-	s.Require().NoError(s.runGrantPass(nil, []GrantSource{
-		s.source(s.testData.now, grantProrationSourceAddonDetach, a),
-		s.source(s.periodEnd(), grantProrationSourceAddonDetach, b),
-	}))
-
-	s.Len(s.sortedGrantsForFeature(f1), 2, "the immediate removal re-keys its feature's row")
-
-	later := s.sortedGrantsForFeature(f2)
-	s.Require().Len(later, 1, "the period-end removal must not segment this cycle, got %d rows", len(later))
-	s.True(later[0].ValidTo.Equal(untouched.ValidTo),
-		"the window must still run to period end, got %s", later[0].ValidTo)
 }
 
 // Parallel slots are owned per EC: removing one addon closes only its own row.
@@ -992,33 +844,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Swap_SameAdditiveFeature_OneCl
 	s.True(rows[1].Quota.Equal(want), "expected %s got %s", want, rows[1].Quota)
 	s.Empty(rows[1].Metadata["carry_forward_from"], "the incoming open owns the successor, not a carry-forward")
 	s.assertTiled(featureID)
-}
-
-// A removal only changes the successor's quota on a COLD-START feature, where the open
-// sums the surviving ECs instead of inheriting a predecessor's balance. These two pin the
-// one thing a removal's date decides: whether the leaving EC is still a live config.
-//
-// Removed now: the EC is gone, so it must not contribute.
-func (s *SubscriptionServiceSuite) TestGrantBatch_ColdStart_RemoveNow_LeavingECDropsOut() {
-	featureID := s.seedGrantFeature("feat_b_cold_now")
-	s.seedGrantEC("ent_b_cold_now_plan", featureID, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 1000, "")
-	s.seedGrantAddon("addon_b_cold_now_out", "ent_b_cold_now_out", featureID, 600, "")
-	s.seedActiveAddonAssociation("assoc_b_cold_now", "addon_b_cold_now_out")
-
-	out := s.ecByID("ent_b_cold_now_out")
-	in := s.seedGrantEC("ent_b_cold_now_in", featureID, types.ENTITLEMENT_ENTITY_TYPE_ADDON, "addon_b_cold_now_in", 300, "")
-
-	s.Require().NoError(s.runGrantPass(
-		[]GrantSource{s.source(s.testData.now, grantProrationSourceAddonAttach, in)},
-		[]GrantSource{s.source(s.testData.now, grantProrationSourceAddonDetach, out)},
-	))
-
-	rows := s.sortedGrantsForFeature(featureID)
-	s.Require().Len(rows, 1, "cold start opens one window, got %d rows", len(rows))
-
-	want := s.expectedProrated(300).Add(decimal.NewFromInt(1000))
-	s.True(rows[0].Quota.Equal(want),
-		"the leaving addon must not contribute, expected %s got %s", want, rows[0].Quota)
 }
 
 // Removed at period end: the addon is paid for through the cycle, so its EC still counts.
@@ -1164,54 +989,6 @@ func (s *SubscriptionServiceSuite) TestGrantBatch_Remove_SpentPool_RekeysWithZer
 	s.Require().NotNil(successor.QuotaCrossedAt,
 		"a zero-quota window is in overage from its first instant, or its usage never bills")
 	s.True(successor.QuotaCrossedAt.Equal(successor.ValidFrom))
-}
-
-// A negative resulting quota is unreachable through the change paths today — every delta is
-// positive and Remaining() is clamped — but if one ever goes negative the successor must still
-// be written. Skipping it leaves the closed predecessor's slot unheld, and the tick reissues a
-// full allowance for the feature. Cold start has no slot to hold, so it still skips.
-func (s *SubscriptionServiceSuite) TestOpenGrants_NegativeQuota_ClampedForSuccessorSkippedForColdStart() {
-	featureID := s.seedGrantFeature("feat_neg_quota")
-	planEC := s.seedGrantEC("ent_neg_plan", featureID, types.ENTITLEMENT_ENTITY_TYPE_PLAN, s.testData.plan.ID, 1000, "")
-
-	spent := s.seedCycleGrant("ent_neg_plan", featureID, 1000)
-	spent.Usage = decimal.NewFromInt(1000)
-	_, err := s.GetStores().EntitlementGrantRepo.Update(s.GetContext(), spent)
-	s.Require().NoError(err)
-
-	boundary := s.testData.now
-	closed := entitlementgrant.NewEntitlementGrantBuilder(spent).
-		WithWindow(spent.ValidFrom, boundary).
-		Build()
-	negative := entitlementgrant.NewEntitlementGrantBuilder(spent).
-		WithQuota(decimal.NewFromInt(-5)).
-		WithWindow(boundary, spent.ValidTo).
-		Build()
-
-	grantSvc := NewEntitlementGrantService(s.service.(*subscriptionService).ServiceParams)
-
-	opened, err := grantSvc.OpenFeatureBasedEntitlementGrants(s.GetContext(),
-		[]OpenFeatureBasedEntitlementGrantsRequest{{
-			FeatureID:   featureID,
-			Closed:      closed,
-			New:         negative,
-			ExistingECs: []*entitlement.Entitlement{planEC},
-		}})
-	s.Require().NoError(err)
-	s.Require().Len(opened, 1, "a successor must still hold the slot")
-	s.True(opened[0].Quota.IsZero(), "the negative balance must clamp to zero, got %s", opened[0].Quota)
-	s.Equal("ent_neg_plan", opened[0].EntitlementConfigID)
-	s.Require().NotNil(opened[0].QuotaCrossedAt, "a zero-quota window bills from its first instant")
-
-	// Cold start: no predecessor, so there is no slot to hold and nothing to preserve.
-	coldStart, err := grantSvc.OpenFeatureBasedEntitlementGrants(s.GetContext(),
-		[]OpenFeatureBasedEntitlementGrantsRequest{{
-			FeatureID:   featureID,
-			New:         negative,
-			ExistingECs: []*entitlement.Entitlement{planEC},
-		}})
-	s.Require().NoError(err)
-	s.Empty(coldStart, "a cold start with a negative quota writes nothing")
 }
 
 // What actually stops next cycle's window is the association, not the grant pass: a

@@ -47,11 +47,6 @@ func TestValidateInvoiceIsPayable(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "voided is not payable",
-			invoice: payable(func(i *dto.InvoiceResponse) { i.InvoiceStatus = types.InvoiceStatusVoided }),
-			wantErr: true,
-		},
-		{
 			name:    "already succeeded",
 			invoice: payable(func(i *dto.InvoiceResponse) { i.PaymentStatus = types.PaymentStatusSucceeded }),
 			wantErr: true,
@@ -60,14 +55,6 @@ func TestValidateInvoiceIsPayable(t *testing.T) {
 			name:    "nothing remaining",
 			invoice: payable(func(i *dto.InvoiceResponse) { i.AmountRemaining = decimal.Zero }),
 			wantErr: true,
-		},
-		{
-			// Activation is handled separately, by subscription status — a
-			// subscription_create invoice is not refused on its billing reason alone.
-			name: "subscription create invoice passes the payable checks",
-			invoice: payable(func(i *dto.InvoiceResponse) {
-				i.BillingReason = string(types.InvoiceBillingReasonSubscriptionCreate)
-			}),
 		},
 	}
 

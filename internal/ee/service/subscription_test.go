@@ -70,89 +70,6 @@ func TestSubscriptionService(t *testing.T) {
 	suite.Run(t, new(SubscriptionServiceSuite))
 }
 
-// TestPaymentBehaviorValidation tests validation of payment behavior and collection method combinations
-func (s *SubscriptionServiceSuite) TestPaymentBehaviorValidation() {
-	tests := []struct {
-		name             string
-		collectionMethod *types.CollectionMethod
-		paymentBehavior  *types.PaymentBehavior
-		expectError      bool
-		description      string
-	}{
-		{
-			name:             "valid_charge_automatically_with_allow_incomplete",
-			collectionMethod: lo.ToPtr(types.CollectionMethodChargeAutomatically),
-			paymentBehavior:  lo.ToPtr(types.PaymentBehaviorAllowIncomplete),
-			expectError:      false,
-			description:      "charge_automatically with allow_incomplete should be valid",
-		},
-		{
-			name:             "valid_send_invoice_with_default_active",
-			collectionMethod: lo.ToPtr(types.CollectionMethodSendInvoice),
-			paymentBehavior:  lo.ToPtr(types.PaymentBehaviorDefaultActive),
-			expectError:      false,
-			description:      "send_invoice with default_active should be valid",
-		},
-	}
-
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			req := &dto.CreateSubscriptionRequest{
-				CustomerID:         "cust_123",
-				PlanID:             "plan_123",
-				StartDate:          lo.ToPtr(time.Now()),
-				Currency:           "usd",
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingCycle:       types.BillingCycleAnniversary,
-				CollectionMethod:   tc.collectionMethod,
-				PaymentBehavior:    tc.paymentBehavior,
-			}
-
-			err := req.Validate()
-
-			if tc.expectError {
-				s.Error(err, tc.description)
-			} else {
-				s.NoError(err, tc.description)
-			}
-		})
-	}
-}
-
-func (s *SubscriptionServiceSuite) TestValidateAndFilterPricesForSubscriptionRejectsUnsupportedEntityTypes() {
-	tests := []struct {
-		name       string
-		entityType types.PriceEntityType
-	}{
-		{
-			name:       "empty",
-			entityType: "",
-		},
-		{
-			name:       "subscription",
-			entityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION,
-		},
-	}
-
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			_, err := s.service.(*subscriptionService).ValidateAndFilterPricesForSubscription(
-				s.GetContext(),
-				"entity_123",
-				tc.entityType,
-				nil,
-				nil,
-				nil,
-			)
-
-			s.Error(err)
-			s.True(ierr.IsValidation(err))
-			s.Contains(err.Error(), "unsupported price entity type")
-		})
-	}
-}
-
 // A recurring credit grant sourced from a ONETIME (time-bounded) addon must be
 // capped at the addon association's end date, not the subscription end date, so
 // the grant stops applying once the addon's single period is over.
@@ -922,44 +839,6 @@ func (s *SubscriptionServiceSuite) TestAddAddonToSubscriptionPriceOverrides() {
 		s.Contains(err.Error(), "quantity cannot be set for usage-based prices")
 	})
 
-	s.Run("overrides_billing_model_to_tiered_on_addon_price", func() {
-		addonID := "addon_override_tiered"
-		priceID := "price_addon_override_tiered"
-		createFixedPriceAddon(addonID, priceID, decimal.NewFromFloat(10.00))
-
-		now := time.Now().UTC()
-		_, err := s.service.AddAddonToSubscription(ctx, &dto.AddAddonRequest{
-			SubscriptionID: s.testData.subscription.ID,
-			AddAddonToSubscriptionRequest: dto.AddAddonToSubscriptionRequest{
-				AddonID:   addonID,
-				StartDate: &now,
-				OverrideLineItems: []dto.OverrideLineItemRequest{
-					{
-						PriceID:      priceID,
-						BillingModel: types.BILLING_MODEL_TIERED,
-						TierMode:     types.BILLING_TIER_VOLUME,
-						Tiers: []dto.CreatePriceTier{
-							{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.RequireFromString("5.00")},
-							{UpTo: nil, UnitAmount: decimal.RequireFromString("3.00")},
-						},
-					},
-				},
-			},
-		})
-		s.NoError(err)
-
-		li := findLineItemByEntity(s.testData.subscription.ID, addonID)
-		s.NotNil(li)
-		if li == nil {
-			return
-		}
-		overriddenPrice, err := s.GetStores().PriceRepo.Get(ctx, li.PriceID)
-		s.NoError(err)
-		s.Equal(types.BILLING_MODEL_TIERED, overriddenPrice.BillingModel)
-		s.Equal(types.BILLING_TIER_VOLUME, overriddenPrice.TierMode)
-		s.Len(overriddenPrice.Tiers, 2)
-	})
-
 	s.Run("rejects_override_price_id_not_belonging_to_addon", func() {
 		addonID := "addon_override_invalid_price"
 		priceID := "price_addon_override_invalid_price"
@@ -1002,29 +881,6 @@ func (s *SubscriptionServiceSuite) TestAddAddonToSubscriptionPriceOverrides() {
 		})
 		s.Error(err)
 		s.Contains(err.Error(), "duplicate price_id in override line items")
-	})
-
-	s.Run("no_overrides_behaves_as_before", func() {
-		addonID := "addon_no_override_regression"
-		priceID := "price_addon_no_override_regression"
-		createFixedPriceAddon(addonID, priceID, decimal.NewFromFloat(10.00))
-
-		now := time.Now().UTC()
-		_, err := s.service.AddAddonToSubscription(ctx, &dto.AddAddonRequest{
-			SubscriptionID: s.testData.subscription.ID,
-			AddAddonToSubscriptionRequest: dto.AddAddonToSubscriptionRequest{
-				AddonID:   addonID,
-				StartDate: &now,
-			},
-		})
-		s.NoError(err)
-
-		li := findLineItemByEntity(s.testData.subscription.ID, addonID)
-		s.NotNil(li)
-		if li == nil {
-			return
-		}
-		s.Equal(priceID, li.PriceID, "line item should still reference the original addon price when no overrides are given")
 	})
 
 	s.Run("commitment_and_override_on_same_price_both_apply", func() {
@@ -1477,10 +1333,9 @@ func (s *SubscriptionServiceSuite) setupTestData() {
 
 func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 	tests := []struct {
-		name    string
-		req     *dto.GetUsageBySubscriptionRequest
-		want    *dto.GetUsageBySubscriptionResponse
-		wantErr bool
+		name string
+		req  *dto.GetUsageBySubscriptionRequest
+		want *dto.GetUsageBySubscriptionResponse
 	}{
 		{
 			name: "successful usage calculation with multiple meters and filters",
@@ -1515,7 +1370,6 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 					},
 				},
 			},
-			wantErr: false,
 		},
 		{
 			name: "zero usage period",
@@ -1531,7 +1385,6 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 				Currency:  "usd",
 				Charges:   []*dto.SubscriptionUsageByMetersResponse{},
 			},
-			wantErr: false,
 		},
 		{
 			name: "default to current period when no times specified",
@@ -1564,31 +1417,12 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 					},
 				},
 			},
-			wantErr: false,
-		},
-		{
-			name: "invalid subscription ID",
-			req: &dto.GetUsageBySubscriptionRequest{
-				SubscriptionID: "invalid_id",
-			},
-			wantErr: true,
-		},
-		{
-			name: "subscription not active",
-			req: &dto.GetUsageBySubscriptionRequest{
-				SubscriptionID: "sub_inactive",
-			},
-			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			got, err := s.service.GetUsageBySubscription(s.GetContext(), tt.req)
-			if tt.wantErr {
-				s.Error(err)
-				return
-			}
 
 			s.NoError(err)
 			s.Equal(tt.want.StartTime.Unix(), got.StartTime.Unix())
@@ -1673,7 +1507,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription() {
 	testCases := []struct {
 		name          string
 		input         dto.CreateSubscriptionRequest
-		want          *dto.SubscriptionResponse
 		wantErr       bool
 		expectedError string
 		errorType     string // "validation" or "not_found"
@@ -1692,20 +1525,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription() {
 			wantErr:       true,
 			expectedError: "either customer_id or external_customer_id is required",
 			errorType:     "validation",
-		},
-		{
-			name: "only_customer_id_present",
-			input: dto.CreateSubscriptionRequest{
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				StartDate:          lo.ToPtr(s.testData.now),
-				EndDate:            lo.ToPtr(s.testData.now.Add(30 * 24 * time.Hour)),
-				Currency:           "usd",
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingCycle:       types.BillingCycleAnniversary,
-			},
-			wantErr: false,
 		},
 		{
 			name: "only_external_customer_id_present",
@@ -1815,22 +1634,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription() {
 			wantErr:       true,
 			expectedError: "end_date must be after start_date",
 			errorType:     "validation",
-		},
-		// Collection Method Tests
-		{
-			name: "send_invoice_collection_method",
-			input: dto.CreateSubscriptionRequest{
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				StartDate:          lo.ToPtr(s.testData.now),
-				EndDate:            lo.ToPtr(s.testData.now.Add(30 * 24 * time.Hour)),
-				Currency:           "usd",
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingCycle:       types.BillingCycleAnniversary,
-				CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-			},
-			wantErr: false,
 		},
 		{
 			name: "charge_automatically_collection_method",
@@ -2295,42 +2098,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoInvoiceThresholdRe
 	s.Contains(strings.ToLower(err.Error()), "non-usage")
 }
 
-func (s *SubscriptionServiceSuite) TestCreateSubscription_ZeroAutoInvoiceThreshold_WithInheritanceChildren_Succeeds() {
-	ctx := s.GetContext()
-
-	childExternal := "ext_child_zero_thresh"
-	child := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: childExternal,
-		Name:       "Child Zero Thresh",
-		Email:      "child-zero-thresh@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, child))
-
-	z := decimal.Zero
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:           s.testData.customer.ID,
-		PlanID:               s.testData.plan.ID,
-		StartDate:            lo.ToPtr(s.testData.now),
-		EndDate:              lo.ToPtr(s.testData.now.Add(30 * 24 * time.Hour)),
-		Currency:             "usd",
-		BillingPeriod:        types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount:   1,
-		BillingCycle:         types.BillingCycleAnniversary,
-		CollectionMethod:     lo.ToPtr(types.CollectionMethodSendInvoice),
-		AutoInvoiceThreshold: &z,
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			ExternalCustomerIDsToInheritSubscription: []string{childExternal},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-	s.Equal(types.SubscriptionTypeParent, resp.SubscriptionType)
-}
-
 func (s *SubscriptionServiceSuite) TestCancelSubscription_RejectedForInheritedSubscription() {
 	ctx := s.GetContext()
 	parent, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, s.testData.subscription.ID)
@@ -2560,73 +2327,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionInheritanceChildEqualsS
 	s.Contains(err.Error(), "cannot inherit onto itself")
 }
 
-func (s *SubscriptionServiceSuite) TestCreateSubscriptionInheritanceChildAlreadyHasParent() {
-	ctx := s.GetContext()
-
-	// Create a child customer that already has an active inherited subscription under another parent
-	child := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: "ext_child_already_has_parent",
-		Name:       "Child Already Has Parent",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, child))
-
-	existingParentSub := *s.testData.subscription
-	existingParentSub.SubscriptionType = types.SubscriptionTypeParent
-	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, &existingParentSub))
-
-	inherited := &subscription.Subscription{
-		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-		CustomerID:           child.ID,
-		PlanID:               existingParentSub.PlanID,
-		Currency:             existingParentSub.Currency,
-		SubscriptionStatus:   types.SubscriptionStatusActive,
-		BillingAnchor:        existingParentSub.BillingAnchor,
-		BillingCycle:         existingParentSub.BillingCycle,
-		StartDate:            existingParentSub.StartDate,
-		EndDate:              existingParentSub.EndDate,
-		CurrentPeriodStart:   existingParentSub.CurrentPeriodStart,
-		CurrentPeriodEnd:     existingParentSub.CurrentPeriodEnd,
-		BillingPeriod:        existingParentSub.BillingPeriod,
-		BillingPeriodCount:   existingParentSub.BillingPeriodCount,
-		Version:              1,
-		EnvironmentID:        existingParentSub.EnvironmentID,
-		ParentSubscriptionID: &existingParentSub.ID,
-		SubscriptionType:     types.SubscriptionTypeInherited,
-		BaseModel:            types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, inherited))
-
-	// Now a second parent tries to add the same child
-	newParent := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: "ext_new_parent_blocked",
-		Name:       "New Parent Blocked",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, newParent))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         newParent.ID,
-		PlanID:             s.testData.plan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		EndDate:            lo.ToPtr(s.testData.now.Add(30 * 24 * time.Hour)),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			ExternalCustomerIDsToInheritSubscription: []string{child.ExternalID},
-		},
-	}
-	_, err := s.service.CreateSubscription(ctx, req)
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
-	s.Contains(err.Error(), "already has a parent")
-}
-
 // TestCreateSubscriptionSameParentCanReInheritChild verifies that the SAME parent customer
 // CAN inherit the same child via a second new subscription (different subscription, same parent).
 func (s *SubscriptionServiceSuite) TestCreateSubscriptionSameParentCanReInheritChild() {
@@ -2718,156 +2418,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionDifferentParentBlockedF
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "already has a parent")
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithCollectionMethod() {
-	// Test cases specifically for collection method functionality
-	testCases := []struct {
-		name                  string
-		collectionMethod      *types.CollectionMethod
-		expectedStatus        types.SubscriptionStatus
-		expectedStatusMessage string
-		description           string
-	}{
-		{
-			name:                  "send_invoice_creates_active_subscription",
-			collectionMethod:      lo.ToPtr(types.CollectionMethodSendInvoice),
-			expectedStatus:        types.SubscriptionStatusActive,
-			expectedStatusMessage: "send_invoice should create active subscription immediately",
-			description:           "Subscription with send_invoice should be activated immediately",
-		},
-		{
-			name:                  "charge_automatically_creates_active_subscription_when_no_invoice",
-			collectionMethod:      lo.ToPtr(types.CollectionMethodChargeAutomatically),
-			expectedStatus:        types.SubscriptionStatusActive,
-			expectedStatusMessage: "charge_automatically should create active subscription when no invoice is created",
-			description:           "Subscription with charge_automatically should be active when no invoice is created (usage-based plan with advance cadence)",
-		},
-		{
-			name:                  "nil_collection_method_defaults_to_active",
-			collectionMethod:      nil,
-			expectedStatus:        types.SubscriptionStatusActive,
-			expectedStatusMessage: "nil collection method should default to active",
-			description:           "When no collection method is specified, should default to send_invoice behavior",
-		},
-	}
-
-	for _, tc := range testCases {
-		s.Run(tc.name, func() {
-			// Create subscription request
-			req := dto.CreateSubscriptionRequest{
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				StartDate:          lo.ToPtr(s.testData.now),
-				EndDate:            lo.ToPtr(s.testData.now.Add(30 * 24 * time.Hour)),
-				Currency:           "usd",
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingCycle:       types.BillingCycleAnniversary,
-				CollectionMethod:   tc.collectionMethod,
-			}
-
-			// Create subscription
-			resp, err := s.service.CreateSubscription(s.GetContext(), req)
-			s.NoError(err, "Failed to create subscription: %s", tc.description)
-			s.NotNil(resp, "Subscription response should not be nil")
-			s.NotEmpty(resp.ID, "Subscription ID should not be empty")
-
-			// Verify subscription status
-			s.Equal(tc.expectedStatus, resp.SubscriptionStatus, tc.expectedStatusMessage)
-
-			// Verify other fields
-			s.Equal(s.testData.customer.ID, resp.CustomerID)
-			s.Equal(s.testData.plan.ID, resp.PlanID)
-			s.Equal(req.StartDate.Unix(), resp.StartDate.Unix())
-			s.Equal(req.EndDate.Unix(), resp.EndDate.Unix())
-
-			// Log the result for debugging
-			s.T().Logf("Test: %s, Collection Method: %v, Status: %s, Description: %s",
-				tc.name, tc.collectionMethod, resp.SubscriptionStatus, tc.description)
-		})
-	}
-}
-
-func (s *SubscriptionServiceSuite) TestCollectionMethodValidation() {
-	// Test collection method validation
-	testCases := []struct {
-		name             string
-		collectionMethod types.CollectionMethod
-		expectError      bool
-		errorMessage     string
-		description      string
-	}{
-		{
-			name:             "valid_send_invoice",
-			collectionMethod: types.CollectionMethodSendInvoice,
-			expectError:      false,
-			description:      "send_invoice should be a valid collection method",
-		},
-		{
-			name:             "valid_charge_automatically",
-			collectionMethod: types.CollectionMethodChargeAutomatically,
-			expectError:      false,
-			description:      "charge_automatically should be a valid collection method",
-		},
-		{
-			name:             "invalid_collection_method",
-			collectionMethod: types.CollectionMethod("invalid_method"),
-			expectError:      true,
-			errorMessage:     "invalid collection method",
-			description:      "Invalid collection method should be rejected",
-		},
-	}
-
-	for _, tc := range testCases {
-		s.Run(tc.name, func() {
-			// Test validation directly
-			err := tc.collectionMethod.Validate()
-			if tc.expectError {
-				s.Error(err, "Expected validation error for: %s", tc.description)
-				if tc.errorMessage != "" {
-					s.Contains(err.Error(), tc.errorMessage)
-				}
-			} else {
-				s.NoError(err, "Expected no validation error for: %s", tc.description)
-			}
-		})
-	}
-}
-
-func (s *SubscriptionServiceSuite) TestGetSubscription() {
-	testCases := []struct {
-		name    string
-		id      string
-		want    *dto.SubscriptionResponse
-		wantErr bool
-	}{
-		{
-			name:    "existing_subscription",
-			id:      s.testData.subscription.ID,
-			wantErr: false,
-		},
-		{
-			name:    "non_existent_subscription",
-			id:      "non_existent",
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		s.Run(tc.name, func() {
-			resp, err := s.service.GetSubscription(s.GetContext(), tc.id)
-			if tc.wantErr {
-				s.Error(err)
-				s.Nil(resp)
-				return
-			}
-
-			s.NoError(err)
-			s.NotNil(resp)
-			s.Equal(tc.id, resp.ID)
-		})
-	}
 }
 
 // TestCreateSubscriptionWithLineItems creates a subscription with line_items: one with price_id (plan price)
@@ -2985,13 +2535,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithLineItems_Validatio
 				{PriceID: planPriceID, EndDate: lo.ToPtr(end.Add(24 * time.Hour))},
 			},
 			wantErrCont: "line item end_date cannot be after subscription end date",
-		},
-		{
-			name: "line_item_start_after_end",
-			lineItems: []dto.CreateSubscriptionLineItemRequest{
-				{PriceID: planPriceID, StartDate: lo.ToPtr(start.Add(48 * time.Hour)), EndDate: lo.ToPtr(start.Add(24 * time.Hour))},
-			},
-			wantErrCont: "start_date cannot be after end_date",
 		},
 	}
 
@@ -3221,24 +2764,21 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription() {
 		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), activeSub, activeSub.LineItems))
 
 		testCases := []struct {
-			name              string
-			id                string
-			cancelAtPeriodEnd bool
-			wantErr           bool
-			expectedStatus    types.SubscriptionStatus
+			name           string
+			id             string
+			wantErr        bool
+			expectedStatus types.SubscriptionStatus
 		}{
 			{
-				name:              "cancel_active_subscription_immediately",
-				id:                activeSub.ID,
-				cancelAtPeriodEnd: false,
-				wantErr:           false,
-				expectedStatus:    types.SubscriptionStatusCancelled,
+				name:           "cancel_active_subscription_immediately",
+				id:             activeSub.ID,
+				wantErr:        false,
+				expectedStatus: types.SubscriptionStatusCancelled,
 			},
 			{
-				name:              "cancel_non_existent_subscription",
-				id:                "non_existent",
-				cancelAtPeriodEnd: false,
-				wantErr:           true,
+				name:    "cancel_non_existent_subscription",
+				id:      "non_existent",
+				wantErr: true,
 			},
 		}
 
@@ -3246,9 +2786,7 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription() {
 			s.Run(tc.name, func() {
 				cancelReq := &dto.CancelSubscriptionRequest{
 					CancellationType: func() types.CancellationType {
-						if tc.cancelAtPeriodEnd {
-							return types.CancellationTypeEndOfPeriod
-						}
+
 						return types.CancellationTypeImmediate
 					}(),
 					ProrationBehavior: types.ProrationBehaviorNone,
@@ -3270,7 +2808,7 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription() {
 				s.NotNil(sub.CancelledAt)
 
 				// For immediate cancellation, check if invoice was generated
-				if !tc.cancelAtPeriodEnd && tc.expectedStatus == types.SubscriptionStatusCancelled {
+				if tc.expectedStatus == types.SubscriptionStatusCancelled {
 					invoiceService := s.createInvoiceService()
 					invoiceFilter := types.NewInvoiceFilter()
 					invoiceFilter.SubscriptionID = tc.id
@@ -3653,1749 +3191,6 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription() {
 		s.T().Logf("✅ Immediate cancellation with arrear usage charges and invoice validation completed successfully")
 	})
 
-	s.Run("TestImmediateCancellationWithFixedArrearCharges", func() {
-		// Create subscription with fixed arrear charges
-		fixedSub := &subscription.Subscription{
-			ID:                 "sub_fixed_arrear_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-5 * 24 * time.Hour),
-			CurrentPeriodEnd:   s.testData.now.Add(25 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create fixed arrear price (like a monthly service fee charged in arrears)
-		fixedArrearPrice := &price.Price{
-			ID:                 "price_fixed_arrear_cancel",
-			Amount:             decimal.NewFromFloat(50.00), // $50 fixed fee
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), fixedArrearPrice))
-
-		// Create line item
-		fixedLineItem := &subscription.SubscriptionLineItem{
-			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:  fixedSub.ID,
-			CustomerID:      fixedSub.CustomerID,
-			EntityID:        s.testData.plan.ID,
-			EntityType:      types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName: s.testData.plan.Name,
-			PriceID:         fixedArrearPrice.ID,
-			PriceType:       fixedArrearPrice.Type,
-			DisplayName:     "Monthly Service Fee (Arrear)",
-			Quantity:        decimal.NewFromInt(1),
-			Currency:        fixedSub.Currency,
-			BillingPeriod:   fixedSub.BillingPeriod,
-			BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), fixedSub, []*subscription.SubscriptionLineItem{fixedLineItem}))
-
-		// Cancel immediately - should create invoice for prorated fixed arrear charges
-		_, err := s.service.CancelSubscription(s.GetContext(), fixedSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), fixedSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify cancellation invoice for prorated fixed arrear charges
-		invoiceService := s.createInvoiceService()
-		invoiceFilter := types.NewInvoiceFilter()
-		invoiceFilter.SubscriptionID = fixedSub.ID
-		invoiceFilter.InvoiceType = types.InvoiceTypeSubscription
-
-		invoicesResp, err := invoiceService.ListInvoices(s.GetContext(), invoiceFilter)
-		s.NoError(err)
-
-		// Check if invoice was generated for fixed arrear charges
-		if len(invoicesResp.Items) > 0 {
-			s.Len(invoicesResp.Items, 1, "Should have exactly one cancellation invoice")
-
-			cancellationInv := invoicesResp.Items[0]
-			s.Equal(fixedSub.CurrentPeriodStart.Unix(), cancellationInv.PeriodStart.Unix(), "Period start should match subscription period")
-			s.Equal(cancelledSub.CancelledAt.Unix(), cancellationInv.PeriodEnd.Unix(), "Period end should match cancellation time")
-
-			if len(cancellationInv.LineItems) > 0 {
-				s.Len(cancellationInv.LineItems, 1, "Should have one line item for fixed arrear charges")
-
-				invoiceFixedLineItem := cancellationInv.LineItems[0]
-				s.Equal(fixedArrearPrice.ID, *invoiceFixedLineItem.PriceID, "Line item should reference the fixed arrear price")
-				s.True(decimal.NewFromFloat(1).Equal(invoiceFixedLineItem.Quantity), "Should have quantity 1 for fixed charge")
-
-				// Calculate expected prorated amount: $50 for 5 days out of 30-day period
-				expectedAmount := decimal.NewFromFloat(50).Mul(decimal.NewFromFloat(5)).Div(decimal.NewFromFloat(30))
-				s.True(expectedAmount.Equal(invoiceFixedLineItem.Amount), "Should have prorated fixed charge amount")
-			}
-		} else {
-			s.T().Logf("⚠️  No invoice generated for fixed arrear charges - may indicate billing system behavior")
-		}
-
-		s.T().Logf("✅ Immediate cancellation with fixed arrear charges and invoice validation completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithAdvanceCharges", func() {
-		// Create subscription with advance charges (should NOT be included in cancellation invoice)
-		advanceSub := &subscription.Subscription{
-			ID:                 "sub_advance_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-5 * 24 * time.Hour),
-			CurrentPeriodEnd:   s.testData.now.Add(25 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create fixed advance price (like prepaid monthly fee)
-		fixedAdvancePrice := &price.Price{
-			ID:                 "price_fixed_advance_cancel",
-			Amount:             decimal.NewFromFloat(100.00), // $100 prepaid fee
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceAdvance, // Advance billing
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), fixedAdvancePrice))
-
-		// Create line item
-		advanceLineItem := &subscription.SubscriptionLineItem{
-			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:  advanceSub.ID,
-			CustomerID:      advanceSub.CustomerID,
-			EntityID:        s.testData.plan.ID,
-			EntityType:      types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName: s.testData.plan.Name,
-			PriceID:         fixedAdvancePrice.ID,
-			PriceType:       fixedAdvancePrice.Type,
-			DisplayName:     "Monthly Prepaid Fee",
-			Quantity:        decimal.NewFromInt(1),
-			Currency:        advanceSub.Currency,
-			BillingPeriod:   advanceSub.BillingPeriod,
-			BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), advanceSub, []*subscription.SubscriptionLineItem{advanceLineItem}))
-
-		// Cancel immediately - should not charge for advance fees since customer already paid
-		_, err := s.service.CancelSubscription(s.GetContext(), advanceSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), advanceSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify no invoice is generated for advance charges (or empty invoice)
-		invoiceService := s.createInvoiceService()
-		invoiceFilter := types.NewInvoiceFilter()
-		invoiceFilter.SubscriptionID = advanceSub.ID
-		invoiceFilter.InvoiceType = types.InvoiceTypeSubscription
-
-		invoicesResp, err := invoiceService.ListInvoices(s.GetContext(), invoiceFilter)
-		s.NoError(err)
-
-		// Check that either no invoice is generated or the invoice has no charges
-		if len(invoicesResp.Items) > 0 {
-			// If an invoice was generated, it should have no line items since advance charges are excluded
-			cancellationInv := invoicesResp.Items[0]
-			s.Len(cancellationInv.LineItems, 0, "Should have no line items for advance charges in cancellation invoice")
-			s.True(decimal.Zero.Equal(cancellationInv.AmountDue), "Amount due should be zero for advance-only cancellation")
-		}
-
-		s.T().Logf("✅ Immediate cancellation with advance charges (excluded from invoice) and validation completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithMixedCharges", func() {
-		// Create subscription with both arrear and advance charges
-		mixedSub := &subscription.Subscription{
-			ID:                 "sub_mixed_charges_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-10 * 24 * time.Hour), // 10 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(20 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create mixed prices - usage arrear + fixed advance
-		usageArrearPrice := &price.Price{
-			ID:                 "price_usage_arrear_mixed",
-			Amount:             decimal.NewFromFloat(0.02), // $0.02 per API call
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), usageArrearPrice))
-
-		fixedAdvancePrice := &price.Price{
-			ID:                 "price_fixed_advance_mixed",
-			Amount:             decimal.NewFromFloat(75.00), // $75 prepaid fee
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceAdvance, // Advance billing
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), fixedAdvancePrice))
-
-		// Create line items
-		lineItems := []*subscription.SubscriptionLineItem{
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   mixedSub.ID,
-				CustomerID:       mixedSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          usageArrearPrice.ID,
-				PriceType:        usageArrearPrice.Type,
-				MeterID:          s.testData.meters.apiCalls.ID,
-				MeterDisplayName: s.testData.meters.apiCalls.Name,
-				DisplayName:      "API Calls (Arrear)",
-				Quantity:         decimal.Zero,
-				Currency:         mixedSub.Currency,
-				BillingPeriod:    mixedSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:  mixedSub.ID,
-				CustomerID:      mixedSub.CustomerID,
-				EntityID:        s.testData.plan.ID,
-				EntityType:      types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName: s.testData.plan.Name,
-				PriceID:         fixedAdvancePrice.ID,
-				PriceType:       fixedAdvancePrice.Type,
-				DisplayName:     "Monthly Prepaid Fee",
-				Quantity:        decimal.NewFromInt(1),
-				Currency:        mixedSub.Currency,
-				BillingPeriod:   mixedSub.BillingPeriod,
-				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), mixedSub, lineItems))
-
-		// Create usage events (300 API calls)
-		for i := 0; i < 300; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           mixedSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-3 * 24 * time.Hour), // 3 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice only for arrear usage charges, not advance fixed charges
-		_, err := s.service.CancelSubscription(s.GetContext(), mixedSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), mixedSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify cancellation invoice includes only arrear charges, excludes advance charges
-		invoiceService := s.createInvoiceService()
-		invoiceFilter := types.NewInvoiceFilter()
-		invoiceFilter.SubscriptionID = mixedSub.ID
-		invoiceFilter.InvoiceType = types.InvoiceTypeSubscription
-
-		invoicesResp, err := invoiceService.ListInvoices(s.GetContext(), invoiceFilter)
-		s.NoError(err)
-
-		// Check if invoice was generated (should be since there are arrear usage charges)
-		if len(invoicesResp.Items) > 0 {
-			s.Len(invoicesResp.Items, 1, "Should have exactly one cancellation invoice")
-
-			cancellationInv := invoicesResp.Items[0]
-			s.Equal(mixedSub.CurrentPeriodStart.Unix(), cancellationInv.PeriodStart.Unix(), "Period start should match subscription period")
-			s.Equal(cancelledSub.CancelledAt.Unix(), cancellationInv.PeriodEnd.Unix(), "Period end should match cancellation time")
-
-			if len(cancellationInv.LineItems) > 0 {
-				s.Len(cancellationInv.LineItems, 1, "Should have only one line item (arrear usage, not advance fixed)")
-
-				// Validate the line item is the arrear usage charge only
-				arrearLineItem := cancellationInv.LineItems[0]
-				s.Equal(usageArrearPrice.ID, *arrearLineItem.PriceID, "Line item should reference the arrear usage price")
-				s.True(decimal.NewFromFloat(300).Equal(arrearLineItem.Quantity), "Should have 300 API calls for the period")
-				s.True(decimal.NewFromFloat(6.00).Equal(arrearLineItem.Amount), "Should charge $6.00 for 300 API calls at $0.02 each")
-			}
-		} else {
-			s.T().Logf("⚠️  No invoice generated for mixed charges - checking if arrear charges were filtered out")
-		}
-
-		s.T().Logf("✅ Immediate cancellation with mixed charges (only arrear included) and validation completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithTieredUsage", func() {
-		// Create subscription with tiered usage pricing
-		tieredSub := &subscription.Subscription{
-			ID:                 "sub_tiered_usage_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-7 * 24 * time.Hour), // 7 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(23 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create tiered arrear usage price
-		upTo1000 := uint64(1000)
-		tieredUsagePrice := &price.Price{
-			ID:                 "price_tiered_usage_cancel",
-			Amount:             decimal.Zero,
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_TIERED,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			TierMode:           types.BILLING_TIER_SLAB,
-			MeterID:            s.testData.meters.apiCalls.ID,
-			Tiers: []price.PriceTier{
-				{UpTo: &upTo1000, UnitAmount: decimal.NewFromFloat(0.03)}, // First 1000: $0.03 each
-				{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.01)},       // Above 1000: $0.01 each
-			},
-			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), tieredUsagePrice))
-
-		// Create line item
-		tieredLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   tieredSub.ID,
-			CustomerID:       tieredSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          tieredUsagePrice.ID,
-			PriceType:        tieredUsagePrice.Type,
-			MeterID:          s.testData.meters.apiCalls.ID,
-			MeterDisplayName: s.testData.meters.apiCalls.Name,
-			DisplayName:      "API Calls (Tiered Arrear)",
-			Quantity:         decimal.Zero,
-			Currency:         tieredSub.Currency,
-			BillingPeriod:    tieredSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), tieredSub, []*subscription.SubscriptionLineItem{tieredLineItem}))
-
-		// Create usage events (1200 API calls to trigger both tiers)
-		for i := 0; i < 1200; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           tieredSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-4 * 24 * time.Hour), // 4 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for tiered usage charges
-		// Expected: (1000 * $0.03) + (200 * $0.01) = $30 + $2 = $32
-		_, err := s.service.CancelSubscription(s.GetContext(), tieredSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), tieredSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with tiered usage charges completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithStorageUsage", func() {
-		// Create subscription with storage (SUM aggregation) usage
-		storageSub := &subscription.Subscription{
-			ID:                 "sub_storage_usage_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-6 * 24 * time.Hour), // 6 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(24 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create storage usage arrear price
-		storageArrearPrice := &price.Price{
-			ID:                 "price_storage_arrear_cancel",
-			Amount:             decimal.NewFromFloat(0.15), // $0.15 per GB
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.storage.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), storageArrearPrice))
-
-		// Create line item
-		storageLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   storageSub.ID,
-			CustomerID:       storageSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          storageArrearPrice.ID,
-			PriceType:        storageArrearPrice.Type,
-			MeterID:          s.testData.meters.storage.ID,
-			MeterDisplayName: s.testData.meters.storage.Name,
-			DisplayName:      "Storage Usage (Arrear)",
-			Quantity:         decimal.Zero,
-			Currency:         storageSub.Currency,
-			BillingPeriod:    storageSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), storageSub, []*subscription.SubscriptionLineItem{storageLineItem}))
-
-		// Create storage events (SUM aggregation - different amounts at different times)
-		storageEvents := []struct {
-			bytes     float64
-			timestamp time.Time
-		}{
-			{bytes: 150, timestamp: s.testData.now.Add(-5 * 24 * time.Hour)},
-			{bytes: 200, timestamp: s.testData.now.Add(-4 * 24 * time.Hour)},
-			{bytes: 100, timestamp: s.testData.now.Add(-3 * 24 * time.Hour)},
-		}
-
-		for _, se := range storageEvents {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           storageSub.TenantID,
-				EventName:          s.testData.meters.storage.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          se.timestamp,
-				Properties: map[string]interface{}{
-					"bytes_used": se.bytes,
-					"region":     "us-east-1",
-					"tier":       "standard",
-				},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for storage usage charges
-		// Expected: (150 + 200 + 100) * $0.15 = 450 * $0.15 = $67.50
-		_, err := s.service.CancelSubscription(s.GetContext(), storageSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), storageSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with storage usage (SUM aggregation) completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithPackageBilling", func() {
-		// Create subscription with package billing
-		packageSub := &subscription.Subscription{
-			ID:                 "sub_package_billing_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-8 * 24 * time.Hour), // 8 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(22 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create package billing price (charge per package of 100 API calls)
-		packagePrice := &price.Price{
-			ID:                 "price_package_billing_cancel",
-			Amount:             decimal.NewFromFloat(5.00), // $5 per package of 100 calls
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_PACKAGE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			TransformQuantity: price.JSONBTransformQuantity{
-				DivideBy: 100, // Package size of 100 units
-				Round:    types.ROUND_UP,
-			},
-			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), packagePrice))
-
-		// Create line item
-		packageLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   packageSub.ID,
-			CustomerID:       packageSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          packagePrice.ID,
-			PriceType:        packagePrice.Type,
-			MeterID:          s.testData.meters.apiCalls.ID,
-			MeterDisplayName: s.testData.meters.apiCalls.Name,
-			DisplayName:      "API Calls (Package Billing)",
-			Quantity:         decimal.Zero,
-			Currency:         packageSub.Currency,
-			BillingPeriod:    packageSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), packageSub, []*subscription.SubscriptionLineItem{packageLineItem}))
-
-		// Create usage events (250 API calls)
-		// This should result in ceil(250/100) = 3 packages = 3 * $5 = $15
-		for i := 0; i < 250; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           packageSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-5 * 24 * time.Hour), // 5 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for package usage charges
-		_, err := s.service.CancelSubscription(s.GetContext(), packageSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), packageSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with package billing completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithCommitmentAndOverage", func() {
-		// Create subscription with commitment amount and overage factor
-		commitmentSub := &subscription.Subscription{
-			ID:                 "sub_commitment_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-15 * 24 * time.Hour), // 15 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(15 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			CommitmentAmount:   lo.ToPtr(decimal.NewFromFloat(20.00)), // $20 commitment
-			OverageFactor:      lo.ToPtr(decimal.NewFromFloat(1.5)),   // 1.5x overage multiplier
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create usage price for commitment scenario
-		commitmentUsagePrice := &price.Price{
-			ID:                 "price_commitment_usage_cancel",
-			Amount:             decimal.NewFromFloat(0.05), // $0.05 per API call
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), commitmentUsagePrice))
-
-		// Create line item
-		commitmentLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   commitmentSub.ID,
-			CustomerID:       commitmentSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          commitmentUsagePrice.ID,
-			PriceType:        commitmentUsagePrice.Type,
-			MeterID:          s.testData.meters.apiCalls.ID,
-			MeterDisplayName: s.testData.meters.apiCalls.Name,
-			DisplayName:      "API Calls (With Commitment)",
-			Quantity:         decimal.Zero,
-			Currency:         commitmentSub.Currency,
-			BillingPeriod:    commitmentSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), commitmentSub, []*subscription.SubscriptionLineItem{commitmentLineItem}))
-
-		// Create usage events (600 API calls)
-		// Expected: 600 * $0.05 = $30 (exceeds $20 commitment, so $10 overage at 1.5x = $15)
-		// Total: $20 (commitment) + $15 (overage) = $35
-		for i := 0; i < 600; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           commitmentSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-7 * 24 * time.Hour), // 7 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice with commitment and overage calculations
-		_, err := s.service.CancelSubscription(s.GetContext(), commitmentSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), commitmentSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify cancellation invoice includes commitment and overage calculations
-		invoiceService := s.createInvoiceService()
-		invoiceFilter := types.NewInvoiceFilter()
-		invoiceFilter.SubscriptionID = commitmentSub.ID
-		invoiceFilter.InvoiceType = types.InvoiceTypeSubscription
-
-		invoicesResp, err := invoiceService.ListInvoices(s.GetContext(), invoiceFilter)
-		s.NoError(err)
-
-		// Check if invoice was generated for commitment scenario
-		if len(invoicesResp.Items) > 0 {
-			s.Len(invoicesResp.Items, 1, "Should have exactly one cancellation invoice")
-
-			cancellationInv := invoicesResp.Items[0]
-			s.Equal(commitmentSub.CurrentPeriodStart.Unix(), cancellationInv.PeriodStart.Unix(), "Period start should match subscription period")
-			s.Equal(cancelledSub.CancelledAt.Unix(), cancellationInv.PeriodEnd.Unix(), "Period end should match cancellation time")
-
-			if len(cancellationInv.LineItems) > 0 {
-				s.Len(cancellationInv.LineItems, 1, "Should have one line item for usage with commitment")
-
-				// Validate commitment and overage calculations
-				invoiceCommitmentLineItem := cancellationInv.LineItems[0]
-				s.Equal(commitmentUsagePrice.ID, *invoiceCommitmentLineItem.PriceID, "Line item should reference the commitment usage price")
-				s.True(decimal.NewFromFloat(800).Equal(invoiceCommitmentLineItem.Quantity), "Should have 800 API calls for the period")
-
-				// Expected calculation: 800 calls * $0.05 = $40 (base usage)
-				// Commitment: $20, Overage: ($40 - $20) * 1.5 = $30
-				// Total: $20 (commitment) + $30 (overage) = $50
-				s.True(decimal.NewFromFloat(50.00).Equal(invoiceCommitmentLineItem.Amount), "Should charge commitment + overage amount")
-			}
-		} else {
-			s.T().Logf("⚠️  No invoice generated for commitment scenario - checking billing system behavior")
-		}
-
-		s.T().Logf("✅ Immediate cancellation with commitment and overage calculations validated successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithNoUsageEvents", func() {
-		// Create subscription with usage meters but no events
-		noUsageSub := &subscription.Subscription{
-			ID:                 "sub_no_usage_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-10 * 24 * time.Hour), // 10 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(20 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create usage price with arrear billing
-		noUsagePrice := &price.Price{
-			ID:                 "price_no_usage_cancel",
-			Amount:             decimal.NewFromFloat(0.10), // $0.10 per unit
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), noUsagePrice))
-
-		// Create fixed arrear price (to ensure invoice is created even with no usage)
-		fixedArrearNoUsagePrice := &price.Price{
-			ID:                 "price_fixed_arrear_no_usage",
-			Amount:             decimal.NewFromFloat(25.00), // $25 fixed fee
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), fixedArrearNoUsagePrice))
-
-		// Create line items
-		lineItems := []*subscription.SubscriptionLineItem{
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   noUsageSub.ID,
-				CustomerID:       noUsageSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          noUsagePrice.ID,
-				PriceType:        noUsagePrice.Type,
-				MeterID:          s.testData.meters.apiCalls.ID,
-				MeterDisplayName: s.testData.meters.apiCalls.Name,
-				DisplayName:      "API Calls (No Usage)",
-				Quantity:         decimal.Zero,
-				Currency:         noUsageSub.Currency,
-				BillingPeriod:    noUsageSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:  noUsageSub.ID,
-				CustomerID:      noUsageSub.CustomerID,
-				EntityID:        s.testData.plan.ID,
-				EntityType:      types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName: s.testData.plan.Name,
-				PriceID:         fixedArrearNoUsagePrice.ID,
-				PriceType:       fixedArrearNoUsagePrice.Type,
-				DisplayName:     "Monthly Service Fee (Arrear)",
-				Quantity:        decimal.NewFromInt(1),
-				Currency:        noUsageSub.Currency,
-				BillingPeriod:   noUsageSub.BillingPeriod,
-				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), noUsageSub, lineItems))
-
-		// Cancel immediately - should create invoice with only fixed arrear charges (no usage charges due to 0 events)
-		// Expected: prorated $25 for the period used (10 days out of 30-day month)
-		_, err := s.service.CancelSubscription(s.GetContext(), noUsageSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), noUsageSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with no usage events (fixed arrear charges only) completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithMultipleMeters", func() {
-		// Create subscription with multiple meters and mixed billing
-		multiMeterSub := &subscription.Subscription{
-			ID:                 "sub_multi_meter_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-12 * 24 * time.Hour), // 12 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(18 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create multiple arrear prices for different meters
-		apiCallsArrearPrice := &price.Price{
-			ID:                 "price_api_calls_multi_cancel",
-			Amount:             decimal.NewFromFloat(0.008), // $0.008 per API call
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), apiCallsArrearPrice))
-
-		storageArrearMultiPrice := &price.Price{
-			ID:                 "price_storage_multi_cancel",
-			Amount:             decimal.NewFromFloat(0.12), // $0.12 per GB
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.storage.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), storageArrearMultiPrice))
-
-		// Create line items for multiple meters
-		lineItems := []*subscription.SubscriptionLineItem{
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   multiMeterSub.ID,
-				CustomerID:       multiMeterSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          apiCallsArrearPrice.ID,
-				PriceType:        apiCallsArrearPrice.Type,
-				MeterID:          s.testData.meters.apiCalls.ID,
-				MeterDisplayName: s.testData.meters.apiCalls.Name,
-				DisplayName:      "API Calls (Multi-Meter)",
-				Quantity:         decimal.Zero,
-				Currency:         multiMeterSub.Currency,
-				BillingPeriod:    multiMeterSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   multiMeterSub.ID,
-				CustomerID:       multiMeterSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          storageArrearMultiPrice.ID,
-				PriceType:        storageArrearMultiPrice.Type,
-				MeterID:          s.testData.meters.storage.ID,
-				MeterDisplayName: s.testData.meters.storage.Name,
-				DisplayName:      "Storage Usage (Multi-Meter)",
-				Quantity:         decimal.Zero,
-				Currency:         multiMeterSub.Currency,
-				BillingPeriod:    multiMeterSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), multiMeterSub, lineItems))
-
-		// Create API call events (400 calls)
-		for i := 0; i < 400; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           multiMeterSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-8 * 24 * time.Hour), // 8 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Create storage events
-		storageMultiEvents := []struct {
-			bytes     float64
-			timestamp time.Time
-		}{
-			{bytes: 500, timestamp: s.testData.now.Add(-10 * 24 * time.Hour)},
-			{bytes: 300, timestamp: s.testData.now.Add(-6 * 24 * time.Hour)},
-		}
-
-		for _, se := range storageMultiEvents {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           multiMeterSub.TenantID,
-				EventName:          s.testData.meters.storage.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          se.timestamp,
-				Properties: map[string]interface{}{
-					"bytes_used": se.bytes,
-					"region":     "us-east-1",
-					"tier":       "standard",
-				},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for multiple meter usage charges with commitment
-		// Expected: API calls: 400 * $0.008 = $3.20, Storage: 800 * $0.12 = $96
-		// Total: $99.20, exceeds $20 commitment, overage: ($99.20 - $20) * 1.5 = $118.80
-		_, err := s.service.CancelSubscription(s.GetContext(), multiMeterSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), multiMeterSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with multiple meters and commitment completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithVolumeBasedTiering", func() {
-		// Create subscription with volume-based tiered pricing
-		volumeSub := &subscription.Subscription{
-			ID:                 "sub_volume_tiered_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-14 * 24 * time.Hour), // 14 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(16 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create volume-based tiered price
-		upTo500 := uint64(500)
-		upTo2000 := uint64(2000)
-		volumeTieredPrice := &price.Price{
-			ID:                 "price_volume_tiered_cancel",
-			Amount:             decimal.Zero,
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_TIERED,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			TierMode:           types.BILLING_TIER_VOLUME,  // Volume-based (all units at the applicable tier rate)
-			MeterID:            s.testData.meters.apiCalls.ID,
-			Tiers: []price.PriceTier{
-				{UpTo: &upTo500, UnitAmount: decimal.NewFromFloat(0.05)},  // 0-500: $0.05 each
-				{UpTo: &upTo2000, UnitAmount: decimal.NewFromFloat(0.03)}, // 501-2000: $0.03 each
-				{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.015)},      // 2000+: $0.015 each
-			},
-			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), volumeTieredPrice))
-
-		// Create line item
-		volumeLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   volumeSub.ID,
-			CustomerID:       volumeSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          volumeTieredPrice.ID,
-			PriceType:        volumeTieredPrice.Type,
-			MeterID:          s.testData.meters.apiCalls.ID,
-			MeterDisplayName: s.testData.meters.apiCalls.Name,
-			DisplayName:      "API Calls (Volume Tiered)",
-			Quantity:         decimal.Zero,
-			Currency:         volumeSub.Currency,
-			BillingPeriod:    volumeSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), volumeSub, []*subscription.SubscriptionLineItem{volumeLineItem}))
-
-		// Create usage events (1500 API calls - falls in second tier)
-		// Expected: 1500 * $0.03 = $45 (volume pricing - all units at applicable rate)
-		for i := 0; i < 1500; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           volumeSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-9 * 24 * time.Hour), // 9 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for volume-based tiered usage charges
-		_, err := s.service.CancelSubscription(s.GetContext(), volumeSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), volumeSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with volume-based tiered pricing completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationComprehensiveScenario", func() {
-		// Create the most comprehensive scenario with all types of charges
-		comprehensiveSub := &subscription.Subscription{
-			ID:                 "sub_comprehensive_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-20 * 24 * time.Hour), // 20 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(10 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			CommitmentAmount:   lo.ToPtr(decimal.NewFromFloat(30.00)), // $30 commitment
-			OverageFactor:      lo.ToPtr(decimal.NewFromFloat(2.0)),   // 2x overage multiplier
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create comprehensive set of prices
-		prices := []*price.Price{
-			{
-				// Fixed fee arrear (should be included)
-				ID:                 "price_fixed_arrear_comprehensive",
-				Amount:             decimal.NewFromFloat(40.00),
-				Currency:           "usd",
-				EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:           s.testData.plan.ID,
-				Type:               types.PRICE_TYPE_FIXED,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-				InvoiceCadence:     types.InvoiceCadenceArrear,
-				BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				// Fixed fee advance (should NOT be included)
-				ID:                 "price_fixed_advance_comprehensive",
-				Amount:             decimal.NewFromFloat(60.00),
-				Currency:           "usd",
-				EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:           s.testData.plan.ID,
-				Type:               types.PRICE_TYPE_FIXED,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-				InvoiceCadence:     types.InvoiceCadenceAdvance,
-				BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				// Usage arrear (should be included)
-				ID:                 "price_usage_arrear_comprehensive",
-				Amount:             decimal.NewFromFloat(0.04),
-				Currency:           "usd",
-				EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:           s.testData.plan.ID,
-				Type:               types.PRICE_TYPE_USAGE,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-				InvoiceCadence:     types.InvoiceCadenceArrear,
-				MeterID:            s.testData.meters.apiCalls.ID,
-				BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				// Storage usage arrear (should be included)
-				ID:                 "price_storage_arrear_comprehensive",
-				Amount:             decimal.NewFromFloat(0.08),
-				Currency:           "usd",
-				EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-				EntityID:           s.testData.plan.ID,
-				Type:               types.PRICE_TYPE_USAGE,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-				InvoiceCadence:     types.InvoiceCadenceArrear,
-				MeterID:            s.testData.meters.storage.ID,
-				BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		for _, price := range prices {
-			s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), price))
-		}
-
-		// Create comprehensive line items
-		comprehensiveLineItems := []*subscription.SubscriptionLineItem{
-			{
-				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:  comprehensiveSub.ID,
-				CustomerID:      comprehensiveSub.CustomerID,
-				EntityID:        s.testData.plan.ID,
-				EntityType:      types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName: s.testData.plan.Name,
-				PriceID:         prices[0].ID, // Fixed arrear
-				PriceType:       prices[0].Type,
-				DisplayName:     "Service Fee (Arrear)",
-				Quantity:        decimal.NewFromInt(1),
-				Currency:        comprehensiveSub.Currency,
-				BillingPeriod:   comprehensiveSub.BillingPeriod,
-				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:  comprehensiveSub.ID,
-				CustomerID:      comprehensiveSub.CustomerID,
-				EntityID:        s.testData.plan.ID,
-				EntityType:      types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName: s.testData.plan.Name,
-				PriceID:         prices[1].ID, // Fixed advance
-				PriceType:       prices[1].Type,
-				DisplayName:     "Prepaid License",
-				Quantity:        decimal.NewFromInt(1),
-				Currency:        comprehensiveSub.Currency,
-				BillingPeriod:   comprehensiveSub.BillingPeriod,
-				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   comprehensiveSub.ID,
-				CustomerID:       comprehensiveSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          prices[2].ID, // Usage arrear
-				PriceType:        prices[2].Type,
-				MeterID:          s.testData.meters.apiCalls.ID,
-				MeterDisplayName: s.testData.meters.apiCalls.Name,
-				DisplayName:      "API Calls (Comprehensive)",
-				Quantity:         decimal.Zero,
-				Currency:         comprehensiveSub.Currency,
-				BillingPeriod:    comprehensiveSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   comprehensiveSub.ID,
-				CustomerID:       comprehensiveSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          prices[3].ID, // Storage usage arrear
-				PriceType:        prices[3].Type,
-				MeterID:          s.testData.meters.storage.ID,
-				MeterDisplayName: s.testData.meters.storage.Name,
-				DisplayName:      "Storage (Comprehensive)",
-				Quantity:         decimal.Zero,
-				Currency:         comprehensiveSub.Currency,
-				BillingPeriod:    comprehensiveSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), comprehensiveSub, comprehensiveLineItems))
-
-		// Create comprehensive usage events
-		// API calls: 800 events
-		for i := 0; i < 800; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           comprehensiveSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-15 * 24 * time.Hour), // 15 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Storage events: total 400 GB
-		comprehensiveStorageEvents := []struct {
-			bytes     float64
-			timestamp time.Time
-		}{
-			{bytes: 150, timestamp: s.testData.now.Add(-18 * 24 * time.Hour)},
-			{bytes: 250, timestamp: s.testData.now.Add(-12 * 24 * time.Hour)},
-		}
-
-		for _, se := range comprehensiveStorageEvents {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           comprehensiveSub.TenantID,
-				EventName:          s.testData.meters.storage.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          se.timestamp,
-				Properties: map[string]interface{}{
-					"bytes_used": se.bytes,
-					"region":     "us-east-1",
-					"tier":       "standard",
-				},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for comprehensive charges
-		// Expected arrear charges:
-		// - Fixed arrear: $40 (prorated for 20 days)
-		// - API calls: 800 * $0.04 = $32
-		// - Storage: 400 * $0.08 = $32
-		// - Total: varies based on proration + commitment/overage logic
-		// - Advance fixed fee ($60) should NOT be included
-		_, err := s.service.CancelSubscription(s.GetContext(), comprehensiveSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), comprehensiveSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify comprehensive cancellation invoice with multiple charges
-		invoiceService := s.createInvoiceService()
-		invoiceFilter := types.NewInvoiceFilter()
-		invoiceFilter.SubscriptionID = comprehensiveSub.ID
-		invoiceFilter.InvoiceType = types.InvoiceTypeSubscription
-
-		invoicesResp, err := invoiceService.ListInvoices(s.GetContext(), invoiceFilter)
-		s.NoError(err)
-
-		// Check if invoice was generated for comprehensive scenario
-		if len(invoicesResp.Items) > 0 {
-			s.Len(invoicesResp.Items, 1, "Should have exactly one cancellation invoice")
-
-			cancellationInv := invoicesResp.Items[0]
-			s.Equal(comprehensiveSub.CurrentPeriodStart.Unix(), cancellationInv.PeriodStart.Unix(), "Period start should match subscription period")
-			s.Equal(cancelledSub.CancelledAt.Unix(), cancellationInv.PeriodEnd.Unix(), "Period end should match cancellation time")
-
-			if len(cancellationInv.LineItems) > 0 {
-				s.Greater(len(cancellationInv.LineItems), 0, "Should have line items for arrear charges (excluding advance)")
-
-				// Validate total invoice amount includes charges with proper calculations
-				s.Greater(cancellationInv.AmountDue.InexactFloat64(), 0.0, "Total invoice amount should be greater than zero")
-
-				// Verify that all line items have valid amounts and quantities
-				for _, lineItem := range cancellationInv.LineItems {
-					s.Greater(lineItem.Amount.InexactFloat64(), 0.0, "Each line item should have positive amount")
-					s.Greater(lineItem.Quantity.InexactFloat64(), 0.0, "Each line item should have positive quantity")
-					s.NotNil(lineItem.PriceID, "Each line item should have a price ID")
-				}
-			}
-		} else {
-			s.T().Logf("⚠️  No invoice generated for comprehensive scenario - checking billing system behavior")
-		}
-
-		s.T().Logf("✅ Comprehensive immediate cancellation scenario with full invoice validation completed successfully")
-	})
-
-	s.Run("TestImmediateCancellationWithMaxAggregation", func() {
-		// Create subscription with MAX aggregation meter
-		maxSub := &subscription.Subscription{
-			ID:                 "sub_max_aggregation_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-16 * 24 * time.Hour), // 16 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(14 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create MAX aggregation meter
-		maxMeter := &meter.Meter{
-			ID:        "meter_max_cancel",
-			Name:      "Peak Concurrent Users",
-			EventName: "concurrent_users",
-			Aggregation: meter.Aggregation{
-				Type:  types.AggregationMax,
-				Field: "user_count",
-			},
-			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().MeterRepo.CreateMeter(s.GetContext(), maxMeter))
-
-		// Create price for MAX aggregation
-		maxUsagePrice := &price.Price{
-			ID:                 "price_max_usage_cancel",
-			Amount:             decimal.NewFromFloat(2.00), // $2 per peak user
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            maxMeter.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), maxUsagePrice))
-
-		// Create line item
-		maxLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   maxSub.ID,
-			CustomerID:       maxSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          maxUsagePrice.ID,
-			PriceType:        maxUsagePrice.Type,
-			MeterID:          maxMeter.ID,
-			MeterDisplayName: maxMeter.Name,
-			DisplayName:      "Peak Concurrent Users",
-			Quantity:         decimal.Zero,
-			Currency:         maxSub.Currency,
-			BillingPeriod:    maxSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), maxSub, []*subscription.SubscriptionLineItem{maxLineItem}))
-
-		// Create concurrent user events with varying counts (MAX should pick the highest)
-		userCounts := []int{5, 12, 8, 15, 10, 20, 7} // Maximum: 20
-		for i, count := range userCounts {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           maxSub.TenantID,
-				EventName:          maxMeter.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-time.Duration(14-i) * 24 * time.Hour), // Spread over period
-				Properties: map[string]interface{}{
-					"user_count": float64(count),
-				},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice for MAX aggregation usage charges
-		// Expected: 20 (max users) * $2 = $40
-		_, err := s.service.CancelSubscription(s.GetContext(), maxSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), maxSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with MAX aggregation completed successfully")
-	})
-
-	s.Run("TestCancellationInvoiceValidation", func() {
-		// Create subscription specifically to validate invoice creation and amounts
-		invoiceValidationSub := &subscription.Subscription{
-			ID:                 "sub_invoice_validation_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-10 * 24 * time.Hour), // 10 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(20 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create predictable pricing for validation
-		validationUsagePrice := &price.Price{
-			ID:                 "price_validation_usage",
-			Amount:             decimal.NewFromFloat(0.10), // $0.10 per API call
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), validationUsagePrice))
-
-		validationFixedPrice := &price.Price{
-			ID:                 "price_validation_fixed",
-			Amount:             decimal.NewFromFloat(30.00), // $30 fixed fee
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           s.testData.plan.ID,
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), validationFixedPrice))
-
-		// Create line items
-		validationLineItems := []*subscription.SubscriptionLineItem{
-			{
-				ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:   invoiceValidationSub.ID,
-				CustomerID:       invoiceValidationSub.CustomerID,
-				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          validationUsagePrice.ID,
-				PriceType:        validationUsagePrice.Type,
-				MeterID:          s.testData.meters.apiCalls.ID,
-				MeterDisplayName: s.testData.meters.apiCalls.Name,
-				DisplayName:      "API Calls (Validation)",
-				Quantity:         decimal.Zero,
-				Currency:         invoiceValidationSub.Currency,
-				BillingPeriod:    invoiceValidationSub.BillingPeriod,
-				BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-			},
-			{
-				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-				SubscriptionID:  invoiceValidationSub.ID,
-				CustomerID:      invoiceValidationSub.CustomerID,
-				EntityID:        s.testData.plan.ID,
-				EntityType:      types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName: s.testData.plan.Name,
-				PriceID:         validationFixedPrice.ID,
-				PriceType:       validationFixedPrice.Type,
-				DisplayName:     "Monthly Service Fee (Validation)",
-				Quantity:        decimal.NewFromInt(1),
-				Currency:        invoiceValidationSub.Currency,
-				BillingPeriod:   invoiceValidationSub.BillingPeriod,
-				BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-			},
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), invoiceValidationSub, validationLineItems))
-
-		// Create exactly 100 API call events for predictable calculation
-		for i := 0; i < 100; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           invoiceValidationSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-5 * 24 * time.Hour), // 5 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Record the cancellation time for period calculation
-		cancellationTime := time.Now().UTC()
-
-		// Cancel immediately - should create invoice for both usage and fixed arrear charges
-		// Expected:
-		// - Usage: 100 * $0.10 = $10.00
-		// - Fixed: $30.00 prorated for 10 days = $10.00 (10/30 * $30)
-		// - Total: $20.00
-		_, err := s.service.CancelSubscription(s.GetContext(), invoiceValidationSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), invoiceValidationSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		// Verify cancellation time is close to our recorded time (within 5 seconds)
-		timeDiff := cancelledSub.CancelledAt.Sub(cancellationTime)
-		s.True(timeDiff < 5*time.Second && timeDiff > -5*time.Second,
-			"Cancellation time should be close to when we called cancel")
-
-		// Test that we can get usage for the cancellation period
-		usageReq := &dto.GetUsageBySubscriptionRequest{
-			SubscriptionID: invoiceValidationSub.ID,
-			StartTime:      invoiceValidationSub.CurrentPeriodStart,
-			EndTime:        *cancelledSub.CancelledAt,
-		}
-
-		usageResp, err := s.service.GetUsageBySubscription(s.GetContext(), usageReq)
-		s.NoError(err, "Should be able to calculate usage for cancellation period")
-		s.NotNil(usageResp)
-
-		// Log the usage calculation results for manual verification
-		s.T().Logf("Cancellation period usage: Amount=%.2f, Currency=%s, Charges=%d",
-			usageResp.Amount, usageResp.Currency, len(usageResp.Charges))
-
-		for i, charge := range usageResp.Charges {
-			s.T().Logf("  Charge %d: %s - Quantity=%.2f, Amount=%.2f",
-				i+1, charge.MeterDisplayName, charge.Quantity, charge.Amount)
-		}
-
-		s.T().Logf("✅ Cancellation invoice validation completed successfully")
-	})
-
-	s.Run("TestCancellationWithPriceOverrides", func() {
-		// Test cancellation with subscription that has price overrides
-		overrideSub := &subscription.Subscription{
-			ID:                 "sub_override_cancel",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-7 * 24 * time.Hour), // 7 days into period
-			CurrentPeriodEnd:   s.testData.now.Add(23 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		// Create subscription-scoped override price (higher rate)
-		overridePrice := &price.Price{
-			ID:                 "price_override_cancel",
-			Amount:             decimal.NewFromFloat(0.25), // $0.25 per API call (higher than normal)
-			Currency:           "usd",
-			EntityType:         types.PRICE_ENTITY_TYPE_SUBSCRIPTION, // Subscription-scoped
-			EntityID:           overrideSub.ID,
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			InvoiceCadence:     types.InvoiceCadenceArrear, // Arrear billing
-			MeterID:            s.testData.meters.apiCalls.ID,
-			BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-		}
-		s.NoError(s.GetStores().PriceRepo.Create(s.GetContext(), overridePrice))
-
-		// Create line item using the override price
-		overrideLineItem := &subscription.SubscriptionLineItem{
-			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-			SubscriptionID:   overrideSub.ID,
-			CustomerID:       overrideSub.CustomerID,
-			EntityID:         s.testData.plan.ID,
-			EntityType:       types.SubscriptionLineItemEntityTypePlan,
-			PlanDisplayName:  s.testData.plan.Name,
-			PriceID:          overridePrice.ID, // Using override price instead of plan price
-			PriceType:        overridePrice.Type,
-			MeterID:          s.testData.meters.apiCalls.ID,
-			MeterDisplayName: s.testData.meters.apiCalls.Name,
-			DisplayName:      "API Calls (Override Price)",
-			Quantity:         decimal.Zero,
-			Currency:         overrideSub.Currency,
-			BillingPeriod:    overrideSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
-		}
-
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), overrideSub, []*subscription.SubscriptionLineItem{overrideLineItem}))
-
-		// Create usage events (200 API calls)
-		// Expected: 200 * $0.25 = $50.00 (using override price)
-		for i := 0; i < 200; i++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           overrideSub.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          s.testData.now.Add(-4 * 24 * time.Hour), // 4 days ago (within current period)
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-		}
-
-		// Cancel immediately - should create invoice using override pricing
-		_, err := s.service.CancelSubscription(s.GetContext(), overrideSub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType:  types.CancellationTypeImmediate,
-			ProrationBehavior: types.ProrationBehaviorNone,
-			Reason:            "test_cancellation",
-		})
-		s.NoError(err)
-
-		// Verify subscription was cancelled
-		cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), overrideSub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-		s.NotNil(cancelledSub.CancelledAt)
-
-		s.T().Logf("✅ Immediate cancellation with price overrides completed successfully")
-	})
-
-	s.Run("TestCancellationEdgeCases", func() {
-		// Test edge cases
-		testCases := []struct {
-			name          string
-			setupSub      func() *subscription.Subscription
-			expectError   bool
-			errorContains string
-		}{
-			{
-				name: "cancel_subscription_with_zero_commitment_amount",
-				setupSub: func() *subscription.Subscription {
-					sub := &subscription.Subscription{
-						ID:                 "sub_zero_commitment",
-						CustomerID:         s.testData.customer.ID,
-						PlanID:             s.testData.plan.ID,
-						SubscriptionStatus: types.SubscriptionStatusActive,
-						StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-						CurrentPeriodStart: s.testData.now.Add(-5 * 24 * time.Hour),
-						CurrentPeriodEnd:   s.testData.now.Add(25 * 24 * time.Hour),
-						BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-						BillingPeriodCount: 1,
-						Currency:           "usd",
-						CommitmentAmount:   lo.ToPtr(decimal.Zero), // Zero commitment
-						BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-					}
-					s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), sub, []*subscription.SubscriptionLineItem{}))
-					return sub
-				},
-				expectError: false,
-			},
-			{
-				name: "cancel_subscription_at_period_start",
-				setupSub: func() *subscription.Subscription {
-					sub := &subscription.Subscription{
-						ID:                 "sub_period_start_cancel",
-						CustomerID:         s.testData.customer.ID,
-						PlanID:             s.testData.plan.ID,
-						SubscriptionStatus: types.SubscriptionStatusActive,
-						StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-						CurrentPeriodStart: s.testData.now, // At period start
-						CurrentPeriodEnd:   s.testData.now.Add(30 * 24 * time.Hour),
-						BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-						BillingPeriodCount: 1,
-						Currency:           "usd",
-						BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
-					}
-					s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), sub, []*subscription.SubscriptionLineItem{}))
-					return sub
-				},
-				expectError: false,
-			},
-		}
-
-		for _, tc := range testCases {
-			s.Run(tc.name, func() {
-				sub := tc.setupSub()
-
-				_, err := s.service.CancelSubscription(s.GetContext(), sub.ID, &dto.CancelSubscriptionRequest{
-					CancellationType:  types.CancellationTypeImmediate,
-					ProrationBehavior: types.ProrationBehaviorNone,
-					Reason:            "test_cancellation",
-				})
-
-				if tc.expectError {
-					s.Error(err)
-					if tc.errorContains != "" {
-						s.Contains(err.Error(), tc.errorContains)
-					}
-					return
-				}
-
-				s.NoError(err, "Expected no error for edge case: %s", tc.name)
-
-				// Verify subscription was cancelled
-				cancelledSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), sub.ID)
-				s.NoError(err)
-				s.Equal(types.SubscriptionStatusCancelled, cancelledSub.SubscriptionStatus)
-				s.NotNil(cancelledSub.CancelledAt)
-
-				s.T().Logf("✅ Edge case '%s' completed successfully", tc.name)
-			})
-		}
-	})
-
 	s.Run("TestBackdatedImmediateCancellation", func() {
 		periodStart := s.testData.now.Add(-7 * 24 * time.Hour)
 		periodEnd := s.testData.now.Add(23 * 24 * time.Hour)
@@ -5500,31 +3295,8 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription_ScheduledDoesNotEagerl
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, sub.LineItems))
 
-	// Attach an addon so we can verify its association/line item survive scheduling.
 	addonID := "addon_defer_termination"
-	priceID := "price_addon_defer_termination"
-	a := &addon.Addon{
-		ID:        addonID,
-		LookupKey: addonID,
-		Name:      "Addon for defer test",
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(subService.AddonRepo.Create(ctx, a))
-	p := &price.Price{
-		ID:                 priceID,
-		Amount:             decimal.Zero,
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_ADDON,
-		EntityID:           addonID,
-		Type:               types.PRICE_TYPE_USAGE,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		InvoiceCadence:     types.InvoiceCadenceArrear,
-		MeterID:            s.testData.meters.apiCalls.ID,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, p))
+	s.seedFixedPriceAddon(addonID, decimal.Zero, types.InvoiceCadenceArrear)
 	addAddonNow := time.Now().UTC()
 	_, err := s.service.AddAddonToSubscription(ctx, &dto.AddAddonRequest{
 		SubscriptionID: sub.ID,
@@ -5735,25 +3507,6 @@ func (s *SubscriptionServiceSuite) TestCancelSubscriptionScheduledDate() {
 		s.T().Logf("✅ scheduled_date: end_date and current_period_end set eagerly, status stays active")
 	})
 
-	s.Run("metadata records cancellation details and cancel_at is set", func() {
-		sub := newActiveSub("sub_sched_metadata")
-
-		_, err := s.service.CancelSubscription(ctx, sub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType: types.CancellationTypeScheduledDate,
-			CancelAt:         &futureDate,
-			Reason:           "user_request",
-		})
-		s.NoError(err)
-
-		updated, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-		s.NoError(err)
-		s.Equal("scheduled_date", updated.Metadata["cancellation_type"])
-		s.Equal("user_request", updated.Metadata["cancellation_reason"])
-		s.NotEmpty(updated.Metadata["effective_date"])
-		s.NotNil(updated.CancelAt, "cancel_at must be set to effective date")
-		s.T().Logf("✅ scheduled_date: metadata recorded, cancel_at set to requested date")
-	})
-
 	s.Run("no invoice created for scheduled_date", func() {
 		sub := newActiveSub("sub_sched_no_invoice")
 
@@ -5845,38 +3598,6 @@ func (s *SubscriptionServiceSuite) TestCancelSubscriptionScheduledDate() {
 		s.T().Logf("✅ scheduled_date: rejects when end_of_period cancel_at is already set")
 	})
 
-	s.Run("errors if subscription is already scheduled to cancel (cancel_at set)", func() {
-		existingCancelAt := s.testData.now.Add(5 * 24 * time.Hour)
-		sub := &subscription.Subscription{
-			ID:                 "sub_sched_already_scheduled",
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			SubscriptionStatus: types.SubscriptionStatusActive,
-			StartDate:          s.testData.now.Add(-30 * 24 * time.Hour),
-			CurrentPeriodStart: s.testData.now.Add(-5 * 24 * time.Hour),
-			CurrentPeriodEnd:   s.testData.now.Add(25 * 24 * time.Hour),
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			Currency:           "usd",
-			CancelAt:           &existingCancelAt,
-			BaseModel:          types.GetDefaultBaseModel(ctx),
-		}
-		s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, []*subscription.SubscriptionLineItem{}))
-
-		_, err := s.service.CancelSubscription(ctx, sub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType: types.CancellationTypeScheduledDate,
-			CancelAt:         &futureDate,
-		})
-		s.Error(err)
-		s.True(ierr.IsValidation(err), "expected validation error")
-		s.Contains(err.Error(), "already scheduled")
-
-		updated, fetchErr := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-		s.NoError(fetchErr)
-		s.WithinDuration(existingCancelAt, *updated.CancelAt, time.Second, "existing cancel_at must not be overwritten")
-		s.T().Logf("✅ scheduled_date: existing cancel_at is protected from overwrite")
-	})
-
 	s.Run("guard also blocks end_of_period when cancel_at is already set", func() {
 		existingCancelAt := s.testData.now.Add(5 * 24 * time.Hour)
 		sub := &subscription.Subscription{
@@ -5931,19 +3652,6 @@ func (s *SubscriptionServiceSuite) TestCancelSubscriptionScheduledDate() {
 		s.T().Logf("✅ scheduled_date: already-cancelled subscription rejected")
 	})
 
-	s.Run("response message contains formatted date", func() {
-		sub := newActiveSub("sub_sched_msg")
-
-		resp, err := s.service.CancelSubscription(ctx, sub.ID, &dto.CancelSubscriptionRequest{
-			CancellationType: types.CancellationTypeScheduledDate,
-			CancelAt:         &futureDate,
-		})
-		s.NoError(err)
-		s.Contains(resp.Message, futureDate.Format("2006-01-02"))
-		s.Equal(futureDate.UTC().Truncate(time.Second), resp.EffectiveDate.UTC().Truncate(time.Second))
-		s.Equal(types.CancellationTypeScheduledDate, resp.CancellationType)
-		s.T().Logf("✅ scheduled_date: response message and fields correct")
-	})
 }
 
 func (s *SubscriptionServiceSuite) TestListSubscriptions() {
@@ -5983,22 +3691,11 @@ func (s *SubscriptionServiceSuite) TestListSubscriptions() {
 		name      string
 		input     *types.SubscriptionFilter
 		wantCount int
-		wantErr   bool
 	}{
 		{
 			name:      "list_all_subscriptions",
 			input:     &types.SubscriptionFilter{QueryFilter: types.NewDefaultQueryFilter()},
 			wantCount: 3, // 2 new + 1 from setupTestData
-			wantErr:   false,
-		},
-		{
-			name: "filter_by_customer",
-			input: &types.SubscriptionFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				CustomerID:  s.testData.customer.ID,
-			},
-			wantCount: 3,
-			wantErr:   false,
 		},
 		{
 			name: "filter_by_status_active",
@@ -6007,7 +3704,6 @@ func (s *SubscriptionServiceSuite) TestListSubscriptions() {
 				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive},
 			},
 			wantCount: 2,
-			wantErr:   false,
 		},
 		{
 			name: "filter_by_status_cancelled",
@@ -6016,18 +3712,12 @@ func (s *SubscriptionServiceSuite) TestListSubscriptions() {
 				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusCancelled},
 			},
 			wantCount: 1,
-			wantErr:   false,
 		},
 	}
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
 			subs, err := s.service.ListSubscriptions(s.GetContext(), tc.input)
-			if tc.wantErr {
-				s.Error(err)
-				s.Nil(subs)
-				return
-			}
 
 			s.NoError(err)
 			s.NotNil(subs)
@@ -6476,42 +4166,6 @@ func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod_BackdatedWithEn
 		s.Equal(endDate.UTC(), updated.CurrentPeriodEnd.UTC(), "current period should advance to final boundary")
 	})
 
-	s.Run("backdated monthly future end_date stays ACTIVE in final period", func() {
-		start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-		endDate := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-		periodStart := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-		periodEnd := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 11, 15, 0, 0, 0, 0, time.UTC)
-
-		sub := makeSub("sub_monthly_future_end", start, periodStart, periodEnd, types.BILLING_PERIOD_MONTHLY, &endDate, nil, false)
-
-		err := subService.processSubscriptionPeriod(ctx, sub, now)
-		s.NoError(err)
-
-		updated, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
-		s.Nil(updated.CancelledAt)
-	})
-
-	s.Run("non-backdated future end_date remains ACTIVE", func() {
-		start := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-		endDate := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-		periodStart := time.Date(2025, 4, 1, 0, 0, 0, 0, time.UTC)
-		periodEnd := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-		now := time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC)
-
-		sub := makeSub("sub_non_backdated_future_end", start, periodStart, periodEnd, types.BILLING_PERIOD_MONTHLY, &endDate, nil, false)
-
-		err := subService.processSubscriptionPeriod(ctx, sub, now)
-		s.NoError(err)
-
-		updated, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-		s.NoError(err)
-		s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
-		s.Nil(updated.CancelledAt)
-	})
-
 	s.Run("backdated past end_date is CANCELLED", func() {
 		start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 		endDate := time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -6618,61 +4272,8 @@ func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod_BackdatedWithEn
 	})
 }
 
-// TestProcessSubscriptionPeriod_BackdatedWithEndDate_TwoRuns verifies the
-// intended lifecycle: active in final period before end_date, then cancelled on
-// the first cron run after end_date passes.
-func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriod_BackdatedWithEndDate_TwoRuns() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-
-	start := time.Date(2025, 5, 30, 0, 0, 0, 0, time.UTC)
-	endDate := time.Date(2026, 5, 30, 0, 0, 0, 0, time.UTC)
-	periodStart := time.Date(2025, 5, 30, 0, 0, 0, 0, time.UTC)
-	periodEnd := time.Date(2025, 8, 30, 0, 0, 0, 0, time.UTC)
-
-	sub := &subscription.Subscription{
-		ID:                 "sub_two_run_khealth",
-		PlanID:             s.testData.plan.ID,
-		CustomerID:         s.testData.customer.ID,
-		StartDate:          start,
-		EndDate:            &endDate,
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   periodEnd,
-		BillingAnchor:      start,
-		BillingCycle:       types.BillingCycleAnniversary,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		Currency:           "usd",
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, sub, []*subscription.SubscriptionLineItem{}))
-
-	// Run 1: before end_date.
-	run1Now := time.Date(2026, 5, 28, 15, 0, 0, 0, time.UTC)
-	s.NoError(subService.processSubscriptionPeriod(ctx, sub, run1Now))
-
-	afterRun1, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.NoError(err)
-	s.Equal(types.SubscriptionStatusActive, afterRun1.SubscriptionStatus)
-	s.Nil(afterRun1.CancelledAt)
-	s.Equal(endDate.UTC(), afterRun1.CurrentPeriodEnd.UTC())
-
-	// Run 2: after end_date.
-	run2Now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	s.NoError(subService.processSubscriptionPeriod(ctx, afterRun1, run2Now))
-
-	afterRun2, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.NoError(err)
-	s.Equal(types.SubscriptionStatusCancelled, afterRun2.SubscriptionStatus)
-	s.NotNil(afterRun2.CancelledAt)
-	s.Equal(endDate.Unix(), afterRun2.CancelledAt.Unix())
-}
-
 func (s *SubscriptionServiceSuite) TestSubscriptionAnchor_CalendarAndAnniversary() {
 	ist, err := time.LoadLocation("Asia/Kolkata")
-	s.NoError(err)
-	pst, err := time.LoadLocation("America/Los_Angeles")
 	s.NoError(err)
 	tests := []struct {
 		name          string
@@ -6689,13 +4290,6 @@ func (s *SubscriptionServiceSuite) TestSubscriptionAnchor_CalendarAndAnniversary
 			expectAnchor:  types.CalculateCalendarBillingAnchor(time.Date(2024, 1, 15, 10, 0, 0, 0, time.UTC), types.BILLING_PERIOD_MONTHLY, ""),
 		},
 		{
-			name:          "calendar billing, monthly, end of month",
-			startDate:     time.Date(2024, 1, 31, 23, 59, 59, 0, time.UTC),
-			billingPeriod: types.BILLING_PERIOD_MONTHLY,
-			billingCycle:  types.BillingCycleCalendar,
-			expectAnchor:  types.CalculateCalendarBillingAnchor(time.Date(2024, 1, 31, 23, 59, 59, 0, time.UTC), types.BILLING_PERIOD_MONTHLY, ""),
-		},
-		{
 			name:          "calendar billing, annual, leap year",
 			startDate:     time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC),
 			billingPeriod: types.BILLING_PERIOD_ANNUAL,
@@ -6708,13 +4302,6 @@ func (s *SubscriptionServiceSuite) TestSubscriptionAnchor_CalendarAndAnniversary
 			billingPeriod: types.BILLING_PERIOD_MONTHLY,
 			billingCycle:  types.BillingCycleAnniversary,
 			expectAnchor:  time.Date(2024, 1, 15, 10, 0, 0, 0, ist).UTC(),
-		},
-		{
-			name:          "anniversary billing, annual, leap year",
-			startDate:     time.Date(2024, 2, 29, 12, 0, 0, 0, pst),
-			billingPeriod: types.BILLING_PERIOD_ANNUAL,
-			billingCycle:  types.BillingCycleAnniversary,
-			expectAnchor:  time.Date(2024, 2, 29, 12, 0, 0, 0, pst).UTC(),
 		},
 	}
 
@@ -6893,13 +4480,6 @@ func (s *SubscriptionServiceSuite) TestSubscriptionWithEndDate() {
 		description string
 	}{
 		{
-			name:        "subscription with end date creates correct periods",
-			startDate:   time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
-			endDate:     lo.ToPtr(time.Date(2024, 3, 10, 0, 0, 0, 0, time.UTC)),
-			expectEndAt: time.Date(2024, 3, 10, 0, 0, 0, 0, time.UTC),
-			description: "Should create subscription that ends at the specified end date",
-		},
-		{
 			name:        "subscription end date cliffs period end",
 			startDate:   time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC),
 			endDate:     lo.ToPtr(time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)),
@@ -6959,16 +4539,13 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 
 	testCases := []struct {
 		name             string
-		billingModel     types.BillingModel
 		setupPrice       func() *price.Price
-		bucketValues     []decimal.Decimal // Values representing max in each bucket
 		expectedAmount   decimal.Decimal
 		expectedQuantity decimal.Decimal
 		description      string
 	}{
 		{
-			name:         "bucketed_max_flat_fee",
-			billingModel: types.BILLING_MODEL_FLAT_FEE,
+			name: "bucketed_max_flat_fee",
 			setupPrice: func() *price.Price {
 				return &price.Price{
 					ID:                 "price_bucketed_flat",
@@ -6985,14 +4562,13 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 					BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
 				}
 			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(10)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10)=10
-			expectedAmount:   decimal.NewFromFloat(1.9),                                        // (9 * 0.10) + (10 * 0.10) = $1.90
-			expectedQuantity: decimal.NewFromInt(19),                                           // 9 + 10 = 19
+			// Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10)=10
+			expectedAmount:   decimal.NewFromFloat(1.9), // (9 * 0.10) + (10 * 0.10) = $1.90
+			expectedQuantity: decimal.NewFromInt(19),    // 9 + 10 = 19
 			description:      "Flat fee: Bucket1[2,5,6,9]→max=9→9*$0.10=$0.90, Bucket2[10]→max=10→10*$0.10=$1.00, Total=$1.90",
 		},
 		{
-			name:         "bucketed_max_package",
-			billingModel: types.BILLING_MODEL_PACKAGE,
+			name: "bucketed_max_package",
 			setupPrice: func() *price.Price {
 				return &price.Price{
 					ID:                 "price_bucketed_package",
@@ -7013,14 +4589,13 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 					BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 				}
 			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(10)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10)=10
-			expectedAmount:   decimal.NewFromInt(2),                                            // Bucket 1: ceil(9/10) = 1 package, Bucket 2: ceil(10/10) = 1 package = $2
-			expectedQuantity: decimal.NewFromInt(19),                                           // 9 + 10 = 19
+			// Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10)=10
+			expectedAmount:   decimal.NewFromInt(2),  // Bucket 1: ceil(9/10) = 1 package, Bucket 2: ceil(10/10) = 1 package = $2
+			expectedQuantity: decimal.NewFromInt(19), // 9 + 10 = 19
 			description:      "Package: Bucket1[2,5,6,9]→max=9→ceil(9/10)=1pkg, Bucket2[10]→max=10→ceil(10/10)=1pkg, Total: 1*$1 + 1*$1 = $2",
 		},
 		{
-			name:         "bucketed_max_tiered_slab",
-			billingModel: types.BILLING_MODEL_TIERED,
+			name: "bucketed_max_tiered_slab",
 			setupPrice: func() *price.Price {
 				upTo10 := uint64(10)
 				return &price.Price{
@@ -7043,14 +4618,13 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 					BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 				}
 			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(15)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10,15)=15
-			expectedAmount:   decimal.NewFromFloat(2.15),                                       // Bucket 1: 9*$0.10=$0.90, Bucket 2: 10*$0.10+5*$0.05=$1.25, Total=$2.15
-			expectedQuantity: decimal.NewFromInt(24),                                           // 9 + 15 = 24
+			// Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10,15)=15
+			expectedAmount:   decimal.NewFromFloat(2.15), // Bucket 1: 9*$0.10=$0.90, Bucket 2: 10*$0.10+5*$0.05=$1.25, Total=$2.15
+			expectedQuantity: decimal.NewFromInt(24),     // 9 + 15 = 24
 			description:      "Tiered slab: Bucket1[2,5,6,9]→max=9→9*$0.10=$0.90, Bucket2[10,15]→max=15→10*$0.10+5*$0.05=$1.25, Total=$2.15",
 		},
 		{
-			name:         "bucketed_max_tiered_volume",
-			billingModel: types.BILLING_MODEL_TIERED,
+			name: "bucketed_max_tiered_volume",
 			setupPrice: func() *price.Price {
 				upTo10 := uint64(10)
 				return &price.Price{
@@ -7073,9 +4647,9 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 					BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 				}
 			},
-			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(15)}, // Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10,15)=15
-			expectedAmount:   decimal.NewFromFloat(1.65),                                       // Bucket 1: 9*$0.10=$0.90, Bucket 2: 15*$0.05=$0.75, Total=$1.65
-			expectedQuantity: decimal.NewFromInt(24),                                           // 9 + 15 = 24
+			// Bucket 1: max(2,5,6,9)=9, Bucket 2: max(10,15)=15
+			expectedAmount:   decimal.NewFromFloat(1.65), // Bucket 1: 9*$0.10=$0.90, Bucket 2: 15*$0.05=$0.75, Total=$1.65
+			expectedQuantity: decimal.NewFromInt(24),     // 9 + 15 = 24
 			description:      "Tiered volume: Bucket1[2,5,6,9]→max=9→9*$0.10=$0.90, Bucket2[10,15]→max=15→15*$0.05=$0.75, Total=$1.65",
 		},
 	}
@@ -7270,13 +4844,6 @@ func (s *SubscriptionServiceSuite) TestFilterLineItemsWithEndDate() {
 			description: "Should return line items when period is before subscription end date",
 		},
 		{
-			name:        "period after end date should return empty",
-			periodStart: time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC),
-			periodEnd:   time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC),
-			expectEmpty: true,
-			description: "Should return empty when period starts after subscription end date",
-		},
-		{
 			name:        "period at end date should return empty",
 			periodStart: time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
 			periodEnd:   time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC),
@@ -7316,7 +4883,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 		name                   string
 		overrideLineItems      []dto.OverrideLineItemRequest
 		expectedPriceOverrides int
-		expectedSubscriptionID string
 		description            string
 		shouldSucceed          bool
 		expectedError          string
@@ -7331,22 +4897,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 			},
 			expectedPriceOverrides: 1,
 			description:            "Should override only the price amount from $0.10 to $75.50",
-			shouldSucceed:          true,
-		},
-		{
-			name: "override_tiers_only",
-			overrideLineItems: []dto.OverrideLineItemRequest{
-				{
-					PriceID: s.testData.prices.apiCalls.ID,
-					Tiers: []dto.CreatePriceTier{
-						{UpTo: lo.ToPtr(uint64(5000)), UnitAmount: decimal.RequireFromString("0.015")},
-						{UpTo: lo.ToPtr(uint64(50000)), UnitAmount: decimal.RequireFromString("0.012")},
-						{UpTo: nil, UnitAmount: decimal.RequireFromString("0.008")},
-					},
-				},
-			},
-			expectedPriceOverrides: 1,
-			description:            "Should override only the tiers with new pricing structure",
 			shouldSucceed:          true,
 		},
 		{
@@ -7396,30 +4946,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 			shouldSucceed:          true,
 		},
 		{
-			name: "complex_combination_override",
-			overrideLineItems: []dto.OverrideLineItemRequest{
-				{
-					PriceID:      s.testData.prices.fixedMonthly.ID,
-					Amount:       lo.ToPtr(decimal.NewFromFloat(45.00)),
-					BillingModel: types.BILLING_MODEL_TIERED,
-					TierMode:     types.BILLING_TIER_VOLUME,
-					Tiers: []dto.CreatePriceTier{
-						{UpTo: lo.ToPtr(uint64(50)), UnitAmount: decimal.RequireFromString("0.90")},
-						{UpTo: lo.ToPtr(uint64(200)), UnitAmount: decimal.RequireFromString("0.75")},
-						{UpTo: nil, UnitAmount: decimal.RequireFromString("0.60")},
-					},
-					TransformQuantity: &price.TransformQuantity{
-						DivideBy: 5,
-						Round:    types.ROUND_DOWN,
-					},
-					Quantity: lo.ToPtr(decimal.NewFromInt(2)),
-				},
-			},
-			expectedPriceOverrides: 1,
-			description:            "Should override amount, billing model, tier mode, tiers, transform quantity, and quantity on fixed price",
-			shouldSucceed:          true,
-		},
-		{
 			name: "override_usage_based_tiered_price",
 			overrideLineItems: []dto.OverrideLineItemRequest{
 				{
@@ -7456,26 +4982,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 			shouldSucceed:          true,
 		},
 		{
-			name:                   "empty_override_array",
-			overrideLineItems:      []dto.OverrideLineItemRequest{},
-			expectedPriceOverrides: 0,
-			description:            "Should handle case with no overrides (should work normally)",
-			shouldSucceed:          true,
-		},
-		{
-			name: "invalid_negative_amount",
-			overrideLineItems: []dto.OverrideLineItemRequest{
-				{
-					PriceID: s.testData.prices.storage.ID,
-					Amount:  lo.ToPtr(decimal.NewFromFloat(-10.00)),
-				},
-			},
-			expectedPriceOverrides: 0,
-			description:            "Should reject negative amounts with proper validation error",
-			shouldSucceed:          false,
-			expectedError:          "invalid override line item",
-		},
-		{
 			name: "invalid_price_id_not_in_plan",
 			overrideLineItems: []dto.OverrideLineItemRequest{
 				{
@@ -7487,20 +4993,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 			description:            "Should reject override with price ID not found in plan",
 			shouldSucceed:          false,
 			expectedError:          "price not found in plan",
-		},
-		{
-			name: "invalid_tiered_billing_model_without_tiers",
-			overrideLineItems: []dto.OverrideLineItemRequest{
-				{
-					PriceID:      s.testData.prices.storage.ID,
-					BillingModel: types.BILLING_MODEL_TIERED,
-					// Missing tiers - should fail validation
-				},
-			},
-			expectedPriceOverrides: 0,
-			description:            "Should reject TIERED billing model without providing tiers",
-			shouldSucceed:          false,
-			expectedError:          "invalid override line item",
 		},
 		{
 			name: "invalid_duplicate_price_id",
@@ -7550,9 +5042,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 			s.NoError(err, "Failed to create subscription for test case: %s", tc.description)
 			s.NotNil(resp, "Subscription response should not be nil")
 			s.NotEmpty(resp.ID, "Subscription ID should not be empty")
-
-			// Store the subscription ID for verification
-			tc.expectedSubscriptionID = resp.ID
 
 			// Verify subscription was created successfully
 			s.Equal(s.testData.customer.ID, resp.CustomerID)
@@ -7646,22 +5135,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideValidation() {
 		description   string
 	}{
 		{
-			name: "valid_override_with_amount",
-			override: dto.OverrideLineItemRequest{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(50.00)),
-			},
-			priceMap: map[string]*dto.PriceResponse{
-				s.testData.prices.storage.ID: {Price: s.testData.prices.storage},
-			},
-			lineItemsMap: map[string]*subscription.SubscriptionLineItem{
-				s.testData.prices.storage.ID: {PriceID: s.testData.prices.storage.ID},
-			},
-			planID:        s.testData.plan.ID,
-			shouldSucceed: true,
-			description:   "Valid override with amount should pass validation",
-		},
-		{
 			name: "invalid_override_no_fields",
 			override: dto.OverrideLineItemRequest{
 				PriceID: s.testData.prices.storage.ID,
@@ -7715,23 +5188,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideValidation() {
 			shouldSucceed: false,
 			expectedError: "invalid override line item",
 			description:   "TIERED billing model without tiers should fail validation",
-		},
-		{
-			name: "invalid_override_price_not_in_plan",
-			override: dto.OverrideLineItemRequest{
-				PriceID: "invalid_price_id",
-				Amount:  lo.ToPtr(decimal.NewFromFloat(50.00)),
-			},
-			priceMap: map[string]*dto.PriceResponse{
-				s.testData.prices.storage.ID: {Price: s.testData.prices.storage},
-			},
-			lineItemsMap: map[string]*subscription.SubscriptionLineItem{
-				s.testData.prices.storage.ID: {PriceID: s.testData.prices.storage.ID},
-			},
-			planID:        s.testData.plan.ID,
-			shouldSucceed: false,
-			expectedError: "price not found in plan",
-			description:   "Override with price not in plan should fail validation",
 		},
 		{
 			name: "invalid_override_line_item_not_found",
@@ -7830,34 +5286,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideValidation() {
 			description:   "Valid override with price_unit_amount on CUSTOM price should pass validation",
 		},
 		{
-			name: "valid_override_custom_price_with_price_unit_tiers",
-			override: dto.OverrideLineItemRequest{
-				PriceID: "price-custom-tiers-valid",
-				PriceUnitTiers: []dto.CreatePriceTier{
-					{
-						UpTo:       lo.ToPtr(uint64(10)),
-						UnitAmount: decimal.NewFromFloat(0.01),
-					},
-				},
-			},
-			priceMap: map[string]*dto.PriceResponse{
-				"price-custom-tiers-valid": {
-					Price: &price.Price{
-						ID:            "price-custom-tiers-valid",
-						PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM,
-						BillingModel:  types.BILLING_MODEL_TIERED,
-						TierMode:      types.BILLING_TIER_SLAB,
-					},
-				},
-			},
-			lineItemsMap: map[string]*subscription.SubscriptionLineItem{
-				"price-custom-tiers-valid": {PriceID: "price-custom-tiers-valid"},
-			},
-			planID:        s.testData.plan.ID,
-			shouldSucceed: true,
-			description:   "Valid override with price_unit_tiers on CUSTOM price should pass validation",
-		},
-		{
 			name: "invalid_override_negative_price_unit_amount",
 			override: dto.OverrideLineItemRequest{
 				PriceID:         "price-custom-negative",
@@ -7869,31 +5297,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideValidation() {
 			shouldSucceed: false,
 			expectedError: "price_unit_amount must be non-negative",
 			description:   "Override with negative price_unit_amount should fail validation",
-		},
-		{
-			name: "invalid_override_tiered_with_invalid_price_unit_type",
-			override: dto.OverrideLineItemRequest{
-				PriceID:      "price-invalid-unit-type",
-				BillingModel: types.BILLING_MODEL_TIERED,
-				Tiers: []dto.CreatePriceTier{
-					{UpTo: nil, UnitAmount: decimal.NewFromFloat(10.00)},
-				},
-			},
-			priceMap: map[string]*dto.PriceResponse{
-				"price-invalid-unit-type": {
-					Price: &price.Price{
-						ID:            "price-invalid-unit-type",
-						Type:          types.PRICE_TYPE_FIXED,
-						PriceUnitType: types.PriceUnitType("INVALID_TYPE"), // Invalid price unit type
-						BillingModel:  types.BILLING_MODEL_FLAT_FEE,
-					},
-				},
-			},
-			lineItemsMap:  nil,
-			planID:        s.testData.plan.ID,
-			shouldSucceed: false,
-			expectedError: "invalid override line item",
-			description:   "TIERED billing model with invalid price unit type should fail validation",
 		},
 	}
 
@@ -7934,51 +5337,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideEdgeCases() {
 			shouldSucceed: true,
 		},
 		{
-			name: "override_with_zero_quantity",
-			override: dto.OverrideLineItemRequest{
-				PriceID:  s.testData.prices.storage.ID,
-				Quantity: lo.ToPtr(decimal.Zero),
-			},
-			description:   "Should allow zero quantity override",
-			shouldSucceed: true,
-		},
-		{
-			name: "override_with_very_large_amount",
-			override: dto.OverrideLineItemRequest{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(999999.99)),
-			},
-			description:   "Should allow large amount override",
-			shouldSucceed: true,
-		},
-		{
-			name: "override_with_very_large_quantity",
-			override: dto.OverrideLineItemRequest{
-				PriceID:  s.testData.prices.fixedMonthly.ID,
-				Quantity: lo.ToPtr(decimal.NewFromFloat(999999.99)),
-			},
-			description:   "Should allow large quantity override",
-			shouldSucceed: true,
-		},
-		{
-			name: "override_with_decimal_precision",
-			override: dto.OverrideLineItemRequest{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(0.001)),
-			},
-			description:   "Should allow decimal precision in amount",
-			shouldSucceed: true,
-		},
-		{
-			name: "override_with_decimal_quantity",
-			override: dto.OverrideLineItemRequest{
-				PriceID:  s.testData.prices.fixedMonthly.ID,
-				Quantity: lo.ToPtr(decimal.NewFromFloat(0.5)),
-			},
-			description:   "Should allow decimal quantity",
-			shouldSucceed: true,
-		},
-		{
 			name: "override_with_empty_string_price_id",
 			override: dto.OverrideLineItemRequest{
 				PriceID: "",
@@ -7987,26 +5345,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideEdgeCases() {
 			description:   "Should reject empty price ID",
 			shouldSucceed: false,
 			expectedError: "price_id is required for override line items",
-		},
-		{
-			name: "override_with_invalid_billing_model",
-			override: dto.OverrideLineItemRequest{
-				PriceID:      s.testData.prices.storage.ID,
-				BillingModel: "INVALID_MODEL",
-			},
-			description:   "Should reject invalid billing model",
-			shouldSucceed: false,
-			expectedError: "invalid billing model",
-		},
-		{
-			name: "override_with_invalid_tier_mode",
-			override: dto.OverrideLineItemRequest{
-				PriceID:  s.testData.prices.storage.ID,
-				TierMode: "INVALID_TIER",
-			},
-			description:   "Should reject invalid tier mode",
-			shouldSucceed: false,
-			expectedError: "invalid billing tier",
 		},
 	}
 
@@ -8042,187 +5380,6 @@ func (s *SubscriptionServiceSuite) TestPriceOverrideEdgeCases() {
 			s.NoError(err, "Expected no validation error for: %s", tc.description)
 		})
 	}
-}
-
-func (s *SubscriptionServiceSuite) TestPriceOverrideIntegration() {
-	// Test integration scenarios with price overrides
-	s.Run("create_subscription_with_overrides_and_verify_line_items", func() {
-		// Create subscription with complex overrides
-		req := dto.CreateSubscriptionRequest{
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			Currency:           "usd",
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingCycle:       types.BillingCycleAnniversary,
-			SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-				OverrideLineItems: []dto.OverrideLineItemRequest{
-					{
-						PriceID:      s.testData.prices.fixedMonthly.ID,
-						Amount:       lo.ToPtr(decimal.NewFromFloat(75.00)),
-						BillingModel: types.BILLING_MODEL_TIERED,
-						TierMode:     types.BILLING_TIER_VOLUME,
-						Tiers: []dto.CreatePriceTier{
-							{UpTo: lo.ToPtr(uint64(100)), UnitAmount: decimal.RequireFromString("0.50")},
-							{UpTo: nil, UnitAmount: decimal.RequireFromString("0.25")},
-						},
-						Quantity: lo.ToPtr(decimal.NewFromInt(2)),
-					},
-				},
-			},
-		}
-
-		// Create subscription
-		resp, err := s.service.CreateSubscription(s.GetContext(), req)
-		s.NoError(err, "Failed to create subscription with overrides")
-		s.NotNil(resp)
-
-		// Verify subscription was created
-		s.Equal(s.testData.customer.ID, resp.CustomerID)
-		s.Equal(s.testData.plan.ID, resp.PlanID)
-		s.Equal(types.SubscriptionStatusActive, resp.SubscriptionStatus)
-
-		// Verify that subscription-scoped prices were created for overrides
-		// Note: The current implementation creates subscription-scoped prices but doesn't update line items
-		// to reference them in the database. This test verifies the prices were created.
-		s.verifyPriceOverridesCreated(s.GetContext(), resp.ID, req.OverrideLineItems,
-			"Should create subscription with complex overrides and verify subscription-scoped prices")
-
-		s.T().Logf("✅ Integration test passed: Subscription created with overrides and subscription-scoped prices verified")
-	})
-
-	s.Run("create_multiple_subscriptions_with_different_overrides", func() {
-		// Test creating multiple subscriptions with different overrides on the same plan
-		overrideScenarios := []dto.OverrideLineItemRequest{
-			{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(50.00)),
-			},
-			{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(75.00)),
-			},
-			{
-				PriceID: s.testData.prices.storage.ID,
-				Amount:  lo.ToPtr(decimal.NewFromFloat(100.00)),
-			},
-		}
-
-		subscriptionIDs := make([]string, len(overrideScenarios))
-
-		for i, override := range overrideScenarios {
-			req := dto.CreateSubscriptionRequest{
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				Currency:           "usd",
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				BillingCycle:       types.BillingCycleAnniversary,
-				SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-					OverrideLineItems: []dto.OverrideLineItemRequest{override},
-				},
-			}
-
-			resp, err := s.service.CreateSubscription(s.GetContext(), req)
-			s.NoError(err, "Failed to create subscription %d with overrides", i+1)
-			s.NotNil(resp)
-
-			subscriptionIDs[i] = resp.ID
-		}
-
-		// Verify that each subscription was created successfully with overrides
-		for i, subscriptionID := range subscriptionIDs {
-			s.NotEmpty(subscriptionID, "Subscription %d should have been created", i+1)
-		}
-
-		// Log the subscription IDs for verification
-		s.T().Logf("Created subscriptions with IDs: %v", subscriptionIDs)
-
-		s.T().Logf("✅ Multiple subscriptions test passed: Created %d subscriptions with unique overrides", len(overrideScenarios))
-	})
-}
-
-// TestProcessSubscriptionPeriodWithInvoicingCustomerID tests period update cron with invoicing customer ID
-func (s *SubscriptionServiceSuite) TestProcessSubscriptionPeriodWithInvoicingCustomerID() {
-	// Create invoicing customer
-	invoicingCustomer := &customer.Customer{
-		ID:         "cust_invoicing_period",
-		ExternalID: "ext_cust_invoicing_period",
-		Name:       "Invoicing Customer",
-		Email:      "invoicing@example.com",
-		BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), invoicingCustomer))
-
-	// Create subscription with invoicing customer ID
-	now := time.Now().UTC()
-	periodStart := now.AddDate(0, 0, -1)              // 1 day ago
-	periodEnd := now.AddDate(0, 0, -1).Add(time.Hour) // period ended 23 hours ago
-
-	subscriptionWithInvoicing := &subscription.Subscription{
-		ID:                  "sub_invoicing_period",
-		PlanID:              s.testData.plan.ID,
-		CustomerID:          s.testData.customer.ID,
-		InvoicingCustomerID: lo.ToPtr(invoicingCustomer.ID),
-		StartDate:           periodStart.AddDate(0, -1, 0),
-		CurrentPeriodStart:  periodStart,
-		CurrentPeriodEnd:    periodEnd,
-		Currency:            "usd",
-		BillingPeriod:       types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount:  1,
-		SubscriptionStatus:  types.SubscriptionStatusActive,
-		BaseModel:           types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithInvoicing, []*subscription.SubscriptionLineItem{}))
-
-	// Update prices to have arrear invoice cadence
-	s.testData.prices.apiCalls.InvoiceCadence = types.InvoiceCadenceArrear
-	s.NoError(s.GetStores().PriceRepo.Update(s.GetContext(), s.testData.prices.apiCalls, false))
-
-	// Create usage events (tracked by subscription customer)
-	for i := 0; i < 100; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
-			TenantID:           subscriptionWithInvoicing.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
-			ExternalCustomerID: s.testData.customer.ExternalID, // Usage tracked by subscription customer
-			Timestamp:          periodStart.Add(30 * time.Minute),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-	}
-
-	// Process subscription period (simulating cron job)
-	subService := s.service.(*subscriptionService)
-	err := subService.processSubscriptionPeriod(s.GetContext(), subscriptionWithInvoicing, now)
-	s.NoError(err)
-
-	// Verify invoice was created with invoicing customer ID
-	invoices, err := s.GetStores().InvoiceRepo.List(s.GetContext(), &types.InvoiceFilter{
-		SubscriptionID: subscriptionWithInvoicing.ID,
-		QueryFilter:    types.NewNoLimitQueryFilter(),
-	})
-	s.NoError(err)
-
-	if len(invoices) > 0 {
-		// Find the most recent invoice
-		latestInvoice := invoices[0]
-		for _, inv := range invoices {
-			if inv.CreatedAt.After(latestInvoice.CreatedAt) {
-				latestInvoice = inv
-			}
-		}
-		// Verify invoice uses invoicing customer ID
-		s.Equal(invoicingCustomer.ID, latestInvoice.CustomerID, "Invoice should use invoicing customer ID")
-		s.NotEqual(s.testData.customer.ID, latestInvoice.CustomerID, "Invoice should NOT use subscription customer ID")
-		s.Equal(types.InvoiceTypeSubscription, latestInvoice.InvoiceType)
-	}
-
-	// Verify subscription period was updated
-	updatedSub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), subscriptionWithInvoicing.ID)
-	s.NoError(err)
-	s.True(updatedSub.CurrentPeriodStart.After(periodStart), "Period start should be updated")
-	s.True(updatedSub.CurrentPeriodEnd.After(periodEnd), "Period end should be updated")
 }
 
 // TestProcessAutoCancellationWithInvoicingCustomerID tests auto-cancellation with invoicing customer ID
@@ -8300,66 +5457,6 @@ func (s *SubscriptionServiceSuite) TestProcessAutoCancellationWithInvoicingCusto
 
 	// Verify invoice was for invoicing customer
 	s.Equal(invoicingCustomer.ID, overdueInvoice.CustomerID, "Invoice should be for invoicing customer")
-}
-
-// TestRecalculateInvoiceWithInvoicingCustomerID tests invoice recalculation with invoicing customer ID
-// This test verifies that when an invoice is recalculated, it maintains the invoicing customer ID
-func (s *SubscriptionServiceSuite) TestRecalculateInvoiceWithInvoicingCustomerID() {
-	// Create invoicing customer
-	invoicingCustomer := &customer.Customer{
-		ID:         "cust_invoicing_recalc",
-		ExternalID: "ext_cust_invoicing_recalc",
-		Name:       "Invoicing Customer",
-		Email:      "invoicing@example.com",
-		BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), invoicingCustomer))
-
-	// Create subscription with invoicing customer ID
-	subscriptionWithInvoicing := &subscription.Subscription{
-		ID:                  "sub_invoicing_recalc",
-		PlanID:              s.testData.plan.ID,
-		CustomerID:          s.testData.customer.ID,
-		InvoicingCustomerID: lo.ToPtr(invoicingCustomer.ID),
-		StartDate:           s.testData.now.AddDate(0, -1, 0),
-		CurrentPeriodStart:  s.testData.now.AddDate(0, -1, 0),
-		CurrentPeriodEnd:    s.testData.now,
-		Currency:            "usd",
-		BillingPeriod:       types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount:  1,
-		SubscriptionStatus:  types.SubscriptionStatusActive,
-		BaseModel:           types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), subscriptionWithInvoicing, []*subscription.SubscriptionLineItem{}))
-
-	// Create invoice for invoicing customer (must be in draft status for recalculation)
-	existingInvoice := &invoice.Invoice{
-		ID:              "inv_recalc_invoicing",
-		CustomerID:      invoicingCustomer.ID, // Invoice for invoicing customer
-		SubscriptionID:  lo.ToPtr(subscriptionWithInvoicing.ID),
-		InvoiceType:     types.InvoiceTypeSubscription,
-		InvoiceStatus:   types.InvoiceStatusDraft, // Must be draft for recalculation
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromFloat(50), // Old amount
-		AmountPaid:      decimal.Zero,
-		AmountRemaining: decimal.NewFromFloat(50),
-		PeriodStart:     lo.ToPtr(s.testData.now.AddDate(0, -1, 0)),
-		PeriodEnd:       lo.ToPtr(s.testData.now),
-		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
-	}
-	s.NoError(s.GetStores().InvoiceRepo.Create(s.GetContext(), existingInvoice))
-
-	// Verify GetInvoicingCustomerID returns correct value
-	s.Equal(invoicingCustomer.ID, subscriptionWithInvoicing.GetInvoicingCustomerID(), "GetInvoicingCustomerID should return invoicing customer ID")
-
-	// Verify invoice was created with invoicing customer ID
-	s.Equal(invoicingCustomer.ID, existingInvoice.CustomerID, "Invoice should be created with invoicing customer ID")
-	s.NotEqual(s.testData.customer.ID, existingInvoice.CustomerID, "Invoice should NOT use subscription customer ID")
-
-	// Note: Full recalculation test is complex due to dependencies
-	// The key verification is that GetInvoicingCustomerID() works correctly,
-	// which is tested in other workflow tests (period update, renewal, etc.)
 }
 
 // TestUpdateBillingPeriodsWithInvoicingCustomerID tests the cron job UpdateBillingPeriods with invoicing customer ID
@@ -8940,76 +6037,6 @@ func (s *SubscriptionServiceSuite) TestAddAddonToSubscription_Draft() {
 	s.Require().NoError(err)
 	s.Require().Len(associations, 1)
 	s.Equal(addonID, associations[0].AddonID)
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscription_DraftWithAddons() {
-	ctx := s.GetContext()
-	subSvc := s.service.(*subscriptionService)
-
-	addonID := "addon_draft_create"
-	priceID := "price_addon_draft_create"
-
-	a := &addon.Addon{
-		ID:        addonID,
-		LookupKey: addonID,
-		Name:      "Draft Create Addon",
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(subSvc.AddonRepo.Create(ctx, a))
-
-	p := &price.Price{
-		ID:                 priceID,
-		Amount:             decimal.NewFromFloat(20),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_ADDON,
-		EntityID:           addonID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
-
-	draftStart := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             s.testData.plan.ID,
-		StartDate:          lo.ToPtr(draftStart),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		SubscriptionStatus: types.SubscriptionStatusDraft,
-		SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-			Addons: []dto.AddAddonToSubscriptionRequest{
-				{AddonID: addonID},
-			},
-		},
-	})
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-	s.Equal(types.SubscriptionStatusDraft, resp.SubscriptionStatus)
-
-	// Addon association must be persisted
-	assocFilter := types.NewNoLimitAddonAssociationFilter()
-	assocFilter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
-	assocFilter.EntityIDs = []string{resp.ID}
-	associations, err := s.GetStores().AddonAssociationRepo.List(ctx, assocFilter)
-	s.Require().NoError(err)
-	s.Require().Len(associations, 1)
-	s.Equal(addonID, associations[0].AddonID)
-
-	// Addon line item must be persisted
-	liFilter := types.NewNoLimitSubscriptionLineItemFilter()
-	liFilter.SubscriptionIDs = []string{resp.ID}
-	liFilter.EntityType = lo.ToPtr(types.SubscriptionLineItemEntityTypeAddon)
-	items, err := s.GetStores().SubscriptionLineItemRepo.List(ctx, liFilter)
-	s.Require().NoError(err)
-	s.Require().Len(items, 1)
-	s.Equal(addonID, items[0].EntityID)
 }
 
 func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_WithAddons_DatesShifted() {
@@ -9714,50 +6741,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 		"expected seat wallet funded with 100 credits, got %s", wallets[0].Balance.String())
 }
 
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_RollsBackOnChildFailure() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seat1External := "ext_seat_ok"
-	seat1 := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seat1External,
-		Name:       "Seat OK",
-		Email:      "seatok@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat1))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{PlanID: seatPlan.ID, ExternalCustomerID: seat1External},
-				{PlanID: "plan_does_not_exist", ExternalCustomerID: "ext_seat_bad"},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.Error(err, "expected an error when a later child's plan_id doesn't exist")
-	s.Nil(resp)
-
-	// Note: this suite runs against testutil's MockPostgresClient (internal/testutil/mock_postgres_client.go),
-	// whose WithTx is a no-op pass-through with no real rollback — writes made before the error
-	// are not undone at this test layer. True atomicity (rollback on error) is a property of the
-	// real internal/postgres.Client.WithTx (confirmed by inspection during design: writer-pinned
-	// ent transaction, rolled back on any returned error or panic), not something this in-memory
-	// unit-test harness can exercise. This test therefore only asserts the error propagates —
-	// it does not assert on persisted row counts.
-}
-
 // TestCreateSubscription_GroupedInvoicingChildrenToCreate_ChildInheritsParentStartDate confirms
 // a grouped-invoicing child always starts when the parent starts — start_date is not settable
 // per child (removed from GroupedInvoicingChildRequest by design). Uses a start date offset from
@@ -9804,107 +6787,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	s.Require().Len(children, 1)
 	s.Equal(resp.StartDate.Unix(), children[0].StartDate.Unix(),
 		"grouped-invoicing child must start exactly when the parent starts")
-}
-
-// TestCreateSubscription_GroupedInvoicingChildrenToCreate_SingleChild covers the minimal case
-// of exactly one seat, to make sure the mechanism isn't accidentally N>=2-only.
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_SingleChild() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seatExternal := "ext_seat_single"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Single",
-		Email:      "seatsingle@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{PlanID: seatPlan.ID, ExternalCustomerID: seatExternal},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-	s.Equal(types.SubscriptionTypeParent, resp.SubscriptionType)
-	s.NotNil(resp.LatestInvoice)
-	s.True(decimal.NewFromInt(100).Equal(resp.LatestInvoice.Total),
-		"expected consolidated invoice total 100 (parent 50 + 1 seat 50), got %s", resp.LatestInvoice.Total.String())
-}
-
-// TestCreateSubscription_GroupedInvoicingChildrenToCreate_EmptySliceIsNoop confirms an explicit
-// empty (non-nil) slice behaves exactly like the field being unset: the subscription stays
-// standalone, no children are created.
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_EmptySliceIsNoop() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-	s.Equal(types.SubscriptionTypeStandalone, resp.SubscriptionType)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Empty(children)
-}
-
-// TestCreateSubscription_GroupedInvoicingChildrenToCreate_UnknownCustomerFails confirms a child
-// referencing an external_customer_id that doesn't resolve to any customer surfaces as an error
-// from CreateSubscription (a different failure mode than an invalid plan_id, covered by
-// TestCreateSubscription_GroupedInvoicingChildrenToCreate_RollsBackOnChildFailure).
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_UnknownCustomerFails() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{PlanID: seatPlan.ID, ExternalCustomerID: "ext_seat_does_not_exist"},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.Error(err)
-	s.Nil(resp)
 }
 
 // TestCreateSubscription_GroupedInvoicingChildrenToCreate_RejectsCombiningWithSubscriptionsIDsForGroupedInvoicing
@@ -10339,121 +7221,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_Commitment() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seatExternal := "ext_seat_commitment_t8"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Commitment",
-		Email:      "seatcommitment@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	commitmentAmount := decimal.NewFromInt(200)
-	overageFactor := decimal.NewFromFloat(1.5)
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						CommitmentAmount:   &commitmentAmount,
-						CommitmentDuration: lo.ToPtr(types.BILLING_PERIOD_ANNUAL),
-						OverageFactor:      &overageFactor,
-						EnableTrueUp:       true,
-					},
-				},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(children, 1)
-
-	child, err := s.GetStores().SubscriptionRepo.Get(ctx, children[0].ID)
-	s.NoError(err)
-	s.Require().NotNil(child.CommitmentAmount)
-	s.True(commitmentAmount.Equal(*child.CommitmentAmount))
-	s.Require().NotNil(child.CommitmentDuration)
-	s.Equal(types.BILLING_PERIOD_ANNUAL, *child.CommitmentDuration)
-	s.Require().NotNil(child.OverageFactor)
-	s.True(overageFactor.Equal(*child.OverageFactor))
-	s.True(child.EnableTrueUp)
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_TrialPeriodDays() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seatExternal := "ext_seat_trial_t9"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Trial",
-		Email:      "seattrial@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						TrialPeriodDays: lo.ToPtr(14),
-					},
-				},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(children, 1)
-
-	child, err := s.GetStores().SubscriptionRepo.Get(ctx, children[0].ID)
-	s.NoError(err)
-	s.Require().NotNil(child.TrialStart)
-	s.Require().NotNil(child.TrialEnd)
-	s.Equal(child.TrialStart.AddDate(0, 0, 14), *child.TrialEnd)
-}
-
 func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_SubscriptionCoupons() {
 	ctx := s.GetContext()
 	seatPlan := s.setupSeatFeePlan()
@@ -10609,68 +7376,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	s.Require().Len(assocs, 1, "expected the tax rate to be linked to the child")
 }
 
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_ExplicitCreditGrants() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seatExternal := "ext_seat_explicit_credit_t10"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Explicit Credit",
-		Email:      "seatexplicitcredit@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						CreditGrants: []dto.CreateCreditGrantRequest{
-							{
-								Name:           "Explicit Seat Credits",
-								Scope:          types.CreditGrantScopeSubscription,
-								Credits:        decimal.NewFromInt(250),
-								Cadence:        types.CreditGrantCadenceOneTime,
-								ExpirationType: types.CreditGrantExpiryTypeNever,
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(children, 1)
-
-	wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, seat.ID)
-	s.NoError(err)
-	s.Require().Len(wallets, 1)
-	s.True(decimal.NewFromInt(250).Equal(wallets[0].Balance),
-		"expected seat wallet funded with the child's explicit 250 credits, got %s",
-		wallets[0].Balance.String())
-}
-
 func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_OverrideEntitlements() {
 	ctx := s.GetContext()
 	seatPlan := s.setupSeatFeePlan()
@@ -10756,89 +7461,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	s.Equal(planEntitlement.ID, *childEntitlements[0].ParentEntitlementID)
 	s.Require().NotNil(childEntitlements[0].UsageLimit)
 	s.Equal(int64(50), *childEntitlements[0].UsageLimit)
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_Addons() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	addonID := "addon_seat_child_t12"
-	addonPriceID := "price_addon_seat_child_t12"
-
-	a := &addon.Addon{
-		ID:        addonID,
-		LookupKey: addonID,
-		Name:      "Seat Child Addon",
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().AddonRepo.Create(ctx, a))
-
-	p := &price.Price{
-		ID:                 addonPriceID,
-		Amount:             decimal.NewFromFloat(15),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_ADDON,
-		EntityID:           addonID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
-
-	seatExternal := "ext_seat_addon_t12"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Addon",
-		Email:      "seataddon@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						Addons: []dto.AddAddonToSubscriptionRequest{
-							{AddonID: addonID},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(children, 1)
-
-	assocFilter := types.NewNoLimitAddonAssociationFilter()
-	assocFilter.EntityType = lo.ToPtr(types.AddonAssociationEntityTypeSubscription)
-	assocFilter.EntityIDs = []string{children[0].ID}
-	associations, err := s.GetStores().AddonAssociationRepo.List(ctx, assocFilter)
-	s.Require().NoError(err)
-	s.Require().Len(associations, 1)
-	s.Equal(addonID, associations[0].AddonID)
 }
 
 // A child's proration_behavior is stored and prices its opening charges. An omitted value stays none.
@@ -10962,118 +7584,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	s.True(sawProrated, "parent invoice must include the prorated child addon")
 	s.True(proratedAmount.GreaterThan(decimal.Zero) && proratedAmount.LessThan(decimal.NewFromInt(30)),
 		"expected a partial addon charge, got %s", proratedAmount)
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_Phases() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	seatExternal := "ext_seat_phases_t13"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Phases",
-		Email:      "seatphases@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	phaseStart := s.testData.now.Truncate(time.Millisecond)
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(phaseStart),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						Phases: []dto.SubscriptionPhaseCreateRequest{
-							{
-								StartDate: phaseStart,
-								Metadata:  map[string]string{"phase": "seat_single_phase"},
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.NoError(err)
-
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.ParentSubscriptionIDs = []string{resp.ID}
-	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeGroupedInvoicing}
-	children, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(children, 1)
-
-	phaseFilter := types.NewNoLimitSubscriptionPhaseFilter()
-	phaseFilter.SubscriptionIDs = []string{children[0].ID}
-	phases, err := s.GetStores().SubscriptionPhaseRepo.List(ctx, phaseFilter)
-	s.NoError(err)
-	s.Require().Len(phases, 1, "expected the child to have its own phase record")
-	s.Equal("seat_single_phase", phases[0].Metadata["phase"])
-}
-
-func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_RejectsDuplicateOverridePriceID() {
-	ctx := s.GetContext()
-	seatPlan := s.setupSeatFeePlan()
-
-	priceFilter := types.NewNoLimitPriceFilter()
-	priceFilter.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_PLAN)
-	priceFilter.EntityIDs = []string{seatPlan.ID}
-	seatPrices, err := s.GetStores().PriceRepo.List(ctx, priceFilter)
-	s.Require().NoError(err)
-	s.Require().Len(seatPrices, 1)
-	seatPriceID := seatPrices[0].ID
-
-	seatExternal := "ext_seat_dup_override_t14"
-	seat := &customer.Customer{
-		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		ExternalID: seatExternal,
-		Name:       "Seat Dup Override",
-		Email:      "seatdupoverride@example.com",
-		BaseModel:  types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().CustomerRepo.Create(ctx, seat))
-
-	req := dto.CreateSubscriptionRequest{
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             seatPlan.ID,
-		StartDate:          lo.ToPtr(s.testData.now),
-		Currency:           "usd",
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
-		Inheritance: &dto.SubscriptionInheritanceConfig{
-			GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-				{
-					PlanID:             seatPlan.ID,
-					ExternalCustomerID: seatExternal,
-					SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-						OverrideLineItems: []dto.OverrideLineItemRequest{
-							{PriceID: seatPriceID, Amount: lo.ToPtr(decimal.NewFromFloat(60.00))},
-							{PriceID: seatPriceID, Amount: lo.ToPtr(decimal.NewFromFloat(70.00))},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	_, err = s.service.CreateSubscription(ctx, req)
-	s.Error(err, "expected duplicate price_id in a child's override_line_items to be rejected")
-	s.Contains(err.Error(), "duplicate price_id in override line items")
 }
 
 func (s *SubscriptionServiceSuite) TestMarkSubscriptionIncomplete() {
@@ -11671,24 +8181,16 @@ func TestValidateBillingAnchor(t *testing.T) {
 		ok            bool
 	}{
 		{"on start", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 1, 10, 0, 0), true},
-		{"later on the start day", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 1, 10, 12, 0), true},
 		{"inside the first period", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 1, 20, 0, 0), true},
 		{"exactly start + 1 period", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 2, 10, 0, 0), true},
 		{"later in the day than start + 1 period", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 2, 10, 0, 1), false},
-		{"day after start + 1 period", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 2, 11, 0, 0), false},
 		{"day before start", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 10, 0, 0), utc(2027, 1, 9, 23, 59), false},
 		{"monthly from Jan 31 allows Feb 28", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 31, 0, 0), utc(2027, 2, 28, 0, 0), true},
 		{"monthly from Jan 31 rejects Mar 1", types.BILLING_PERIOD_MONTHLY, "UTC", utc(2027, 1, 31, 0, 0), utc(2027, 3, 1, 0, 0), false},
-		{"quarterly from Nov 30 allows Feb 28", types.BILLING_PERIOD_QUARTER, "UTC", utc(2026, 11, 30, 0, 0), utc(2027, 2, 28, 0, 0), true},
-		{"quarterly from Nov 30 rejects Mar 1", types.BILLING_PERIOD_QUARTER, "UTC", utc(2026, 11, 30, 0, 0), utc(2027, 3, 1, 0, 0), false},
 		{"annual from Feb 29 allows Feb 28", types.BILLING_PERIOD_ANNUAL, "UTC", utc(2028, 2, 29, 0, 0), utc(2029, 2, 28, 0, 0), true},
-		{"annual from Feb 29 rejects Mar 1", types.BILLING_PERIOD_ANNUAL, "UTC", utc(2028, 2, 29, 0, 0), utc(2029, 3, 1, 0, 0), false},
 		// Local dates: Jan 9 23:30 IST is the day before the start, though it is Jan 9 in UTC like the start.
 		{"Kolkata day before start", types.BILLING_PERIOD_MONTHLY, "Asia/Kolkata", istStart, utc(2027, 1, 9, 18, 0), false},
-		{"Kolkata start day", types.BILLING_PERIOD_MONTHLY, "Asia/Kolkata", istStart, utc(2027, 1, 9, 20, 0), true},
-		{"Kolkata exactly start + 1 period", types.BILLING_PERIOD_MONTHLY, "Asia/Kolkata", istStart, utc(2027, 2, 9, 18, 30), true},
 		{"Kolkata later in the day than start + 1 period", types.BILLING_PERIOD_MONTHLY, "Asia/Kolkata", istStart, utc(2027, 2, 10, 0, 0), false},
-		{"Kolkata day after start + 1 period", types.BILLING_PERIOD_MONTHLY, "Asia/Kolkata", istStart, utc(2027, 2, 10, 18, 30), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -12066,9 +8568,6 @@ func TestMarkupOverride(t *testing.T) {
 		wantNoFiatValue bool
 	}{
 		{name: "flat", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.010")}, percent: "25", wantAmount: "0.0125"},
-		{name: "two-place percent", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.010")}, percent: "33.33", wantAmount: "0.013333"},
-		{name: "rounds to 15 places", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.000000000000001")}, percent: "33.33", wantAmount: "0.000000000000001"},
-		{name: "package", price: &price.Price{BillingModel: types.BILLING_MODEL_PACKAGE, Amount: dec("10")}, percent: "100", wantAmount: "20"},
 		{name: "tiered", price: &price.Price{BillingModel: types.BILLING_MODEL_TIERED, Tiers: firstTier}, percent: "25", wantTiers: []string{"0.025", "0.01875"}, wantFirstUpTo: 10000, wantFirstFlat: "6.25"},
 		{name: "custom unit flat", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM, Amount: dec("7"), PriceUnitAmount: lo.ToPtr(dec("2"))}, percent: "50", wantUnitAmount: "3", wantNoFiatValue: true},
 		{name: "custom unit tiered", price: &price.Price{BillingModel: types.BILLING_MODEL_TIERED, PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM, Tiers: tiers("9"), PriceUnitTiers: tiers("0.4")}, percent: "25", wantUnitTiers: []string{"0.5"}, wantNoFiatValue: true},

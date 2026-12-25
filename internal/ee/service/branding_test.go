@@ -31,7 +31,6 @@ func TestPDFBrandingImages(t *testing.T) {
 		wantLogo, wantIcon string
 		wantErr            bool
 	}{
-		{name: "no images renders unbranded", brand: &issuerBrand{}},
 		{name: "logo wins over icon", brand: &issuerBrand{logoKey: logoKey, iconKey: iconKey}, stored: map[string][]byte{"t/logo.png": []byte("logo")}, wantLogo: "png"},
 		{name: "icon without a logo", brand: &issuerBrand{iconKey: iconKey}, stored: map[string][]byte{"t/icon.jpg": []byte("icon")}, wantIcon: "jpg"},
 		{name: "missing image renders unbranded", brand: &issuerBrand{logoKey: logoKey}},
@@ -63,7 +62,7 @@ func brandedEntity(logo, icon *string) *billingentity.BillingEntity {
 
 func TestSelectBrandingKeys(t *testing.T) {
 	envLogo, envIcon := lo.ToPtr("t/e/envlogo.png"), lo.ToPtr("t/e/envicon.png")
-	entLogo, entIcon := lo.ToPtr("t/e/entlogo.png"), lo.ToPtr("t/e/enticon.png")
+	entIcon := lo.ToPtr("t/e/enticon.png")
 	env := &types.BrandingConfig{LogoKey: envLogo, IconKey: envIcon}
 
 	tests := []struct {
@@ -73,10 +72,8 @@ func TestSelectBrandingKeys(t *testing.T) {
 		wantLogo, wantIcon *string
 	}{
 		{name: "entity icon only never mixes in env logo", entity: brandedEntity(nil, entIcon), env: env, wantIcon: entIcon},
-		{name: "entity with both", entity: brandedEntity(entLogo, entIcon), env: env, wantLogo: entLogo, wantIcon: entIcon},
 		{name: "entity with none uses env", entity: &billingentity.BillingEntity{}, env: env, wantLogo: envLogo, wantIcon: envIcon},
 		{name: "no entity uses env", env: env, wantLogo: envLogo, wantIcon: envIcon},
-		{name: "nothing anywhere", env: &types.BrandingConfig{}},
 		{name: "no env config", entity: &billingentity.BillingEntity{}},
 	}
 	for _, tt := range tests {

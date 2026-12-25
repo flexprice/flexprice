@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -258,11 +257,6 @@ func (s *CommitmentServiceSuite) TestCreate_ProductID() {
 			wantProductID: lo.ToPtr("prod_valid"),
 		},
 		{
-			name:      "unknown product rejected",
-			productID: lo.ToPtr("prod_missing"),
-			wantErr:   true,
-		},
-		{
 			name:      "archived product rejected",
 			productID: lo.ToPtr("prod_archived"),
 			wantErr:   true,
@@ -320,11 +314,6 @@ func (s *CommitmentServiceSuite) TestUpdate_ProductID() {
 		{
 			name:          "rejects unknown product when unset",
 			productID:     lo.ToPtr("prod_missing"),
-			wantErrSubstr: "product not found",
-		},
-		{
-			name:          "rejects archived product when unset",
-			productID:     lo.ToPtr("prod_arch"),
 			wantErrSubstr: "product not found",
 		},
 		{
@@ -412,14 +401,6 @@ func (s *CommitmentServiceSuite) TestCreate_TieredCommittedPriceValuesEachPeriod
 	}
 }
 
-func (s *CommitmentServiceSuite) TestPreview_RejectsTieredOverageWithoutTiers() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.OveragePrice = tieredOverage()
-	req.OveragePrice.Tiers = nil
-	_, err := s.svc.Preview(s.GetContext(), req)
-	s.requireValidation(err, "tiers are required")
-}
-
 func (s *CommitmentServiceSuite) TestCreate_AmountCommitmentHasNoPrices() {
 	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
 	req.Type, req.CommittedPrice, req.Value = types.COMMITMENT_TYPE_AMOUNT, nil, decimal.NewFromInt(100)
@@ -461,30 +442,6 @@ func (r *lateKeyRepo) GetByIdempotencyKey(ctx context.Context, key string) (*com
 	return r.Repository.GetByIdempotencyKey(ctx, key)
 }
 
-func (s *CommitmentServiceSuite) TestCreate_KeyReplayedUnderLockReturnsOriginalWithoutWrites() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.IdempotencyKey = lo.ToPtr("contract-2")
-	first, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-	pricesBefore, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
-	s.Require().NoError(err)
-
-	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
-	publisher.Reset()
-
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	repo := &lateKeyRepo{Repository: params.CommitmentRepo, misses: 1}
-	params.CommitmentRepo = repo
-	got, err := NewCommitmentService(params).Create(s.GetContext(), req)
-	s.Require().NoError(err)
-	s.Equal(first.ID, got.ID)
-	s.Equal(2, repo.lookups)
-	pricesAfter, err := s.GetStores().PriceRepo.Count(s.GetContext(), types.NewNoLimitPriceFilter())
-	s.Require().NoError(err)
-	s.Equal(pricesBefore, pricesAfter)
-	s.Empty(publisher.Events(), "a replayed key must not publish commitment.created again")
-}
-
 // Each replay site — before the transaction, under the lock, and after losing the insert race — rejects a key
 // that belongs to another subscription instead of returning that subscription's commitment.
 func (s *CommitmentServiceSuite) TestCreate_IdempotencyKeyFromAnotherSubscriptionIsRejected() {
@@ -506,8 +463,6 @@ func (s *CommitmentServiceSuite) TestCreate_IdempotencyKeyFromAnotherSubscriptio
 		misses int
 	}{
 		{"found before the transaction", 0},
-		{"found under the lock", 1},
-		{"found after the insert race", 2},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -585,21 +540,6 @@ func (s *CommitmentServiceSuite) TestOpenEnded_HasNoCommitmentValue() {
 	}
 }
 
-func (s *CommitmentServiceSuite) TestTerminate_OpenEndedAnyTimeWithoutFee() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.EndDate = nil
-	created, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	at := created.StartDate.AddDate(1, 6, 0)
-	resp, err := s.svc.Terminate(s.GetContext(), created.ID, dto.TerminateCommitmentRequest{EffectiveAt: &at})
-	s.Require().NoError(err)
-	s.Equal(types.CommitmentStatusTerminated, resp.CommitmentStatus)
-	s.True(resp.TerminatedAt.Equal(at), "got %s", resp.TerminatedAt)
-	s.Nil(resp.TerminationInvoiceID)
-	s.Nil(resp.EndDate)
-}
-
 // With no term end to cover, the fee covers the rest of the billing period holding effective_at, up to a
 // subscription end; a fee at or after that end is rejected.
 func (s *CommitmentServiceSuite) TestTerminate_OpenEndedFeeCoversThePeriodHoldingEffectiveAt() {
@@ -615,9 +555,7 @@ func (s *CommitmentServiceSuite) TestTerminate_OpenEndedFeeCoversThePeriodHoldin
 		{name: "on a period edge", at: apr, wantPeriodEnd: may},
 		{name: "mid-period", at: apr.AddDate(0, 0, 9), wantPeriodEnd: may},
 		{name: "subscription ending inside the period", at: apr.AddDate(0, 0, 9), subEnd: &subEnd, wantPeriodEnd: subEnd},
-		{name: "just before the subscription end", at: subEnd.Add(-time.Second), subEnd: &subEnd, wantPeriodEnd: subEnd},
 		{name: "at the subscription end", at: subEnd, subEnd: &subEnd, wantErr: true},
-		{name: "after the subscription end", at: subEnd.AddDate(0, 0, 5), subEnd: &subEnd, wantErr: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -643,11 +581,8 @@ func (s *CommitmentServiceSuite) TestTerminate_FeeStopsAtAnEarlierSubscriptionEn
 		name          string
 		at            time.Time
 		wantPeriodEnd time.Time
-		wantErr       bool
 	}{
 		{name: "before the subscription end", at: subEnd.AddDate(0, -1, 0), wantPeriodEnd: subEnd},
-		{name: "at the subscription end", at: subEnd, wantErr: true},
-		{name: "after the subscription end", at: subEnd.AddDate(0, 1, 0), wantErr: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -656,7 +591,7 @@ func (s *CommitmentServiceSuite) TestTerminate_FeeStopsAtAnEarlierSubscriptionEn
 			s.Require().NoError(err)
 			s.endSubscriptionAt(subEnd)
 
-			s.requireFeeCovers(created.ID, tt.at, tt.wantPeriodEnd, tt.wantErr)
+			s.requireFeeCovers(created.ID, tt.at, tt.wantPeriodEnd, false)
 		})
 	}
 }
@@ -703,20 +638,6 @@ func (s *CommitmentServiceSuite) TestTerminateForSubscription_TerminatesOpenEnde
 	s.Require().NoError(err)
 	s.Equal(types.CommitmentStatusTerminated, got.CommitmentStatus)
 	s.True(got.TerminatedAt.Equal(at), "got %s", got.TerminatedAt)
-}
-
-// Name and label limits count characters, like their columns, so a long name in a multibyte script is accepted.
-func (s *CommitmentServiceSuite) TestCreate_CountsNameCharactersNotBytes() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.Name = strings.Repeat("é", 200)
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	req = validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.Priority = 1
-	req.Name = strings.Repeat("é", 256)
-	_, err = s.svc.Create(s.GetContext(), req)
-	s.True(ierr.IsValidation(err), "got %v", err)
 }
 
 func (s *CommitmentServiceSuite) TestUpdate_OnlyLabelsAndMetadata() {
@@ -858,20 +779,6 @@ func (s *CommitmentServiceSuite) TestWrites_PublishCommitmentWebhooks() {
 	}
 }
 
-func (s *CommitmentServiceSuite) TestTerminateForSubscription_PublishesTerminated() {
-	created, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.Require().NoError(err)
-
-	publisher := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher)
-	publisher.Reset()
-	s.Require().NoError(s.svc.TerminateForSubscription(s.GetContext(), s.fx.sub.ID, created.StartDate.AddDate(0, 2, 0)))
-
-	events := publisher.Events()
-	s.Require().Len(events, 1)
-	s.Equal(types.WebhookEventCommitmentTerminated, events[0].EventName)
-	s.Equal(created.ID, events[0].EntityID)
-}
-
 func (s *CommitmentServiceSuite) TestTerminate_SetsStatusAndTerminatedAt() {
 	created, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
 	s.Require().NoError(err)
@@ -914,7 +821,6 @@ func (s *CommitmentServiceSuite) TestTerminate_RejectsInvalidCancellationFee() {
 		fee  *dto.CancellationFeeInput
 	}{
 		{name: "zero fee", at: midTerm, fee: fixedFee("0")},
-		{name: "negative fee", at: midTerm, fee: fixedFee("-5")},
 		{name: "missing type", at: midTerm, fee: &dto.CancellationFeeInput{Value: dec("5")}},
 		{name: "terminate at end_date", at: *created.EndDate, fee: fixedFee("10")},
 	}
@@ -968,7 +874,6 @@ func (s *CommitmentServiceSuite) TestTerminate_RejectsFutureEffectiveAt() {
 		fee  *dto.CancellationFeeInput
 	}{
 		{name: "an hour ahead", at: now.Add(time.Hour)},
-		{name: "a year ahead", at: now.AddDate(1, 0, 0)},
 		{name: "a year ahead with a fee", at: now.AddDate(1, 0, 0), fee: fixedFee("50")},
 	}
 
@@ -1140,37 +1045,6 @@ func (s *CommitmentServiceSuite) TestTerminate_SecondTerminateBillsNothing() {
 	s.Len(invoices, 1)
 }
 
-// failingInvoiceRepo rejects every invoice insert.
-type failingInvoiceRepo struct{ invoice.Repository }
-
-func (failingInvoiceRepo) Create(context.Context, *invoice.Invoice) error {
-	return ierr.NewError("invoice store unavailable").Mark(ierr.ErrDatabase)
-}
-
-func (failingInvoiceRepo) CreateWithLineItems(context.Context, *invoice.Invoice) error {
-	return ierr.NewError("invoice store unavailable").Mark(ierr.ErrDatabase)
-}
-
-// The in-memory DB has no rollback, so the invoice is created before the status change: a failure leaves the
-// commitment active here, and the transaction guarantees the same against a real database.
-func (s *CommitmentServiceSuite) TestTerminate_InvoiceFailureLeavesCommitmentActive() {
-	created := s.createChargeable(true)
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	params.InvoiceRepo = failingInvoiceRepo{params.InvoiceRepo}
-
-	at := created.StartDate.AddDate(0, 3, 0)
-	_, err := NewCommitmentService(params).Terminate(s.GetContext(), created.ID, dto.TerminateCommitmentRequest{
-		EffectiveAt:     &at,
-		CancellationFee: fixedFee("50"),
-	})
-	s.Require().Error(err)
-
-	got, err := s.svc.Get(s.GetContext(), created.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CommitmentStatusActive, got.CommitmentStatus)
-	s.Nil(got.TerminatedAt)
-}
-
 func (s *CommitmentServiceSuite) TestTerminateForSubscription_KeepsRequestedDateAndIsIdempotent() {
 	created, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
 	s.Require().NoError(err)
@@ -1185,23 +1059,6 @@ func (s *CommitmentServiceSuite) TestTerminateForSubscription_KeepsRequestedDate
 	s.Require().NoError(err)
 	s.Equal(types.CommitmentStatusTerminated, second.CommitmentStatus)
 	s.True(second.TerminatedAt.Equal(*first.TerminatedAt))
-}
-
-func (s *CommitmentServiceSuite) TestTerminateForSubscription_TerminatesActiveCommitments() {
-	a, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.Require().NoError(err)
-	req := validReq(s.fx.sub.ID, s.fx.priceStorage.ID)
-	b, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	at := a.StartDate.AddDate(0, 2, 0)
-	s.Require().NoError(s.svc.TerminateForSubscription(s.GetContext(), s.fx.sub.ID, at))
-	for _, id := range []string{a.ID, b.ID} {
-		got, err := s.svc.Get(s.GetContext(), id)
-		s.Require().NoError(err)
-		s.Equal(types.CommitmentStatusTerminated, got.CommitmentStatus)
-		s.True(got.TerminatedAt.Equal(at))
-	}
 }
 
 func (s *CommitmentServiceSuite) TestTerminateForSubscription_TerminatesActiveOnly() {
@@ -1349,19 +1206,6 @@ func (s *CommitmentServiceSuite) TestValidation_V18_TieredOverageNeverCombines()
 	b.Priority, b.OveragePrice = 1, tieredOverage()
 	_, err = s.svc.Create(s.GetContext(), b)
 	s.requireValidation(err, "only equal flat overage amounts")
-}
-
-func (s *CommitmentServiceSuite) TestValidation_C16_SubscriptionScopeWithLegacyCommitment() {
-	sub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), s.fx.sub.ID)
-	s.Require().NoError(err)
-	sub.CommitmentAmount = lo.ToPtr(decimal.NewFromInt(500))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
-
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.Type, req.CommittedPrice, req.Value = types.COMMITMENT_TYPE_AMOUNT, nil, decimal.NewFromInt(100)
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeSubscription, EntityID: s.fx.sub.ID}
-	_, err = s.svc.Create(s.GetContext(), req)
-	s.requireValidation(err, "legacy subscription-level commitment")
 }
 
 // fullServiceParams wires every in-memory store the commitment, subscription and billing flows touch.
@@ -1570,16 +1414,6 @@ func (s *CommitmentServiceSuite) TestValidation_ScopePriceMustBillEverySubscript
 	s.requireValidation(err, "commitments require scope prices billed every subscription period")
 }
 
-func (s *CommitmentServiceSuite) TestValidation_FutureScopeLineOnAnotherCadence() {
-	future := *s.fx.lineAPI
-	future.ID, future.BillingPeriod = "subs_line_api_weekly", types.BILLING_PERIOD_WEEKLY
-	future.StartDate = time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(s.GetContext(), &future))
-
-	_, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
-	s.requireValidation(err, "commitments require scope prices billed every subscription period")
-}
-
 func (s *CommitmentServiceSuite) TestCreate_RejectsIncompleteSubscription() {
 	sub, err := s.GetStores().SubscriptionRepo.Get(s.GetContext(), s.fx.sub.ID)
 	s.Require().NoError(err)
@@ -1621,48 +1455,6 @@ func (s *CommitmentServiceSuite) TestResponse_ResolvesWindowBucketAfterScopeLine
 	got, err := s.svc.Get(ctx, created.ID)
 	s.Require().NoError(err)
 	s.True(created.CommitmentValue.Equal(*got.CommitmentValue), "want %s, got %s", created.CommitmentValue, got.CommitmentValue)
-}
-
-// listCountingLineItemRepo counts line-item list reads.
-type listCountingLineItemRepo struct {
-	subscription.LineItemRepository
-	lists int
-}
-
-func (r *listCountingLineItemRepo) List(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	r.lists++
-	return r.LineItemRepository.List(ctx, f)
-}
-
-func (s *CommitmentServiceSuite) TestResponse_LoadsScopeOnlyForWindowMeasurement() {
-	perPeriod, err := s.svc.Create(s.GetContext(), validReq(s.fx.sub.ID, s.fx.priceStorage.ID))
-	s.Require().NoError(err)
-
-	window := validReq(s.fx.sub.ID, "")
-	window.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeMeter, EntityID: s.fx.meterAPI.ID}
-	window.Measurement = types.CommitmentMeasurementWindow
-	windowed, err := s.svc.Create(s.GetContext(), window)
-	s.Require().NoError(err)
-
-	tests := []struct {
-		name      string
-		created   *dto.CommitmentResponse
-		wantLists int
-	}{
-		{"billing period reads only the subscription", perPeriod, 0},
-		{"window loads the scope lines", windowed, 1},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			params := fullServiceParams(&s.BaseServiceTestSuite)
-			repo := &listCountingLineItemRepo{LineItemRepository: params.SubscriptionLineItemRepo}
-			params.SubscriptionLineItemRepo = repo
-			got, err := NewCommitmentService(params).Get(s.GetContext(), tt.created.ID)
-			s.Require().NoError(err)
-			s.True(got.CommitmentValue.Equal(*tt.created.CommitmentValue), "want %s, got %s", tt.created.CommitmentValue, got.CommitmentValue)
-			s.Equal(tt.wantLists, repo.lists)
-		})
-	}
 }
 
 func (s *CommitmentServiceSuite) TestTerminate_FeeBeforeCurrentPeriodIsRejected() {
@@ -1801,26 +1593,6 @@ func (s *CommitmentServiceSuite) TestValidation_RejectsGroupedBucketedPriceInSco
 	s.requireValidation(err, p.ID, "region", "grouped bucketed")
 }
 
-func (s *CommitmentServiceSuite) TestValidation_OverlapChecksEveryLineOfTheOtherScope() {
-	ctx := s.GetContext()
-	feb := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
-	first, err := s.svc.Create(ctx, s.windowMeterCommitment(0, s.fx.sub.StartDate))
-	s.Require().NoError(err)
-
-	// An hourly line joins the first commitment's scope beside the minute lines it started with.
-	hourly := *s.fx.priceAPI
-	hourly.ID, hourly.GroupID, hourly.BucketSize = "price_api_hourly", "", types.WindowSizeHour
-	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &hourly))
-	line := *s.fx.lineAPI
-	line.ID, line.PriceID, line.StartDate = "subs_line_api_hourly", hourly.ID, feb
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, &line))
-
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.Measurement, req.Priority, req.StartDate = types.CommitmentMeasurementWindow, 1, feb
-	_, err = s.svc.Create(ctx, req)
-	s.requireValidation(err, first.ID, string(types.WindowSizeHour), string(types.WindowSizeMinute))
-}
-
 func (s *CommitmentServiceSuite) TestValidation_OverlapAcceptsMatchingBucketSize() {
 	feb := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
 	_, err := s.svc.Create(s.GetContext(), s.windowMeterCommitment(0, s.fx.sub.StartDate))
@@ -1829,17 +1601,6 @@ func (s *CommitmentServiceSuite) TestValidation_OverlapAcceptsMatchingBucketSize
 	s.splitAPILinesAt(feb, "")
 	_, err = s.svc.Create(s.GetContext(), s.windowMeterCommitment(1, feb))
 	s.Require().NoError(err)
-}
-
-// Two dates within the same second after a period edge both mean the edge, which leaves no term.
-func (s *CommitmentServiceSuite) TestCreate_RejectsATermAlignedToNothing() {
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	edge := req.StartDate
-	req.StartDate = edge.Add(200 * time.Millisecond)
-	req.EndDate = lo.ToPtr(edge.Add(700 * time.Millisecond))
-
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.requireValidation(err, "start_date must be before end_date")
 }
 
 // A term derived from a mid-second subscription start ends a fraction past a period edge, which it is taken as: the

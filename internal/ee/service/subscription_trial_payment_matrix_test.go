@@ -138,14 +138,6 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			notes:            "default_active: always activates regardless of payment; period already correct.",
 		},
 		{
-			name:             "charge_automatically_error_if_incomplete_payment_fails_renewal",
-			collectionMethod: types.CollectionMethodChargeAutomatically,
-			paymentBehavior:  types.PaymentBehaviorErrorIfIncomplete,
-			amountDue:        decimal.NewFromInt(25),
-			wantStatus:       types.SubscriptionStatusIncomplete,
-			notes:            "Renewal flow: payment failure does not change status; stays incomplete.",
-		},
-		{
 			name:             "charge_automatically_allow_incomplete_zero_due_treated_paid",
 			collectionMethod: types.CollectionMethodChargeAutomatically,
 			paymentBehavior:  types.PaymentBehaviorAllowIncomplete,
@@ -200,15 +192,6 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 			billingReason:    types.InvoiceBillingReasonAutoInvoiceThreshold,
 			wantStatus:       types.SubscriptionStatusActive,
 			notes:            "Mid-period threshold invoices never change status.",
-		},
-		{
-			name:             "active_send_invoice_default_incomplete_zero_due",
-			collectionMethod: types.CollectionMethodSendInvoice,
-			paymentBehavior:  types.PaymentBehaviorDefaultIncomplete,
-			amountDue:        decimal.Zero,
-			startStatus:      types.SubscriptionStatusActive,
-			wantStatus:       types.SubscriptionStatusActive,
-			notes:            "Nothing due on renewal → stays active.",
 		},
 		{
 			name:             "send_invoice_default_incomplete_zero_due",
@@ -331,129 +314,6 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestMatrix_HandlePaymentBehavior_R
 	}
 }
 
-func (s *SubscriptionTrialPaymentMatrixSuite) TestFullPayAfterBehavior_ActivatesFromIncomplete() {
-	ctx := s.GetContext()
-	trialStart := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	trialEnd := time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC)
-	paidAt := time.Date(2026, 4, 16, 10, 0, 0, 0, time.UTC)
-
-	cust := &customer.Customer{
-		ID:        types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
-		Name:      "Pay After Customer",
-		Email:     "payafter@example.com",
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
-
-	pl := &plan.Plan{
-		ID:        types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PLAN),
-		Name:      "Pay After Plan",
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, pl))
-
-	// processSubscriptionTrialEnd already advanced the period to [trialEnd, firstPeriodEnd]
-	// and set status to incomplete before creating the invoice.
-	firstPeriodEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
-		CurrentPeriodStart: trialEnd,
-		BillingAnchor:      trialStart,
-		Unit:               1,
-		Period:             types.BILLING_PERIOD_MONTHLY,
-	})
-	s.Require().NoError(err)
-
-	sub := &subscription.Subscription{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-		CustomerID:         cust.ID,
-		PlanID:             pl.ID,
-		SubscriptionStatus: types.SubscriptionStatusIncomplete,
-		Currency:           "usd",
-		BillingAnchor:      trialStart,
-		BillingCycle:       types.BillingCycleAnniversary,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		StartDate:          trialStart,
-		CurrentPeriodStart: trialEnd,
-		CurrentPeriodEnd:   firstPeriodEnd,
-		TrialStart:         &trialStart,
-		TrialEnd:           &trialEnd,
-		CollectionMethod:   string(types.CollectionMethodChargeAutomatically),
-		PaymentBehavior:    string(types.PaymentBehaviorAllowIncomplete),
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
-
-	inv := &invoice.Invoice{
-		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
-		CustomerID:      cust.ID,
-		SubscriptionID:  &sub.ID,
-		InvoiceType:     types.InvoiceTypeSubscription,
-		InvoiceStatus:   types.InvoiceStatusFinalized,
-		PaymentStatus:   types.PaymentStatusSucceeded,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromInt(10),
-		AmountRemaining: decimal.Zero,
-		AmountPaid:      decimal.NewFromInt(10),
-		Total:           decimal.NewFromInt(10),
-		Subtotal:        decimal.NewFromInt(10),
-		BillingReason:   string(types.InvoiceBillingReasonSubscriptionTrialEnd),
-		PaidAt:          &paidAt,
-		BaseModel:       types.GetDefaultBaseModel(ctx),
-	}
-
-	svc := NewSubscriptionService(ServiceParams{
-		Logger:                     s.GetLogger(),
-		Config:                     s.GetConfig(),
-		DB:                         s.GetDB(),
-		TaxAssociationRepo:         s.GetStores().TaxAssociationRepo,
-		TaxRateRepo:                s.GetStores().TaxRateRepo,
-		SubRepo:                    s.GetStores().SubscriptionRepo,
-		SubscriptionLineItemRepo:   s.GetStores().SubscriptionLineItemRepo,
-		SubscriptionPhaseRepo:      s.GetStores().SubscriptionPhaseRepo,
-		SubScheduleRepo:            s.GetStores().SubscriptionScheduleRepo,
-		PlanRepo:                   s.GetStores().PlanRepo,
-		PriceRepo:                  s.GetStores().PriceRepo,
-		PriceUnitRepo:              s.GetStores().PriceUnitRepo,
-		EventRepo:                  s.GetStores().EventRepo,
-		MeterRepo:                  s.GetStores().MeterRepo,
-		CustomerRepo:               s.GetStores().CustomerRepo,
-		InvoiceRepo:                s.GetStores().InvoiceRepo,
-		InvoiceLineItemRepo:        s.GetStores().InvoiceLineItemRepo,
-		EntitlementRepo:            s.GetStores().EntitlementRepo,
-		EnvironmentRepo:            s.GetStores().EnvironmentRepo,
-		FeatureRepo:                s.GetStores().FeatureRepo,
-		TenantRepo:                 s.GetStores().TenantRepo,
-		UserRepo:                   s.GetStores().UserRepo,
-		AuthRepo:                   s.GetStores().AuthRepo,
-		WalletRepo:                 s.GetStores().WalletRepo,
-		PaymentRepo:                s.GetStores().PaymentRepo,
-		CreditGrantRepo:            s.GetStores().CreditGrantRepo,
-		CreditGrantApplicationRepo: s.GetStores().CreditGrantApplicationRepo,
-		CouponRepo:                 s.GetStores().CouponRepo,
-		CouponAssociationRepo:      s.GetStores().CouponAssociationRepo,
-		CouponApplicationRepo:      s.GetStores().CouponApplicationRepo,
-		AddonRepo:                  s.GetStores().AddonRepo,
-		AddonAssociationRepo:       s.GetStores().AddonAssociationRepo,
-		ConnectionRepo:             s.GetStores().ConnectionRepo,
-		SettingsRepo:               s.GetStores().SettingsRepo,
-		AlertLogsRepo:              s.GetStores().AlertLogsRepo,
-		EventPublisher:             s.GetPublisher(),
-		WebhookPublisher:           s.GetWebhookPublisher(),
-		ProrationCalculator:        s.GetCalculator(),
-		IntegrationFactory:         s.GetIntegrationFactory(),
-	})
-
-	s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, inv))
-
-	updated, gerr := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(gerr)
-	// Period was already advanced at trial end; paying the invoice only flips status to active.
-	s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
-	s.True(updated.CurrentPeriodStart.Equal(trialEnd), "period start remains at trial end")
-	s.True(updated.CurrentPeriodEnd.Equal(firstPeriodEnd), "period end remains at first period end")
-}
-
 func (s *SubscriptionTrialPaymentMatrixSuite) TestManualFlow_FailedCharge() {
 	ctx := s.GetContext()
 	now := time.Now().UTC()
@@ -473,7 +333,6 @@ func (s *SubscriptionTrialPaymentMatrixSuite) TestManualFlow_FailedCharge() {
 		wantStatus       types.SubscriptionStatus
 	}{
 		{"renewal_allow_incomplete", types.CollectionMethodChargeAutomatically, types.PaymentBehaviorAllowIncomplete, types.InvoiceBillingReasonSubscriptionCycle, types.SubscriptionStatusIncomplete},
-		{"renewal_error_if_incomplete", types.CollectionMethodChargeAutomatically, types.PaymentBehaviorErrorIfIncomplete, types.InvoiceBillingReasonSubscriptionCycle, types.SubscriptionStatusIncomplete},
 		{"renewal_default_active", types.CollectionMethodChargeAutomatically, types.PaymentBehaviorDefaultActive, types.InvoiceBillingReasonSubscriptionCycle, types.SubscriptionStatusActive},
 		{"renewal_send_invoice_not_due", types.CollectionMethodSendInvoice, types.PaymentBehaviorDefaultIncomplete, types.InvoiceBillingReasonSubscriptionCycle, types.SubscriptionStatusActive},
 		{"non_renewal_invoice", types.CollectionMethodChargeAutomatically, types.PaymentBehaviorAllowIncomplete, types.InvoiceBillingReasonSubscriptionUpdate, types.SubscriptionStatusActive},

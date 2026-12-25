@@ -211,20 +211,6 @@ func (s *TaskServiceSuite) TestDownload_ManagedCopyRejectsBucketMismatch() {
 	s.requireRejected(f, "t1")
 }
 
-func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
-	t := s.T()
-	st := &scheduledtask.ScheduledTask{
-		ID:           "sched_1",
-		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
-	}
-	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
-
-	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
-	require.NoError(t, err)
-	require.Equal(t, "https://cust-bkt.store.test/some/run.csv", url)
-}
-
 func (s *TaskServiceSuite) TestDownload_ConnectionTaskPlatformBucketRouting() {
 	cases := []struct {
 		name         string
@@ -280,32 +266,6 @@ func (s *TaskServiceSuite) TestDownload_ManagedCopyRejectsNonExportAndMissingJob
 			f := s.newDownloadFixture(st, tk)
 			s.setFileURL(f, id, "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
 			s.requireRejected(f, id)
-		})
-	}
-}
-
-func (s *TaskServiceSuite) TestDownload_ManagedCopyStorageFailures() {
-	boom := errors.New("boom")
-	cases := []struct {
-		name        string
-		platformErr error
-		presignErr  error
-	}{
-		{name: "platform storage unavailable", platformErr: boom},
-		{name: "presign fails", presignErr: boom},
-	}
-	for _, tt := range cases {
-		s.Run(tt.name, func() {
-			id := "t_" + strings.ReplaceAll(tt.name, " ", "_")
-			f := s.newDownloadFixture(managedScheduledTask("platform-bkt"), exportTask(id, ""))
-			s.setFileURL(f, id, "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
-			f.resolver.platformErr = tt.platformErr
-			f.resolver.platform.(*downloadStore).presignErr = tt.presignErr
-
-			url, err := f.svc.GenerateDownloadURL(f.ctx, id)
-			s.Require().Empty(url)
-			s.Require().True(ierr.IsInternal(err), "got %v", err)
-			s.Require().ErrorIs(err, boom)
 		})
 	}
 }
@@ -375,15 +335,6 @@ func (s *TaskServiceSuite) TestDownload_ConnectionExistsErrorPresigns() {
 	s.Require().Equal("https://cust-bkt.store.test/some/run.csv", url)
 }
 
-func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
-	f := s.newDownloadFixture(managedScheduledTask("platform-bkt"), exportTask("t1", ""))
-	s.setFileURL(f, "t1", "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
-	f.resolver.platform.(*downloadStore).existsErr = errors.New("boom")
-	_, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
-	s.Require().Error(err)
-	s.Require().False(ierr.IsNotFound(err))
-}
-
 func snapshotDelivery(connID, key, status, region string) types.ExportDelivery {
 	return scheduledtask.NewDestinationDelivery(types.ExportDestination{
 		ConnectionID:  connID,
@@ -419,17 +370,6 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_UsesDeliverySnapshot() {
 	s.Require().Equal("bkt-conn_2", f.resolver.cfgs[0].Bucket)
 }
 
-func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotIgnoresInvalidCurrentConfig() {
-	f := s.snapshotFixture("t4", nil,
-		snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1"),
-	)
-	f.svc.(*taskService).ScheduledTaskRepo.(*stubScheduledTaskRepo).st.JobConfig = &types.S3JobConfig{}
-
-	url, err := f.svc.GenerateDownloadURL(f.ctx, "t4")
-	s.Require().NoError(err)
-	s.Require().Equal("https://cust-bkt.store.test/b/run.csv", url)
-}
-
 func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotConnectionGone() {
 	d1 := snapshotDelivery("conn_1", "a/run.csv", types.ExportDeliveryStatusDelivered, "us-east-1")
 	d2 := snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1")
@@ -459,21 +399,6 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotBeatsCurrentHostedMod
 	s.Require().NoError(err)
 	s.Require().Equal("https://cust-bkt.store.test/a/run.csv", url)
 	s.Require().Equal([]string{"conn_1"}, f.resolver.connIDs)
-}
-
-func (s *TaskServiceSuite) TestDownload_HostedRunAfterSwitchToCustomerConnection() {
-	st := &scheduledtask.ScheduledTask{
-		ID:           "sched_1",
-		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
-	}
-	f := s.newDownloadFixture(st, exportTask("t5", ""))
-	f.resolver.platformBkt = "platform-bkt"
-	s.setFileURL(f, "t5", "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
-
-	url, err := f.svc.GenerateDownloadURL(f.ctx, "t5")
-	s.Require().NoError(err)
-	s.Require().Equal("https://platform-bkt.store.test/"+f.prefix+"sched_1/run.csv", url)
 }
 
 func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() {

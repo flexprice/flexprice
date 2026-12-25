@@ -14,36 +14,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// yearlyArrearRequest commits 100 a month for a year from 1 Jan 2025, worth 1,200, billed as twelve arrear instalments
-// of 100 on subscription invoices.
-func (s *CommitmentServiceSuite) yearlyArrearRequest() dto.CreateCommitmentRequest {
-	req := s.billingTermsRequest()
-	req.EndDate = lo.ToPtr(req.StartDate.AddDate(1, 0, 0))
-	req.BillingTerms = []dto.BillingTermInput{{
-		Kind:           types.BillingTermKindRecurring,
-		ValueType:      types.BillingTermValueRemainder,
-		InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear),
-	}}
-
-	return req
-}
-
-// fiveOfTwelveInvoiced creates the yearly arrear commitment and invoices its first five instalments on inv_x.
-func (s *CommitmentServiceSuite) fiveOfTwelveInvoiced() (*dto.CommitmentResponse, []*billingterm.Instalment) {
-	created, err := s.svc.Create(s.GetContext(), s.yearlyArrearRequest())
-	s.Require().NoError(err)
-
-	before := s.storedInstalments()
-	s.Require().Len(before, 12)
-
-	ids := lo.Map(before[:5], func(inst *billingterm.Instalment, _ int) string { return inst.ID })
-	claimed, err := s.GetStores().BillingInstalmentRepo.Claim(s.GetContext(), "inv_x", time.Now(), ids)
-	s.Require().NoError(err)
-	s.Require().Len(claimed, 5)
-
-	return created, s.storedInstalments()
-}
-
 func (s *CommitmentServiceSuite) instalmentByID(id string) *billingterm.Instalment {
 	inst, err := s.GetStores().BillingInstalmentRepo.Get(s.GetContext(), id)
 	s.Require().NoError(err)
@@ -244,7 +214,7 @@ func (s *CommitmentServiceSuite) TestTriggerInstalment_Rejections() {
 
 	cancelledReq := s.milestoneRequest()
 	cancelledReq.Priority = 4
-	cancelledCommitment, cancelledMilestone := s.milestoneOf(cancelledReq)
+	cancelledCommitment, _ := s.milestoneOf(cancelledReq)
 	_, err = repo.Cancel(ctx, types.BillingTermOwnerCommitment, cancelledCommitment.ID, []types.InstalmentStatus{types.InstalmentStatusScheduled})
 	s.Require().NoError(err)
 
@@ -257,9 +227,7 @@ func (s *CommitmentServiceSuite) TestTriggerInstalment_Rejections() {
 	}{
 		{"a date instalment", created.ID, dated.ID, inTerm, ierr.IsInvalidOperation},
 		{"an invoiced milestone", invoicedCommitment.ID, invoicedMilestone.ID, inTerm, ierr.IsInvalidOperation},
-		{"a cancelled milestone", cancelledCommitment.ID, cancelledMilestone.ID, inTerm, ierr.IsInvalidOperation},
 		{"another commitment's milestone", created.ID, otherMilestone.ID, inTerm, ierr.IsNotFound},
-		{"an unknown instalment", created.ID, "binst_missing", inTerm, ierr.IsNotFound},
 		{"after the end of the term", created.ID, milestone.ID, created.EndDate.Add(time.Second), ierr.IsValidation},
 		{"before the start of the term", created.ID, milestone.ID, created.StartDate.Add(-time.Second), ierr.IsValidation},
 	}

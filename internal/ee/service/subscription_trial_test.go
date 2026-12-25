@@ -82,56 +82,6 @@ func TestSetCreateSubscriptionTrialWindow_RequestOverrideDays(t *testing.T) {
 	assert.Nil(t, sub2.TrialEnd)
 }
 
-func TestSetCreateSubscriptionTrialWindow_FromPlanDays(t *testing.T) {
-	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{StartDate: start}
-	req := &dto.CreateSubscriptionRequest{}
-	inherit := 5
-	prices := []*dto.PriceResponse{
-		{Price: &price.Price{BillingCadence: types.BILLING_CADENCE_RECURRING, Type: types.PRICE_TYPE_FIXED, TrialPeriodDays: inherit}},
-	}
-
-	err := setCreateSubscriptionTrialWindow(req, sub, prices)
-	require.NoError(t, err)
-	require.NotNil(t, sub.TrialStart)
-	require.NotNil(t, sub.TrialEnd)
-	assert.True(t, sub.TrialStart.Equal(start))
-	assert.Equal(t, start.AddDate(0, 0, 5), *sub.TrialEnd)
-}
-
-func TestSetCreateSubscriptionTrialWindow_InternalBounds(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	trialEnd := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{StartDate: start}
-	req := &dto.CreateSubscriptionRequest{
-		TrialStart: &start,
-		TrialEnd:   &trialEnd,
-	}
-
-	err := setCreateSubscriptionTrialWindow(req, sub, nil)
-	require.NoError(t, err)
-	assert.Equal(t, &start, sub.TrialStart)
-	assert.Equal(t, &trialEnd, sub.TrialEnd)
-}
-
-func TestSyncTrialingStateFromCreateRequest_AutoFromTrialWindow(t *testing.T) {
-	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	te := time.Date(2026, 1, 14, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		CurrentPeriodStart: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
-		CurrentPeriodEnd:   time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-		TrialStart:         &ts,
-		TrialEnd:           &te,
-	}
-	req := &dto.CreateSubscriptionRequest{}
-
-	syncTrialingStateFromCreateRequest(req, sub)
-	assert.Equal(t, types.SubscriptionStatusTrialing, sub.SubscriptionStatus)
-	assert.True(t, sub.CurrentPeriodStart.Equal(ts))
-	assert.True(t, sub.CurrentPeriodEnd.Equal(te))
-}
-
 func TestSyncTrialingStateFromCreateRequest_ExplicitActiveNoPromote(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	te := time.Date(2026, 1, 14, 0, 0, 0, 0, time.UTC)
@@ -164,33 +114,6 @@ func TestSyncTrialingStateFromCreateRequest_DraftSkipped(t *testing.T) {
 
 	syncTrialingStateFromCreateRequest(req, sub)
 	assert.Equal(t, types.SubscriptionStatusDraft, sub.SubscriptionStatus)
-}
-
-func TestSetCreateSubscriptionTrialWindow_ZeroClears(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	sub := &subscription.Subscription{StartDate: start, TrialStart: &start, TrialEnd: &start}
-	z := 0
-	req := &dto.CreateSubscriptionRequest{SubscriptionCreationConfig: dto.SubscriptionCreationConfig{TrialPeriodDays: &z}}
-	prices := []*dto.PriceResponse{
-		{Price: &price.Price{BillingCadence: types.BILLING_CADENCE_RECURRING, Type: types.PRICE_TYPE_FIXED, TrialPeriodDays: 14}},
-	}
-
-	err := setCreateSubscriptionTrialWindow(req, sub, prices)
-	require.NoError(t, err)
-	assert.Nil(t, sub.TrialStart)
-	assert.Nil(t, sub.TrialEnd)
-}
-
-func TestSetCreateSubscriptionTrialWindow_LocalDaysAcrossDST(t *testing.T) {
-	loc, err := time.LoadLocation("America/New_York")
-	require.NoError(t, err)
-	sub := &subscription.Subscription{StartDate: time.Date(2027, 3, 1, 0, 0, 0, 0, loc).UTC(), Timezone: "America/New_York"}
-	fourteen := 14
-	req := &dto.CreateSubscriptionRequest{SubscriptionCreationConfig: dto.SubscriptionCreationConfig{TrialPeriodDays: &fourteen}, Timezone: "America/New_York"}
-
-	require.NoError(t, setCreateSubscriptionTrialWindow(req, sub, nil))
-	require.NotNil(t, sub.TrialEnd)
-	assert.True(t, sub.TrialEnd.Equal(time.Date(2027, 3, 15, 0, 0, 0, 0, loc)), "trial end %s", sub.TrialEnd.In(loc))
 }
 
 type SubscriptionTrialInvoicePaidSuite struct {

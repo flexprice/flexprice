@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 
+	"time"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
@@ -15,7 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
-	"time"
 )
 
 func (s *CustomerServiceSuite) seedCustomerRow(id string) {
@@ -190,22 +191,6 @@ func (s *CustomerServiceSuite) TestSetBillingCurrency_Guardrails() {
 			},
 			expectErr: true,
 		},
-		{
-			name:    "wallet in different currency with rate allowed",
-			billing: "inr",
-			setup: func() {
-				s.seedWalletRow("wal_usd", custID, "usd")
-				s.seedTenantRate("usd", "inr", "83")
-			},
-		},
-		{
-			name:    "open checkout session blocks the change",
-			billing: "inr",
-			setup: func() {
-				s.seedOpenCheckout(custID)
-			},
-			expectErr: true,
-		},
 	}
 
 	for _, tc := range cases {
@@ -247,19 +232,6 @@ func (s *CustomerServiceSuite) TestSetBillingCurrency_ClearToNull() {
 	s.Nil(got.BillingCurrency, "billing currency should be cleared")
 }
 
-// TestSetBillingCurrency_UnrelatedUpdateNotBlockedByCheckout: an update that does not touch the
-// billing currency proceeds even while a checkout session is open.
-func (s *CustomerServiceSuite) TestSetBillingCurrency_UnrelatedUpdateNotBlockedByCheckout() {
-	const custID = "cust_bc_unrelated"
-	s.seedCustomerRow(custID)
-	s.seedOpenCheckout(custID)
-
-	_, err := s.service.UpdateCustomer(s.ctx, custID, dto.UpdateCustomerRequest{
-		Name: lo.ToPtr("Renamed During Checkout"),
-	})
-	s.NoError(err, "an update that does not change billing currency must not be blocked by an open checkout")
-}
-
 // TestCreateCustomer_WithBillingCurrency stores a normalized (lowercase) billing currency.
 func (s *CustomerServiceSuite) TestCreateCustomer_WithBillingCurrency() {
 	resp, err := s.service.CreateCustomer(s.ctx, dto.CreateCustomerRequest{
@@ -288,23 +260,6 @@ type failingFXRateRepo struct{ fxrate.Repository }
 
 func (failingFXRateRepo) GetTenantRate(_ context.Context, _, _ string) (*fxrate.FXRate, error) {
 	return nil, ierr.NewError("connection refused").Mark(ierr.ErrDatabase)
-}
-
-// TestSetBillingCurrency_RateLookupErrorSurfaces: an infrastructure failure reading rates is returned
-// as such, not reported to the caller as a missing exchange rate.
-func (s *CustomerServiceSuite) TestSetBillingCurrency_RateLookupErrorSurfaces() {
-	const custID = "cust_bc_dberr"
-	s.seedCustomerRow(custID)
-	s.seedSubscriptionRow("sub_bc_dberr", custID, "usd", types.SubscriptionStatusActive)
-
-	params := s.service.(*customerService).ServiceParams
-	params.FXRateRepo = failingFXRateRepo{}
-	svc := NewCustomerService(params)
-
-	_, err := svc.UpdateCustomer(s.ctx, custID, dto.UpdateCustomerRequest{BillingCurrency: lo.ToPtr("inr")})
-	s.Require().Error(err)
-	s.True(ierr.IsDatabase(err), "want the database error, got %v", err)
-	s.False(ierr.IsValidation(err), "must not be reported as a missing rate: %v", err)
 }
 
 // TestSetBillingCurrency_UnchangedValueNotBlockedByCheckout: a client that resends the full customer

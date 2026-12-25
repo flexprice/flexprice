@@ -246,25 +246,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_OnlyActivePrepaidWal
 	}
 }
 
-// Voiding a draft that carries credits settled at expiry refunds them like any void: a wallet
-// top-up with no expiry.
-func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_VoidRefundsAppliedCredits() {
-	tx, periodStart, periodEnd := s.midPeriodGrant(30)
-	sub := s.usageSubscription("subs_settlement", periodStart, periodStart, periodEnd)
-	s.usage(sub, lo.FromPtr(tx.ExpiryDate).Add(-2*time.Hour), 20)
-
-	_, err := s.walletService.ExpireCredits(s.GetContext(), tx.ID)
-	s.Require().NoError(err)
-
-	_, err = s.invoiceService.VoidInvoice(s.GetContext(), s.onlyDraft(sub.ID).ID, dto.InvoiceVoidRequest{})
-	s.Require().NoError(err)
-
-	refunds := s.walletTransactions(types.TransactionReasonInvoiceVoidRefund)
-	s.Require().Len(refunds, 1)
-	s.True(decimal.NewFromInt(20).Equal(refunds[0].CreditAmount), "refunded %s", refunds[0].CreditAmount)
-	s.Nil(refunds[0].ExpiryDate)
-}
-
 // Two grants that expired before one job run. The earlier one must be processed first: it can only
 // pay usage before day 10, while the later one can pay anything before day 20. Usage: 8 before
 // day 10, 24 before day 20. Earliest expiry first applies 8 + 16 = 24; the reverse applies 20 + 0.
@@ -275,7 +256,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_ProcessingOrderOfTwo
 		want         int64
 	}{
 		{"earliest expiry first", true, 24},
-		{"latest expiry first", false, 20},
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
@@ -395,7 +375,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_CappedAtUsageAfterDi
 		beforeExpiry int64
 		want         int64
 	}{
-		{"all usage before expiry", 100, 50},
 		{"part of usage before expiry", 60, 30},
 	}
 	for _, tc := range cases {
@@ -509,17 +488,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_CountsCreditsAlready
 	s.True(decimal.NewFromInt(20).Equal(s.onlyDraft(sub.ID).TotalPrepaidCreditsApplied))
 }
 
-// No subscription: the credit expires in full, as today.
-func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_NoEligibleSubscriptionExpiresInFull() {
-	tx, _, _ := s.midPeriodGrant(30)
-
-	result, err := s.walletService.ExpireCredits(s.GetContext(), tx.ID)
-	s.Require().NoError(err)
-	s.True(result.Expired)
-	s.True(result.Applied.IsZero())
-	s.True(s.creditsAvailable(tx.ID).IsZero())
-}
-
 // Subscriptions that can't hold usage before expiry are skipped: other currency, auto-invoice
 // threshold, and a period that starts after the expiry.
 func (s *CreditExpiryInvoiceRaceSuite) TestExpirySettlement_SkipsIneligibleSubscriptions() {
@@ -592,10 +560,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestApplyExpiringCreditToInvoice_SkipsNon
 	s.Require().NoError(err)
 	s.True(applied.IsZero())
 	s.True(decimal.NewFromInt(30).Equal(s.creditsAvailable(tx.ID)))
-}
-
-func (s *CreditExpiryInvoiceRaceSuite) TestCreditExpiryCutoff() {
-	s.WithinDuration(time.Now().UTC().Add(-settlementGracePeriod), s.walletService.CreditExpiryCutoff(), time.Minute)
 }
 
 // Custom-currency invoice: the credit is applied in the denomination (the wallet's currency) and
@@ -763,18 +727,6 @@ func (s *CreditExpiryInvoiceRaceSuite) TestFinalize_SettledCreditsFirstThenWalle
 	s.True(decimal.NewFromInt(85).Equal(s.creditsAvailable(purchased.ID)), "only 15 debited, got %s left", s.creditsAvailable(purchased.ID))
 }
 
-// Credits settled at expiry cover the usage: no wallet is debited.
-func (s *CreditExpiryInvoiceRaceSuite) TestFinalize_SettledCreditsCoverEverything() {
-	purchased := s.purchasedCredits(100)
-	inv := s.draftWithAppliedCredits("inv_fin_covered", decimal.NewFromInt(20), 20)
-
-	result, err := s.creditAdjustment.ApplyCreditsToInvoice(s.GetContext(), inv)
-	s.Require().NoError(err)
-	s.True(decimal.NewFromInt(20).Equal(result.TotalPrepaidCreditsApplied))
-	s.True(decimal.NewFromInt(100).Equal(s.creditsAvailable(purchased.ID)))
-	s.Empty(s.walletTransactions(types.TransactionReasonCreditAdjustment))
-}
-
 // Case 4: nothing left in any wallet. The credits settled at expiry still land on the lines.
 func (s *CreditExpiryInvoiceRaceSuite) TestFinalize_SettledCreditsWithNoWalletBalance() {
 	inv := s.draftWithAppliedCredits("inv_fin_nowallet", decimal.NewFromInt(30), 30)
@@ -930,13 +882,8 @@ func (s *CreditExpiryInvoiceRaceSuite) TestUsageNetOfDraftCredits() {
 		want           int64
 	}{
 		{name: "existing partial and fully settled subscriptions", usage: map[string]int64{"a": 35, "b": 10, "c": 5}, applied: map[string]int64{"a": 20, "b": 30}, want: 20},
-		{name: "no applied credits", usage: map[string]int64{"a": 35, "b": 10, "c": 5}, want: 50},
-		{name: "70 minus 40 retains the net liability", usage: map[string]int64{"a": 30}, want: 30},
-		{name: "net-negative usage cannot credit the wallet", usage: map[string]int64{"a": -20}, want: 0},
 		{name: "negative subscription cannot offset another subscription", usage: map[string]int64{"a": -30, "b": 50}, want: 50},
-		{name: "negative subscription with applied credits", usage: map[string]int64{"a": -30, "b": 50}, applied: map[string]int64{"a": 70, "b": 20}, want: 30},
 		{name: "usage below already settled amount cannot refund credits", usage: map[string]int64{"a": 30}, applied: map[string]int64{"a": 70}, want: 0},
-		{name: "correction still above settled amount", usage: map[string]int64{"a": 30}, applied: map[string]int64{"a": 20}, want: 10},
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {

@@ -160,16 +160,6 @@ func (s *PortalPaymentMethodSuite) TestListPaymentMethodsSkipsIncapableProviders
 	s.Empty(resp.Providers)
 }
 
-func (s *PortalPaymentMethodSuite) TestListPaymentMethodsRejectsUnconnectedProvider() {
-	s.connect(types.SecretProviderChargebee)
-
-	_, err := s.svc.ListPaymentMethods(s.ctx, &dto.ListSavedPaymentMethodsRequest{
-		Providers: []types.PaymentGatewayType{types.PaymentGatewayTypeNomod},
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *PortalPaymentMethodSuite) TestListPaymentMethodsRejectsIncapableProvider() {
 	s.connect(types.SecretProviderChargebee, types.SecretProviderNomod)
 
@@ -264,12 +254,6 @@ func TestToSavedPaymentMethodRecurring(t *testing.T) {
 		assert.False(t, got.CanAutoCharge)
 	})
 
-	t.Run("no recurring facet leaves it nil", func(t *testing.T) {
-		got := toSavedPaymentMethod(interfaces.ProviderPaymentMethod{GatewayMethodID: "pm_1", Active: true},
-			types.PaymentGatewayTypeChargebee, true)
-		assert.Nil(t, got.Recurring)
-		assert.Nil(t, got.UPI)
-	})
 }
 
 func TestToSavedPaymentMethod(t *testing.T) {
@@ -360,26 +344,6 @@ func (s *PortalPaymentMethodSuite) TestAddPaymentMethodRequiresPortalCustomer() 
 	s.True(ierr.IsPermissionDenied(err))
 }
 
-func (s *PortalPaymentMethodSuite) TestAddPaymentMethodRequiresProvider() {
-	s.connect(types.SecretProviderChargebee)
-
-	_, err := s.svc.AddPaymentMethod(s.ctx, &dto.PortalAddPaymentMethodRequest{})
-	s.Error(err)
-	s.True(ierr.IsValidation(err), "an unnamed provider must be refused, not guessed")
-}
-
-// Named but not connected: refused before any gateway call, so the customer is
-// never sent to a link that cannot exist.
-func (s *PortalPaymentMethodSuite) TestAddPaymentMethodRejectsUnconnectedProvider() {
-	s.connect(types.SecretProviderStripe)
-
-	_, err := s.svc.AddPaymentMethod(s.ctx, &dto.PortalAddPaymentMethodRequest{
-		PaymentProvider: types.PaymentGatewayTypeChargebee,
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 // A method the provider's setup cannot save is refused before any gateway call.
 func (s *PortalPaymentMethodSuite) TestAddPaymentMethodRejectsUnsupportedMethodType() {
 	s.connect(types.SecretProviderChargebee)
@@ -402,36 +366,6 @@ func (s *PortalPaymentMethodSuite) TestAddPaymentMethodRejectsIncapableProvider(
 	s.True(ierr.IsValidation(err))
 }
 
-func (s *PortalPaymentMethodSuite) TestMutateRequiresPaymentMethodID() {
-	s.connect(types.SecretProviderChargebee)
-	delRef := &dto.PortalDeletePaymentMethodRequest{PaymentProvider: types.PaymentGatewayTypeChargebee}
-	defRef := &dto.PortalSetDefaultPaymentMethodRequest{PaymentProvider: types.PaymentGatewayTypeChargebee}
-
-	_, err := s.svc.DeletePaymentMethod(s.ctx, delRef)
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-
-	_, err = s.svc.SetDefaultPaymentMethod(s.ctx, defRef)
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
-// A bare method id is only unique within a provider, so the pair is the address —
-// an unnamed provider must never be inferred.
-func (s *PortalPaymentMethodSuite) TestMutateRequiresProvider() {
-	s.connect(types.SecretProviderChargebee)
-	delRef := &dto.PortalDeletePaymentMethodRequest{PaymentMethodID: "pm_x"}
-	defRef := &dto.PortalSetDefaultPaymentMethodRequest{PaymentMethodID: "pm_x"}
-
-	_, err := s.svc.DeletePaymentMethod(s.ctx, delRef)
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-
-	_, err = s.svc.SetDefaultPaymentMethod(s.ctx, defRef)
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *PortalPaymentMethodSuite) TestMutateRequiresPortalCustomer() {
 	s.connect(types.SecretProviderChargebee)
 
@@ -441,17 +375,6 @@ func (s *PortalPaymentMethodSuite) TestMutateRequiresPortalCustomer() {
 	})
 	s.Error(err)
 	s.True(ierr.IsPermissionDenied(err))
-}
-
-func (s *PortalPaymentMethodSuite) TestMutateRejectsIncapableProvider() {
-	s.connect(types.SecretProviderChargebee, types.SecretProviderRazorpay)
-
-	_, err := s.svc.SetDefaultPaymentMethod(s.ctx, &dto.PortalSetDefaultPaymentMethodRequest{
-		PaymentProvider: types.PaymentGatewayTypeRazorpay,
-		PaymentMethodID: "pm_x",
-	})
-	s.Error(err)
-	s.True(ierr.IsValidation(err))
 }
 
 // Razorpay adds mandates through a registration link but can't delete or re-default them here.

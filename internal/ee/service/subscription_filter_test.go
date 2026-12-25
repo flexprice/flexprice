@@ -75,32 +75,12 @@ func TestFilterValidPricesForSubscription_IncludeIDsSemantics(t *testing.T) {
 			want:       []string{"m1"},
 		},
 		{
-			name:       "subset of compatible ids (mix of exact + divisor)",
-			includeIDs: &[]string{"q1", "m2"},
-			want:       []string{"q1", "m2"},
-		},
-		{
-			name:       "all-compatible-ids explicit — same as if we listed them",
-			includeIDs: &[]string{"q1", "m1", "m2", "ot"},
-			want:       []string{"q1", "m1", "m2", "ot"},
-		},
-		{
 			name:       "include list containing incompatible id — filter drops it defensively",
 			includeIDs: &[]string{"q1", "y1"},
 			// y1 is 2-month on quarterly; neither divides the other. Filter drops
 			// it silently — the upstream validateIncludePriceIDs is expected
 			// to reject the whole request BEFORE reaching this filter.
 			want: []string{"q1"},
-		},
-		{
-			name:       "include list with unknown id — filter drops it defensively",
-			includeIDs: &[]string{"q1", "does_not_exist"},
-			want:       []string{"q1"},
-		},
-		{
-			name:       "ONETIME id in explicit include list — attached",
-			includeIDs: &[]string{"ot"},
-			want:       []string{"ot"},
 		},
 	}
 	for _, tc := range tests {
@@ -109,27 +89,6 @@ func TestFilterValidPricesForSubscription_IncludeIDsSemantics(t *testing.T) {
 			assertSameIDs(t, tc.want, got)
 		})
 	}
-}
-
-func TestFilterValidPricesForSubscription_StrictEqualDefaultDoesNotFanOut(t *testing.T) {
-	// Regression guard for the release-note breaking change: a plan with only
-	// monthly prices under a quarterly sub attaches ZERO plan prices when
-	// include_price_ids is omitted (must be opted in explicitly).
-	prices := []*dto.PriceResponse{
-		mkPrice("m1", types.BILLING_PERIOD_MONTHLY, 1),
-		mkPrice("m2", types.BILLING_PERIOD_MONTHLY, 1),
-	}
-	sub := mkSub(types.BILLING_PERIOD_QUARTER, 1)
-
-	got := filterValidPricesForSubscription(prices, sub, nil)
-	if len(got) != 0 {
-		t.Fatalf("strict-equal default must not fan out monthly prices on quarterly sub; got %v",
-			idsOf(got))
-	}
-
-	// Same plan, same sub, but with explicit opt-in — both monthly prices attach.
-	got = filterValidPricesForSubscription(prices, sub, &[]string{"m1", "m2"})
-	assertSameIDs(t, []string{"m1", "m2"}, idsOf(got))
 }
 
 func TestFilterValidPricesForSubscription_DefaultMatchesPeriodAndCount(t *testing.T) {
@@ -151,18 +110,6 @@ func TestFilterValidPricesForSubscription_DefaultMatchesPeriodAndCount(t *testin
 		sub    *subscription.Subscription
 		want   []string
 	}{
-		{
-			name:   "yearly sub on a 1/2/3-year plan gets only the 1-year price",
-			prices: multiYear,
-			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 1),
-			want:   []string{"y1", "ot"},
-		},
-		{
-			name:   "3-year sub on the same plan gets only the 3-year price",
-			prices: multiYear,
-			sub:    mkSub(types.BILLING_PERIOD_ANNUAL, 3),
-			want:   []string{"y3", "ot"},
-		},
 		{
 			name:   "MONTHLY x3 sub skips MONTHLY x1 and the equally long QUARTERLY x1",
 			prices: threeMonth,

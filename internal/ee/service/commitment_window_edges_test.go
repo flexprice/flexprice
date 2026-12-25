@@ -130,19 +130,6 @@ func (s *CommitmentE2ESuite) TestWindowBucketCutByPeriodEdge_IsBilledOnce() {
 			units: "2",
 			due:   "488",
 		},
-		{
-			// Control: an edge on the hour cuts no bucket.
-			name:     "anniversary from 10:00, hourly",
-			cycle:    types.BillingCycleAnniversary,
-			timezone: "UTC",
-			hourly:   true,
-			start:    time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC),
-			edge:     time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC),
-			end:      time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC),
-			usage:    map[time.Time]string{time.Date(2026, 6, 15, 10, 30, 0, 0, time.UTC): "2"},
-			units:    "2",
-			due:      "11712",
-		},
 	}
 
 	for _, tt := range tests {

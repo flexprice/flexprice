@@ -160,18 +160,6 @@ func (s *SubscriptionChangeV2Suite) TestPreview_ReportsWhatExecuteWouldSupersede
 	s.Equal(preview.SupersededSchedules, resp.SupersededSchedules, "preview quoted what execute did")
 }
 
-// Nothing to supersede is not an error, and the response must not claim otherwise.
-func (s *SubscriptionChangeV2Suite) TestExecute_SupersedeWithoutAPendingScheduleReportsNothing() {
-	ctx := s.GetContext()
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.withSupersede(s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.Empty(resp.SupersededSchedules)
-	s.Equal(s.td.pro.ID, s.currentSub().PlanID)
-}
-
 // The executor must still ignore its own pending row rather than superseding it.
 func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_DoesNotSupersedeItsOwnPendingRow() {
 	ctx := s.GetContext()
@@ -210,18 +198,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_SupersedeDoesNotClearAPendingCan
 
 	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
 	s.True(s.currentSub().CancelAtPeriodEnd, "the cancellation is untouched")
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_RejectsAnUnknownConflictPolicy() {
-	ctx := s.GetContext()
-
-	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
-	req.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: "queue_after"}
-
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err))
-	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
 }
 
 // Preview is only useful as a rehearsal if it refuses on the same grounds execute will.

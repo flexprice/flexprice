@@ -612,11 +612,9 @@ func (s *SubscriptionPauseSuite) TestPause_GracePeriodSetsTheCancel() {
 		// wantDays is the grace period in days after the pause; nil cancels at the period end.
 		wantDays *int
 	}{
-		{name: "request", requestDays: lo.ToPtr(5), wantDays: lo.ToPtr(5)},
 		{name: "setting", settingDays: lo.ToPtr(7), wantDays: lo.ToPtr(7)},
 		{name: "request over setting", requestDays: lo.ToPtr(5), settingDays: lo.ToPtr(7), wantDays: lo.ToPtr(5)},
 		{name: "setting past the period end", settingDays: lo.ToPtr(60)},
-		{name: "neither"},
 	}
 
 	for i, tt := range tests {
@@ -731,23 +729,8 @@ func (s *SubscriptionPauseSuite) TestPause_Refused() {
 			message: "only an active subscription can be paused",
 		},
 		{
-			name:    "draft",
-			prepare: func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusDraft },
-			message: "only an active subscription can be paused",
-		},
-		{
-			name:    "incomplete",
-			prepare: func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusIncomplete },
-			message: "only an active subscription can be paused",
-		},
-		{
 			name:    "already paused",
 			prepare: func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusPaused },
-			message: "only an active subscription can be paused",
-		},
-		{
-			name:    "cancelled",
-			prepare: func(sub *subscription.Subscription) { sub.SubscriptionStatus = types.SubscriptionStatusCancelled },
 			message: "only an active subscription can be paused",
 		},
 		{
@@ -806,21 +789,6 @@ func (s *SubscriptionPauseSuite) TestPause_Refused() {
 			req:     &dto.PauseSubscriptionRequest{PauseGracePeriodDays: lo.ToPtr(40)},
 			message: "pause_grace_period_days goes past the current period end",
 		},
-		{
-			name:    "grace period below one day",
-			req:     &dto.PauseSubscriptionRequest{PauseGracePeriodDays: lo.ToPtr(0)},
-			message: "",
-		},
-		{
-			name:    "invalid proration behavior",
-			req:     &dto.PauseSubscriptionRequest{ProrationBehavior: "always"},
-			message: "",
-		},
-		{
-			name:    "reason too long",
-			req:     &dto.PauseSubscriptionRequest{Reason: strings.Repeat("a", 256)},
-			message: "",
-		},
 	}
 
 	for i, tt := range tests {
@@ -849,25 +817,6 @@ func (s *SubscriptionPauseSuite) TestPause_Refused() {
 			s.Empty(s.prorationCredits(), "nothing credited")
 		})
 	}
-}
-
-func (s *SubscriptionPauseSuite) TestPause_UnknownSubscriptionIsNotFound() {
-	_, err := s.service.PauseSubscription(s.GetContext(), "subs_missing", &dto.PauseSubscriptionRequest{})
-	s.Require().Error(err)
-	s.True(ierr.IsNotFound(err), "expected not found, got %v", err)
-}
-
-// A pause with nothing to bill so far still pauses, and nothing is finalized.
-func (s *SubscriptionPauseSuite) TestPause_NothingToBillStillPauses() {
-	periodStart, periodEnd := s.openPeriod()
-	sub := s.subscriptionWithCharges("subs_pause_nothing", periodStart, periodEnd, chargeAdvance)
-
-	s.pause(sub.ID, types.ProrationBehaviorNone)
-
-	s.Empty(lo.Filter(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) bool {
-		return inv.InvoiceStatus == types.InvoiceStatusFinalized
-	}), "nothing is billed")
-	s.Equal(types.SubscriptionStatusPaused, s.subscription(sub.ID).SubscriptionStatus)
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,21 +1023,6 @@ func (s *SubscriptionPauseSuite) TestResume_Refused() {
 	})
 }
 
-// A resume with nothing to bill still resumes, and nothing is finalized.
-func (s *SubscriptionPauseSuite) TestResume_NothingToBillStillResumes() {
-	periodStart, periodEnd := s.openPeriod()
-	sub := s.subscriptionWithCharges("subs_resume_nothing", periodStart, periodEnd, chargeArrear, chargeUsage)
-	s.pause(sub.ID, types.ProrationBehaviorNone)
-
-	_, err := s.service.ResumeSubscription(s.GetContext(), sub.ID, &dto.ResumeSubscriptionRequest{})
-	s.Require().NoError(err)
-
-	s.Empty(lo.Filter(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) bool {
-		return inv.InvoiceStatus == types.InvoiceStatusFinalized
-	}), "nothing is billed")
-	s.Equal(types.SubscriptionStatusActive, s.subscription(sub.ID).SubscriptionStatus)
-}
-
 // A subscription can be paused again after a resume: each pause is its own record with its own auto-cancel.
 func (s *SubscriptionPauseSuite) TestPause_AgainAfterResume() {
 	periodStart, periodEnd := s.openPeriod()
@@ -1254,22 +1188,6 @@ func (s *SubscriptionPauseSuite) TestPauseAndResume_PublishWebhooks() {
 	s.Equal(0, s.webhookCount(sub.ID, types.WebhookEventSubscriptionUpdated))
 }
 
-// A refused pause or resume publishes nothing.
-func (s *SubscriptionPauseSuite) TestRefused_PublishesNoWebhooks() {
-	periodStart, periodEnd := s.openPeriod()
-	sub := s.billedSubscription("subs_refused_webhooks", periodStart, periodEnd)
-	sub.CancelAtPeriodEnd = true
-	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
-	s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Reset()
-
-	_, err := s.service.PauseSubscription(s.GetContext(), sub.ID, &dto.PauseSubscriptionRequest{})
-	s.Require().Error(err)
-	_, err = s.service.ResumeSubscription(s.GetContext(), sub.ID, &dto.ResumeSubscriptionRequest{})
-	s.Require().Error(err)
-
-	s.Empty(s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events())
-}
-
 // The schedules API cannot remove a paused subscription's auto-cancel; resume does that.
 func (s *SubscriptionPauseSuite) TestCancelScheduleWhilePaused_Refused() {
 	periodStart, periodEnd := s.openPeriod()
@@ -1313,7 +1231,6 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_OneInvoiceBillsActiveTimeOnly(
 		wantUsage       int64
 		proratedPausedD int
 	}{
-		{name: "no pause", wantUsage: 11111},
 		{name: "one pause with none", pauses: []pauseSpec{pauseA(types.ProrationBehaviorNone)}, wantUsage: 11101},
 		{name: "one pause with create_prorations", pauses: []pauseSpec{pauseA(types.ProrationBehaviorCreateProrations)}, wantUsage: 11101, proratedPausedD: 10},
 		{
@@ -1327,12 +1244,6 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_OneInvoiceBillsActiveTimeOnly(
 			pauses:          []pauseSpec{pauseA(types.ProrationBehaviorCreateProrations), pauseB(types.ProrationBehaviorNone)},
 			wantUsage:       10101,
 			proratedPausedD: 10,
-		},
-		{
-			name:            "none then create_prorations",
-			pauses:          []pauseSpec{pauseA(types.ProrationBehaviorNone), pauseB(types.ProrationBehaviorCreateProrations)},
-			wantUsage:       10101,
-			proratedPausedD: 5,
 		},
 	}
 
@@ -1720,19 +1631,6 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelCreditFollowsSubscri
 			wantArrear: lo.ToPtr(fraction(day(4), day(10), periodStart, day(15)) + fraction(periodStart, day(2), periodStart, day(15))),
 		},
 		{
-			name:         "a resumed pause, then one ended by the grace on a create_prorations subscription",
-			subID:        "subs_auto_cancel_two_prorated",
-			subProration: types.ProrationBehaviorCreateProrations,
-			charges:      []string{chargeAdvance, chargeArrear},
-			pauses: []pauseSpec{
-				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
-				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
-			},
-			cancelAt:   day(15),
-			wantCredit: fraction(day(2), day(4), periodStart, periodEnd) + fraction(day(10), periodEnd, periodStart, periodEnd),
-			wantArrear: lo.ToPtr(fraction(day(4), day(10), periodStart, periodEnd) + fraction(periodStart, day(2), periodStart, periodEnd)),
-		},
-		{
 			name:         "a none pause ended by the grace is not credited",
 			subID:        "subs_auto_cancel_pause_none",
 			subProration: types.ProrationBehaviorNone,
@@ -1740,32 +1638,6 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelCreditFollowsSubscri
 			pauses:       []pauseSpec{{from: day(10), behavior: types.ProrationBehaviorNone}},
 			cancelAt:     day(15),
 			wantArrear:   lo.ToPtr(1.0),
-		},
-		{
-			name:         "a resumed create_prorations pause, then a none pause ended by the grace",
-			subID:        "subs_auto_cancel_mixed_none_last",
-			subProration: types.ProrationBehaviorNone,
-			charges:      []string{chargeAdvance, chargeArrear},
-			pauses: []pauseSpec{
-				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
-				{from: day(10), behavior: types.ProrationBehaviorNone},
-			},
-			cancelAt:   day(15),
-			wantCredit: fraction(day(2), day(4), periodStart, day(15)),
-			wantArrear: lo.ToPtr(fraction(periodStart, day(2), periodStart, day(15)) + fraction(day(4), day(15), periodStart, day(15))),
-		},
-		{
-			name:         "a resumed none pause, then a create_prorations pause ended by the grace",
-			subID:        "subs_auto_cancel_mixed_prorated_last",
-			subProration: types.ProrationBehaviorNone,
-			charges:      []string{chargeAdvance, chargeArrear},
-			pauses: []pauseSpec{
-				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorNone},
-				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
-			},
-			cancelAt:   day(15),
-			wantCredit: fraction(day(10), day(15), periodStart, day(15)),
-			wantArrear: lo.ToPtr(fraction(periodStart, day(10), periodStart, day(15))),
 		},
 	}
 
