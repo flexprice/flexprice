@@ -134,7 +134,7 @@ Use `verify` to challenge a behavioural test. Name a plausible wrong result and 
 
 ## What review will check
 
-Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clearing these is the author's job, not the bots': run the `self-review` skill before you open the PR and before every push to it, and say in the PR body that you did. Reviewers may send back a PR that skipped it.
+Every PR is reviewed by CodeRabbit (`.coderabbit.config.ts`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clearing these is the author's job, not the bots': run the `self-review` skill before you open the PR and before every push to it, and say in the PR body that you did. Reviewers may send back a PR that skipped it.
 
 - **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot. Webhook signatures are compared in constant time and never skipped on error. A URL that came from a user is fetched only through an allow-list, never as given.
 - **Infra.** Migrations follow `ent/schema/AGENTS.md`: additive, guarded, `CONCURRENTLY` for indexes, a real `-- migrate:down`. Old and new code run side by side during a deploy, so a column the running version reads is never dropped or renamed in one step. New config keys have defaults in `internal/config/config.yaml`. New services are provided in `cmd/server/main.go` for the deployment modes that need them.
@@ -181,7 +181,7 @@ Use `correct` when the same mistake appears in two independent PRs. Prefer a typ
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
 | `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or skill file resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files and matches for the `.agents/skills/*/SKILL.md` glob, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
-| CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
+| CodeRabbit (`.coderabbit.config.ts`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
 
 The struct and builder conventions in [Code shape](#code-shape) are review-enforced today.
