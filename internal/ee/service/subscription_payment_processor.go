@@ -292,11 +292,13 @@ func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 	if result.Success {
 		// Don't update subscription status here - let the payment processor handle it
 		// This prevents version conflicts when both this method and payment processor try to update
+		sub.SubscriptionStatus = types.SubscriptionStatusActive
 		latestSub, err := s.SubRepo.Get(ctx, sub.ID)
 		if err != nil {
-			return err
+			// The customer is already charged, so creation must not fail here.
+			s.Logger.Error(ctx, "failed to get latest subscription after successful payment", "error", err, "subscription_id", sub.ID)
+			return nil
 		}
-		sub.SubscriptionStatus = types.SubscriptionStatusActive
 		sub.ActivatedAt = latestSub.ActivatedAt
 		return nil
 	}
@@ -362,7 +364,11 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Only update if the subscription status needs to change
 	if latestSub.SubscriptionStatus != targetStatus {
-		return s.saveStatus(ctx, latestSub, targetStatus, flowType)
+		if err := s.saveStatus(ctx, latestSub, targetStatus, flowType); err != nil {
+			return err
+		}
+		sub.ActivatedAt = latestSub.ActivatedAt
+		return nil
 	}
 
 	s.Logger.Info(ctx, "subscription status already matches target, skipping update",
@@ -372,6 +378,7 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
+	sub.ActivatedAt = latestSub.ActivatedAt
 	return nil
 }
 

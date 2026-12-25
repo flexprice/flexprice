@@ -11373,6 +11373,18 @@ func (s *SubscriptionServiceSuite) TestActivatedAtSetOnlyWhenSubscriptionBecomes
 			s.NotNil(resp.ActivatedAt)
 		})
 	}
+	nothingLeft := &dto.InvoiceResponse{}
+	s.Run("default active hands back the saved date", func() {
+		sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorDefaultActive, types.SubscriptionStatusDraft)
+		s.Require().NoError(processor.attemptPaymentDefaultActive(ctx, sub, nothingLeft, types.InvoiceFlowSubscriptionCreation))
+		s.Require().NotNil(sub.ActivatedAt)
+		s.Equal(reload(sub.ID).ActivatedAt, sub.ActivatedAt)
+	})
+	s.Run("paid creation survives a failed read", func() {
+		unreadable := &subscription.Subscription{ID: "sub_unreadable"}
+		s.Require().NoError(processor.attemptPaymentErrorIfIncomplete(ctx, unreadable, nothingLeft, types.InvoiceFlowSubscriptionCreation))
+		s.Equal(types.SubscriptionStatusActive, unreadable.SubscriptionStatus)
+	})
 	s.Run("trial conversion dates inherited children", func() {
 		parent := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorAllowIncomplete, types.SubscriptionStatusIncomplete)
 		parent.SubscriptionType = types.SubscriptionTypeParent
