@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -267,6 +268,11 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 	getUsage := s.GetUsage
 	if m.UsesExpression() {
 		getUsage = s.getMeteredUsage
+		// The meter's own filters ran when each event was counted. Running them again would drop
+		// usage from before a filter was added, which the invoice keeps.
+		getUsageRequest.Filters = lo.OmitBy(req.Filters, func(key string, values []string) bool {
+			return slices.Equal(values, m.InclusionFilters()[key])
+		})
 	}
 
 	usage, err := getUsage(ctx, &getUsageRequest)
@@ -290,13 +296,14 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 	return usage, nil
 }
 
-// getMeteredUsage is GetUsage from meter_usage, where the meter's expressions are already applied.
+// getMeteredUsage is GetUsage from meter_usage, which holds only the events the consumer counted.
+// Raw events hold every event, and SQL cannot run the meter's expression to leave out the rest.
 func (s *eventService) getMeteredUsage(ctx context.Context, req *dto.GetUsageRequest) (*events.AggregationResult, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if req.CustomerID != "" && len(req.ExternalCustomerIDs) == 0 {
-		return nil, ierr.NewError("external_customer_id is required").
+	if req.CustomerID != "" {
+		return nil, ierr.NewError("customer_id is not supported for a meter with an expression").
 			WithHint("Use external_customer_id to read the usage of a meter with an expression").
 			Mark(ierr.ErrValidation)
 	}
