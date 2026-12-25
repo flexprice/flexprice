@@ -474,19 +474,170 @@ func (s *PortalWalletSuite) TestTopUpNeverAutoCompletesForPortalCustomers() {
 }
 
 func (s *PortalWalletSuite) enableAutoCompletePurchasedCredit() {
-	cfg := types.InvoiceConfig{AutoCompletePurchasedCreditTransaction: true}
+	s.setSetting(types.SettingKeyInvoiceConfig, "setting_invoice_config", types.InvoiceConfig{
+		AutoCompletePurchasedCreditTransaction: true,
+	})
+}
+
+func (s *PortalWalletSuite) setSetting(key types.SettingKey, id string, cfg any) {
 	raw, err := utils.ToMap(cfg)
 	s.Require().NoError(err)
 
 	setting := &settings.Setting{
-		ID:            "setting_invoice_config",
-		Key:           types.SettingKeyInvoiceConfig,
+		ID:            id,
+		Key:           key,
 		Value:         raw,
 		EnvironmentID: types.GetEnvironmentID(s.ctx),
 		BaseModel:     types.GetDefaultBaseModel(s.ctx),
 	}
 	setting.Status = types.StatusPublished
 	s.Require().NoError(s.GetStores().SettingsRepo.Create(s.ctx, setting))
+}
+
+type stubRevenueAnalyticsService struct {
+	lastReq *dto.GetCostAnalyticsRequest
+	resp    *dto.GetDetailedCostAnalyticsResponse
+}
+
+func (st *stubRevenueAnalyticsService) GetDetailedCostAnalytics(_ context.Context, req *dto.GetCostAnalyticsRequest) (*dto.GetDetailedCostAnalyticsResponse, error) {
+	st.lastReq = req
+	return st.resp, nil
+}
+
+func (s *PortalWalletSuite) TestGetCostAnalytics_GatingAndProjection() {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 1, 31, 23, 59, 59, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		cfg       *settings.CustomerPortalConfig
+		wantAllow bool
+	}{
+		{name: "default missing config denies", cfg: nil, wantAllow: false},
+		{
+			name: "show_cost_metrics false denies",
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
+					ID: "usage", Enabled: true,
+					Tabs: []settings.CustomerPortalTab{{
+						ID: "1", Type: "metric_cards", Enabled: true,
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: false},
+					}},
+				}},
+			},
+			wantAllow: false,
+		},
+		{
+			name: "disabled tab denies",
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
+					ID: "usage", Enabled: true,
+					Tabs: []settings.CustomerPortalTab{{
+						ID: "1", Type: "metric_cards", Enabled: false,
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
+					}},
+				}},
+			},
+			wantAllow: false,
+		},
+		{
+			name: "disabled section denies",
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
+					ID: "usage", Enabled: false,
+					Tabs: []settings.CustomerPortalTab{{
+						ID: "1", Type: "metric_cards", Enabled: true,
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
+					}},
+				}},
+			},
+			wantAllow: false,
+		},
+		{
+			name: "enabled section and metric_cards tab allows",
+			cfg: &settings.CustomerPortalConfig{
+				Sections: []settings.CustomerPortalSection{{
+					ID: "usage", Enabled: true,
+					Tabs: []settings.CustomerPortalTab{{
+						ID: "1", Type: "metric_cards", Enabled: true,
+						MetricCards: &settings.CustomerPortalMetricCards{ShowCostMetrics: true},
+					}},
+				}},
+			},
+			wantAllow: true,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			stub := &stubRevenueAnalyticsService{
+				resp: &dto.GetDetailedCostAnalyticsResponse{
+					TotalRevenue:          decimal.NewFromInt(300),
+					TotalCost:             decimal.NewFromInt(10),
+					Margin:                decimal.NewFromInt(290),
+					MarginPercent:         decimal.NewFromFloat(96.67),
+					ROI:                   decimal.NewFromInt(29),
+					ROIPercent:            decimal.NewFromInt(2900),
+					CostUnavailableReason: "missing price for meter twilio_internal",
+					Currency:              "usd",
+					StartTime:             start,
+					EndTime:               end,
+					CostAnalytics: []dto.CostAnalyticItem{{
+						MeterID:            "meter_internal",
+						MeterName:          "twilio_internal",
+						Source:             "vendor_a",
+						CustomerID:         "cust_portal",
+						ExternalCustomerID: "ext_cust_portal",
+						TotalCost:          decimal.NewFromInt(10),
+						TotalQuantity:      decimal.NewFromInt(20),
+						TotalEvents:        2,
+						Currency:           "usd",
+						PriceID:            "price_internal",
+						CostsheetID:        "cost_internal",
+					}},
+				},
+			}
+			params := s.buildParams()
+			svc := NewCustomerPortalService(params, NewCustomerService(params), stub)
+			if tc.cfg != nil {
+				s.setSetting(types.SettingKeyCustomerPortalConfig, "setting_portal_config", *tc.cfg)
+			}
+
+			ctx := types.SetExternalCustomerID(s.ctx, "ext_cust_portal")
+			resp, err := svc.GetCostAnalytics(ctx, dto.PortalCostAnalyticsRequest{
+				StartTime: start,
+				EndTime:   end,
+				Expand:    []string{"meter", "price"},
+			})
+			if !tc.wantAllow {
+				s.Nil(resp)
+				s.True(ierr.IsPermissionDenied(err), "expected permission denied, got %v", err)
+				s.Nil(stub.lastReq, "revenue analytics service must not be called when disabled")
+				return
+			}
+
+			s.Require().NoError(err)
+			s.Require().NotNil(resp)
+			s.Require().NotNil(stub.lastReq)
+			s.Equal("ext_cust_portal", stub.lastReq.ExternalCustomerID)
+			s.Empty(stub.lastReq.Expand, "expand must not be forwarded to internal request")
+			s.True(resp.TotalRevenue.Equal(decimal.NewFromInt(300)))
+			s.True(resp.TotalCost.Equal(decimal.NewFromInt(10)))
+			s.Equal("Cost is unavailable.", resp.CostUnavailableReason)
+
+			raw, err := json.Marshal(resp)
+			s.Require().NoError(err)
+			body := string(raw)
+			for _, forbidden := range []string{
+				"cost_analytics", "margin", "margin_percent", "roi", "roi_percent",
+				"costsheet_id", "price_id", "meter_id", "meter_name", "source",
+				"twilio_internal", "cost_internal", "price_internal", "meter_internal",
+			} {
+				s.NotContains(body, forbidden)
+			}
+		})
+	}
 }
 
 func (s *PortalWalletSuite) TestUpdateCustomerIgnoresSettings() {

@@ -19,6 +19,7 @@ import (
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // CustomerPortalService provides customer portal functionality
@@ -48,7 +49,7 @@ type CustomerPortalService interface {
 	// GetAnalytics returns usage analytics for the portal customer
 	GetAnalytics(ctx context.Context, req dto.PortalAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error)
 	// GetCostAnalytics returns cost analytics for the portal customer
-	GetCostAnalytics(ctx context.Context, req dto.PortalCostAnalyticsRequest) (*dto.GetDetailedCostAnalyticsResponse, error)
+	GetCostAnalytics(ctx context.Context, req dto.PortalCostAnalyticsRequest) (*dto.PortalCostAnalyticsResponse, error)
 	// GetGroupablePropertyKeys returns the property keys portal users may group or filter usage by
 	GetGroupablePropertyKeys(ctx context.Context, req dto.PortalPropertyKeysRequest) (*dto.PropertyKeysResponse, error)
 	// GetPropertyValues returns a visible property key's values in the portal customer's usage
@@ -472,11 +473,21 @@ func (s *customerPortalService) GetPropertyValues(ctx context.Context, req dto.P
 }
 
 // GetCostAnalytics returns cost analytics for the portal customer
-func (s *customerPortalService) GetCostAnalytics(ctx context.Context, req dto.PortalCostAnalyticsRequest) (*dto.GetDetailedCostAnalyticsResponse, error) {
+func (s *customerPortalService) GetCostAnalytics(ctx context.Context, req dto.PortalCostAnalyticsRequest) (*dto.PortalCostAnalyticsResponse, error) {
 	customerID := types.GetCustomerID(ctx)
 	externalCustomerID := types.GetExternalCustomerID(ctx)
 	if customerID == "" {
 		return nil, ierr.NewError("customer not found in context").Mark(ierr.ErrPermissionDenied)
+	}
+
+	enabled, err := s.costMetricsEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, ierr.NewError("cost metrics are not enabled for the customer portal").
+			WithHint("Cost analytics is disabled for this workspace").
+			Mark(ierr.ErrPermissionDenied)
 	}
 
 	if err := s.validatePropertyKeys(ctx, dto.PortalAnalyticsRequest{
@@ -508,7 +519,7 @@ func (s *customerPortalService) GetCostAnalytics(ctx context.Context, req dto.Po
 	if response.CostUnavailableReason != "" {
 		response.CostUnavailableReason = "Cost is unavailable."
 	}
-	return response, nil
+	return dto.NewPortalCostAnalyticsResponse(response), nil
 }
 
 // GetUsageSummary returns usage summary for the portal customer
@@ -626,6 +637,23 @@ func (s *customerPortalService) validatePropertyKeys(ctx context.Context, req dt
 		}
 	}
 	return nil
+}
+
+// costMetricsEnabled reads the environment's portal config without the per-process cache
+// so toggling show_cost_metrics takes effect immediately across replicas.
+func (s *customerPortalService) costMetricsEnabled(ctx context.Context) (bool, error) {
+	stored, err := s.SettingsRepo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), types.SettingKeyCustomerPortalConfig)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	cfg, err := utils.ToStruct[domainSettings.CustomerPortalConfig](stored.Value)
+	if err != nil {
+		return false, err
+	}
+	return cfg.CostMetricsEnabled(), nil
 }
 
 // usageProperties returns the tenant's portal usage-property config, or nil when unset.
