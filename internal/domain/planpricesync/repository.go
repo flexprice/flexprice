@@ -1,28 +1,12 @@
 package planpricesync
 
-import (
-	"context"
-	"time"
-)
-
-// PlanLineItemTerminationDelta is a plan-sync delta row for setting a line item's end_date.
-type PlanLineItemTerminationDelta struct {
-	LineItemID     string
-	SubscriptionID string
-	PriceID        string
-	TargetEndDate  time.Time // NOT NULL in this delta query
-}
+import "context"
 
 // PlanLineItemCreationDelta is a plan-sync delta row for creating a new line item.
 type PlanLineItemCreationDelta struct {
 	SubscriptionID string
 	PriceID        string // plan price ID to use for the new line item
 	CustomerID     string // subscription's customer_id, for reprocessing without listing subscriptions
-}
-
-type ListPlanLineItemsToTerminateParams struct {
-	PlanID string
-	Limit  int
 }
 
 type ListPlanLineItemsToCreateParams struct {
@@ -50,15 +34,6 @@ type Repository interface {
 		ctx context.Context,
 		p TerminateExpiredPlanPricesLineItemsParams,
 	) (numTerminated int, err error)
-
-	// ListPlanLineItemsToTerminate returns plan-derived line items whose end_date must be set to price.end_date.
-	//
-	// Batch:
-	// - If limit <= 0, an implementation-defined default is used.
-	ListPlanLineItemsToTerminate(
-		ctx context.Context,
-		p ListPlanLineItemsToTerminateParams,
-	) (items []PlanLineItemTerminationDelta, err error)
 
 	// ListPlanLineItemsToCreate returns missing (subscription_id, price_id) pairs for a plan.
 	// price_id is the plan price ID (prices.entity_type=PLAN), not parent_price_id.

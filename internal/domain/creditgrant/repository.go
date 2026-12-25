@@ -36,9 +36,6 @@ type Repository interface {
 	// GetByPlan retrieves credit grants for a specific plan
 	GetByPlan(ctx context.Context, planID string) ([]*CreditGrant, error)
 
-	// GetBySubscription retrieves credit grants for a specific subscription
-	GetBySubscription(ctx context.Context, subscriptionID string) ([]*CreditGrant, error)
-
 	// GetByAddon retrieves ADDON-scoped credit grants for a specific addon
 	GetByAddon(ctx context.Context, addonID string) ([]*CreditGrant, error)
 }

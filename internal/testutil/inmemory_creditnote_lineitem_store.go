@@ -91,20 +91,6 @@ func (s *InMemoryCreditNoteLineItemStore) Count(ctx context.Context, filter *typ
 	return s.InMemoryStore.Count(ctx, filter, creditNoteLineItemFilterFn)
 }
 
-func (s *InMemoryCreditNoteLineItemStore) ListByCreditNote(ctx context.Context, creditNoteID string) ([]*creditnote.CreditNoteLineItem, error) {
-	filter := &types.CreditNoteLineItemFilter{
-		CreditNoteIDs: []string{creditNoteID},
-	}
-	return s.List(ctx, filter)
-}
-
-func (s *InMemoryCreditNoteLineItemStore) ListByInvoiceLineItem(ctx context.Context, invoiceLineItemID string) ([]*creditnote.CreditNoteLineItem, error) {
-	filter := &types.CreditNoteLineItemFilter{
-		InvoiceLineItemIDs: []string{invoiceLineItemID},
-	}
-	return s.List(ctx, filter)
-}
-
 func (s *InMemoryCreditNoteLineItemStore) CreateBulk(ctx context.Context, lineItems []*creditnote.CreditNoteLineItem) error {
 	for _, item := range lineItems {
 		if err := s.Create(ctx, item); err != nil {

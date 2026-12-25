@@ -63,7 +63,6 @@ type Repository interface {
 	GetAttempt(ctx context.Context, id string) (*PaymentAttempt, error)
 	UpdateAttempt(ctx context.Context, attempt *PaymentAttempt) error
 	ListAttempts(ctx context.Context, paymentID string) ([]*PaymentAttempt, error)
-	GetLatestAttempt(ctx context.Context, paymentID string) (*PaymentAttempt, error)
 
 	// ListScopedByDestinationStatusGateway returns payments across all tenants and
 	// environments matching the given destination type, payment status, and gateway.
