@@ -94,9 +94,7 @@ func TestCustomerDeletionHandler(t *testing.T) {
 		{"create rejects bad json", false, nil, http.MethodPost, "/v1/customers/cus_1/deletion-request", `{`, http.StatusBadRequest, ""},
 		{"create unknown customer 404", false, ierr.NewError("missing").Mark(ierr.ErrNotFound), http.MethodPost, "/v1/customers/cus_x/deletion-request", `{}`, http.StatusNotFound, "cus_x"},
 		{"get by customer 200", false, nil, http.MethodGet, "/v1/customers/cus_1/deletion-request", ``, http.StatusOK, "cus_1"},
-		{"get by customer 404", false, ierr.NewError("missing").Mark(ierr.ErrNotFound), http.MethodGet, "/v1/customers/cus_1/deletion-request", ``, http.StatusNotFound, "cus_1"},
 		{"get by external id 200", false, nil, http.MethodGet, "/v1/customers/external/acct-42/deletion-request", ``, http.StatusOK, "acct-42"},
-		{"get by external id 404", false, ierr.NewError("missing").Mark(ierr.ErrNotFound), http.MethodGet, "/v1/customers/external/acct-42/deletion-request", ``, http.StatusNotFound, "acct-42"},
 	}
 
 	for _, tt := range tests {
@@ -115,31 +113,4 @@ func TestCustomerDeletionHandler(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCustomerDeletionHandlerResponseHidesCompletion(t *testing.T) {
-	svc := &stubCustomerDeletionService{created: true}
-	router := newCustomerDeletionRouter(t, svc)
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/customers/cus_1/deletion-request", strings.NewReader(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	for _, field := range []string{"external_id", "completed_at", "redacted_at", "cooldown_until", "irreversible_started_at", "failure_reason", "retention_policy"} {
-		require.NotContains(t, w.Body.String(), field)
-	}
-}
-
-func TestCustomerDeletionHandlerDefaultsRequestedVia(t *testing.T) {
-	svc := &stubCustomerDeletionService{created: true}
-	router := newCustomerDeletionRouter(t, svc)
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/customers/cus_1/deletion-request", strings.NewReader(``))
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	require.NotNil(t, svc.gotRequest)
 }

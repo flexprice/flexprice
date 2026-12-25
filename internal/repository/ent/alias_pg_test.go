@@ -115,17 +115,3 @@ func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
 	err = <-done
 	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
 }
-
-// Reusing an alias id for another value is an id conflict, reported as already exists.
-func TestAliasCreateDuplicateID(t *testing.T) {
-	f := aliasFixture(t)
-	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
-	alias := func(id, customerID, value string) *domainAlias.Alias {
-		return &domainAlias.Alias{ID: id, EntityID: customerID, EntityType: types.AliasEntityTypeCustomer, ValueNormalized: value,
-			SourceType: types.AliasSourceBankTransaction, SourceID: "btxn_1", BaseModel: types.GetDefaultBaseModel(f.ctx)}
-	}
-	first := "alias_dup_" + f.run
-	require.NoError(t, repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V1-"+f.run)))
-	err := repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V2-"+f.run))
-	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
-}

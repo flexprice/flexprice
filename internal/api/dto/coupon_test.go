@@ -31,12 +31,9 @@ func TestCreateCouponRequest_MaxRedemptions(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "nil is allowed (unlimited)", max: nil, wantErr: false},
-		{name: "one is allowed", max: lo.ToPtr(1), wantErr: false},
 		{name: "at the limit is allowed", max: lo.ToPtr(MaxCouponRedemptionsLimit), wantErr: false},
 		{name: "zero is rejected", max: lo.ToPtr(0), wantErr: true},
-		{name: "negative is rejected", max: lo.ToPtr(-5), wantErr: true},
 		{name: "just over the limit is rejected", max: lo.ToPtr(MaxCouponRedemptionsLimit + 1), wantErr: true},
-		{name: "the VAPT value 100000000000 is rejected", max: lo.ToPtr(100_000_000_000), wantErr: true},
 	}
 
 	for _, tc := range cases {

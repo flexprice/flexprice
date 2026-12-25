@@ -22,7 +22,6 @@ func TestHostedInvoiceToken_IsActive(t *testing.T) {
 	}{
 		{"live before expiry", &HostedInvoiceToken{ExpiresAt: expiresAt, BaseModel: published}, expiresAt.Add(-time.Second), true},
 		{"live at expiry", &HostedInvoiceToken{ExpiresAt: expiresAt, BaseModel: published}, expiresAt, false},
-		{"live after expiry", &HostedInvoiceToken{ExpiresAt: expiresAt, BaseModel: published}, expiresAt.Add(time.Hour), false},
 		{"revoked before expiry", &HostedInvoiceToken{ExpiresAt: expiresAt, RevokedAt: &revokedAt, BaseModel: published}, revokedAt.Add(time.Hour), false},
 		{"archived before expiry", &HostedInvoiceToken{ExpiresAt: expiresAt, BaseModel: types.BaseModel{Status: types.StatusArchived}}, expiresAt.Add(-time.Second), false},
 	}

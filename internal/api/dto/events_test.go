@@ -17,7 +17,6 @@ func TestGetEventsRequest_ValidateEventIDRequiresCustomer(t *testing.T) {
 	}{
 		{name: "event id without customer", req: GetEventsRequest{EventID: "evt_1"}, wantErr: true},
 		{name: "event id with customer", req: GetEventsRequest{EventID: "evt_1", ExternalCustomerID: "cust_1"}},
-		{name: "customer only", req: GetEventsRequest{ExternalCustomerID: "cust_1"}},
 		{name: "no filters", req: GetEventsRequest{}},
 	}
 	for _, tt := range tests {

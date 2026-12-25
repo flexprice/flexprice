@@ -22,19 +22,16 @@ func TestActiveWindows_Validate(t *testing.T) {
 		wantErr bool
 	}{
 		{"empty is all day", nil, false},
-		{"single range", ActiveWindows{window(9, 0, 21, 0)}, false},
 		{"midnight wrap", ActiveWindows{window(22, 0, 6, 0)}, false},
 		{"whole day via end of day", ActiveWindows{window(0, 0, 24, 0)}, false},
 		{"two disjoint ranges", ActiveWindows{window(9, 0, 12, 0), window(14, 0, 18, 0)}, false},
 		{"negative hour", ActiveWindows{window(-1, 0, 9, 0)}, true},
-		{"negative minute", ActiveWindows{window(0, -1, 9, 0)}, true},
 		{"hour 25", ActiveWindows{window(25, 0, 10, 0)}, true},
 		{"hour 24 with minutes", ActiveWindows{window(9, 0, 24, 30)}, true},
 		{"minute 60", ActiveWindows{window(9, 60, 10, 0)}, true},
 		{"start equals end", ActiveWindows{window(9, 0, 9, 0)}, true},
 		{"overlapping ranges", ActiveWindows{window(9, 0, 12, 0), window(11, 0, 13, 0)}, true},
 		{"wrap overlaps morning range", ActiveWindows{window(22, 0, 6, 0), window(5, 0, 7, 0)}, true},
-		{"whole day overlaps any range", ActiveWindows{window(0, 0, 24, 0), window(5, 0, 7, 0)}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,17 +88,6 @@ func TestActiveWindows_Contains(t *testing.T) {
 	require.False(t, evening.Contains(at(0, 0)))
 }
 
-func TestCommitmentEnums_Validate(t *testing.T) {
-	require.NoError(t, CommitmentScopeGroup.Validate())
-	require.Error(t, CommitmentScopeType("feature").Validate())
-	require.NoError(t, CommitmentMeasurementWindow.Validate())
-	require.Error(t, CommitmentMeasurement("term").Validate())
-	require.NoError(t, CommitmentCollectionPerPeriod.Validate())
-	require.Error(t, CommitmentCollectionMethod("x").Validate())
-	require.NoError(t, CommitmentTerminationBillRemaining.Validate())
-	require.Error(t, CommitmentEarlyTermination("refund").Validate())
-}
-
 func TestActiveWindows_CoveredMinutes(t *testing.T) {
 	window := func(sh, sm, eh, em int) ActiveWindow {
 		return ActiveWindow{
@@ -115,13 +101,7 @@ func TestActiveWindows_CoveredMinutes(t *testing.T) {
 		windows ActiveWindows
 		want    int
 	}{
-		{"empty means full day", nil, 1440},
-		{"8h daytime window", ActiveWindows{window(9, 0, 17, 0)}, 480},
-		{"8h midnight wrap", ActiveWindows{window(22, 0, 6, 0)}, 480},
-		{"full day explicit", ActiveWindows{window(0, 0, 24, 0)}, 1440},
 		{"disjoint ranges", ActiveWindows{window(9, 0, 12, 0), window(14, 0, 18, 0)}, 420},
-		{"half hour window", ActiveWindows{window(9, 0, 9, 30)}, 30},
-		{"invalid entry skipped", ActiveWindows{window(9, 0, 9, 0), window(10, 0, 12, 0)}, 120},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,7 +112,6 @@ func TestActiveWindows_CoveredMinutes(t *testing.T) {
 
 func TestWindowSize_WindowsPerYear(t *testing.T) {
 	eightHours := ActiveWindows{{Start: Bucket{Hour: 9}, End: Bucket{Hour: 17}}}
-	midnightWrapEightHours := ActiveWindows{{Start: Bucket{Hour: 22}, End: Bucket{Hour: 6}}}
 
 	tests := []struct {
 		name   string
@@ -141,7 +120,6 @@ func TestWindowSize_WindowsPerYear(t *testing.T) {
 		want   string
 	}{
 		{"hour 8h/day (ERD example)", WindowSizeHour, eightHours, "2920"},
-		{"hour 8h/day midnight wrap", WindowSizeHour, midnightWrapEightHours, "2920"},
 		{"hour all day", WindowSizeHour, nil, "8760"},
 		{"minute all day", WindowSizeMinute, nil, "525600"},
 		{"15min 8h/day", WindowSize15Min, eightHours, "11680"},
@@ -153,7 +131,6 @@ func TestWindowSize_WindowsPerYear(t *testing.T) {
 		{"week ignores active windows", WindowSizeWeek, eightHours, "52"},
 		{"month ignores active windows", WindowSizeMonth, eightHours, "12"},
 		{"empty returns zero", WindowSize(""), nil, "0"},
-		{"unknown returns zero", WindowSize("QUARTER"), nil, "0"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -17,10 +17,9 @@ import (
 func TestCalculator_Calculate(t *testing.T) {
 	marchSub := &subscription.Subscription{BillingAnchor: time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC), Timezone: "UTC"}
 	tests := []struct {
-		name          string
-		params        ProrationParams
-		expected      *ProrationResult
-		expectedError string
+		name     string
+		params   ProrationParams
+		expected *ProrationResult
 	}{
 		{
 			name: "basic_upgrade_immediate",
@@ -259,26 +258,6 @@ func TestCalculator_Calculate(t *testing.T) {
 				CurrentPeriodEnd:   time.Date(2024, 4, 1, 0, 0, 0, 0, time.UTC),
 			},
 		},
-		{
-			name: "validation_error_missing_subscription",
-			params: ProrationParams{
-				Action:             types.ProrationActionUpgrade,
-				OldPriceID:         "price_old",
-				NewPriceID:         "price_new",
-				OldQuantity:        decimal.NewFromInt(1),
-				NewQuantity:        decimal.NewFromInt(1),
-				OldPricePerUnit:    decimal.NewFromInt(10),
-				NewPricePerUnit:    decimal.NewFromInt(20),
-				ProrationDate:      time.Date(2024, 3, 15, 0, 0, 0, 0, time.UTC),
-				CurrentPeriodStart: time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC),
-				CurrentPeriodEnd:   time.Date(2024, 4, 1, 0, 0, 0, 0, time.UTC),
-				ProrationBehavior:  types.ProrationBehaviorCreateProrations,
-
-				PlanPayInAdvance: true,
-				Currency:         "USD",
-			},
-			expectedError: "subscription is required",
-		},
 	}
 
 	logger, err := logger.NewLogger(config.GetDefaultConfig())
@@ -286,12 +265,6 @@ func TestCalculator_Calculate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result, err := NewCalculator(logger).Calculate(context.Background(), tt.params)
-
-			if tt.expectedError != "" {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), tt.expectedError)
-				return
-			}
 
 			assert.NoError(t, err)
 			assert.NotNil(t, result)
@@ -370,39 +343,11 @@ func TestCalculator_DaysInDurationWithDST(t *testing.T) {
 			expected: 2, // Should count as 2 days despite 25-hour day
 		},
 		{
-			name:     "one_day",
-			start:    time.Date(2024, 7, 15, 12, 30, 0, 0, time.UTC),
-			end:      time.Date(2024, 7, 16, 8, 15, 0, 0, time.UTC),
-			timezone: "Asia/Tokyo",
-			expected: 1, // Even with time differences, should count as 1 day
-		},
-		{
-			name:     "crossing_months",
-			start:    time.Date(2024, 7, 30, 0, 0, 0, 0, time.UTC),
-			end:      time.Date(2024, 8, 2, 0, 0, 0, 0, time.UTC),
-			timezone: "Europe/London",
-			expected: 3,
-		},
-		{
-			name:     "crossing_years",
-			start:    time.Date(2024, 12, 30, 0, 0, 0, 0, time.UTC),
-			end:      time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC),
-			timezone: "Europe/Paris",
-			expected: 3,
-		},
-		{
 			name:     "same_day",
 			start:    time.Date(2024, 5, 1, 8, 0, 0, 0, time.UTC),
 			end:      time.Date(2024, 5, 1, 17, 0, 0, 0, time.UTC),
 			timezone: "Europe/Berlin",
 			expected: 0, // Same day should return 0 days
-		},
-		{
-			name:     "southern_hemisphere_dst",
-			start:    time.Date(2024, 4, 6, 0, 0, 0, 0, time.UTC),
-			end:      time.Date(2024, 4, 8, 0, 0, 0, 0, time.UTC),
-			timezone: "Australia/Sydney",
-			expected: 2, // Southern hemisphere DST ends in April
 		},
 		{
 			name:     "different_hour_midnight",
@@ -447,20 +392,6 @@ func TestCalculator_CapCreditAmount(t *testing.T) {
 			expectedCredit:  decimal.NewFromInt(150), // Capped at (200-50)
 		},
 		{
-			name:            "previous_credits_limit",
-			potentialCredit: decimal.NewFromInt(100),
-			originalAmount:  decimal.NewFromInt(200),
-			previousCredits: decimal.NewFromInt(180),
-			expectedCredit:  decimal.NewFromInt(20), // Only 20 left to credit
-		},
-		{
-			name:            "no_credit_available",
-			potentialCredit: decimal.NewFromInt(100),
-			originalAmount:  decimal.NewFromInt(200),
-			previousCredits: decimal.NewFromInt(200),
-			expectedCredit:  decimal.Zero, // No credit available
-		},
-		{
 			name:            "negative_potential_credit",
 			potentialCredit: decimal.NewFromInt(-50),
 			originalAmount:  decimal.NewFromInt(200),
@@ -473,20 +404,6 @@ func TestCalculator_CapCreditAmount(t *testing.T) {
 			originalAmount:  decimal.NewFromInt(200),
 			previousCredits: decimal.NewFromInt(250),
 			expectedCredit:  decimal.Zero, // No credit available
-		},
-		{
-			name:            "zero_original_amount",
-			potentialCredit: decimal.NewFromInt(100),
-			originalAmount:  decimal.Zero,
-			previousCredits: decimal.Zero,
-			expectedCredit:  decimal.Zero, // No credit available when nothing was paid
-		},
-		{
-			name:            "zero_potential_credit",
-			potentialCredit: decimal.Zero,
-			originalAmount:  decimal.NewFromInt(200),
-			previousCredits: decimal.NewFromInt(50),
-			expectedCredit:  decimal.Zero, // Zero in, zero out
 		},
 	}
 

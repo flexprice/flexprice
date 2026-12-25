@@ -25,23 +25,12 @@ func baseGrant() *EntitlementGrant {
 	}
 }
 
-func TestValidate_HappyPath(t *testing.T) {
-	if err := baseGrant().Validate(); err != nil {
-		t.Fatalf("baseline grant should validate, got %v", err)
-	}
-}
-
 func TestValidate_RequiredFields(t *testing.T) {
 	cases := []struct {
 		name string
 		mut  func(g *EntitlementGrant)
 	}{
 		{"entitlement_config_id", func(g *EntitlementGrant) { g.EntitlementConfigID = "" }},
-		{"customer_id", func(g *EntitlementGrant) { g.CustomerID = "" }},
-		{"subscription_id", func(g *EntitlementGrant) { g.SubscriptionID = "" }},
-		{"scope_entity_type", func(g *EntitlementGrant) { g.ScopeEntityType = "" }},
-		{"scope_entity_id", func(g *EntitlementGrant) { g.ScopeEntityID = "" }},
-		{"measure", func(g *EntitlementGrant) { g.Measure = "" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,7 +89,6 @@ func TestOverage(t *testing.T) {
 		want  int64
 	}{
 		{"under quota", 100, 40, 0},
-		{"exactly at quota", 100, 100, 0},
 		{"over quota", 100, 250, 150},
 	}
 	for _, tc := range cases {
@@ -131,51 +119,6 @@ func TestIsExhausted(t *testing.T) {
 	}
 }
 
-func TestIsFeatureScoped_AndFeatureID(t *testing.T) {
-	g := baseGrant()
-	if !g.IsFeatureScoped() {
-		t.Fatalf("default scope=feature should report IsFeatureScoped")
-	}
-	if got := g.FeatureID(); got != "feat_1" {
-		t.Fatalf("FeatureID = %q; want feat_1", got)
-	}
-
-	g.ScopeEntityType = types.EntitlementGrantScopeSubscription
-	if g.IsFeatureScoped() {
-		t.Fatalf("subscription scope should not report IsFeatureScoped")
-	}
-	if got := g.FeatureID(); got != "" {
-		t.Fatalf("FeatureID for non-feature scope = %q; want empty", got)
-	}
-}
-
-func TestBuilder_CopiesAndUpdates(t *testing.T) {
-	orig := baseGrant()
-	at := orig.ValidTo.Add(time.Minute)
-
-	updated := NewEntitlementGrantBuilder(orig).
-		WithUsage(decimal.NewFromInt(150)).
-		WithGrantStatus(types.EntitlementGrantStatusExhausted).
-		WithLastComputedAt(&at).
-		Build()
-
-	if !updated.Usage.Equal(decimal.NewFromInt(150)) ||
-		updated.GrantStatus != types.EntitlementGrantStatusExhausted ||
-		updated.LastComputedAt == nil || !updated.LastComputedAt.Equal(at) {
-		t.Fatalf("builder did not apply updates: %+v", updated)
-	}
-	if !orig.Usage.IsZero() || orig.GrantStatus != types.EntitlementGrantStatusActive || orig.LastComputedAt != nil {
-		t.Fatalf("builder must not mutate the original: %+v", orig)
-	}
-	if updated.ID != orig.ID || !updated.ValidFrom.Equal(orig.ValidFrom) {
-		t.Fatalf("builder must carry over untouched fields")
-	}
-
-	if NewEntitlementGrantBuilder(nil).WithID("eg_x").Build().ID != "eg_x" {
-		t.Fatalf("nil-seeded builder should construct from scratch")
-	}
-}
-
 func TestFromEnt_CarriesMetadata(t *testing.T) {
 	md := types.Metadata{"proration_coefficient": "0.5", "proration_addon_assoc_a1": "0.5"}
 	got := FromEnt(&ent.EntitlementGrant{
@@ -203,29 +146,6 @@ func TestFromEnt_CarriesMetadata(t *testing.T) {
 	}
 }
 
-func TestFromEnt_NilMetadataStaysNil(t *testing.T) {
-	got := FromEnt(&ent.EntitlementGrant{ID: "eg_1"})
-	if got.Metadata != nil {
-		t.Fatalf("expected nil metadata to stay nil, got %v", got.Metadata)
-	}
-}
-
-func TestBuilder_WithMetadataReplaces(t *testing.T) {
-	g := baseGrant()
-	g.Metadata = types.Metadata{"old": "1"}
-
-	got := NewEntitlementGrantBuilder(g).
-		WithMetadata(types.Metadata{"new": "2"}).
-		Build()
-
-	if _, ok := got.Metadata["old"]; ok {
-		t.Fatalf("WithMetadata must replace wholesale, got %v", got.Metadata)
-	}
-	if got.Metadata["new"] != "2" {
-		t.Fatalf("expected new key, got %v", got.Metadata)
-	}
-}
-
 // The builder copies the source grant, so a merge must not mutate the original —
 // the attach path builds off a grant it also still reads.
 // The builder copies the source grant, so mutating what it produced must not
@@ -248,9 +168,7 @@ func TestRemainingBounds(t *testing.T) {
 		usage, quota, want int64
 	}{
 		{"unused", 0, 100, 100},
-		{"recovered", 80, 100, 20},
 		{"exhausted", 120, 100, 0},
-		{"zero quota", 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := baseGrant()

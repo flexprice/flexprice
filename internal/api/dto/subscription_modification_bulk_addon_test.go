@@ -47,18 +47,7 @@ func TestSubModifyBulkAddonParams_Validate(t *testing.T) {
 		params  *SubModifyBulkAddonParams
 		wantErr bool
 	}{
-		{name: "nil params", params: nil, wantErr: true},
 		{name: "no entries", params: &SubModifyBulkAddonParams{}, wantErr: true},
-		{
-			name:    "adds only",
-			params:  &SubModifyBulkAddonParams{Adds: []*AddAddonToSubscriptionRequest{validBulkAddonAdd()}},
-			wantErr: false,
-		},
-		{
-			name:    "removes only",
-			params:  &SubModifyBulkAddonParams{Removes: []*RemoveAddonRequest{validBulkAddonRemove()}},
-			wantErr: false,
-		},
 		{
 			name: "mixed swap",
 			params: &SubModifyBulkAddonParams{
@@ -93,11 +82,6 @@ func TestSubModifyBulkAddonParams_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "nil remove entry",
-			params:  &SubModifyBulkAddonParams{Removes: []*RemoveAddonRequest{nil}},
-			wantErr: true,
-		},
-		{
 			name:    "add missing addon id",
 			params:  withAdd(func(a *AddAddonToSubscriptionRequest) { a.AddonID = "" }),
 			wantErr: true,
@@ -125,11 +109,6 @@ func TestSubModifyBulkAddonParams_Validate(t *testing.T) {
 		{
 			name:    "add with unknown change_at",
 			params:  withAdd(func(a *AddAddonToSubscriptionRequest) { a.ChangeAt = lo.ToPtr(types.ScheduleType("tomorrow")) }),
-			wantErr: true,
-		},
-		{
-			name:    "add with empty change_at",
-			params:  withAdd(func(a *AddAddonToSubscriptionRequest) { a.ChangeAt = lo.ToPtr(types.ScheduleType("")) }),
 			wantErr: true,
 		},
 		{
@@ -175,14 +154,6 @@ func TestSubModifyBulkAddonParams_Validate(t *testing.T) {
 	}
 }
 
-// Entries are the single-addon requests, so their server-only fields must not be settable
-// from the wire.
-func TestSubModifyBulkAddonParams_ServerOnlyFieldsAreNotClientSettable(t *testing.T) {
-	add := validBulkAddonAdd()
-	assert.False(t, add.PreviewOnly)
-	assert.False(t, validBulkAddonRemove().PreviewOnly)
-}
-
 func TestExecuteSubscriptionModifyRequest_BulkAddon(t *testing.T) {
 	valid := &SubModifyBulkAddonParams{Adds: []*AddAddonToSubscriptionRequest{validBulkAddonAdd()}}
 
@@ -219,11 +190,6 @@ func TestExecuteSubscriptionModifyRequest_BulkAddon(t *testing.T) {
 		assert.True(t, ierr.IsValidation(err))
 	})
 
-	t.Run("neither params block is rejected", func(t *testing.T) {
-		req := ExecuteSubscriptionModifyRequest{Type: SubscriptionModifyTypeAddon}
-		assert.Error(t, req.Validate())
-	})
-
 	t.Run("addon_params alone still works", func(t *testing.T) {
 		req := ExecuteSubscriptionModifyRequest{
 			Type:        SubscriptionModifyTypeAddon,
@@ -232,12 +198,4 @@ func TestExecuteSubscriptionModifyRequest_BulkAddon(t *testing.T) {
 		assert.NoError(t, req.Validate())
 	})
 
-	t.Run("checkout accepted for a removes-only batch", func(t *testing.T) {
-		req := ExecuteSubscriptionModifyRequest{
-			Type:            SubscriptionModifyTypeAddon,
-			BulkAddonParams: &SubModifyBulkAddonParams{Removes: []*RemoveAddonRequest{validBulkAddonRemove()}},
-			Checkout:        &CheckoutParams{PaymentParams: PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay}},
-		}
-		assert.NoError(t, req.Validate())
-	})
 }

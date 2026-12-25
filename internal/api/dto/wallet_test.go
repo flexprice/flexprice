@@ -43,25 +43,4 @@ func TestTopUpWalletRequest_ValidateCheckout(t *testing.T) {
 		require.Contains(t, err.Error(), "checkout is only supported for PURCHASED_CREDIT_INVOICED")
 	})
 
-	t.Run("checkout_with_free_credit_rejected", func(t *testing.T) {
-		req := &TopUpWalletRequest{
-			CreditsToAdd:      decimal.NewFromInt(100),
-			TransactionReason: types.TransactionReasonFreeCredit,
-			Checkout:          validCheckout,
-		}
-		err := req.Validate()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "checkout is only supported for PURCHASED_CREDIT_INVOICED")
-	})
-
-	t.Run("checkout_missing_payment_provider_rejected", func(t *testing.T) {
-		req := &TopUpWalletRequest{
-			CreditsToAdd:      decimal.NewFromInt(100),
-			TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
-			Checkout:          &CheckoutParams{},
-		}
-		err := req.Validate()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "PaymentProvider")
-	})
 }

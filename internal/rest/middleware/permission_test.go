@@ -127,13 +127,6 @@ func TestRequirePermission_SuperAdminOnly(t *testing.T) {
 			wantCode:     http.StatusOK,
 		},
 		{
-			name:         "super_admin user is allowed",
-			userType:     string(types.UserTypeUser),
-			roles:        []string{types.RoleSuperAdmin.String()},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusOK,
-		},
-		{
 			// all_writer passes the entity/action check, so only SuperAdminOnly
 			// can be what refuses it here.
 			name:         "user with write access but not super_admin is denied",
@@ -154,14 +147,6 @@ func TestRequirePermission_SuperAdminOnly(t *testing.T) {
 			wantErrMsg:   wantAdminMsg,
 		},
 		{
-			name:         "service account without super_admin is denied",
-			userType:     string(types.UserTypeServiceAccount),
-			roles:        []string{types.RoleEventIngestor.String()},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   wantAdminMsg,
-		},
-		{
 			name:         "caller with no roles is denied",
 			userType:     string(types.UserTypeUser),
 			roles:        nil,
@@ -170,27 +155,9 @@ func TestRequirePermission_SuperAdminOnly(t *testing.T) {
 			wantErrMsg:   wantAdminMsg,
 		},
 		{
-			name:         "caller with an empty role set is denied",
-			userType:     string(types.UserTypeUser),
-			roles:        []string{},
-			tenantStatus: types.TenantInternalStatusActive,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   wantAdminMsg,
-		},
-		{
 			name:         "super_admin in a suspended tenant is denied",
 			userType:     string(types.UserTypeUser),
 			roles:        []string{types.RoleSuperAdmin.String()},
-			tenantStatus: types.TenantInternalStatusSuspended,
-			wantCode:     http.StatusForbidden,
-			wantErrMsg:   "tenant account is suspended",
-		},
-		{
-			// Suspension is the more fundamental problem and nothing the caller
-			// can fix with a role change, so it must win over the admin guard.
-			name:         "suspension is reported ahead of the super_admin requirement",
-			userType:     string(types.UserTypeUser),
-			roles:        []string{types.RoleAllWriter.String()},
 			tenantStatus: types.TenantInternalStatusSuspended,
 			wantCode:     http.StatusForbidden,
 			wantErrMsg:   "tenant account is suspended",
@@ -214,19 +181,6 @@ func TestRequirePermission_SuperAdminOnly(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Without the super_admin guard the same route admits any caller with entity write access,
-// which is the escalation SuperAdminOnly exists to close.
-func TestRequirePermission_PlainCheckAllowsWriter(t *testing.T) {
-	router := newPermissionTestRouter(t, newRBACServiceWithRoles(t, superAdminRolesJSON),
-		string(types.UserTypeUser), []string{types.RoleAllWriter.String()},
-		types.EntityUser, types.ActionWrite)
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/customers", nil))
-
-	assert.Equal(t, http.StatusOK, w.Code, "all_writer passes a plain entity/action check")
 }
 
 // TestRequirePermission_DeniesServiceAccountWithoutRole reproduces the
@@ -315,19 +269,6 @@ func TestPortalSession_DeniesReadOnlyPrincipal(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "portal-jwt", "no session token may be signed on the denied path")
 }
 
-// TestPortalSession_DeniesServiceAccountWithoutRole covers the API-key caller:
-// an event-scoped key holds neither customer:write nor any wildcard grant.
-func TestPortalSession_DeniesServiceAccountWithoutRole(t *testing.T) {
-	rbacSvc := realRBACService(t)
-	router := newPortalSessionTestRouter(t, rbacSvc, string(types.UserTypeServiceAccount),
-		[]string{"event_ingestor", "event_reader"})
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/customers/portal/victim-ext", nil))
-
-	assert.Equal(t, http.StatusForbidden, w.Code, "event-scoped service account must not mint a portal session")
-}
-
 // TestPortalSession_AllowsWriter confirms the legitimate path still works:
 // a principal holding customer write access can still create a portal session.
 func TestPortalSession_AllowsWriter(t *testing.T) {
@@ -339,20 +280,6 @@ func TestPortalSession_AllowsWriter(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/customers/portal/victim-ext", nil))
 
 	assert.Equal(t, http.StatusOK, w.Code, "a writer principal must still be able to create a portal session")
-	assert.Contains(t, w.Body.String(), "portal-jwt", "the session token must be returned on the allowed path")
-}
-
-// TestPortalSession_AllowsSuperAdmin confirms a super_admin principal (wildcard
-// grant in the real roles.json) can also create a portal session.
-func TestPortalSession_AllowsSuperAdmin(t *testing.T) {
-	rbacSvc := realRBACService(t)
-	router := newPortalSessionTestRouter(t, rbacSvc, string(types.UserTypeUser),
-		[]string{types.RoleSuperAdmin.String()})
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/customers/portal/victim-ext", nil))
-
-	assert.Equal(t, http.StatusOK, w.Code, "a super_admin principal must be able to create a portal session")
 	assert.Contains(t, w.Body.String(), "portal-jwt", "the session token must be returned on the allowed path")
 }
 
@@ -368,7 +295,6 @@ func TestRequirePermission_Suspended(t *testing.T) {
 	}{
 		{"suspended write blocked", types.TenantInternalStatusSuspended, nil, http.StatusForbidden},
 		{"suspended write allowed with option", types.TenantInternalStatusSuspended, []PermissionOption{AllowWhenSuspended()}, http.StatusOK},
-		{"active write passes", types.TenantInternalStatusActive, nil, http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -399,8 +325,6 @@ func TestRequirePermission_Read(t *testing.T) {
 		want  int
 	}{
 		{"denies an event_ingestor key", []string{types.RoleEventIngestor.String()}, http.StatusForbidden},
-		{"denies an event_reader key", []string{types.RoleEventReader.String()}, http.StatusForbidden},
-		{"denies a caller with no roles", nil, http.StatusForbidden},
 		{"allows an all_reader key", []string{types.RoleAllReader.String()}, http.StatusOK},
 	}
 

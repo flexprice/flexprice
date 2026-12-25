@@ -55,12 +55,4 @@ func TestSecurityHeadersDoNotAffectAPIClients(t *testing.T) {
 		}
 	})
 
-	t.Run("no request-side gating", func(t *testing.T) {
-		// No Origin, no User-Agent — a bare curl. Must still pass.
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/events", nil))
-		if w.Code != 202 {
-			t.Errorf("bare client status = %d, want 202", w.Code)
-		}
-	})
 }

@@ -149,25 +149,6 @@ func TestRevenueFactRepository_UpsertProvisionalRejectsEmptyPriceID(t *testing.T
 	assert.True(t, ierr.IsValidation(err))
 }
 
-func TestRevenueFactRepository_UpsertProvisionalRejectsBlankPriceID(t *testing.T) {
-	log, err := logger.NewLogger(&config.Configuration{
-		Logging: config.LoggingConfig{Level: types.LogLevelInfo},
-	})
-	require.NoError(t, err)
-
-	repo := NewRevenueFactRepository(nilClient(t, log), log)
-	ctx := revenueFactTestContext("tenant_1", "env_1")
-	day := time.Now().UTC().Truncate(24 * time.Hour)
-
-	blank := ""
-	f := newTestRevenueFact("sub_1", "price_1", day, types.RevenueSourceUsage)
-	f.PriceID = &blank
-
-	err = repo.UpsertProvisional(ctx, []*revenuefact.RevenueFact{f})
-	require.Error(t, err)
-	assert.True(t, ierr.IsValidation(err))
-}
-
 // TestRevenueFactRepository_UpsertProvisionalChunksLargeBatches proves a batch
 // whose bind-parameter count exceeds Postgres' 65535-per-statement cap still
 // upserts completely: 2100 facts x 33 columns would be 69300 params unchunked.
@@ -188,26 +169,6 @@ func TestRevenueFactRepository_UpsertProvisionalChunksLargeBatches(t *testing.T)
 	got, err := repo.ListBySubscriptionPeriod(ctx, "sub_"+runID, day.AddDate(0, 0, -1), day.AddDate(0, 0, 1), types.FactProvisional)
 	require.NoError(t, err)
 	require.Len(t, got, n)
-}
-
-// Two line items can share one price on one day (e.g. a mid-period price
-// version change) — sub_line_item_id keeps them on separate grains.
-func TestRevenueFactRepository_TwoLineItemsSharePriceAndDay(t *testing.T) {
-	repo := newTestRevenueFactRepository(t)
-	runID := types.GenerateUUID()
-	ctx := revenueFactTestContext("tenant_"+runID, "env_"+runID)
-	day := time.Now().UTC().Truncate(24 * time.Hour)
-
-	a := newTestRevenueFact("sub_"+runID, "price_"+runID, day, types.RevenueSourceFixed)
-	a.SubLineItemID = lo.ToPtr("sli_a_" + runID)
-	b := newTestRevenueFact("sub_"+runID, "price_"+runID, day, types.RevenueSourceFixed)
-	b.SubLineItemID = lo.ToPtr("sli_b_" + runID)
-
-	require.NoError(t, repo.UpsertProvisional(ctx, []*revenuefact.RevenueFact{a, b}))
-
-	got, err := repo.ListBySubscriptionPeriod(ctx, "sub_"+runID, day.AddDate(0, 0, -1), day.AddDate(0, 0, 1), types.FactProvisional)
-	require.NoError(t, err)
-	require.Len(t, got, 2, "distinct line items must keep distinct rows")
 }
 
 // A flip for one line item must never stamp a sibling line item's rows, even

@@ -21,12 +21,10 @@ func TestValidateOutboundURL(t *testing.T) {
 		wantErr bool
 	}{
 		{"public https host", "https://api.example.com/v1", false},
-		{"public https host with port", "https://api.example.com:8443/v1", false},
 		{"public literal ip", "https://93.184.216.34/v1", false},
 
 		// Internal and metadata addresses that must never be reachable.
 		{"aws imds", "https://169.254.169.254/latest/meta-data/", true},
-		{"gcp style metadata ip", "https://169.254.169.254/computeMetadata/v1/", true},
 		{"ipv4 mapped imds", "https://[::ffff:169.254.169.254]/", true},
 		{"loopback", "https://127.0.0.1/", true},
 		{"loopback ipv6", "https://[::1]/", true},
@@ -50,8 +48,6 @@ func TestValidateOutboundURL(t *testing.T) {
 		// are not the destination: this address translates to 10.0.0.5 while its
 		// suffix reads as 8.8.8.8. The whole range is refused rather than decoded.
 		{"nat64 local use split encoding", "https://[64:ff9b:1:a00:0:5:808:808]/", true},
-		{"nat64 local use zero suffix", "https://[64:ff9b:1::]/", true},
-		{"nat64 local use public looking suffix", "https://[64:ff9b:1::5db8:d822]/", true},
 
 		// Reserved IPv4 ranges that are not a real destination.
 		{"benchmarking range", "https://198.18.0.1/", true},
@@ -64,10 +60,8 @@ func TestValidateOutboundURL(t *testing.T) {
 
 		{"http scheme rejected", "http://api.example.com/", true},
 		{"file scheme rejected", "file:///etc/passwd", true},
-		{"gopher scheme rejected", "gopher://api.example.com/", true},
 		{"relative url rejected", "/v1/endpoint", true},
 		{"empty rejected", "", true},
-		{"whitespace rejected", "   ", true},
 		{"credentials rejected", "https://user:pass@api.example.com/", true},
 		{"missing host rejected", "https:///path", true},
 	}

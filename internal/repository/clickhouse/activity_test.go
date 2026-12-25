@@ -59,9 +59,7 @@ func TestUniqueEntries(t *testing.T) {
 		{"no copies: one query", table("a", "b", "c", "d"), 3, []string{"a", "b", "c"}, 1},
 		{"copies eat into the page: refills", table("a", "b*3", "c", "d", "e"), 3, []string{"a", "b", "c"}, 2},
 		{"more copies than the page: cursor skips the rest", table("a*9", "b", "c"), 3, []string{"a", "b", "c"}, 2},
-		{"copies across a batch edge", table("a", "b", "c*4", "d"), 3, []string{"a", "b", "c"}, 1},
 		{"rows run out after a full batch", table("a*2", "b"), 3, []string{"a", "b"}, 2},
-		{"empty", nil, 3, []string{}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

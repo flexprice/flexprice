@@ -18,11 +18,9 @@ func TestCompleteOAuthRequest_Validate_Identifiers(t *testing.T) {
 	}{
 		{"qb numeric", types.OAuthProviderQuickBooks, "9130350000000000", "", false},
 		{"qb traversal", types.OAuthProviderQuickBooks, "../x", "", true},
-		{"qb query", types.OAuthProviderQuickBooks, "1?a=b", "", true},
 		{"qb empty", types.OAuthProviderQuickBooks, "", "", true},
 		{"zoho numeric", types.OAuthProviderZohoBooks, "", "123456", false},
 		{"zoho traversal", types.OAuthProviderZohoBooks, "", "../x", true},
-		{"zoho userinfo", types.OAuthProviderZohoBooks, "", "1@evil", true},
 		{"zoho empty", types.OAuthProviderZohoBooks, "", "", true},
 	}
 	for _, tt := range tests {

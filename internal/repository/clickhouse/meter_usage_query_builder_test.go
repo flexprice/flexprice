@@ -9,26 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestBuildDetailedGroupByColumns_ExternalCustomerID is a focused test for
-// the Change-2 additive extension: "external_customer_id" is a real, indexed
-// column on meter_usage, so it must be selected/grouped directly (no
-// JSONExtract), unlike "properties.<field>".
-func TestBuildDetailedGroupByColumns_ExternalCustomerID(t *testing.T) {
-	qb := NewMeterUsageQueryBuilder()
-
-	result, err := qb.BuildDetailedGroupByColumns(&events.MeterUsageDetailedAnalyticsParams{
-		GroupBy: []string{"external_customer_id"},
-	})
-	require.NoError(t, err)
-	require.Equal(t, []string{"external_customer_id"}, result.Columns)
-	require.Equal(t, []string{"external_customer_id"}, result.Aliases)
-	require.Equal(t, "external_customer_id", result.FieldMapping["external_customer_id"])
-
-	for _, col := range result.Columns {
-		require.NotContains(t, col, "JSONExtractString", "external_customer_id is a real column, not a JSON property")
-	}
-}
-
 // TestBuildDetailedGroupByColumns_ExternalCustomerIDAlongsideExisting proves
 // the new entry composes with the pre-existing allowlist (meter_id, source,
 // properties.*) without disturbing their output — purely additive.

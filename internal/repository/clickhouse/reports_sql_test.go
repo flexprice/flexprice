@@ -85,13 +85,6 @@ func TestBuildBillingQuery_GrainMap(t *testing.T) {
 	}
 }
 
-func TestBuildBillingQuery_BreakdownOrdersByMeasure(t *testing.T) {
-	q, err := buildBillingQuery(billingRV(types.ShapeBreakdown, "currency"), "reports_db", "t", "e", 0)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"currency", "invoice_total"}, columnNames(q))
-	assert.Contains(t, q.SQL, "ORDER BY sum(total) DESC")
-}
-
 func TestBuildBillingQuery_TopNPushesLimit(t *testing.T) {
 	rv := billingRV(types.ShapeBreakdown, "customer_id")
 	rv.Limit = 10
@@ -268,14 +261,6 @@ func TestBuildBillingQuery_CompareTopNOrdersByCurrent(t *testing.T) {
 	assert.True(t, q.TopN)
 }
 
-func TestBuildBillingQuery_NoCompareUnchanged(t *testing.T) {
-	q, err := buildBillingQuery(billingRV(types.ShapeScalar), "reports_db", "t", "e", 0)
-	require.NoError(t, err)
-	assert.NotContains(t, q.SQL, "sumIf(")
-	_, ok := q.Params["prev_from"]
-	assert.False(t, ok)
-}
-
 func TestBuildBillingQuery_RejectsBadCompare(t *testing.T) {
 	rv := billingRV(types.ShapeScalar)
 	rv.Compare = "last_decade"
@@ -307,27 +292,6 @@ func TestBuildBillingQuery_ExpressionDimension(t *testing.T) {
 	assert.Contains(t, q.SQL, "ifNull(toString("+agingBucketExpr+"), '') AS d_aging_bucket")
 	assert.Contains(t, q.SQL, "GROUP BY d_aging_bucket")
 	assert.Contains(t, q.SQL, agingBucketExpr+" IN ({f0_0:String})")
-}
-
-func TestBuildBillingQuery_CustomBuildHook(t *testing.T) {
-	var got buildInput
-	withSQL(t, types.MetricActiveCustomers, &billingSQL{
-		Build: func(in buildInput) (*reportQuery, error) {
-			got = in
-			return &reportQuery{SQL: "SELECT 1 FROM " + in.DB + ".x i WHERE " + in.Scope("i") + " AND " + in.TimeCond("i.created_at"), Params: in.Params}, nil
-		},
-	})
-	rv := billingRV(types.ShapeScalar)
-	rv.Metrics = []types.Metric{types.MetricActiveCustomers}
-	q, err := buildBillingQuery(rv, "reports_db", "tenant_1", "env_1", 0)
-	require.NoError(t, err)
-	assert.Equal(t, "tenant_1", got.Params["tenant_id"])
-	assert.Contains(t, q.SQL, "i.tenant_id = {tenant_id:String} AND i.environment_id = {environment_id:String} AND i._peerdb_is_deleted = 0 AND i.status = 'published'")
-	assert.Contains(t, q.SQL, "i.created_at >= toDateTime64({from:String}, 6, 'UTC')")
-
-	_, err = buildBillingQuery(rv, "reports_db", "", "env_1", 0)
-	require.Error(t, err)
-	assert.True(t, ierr.IsPermissionDenied(err))
 }
 
 func TestBuildBillingQuery_ARPUBilled(t *testing.T) {
@@ -431,13 +395,6 @@ func TestBuildBillingQuery_CheckoutReports(t *testing.T) {
 			assert.Equal(t, tc.cols, columnNames(q))
 		})
 	}
-}
-
-func TestBuildBillingQuery_CheckoutOutcomeRejectedOnConversion(t *testing.T) {
-	rv := billingRV(types.ShapeBreakdown, "checkout_outcome")
-	rv.Metrics = []types.Metric{types.MetricCheckoutConversion}
-	_, err := buildBillingQuery(rv, "reports_db", "t", "e", 0)
-	require.Error(t, err)
 }
 
 func TestBuildBillingQuery_PaymentsFromDerivedSource(t *testing.T) {

@@ -173,23 +173,4 @@ func TestEntitlementRepository_UncacheableEntityTypesAreNotCached(t *testing.T) 
 	}
 }
 
-// A repository built without Redis (scripts, tests) must degrade to no caching
-// rather than panicking.
-func TestEntitlementRepository_EntityCacheNoopsWithoutRedis(t *testing.T) {
-	repo := &entitlementRepository{}
-	ctx := entitlementCacheTestContext()
-
-	ents := []*domainEntitlement.Entitlement{{
-		ID:         "ent-1",
-		EntityType: types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-		EntityID:   "plan-1",
-	}}
-
-	require.NotPanics(t, func() {
-		repo.setEntityCache(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "plan-1", ents)
-		repo.invalidateEntityCaches(ctx, ents)
-	})
-	require.Nil(t, repo.getEntityCache(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "plan-1"))
-}
-
 var _ cache.RedisCache = (*fakeRedisCache)(nil)

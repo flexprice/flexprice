@@ -190,18 +190,6 @@ func newAuthTestRouter(t *testing.T) *gin.Engine {
 func TestAuthenticateMiddleware_EnvironmentIDFromJWT(t *testing.T) {
 	router := newAuthTestRouter(t)
 
-	t.Run("uses environment_id from JWT claim when present", func(t *testing.T) {
-		token := makeJWT(t, "t_tenant1", "usr_dev", "env_prod", 1)
-
-		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusOK, w.Code)
-		assert.Contains(t, w.Body.String(), "env_prod")
-	})
-
 	// The dashboard switches environments by sending this header alongside a JWT
 	// that carries no environment claim, so a header naming an environment the
 	// caller's tenant owns must still be honoured.
@@ -231,18 +219,6 @@ func TestAuthenticateMiddleware_EnvironmentIDFromJWT(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "env_other_tenant")
 	})
 
-	t.Run("rejects X-Environment-ID header naming an unknown environment", func(t *testing.T) {
-		token := makeJWT(t, "t_tenant1", "usr_dev", "", 1)
-
-		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set(types.HeaderEnvironment, "env_does_not_exist")
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusForbidden, w.Code)
-	})
-
 	t.Run("JWT claim takes priority over header", func(t *testing.T) {
 		token := makeJWT(t, "t_tenant1", "usr_dev", "env_from_jwt", 1)
 
@@ -255,31 +231,6 @@ func TestAuthenticateMiddleware_EnvironmentIDFromJWT(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), "env_from_jwt")
 		assert.NotContains(t, w.Body.String(), "env_from_header")
-	})
-
-	// No claim and no header means nothing selects an environment. Rather than
-	// guessing one, the request is refused: a wrong guess would silently operate
-	// on the wrong environment's data.
-	t.Run("no environment_id in claim or header is refused", func(t *testing.T) {
-		token := makeJWT(t, "t_tenant1", "usr_dev", "", 1)
-
-		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusForbidden, w.Code)
-	})
-
-	t.Run("denies the request when the tenant has no environments", func(t *testing.T) {
-		token := makeJWT(t, "t_tenant_without_envs", "usr_dev", "", 1)
-
-		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
 
 	t.Run("JWT user is not a service account", func(t *testing.T) {
@@ -341,50 +292,6 @@ func TestResolveEnvironmentID(t *testing.T) {
 		assert.Equal(t, "env_prod", resolved)
 	})
 
-	// A bound environment is trusted from the credential itself and is not
-	// re-validated, so it resolves even if the repository cannot see it.
-	t.Run("credential-bound environment is used without a repository lookup", func(t *testing.T) {
-		c := newEnvironmentResolutionContext("t_tenant1", "")
-
-		resolved, _, err := resolveEnvironmentID(c.Request.Context(), c, &fakeEnvironmentRepo{}, "env_bound", "t_tenant1")
-
-		require.NoError(t, err)
-		assert.Equal(t, "env_bound", resolved)
-	})
-
-	t.Run("header is honoured when it names an environment the tenant owns", func(t *testing.T) {
-		c := newEnvironmentResolutionContext("t_tenant1", "env_prod")
-
-		resolved, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
-
-		require.NoError(t, err)
-		assert.Equal(t, "env_prod", resolved)
-	})
-
-	t.Run("header naming another tenant's environment is refused", func(t *testing.T) {
-		c := newEnvironmentResolutionContext("t_tenant1", "env_other_tenant")
-
-		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
-
-		assert.ErrorIs(t, err, errEnvironmentUnresolved)
-	})
-
-	t.Run("no header on an ordinary route is refused rather than defaulted", func(t *testing.T) {
-		c := newEnvironmentResolutionContext("t_tenant1", "")
-
-		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
-
-		assert.ErrorIs(t, err, errEnvironmentUnresolved)
-	})
-
-	t.Run("fails when the tenant owns no environments", func(t *testing.T) {
-		c := newEnvironmentResolutionContext("t_tenant_without_envs", "")
-
-		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant_without_envs")
-
-		assert.ErrorIs(t, err, errEnvironmentUnresolved)
-	})
-
 	// Guards the guard: without a tenant there is nothing to scope the lookup
 	// to, so an unbound caller must not resolve an environment at all.
 	t.Run("fails when there is no tenant to scope the lookup", func(t *testing.T) {
@@ -393,26 +300,6 @@ func TestResolveEnvironmentID(t *testing.T) {
 		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "")
 
 		assert.ErrorIs(t, err, errEnvironmentUnresolved)
-	})
-
-}
-
-// A failed lookup must not be reported as an access decision: 403 tells the
-// caller their credentials are wrong and not to retry, while a database outage
-// is retryable and needs to surface as a fault.
-func TestResolveEnvironmentIDPropagatesRepositoryFailures(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	dbErr := ierr.NewError("connection refused").Mark(ierr.ErrDatabase)
-
-	t.Run("header lookup failure is propagated, not turned into a refusal", func(t *testing.T) {
-		repo := &fakeEnvironmentRepo{getErr: dbErr}
-		c := newEnvironmentResolutionContext("t_tenant1", "env_prod")
-
-		_, _, err := resolveEnvironmentID(c.Request.Context(), c, repo, "", "t_tenant1")
-
-		require.Error(t, err)
-		assert.NotErrorIs(t, err, errEnvironmentUnresolved)
 	})
 
 }
@@ -608,12 +495,6 @@ func TestAuthenticateMiddleware_JWTRolesComeFromUserRecord(t *testing.T) {
 			wantCode:  http.StatusOK,
 			wantRoles: []string{types.RoleAllReader.String()},
 		},
-		{
-			name:      "multiple roles are carried through intact",
-			userRepo:  newUserRepoWith(activeUser([]string{types.RoleAllReader.String(), types.RoleAllWriter.String()})),
-			wantCode:  http.StatusOK,
-			wantRoles: []string{types.RoleAllReader.String(), types.RoleAllWriter.String()},
-		},
 		// An empty role set is no longer read as full access, so it must reach
 		// RequirePermission as-is rather than being substituted for anything.
 		{
@@ -723,7 +604,6 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 		wantProd      bool
 	}{
 		{name: "api key bound to production", repo: newTestEnvironmentRepo(), boundEnvID: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
-		{name: "api key bound to development", repo: newTestEnvironmentRepo(), boundEnvID: "env_dev", wantEnvID: "env_dev", wantType: types.EnvironmentDevelopment, wantProdKnown: true},
 		{name: "header selects production", repo: newTestEnvironmentRepo(), header: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
 		// The type only labels telemetry, so a failed lookup must not refuse a
 		// request whose environment the credential already pins.

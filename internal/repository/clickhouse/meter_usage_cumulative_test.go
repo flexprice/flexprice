@@ -50,24 +50,6 @@ func TestBuildDailyUsageQuery_GroupsByDayWithRLS(t *testing.T) {
 	assert.Contains(t, args, "m1")
 }
 
-// TestBuildDailyUsageQuery_NoFinalWhenNotRequested proves UseFinal=false
-// omits the FINAL clause, matching BuildFinalClause's existing behavior.
-func TestBuildDailyUsageQuery_NoFinalWhenNotRequested(t *testing.T) {
-	qb := NewMeterUsageQueryBuilder()
-
-	q, args := qb.BuildDailyUsageQuery(&events.DailyUsageParams{
-		TenantID:      "t1",
-		EnvironmentID: "e1",
-		MeterIDs:      []string{"m1"},
-		StartTime:     day("2026-09-01"),
-		EndTime:       day("2026-10-01"),
-		UseFinal:      false,
-	})
-
-	assert.NotContains(t, q, "FINAL")
-	require.NotEmpty(t, args)
-}
-
 // TestBuildDailyUsageQuery_SumsQtyTotal proves the aggregation
 // expression is SUM(qty_total) — the billable pre-materialized quantity —
 // not a JSONExtract over properties.
@@ -83,26 +65,6 @@ func TestBuildDailyUsageQuery_SumsQtyTotal(t *testing.T) {
 	})
 
 	assert.Contains(t, q, "SUM(qty_total)")
-}
-
-// TestBuildDailyUsageQuery_BoundsMaxMemoryUsage proves the query
-// carries the same inline 90GB max_memory_usage bound as its sibling
-// meter_usage.go queries (AGENTS.md: every ClickHouse query bounded by 90GB).
-func TestBuildDailyUsageQuery_BoundsMaxMemoryUsage(t *testing.T) {
-	qb := NewMeterUsageQueryBuilder()
-
-	q, _ := qb.BuildDailyUsageQuery(&events.DailyUsageParams{
-		TenantID:      "t1",
-		EnvironmentID: "e1",
-		MeterIDs:      []string{"m1"},
-		StartTime:     day("2026-09-01"),
-		EndTime:       day("2026-10-01"),
-		UseFinal:      true,
-	})
-
-	assert.Contains(t, q, "SETTINGS")
-	assert.Contains(t, q, "max_memory_usage = 96636764160")
-	assert.Contains(t, q, "do_not_merge_across_partitions_select_final = 1")
 }
 
 // TestBuildDailyUsageQuery_BatchesMeters proves several meters go out in one

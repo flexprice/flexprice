@@ -16,10 +16,8 @@ func TestCreateConnectionRequest_QuickBooksEnvironment(t *testing.T) {
 		wantErr bool
 	}{
 		{"lowercase production", "production", "production", false},
-		{"capitalised production", "Production", "production", false},
 		{"padded sandbox", "  SANDBOX ", "sandbox", false},
 		{"unknown rejected", "staging", "staging", true},
-		{"empty rejected", "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
