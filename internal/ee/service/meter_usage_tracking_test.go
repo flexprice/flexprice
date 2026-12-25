@@ -927,7 +927,7 @@ func TestDedupLockTTL(t *testing.T) {
 		want time.Duration
 	}{
 		{"default when unset", 0, 24 * time.Hour},
-		{"default when negative", -time.Minute, eventDeduplicationLockTTL},
+		{"default when negative", -time.Minute, config.DefaultRedisDeduplicationTTL},
 		{"override", 20 * time.Minute, 20 * time.Minute},
 	}
 	for _, tt := range tests {
