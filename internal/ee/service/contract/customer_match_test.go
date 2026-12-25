@@ -197,7 +197,7 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 		Subject: types.SuggestionSubjectContract,
 		Items: []*customersuggestion.CustomerQuery{{
 			Name: "Northwind Health, Inc.", Email: "ap@northwindhealth.org",
-			Address: "1200 Harbor Boulevard, Seattle, WA 98101", Contact: "Dana Whitfield, Chief Financial Officer",
+			Address: "1200 Harbor Boulevard, Seattle, WA, 98101, US", Contact: "Dana Whitfield, Chief Financial Officer",
 		}},
 	}, f.matcher.requests[0])
 }
