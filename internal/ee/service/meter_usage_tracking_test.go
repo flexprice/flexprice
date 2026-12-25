@@ -693,7 +693,6 @@ type recordingLock struct {
 }
 
 func (l *recordingLock) AcquiredSuccessfully() bool { return l.acquired }
-
 func (l *recordingLock) Release(_ context.Context) error {
 	l.locker.mu.Lock()
 	defer l.locker.mu.Unlock()
