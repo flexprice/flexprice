@@ -4640,6 +4640,9 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 			Description:       "Auto top-up triggered for low ongoing balance",
 			Metadata:          types.Metadata{types.WalletMetadataKeyAutoTopup: "true"},
 		}
+		if w.AutoTopup.ConfiguredByPortal {
+			topupReq.TriggeringActor = types.TriggeringActorEndCustomer
+		}
 
 		checkout := s.autoTopupCheckout(ctx, w, isInvoiced)
 		if checkout != nil && withinDefaultAutoChargeCooldown(w, lastAutoTopup, clock.Now()) {
@@ -4649,10 +4652,47 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 			)
 			return nil
 		}
+
+		portalPayLaterAllowed := func() (bool, error) {
+			if !isInvoiced || !w.AutoTopup.ConfiguredByPortal {
+				return true, nil
+			}
+			cfg, cfgErr := getWalletTopupConfigUncached(ctx, s.SettingsRepo)
+			if cfgErr != nil {
+				return false, cfgErr
+			}
+			return cfg.AllowPayLaterPortalTopup, nil
+		}
+
+		if checkout == nil {
+			allowed, cfgErr := portalPayLaterAllowed()
+			if cfgErr != nil {
+				return cfgErr
+			}
+			if !allowed {
+				s.Logger.Info(ctx, "skipping portal auto top-up without checkout: pay-later portal top-ups are disabled",
+					"wallet_id", w.ID,
+				)
+				return nil
+			}
+		}
 		topupReq.Checkout = checkout
 
 		_, err = s.TopUpWallet(ctx, w.ID, topupReq)
 		if err != nil && checkout != nil {
+			allowed, cfgErr := portalPayLaterAllowed()
+			if cfgErr != nil {
+				return cfgErr
+			}
+			if !allowed {
+				s.Logger.Info(ctx, "auto top-up charge failed; skipping invoice fallback because pay-later portal top-ups are disabled",
+					"error", err,
+					"wallet_id", w.ID,
+					"payment_provider", checkout.PaymentProvider,
+				)
+				return err
+			}
+
 			s.Logger.Error(ctx, "auto top-up charge failed, falling back to an invoice",
 				"error", err,
 				"wallet_id", w.ID,
