@@ -379,7 +379,10 @@ func (s *productService) itemProducts(ctx context.Context, in models.ProductMove
 	products := map[string]string{}
 
 	for _, ids := range lo.Chunk(in.FeatureIDs, productMoveBatchSize) {
-		features, err := s.FeatureRepo.ListByIDs(ctx, ids)
+		// ListByIDs can return the product a feature had before a change saved on another server.
+		filter := types.NewNoLimitFeatureFilter()
+		filter.FeatureIDs = ids
+		features, err := s.FeatureRepo.List(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
