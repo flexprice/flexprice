@@ -499,6 +499,26 @@ func (_u *SubscriptionUpdate) SetNillableProrationBehavior(v *types.ProrationBeh
 	return _u
 }
 
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (_u *SubscriptionUpdate) SetPlanStartedAt(v time.Time) *SubscriptionUpdate {
+	_u.mutation.SetPlanStartedAt(v)
+	return _u
+}
+
+// SetNillablePlanStartedAt sets the "plan_started_at" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillablePlanStartedAt(v *time.Time) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetPlanStartedAt(*v)
+	}
+	return _u
+}
+
+// ClearPlanStartedAt clears the value of the "plan_started_at" field.
+func (_u *SubscriptionUpdate) ClearPlanStartedAt() *SubscriptionUpdate {
+	_u.mutation.ClearPlanStartedAt()
+	return _u
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_u *SubscriptionUpdate) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionUpdate {
 	_u.mutation.SetLineItemGrouping(v)
@@ -1176,6 +1196,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PlanStartedAt(); ok {
+		_spec.SetField(subscription.FieldPlanStartedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PlanStartedAtCleared() {
+		_spec.ClearField(subscription.FieldPlanStartedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)
@@ -2047,6 +2073,26 @@ func (_u *SubscriptionUpdateOne) SetNillableProrationBehavior(v *types.Proration
 	return _u
 }
 
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (_u *SubscriptionUpdateOne) SetPlanStartedAt(v time.Time) *SubscriptionUpdateOne {
+	_u.mutation.SetPlanStartedAt(v)
+	return _u
+}
+
+// SetNillablePlanStartedAt sets the "plan_started_at" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillablePlanStartedAt(v *time.Time) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetPlanStartedAt(*v)
+	}
+	return _u
+}
+
+// ClearPlanStartedAt clears the value of the "plan_started_at" field.
+func (_u *SubscriptionUpdateOne) ClearPlanStartedAt() *SubscriptionUpdateOne {
+	_u.mutation.ClearPlanStartedAt()
+	return _u
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_u *SubscriptionUpdateOne) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionUpdateOne {
 	_u.mutation.SetLineItemGrouping(v)
@@ -2754,6 +2800,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PlanStartedAt(); ok {
+		_spec.SetField(subscription.FieldPlanStartedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PlanStartedAtCleared() {
+		_spec.ClearField(subscription.FieldPlanStartedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)

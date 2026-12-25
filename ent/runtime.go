@@ -3324,19 +3324,19 @@ func init() {
 	// subscription.DefaultPricingMode holds the default value on creation for the pricing_mode field.
 	subscription.DefaultPricingMode = types.SubscriptionPricingMode(subscriptionDescPricingMode.Default.(string))
 	// subscriptionDescLineItemGrouping is the schema descriptor for line_item_grouping field.
-	subscriptionDescLineItemGrouping := subscriptionFields[33].Descriptor()
+	subscriptionDescLineItemGrouping := subscriptionFields[34].Descriptor()
 	// subscription.DefaultLineItemGrouping holds the default value on creation for the line_item_grouping field.
 	subscription.DefaultLineItemGrouping = types.LineItemGrouping(subscriptionDescLineItemGrouping.Default.(string))
 	// subscriptionDescEnableTrueUp is the schema descriptor for enable_true_up field.
-	subscriptionDescEnableTrueUp := subscriptionFields[34].Descriptor()
+	subscriptionDescEnableTrueUp := subscriptionFields[35].Descriptor()
 	// subscription.DefaultEnableTrueUp holds the default value on creation for the enable_true_up field.
 	subscription.DefaultEnableTrueUp = subscriptionDescEnableTrueUp.Default.(bool)
 	// subscriptionDescSubscriptionType is the schema descriptor for subscription_type field.
-	subscriptionDescSubscriptionType := subscriptionFields[38].Descriptor()
+	subscriptionDescSubscriptionType := subscriptionFields[39].Descriptor()
 	// subscription.DefaultSubscriptionType holds the default value on creation for the subscription_type field.
 	subscription.DefaultSubscriptionType = types.SubscriptionType(subscriptionDescSubscriptionType.Default.(string))
 	// subscriptionDescSyncedPriceSequence is the schema descriptor for synced_price_sequence field.
-	subscriptionDescSyncedPriceSequence := subscriptionFields[41].Descriptor()
+	subscriptionDescSyncedPriceSequence := subscriptionFields[42].Descriptor()
 	// subscription.DefaultSyncedPriceSequence holds the default value on creation for the synced_price_sequence field.
 	subscription.DefaultSyncedPriceSequence = subscriptionDescSyncedPriceSequence.Default.(int64)
 	subscriptionlineitemMixin := schema.SubscriptionLineItem{}.Mixin()

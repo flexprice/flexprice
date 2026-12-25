@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,13 @@ type planChangeRequest struct {
 	carriedLineItems []LineItemProrationEntry
 	closingLineItems []LineItemProrationEntry
 	openingLineItems []LineItemProrationEntry
+
+	// creditedLineItems is what the change refunds. It differs from closingLineItems only on Latest
+	// pricing, where the paid rate can already have been replaced by the one that closes.
+	creditedLineItems []LineItemProrationEntry
+
+	// planSchedule is the target plan's charges, later rates included. Set only on Latest pricing.
+	planSchedule []*subscription.SubscriptionLineItem
 
 	creditGrants                *planChangeCreditGrants
 	closingEntitlementOverrides []*entitlement.Entitlement
@@ -94,18 +102,6 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
-	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
-		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, sub, nil, req.IncludePriceIDs,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if req.IncludePriceIDs != nil {
-		if err := rejectPricesEndingBy(effectiveAt, targetPrices); err != nil {
-			return nil, err
-		}
-	}
-
 	r := &planChangeRequest{
 		currentSub:     sub,
 		fromPlan:       fromPlan.Plan,
@@ -123,7 +119,11 @@ func (s *subscriptionService) resolvePlanChange(
 	updatedSub.SyncedPriceSequence = targetSeq
 	r.updatedSub = updatedSub
 
-	carriedLineItems, openingLineItems, closingLineItems, err := s.resolveLineItems(ctx, sub, targetPrices, toPlan, effectiveAt)
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		err = s.resolveLatestLineItems(ctx, r)
+	} else {
+		err = s.resolveManualLineItems(ctx, r, req, toPlan)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -133,9 +133,8 @@ func (s *subscriptionService) resolvePlanChange(
 		return nil, err
 	}
 
-	r.carriedLineItems = carriedLineItems
-	r.openingLineItems = openingLineItems
-	r.closingLineItems = append(closingLineItems, closingAddonLineItems...)
+	r.closingLineItems = append(r.closingLineItems, closingAddonLineItems...)
+	r.creditedLineItems = append(r.creditedLineItems, closingAddonLineItems...)
 	r.changes = addonsChanges
 	r.warnings = addonsWarnings
 	r.changeType = planChangeType(r)
@@ -168,6 +167,85 @@ func (s *subscriptionService) resolvePlanChange(
 	}
 
 	return r, nil
+}
+
+func (s *subscriptionService) resolveManualLineItems(
+	ctx context.Context,
+	r *planChangeRequest,
+	req dto.SubscriptionChangeV2Request,
+	toPlan *dto.PlanResponse,
+) error {
+	targetPrices, err := s.ValidateAndFilterPricesForSubscription(
+		ctx, toPlan.Plan.ID, types.PRICE_ENTITY_TYPE_PLAN, r.currentSub, nil, req.IncludePriceIDs,
+	)
+	if err != nil {
+		return err
+	}
+	if req.IncludePriceIDs != nil {
+		if err := rejectPricesEndingBy(r.effectiveAt, targetPrices); err != nil {
+			return err
+		}
+	}
+
+	r.carriedLineItems, r.openingLineItems, r.closingLineItems, err = s.resolveLineItems(ctx, r.currentSub, targetPrices, toPlan, r.effectiveAt)
+	r.creditedLineItems = slices.Clone(r.closingLineItems)
+	return err
+}
+
+// resolveLatestLineItems reads both sides of the change from plan prices. Every charge restarts on the
+// target plan, including one both plans price the same.
+func (s *subscriptionService) resolveLatestLineItems(ctx context.Context, r *planChangeRequest) error {
+	for _, item := range r.currentSub.LineItems {
+		if !item.IsActive(r.effectiveAt) {
+			continue
+		}
+		r.closingLineItems = append(r.closingLineItems, LineItemProrationEntry{
+			LineItem:        item,
+			Action:          types.ProrationActionRemoveItem,
+			CurrentPrice:    item.Price,
+			CurrentQuantity: item.Quantity,
+		})
+	}
+
+	prepaid, err := NewProrationService(s.ServiceParams).(*prorationService).
+		prepaidPlanEntries(ctx, r.currentSub, r.currentSub.LineItems, r.effectiveAt)
+	if err != nil {
+		return err
+	}
+	for _, entry := range prepaid {
+		// A removal with an end date reads as a non-refundable one-off.
+		entry.Action = types.ProrationActionRemoveItem
+		entry.LineItem = subscription.NewSubscriptionLineItemBuilder(entry.LineItem).WithEndDate(time.Time{}).Build()
+		r.creditedLineItems = append(r.creditedLineItems, entry)
+	}
+
+	projected, err := s.resolveLatestLines(ctx, r.updatedSub)
+	if err != nil {
+		return err
+	}
+	for _, item := range projected.LineItems {
+		if item.StartDate.Before(r.effectiveAt) {
+			continue
+		}
+		r.planSchedule = append(r.planSchedule, item)
+		if !item.IsActive(r.effectiveAt) {
+			continue
+		}
+		r.openingLineItems = append(r.openingLineItems, LineItemProrationEntry{
+			LineItem:    item,
+			Action:      types.ProrationActionAddItem,
+			NewPrice:    item.Price,
+			NewQuantity: item.Quantity,
+		})
+	}
+
+	if len(r.openingLineItems) == 0 {
+		return ierr.NewError("no eligible plan prices").
+			WithHint("Add a price to the target plan that matches the subscription's currency and billing period.").
+			WithReportableDetails(map[string]any{"subscription_id": r.currentSub.ID, "plan_id": r.toPlan.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 // rejectPricesEndingBy refuses listed prices that will have ended when the change takes effect. The price
@@ -457,6 +535,12 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 ) error {
 	fail := func(msg, hint string, details map[string]any) error {
 		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
+	}
+
+	if req.IncludePriceIDs != nil {
+		if err := sub.PricingMode.RequireManual(types.ManualPriceSelection); err != nil {
+			return err
+		}
 	}
 
 	if sub.PlanID == req.TargetPlanID {
@@ -792,8 +876,8 @@ func (s *subscriptionService) computePlanChange(
 	ctx context.Context,
 	r *planChangeRequest,
 ) (*LineItemProrationSummary, error) {
-	entries := make([]LineItemProrationEntry, 0, len(r.closingLineItems)+len(r.openingLineItems))
-	entries = append(entries, r.closingLineItems...)
+	entries := make([]LineItemProrationEntry, 0, len(r.creditedLineItems)+len(r.openingLineItems))
+	entries = append(entries, r.creditedLineItems...)
 	entries = append(entries, r.openingLineItems...)
 
 	if len(entries) == 0 {
@@ -814,7 +898,7 @@ func (s *subscriptionService) PreviewPlanChange(
 	subscriptionID string,
 	req dto.SubscriptionChangeV2Request,
 ) (*dto.SubscriptionChangeV2Response, error) {
-	sub, err := s.loadSubscriptionForChange(ctx, subscriptionID, false)
+	sub, err := s.loadSubscriptionForPlanChange(ctx, subscriptionID, req.TargetPlanID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -884,7 +968,7 @@ func (s *subscriptionService) executePlanChangeAt(
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		txCtx = activity.WithAction(txCtx, subscriptionID, activity.SubscriptionPlanChanged)
-		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
+		sub, err := s.loadSubscriptionForPlanChange(txCtx, subscriptionID, req.TargetPlanID, true)
 		if err != nil {
 			return err
 		}
@@ -981,15 +1065,7 @@ func (s *subscriptionService) loadSubscriptionForChange(
 	subscriptionID string,
 	forUpdate bool,
 ) (*subscription.Subscription, error) {
-	var (
-		sub *subscription.Subscription
-		err error
-	)
-	if forUpdate {
-		sub, err = s.SubRepo.GetForUpdate(ctx, subscriptionID)
-	} else {
-		sub, err = s.SubRepo.Get(ctx, subscriptionID)
-	}
+	sub, err := s.getSubscriptionForChange(ctx, subscriptionID, forUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -997,6 +1073,47 @@ func (s *subscriptionService) loadSubscriptionForChange(
 		return nil, err
 	}
 
+	return s.withLineItems(ctx, sub)
+}
+
+// loadSubscriptionForPlanChange also admits Latest subscriptions. Their charges come from plan prices,
+// so forUpdate holds both plans' prices still until the change commits.
+func (s *subscriptionService) loadSubscriptionForPlanChange(
+	ctx context.Context,
+	subscriptionID string,
+	targetPlanID string,
+	forUpdate bool,
+) (*subscription.Subscription, error) {
+	sub, err := s.getSubscriptionForChange(ctx, subscriptionID, forUpdate)
+	if err != nil {
+		return nil, err
+	}
+
+	if forUpdate && sub.PricingMode == types.SubscriptionPricingLatest {
+		planIDs := []string{sub.PlanID, targetPlanID}
+		slices.Sort(planIDs)
+		for _, planID := range planIDs {
+			if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, planID)); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	return s.withLineItems(ctx, sub)
+}
+
+func (s *subscriptionService) getSubscriptionForChange(
+	ctx context.Context,
+	subscriptionID string,
+	forUpdate bool,
+) (*subscription.Subscription, error) {
+	if forUpdate {
+		return s.SubRepo.GetForUpdate(ctx, subscriptionID)
+	}
+	return s.SubRepo.Get(ctx, subscriptionID)
+}
+
+func (s *subscriptionService) withLineItems(ctx context.Context, sub *subscription.Subscription) (*subscription.Subscription, error) {
 	lineItems, err := s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 	if err != nil {
 		return nil, err
@@ -1006,6 +1123,10 @@ func (s *subscriptionService) loadSubscriptionForChange(
 }
 
 func (s *subscriptionService) applyPlanChangeLineItems(ctx context.Context, r *planChangeRequest) error {
+	if r.currentSub.PricingMode == types.SubscriptionPricingLatest {
+		return s.storeOutgoingPlanCharges(ctx, r)
+	}
+
 	for _, move := range r.carriedLineItems {
 		builder := subscription.NewSubscriptionLineItemBuilder(move.LineItem).
 			WithPlan(r.toPlan.ID, r.toPlan.Name).
@@ -1060,11 +1181,37 @@ func (s *subscriptionService) applyPlanChangeLineItems(ctx context.Context, r *p
 	return s.SubscriptionLineItemRepo.CreateBulk(ctx, toCreate)
 }
 
+// storeOutgoingPlanCharges keeps a Latest subscription's charges as they stood on the plan it leaves.
+// Later edits to that plan cannot reprice them, while the new plan's charges stay derived from its prices.
+func (s *subscriptionService) storeOutgoingPlanCharges(ctx context.Context, r *planChangeRequest) error {
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.SubscriptionIDs = []string{r.currentSub.ID}
+	history, err := s.SubscriptionLineItemRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	toCreate := r.currentSub.PlanChargesUntil(history, r.effectiveAt)
+
+	// Price sync keeps a stored copy of the plan's charges, which takes over if the subscription is
+	// moved to Manual. The copy has to follow the subscription to its new plan.
+	if err := s.SubscriptionLineItemRepo.ArchivePlanCopies(ctx, r.currentSub.ID); err != nil {
+		return err
+	}
+	for _, item := range r.planSchedule {
+		toCreate = append(toCreate, subscription.NewSubscriptionLineItemBuilder(item).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)).
+			WithPredecessorLineItemID(nil).
+			WithSuccessorLineItemID(nil).
+			Build())
+	}
+	return s.SubscriptionLineItemRepo.CreateBulk(ctx, toCreate)
+}
+
 func (s *subscriptionService) applyPlanSwap(
 	ctx context.Context,
 	r *planChangeRequest,
 ) (*subscription.Subscription, error) {
-	if err := s.SubRepo.UpdatePlan(ctx, r.currentSub.ID, r.toPlan.ID); err != nil {
+	if err := s.SubRepo.UpdatePlan(ctx, r.currentSub.ID, r.toPlan.ID, r.effectiveAt); err != nil {
 		return nil, err
 	}
 
@@ -1113,6 +1260,7 @@ func (s *subscriptionService) applyAnchorReset(
 func projectSubscriptionAfterChange(r *planChangeRequest) (*subscription.Subscription, error) {
 	projected := *r.currentSub
 	projected.PlanID = r.toPlan.ID
+	projected.PlanStartedAt = &r.effectiveAt
 
 	if !r.anchorAtEffect {
 		return &projected, nil
@@ -1151,8 +1299,8 @@ func (s *subscriptionService) resetQuote(
 ) (*LineItemProrationSummary, error) {
 	prorationSvc := NewLineItemProrationService(s.ServiceParams)
 
-	creditEntries := make([]LineItemProrationEntry, 0, len(r.closingLineItems)+len(r.carriedLineItems))
-	creditEntries = append(creditEntries, r.closingLineItems...)
+	creditEntries := make([]LineItemProrationEntry, 0, len(r.creditedLineItems)+len(r.carriedLineItems))
+	creditEntries = append(creditEntries, r.creditedLineItems...)
 	chargeEntries := make([]LineItemProrationEntry, 0, len(r.openingLineItems)+len(r.carriedLineItems))
 	chargeEntries = append(chargeEntries, r.openingLineItems...)
 
@@ -1673,7 +1821,7 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 	)
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
+		sub, err := s.loadSubscriptionForPlanChange(txCtx, subscriptionID, req.TargetPlanID, true)
 		if err != nil {
 			return err
 		}

@@ -37514,6 +37514,10 @@ const docTemplate = `{
                     "description": "PlanID is the identifier for the plan in our system",
                     "type": "string"
                 },
+                "plan_started_at": {
+                    "description": "PlanStartedAt is when the subscription moved to its current plan. Nil if no plan change was recorded.",
+                    "type": "string"
+                },
                 "pricing_mode": {
                     "$ref": "#/definitions/types.SubscriptionPricingMode"
                 },
@@ -37802,6 +37806,10 @@ const docTemplate = `{
                 "plan_prices_out_of_sync": {
                     "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence — i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items.",
                     "type": "boolean"
+                },
+                "plan_started_at": {
+                    "description": "PlanStartedAt is when the subscription moved to its current plan. Nil if no plan change was recorded.",
+                    "type": "string"
                 },
                 "pricing_mode": {
                     "$ref": "#/definitions/types.SubscriptionPricingMode"

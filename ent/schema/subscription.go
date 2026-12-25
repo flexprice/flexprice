@@ -172,6 +172,10 @@ func (Subscription) Fields() []ent.Field {
 			Default(string(types.SubscriptionPricingManual)).
 			GoType(types.SubscriptionPricingMode("")).
 			Immutable(),
+		field.Time("plan_started_at").
+			Optional().
+			Nillable().
+			Comment("When the subscription moved to its current plan. Null if no plan change was recorded"),
 		field.String("line_item_grouping").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",

@@ -107,6 +107,12 @@ func loadLineItemsFromPlanPrices(ctx context.Context, client *ent.Client, owners
 		}
 	}
 
+	closed, err := loadClosedPlanCharges(ctx, client, owners, from)
+	if err != nil {
+		SetSpanError(span, err)
+		return err
+	}
+
 	for i, owner := range owners {
 		if owner.PricingMode != types.SubscriptionPricingLatest {
 			continue
@@ -117,11 +123,87 @@ func loadLineItemsFromPlanPrices(ctx context.Context, client *ent.Client, owners
 			SetSpanError(span, err)
 			return err
 		}
+		items = append(closed[owner.ID], items...)
 		owners[i] = subscription.NewSubscriptionBuilder(owner).WithLineItems(items).Build()
 	}
 
 	SetSpanSuccess(span)
 	return nil
+}
+
+// closedByPlanChange matches the stored rows that keep the ID they had while they were resolved from
+// plan prices. Every other plan row of a Latest subscription is a copy kept by sync.
+func closedByPlanChange() predicate.SubscriptionLineItem {
+	return func(lines *sql.Selector) {
+		lines.Where(sql.HasPrefix(lines.C(subscriptionlineitem.FieldID), subscription.ProjectedLineItemIDPrefix))
+	}
+}
+
+// loadClosedPlanCharges reads the charges that plan changes ended, by subscription. The plans they
+// came from no longer drive the subscription, so later edits there cannot reprice what was used.
+func loadClosedPlanCharges(ctx context.Context, client *ent.Client, owners []*subscription.Subscription, from *time.Time) (map[string][]*subscription.SubscriptionLineItem, error) {
+	var ids []string
+	for _, owner := range owners {
+		if owner.PricingMode == types.SubscriptionPricingLatest && owner.PlanStartedAt != nil {
+			ids = append(ids, owner.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	span, ctx := startRepositorySpanWithContext(ctx, "subscription_line_item", "load_closed_plan_charges", map[string]any{
+		"tenant_id":          types.GetTenantID(ctx),
+		"environment_id":     types.GetEnvironmentID(ctx),
+		"subscription_count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	query := client.SubscriptionLineItem.Query().Where(
+		subscriptionlineitem.TenantID(tenant), subscriptionlineitem.EnvironmentID(env),
+		subscriptionlineitem.Status(string(types.StatusPublished)),
+		subscriptionlineitem.SubscriptionIDIn(ids...),
+		closedByPlanChange(),
+	)
+	if from != nil && !from.IsZero() {
+		query = query.Where(subscriptionlineitem.EndDateGT(*from))
+	}
+
+	rows, err := query.Order(ent.Asc(subscriptionlineitem.FieldStartDate, subscriptionlineitem.FieldID)).All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to load charges from earlier plans").Mark(ierr.ErrDatabase)
+	}
+
+	// The price may have been archived since: it still rates the usage it covered.
+	priceIDs := lo.Uniq(lo.Map(rows, func(row *ent.SubscriptionLineItem, _ int) string { return row.PriceID }))
+	rates, err := client.Price.Query().Where(price.TenantID(tenant), price.EnvironmentID(env), price.IDIn(priceIDs...)).All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to load prices from earlier plans").Mark(ierr.ErrDatabase)
+	}
+
+	ratesByID := lo.KeyBy(rates, func(rate *ent.Price) string { return rate.ID })
+	closed := make(map[string][]*subscription.SubscriptionLineItem, len(ids))
+	for _, row := range rows {
+		rate := ratesByID[row.PriceID]
+		if rate == nil {
+			err := ierr.NewError("missing price for an earlier plan charge").
+				WithHint("Restore the price history before reading this subscription.").
+				WithReportableDetails(map[string]any{"subscription_id": row.SubscriptionID, "price_id": row.PriceID}).
+				Mark(ierr.ErrDatabase)
+			SetSpanError(span, err)
+			return nil, err
+		}
+
+		item := subscription.SubscriptionLineItemFromEnt(row)
+		item.Price = domainprice.FromEnt(rate)
+		closed[row.SubscriptionID] = append(closed[row.SubscriptionID], item)
+	}
+
+	SetSpanSuccess(span)
+	return closed, nil
 }
 
 // Resolve the requested ID against the scoped subscription before exposing its history.
@@ -171,7 +253,7 @@ func latestSubscriptionQuery(ctx context.Context, c *ent.Client, f *types.Subscr
 	}
 
 	if len(f.EntityIDs) > 0 {
-		q.Where(sub.PlanIDIn(f.EntityIDs...))
+		q.Where(sub.Or(sub.PlanIDIn(f.EntityIDs...), hasClosedPlanCharge(ctx, f)))
 	}
 
 	if len(f.Currencies) > 0 {
@@ -183,10 +265,31 @@ func latestSubscriptionQuery(ctx context.Context, c *ent.Client, f *types.Subscr
 	}
 
 	if f.FiltersSubscriptionsByPrice() {
-		q.Where(matchesPlanPriceFilter(ctx, f))
+		q.Where(sub.Or(matchesPlanPriceFilter(ctx, f), hasClosedPlanCharge(ctx, f)))
 	}
 
 	return q
+}
+
+// hasClosedPlanCharge finds subscriptions by a plan, price or meter they were billed on before a plan change.
+func hasClosedPlanCharge(ctx context.Context, f *types.SubscriptionLineItemFilter) predicate.Subscription {
+	where := []predicate.SubscriptionLineItem{
+		subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
+		subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+		subscriptionlineitem.Status(string(types.StatusPublished)),
+		closedByPlanChange(),
+	}
+	if len(f.EntityIDs) > 0 {
+		where = append(where, subscriptionlineitem.EntityIDIn(f.EntityIDs...))
+	}
+	if len(f.PriceIDs) > 0 {
+		where = append(where, subscriptionlineitem.PriceIDIn(f.PriceIDs...))
+	}
+	if len(f.MeterIDs) > 0 {
+		where = append(where, subscriptionlineitem.MeterIDIn(f.MeterIDs...))
+	}
+
+	return sub.And(sub.PlanStartedAtNotNil(), sub.HasLineItemsWith(where...))
 }
 
 // Mirror Subscription.MatchesPlanPrice before paginating line-item searches and ARR recomputations.
@@ -257,7 +360,7 @@ func (r *subscriptionLineItemRepository) listLatestSubscriptionsWithLineItems(ct
 			sub.FieldID, sub.FieldCustomerID, sub.FieldPlanID, sub.FieldPricingMode,
 			sub.FieldTenantID, sub.FieldEnvironmentID, sub.FieldStatus, sub.FieldCurrency,
 			sub.FieldCreatedAt, sub.FieldCreatedBy, sub.FieldUpdatedAt, sub.FieldUpdatedBy,
-			sub.FieldStartDate, sub.FieldEndDate, sub.FieldTimezone,
+			sub.FieldStartDate, sub.FieldEndDate, sub.FieldTimezone, sub.FieldPlanStartedAt, sub.FieldCurrentPeriodStart,
 			sub.FieldBillingPeriod, sub.FieldBillingPeriodCount, sub.FieldBillingAnchor, sub.FieldProrationBehavior,
 		).All(ctx)
 	if err != nil {

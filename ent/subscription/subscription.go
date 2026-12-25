@@ -94,6 +94,8 @@ const (
 	FieldProrationBehavior = "proration_behavior"
 	// FieldPricingMode holds the string denoting the pricing_mode field in the database.
 	FieldPricingMode = "pricing_mode"
+	// FieldPlanStartedAt holds the string denoting the plan_started_at field in the database.
+	FieldPlanStartedAt = "plan_started_at"
 	// FieldLineItemGrouping holds the string denoting the line_item_grouping field in the database.
 	FieldLineItemGrouping = "line_item_grouping"
 	// FieldEnableTrueUp holds the string denoting the enable_true_up field in the database.
@@ -232,6 +234,7 @@ var Columns = []string{
 	FieldTimezone,
 	FieldProrationBehavior,
 	FieldPricingMode,
+	FieldPlanStartedAt,
 	FieldLineItemGrouping,
 	FieldEnableTrueUp,
 	FieldInvoicingCustomerID,
@@ -519,6 +522,11 @@ func ByProrationBehavior(opts ...sql.OrderTermOption) OrderOption {
 // ByPricingMode orders the results by the pricing_mode field.
 func ByPricingMode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPricingMode, opts...).ToFunc()
+}
+
+// ByPlanStartedAt orders the results by the plan_started_at field.
+func ByPlanStartedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPlanStartedAt, opts...).ToFunc()
 }
 
 // ByLineItemGrouping orders the results by the line_item_grouping field.

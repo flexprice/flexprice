@@ -11135,6 +11135,10 @@ definitions:
       plan_id:
         description: PlanID is the identifier for the plan in our system
         type: string
+      plan_started_at:
+        description: PlanStartedAt is when the subscription moved to its current plan.
+          Nil if no plan change was recorded.
+        type: string
       pricing_mode:
         $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:
@@ -11372,6 +11376,10 @@ definitions:
           is behind the plan's current max prices.sequence — i.e. plan-price
           changes have not yet been reconciled into this subscription's line items.
         type: boolean
+      plan_started_at:
+        description: PlanStartedAt is when the subscription moved to its current plan.
+          Nil if no plan change was recorded.
+        type: string
       pricing_mode:
         $ref: '#/definitions/types.SubscriptionPricingMode'
       proration_behavior:

@@ -124,6 +124,9 @@ type Subscription struct {
 
 	PricingMode types.SubscriptionPricingMode `db:"pricing_mode" json:"pricing_mode"`
 
+	// PlanStartedAt is when the subscription moved to its current plan. Nil if no plan change was recorded.
+	PlanStartedAt *time.Time `db:"plan_started_at" json:"plan_started_at,omitempty"`
+
 	// LineItemGrouping controls whether a charge shorter than the billing period bills
 	// as one line item per charge period (default) or one per billing period.
 	LineItemGrouping types.LineItemGrouping `db:"line_item_grouping" json:"line_item_grouping"`
@@ -291,6 +294,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		Timezone:             sub.Timezone,
 		ProrationBehavior:    types.ProrationBehavior(sub.ProrationBehavior),
 		PricingMode:          sub.PricingMode.Default(),
+		PlanStartedAt:        sub.PlanStartedAt,
 		LineItemGrouping:     types.LineItemGrouping(sub.LineItemGrouping),
 		EnableTrueUp:         sub.EnableTrueUp,
 		InvoicingCustomerID:  sub.InvoicingCustomerID,

@@ -28,6 +28,10 @@ type LineItemRepository interface {
 	// BulkTerminate terminates all subscription line items for a subscription up to a given date
 	BulkTerminate(ctx context.Context, subscriptionID string, effectiveDate time.Time) (int, error)
 
+	// ArchivePlanCopies archives the rows plan price sync keeps for a Latest subscription. Charges
+	// closed by a plan change stay. Matching no rows is not an error.
+	ArchivePlanCopies(ctx context.Context, subscriptionID string) error
+
 	// Delete deletes a subscription line item by ID
 	Delete(ctx context.Context, id string) error
 

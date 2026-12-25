@@ -349,7 +349,7 @@ func (s *SubscriptionChangeV2Suite) TestExecute_DowngradeCreditsWallet() {
 	ctx := s.GetContext()
 
 	s.NoError(s.GetStores().SubscriptionLineItemRepo.Delete(ctx, s.td.baseLine.ID))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID, s.td.periodStart))
 	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
 	s.Require().NoError(err)
 	s.td.baseLine = s.createLineItem(sub, s.td.proBase, s.td.pro)
@@ -493,7 +493,7 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnADowngradeCredit
 	ctx := s.GetContext()
 
 	s.NoError(s.GetStores().SubscriptionLineItemRepo.Delete(ctx, s.td.baseLine.ID))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID, s.td.periodStart))
 	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
 	s.Require().NoError(err)
 	s.td.baseLine = s.createLineItem(sub, s.td.proBase, s.td.pro)
@@ -1049,7 +1049,7 @@ func (s *SubscriptionChangeV2Suite) TestCharacterisePlanChange_Downgrade_Settles
 	ctx := s.GetContext()
 
 	s.NoError(s.GetStores().SubscriptionLineItemRepo.Delete(ctx, s.td.baseLine.ID))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.UpdatePlan(ctx, s.td.sub.ID, s.td.pro.ID, s.td.periodStart))
 	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
 	s.Require().NoError(err)
 	s.td.baseLine = s.createLineItem(sub, s.td.proBase, s.td.pro)
