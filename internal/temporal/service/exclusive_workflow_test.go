@@ -39,6 +39,7 @@ func TestExecuteWorkflowExclusiveID(t *testing.T) {
 	}{
 		{"plan price sync", types.TemporalPriceSyncV2Workflow, "plan_1", "wf_price_sync_plan_plan_1", true},
 		{"addon price sync", types.TemporalAddonPriceSyncWorkflow, "addon_1", "wf_price_sync_addon_addon_1", true},
+		{"product change", types.TemporalProductMoveWorkflow, models.ProductMoveWorkflowInput{ProductID: "prod_1", FromProductID: "prod_0", PriceIDs: []string{"price_1"}}, "wf_product_move_price_1", true},
 		{"billing entity enable", types.TemporalBillingEntityEnableWorkflow, models.BillingEntityEnableWorkflowInput{}, "wf_billing_entity_enable_tenant_1-env_1", true},
 		{
 			"subscription billing", types.TemporalProcessSubscriptionBillingWorkflow,
@@ -102,6 +103,18 @@ func TestExecuteWorkflowWithDelayAlreadyRunning(t *testing.T) {
 			require.True(t, tc.options[0].WorkflowExecutionErrorWhenAlreadyStarted)
 		})
 	}
+}
+
+func TestExecuteWorkflowProductAssignHasOwnID(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+	tc := &recordingClient{}
+	svc := newTestService(tc, nil)
+
+	for range 2 {
+		_, err := svc.ExecuteWorkflow(ctx, types.TemporalProductMoveWorkflow, models.ProductMoveWorkflowInput{ProductID: "prod_1", PriceIDs: []string{"price_1"}})
+		require.NoError(t, err)
+	}
+	require.NotEqual(t, tc.options[0].ID, tc.options[1].ID)
 }
 
 func TestExecuteWorkflowExclusiveAlreadyRunning(t *testing.T) {

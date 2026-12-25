@@ -44,6 +44,18 @@ func (r *UpdateProductRequest) Validate() error {
 	return validator.ValidateRequest(r)
 }
 
+// ProductItemsRequest lists the items an assign or change request gives the product to; a change takes one item.
+type ProductItemsRequest struct {
+	FeatureIDs    []string `json:"feature_ids,omitempty"`
+	PriceIDs      []string `json:"price_ids,omitempty"`
+	CommitmentIDs []string `json:"commitment_ids,omitempty"`
+}
+
+// ProductItemsResponse has the workflow that moves the items' past invoices and revenue.
+type ProductItemsResponse struct {
+	WorkflowID string `json:"workflow_id"`
+}
+
 // ProductResponse represents the product response
 type ProductResponse struct {
 	ID          string       `json:"id"`
