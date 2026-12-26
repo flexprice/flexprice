@@ -178,7 +178,7 @@ func (s *CommitmentE2ESuite) recordFrom(m *meter.Meter, source string, at time.T
 		MeterID:    m.ID,
 		QtyTotal:   dec(qty),
 		UniqueHash: id,
-	}}))
+	}}, 0))
 }
 
 // invoiceFor prepares the arrear invoice for [from, to) the way the period-end billing run does.

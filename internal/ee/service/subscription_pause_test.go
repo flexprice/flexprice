@@ -349,7 +349,7 @@ func (s *SubscriptionPauseSuite) usage(sub *subscription.Subscription, at time.T
 		MeterID:    "meter_" + sub.ID,
 		QtyTotal:   decimal.NewFromInt(qty),
 		UniqueHash: id,
-	}}))
+	}}, 0))
 }
 
 func (s *SubscriptionPauseSuite) subscription(id string) *subscription.Subscription {
@@ -1505,7 +1505,7 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_InheritedChildUsageSkipsParent
 			MeterID:    "meter_" + parent.ID,
 			QtyTotal:   decimal.NewFromInt(qty),
 			UniqueHash: id,
-		}}))
+		}}, 0))
 	}
 
 	inv := s.billPeriod(parent.ID, periodStart, periodEnd, types.ReferencePointPeriodEnd)

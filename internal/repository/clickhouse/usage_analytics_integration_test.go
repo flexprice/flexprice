@@ -95,8 +95,8 @@ func seedUsageFixture(t *testing.T, rng *rand.Rand, repo *MeterUsageRepository, 
 			MeterID: "m_tokens", QtyTotal: decimal.NewFromInt(1000),
 		})
 	}
-	require.NoError(t, repo.BulkInsertMeterUsage(context.Background(), records))
-	require.NoError(t, ref.BulkInsertMeterUsage(context.Background(), records))
+	require.NoError(t, repo.BulkInsertMeterUsage(context.Background(), records, 0))
+	require.NoError(t, ref.BulkInsertMeterUsage(context.Background(), records, 0))
 
 	if withDuplicates {
 		// Re-ingest some events with a new quantity; deduplication keeps the latest.
@@ -108,7 +108,7 @@ func seedUsageFixture(t *testing.T, rng *rand.Rand, repo *MeterUsageRepository, 
 			dups = append(dups, &d)
 		}
 		require.NoError(t, insertWithIngestedAt(repo, dups))
-		require.NoError(t, ref.BulkInsertMeterUsage(context.Background(), dups))
+		require.NoError(t, ref.BulkInsertMeterUsage(context.Background(), dups, 0))
 	}
 	return f
 }

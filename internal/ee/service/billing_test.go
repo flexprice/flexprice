@@ -385,7 +385,7 @@ func (s *BillingServiceSuite) setupTestData() {
 			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), apiCallsMURecords))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), apiCallsMURecords, 0))
 
 	// Create test events
 	for i := 0; i < 500; i++ {
@@ -5941,7 +5941,7 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_MonthlyMeterOnQuart
 				QtyTotal:   qty,
 				UniqueHash: id,
 			},
-		}))
+		}, 0))
 	}
 
 	// January: ts in Jan window, QtyTotal=100
@@ -6053,7 +6053,7 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_LongerCadenceUsage_
 					Event: events.Event{ID: id, TenantID: sub.TenantID, EnvironmentID: sub.EnvironmentID, EventName: m.EventName,
 						ExternalCustomerID: cust.ExternalID, CustomerID: cust.ID, Timestamp: ts, IngestedAt: ts},
 					MeterID: m.ID, QtyTotal: decimal.NewFromInt(qty), UniqueHash: id,
-				}}))
+				}}, 0))
 			}
 
 			result, err := s.service.(*billingService).calculateMeterUsageCharges(ctx, types.UsageSourceInvoiceCreation, sub, sub.LineItems, feb1, mar1, true, nil, nil)

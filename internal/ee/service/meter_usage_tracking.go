@@ -283,54 +283,22 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	ctx = context.WithValue(ctx, types.CtxTenantID, tenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 
-	dedupEnabled := s.Config.BulkMeterUsageTracking.RedisDeduplicationEnabled && s.ServiceParams.Locker != nil
-	dedupKeys := make(map[string]struct{})
-	dedupTTL := s.Config.BulkMeterUsageTracking.DeduplicationTTL()
+	batchEvents, err := s.normalizeBulkEvents(ctx, batch.Events, tenantID, environmentID, msg.UUID)
+	if err != nil {
+		return err
+	}
 
-	records := make([]*events.MeterUsage, 0, len(batch.Events))
-	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
+	dedupTTL := s.Config.BulkMeterUsageTracking.DeduplicationTTL()
+	var dedupKeys []string
+	if s.Config.BulkMeterUsageTracking.RedisDeduplicationEnabled && s.ServiceParams.Locker != nil {
+		batchEvents, dedupKeys = s.skipProcessedBulkEvents(ctx, batchEvents)
+	}
+
+	records := make([]*events.MeterUsage, 0, len(batchEvents))
+	eventsToInsert := make([]*events.Event, 0, len(batchEvents))
 	metersByID := make(map[string]*meter.Meter)
 	var rejected []rejectedEvent
-	for _, evt := range batch.Events {
-		if evt == nil {
-			continue
-		}
-		if scopeConflict(evt.TenantID, tenantID) || scopeConflict(evt.EnvironmentID, environmentID) {
-			dropScopeMismatch(ctx, s.Logger, "meter_usage_bulk", "dropping bulk event: scope mismatch",
-				1, evt.TenantID, evt.EnvironmentID,
-				"event_id", evt.ID,
-				"message_uuid", msg.UUID,
-			)
-			continue
-		}
-		if evt.TenantID == "" {
-			evt.TenantID = tenantID
-		}
-		if evt.EnvironmentID == "" {
-			evt.EnvironmentID = environmentID
-		}
-		evt.EventName = strings.TrimSpace(evt.EventName)
-
-		if s.deletionWindow != nil && s.deletionWindow.IsSuppressed(ctx, evt.ExternalCustomerID, evt.Timestamp) {
-			s.Logger.Error(ctx, "holding bulk meter usage batch: a deletion is in progress for this customer and period",
-				"error", types.ErrEventDeletionInProgress,
-				"event_id", evt.ID,
-				"external_customer_id", evt.ExternalCustomerID,
-				"timestamp", evt.Timestamp,
-				"message_uuid", msg.UUID,
-			)
-			return types.ErrEventDeletionInProgress
-		}
-
-		if dedupEnabled && evt.ID != "" && !evt.ForceReprocess {
-			cacheKey := cache.GenerateKey(ctx, cache.PrefixEvent, evt.ID)
-			if _, seen := dedupKeys[cacheKey]; seen || s.eventProcessed(ctx, cacheKey) {
-				s.Logger.Info(ctx, "event already processed, skipping in bulk batch", "event_id", evt.ID)
-				continue
-			}
-			dedupKeys[cacheKey] = struct{}{}
-		}
-
+	for _, evt := range batchEvents {
 		meters, err := s.MeterRepo.GetMatchingMetersByEventName(ctx, evt.EventName)
 		if err != nil {
 			// Meter-lookup errors are retriable: return so the whole batch is
@@ -377,7 +345,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	}
 
 	if len(records) == 0 {
-		s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
+		s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 		s.publishRejectedEventWebhooks(ctx, rejected)
 		s.Logger.Debug(ctx, "bulk meter usage batch produced zero records, skipping",
 			"batch_size", len(batch.Events),
@@ -387,7 +355,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	}
 
 	stampIngestedAt(records)
-	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records); err != nil {
+	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records, s.Config.BulkMeterUsageTracking.InsertChunkSize); err != nil {
 		s.Logger.Error(ctx, "bulk meter usage insert failed",
 			"error", err,
 			"record_count", len(records),
@@ -395,7 +363,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		)
 		return fmt.Errorf("bulk insert meter usage: %w", err)
 	}
-	s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
+	s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 	s.publishRejectedEventWebhooks(ctx, rejected)
 
 	if s.analyticsPublisher != nil {
@@ -499,7 +467,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 		s.Config.MeterUsageTracking.RedisDeduplicationEnabled &&
 		s.ServiceParams.Locker != nil {
 		cacheKey := cache.GenerateKey(ctx, cache.PrefixEvent, event.ID)
-		if s.eventProcessed(ctx, cacheKey) {
+		if s.processedEventKeys(ctx, cacheKey)[cacheKey] {
 			s.Logger.Info(ctx, "event already processed, skipping", "event_id", event.ID)
 			return nil
 		}
@@ -568,7 +536,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 
 	// Step 3: Bulk insert
 	stampIngestedAt(records)
-	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records); err != nil {
+	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records, 0); err != nil {
 		return fmt.Errorf("failed to bulk insert meter usage: %w", err)
 	}
 	s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
@@ -658,19 +626,101 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhooks(ctx context.Con
 	}
 }
 
-// eventProcessed reports whether the dedup marker exists. Fails open.
-func (s *meterUsageTrackingService) eventProcessed(ctx context.Context, key string) bool {
+// Holds the batch during a deletion.
+func (s *meterUsageTrackingService) normalizeBulkEvents(
+	ctx context.Context,
+	batchEvents []*events.Event,
+	tenantID, environmentID, messageUUID string,
+) ([]*events.Event, error) {
+	normalized := make([]*events.Event, 0, len(batchEvents))
+	for _, evt := range batchEvents {
+		if evt == nil {
+			continue
+		}
+		if scopeConflict(evt.TenantID, tenantID) || scopeConflict(evt.EnvironmentID, environmentID) {
+			dropScopeMismatch(ctx, s.Logger, "meter_usage_bulk", "dropping bulk event: scope mismatch",
+				1, evt.TenantID, evt.EnvironmentID,
+				"event_id", evt.ID,
+				"message_uuid", messageUUID,
+			)
+			continue
+		}
+		if evt.TenantID == "" {
+			evt.TenantID = tenantID
+		}
+		if evt.EnvironmentID == "" {
+			evt.EnvironmentID = environmentID
+		}
+		evt.EventName = strings.TrimSpace(evt.EventName)
+
+		if s.deletionWindow != nil && s.deletionWindow.IsSuppressed(ctx, evt.ExternalCustomerID, evt.Timestamp) {
+			s.Logger.Error(ctx, "holding bulk meter usage batch: a deletion is in progress for this customer and period",
+				"error", types.ErrEventDeletionInProgress,
+				"event_id", evt.ID,
+				"external_customer_id", evt.ExternalCustomerID,
+				"timestamp", evt.Timestamp,
+				"message_uuid", messageUUID,
+			)
+			return nil, types.ErrEventDeletionInProgress
+		}
+
+		normalized = append(normalized, evt)
+	}
+	return normalized, nil
+}
+
+// One marker lookup per batch.
+func (s *meterUsageTrackingService) skipProcessedBulkEvents(ctx context.Context, batchEvents []*events.Event) ([]*events.Event, []string) {
+	keysByEvent := make(map[*events.Event]string, len(batchEvents))
+	var dedupKeys []string
+	for _, evt := range batchEvents {
+		if evt.ID == "" || evt.ForceReprocess {
+			continue
+		}
+		key := cache.GenerateKey(ctx, cache.PrefixEvent, evt.ID)
+		keysByEvent[evt] = key
+		dedupKeys = append(dedupKeys, key)
+	}
+	dedupKeys = lo.Uniq(dedupKeys)
+	processed := s.processedEventKeys(ctx, dedupKeys...)
+
+	kept := make([]*events.Event, 0, len(batchEvents))
+	seen := make(map[string]struct{}, len(dedupKeys))
+	for _, evt := range batchEvents {
+		key, tracked := keysByEvent[evt]
+		if !tracked {
+			kept = append(kept, evt)
+			continue
+		}
+		if _, repeat := seen[key]; repeat || processed[key] {
+			s.Logger.Info(ctx, "event already processed, skipping in bulk batch", "event_id", evt.ID)
+			continue
+		}
+		seen[key] = struct{}{}
+		kept = append(kept, evt)
+	}
+	return kept, dedupKeys
+}
+
+// Missing or unreadable markers fail open.
+func (s *meterUsageTrackingService) processedEventKeys(ctx context.Context, keys ...string) map[string]bool {
 	checker, ok := s.ServiceParams.Locker.(cache.KeyMarker)
-	if !ok {
-		return false
+	if !ok || len(keys) == 0 {
+		return nil
 	}
 
-	held, err := checker.KeyExists(ctx, key)
+	exists, err := checker.KeysExist(ctx, keys...)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to check meter usage dedup marker", "error", err, "key", key)
-		return false
+		s.Logger.Error(ctx, "failed to check meter usage dedup markers", "error", err, "keys", len(keys))
 	}
-	return held
+
+	processed := make(map[string]bool, len(keys))
+	for i, held := range exists {
+		if held {
+			processed[keys[i]] = true
+		}
+	}
+	return processed
 }
 
 // markEventsProcessed sets dedup markers once the write has succeeded.

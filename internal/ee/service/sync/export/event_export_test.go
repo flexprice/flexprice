@@ -58,7 +58,7 @@ func seedMeterUsage(t *testing.T, ctx context.Context, store *testutil.InMemoryM
 		QtyTotal:   decimal.NewFromInt(qty),
 		UniqueHash: fmt.Sprintf("hash-%s", id),
 	}
-	if err := store.BulkInsertMeterUsage(ctx, []*events.MeterUsage{rec}); err != nil {
+	if err := store.BulkInsertMeterUsage(ctx, []*events.MeterUsage{rec}, 0); err != nil {
 		t.Fatalf("seed meter_usage: %v", err)
 	}
 }
@@ -243,7 +243,7 @@ func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 			UniqueHash: fmt.Sprintf("hash-%d", i),
 		})
 	}
-	if err := store.BulkInsertMeterUsage(ctx, records); err != nil {
+	if err := store.BulkInsertMeterUsage(ctx, records, 0); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
