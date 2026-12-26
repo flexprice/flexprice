@@ -611,6 +611,7 @@ usage_alerts:
   wallet_alerts_enabled: true
   spend_alerts_enabled: true
   entitlement_alerts_enabled: true
+  skip_final: false
 
 entitlement_grants:
   refresh_on_read: true # entitlement reads with refresh_grants=true evaluate grants first
