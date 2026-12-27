@@ -8909,6 +8909,11 @@ definitions:
         $ref: '#/definitions/ProductMovementItems'
       finalized_invoices:
         $ref: '#/definitions/ProductMovementItems'
+      kept_contract_prices:
+        allOf:
+        - $ref: '#/definitions/ProductMovementItems'
+        description: KeptContractPrices are the prices of a contract's subscription,
+          which keep the product they were signed with.
       overrides:
         $ref: '#/definitions/ProductMovementItems'
       prices:

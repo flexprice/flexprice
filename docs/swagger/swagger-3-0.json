@@ -36464,6 +36464,9 @@
           "finalized_invoices": {
             "$ref": "#/components/schemas/ProductMovementItems"
           },
+          "kept_contract_prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
           "overrides": {
             "$ref": "#/components/schemas/ProductMovementItems"
           },

@@ -34515,6 +34515,14 @@ const docTemplate = `{
                 "finalized_invoices": {
                     "$ref": "#/definitions/ProductMovementItems"
                 },
+                "kept_contract_prices": {
+                    "description": "KeptContractPrices are the prices of a contract's subscription, which keep the product they were signed with.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProductMovementItems"
+                        }
+                    ]
+                },
                 "overrides": {
                     "$ref": "#/definitions/ProductMovementItems"
                 },

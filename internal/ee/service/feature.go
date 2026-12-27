@@ -247,6 +247,7 @@ func (s *featureService) GetFeatures(ctx context.Context, filter *types.FeatureF
 			prices := types.NewNoLimitPriceFilter()
 			prices.MeterIDs = meterIDs
 			prices.ExcludeOverrides = true
+			prices.ExcludeCostsheets = true
 			pricesByMeter, err = s.PriceRepo.CountBy(ctx, prices, "meter_id")
 			if err != nil {
 				return nil, err

@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/dsl"
@@ -583,6 +584,10 @@ func (r *priceRepository) SetProduct(ctx context.Context, ids []string, productI
 	})
 	defer FinishSpan(span)
 
+	writeCtx := ctx
+	for _, id := range ids {
+		writeCtx = activity.WithAction(writeCtx, id, activity.PriceProductChanged)
+	}
 	_, err := r.client.Writer(ctx).Price.Update().
 		Where(
 			price.IDIn(ids...),
@@ -592,7 +597,7 @@ func (r *priceRepository) SetProduct(ctx context.Context, ids []string, productI
 		SetProductID(productID).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
-		SaveReturning(ctx)
+		SaveReturning(writeCtx)
 	if err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).WithHint("Failed to update the product of prices").Mark(ierr.ErrDatabase)
@@ -743,6 +748,10 @@ func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types
 
 	if f.NoProduct {
 		query = query.Where(price.ProductIDIsNil())
+	}
+
+	if f.ExcludeCostsheets {
+		query = query.Where(price.EntityTypeNEQ(types.PRICE_ENTITY_TYPE_COSTSHEET))
 	}
 
 	if f.ExcludeOverrides {

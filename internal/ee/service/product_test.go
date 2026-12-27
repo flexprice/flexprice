@@ -102,6 +102,9 @@ func (s *ProductServiceSuite) SetupTest() {
 	invoiceLines := testutil.NewInMemoryInvoiceLineItemStore()
 	invoices := testutil.NewInMemoryInvoiceStore()
 	invoices.SetLineItemStore(invoiceLines)
+	subscriptions := testutil.NewInMemorySubscriptionStore()
+	subscriptions.SetLineItemStore(s.lineItems)
+	s.lineItems.SetPlanPricing(s.priceRepo, subscriptions)
 	s.temporal = &productMoveTemporal{}
 	productTemporalService = func() temporalservice.TemporalService { return s.temporal }
 	log := logger.NewNoopLogger()
@@ -118,7 +121,7 @@ func (s *ProductServiceSuite) SetupTest() {
 		PlanRepo:                 testutil.NewInMemoryPlanStore(),
 		AddonRepo:                testutil.NewInMemoryAddonStore(),
 		MeterRepo:                testutil.NewInMemoryMeterStore(),
-		SubRepo:                  testutil.NewInMemorySubscriptionStore(),
+		SubRepo:                  subscriptions,
 		CustomerRepo:             testutil.NewInMemoryCustomerStore(),
 		SubscriptionLineItemRepo: s.lineItems,
 		SettingsRepo:             testutil.NewInMemorySettingsStore(),
@@ -285,6 +288,7 @@ func (s *ProductServiceSuite) TestReferenceCounts() {
 	s.seedPrice(used.ID, onSubscription("subs_1", subscriptionOnly.ID))
 	s.seedPrice(used.ID, func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().Add(-time.Hour)) })
 	s.seedPrice("")
+	s.seedPrice(used.ID, onCostsheet)
 
 	s.seedCommitment(used.ID, "subs_1")
 	s.seedCommitment("", "subs_1")
@@ -315,7 +319,7 @@ func (s *ProductServiceSuite) TestReferenceCounts() {
 	s.Run("every product gets its counts, zeros included", func() {
 		counts := search("reference_counts")
 		// An archived feature, an override, an ended price and a second obligation of one contract
-		// are not counted, nor is a price of the contract's subscription.
+		// are not counted, nor is a price of the contract's subscription or of a cost sheet.
 		s.Equal(&dto.ProductReferenceCounts{Contracts: 2, Features: 1, Prices: 4, Commitments: 1}, counts[used.ID])
 		s.Equal(&dto.ProductReferenceCounts{Contracts: 1, Features: 1}, counts[other.ID])
 		s.Equal(&dto.ProductReferenceCounts{}, counts[unused.ID])
@@ -552,6 +556,9 @@ func (s *ProductServiceSuite) TestDelete() {
 		{name: "a subscription-only price blocks", seed: func(productID string) string {
 			return s.seedPrice(productID, onSubscription("subs_plain", "")).ID
 		}, blockedBy: "subscription_prices"},
+		{name: "a cost sheet price does not block", seed: func(productID string) string {
+			return s.seedPrice(productID, onCostsheet).ID
+		}},
 		{name: "an ended price does not block", seed: func(productID string) string {
 			return s.seedPrice(productID, func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().Add(-time.Hour)) }).ID
 		}},
@@ -672,6 +679,10 @@ func onMeter(meterID string) func(*price.Price) {
 	return func(p *price.Price) { p.MeterID = meterID }
 }
 
+func onCostsheet(p *price.Price) {
+	p.EntityType, p.EntityID = types.PRICE_ENTITY_TYPE_COSTSHEET, "cost_1"
+}
+
 // seedContractSubscription puts the subscription in a contract, with a line item on each price.
 func (s *ProductServiceSuite) seedContractSubscription(subscriptionID string, priceIDs ...string) {
 	s.linkSubscription(s.seedContract(types.ContractStatusActive), subscriptionID)
@@ -730,13 +741,10 @@ func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
 	})
 
 	s.temporal.started = nil
-	inContract := s.seedPrice(oldID, onMeter("meter_contract"))
-	version := s.seedPrice(oldID)
-	s.seedPrice(oldID, onSubscription("subs_contract", version.ID), func(p *price.Price) { p.ID = "price_override" })
-	s.seedContractSubscription("subs_contract", inContract.ID, "price_override")
-	contractFeature := s.seedFeature(oldID, types.StatusPublished)
-	contractFeature.MeterID = "meter_contract"
-	s.Require().NoError(s.featureRepo.Update(s.ctx, contractFeature))
+	inContract := s.seedPrice(oldID)
+	laterVersion := s.seedPrice(oldID, func(p *price.Price) { p.ParentPriceID = inContract.ID })
+	overrideInContract := s.seedPrice(oldID, onSubscription("subs_contract", s.seedPrice(oldID).ID))
+	s.seedContractSubscription("subs_contract", inContract.ID, overrideInContract.ID)
 
 	refused := []struct {
 		name string
@@ -748,8 +756,8 @@ func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
 		{"change two items at once", s.productService.ChangeProduct,
 			dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID, s.seedPrice(oldID).ID}}},
 		{"price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{inContract.ID}}},
-		{"price whose override is in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{version.ID}}},
-		{"feature with a price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{FeatureIDs: []string{contractFeature.ID}}},
+		{"price whose earlier version is in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{laterVersion.ID}}},
+		{"override in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{overrideInContract.ID}}},
 		{"commitment on a contract subscription", s.productService.ChangeProduct,
 			dto.ProductItemsRequest{CommitmentIDs: []string{s.seedCommitment(oldID, "subs_contract").ID}}},
 	}
@@ -771,7 +779,7 @@ func (s *ProductServiceSuite) TestPreviewProductMove() {
 	override := s.seedPrice(oldID, onSubscription("subs_active", base.ID))
 	cancelledOverride := s.seedPrice(oldID, onSubscription("subs_cancelled", base.ID))
 	held := s.seedCommitment(oldID, "subs_active")
-	for _, id := range []string{"subs_cancelled", "subs_ended_line"} {
+	for _, id := range []string{"subs_cancelled", "subs_ended_line", "subs_on_ended_price"} {
 		s.seedCommitment("", id)
 	}
 	cancelled, err := s.params.SubRepo.Get(s.ctx, "subs_cancelled")
@@ -779,9 +787,10 @@ func (s *ProductServiceSuite) TestPreviewProductMove() {
 	cancelled.SubscriptionStatus = types.SubscriptionStatusCancelled
 	s.Require().NoError(s.params.SubRepo.Update(s.ctx, cancelled))
 	for subscriptionID, item := range map[string]subscription.SubscriptionLineItem{
-		"subs_active":     {PriceID: override.ID},
-		"subs_cancelled":  {PriceID: cancelledOverride.ID},
-		"subs_ended_line": {PriceID: current.ID, EndDate: time.Now().UTC().Add(-time.Hour)},
+		"subs_active":         {PriceID: override.ID},
+		"subs_cancelled":      {PriceID: cancelledOverride.ID},
+		"subs_ended_line":     {PriceID: current.ID, EndDate: time.Now().UTC().Add(-time.Hour)},
+		"subs_on_ended_price": {PriceID: base.ID},
 	} {
 		item.ID = "sli_" + subscriptionID
 		item.SubscriptionID = subscriptionID
@@ -820,11 +829,12 @@ func (s *ProductServiceSuite) TestPreviewProductMove() {
 		{"a plan price brings its overrides and the invoices of its earlier versions", dto.ProductItemsRequest{PriceIDs: []string{current.ID}}, dto.ProductMovements{
 			Prices: items(current.ID), Overrides: items(override.ID, cancelledOverride.ID),
 			DraftInvoices: items("inv_draft"), FinalizedInvoices: items("inv_ended_version", "inv_override"),
-			ActiveSubscriptions: items("subs_active"),
+			ActiveSubscriptions: items("subs_active", "subs_on_ended_price"), KeptContractPrices: items(),
 		}},
 		{"a commitment brings its true-up invoices and its subscription", dto.ProductItemsRequest{CommitmentIDs: []string{held.ID}}, dto.ProductMovements{
 			Prices: items(), Overrides: items(), DraftInvoices: items(),
 			FinalizedInvoices: items("inv_commitment"), ActiveSubscriptions: items("subs_active"),
+			KeptContractPrices: items(),
 		}},
 	}
 	for _, tt := range tests {
@@ -843,6 +853,41 @@ func (s *ProductServiceSuite) TestPreviewProductMove() {
 	}
 }
 
+func (s *ProductServiceSuite) TestPreviewCountsEverySubscriptionOnLatestPrices() {
+	oldID := s.createProduct("old").ID
+	newID := s.createProduct("new").ID
+	planPrice := s.seedPrice(oldID, func(p *price.Price) {
+		p.EnvironmentID = types.GetEnvironmentID(s.ctx)
+		p.BillingPeriod, p.BillingPeriodCount = types.BILLING_PERIOD_MONTHLY, 1
+		p.BillingCadence, p.InvoiceCadence = types.BILLING_CADENCE_RECURRING, types.InvoiceCadenceAdvance
+	})
+
+	total := types.MaxSubscriptionsPerProjection + 1
+	start := time.Now().UTC().AddDate(0, 0, -1).Truncate(time.Second)
+	for range total {
+		s.Require().NoError(s.params.SubRepo.Create(s.ctx, &subscription.Subscription{
+			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
+			CustomerID:         "cust_1",
+			PlanID:             "plan_1",
+			PricingMode:        types.SubscriptionPricingLatest,
+			Currency:           "usd",
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			StartDate:          start,
+			BillingAnchor:      start,
+			CurrentPeriodStart: start,
+			CurrentPeriodEnd:   start.AddDate(0, 1, 0),
+			SubscriptionStatus: types.SubscriptionStatusActive,
+			EnvironmentID:      types.GetEnvironmentID(s.ctx),
+			BaseModel:          types.GetDefaultBaseModel(s.ctx),
+		}))
+	}
+
+	got, err := s.productService.ChangeProduct(s.ctx, newID, dto.ProductItemsRequest{PriceIDs: []string{planPrice.ID}, Preview: true})
+	s.Require().NoError(err)
+	s.Equal(total, got.Movements.ActiveSubscriptions.Total)
+}
+
 func (s *ProductServiceSuite) TestFeaturePriceCount() {
 	billed := s.seedFeature("", types.StatusPublished)
 	billed.MeterID = "meter_billed"
@@ -851,6 +896,7 @@ func (s *ProductServiceSuite) TestFeaturePriceCount() {
 	planPrice := s.seedPrice("", onMeter("meter_billed"))
 	s.seedPrice("", onMeter("meter_billed"), onSubscription("subs_1", ""))
 	s.seedPrice("", onMeter("meter_billed"), onSubscription("subs_1", planPrice.ID))
+	s.seedPrice("", onMeter("meter_billed"), onCostsheet)
 	s.seedPrice("", onMeter("meter_billed"), func(p *price.Price) { p.EndDate = lo.ToPtr(time.Now().UTC().Add(-time.Hour)) })
 
 	filter := types.NewNoLimitFeatureFilter()
@@ -859,6 +905,64 @@ func (s *ProductServiceSuite) TestFeaturePriceCount() {
 	s.Require().NoError(err)
 	countByID := lo.SliceToMap(got.Items, func(f *dto.FeatureResponse) (string, *int) { return f.ID, f.PriceCount })
 	s.Equal(map[string]*int{billed.ID: lo.ToPtr(2), unbilled.ID: lo.ToPtr(0)}, countByID)
+}
+
+func (s *ProductServiceSuite) TestContractPricesKeepTheirProduct() {
+	newID := s.createProduct("new").ID
+	f := s.seedFeature("prod_old", types.StatusPublished)
+	f.MeterID = "meter_1"
+	s.Require().NoError(s.featureRepo.Update(s.ctx, f))
+
+	planPrice := s.seedPrice("prod_old", onMeter("meter_1"))
+	override := s.seedPrice("prod_old", onMeter("meter_1"), onSubscription("subs_1", planPrice.ID))
+	contractOverride := s.seedPrice("prod_old", onMeter("meter_1"), onSubscription("subs_contract", planPrice.ID))
+	billedByContract := s.seedPrice("prod_old", onMeter("meter_1"))
+	costsheetPrice := s.seedPrice("prod_old", onMeter("meter_1"), onCostsheet)
+	s.seedContractSubscription("subs_contract", contractOverride.ID, billedByContract.ID)
+	all := []string{planPrice.ID, override.ID, contractOverride.ID, billedByContract.ID, costsheetPrice.ID}
+
+	tests := []struct {
+		name  string
+		req   dto.ProductItemsRequest
+		moved []string
+		kept  []string
+	}{
+		{"a plan price leaves the contract's override", dto.ProductItemsRequest{PriceIDs: []string{planPrice.ID}},
+			[]string{planPrice.ID, override.ID}, []string{contractOverride.ID}},
+		{"a feature leaves every price a contract bills", dto.ProductItemsRequest{FeatureIDs: []string{f.ID}},
+			[]string{planPrice.ID, override.ID, costsheetPrice.ID}, []string{contractOverride.ID, billedByContract.ID}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.Require().NoError(s.featureRepo.SetProduct(s.ctx, []string{f.ID}, "prod_old"))
+			s.Require().NoError(s.priceRepo.SetProduct(s.ctx, all, "prod_old"))
+
+			preview := tt.req
+			preview.Preview = true
+			got, err := s.productService.ChangeProduct(s.ctx, newID, preview)
+			s.Require().NoError(err)
+			s.Equal([]string{planPrice.ID}, got.Movements.Prices.IDs, "a cost sheet price is not shown")
+			s.Equal([]string{override.ID}, got.Movements.Overrides.IDs)
+			s.ElementsMatch(tt.kept, got.Movements.KeptContractPrices.IDs)
+			s.Equal(len(tt.kept), got.Movements.KeptContractPrices.Total)
+
+			s.temporal.started = nil
+			_, err = s.productService.ChangeProduct(s.ctx, newID, tt.req)
+			s.Require().NoError(err)
+			s.Require().Len(s.temporal.started, 1)
+			s.Require().NoError(s.productService.MoveProduct(s.ctx, s.temporal.started[0]))
+
+			var moved []string
+			for _, id := range all {
+				p, err := s.priceRepo.Get(s.ctx, id)
+				s.Require().NoError(err)
+				if p.ProductID == newID {
+					moved = append(moved, id)
+				}
+			}
+			s.ElementsMatch(tt.moved, moved)
+		})
+	}
 }
 
 func (s *ProductServiceSuite) TestMoveProductPrices() {

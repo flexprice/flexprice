@@ -68,6 +68,8 @@ type ProductMovements struct {
 	DraftInvoices       ProductMovementItems `json:"draft_invoices"`
 	FinalizedInvoices   ProductMovementItems `json:"finalized_invoices"`
 	ActiveSubscriptions ProductMovementItems `json:"active_subscriptions"`
+	// KeptContractPrices are the prices of a contract's subscription, which keep the product they were signed with.
+	KeptContractPrices ProductMovementItems `json:"kept_contract_prices"`
 }
 
 // ProductMovementItems is how many items of one kind move, with the IDs of the first 100.
