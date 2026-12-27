@@ -401,6 +401,10 @@ func paymentFilterFn(ctx context.Context, p *payment.Payment, filter interface{}
 		return true // No filter applied
 	}
 
+	if f.UpdatedAtGTE != nil && p.UpdatedAt.Before(*f.UpdatedAtGTE) {
+		return false
+	}
+
 	// Check tenant ID
 	if tenantID, ok := ctx.Value(types.CtxTenantID).(string); ok {
 		if p.TenantID != tenantID {

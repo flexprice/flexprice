@@ -74,21 +74,17 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 	// Dated in January but posted to February, as when January is closed.
 	post(types.JournalEventCreditNoteFinalized, feb, month(time.January, 20), "cust_acme", "contract_1", "usd", now,
 		debit(types.LedgerAccountContraRevenue, 10, ""), credit(ar, 10, ""))
-	// Excluded unless the case says otherwise: after the range, another currency, created after as_of.
+	// Excluded: after the range, another currency.
 	post(types.JournalEventInvoiceFinalized, mar, month(time.March, 1), "cust_acme", "contract_1", "usd", now,
 		debit(ar, 999, ""), credit(deferred, 999, "pob_annual"))
 	post(types.JournalEventInvoiceFinalized, jan, month(time.January, 1), "cust_acme", "contract_1", "eur", now,
 		debit(ar, 500, ""), credit(deferred, 500, "pob_annual"))
-	post(types.JournalEventRevenueOffset, feb, month(time.February, 28), "cust_acme", "contract_1", "usd", now.Add(time.Hour),
-		debit(deferred, 50, "pob_annual"), credit(unbilled, 50, "pob_annual"))
-
 	febDeferred := func(edit func(f *journalRepo.SumFilter)) *journalRepo.SumFilter {
 		f := &journalRepo.SumFilter{
-			Currency:     "usd",
-			PeriodStart:  month(time.February, 1),
-			PeriodEnd:    month(time.February, 1),
-			Accounts:     []types.LedgerAccountKey{deferred},
-			CreatedAtLTE: &now,
+			Currency:    "usd",
+			PeriodStart: month(time.February, 1),
+			PeriodEnd:   month(time.February, 1),
+			Accounts:    []types.LedgerAccountKey{deferred},
 		}
 		edit(f)
 		return f
@@ -144,15 +140,6 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 			want: []string{
 				"2026-02|deferred_revenue|invoice_finalized||||100",
 				"2026-02|deferred_revenue|revenue_offset||||-200",
-			},
-		},
-		{
-			name:   "without as_of, later entries count",
-			filter: febDeferred(func(f *journalRepo.SumFilter) { f.CreatedAtLTE = nil }),
-			want: []string{
-				"opening|deferred_revenue|||||1100",
-				"2026-02|deferred_revenue|invoice_finalized||||100",
-				"2026-02|deferred_revenue|revenue_offset||||-250",
 			},
 		},
 		{

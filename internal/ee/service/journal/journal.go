@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/samber/lo"
+
+	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -18,18 +19,23 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// JournalService is the pure subledger for posting and reading balanced journal entries.
 type JournalService interface {
-	Post(ctx context.Context, entry *domainJournal.Entry) (string, error)
-	PostBatch(ctx context.Context, entries []*domainJournal.Entry) error
-	ReplaceNonFinalized(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error
-	MarkFinalized(ctx context.Context, periodID string) error
+	// Post makes the entries under the filter equal to the given ones: unchanged kept, changed in place, missing added, others removed.
+	Post(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error
 	GetJournalEntry(ctx context.Context, id string) (*dto.JournalEntryResponse, error)
 	GetJournalEntries(ctx context.Context, filter *journalRepo.Filter) (*dto.ListJournalEntriesResponse, error)
+
+	// The reads and the product fix below are the repository's own; every other service reads the journal through here.
+	List(ctx context.Context, filter *journalRepo.Filter) ([]*domainJournal.Entry, error)
+	SumLines(ctx context.Context, filter *journalRepo.SumFilter) ([]*journalRepo.LineSum, error)
+	SumEntryLines(ctx context.Context, filter *journalRepo.EntrySumFilter) ([]*journalRepo.EntryLineSum, error)
+	Currencies(ctx context.Context) ([]string, error)
+	ContractIDsPostedSince(ctx context.Context, since time.Time) ([]string, error)
+	SetLineProduct(ctx context.Context, sourceIDs, invoiceLineItemIDs []string, productID string) error
 }
 
 type journalService struct {
-	journalRepo   journalRepo.Repository
+	journalRepo.Repository
 	periodService accountingperiodsvc.AccountingPeriodService
 }
 
@@ -38,55 +44,15 @@ func NewJournalService(
 	periodService accountingperiodsvc.AccountingPeriodService,
 ) JournalService {
 	return &journalService{
-		journalRepo:   journalRepo,
+		Repository:    journalRepo,
 		periodService: periodService,
 	}
 }
 
-func (s *journalService) Post(ctx context.Context, e *domainJournal.Entry) (string, error) {
-	if len(e.Lines()) == 0 {
-		return "", nil
-	}
-	entry, err := s.prepareEntry(ctx, e)
-	if err != nil {
-		return "", err
-	}
-
-	// Look the key up first: a duplicate insert aborts the caller's transaction.
-	if key := entry.IdempotencyKey(); key != "" {
-		id, err := s.journalRepo.GetIDByIdempotencyKey(ctx, key)
-		if err == nil {
-			return id, nil
-		}
-		if !ierr.IsNotFound(err) {
-			return "", err
-		}
-	}
-
-	err = s.journalRepo.CreateWithLines(ctx, entry)
-	if ierr.IsAlreadyExists(err) {
-		return s.journalRepo.GetIDByIdempotencyKey(ctx, entry.IdempotencyKey())
-	}
-	if err != nil {
-		return "", err
-	}
-
-	return entry.ID(), nil
-}
-
-func (s *journalService) PostBatch(ctx context.Context, entries []*domainJournal.Entry) error {
-	for _, e := range entries {
-		if _, err := s.Post(ctx, e); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error {
+func (s *journalService) Post(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error {
 	if filter == nil {
 		return ierr.NewError("filter is required").
-			WithHint("A scope filter is required when replacing non-finalized journal entries").
+			WithHint("A scope filter is required when replacing journal entries").
 			Mark(ierr.ErrValidation)
 	}
 	if err := filter.Validate(); err != nil {
@@ -98,11 +64,6 @@ func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journa
 		if len(e.Lines()) == 0 {
 			continue
 		}
-		if e.EntryStatus() == types.JournalEntryStatusFinalized {
-			return ierr.NewError("cannot write finalized journal entries via replace").
-				WithHint("Use MarkFinalized to finalize draft journal entries").
-				Mark(ierr.ErrValidation)
-		}
 		prepared, err := s.prepareEntry(ctx, e)
 		if err != nil {
 			return err
@@ -112,47 +73,57 @@ func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journa
 
 	listFilter := *filter
 	listFilter.QueryFilter = types.NewNoLimitQueryFilter()
-	existing, err := s.journalRepo.List(ctx, &listFilter)
+	existing, err := s.Repository.List(ctx, &listFilter)
 	if err != nil {
 		return err
 	}
+
+	// A reversal names the entry it undoes by key, and gets that entry's ID: the row that stays, or the one being inserted.
+	undoneIDs := map[string]string{}
+	existingSlots := map[string]string{}
 	for _, e := range existing {
-		if e.EntryStatus() == types.JournalEntryStatusFinalized {
-			return ierr.NewError("cannot replace finalized journal entries").
-				WithHint("Finalized journal entries are immutable").
-				Mark(ierr.ErrValidation)
+		if e.IdempotencyKey() != "" {
+			undoneIDs[e.IdempotencyKey()] = e.ID()
+			existingSlots[e.IdempotencyKey()] = entrySlot(e)
+		}
+	}
+	for _, d := range desired {
+		if d.IdempotencyKey() != "" && existingSlots[d.IdempotencyKey()] != entrySlot(d) {
+			undoneIDs[d.IdempotencyKey()] = d.ID()
+		}
+	}
+	for i, d := range desired {
+		if id, ok := undoneIDs[d.ReversalOf()]; ok {
+			desired[i] = domainJournal.NewBuilder(d).WithReversalOf(id).Build()
 		}
 	}
 
-	// Entries in the same slot (all but the lines) are compared: equal lines keep the row, and a preview whose lines have
-	// the same accounts and POBs takes the new amounts in place.
+	// Same slot (all but the lines): equal lines keep the row, different lines change it in place, the rest is inserted.
 	bySlot := map[string][]*domainJournal.Entry{}
 	for _, e := range existing {
 		bySlot[entrySlot(e)] = append(bySlot[entrySlot(e)], e)
 	}
 
-	var toInsert []*domainJournal.Entry
-	var toUpdate []*domainJournal.Entry
+	var changed []*domainJournal.Entry
 	for _, d := range desired {
 		slot := entrySlot(d)
-		candidates := bySlot[slot]
-
-		i := slices.IndexFunc(candidates, func(e *domainJournal.Entry) bool { return linesEquivalent(e.Lines(), d.Lines()) })
-		if i < 0 && d.EntryStatus() == types.JournalEntryStatusPreview {
-			shape, ok := lineShape(d.Lines())
-			i = slices.IndexFunc(candidates, func(e *domainJournal.Entry) bool {
-				existingShape, existingOK := lineShape(e.Lines())
-				return ok && existingOK && existingShape == shape
-			})
-			if i >= 0 {
-				toUpdate = append(toUpdate, withAmountsOf(candidates[i], d))
-			}
-		}
+		i := slices.IndexFunc(bySlot[slot], func(e *domainJournal.Entry) bool { return linesEquivalent(e.Lines(), d.Lines()) })
 		if i < 0 {
+			changed = append(changed, d)
+			continue
+		}
+		bySlot[slot] = slices.Delete(bySlot[slot], i, i+1)
+	}
+
+	var toInsert, toUpdate []*domainJournal.Entry
+	for _, d := range changed {
+		slot := entrySlot(d)
+		if len(bySlot[slot]) == 0 {
 			toInsert = append(toInsert, d)
 			continue
 		}
-		bySlot[slot] = slices.Delete(candidates, i, i+1)
+		toUpdate = append(toUpdate, domainJournal.NewBuilder(bySlot[slot][0]).WithLines(d.Lines()).Build())
+		bySlot[slot] = bySlot[slot][1:]
 	}
 
 	var toDelete []string
@@ -162,31 +133,13 @@ func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journa
 		}
 	}
 
-	if len(toDelete) > 0 {
-		if err := s.journalRepo.SoftDeleteNonFinalized(ctx, toDelete); err != nil {
-			return err
-		}
+	if err := s.Repository.Delete(ctx, toDelete); err != nil {
+		return err
 	}
-	for _, e := range toUpdate {
-		if err := s.journalRepo.UpdatePreviewLines(ctx, e.ID(), e.Lines()); err != nil {
-			return err
-		}
+	if err := s.Repository.ReplaceLines(ctx, toUpdate...); err != nil {
+		return err
 	}
-	for _, e := range toInsert {
-		if err := s.journalRepo.CreateWithLines(ctx, e); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *journalService) MarkFinalized(ctx context.Context, periodID string) error {
-	if periodID == "" {
-		return ierr.NewError("accounting period id is required").
-			WithHint("Accounting period id is required").
-			Mark(ierr.ErrValidation)
-	}
-	return s.journalRepo.MarkFinalized(ctx, periodID)
+	return s.Repository.CreateWithLines(ctx, toInsert...)
 }
 
 func (s *journalService) prepareEntry(ctx context.Context, e *domainJournal.Entry) (*domainJournal.Entry, error) {
@@ -210,7 +163,7 @@ func (s *journalService) prepareEntry(ctx context.Context, e *domainJournal.Entr
 		})).
 		WithCreatedAt(clock.Now())
 	if e.EventType() != types.JournalEventRevenueEarned && e.EventType() != types.JournalEventRevenueOffset {
-		b = b.WithIdempotencyKey(string(e.EventType()) + ":" + e.SourceEntityID())
+		b = b.WithIdempotencyKey(domainJournal.IdempotencyKey(e.EventType(), e.SourceEntityID()))
 	}
 	return b.Build(), nil
 }
@@ -221,35 +174,6 @@ func entrySlot(e *domainJournal.Entry) string {
 		string(e.EventType()), string(e.SourceEntityType()), e.SourceEntityID(), e.AccountingPeriodID(),
 		e.BusinessDate().Format(time.DateOnly), e.CustomerID(), e.ContractID(), e.Currency(), e.ReversalOf(), string(e.EntryStatus()),
 	}, "|")
-}
-
-// lineShape is the entry's sorted account:POB:product:invoice line keys; ok is false when a key repeats, so lines can't be paired by it.
-func lineShape(lines []*domainJournal.Line) (string, bool) {
-	keys := lo.Map(lines, func(l *domainJournal.Line, _ int) string {
-		return string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
-	})
-	if len(lo.Uniq(keys)) != len(keys) {
-		return "", false
-	}
-	slices.Sort(keys)
-	return strings.Join(keys, ","), true
-}
-
-// withAmountsOf is the existing entry with only the lines whose direction or amount change, each taken from the line of
-// next with the same lineShape key, so an update writes just those rows.
-func withAmountsOf(existing, next *domainJournal.Entry) *domainJournal.Entry {
-	nextLines := lo.KeyBy(next.Lines(), func(l *domainJournal.Line) string {
-		return string(l.Account()) + ":" + l.POBID() + ":" + l.ProductID() + ":" + l.InvoiceLineItemID()
-	})
-	var changed []*domainJournal.Line
-	for _, l := range existing.Lines() {
-		n := nextLines[string(l.Account())+":"+l.POBID()+":"+l.ProductID()+":"+l.InvoiceLineItemID()]
-		if n.Direction() == l.Direction() && n.Amount().Equal(l.Amount()) {
-			continue
-		}
-		changed = append(changed, domainJournal.NewLineBuilder(l).WithDirection(n.Direction()).WithAmount(n.Amount()).Build())
-	}
-	return domainJournal.NewBuilder(existing).WithLines(changed).Build()
 }
 
 func linesEquivalent(a, b []*domainJournal.Line) bool {
@@ -293,7 +217,7 @@ func linesEquivalent(a, b []*domainJournal.Line) bool {
 }
 
 func (s *journalService) GetJournalEntry(ctx context.Context, id string) (*dto.JournalEntryResponse, error) {
-	e, err := s.journalRepo.Get(ctx, id)
+	e, err := s.Repository.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -308,14 +232,14 @@ func (s *journalService) GetJournalEntries(ctx context.Context, filter *journalR
 		return nil, err
 	}
 
-	entries, err := s.journalRepo.List(ctx, filter)
+	entries, err := s.Repository.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 
 	count := len(entries)
 	if !filter.IsUnlimited() {
-		count, err = s.journalRepo.Count(ctx, filter)
+		count, err = s.Repository.Count(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
