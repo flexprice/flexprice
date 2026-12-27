@@ -2,8 +2,15 @@ package service
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
@@ -119,7 +126,9 @@ func TestAutoReplyIsShownButLeavesTheReplyStateAlone(t *testing.T) {
 // fakeFerry reads every reply as a promise to pay and records what it was asked.
 type fakeFerry struct {
 	configured bool
-	requests   []*replytriage.ReplyTriageRequest
+	// promisedDate is the date every reading names, none when empty.
+	promisedDate string
+	requests     []*replytriage.ReplyTriageRequest
 }
 
 func (f *fakeFerry) Type() types.SuggestionType { return types.SuggestionTypeReplyTriage }
@@ -129,7 +138,7 @@ func (f *fakeFerry) Suggest(_ context.Context, req *replytriage.ReplyTriageReque
 	return []*suggestion.Suggestion{{Type: types.SuggestionTypeReplyTriage, ReplyTriage: &suggestion.ReplyTriageSuggestion{
 		Source: types.SuggestionSourceAI, Confidence: 90,
 		Payload: types.ReplyTriagePayload{Intent: types.ReplyIntentPromiseToPay, SuggestedAction: "record_promise",
-			Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}}},
+			Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}, PromisedDate: lo.EmptyableToPtr(f.promisedDate)}},
 		Evidence: types.ReplyTriageEvidence{Quote: "pay", QuoteStart: 1, QuoteEnd: 4, QuoteStartUTF16: 1, QuoteEndUTF16: 4},
 	}}}, nil
 }
@@ -184,4 +193,124 @@ func TestEachReplyIsReadOnceAndTheNewestPendingWins(t *testing.T) {
 	require.NoError(t, NewReplyTriageService(f.svc.ServiceParams, &fakeFerry{}).SuggestReply(ctx, f.messageID(t, threadID, latest.ID)))
 	require.Equal(t, map[string]string{newer.ID: "ai/promise_to_pay/superseded", older.ID: "ai/promise_to_pay/superseded",
 		latest.ID: "rules/unsure/pending"}, f.readings(t), "without AI a person reads it, starting from unsure")
+}
+
+// triageReady turns Collections on for the fixture and has Ferry read one customer reply on its invoice, which it
+// reads as a promise to pay on promisedDate; it returns the reading's id.
+func (f *recoveryFixture) triageReady(ctx context.Context, t *testing.T, promisedDate string) string {
+	t.Helper()
+	require.NoError(t, f.svc.SettingsRepo.Create(ctx, &settings.Setting{
+		ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyCollectionsConfig,
+		Value:         map[string]interface{}{"enabled": true, "promise_grace_days": 2},
+		EnvironmentID: recoveryEnv, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
+	reply := f.reply("pthread-lost")
+	require.NoError(t, f.svc.recordNylasMessage(context.Background(), reply, false, false))
+	threadID, _ := f.threadState(t)
+	ferry := &fakeFerry{configured: true, promisedDate: promisedDate}
+	require.NoError(t, NewReplyTriageService(f.svc.ServiceParams, ferry).SuggestReply(ctx, f.messageID(t, threadID, reply.ID)))
+	var id string
+	require.NoError(t, f.raw.QueryRow(`SELECT id FROM suggestions WHERE tenant_id = $1 AND review_status = 'pending'`, f.tenantID).Scan(&id))
+	return id
+}
+
+// Two operators settle the same reading at once: the suggestion row lock serializes them, so exactly one decision
+// is saved and the other gets 409, whichever runs first.
+func TestTriageReply_ConcurrentOperatorsGetOneDecisionAndOneConflict(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	id := f.triageReady(ctx, t, "")
+
+	decisions := []dto.TriageReplyRequest{
+		{SuggestionID: id, Decision: types.ReplyTriageReject},
+		{SuggestionID: id, Decision: types.ReplyTriageChangeIntent, OverrideIntent: lo.ToPtr(types.ReplyIntentQuestion)},
+	}
+	start := make(chan struct{})
+	errs := make(chan error, len(decisions))
+	var wg sync.WaitGroup
+	for i := range decisions {
+		wg.Add(1)
+		go func(req dto.TriageReplyRequest) {
+			defer wg.Done()
+			<-start
+			_, err := f.svc.TriageReply(ctx, "inv_recover", &req)
+			errs <- err
+		}(decisions[i])
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	var ok, conflicts int
+	for err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case ierr.IsVersionConflict(err):
+			conflicts++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	require.Equal(t, []int{1, 1}, []int{ok, conflicts})
+	var status string
+	require.NoError(t, f.raw.QueryRow(`SELECT review_status FROM suggestions WHERE id = $1`, id).Scan(&status))
+	require.Contains(t, []string{"rejected", "overridden"}, status)
+}
+
+// Accepting a promise holds the invoice's pending reminder and stops its queued reminder email at dispatch while the
+// promise is within its grace; settling the invoice marks the promise kept in the same transaction.
+func TestTriageReply_PromiseHoldsRemindersUntilSettlementKeepsIt(t *testing.T) {
+	f := newRecoveryFixture(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
+	invoices := f.svc.InvoiceRepo.(*testutil.InMemoryInvoiceStore)
+	inv, err := invoices.Get(ctx, "inv_recover")
+	require.NoError(t, err)
+	due := types.UTCDay(time.Now()).AddDate(0, 0, -5)
+	inv.DueDate, inv.InvoiceStatus, inv.PaymentStatus, inv.Currency = &due, types.InvoiceStatusFinalized, types.PaymentStatusPending, "usd"
+	inv.AmountDue, inv.AmountRemaining = decimal.NewFromInt(100), decimal.NewFromInt(100)
+	require.NoError(t, invoices.Update(ctx, inv))
+	f.svc.InvoiceReminderRepo = testutil.NewInMemoryInvoiceReminderStore(invoices)
+	f.svc.TenantRepo = testutil.NewInMemoryTenantStore()
+	promised := types.UTCDay(time.Now()).AddDate(0, 0, 3).Format(time.DateOnly)
+	id := f.triageReady(ctx, t, promised)
+
+	got, err := f.svc.TriageReply(ctx, "inv_recover", &dto.TriageReplyRequest{SuggestionID: id, Decision: types.ReplyTriageAccept})
+	require.NoError(t, err)
+	require.Len(t, got.Promises, 1)
+	require.Equal(t, types.PromiseStateActive, got.Promises[0].State)
+	wantGrace := time.Date(due.Year(), due.Month(), due.Day()+5+3+2, 23, 59, 59, 0, time.UTC)
+	require.True(t, wantGrace.Equal(*got.Promises[0].GraceUntil), "grace ends at the end of the promised date plus grace days")
+	rows, _, _, err := f.svc.load(ctx, []string{"inv_recover"})
+	require.NoError(t, err)
+	require.Equal(t, types.ReminderStatusHeld, reminderStatusOf(rows[0]))
+	require.Equal(t, promiseHoldReason, rows[0].Reminder.StatusReason)
+
+	queued := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG)
+	_, err = f.raw.Exec(`INSERT INTO email_logs (id, tenant_id, environment_id, entity_type, entity_id, customer_id, template_key, trigger,
+		from_address, reply_to, to_addresses, subject, provider, delivery_status, metadata, created_at, updated_at)
+		VALUES ($1, $2, $3, 'invoice', 'inv_recover', 'cust_1', 'invoice_payment_reminder', 'manual',
+		'billing@flex.test', 'billing@flex.test', '["ap@acme.test"]', 'Invoice INV-1 is past due', 'local', 'queued', '{}', now(), now())`,
+		queued, f.tenantID, recoveryEnv)
+	require.NoError(t, err)
+	notify := &emailNotificationService{ServiceParams: f.svc.ServiceParams}
+	var stopped error
+	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		cur, err := notify.lockForSend(txCtx, queued, &stopped)
+		require.Nil(t, cur, "the email is not handed to the provider")
+		return err
+	}))
+	var delivery, reason string
+	require.NoError(t, f.raw.QueryRow(`SELECT delivery_status, coalesce(status_reason, '') FROM email_logs WHERE id = $1`, queued).
+		Scan(&delivery, &reason))
+	require.Equal(t, []string{"skipped", promiseHoldReason}, []string{delivery, reason})
+
+	inv.PaymentStatus, inv.AmountPaid, inv.AmountRemaining = types.PaymentStatusSucceeded, decimal.NewFromInt(100), decimal.Zero
+	require.NoError(t, f.svc.DB.WithTx(ctx, func(txCtx context.Context) error {
+		return closeSettledInvoiceThreads(txCtx, f.svc.ServiceParams, inv)
+	}))
+	var state, resolved string
+	require.NoError(t, f.raw.QueryRow(`SELECT state, resolved_reason FROM promises WHERE tenant_id = $1`, f.tenantID).Scan(&state, &resolved))
+	require.Equal(t, []string{"kept", "payment_settled"}, []string{state, resolved})
 }

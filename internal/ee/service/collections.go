@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 const customerLookupBatch = 500
@@ -101,6 +102,11 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 		return nil, err
 	}
 
+	triage, err := replyTriageFields(ctx, s.ServiceParams, rowInvoiceIDs(invoices))
+	if err != nil {
+		return nil, err
+	}
+
 	resp := &dto.CollectionsBoardResponse{
 		AsOf:                query.AsOf,
 		Range:               req.DateRange(),
@@ -117,7 +123,7 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 			Hint:    meta.hint,
 			Count:   column.Summary.Count,
 			Totals:  dtoTotals(column.Summary.Totals),
-			Cards:   cardsOf(meta.key, query.AsOf, column.Rows, customers),
+			Cards:   withReplyTriage(cardsOf(meta.key, query.AsOf, column.Rows, customers), triage),
 			HasMore: column.HasMore || (limit == 0 && column.Summary.Count > 0),
 		})
 	}
@@ -162,12 +168,17 @@ func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto
 		return nil, err
 	}
 
+	triage, err := replyTriageFields(ctx, s.ServiceParams, rowInvoiceIDs(invoices))
+	if err != nil {
+		return nil, err
+	}
+
 	return &dto.CollectionsColumnPageResponse{
 		Key:     column,
 		AsOf:    asOf,
 		Range:   req.DateRange(),
 		Page:    req.PageNumber(),
-		Cards:   cardsOf(column, asOf, invoices, customers),
+		Cards:   withReplyTriage(cardsOf(column, asOf, invoices, customers), triage),
 		HasMore: hasMore,
 	}, nil
 }
@@ -195,6 +206,11 @@ func parsePageAsOf(raw *time.Time, now time.Time) (time.Time, error) {
 	return asOf.UTC(), nil
 }
 
+// rowInvoiceIDs returns the invoice id of each row.
+func rowInvoiceIDs(rows []collections.InvoiceWithReminder) []string {
+	return lo.Map(rows, func(r collections.InvoiceWithReminder, _ int) string { return r.InvoiceID })
+}
+
 func customerIDs(invoices []collections.InvoiceWithReminder) []string {
 	seen := map[string]bool{}
 	ids := []string{}
@@ -218,6 +234,14 @@ func cardsOf(column types.CollectionsColumnKey, asOf time.Time, invoices []colle
 		cards = append(cards, cardOf(column, asOf, row, customers[row.CustomerID]))
 	}
 
+	return cards
+}
+
+// withReplyTriage sets each card's reply intent, pending triage and current promise.
+func withReplyTriage(cards []dto.CollectionsItem, triage map[string]dto.ReplyTriageFields) []dto.CollectionsItem {
+	for i := range cards {
+		cards[i].ReplyTriageFields = triage[cards[i].InvoiceID]
+	}
 	return cards
 }
 

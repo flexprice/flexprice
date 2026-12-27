@@ -638,6 +638,8 @@ func NewRouter(
 			collectionsRoutes.GET("/reminders/:id/threads", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminderThreads)
 			collectionsRoutes.POST("/reminders/:id/threads/:thread_id/messages", middleware.BodyLimitMiddleware(middleware.MaxEmailReplyBodyBytes), write(types.EntityCollections, types.ActionWrite), handlers.Reminders.ReplyToReminderThread)
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
+			collectionsRoutes.POST("/reminders/:id/triage", middleware.BodyLimitMiddleware(middleware.MaxEmailReplyBodyBytes), write(types.EntityCollections, types.ActionWrite), handlers.Reminders.TriageReminderReply)
+			collectionsRoutes.PATCH("/promises/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateCollectionsPromise)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
 		}

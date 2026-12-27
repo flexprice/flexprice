@@ -140,11 +140,16 @@ func (s *reminderService) List(ctx context.Context, req *dto.ListRemindersReques
 		HasMore:             hasMore,
 		AvailableCurrencies: currencies,
 	}
+	triage, err := replyTriageFields(ctx, s.ServiceParams, rowInvoiceIDs(invoices))
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range invoices {
 		v, err := s.view(r, customers[r.CustomerID], rc)
 		if err != nil {
 			return nil, err
 		}
+		v.ReplyTriageFields = triage[r.InvoiceID]
 		resp.Drafts = append(resp.Drafts, v)
 	}
 	return resp, nil
@@ -169,6 +174,16 @@ func (s *reminderService) Get(ctx context.Context, invoiceID string) (*dto.Invoi
 	if v.EmailExtras, err = s.emailExtras(ctx, invoiceID); err != nil {
 		return nil, err
 	}
+	triage, err := replyTriageFields(ctx, s.ServiceParams, []string{invoiceID})
+	if err != nil {
+		return nil, err
+	}
+	v.ReplyTriageFields = triage[invoiceID]
+	promises, err := detailPromises(ctx, s.ServiceParams, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	v.Promises = &promises
 	return &v, nil
 }
 

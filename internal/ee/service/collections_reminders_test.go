@@ -127,6 +127,9 @@ type reminderFixture struct {
 	conns     *testutil.InMemoryConnectionStore
 	tokens    *testutil.InMemoryHostedInvoiceTokenStore
 	subs      *testutil.InMemorySubscriptionStore
+	// readings and promises hold the reply triage suggestions and promises to pay.
+	readings  *testutil.InMemorySuggestionStore
+	promises  *testutil.InMemoryPromiseStore
 	hostedURL string
 	// pdf is what the invoice PDF renders to; nil makes rendering fail.
 	pdf     []byte
@@ -144,7 +147,7 @@ func newReminderFixture(t *testing.T, ctx context.Context) *reminderFixture {
 		reminders: reminders, board: testutil.NewInMemoryCollectionsStore(invoices, reminders, customers),
 		logs: testutil.NewInMemoryEmailLogStore(), threads: testutil.NewInMemoryEmailThreadStore(nil), settings: testutil.NewInMemorySettingsStore(), sent: &sentEmails{},
 		conns: testutil.NewInMemoryConnectionStore(), tokens: testutil.NewInMemoryHostedInvoiceTokenStore(),
-		subs: testutil.NewInMemorySubscriptionStore(),
+		subs: testutil.NewInMemorySubscriptionStore(), readings: testutil.NewInMemorySuggestionStore(), promises: testutil.NewInMemoryPromiseStore(),
 	}
 	require.NoError(t, f.tenants.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Flex"}))
 	f.setCollections(t, ctx, true)
@@ -178,7 +181,7 @@ func (f *reminderFixture) params(repo collections.InvoiceReminderRepository) Ser
 		InvoiceReminderRepo: repo, CollectionsRepo: f.board, SettingsRepo: f.settings, EmailLogRepo: &countingEmailLogs{Repository: f.logs, calls: &f.lists}, EmailThreadRepo: f.threads, EmailProvider: f.sent,
 		InvoiceLineItemRepo: testutil.NewInMemoryInvoiceLineItemStore(), PaymentRepo: testutil.NewInMemoryPaymentStore(), WalletRepo: testutil.NewInMemoryWalletStore(),
 		TaxAppliedRepo: testutil.NewInMemoryTaxAppliedStore(), TaxRateRepo: testutil.NewInMemoryTaxRateStore(),
-		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs, PromiseRepo: testutil.NewInMemoryPromiseStore(),
+		ConnectionRepo: f.conns, StorageResolver: noStorage{}, HostedInvoiceTokenRepo: f.tokens, SubRepo: f.subs, SuggestionRepo: f.readings, PromiseRepo: f.promises,
 		PDFGenerator: renderedPDF{data: &f.pdf}, CouponApplicationRepo: testutil.NewInMemoryCouponApplicationStore(),
 		Config: &config.Configuration{
 			Email:         config.EmailConfig{Enabled: f.emailOn, Provider: string(types.EmailProviderLocal), SenderLocalPart: "billing", SenderDomain: "mail.test"},

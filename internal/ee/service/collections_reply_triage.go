@@ -5,8 +5,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
+
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/domain/promise"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	agentsuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/replytriage"
@@ -285,4 +289,106 @@ func startReplyTriage(ctx context.Context, p ServiceParams, emailLogID string) e
 		return nil
 	}
 	return err
+}
+
+// replyTriageFields is the reply triage each invoice shows on its board card and reminder row: the settled intent of
+// the reading of its newest customer reply in a thread awaiting an answer, whether a reading awaits review, and its
+// newest open promise. Composed from List reads, so a page costs a fixed number of queries.
+func replyTriageFields(ctx context.Context, p ServiceParams, invoiceIDs []string) (map[string]dto.ReplyTriageFields, error) {
+	out := make(map[string]dto.ReplyTriageFields, len(invoiceIDs))
+	if len(invoiceIDs) == 0 {
+		return out, nil
+	}
+	readings, err := listReplyReadings(ctx, p, invoiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	promises, err := listInvoicePromises(ctx, p, invoiceIDs, types.OpenPromiseStates()...)
+	if err != nil {
+		return nil, err
+	}
+	newest, err := newestAwaitingReplies(ctx, p, invoiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	readingOf := map[string]*suggestion.StoredSuggestion{}
+	for _, x := range readings {
+		f := out[x.EntityID]
+		f.TriagePending = f.TriagePending || x.ReviewStatus == types.SuggestionStatusPending
+		out[x.EntityID] = f
+		if x.ReviewStatus != types.SuggestionStatusAutoApplied {
+			readingOf[lo.FromPtr(x.SourceEmailLogID)] = x
+		}
+	}
+	for invoiceID, m := range newest {
+		if x := readingOf[m.ID]; x != nil {
+			f := out[invoiceID]
+			f.ReplyIntent = lo.ToPtr(x.EffectivePayload().Intent)
+			out[invoiceID] = f
+		}
+	}
+	// Newest first: the first open promise of an invoice is its current one.
+	for _, pr := range promises {
+		if f := out[pr.InvoiceID]; f.Promise == nil {
+			f.Promise = dto.NewPromiseSummary(pr)
+			out[pr.InvoiceID] = f
+		}
+	}
+	return out, nil
+}
+
+// newestAwaitingReplies maps each invoice to its newest customer reply in a thread awaiting an answer.
+func newestAwaitingReplies(ctx context.Context, p ServiceParams, invoiceIDs []string) (map[string]*emaillog.EmailLog, error) {
+	threads, err := listInvoiceThreadRows(ctx, p, invoiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	awaiting := lo.Filter(threads, func(t *emailthread.EmailThread, _ int) bool { return t.AwaitingReply })
+	replies, err := listCustomerReplies(ctx, p, awaiting)
+	if err != nil {
+		return nil, err
+	}
+	invoiceOf := lo.SliceToMap(awaiting, func(t *emailthread.EmailThread) (string, string) { return t.ID, t.EntityID })
+	newest := map[string]*emaillog.EmailLog{}
+	for _, m := range replies {
+		invoiceID := invoiceOf[lo.FromPtr(m.EmailThreadID)]
+		if m.SentAt != nil && (newest[invoiceID] == nil || writtenAfter(m, newest[invoiceID])) {
+			newest[invoiceID] = m
+		}
+	}
+	return newest, nil
+}
+
+// messageReadings maps each message of the invoice that was read to its newest reading.
+func messageReadings(ctx context.Context, p ServiceParams, invoiceID string) (map[string]*suggestion.StoredSuggestion, error) {
+	readings, err := listReplyReadings(ctx, p, []string{invoiceID})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*suggestion.StoredSuggestion{}
+	// Newest first, so the first reading of a message is its latest.
+	for _, x := range readings {
+		if id := lo.FromPtr(x.SourceEmailLogID); id != "" && out[id] == nil {
+			out[id] = x
+		}
+	}
+	return out, nil
+}
+
+// detailPromises are the invoice's open promises and its latest closed one, newest first.
+func detailPromises(ctx context.Context, p ServiceParams, invoiceID string) ([]dto.PromiseResponse, error) {
+	all, err := listInvoicePromises(ctx, p, []string{invoiceID})
+	if err != nil {
+		return nil, err
+	}
+	shown := make([]*promise.Promise, 0, len(all))
+	closedShown := false
+	for _, x := range all {
+		if x.State.IsOpen() {
+			shown = append(shown, x)
+		} else if !closedShown {
+			shown, closedShown = append(shown, x), true
+		}
+	}
+	return dto.NewPromiseResponses(shown), nil
 }
