@@ -722,6 +722,11 @@ func TestReportsERDExample(t *testing.T) {
 		require.Equal(t, join(months(time.January, time.February, "100/0/0"), months(time.March, time.March, "0/45.16/54.84"), months(time.April, time.December, "0/0/100")), totals)
 	})
 
+	t.Run("a blank product is refused", func(t *testing.T) {
+		_, err := e.reports.GetWaterfall(e.ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-12", ProductIDs: []string{""}})
+		require.True(t, ierr.IsValidation(err), "got %v", err)
+	})
+
 	t.Run("details: deferred 1,100 then 1,000; March has not ended", func(t *testing.T) {
 		_, _, resp := e.waterfall(&dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-03", Details: true, AsOf: lo.ToPtr(utc(time.March, 15))})
 		require.Equal(t, "1100", resp.Totals[0].Deferred.String())

@@ -166,6 +166,11 @@ func (r *WaterfallRequest) Validate() error {
 			WithHintf("Request at most %d months", maxWaterfallMonths).
 			Mark(ierr.ErrValidation)
 	}
+	if lo.Contains(r.ProductIDs, "") {
+		return ierr.NewError("blank product id").
+			WithHint("product_ids must not contain a blank value").
+			Mark(ierr.ErrValidation)
+	}
 	return validateGroupBy(r.ReportGroupBy())
 }
 
