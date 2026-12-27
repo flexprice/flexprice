@@ -1,8 +1,11 @@
 package testutil
 
 import (
+	"context"
 	"testing"
+	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -10,44 +13,97 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A console reply is sent by its own request, so the dispatcher never lists one, as the repository does not.
-func TestInMemoryEmailLogListQueuedLeavesConsoleRepliesOut(t *testing.T) {
-	f := newEmailThreadStoreFixture(t)
-	ids := map[types.EmailTemplateKey]string{}
-	for _, key := range []types.EmailTemplateKey{types.EmailTemplateDunningReply, types.EmailTemplateInvoicePaymentReminder} {
-		e := &emaillog.EmailLog{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: "env_thread", TemplateKey: key,
-			DeliveryStatus: types.EmailDeliveryStatusQueued, BaseModel: types.GetDefaultBaseModel(f.ctx),
-		}
-		require.NoError(t, f.logs.Create(f.ctx, e))
-		ids[key] = e.ID
+func newTestEmailLog(ctx context.Context, key types.EmailTemplateKey) *emaillog.EmailLog {
+	return &emaillog.EmailLog{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), TemplateKey: key, Trigger: types.EmailTriggerManual,
+		DeliveryStatus: types.EmailDeliveryStatusQueued, BaseModel: types.GetDefaultBaseModel(ctx),
 	}
-
-	queued, err := f.logs.ListQueued(f.ctx, 10)
-	require.NoError(t, err)
-	require.Equal(t, []string{ids[types.EmailTemplateInvoicePaymentReminder]}, lo.Map(queued, func(e *emaillog.EmailLog, _ int) string { return e.ID }))
 }
 
-// Writes by id see only the environment in ctx, and an idempotency key held by an inbound row is taken, as the
-// repository's scoped updates and the key's unique index across directions make them.
-func TestInMemoryEmailLogWritesKeepTheirScope(t *testing.T) {
-	f := newEmailThreadStoreFixture(t)
-	other := types.SetEnvironmentID(f.ctx, "env_other")
-	e := &emaillog.EmailLog{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), EnvironmentID: "env_thread", Provider: types.EmailProviderResend,
-		Direction: types.EmailDirectionInbound, IdempotencyKey: lo.ToPtr("key-1"), BaseModel: types.GetDefaultBaseModel(f.ctx),
+func emailLogIDs(logs []*emaillog.EmailLog) []string {
+	return lo.Map(logs, func(e *emaillog.EmailLog, _ int) string { return e.ID })
+}
+
+// A console reply is sent by its own request, and an email waiting out a retry is held back until its wait ends or
+// it is a day old, as in the repository.
+func TestInMemoryEmailLogListQueued(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_log"), "env_log")
+	logs := NewInMemoryEmailLogStore()
+	reply := newTestEmailLog(ctx, types.EmailTemplateDunningReply)
+	ready := newTestEmailLog(ctx, types.EmailTemplateInvoicePaymentReminder)
+	waiting := newTestEmailLog(ctx, types.EmailTemplateInvoicePaymentReminder)
+	waiting.NextAttemptAt = lo.ToPtr(clock.Now().Add(time.Hour))
+	stale := newTestEmailLog(ctx, types.EmailTemplateInvoicePaymentReminder)
+	stale.NextAttemptAt, stale.CreatedAt = lo.ToPtr(clock.Now().Add(time.Hour)), clock.Now().Add(-25*time.Hour)
+	for _, e := range []*emaillog.EmailLog{reply, ready, waiting, stale} {
+		require.NoError(t, logs.Create(ctx, e))
 	}
-	require.NoError(t, f.logs.Create(f.ctx, e))
 
-	dup := *e
-	dup.ID, dup.Direction = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EMAIL_LOG), types.EmailDirectionOutbound
-	require.True(t, ierr.IsAlreadyExists(f.logs.Create(f.ctx, &dup)), "the key is taken whatever the direction")
+	queued, err := logs.ListQueued(ctx, 10)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{ready.ID, stale.ID}, emailLogIDs(queued))
+}
 
-	switched := *e
-	switched.Provider = types.EmailProviderNylas
-	require.True(t, ierr.IsNotFound(f.logs.SwitchSender(other, &switched)))
-	require.True(t, ierr.IsNotFound(f.logs.Update(other, &switched)))
-	stored, err := f.logs.Get(f.ctx, e.ID)
+// Create fills the environment from ctx before checking the idempotency key, and Update sees only the tenant and
+// environment in ctx, as the repository does.
+func TestInMemoryEmailLogWritesKeepTheirScope(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_log"), "env_log")
+	logs := NewInMemoryEmailLogStore()
+	e := newTestEmailLog(ctx, types.EmailTemplateInvoiceFinalized)
+	e.Provider, e.Direction, e.IdempotencyKey = types.EmailProviderResend, types.EmailDirectionInbound, lo.ToPtr("key-1")
+	require.NoError(t, logs.Create(ctx, e))
+	require.Equal(t, "env_log", e.EnvironmentID)
+
+	dup := newTestEmailLog(ctx, types.EmailTemplateInvoiceFinalized)
+	dup.IdempotencyKey = lo.ToPtr("key-1")
+	require.True(t, ierr.IsAlreadyExists(logs.Create(ctx, dup)), "the key is taken whatever the direction")
+
+	moved := *e
+	moved.Provider = types.EmailProviderNylas
+	require.True(t, ierr.IsNotFound(logs.Update(types.SetEnvironmentID(ctx, "env_other"), &moved)))
+	require.True(t, ierr.IsNotFound(logs.Update(context.Background(), &moved)), "an unscoped ctx sees nothing")
+	stored, err := logs.Get(ctx, e.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.EmailProviderResend, stored.Provider)
+
+	moved.ProviderMessageID = nil
+	require.NoError(t, logs.Update(ctx, &moved))
+	stored, err = logs.Get(ctx, e.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.EmailProviderNylas, stored.Provider)
+}
+
+// The conversation filters select a thread's messages in both directions and any status, and the cross-tenant flag
+// drops the scope.
+func TestInMemoryEmailLogConversationFilters(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_log"), "env_log")
+	logs := NewInMemoryEmailLogStore()
+	sent := clock.Now()
+	in := newTestEmailLog(ctx, types.EmailTemplateCustomerReply)
+	in.Direction, in.EmailThreadID, in.SentAt, in.ProviderMessageID = types.EmailDirectionInbound, lo.ToPtr("thr_1"), &sent, lo.ToPtr("m1")
+	archived := newTestEmailLog(ctx, types.EmailTemplateMailboxMessage)
+	archived.EmailThreadID, archived.SentAt, archived.Status = lo.ToPtr("thr_1"), &sent, types.StatusArchived
+	pending := newTestEmailLog(ctx, types.EmailTemplateInvoiceFinalized)
+	pending.PendingProviderThreadID, pending.Metadata = lo.ToPtr("pt_1"), types.Metadata{"flag": "true"}
+	for _, e := range []*emaillog.EmailLog{in, archived, pending} {
+		require.NoError(t, logs.Create(ctx, e))
+	}
+
+	got, err := logs.List(ctx, &types.EmailLogFilter{QueryFilter: types.NewNoLimitQueryFilter(), EmailThreadIDs: []string{"thr_1"}, AllDirections: true, SentOnly: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{in.ID}, emailLogIDs(got))
+	got, err = logs.List(ctx, &types.EmailLogFilter{QueryFilter: types.NewNoLimitQueryFilter(), EmailThreadIDs: []string{"thr_1"}, AllDirections: true, AnyStatus: true})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{in.ID, archived.ID}, emailLogIDs(got))
+
+	other := types.SetTenantID(ctx, "tenant_other")
+	got, err = logs.List(other, &types.EmailLogFilter{QueryFilter: types.NewNoLimitQueryFilter(), HasPendingProviderThread: true})
+	require.NoError(t, err)
+	require.Empty(t, got)
+	got, err = logs.List(other, &types.EmailLogFilter{QueryFilter: types.NewNoLimitQueryFilter(), HasPendingProviderThread: true, AcrossTenants: true, MetadataTrue: []string{"flag"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{pending.ID}, emailLogIDs(got))
+	n, err := logs.Count(ctx, &types.EmailLogFilter{QueryFilter: types.NewNoLimitQueryFilter(), MetadataNotTrue: []string{"flag"}})
+	require.NoError(t, err)
+	require.Equal(t, 0, n, "the only published outbound email sets the flag")
 }

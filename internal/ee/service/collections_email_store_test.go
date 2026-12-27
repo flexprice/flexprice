@@ -116,12 +116,13 @@ func TestRecordInvoiceThread_ReusesTheProviderThread(t *testing.T) {
 			threadID := record()
 			require.Equal(t, threadID, record(), "a replay reuses the thread")
 
-			listed, err := threads.ListByInvoice(ctx, "inv_1")
+			p.EmailLogRepo = testutil.NewInMemoryEmailLogStore()
+			listed, err := listInvoiceThreads(ctx, p, "inv_1")
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
-			require.Equal(t, threadID, listed[0].Thread.ID)
-			require.Equal(t, "pthread-1", listed[0].Thread.ProviderThreadID)
-			require.Equal(t, tt.wantStatus, listed[0].Thread.ThreadStatus)
+			require.Equal(t, threadID, listed[0].thread.ID)
+			require.Equal(t, "pthread-1", listed[0].thread.ProviderThreadID)
+			require.Equal(t, tt.wantStatus, listed[0].thread.ThreadStatus)
 		})
 	}
 }
@@ -132,12 +133,12 @@ type failsFirstGrantLock struct {
 	failed bool
 }
 
-func (r *failsFirstGrantLock) HoldsGrantForUpdate(ctx context.Context, id, grantHash string) (bool, error) {
+func (r *failsFirstGrantLock) GetForUpdate(ctx context.Context, id string) (*connection.Connection, error) {
 	if !r.failed {
 		r.failed = true
-		return false, ierr.NewError("connection lost").Mark(ierr.ErrDatabase)
+		return nil, ierr.NewError("connection lost").Mark(ierr.ErrDatabase)
 	}
-	return r.Repository.HoldsGrantForUpdate(ctx, id, grantHash)
+	return r.Repository.GetForUpdate(ctx, id)
 }
 
 // One mailbox failing to be marked does not keep the expired grant's other mailboxes connected; the failure is still

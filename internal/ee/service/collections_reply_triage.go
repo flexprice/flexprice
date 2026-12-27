@@ -105,15 +105,15 @@ func (s *replyTriageService) triageRequest(ctx context.Context, msg *emaillog.Em
 	} else if !ierr.IsNotFound(err) {
 		return nil, err
 	}
-	threads, err := s.EmailThreadRepo.ListByInvoice(ctx, msg.EntityID)
+	threads, err := listInvoiceThreads(ctx, s.ServiceParams, msg.EntityID)
 	if err != nil {
 		return nil, err
 	}
 	for _, t := range threads {
-		if t.Thread.ID != lo.FromPtr(msg.EmailThreadID) {
+		if t.thread.ID != lo.FromPtr(msg.EmailThreadID) {
 			continue
 		}
-		for _, m := range t.Messages {
+		for _, m := range t.messages {
 			if m.IsAutoReply() && m.ID != msg.ID {
 				continue
 			}

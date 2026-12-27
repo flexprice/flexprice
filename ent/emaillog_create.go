@@ -352,6 +352,48 @@ func (_c *EmailLogCreate) SetNillableAnsweredEmailLogID(v *string) *EmailLogCrea
 	return _c
 }
 
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (_c *EmailLogCreate) SetNextAttemptAt(v time.Time) *EmailLogCreate {
+	_c.mutation.SetNextAttemptAt(v)
+	return _c
+}
+
+// SetNillableNextAttemptAt sets the "next_attempt_at" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillableNextAttemptAt(v *time.Time) *EmailLogCreate {
+	if v != nil {
+		_c.SetNextAttemptAt(*v)
+	}
+	return _c
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (_c *EmailLogCreate) SetPendingProviderThreadID(v string) *EmailLogCreate {
+	_c.mutation.SetPendingProviderThreadID(v)
+	return _c
+}
+
+// SetNillablePendingProviderThreadID sets the "pending_provider_thread_id" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillablePendingProviderThreadID(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetPendingProviderThreadID(*v)
+	}
+	return _c
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (_c *EmailLogCreate) SetPendingProviderThreadCursor(v string) *EmailLogCreate {
+	_c.mutation.SetPendingProviderThreadCursor(v)
+	return _c
+}
+
+// SetNillablePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field if the given value is not nil.
+func (_c *EmailLogCreate) SetNillablePendingProviderThreadCursor(v *string) *EmailLogCreate {
+	if v != nil {
+		_c.SetPendingProviderThreadCursor(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *EmailLogCreate) SetID(v string) *EmailLogCreate {
 	_c.mutation.SetID(v)
@@ -692,6 +734,18 @@ func (_c *EmailLogCreate) createSpec() (*EmailLog, *sqlgraph.CreateSpec) {
 		_spec.SetField(emaillog.FieldAnsweredEmailLogID, field.TypeString, value)
 		_node.AnsweredEmailLogID = &value
 	}
+	if value, ok := _c.mutation.NextAttemptAt(); ok {
+		_spec.SetField(emaillog.FieldNextAttemptAt, field.TypeTime, value)
+		_node.NextAttemptAt = &value
+	}
+	if value, ok := _c.mutation.PendingProviderThreadID(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadID, field.TypeString, value)
+		_node.PendingProviderThreadID = &value
+	}
+	if value, ok := _c.mutation.PendingProviderThreadCursor(); ok {
+		_spec.SetField(emaillog.FieldPendingProviderThreadCursor, field.TypeString, value)
+		_node.PendingProviderThreadCursor = &value
+	}
 	return _node, _spec
 }
 
@@ -1023,6 +1077,60 @@ func (u *EmailLogUpsert) UpdateAttachments() *EmailLogUpsert {
 // ClearAttachments clears the value of the "attachments" field.
 func (u *EmailLogUpsert) ClearAttachments() *EmailLogUpsert {
 	u.SetNull(emaillog.FieldAttachments)
+	return u
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (u *EmailLogUpsert) SetNextAttemptAt(v time.Time) *EmailLogUpsert {
+	u.Set(emaillog.FieldNextAttemptAt, v)
+	return u
+}
+
+// UpdateNextAttemptAt sets the "next_attempt_at" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateNextAttemptAt() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldNextAttemptAt)
+	return u
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (u *EmailLogUpsert) ClearNextAttemptAt() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldNextAttemptAt)
+	return u
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (u *EmailLogUpsert) SetPendingProviderThreadID(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldPendingProviderThreadID, v)
+	return u
+}
+
+// UpdatePendingProviderThreadID sets the "pending_provider_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdatePendingProviderThreadID() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldPendingProviderThreadID)
+	return u
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (u *EmailLogUpsert) ClearPendingProviderThreadID() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldPendingProviderThreadID)
+	return u
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsert) SetPendingProviderThreadCursor(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldPendingProviderThreadCursor, v)
+	return u
+}
+
+// UpdatePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdatePendingProviderThreadCursor() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldPendingProviderThreadCursor)
+	return u
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsert) ClearPendingProviderThreadCursor() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldPendingProviderThreadCursor)
 	return u
 }
 
@@ -1442,6 +1550,69 @@ func (u *EmailLogUpsertOne) UpdateAttachments() *EmailLogUpsertOne {
 func (u *EmailLogUpsertOne) ClearAttachments() *EmailLogUpsertOne {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearAttachments()
+	})
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (u *EmailLogUpsertOne) SetNextAttemptAt(v time.Time) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetNextAttemptAt(v)
+	})
+}
+
+// UpdateNextAttemptAt sets the "next_attempt_at" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateNextAttemptAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateNextAttemptAt()
+	})
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (u *EmailLogUpsertOne) ClearNextAttemptAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearNextAttemptAt()
+	})
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (u *EmailLogUpsertOne) SetPendingProviderThreadID(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetPendingProviderThreadID(v)
+	})
+}
+
+// UpdatePendingProviderThreadID sets the "pending_provider_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdatePendingProviderThreadID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdatePendingProviderThreadID()
+	})
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (u *EmailLogUpsertOne) ClearPendingProviderThreadID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearPendingProviderThreadID()
+	})
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsertOne) SetPendingProviderThreadCursor(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetPendingProviderThreadCursor(v)
+	})
+}
+
+// UpdatePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdatePendingProviderThreadCursor() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdatePendingProviderThreadCursor()
+	})
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsertOne) ClearPendingProviderThreadCursor() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearPendingProviderThreadCursor()
 	})
 }
 
@@ -2028,6 +2199,69 @@ func (u *EmailLogUpsertBulk) UpdateAttachments() *EmailLogUpsertBulk {
 func (u *EmailLogUpsertBulk) ClearAttachments() *EmailLogUpsertBulk {
 	return u.Update(func(s *EmailLogUpsert) {
 		s.ClearAttachments()
+	})
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (u *EmailLogUpsertBulk) SetNextAttemptAt(v time.Time) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetNextAttemptAt(v)
+	})
+}
+
+// UpdateNextAttemptAt sets the "next_attempt_at" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateNextAttemptAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateNextAttemptAt()
+	})
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (u *EmailLogUpsertBulk) ClearNextAttemptAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearNextAttemptAt()
+	})
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (u *EmailLogUpsertBulk) SetPendingProviderThreadID(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetPendingProviderThreadID(v)
+	})
+}
+
+// UpdatePendingProviderThreadID sets the "pending_provider_thread_id" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdatePendingProviderThreadID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdatePendingProviderThreadID()
+	})
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (u *EmailLogUpsertBulk) ClearPendingProviderThreadID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearPendingProviderThreadID()
+	})
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsertBulk) SetPendingProviderThreadCursor(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetPendingProviderThreadCursor(v)
+	})
+}
+
+// UpdatePendingProviderThreadCursor sets the "pending_provider_thread_cursor" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdatePendingProviderThreadCursor() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdatePendingProviderThreadCursor()
+	})
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (u *EmailLogUpsertBulk) ClearPendingProviderThreadCursor() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearPendingProviderThreadCursor()
 	})
 }
 

@@ -81,19 +81,18 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 		if err := lockThreadInvoice(txCtx, p, threadID); err != nil {
 			return err
 		}
-		if _, _, err := p.EmailLogRepo.RecordThreadMessage(txCtx, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
+		if _, _, err := recordThreadMessage(txCtx, p, customerMessage(txCtx, threadID, invoiceID, "msg-"+threadID, approvedAt)); err != nil {
 			return err
 		}
-		if err := p.EmailThreadRepo.TouchLastMessageAt(txCtx, threadID, approvedAt); err != nil {
+		if err := touchThread(txCtx, p, threadID, approvedAt); err != nil {
 			return err
 		}
-		return p.EmailThreadRepo.RecomputeReplyState(txCtx, threadID, "ar@flex.test")
+		return recomputeReplyState(txCtx, p, threadID, "ar@flex.test")
 	}))
 
-	repo := entrepo.NewInvoiceReminderRepository(db, log)
 	var replied bool
 	require.NoError(t, db.WithTx(ctx, func(txCtx context.Context) error {
-		replied, err = repo.AwaitingReplySince(txCtx, invoiceID, approvedAt)
+		replied, err = awaitingReplySince(txCtx, p, invoiceID, approvedAt)
 		return err
 	}))
 	require.True(t, replied, "the reply reached the invoice after the approval, though its transaction began before it")
@@ -159,7 +158,7 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 // are unique across email_logs, so a copy in another tenant's thread is ignored without touching the first.
 func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 	raw, db, log := realPostgres(t)
-	logs := entrepo.NewEmailLogRepository(db, log)
+	p := ServiceParams{EmailLogRepo: entrepo.NewEmailLogRepository(db, log)}
 	providerMessageID := types.GenerateUUIDWithPrefix("msg")
 	record := func(tenantID string) (string, bool, bool) {
 		ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unique")
@@ -173,9 +172,9 @@ func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 			}
 		})
 		sentAt := time.Now()
-		id, first, err := logs.RecordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		id, first, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
-		againID, again, err := logs.RecordThreadMessage(ctx, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
+		againID, again, err := recordThreadMessage(ctx, p, customerMessage(ctx, threadID, "inv_1", providerMessageID, sentAt))
 		require.NoError(t, err)
 		require.Equal(t, id, againID, "the second delivery resolves to the stored row")
 		return id, first, again

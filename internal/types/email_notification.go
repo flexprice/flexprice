@@ -1,6 +1,10 @@
 package types
 
-import "github.com/samber/lo"
+import (
+	"time"
+
+	"github.com/samber/lo"
+)
 
 // EmailDeliveryStatus is where one sent email stands, from queued to its final outcome.
 type EmailDeliveryStatus string
@@ -141,6 +145,57 @@ func (s EmailThreadStatus) Validate() error {
 	return validateEnum("thread_status", s, []EmailThreadStatus{EmailThreadStatusOpen, EmailThreadStatusClosed})
 }
 
+// EmailThreadFilter selects dunning threads, newest first by default. It is built by services only.
+type EmailThreadFilter struct {
+	*QueryFilter
+
+	EntityType        SystemEntityType    `json:"-"`
+	EntityIDs         []string            `json:"-"`
+	ThreadIDs         []string            `json:"-"`
+	ConnectionIDs     []string            `json:"-"`
+	Provider          EmailProvider       `json:"-"`
+	ProviderThreadIDs []string            `json:"-"`
+	ThreadStatuses    []EmailThreadStatus `json:"-"`
+	// AcrossTenants drops the tenant and environment scope, under the same rule as EmailLogFilter.AcrossTenants.
+	AcrossTenants bool `json:"-"`
+}
+
+// NewEmailThreadFilter selects published threads without a limit.
+func NewEmailThreadFilter() *EmailThreadFilter {
+	return &EmailThreadFilter{QueryFilter: NewNoLimitQueryFilter()}
+}
+
+func (f *EmailThreadFilter) query() *QueryFilter {
+	if f.QueryFilter == nil {
+		return NewNoLimitQueryFilter()
+	}
+	return f.QueryFilter
+}
+
+// GetLimit implements BaseFilter interface
+func (f *EmailThreadFilter) GetLimit() int { return f.query().GetLimit() }
+
+// GetOffset implements BaseFilter interface
+func (f *EmailThreadFilter) GetOffset() int { return f.query().GetOffset() }
+
+// GetSort implements BaseFilter interface
+func (f *EmailThreadFilter) GetSort() string { return f.query().GetSort() }
+
+// GetOrder implements BaseFilter interface
+func (f *EmailThreadFilter) GetOrder() string { return f.query().GetOrder() }
+
+// GetStatus implements BaseFilter interface
+func (f *EmailThreadFilter) GetStatus() string { return f.query().GetStatus() }
+
+// GetExpand implements BaseFilter interface
+func (f *EmailThreadFilter) GetExpand() Expand { return f.query().GetExpand() }
+
+// IsUnlimited implements BaseFilter interface
+func (f *EmailThreadFilter) IsUnlimited() bool { return f.query().IsUnlimited() }
+
+// Validate implements BaseFilter interface
+func (f *EmailThreadFilter) Validate() error { return f.query().Validate() }
+
 // EmailLogFilter selects email logs, newest first by default.
 type EmailLogFilter struct {
 	*QueryFilter
@@ -153,6 +208,35 @@ type EmailLogFilter struct {
 	Triggers         []EmailTrigger        `json:"triggers,omitempty" form:"triggers" validate:"omitempty"`
 	// Direction selects emails sent to customers (outbound, the default) or received from them (inbound).
 	Direction EmailDirection `json:"direction,omitempty" form:"direction" validate:"omitempty"`
+
+	// The fields below are set by services only; requests never bind them.
+
+	// AllDirections drops the direction rule, as reading a conversation's messages needs.
+	AllDirections bool `json:"-" form:"-"`
+	// AnyStatus returns archived emails too, not only published ones.
+	AnyStatus          bool               `json:"-" form:"-"`
+	EmailThreadIDs     []string           `json:"-" form:"-"`
+	ConnectionIDs      []string           `json:"-" form:"-"`
+	TemplateKeys       []EmailTemplateKey `json:"-" form:"-"`
+	Provider           EmailProvider      `json:"-" form:"-"`
+	ProviderMessageIDs []string           `json:"-" form:"-"`
+	// SentOnly keeps emails that were sent or received (sent_at set).
+	SentOnly bool `json:"-" form:"-"`
+	// HasPendingProviderThread keeps emails with a pending provider thread; PendingProviderThreadIDs, those with one
+	// of these.
+	HasPendingProviderThread bool     `json:"-" form:"-"`
+	PendingProviderThreadIDs []string `json:"-" form:"-"`
+	// MetadataTrue keeps emails whose metadata sets every key to "true"; MetadataNotTrue, those setting none of them.
+	MetadataTrue    []string `json:"-" form:"-"`
+	MetadataNotTrue []string `json:"-" form:"-"`
+	// RetryWaitingAt keeps emails whose next attempt is after this time.
+	RetryWaitingAt *time.Time `json:"-" form:"-"`
+	// ExcludeConnectionIDs leaves out emails of these connections; emails without one are kept.
+	ExcludeConnectionIDs []string `json:"-" form:"-"`
+	// AcrossTenants drops the tenant and environment scope. It is the cross-tenant exception of the root AGENTS.md:
+	// only maintenance sweeps and provider notification matching set it, and they scope each follow-up to the row's
+	// own tenant and environment.
+	AcrossTenants bool `json:"-" form:"-"`
 }
 
 func NewEmailLogFilter() *EmailLogFilter {

@@ -9,8 +9,12 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// EmailThread is one provider conversation about an entity, an invoice in Phase 1. Its reply state says whether the
-// customer awaits an answer; reminders never change it.
+// Idx_email_threads_provider_thread is exported so the repository can match pq.Error.Constraint when a provider
+// thread is recorded a second time.
+const Idx_email_threads_provider_thread = "idx_email_threads_provider_thread"
+
+// EmailThread is one provider conversation about an entity. Its reply state says whether the customer awaits an
+// answer; reminders never change it.
 type EmailThread struct{ ent.Schema }
 
 func (EmailThread) Mixin() []ent.Mixin {
@@ -26,7 +30,7 @@ func (EmailThread) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 
-		// entity_type and entity_id name what the conversation is about; Phase 1 threads are about invoices.
+		// entity_type and entity_id name what the conversation is about.
 		field.String("entity_type").
 			SchemaType(varchar("50")).
 			NotEmpty().
@@ -59,7 +63,7 @@ func (EmailThread) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// thread_status is closed once the invoice is paid; messages are still recorded on a closed thread.
+		// thread_status is closed once nothing is left to collect; messages are still recorded on a closed thread.
 		field.String("thread_status").
 			SchemaType(varchar("30")).
 			Default(string(types.EmailThreadStatusOpen)).
@@ -87,7 +91,7 @@ func (EmailThread) Indexes() []ent.Index {
 			StorageKey("idx_email_threads_entity"),
 		index.Fields("tenant_id", "environment_id", "connection_id", "provider_thread_id").
 			Unique().
-			StorageKey("idx_email_threads_provider_thread").
+			StorageKey(Idx_email_threads_provider_thread).
 			Annotations(entsql.IndexWhere("connection_id IS NOT NULL AND ((status)::text = 'published'::text)")),
 	}
 }

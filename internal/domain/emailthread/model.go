@@ -1,16 +1,15 @@
-// Package emailthread holds the dunning conversations about invoices: one thread per provider conversation in a mailbox.
-// Its messages are email logs placed in the thread (emaillog.EmailLog.EmailThreadID).
+// Package emailthread holds email conversations about an entity: one thread per provider conversation in a mailbox.
+// Its messages are the email logs placed in the thread (emaillog.EmailLog.EmailThreadID) that were sent or received.
 package emailthread
 
 import (
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
-	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// EmailThread is one provider conversation about an entity; Phase 1 threads are about invoices.
+// EmailThread is one provider conversation about an entity.
 type EmailThread struct {
 	ID               string
 	EnvironmentID    string
@@ -20,63 +19,13 @@ type EmailThread struct {
 	Provider         types.EmailProvider
 	ProviderThreadID string
 	Subject          *string
-	// ThreadStatus is closed once the invoice is paid; it never reopens, and messages are still recorded.
+	// ThreadStatus is open or closed; a closed thread never reopens, and messages are still recorded on it.
 	ThreadStatus  types.EmailThreadStatus
 	LastMessageAt *time.Time
-	// AwaitingReply is true while the customer waits for an answer from the merchant; a reminder does not clear it.
+	// AwaitingReply is true while the latest message from the customer has no answer from the merchant.
 	AwaitingReply  bool
 	LastExchangeAt *time.Time
 	types.BaseModel
-}
-
-// ThreadWithMessages is a thread and its live messages, oldest first.
-type ThreadWithMessages struct {
-	Thread   *EmailThread
-	Messages []*emaillog.EmailLog
-}
-
-// ReplyTarget is a thread and the latest message a reply from the console answers.
-type ReplyTarget struct {
-	Thread  *EmailThread
-	Message *emaillog.EmailLog
-}
-
-// GrantThreadMatch is a live thread of a grant's provider conversation, found across tenants.
-type GrantThreadMatch struct {
-	ThreadID       string
-	TenantID       string
-	EnvironmentID  string
-	EntityType     types.SystemEntityType
-	EntityID       string
-	ConnectionID   string
-	MailboxAddress string
-}
-
-// MarkedLog is a sent email log whose provider thread is not yet recorded.
-type MarkedLog struct {
-	LogID         string
-	TenantID      string
-	EnvironmentID string
-}
-
-// UnmatchedGrantThread is what is stored about a grant's provider thread that had no dunning thread, read in one
-// statement.
-type UnmatchedGrantThread struct {
-	// ThreadVisible is whether a live thread is now recorded for it.
-	ThreadVisible bool
-	// Marked lists up to two sent emails marked with the provider thread as unrecorded.
-	Marked []MarkedLog
-	// SendActive is whether a send from one of the grant's mailboxes may be out and is not yet recorded.
-	SendActive bool
-}
-
-// LatestMessage is a thread's newest message, other than recorded console replies, for settling a held answer.
-type LatestMessage struct {
-	ID        string
-	Direction types.EmailDirection
-	SentAt    time.Time
-	// AfterChain is whether it was recorded, or last updated, once the chain of console replies began.
-	AfterChain bool
 }
 
 // FromEnt converts an ent EmailThread.
@@ -106,4 +55,13 @@ func FromEnt(e *ent.EmailThread) *EmailThread {
 			UpdatedBy: e.UpdatedBy,
 		},
 	}
+}
+
+// FromEntList converts ent EmailThreads.
+func FromEntList(list []*ent.EmailThread) []*EmailThread {
+	out := make([]*EmailThread, 0, len(list))
+	for _, e := range list {
+		out = append(out, FromEnt(e))
+	}
+	return out
 }

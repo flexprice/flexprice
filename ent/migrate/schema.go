@@ -1472,6 +1472,9 @@ var (
 		{Name: "body_text", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "attachments", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "answered_email_log_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "next_attempt_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "pending_provider_thread_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "pending_provider_thread_cursor", Type: field.TypeString, Nullable: true, Size: 2147483647},
 	}
 	// EmailLogsTable holds the schema information for the "email_logs" table.
 	EmailLogsTable = &schema.Table{
@@ -1527,11 +1530,11 @@ var (
 				},
 			},
 			{
-				Name:    "idx_email_log_nylas_unrecorded_thread",
+				Name:    "idx_email_log_pending_provider_thread",
 				Unique:  false,
-				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7]},
+				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7], EmailLogsColumns[34]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((metadata ->> 'nylas_unrecorded_thread'::text) IS NOT NULL)",
+					Where: "(pending_provider_thread_id IS NOT NULL)",
 				},
 			},
 			{

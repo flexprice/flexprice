@@ -83,7 +83,13 @@ type EmailLog struct {
 	Attachments []string `json:"attachments,omitempty"`
 	// AnsweredEmailLogID holds the value of the "answered_email_log_id" field.
 	AnsweredEmailLogID *string `json:"answered_email_log_id,omitempty"`
-	selectValues       sql.SelectValues
+	// NextAttemptAt holds the value of the "next_attempt_at" field.
+	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	// PendingProviderThreadID holds the value of the "pending_provider_thread_id" field.
+	PendingProviderThreadID *string `json:"pending_provider_thread_id,omitempty"`
+	// PendingProviderThreadCursor holds the value of the "pending_provider_thread_cursor" field.
+	PendingProviderThreadCursor *string `json:"pending_provider_thread_cursor,omitempty"`
+	selectValues                sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -93,9 +99,9 @@ func (*EmailLog) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case emaillog.FieldToAddresses, emaillog.FieldCcAddresses, emaillog.FieldAttachments:
 			values[i] = new([]byte)
-		case emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldStatus, emaillog.FieldCreatedBy, emaillog.FieldUpdatedBy, emaillog.FieldEnvironmentID, emaillog.FieldEntityType, emaillog.FieldEntityID, emaillog.FieldCustomerID, emaillog.FieldTemplateKey, emaillog.FieldTrigger, emaillog.FieldFromAddress, emaillog.FieldReplyTo, emaillog.FieldSubject, emaillog.FieldProvider, emaillog.FieldProviderMessageID, emaillog.FieldDeliveryStatus, emaillog.FieldStatusReason, emaillog.FieldIdempotencyKey, emaillog.FieldDirection, emaillog.FieldEmailThreadID, emaillog.FieldConnectionID, emaillog.FieldFromName, emaillog.FieldBodyText, emaillog.FieldAnsweredEmailLogID:
+		case emaillog.FieldID, emaillog.FieldTenantID, emaillog.FieldStatus, emaillog.FieldCreatedBy, emaillog.FieldUpdatedBy, emaillog.FieldEnvironmentID, emaillog.FieldEntityType, emaillog.FieldEntityID, emaillog.FieldCustomerID, emaillog.FieldTemplateKey, emaillog.FieldTrigger, emaillog.FieldFromAddress, emaillog.FieldReplyTo, emaillog.FieldSubject, emaillog.FieldProvider, emaillog.FieldProviderMessageID, emaillog.FieldDeliveryStatus, emaillog.FieldStatusReason, emaillog.FieldIdempotencyKey, emaillog.FieldDirection, emaillog.FieldEmailThreadID, emaillog.FieldConnectionID, emaillog.FieldFromName, emaillog.FieldBodyText, emaillog.FieldAnsweredEmailLogID, emaillog.FieldPendingProviderThreadID, emaillog.FieldPendingProviderThreadCursor:
 			values[i] = new(sql.NullString)
-		case emaillog.FieldCreatedAt, emaillog.FieldUpdatedAt, emaillog.FieldSentAt, emaillog.FieldDeliveredAt:
+		case emaillog.FieldCreatedAt, emaillog.FieldUpdatedAt, emaillog.FieldSentAt, emaillog.FieldDeliveredAt, emaillog.FieldNextAttemptAt:
 			values[i] = new(sql.NullTime)
 		case emaillog.FieldMetadata:
 			values[i] = new(types.Metadata)
@@ -328,6 +334,27 @@ func (_m *EmailLog) assignValues(columns []string, values []any) error {
 				_m.AnsweredEmailLogID = new(string)
 				*_m.AnsweredEmailLogID = value.String
 			}
+		case emaillog.FieldNextAttemptAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field next_attempt_at", values[i])
+			} else if value.Valid {
+				_m.NextAttemptAt = new(time.Time)
+				*_m.NextAttemptAt = value.Time
+			}
+		case emaillog.FieldPendingProviderThreadID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field pending_provider_thread_id", values[i])
+			} else if value.Valid {
+				_m.PendingProviderThreadID = new(string)
+				*_m.PendingProviderThreadID = value.String
+			}
+		case emaillog.FieldPendingProviderThreadCursor:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field pending_provider_thread_cursor", values[i])
+			} else if value.Valid {
+				_m.PendingProviderThreadCursor = new(string)
+				*_m.PendingProviderThreadCursor = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -477,6 +504,21 @@ func (_m *EmailLog) String() string {
 	builder.WriteString(", ")
 	if v := _m.AnsweredEmailLogID; v != nil {
 		builder.WriteString("answered_email_log_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.NextAttemptAt; v != nil {
+		builder.WriteString("next_attempt_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.PendingProviderThreadID; v != nil {
+		builder.WriteString("pending_provider_thread_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.PendingProviderThreadCursor; v != nil {
+		builder.WriteString("pending_provider_thread_cursor=")
 		builder.WriteString(*v)
 	}
 	builder.WriteByte(')')

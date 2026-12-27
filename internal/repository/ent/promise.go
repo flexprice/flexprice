@@ -92,12 +92,12 @@ func (r *promiseRepository) GetForUpdate(ctx context.Context, id string) (*domai
 		SetSpanError(span, err)
 		return nil, dbError(err, "Failed to lock the promise")
 	}
-	if _, err := scanOneString(rows, "Failed to lock the promise"); err != nil {
-		SetSpanError(span, err)
-		if ierr.IsNotFound(err) {
-			return nil, promiseError(&ent.NotFoundError{}, id)
+	if found, err := drainRows(rows); err != nil || !found {
+		if err == nil {
+			err = &ent.NotFoundError{}
 		}
-		return nil, err
+		SetSpanError(span, err)
+		return nil, promiseError(err, id)
 	}
 	row, err := client.Promise.Query().Where(r.scope(ctx), entpromise.ID(id)).Only(ctx)
 	if err != nil {

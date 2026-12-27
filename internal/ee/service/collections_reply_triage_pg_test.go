@@ -65,7 +65,7 @@ func (f *recoveryFixture) board(ctx context.Context, t *testing.T) boardView {
 func TestAutoReplyIsShownButLeavesTheReplyStateAlone(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
 	f.boardRow(t)
 	human := f.reply("pthread-lost")
 	human.Date = time.Now().Add(-time.Hour).Unix()
@@ -94,11 +94,11 @@ func TestAutoReplyIsShownButLeavesTheReplyStateAlone(t *testing.T) {
 	require.NoError(t, f.raw.QueryRow(`SELECT metadata->>'auto_reply' FROM email_logs WHERE tenant_id = $1 AND provider_message_id = $2`,
 		f.tenantID, ooo.ID).Scan(&autoReply))
 	require.Equal(t, "true", autoReply, "the message is stored and marked, not dropped")
-	threads, err := f.svc.EmailThreadRepo.ListByInvoice(ctx, "inv_recover")
+	threads, err := listInvoiceThreads(ctx, f.svc.ServiceParams, "inv_recover")
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
 	flagged := map[string]bool{}
-	for _, m := range threads[0].Messages {
+	for _, m := range threads[0].messages {
 		flagged[messageResponse(m).BodyText] = messageResponse(m).AutoReply
 	}
 	require.Equal(t, map[string]bool{"Please let us know when to expect payment.": false, "We will pay on Friday.": false,
@@ -156,7 +156,7 @@ func (f *recoveryFixture) readings(t *testing.T) map[string]string {
 func TestEachReplyIsReadOnceAndTheNewestPendingWins(t *testing.T) {
 	f := newRecoveryFixture(t)
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), f.tenantID), recoveryEnv)
-	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{emailMetaUnrecordedThread: "pthread-lost"})
+	f.emailLog(t, types.EmailDeliveryStatusSent, map[string]string{pendingThreadColumn: "pthread-lost"})
 	older, newer := f.reply("pthread-lost"), f.reply("pthread-lost")
 	older.Date, older.Body = time.Now().Add(-50*time.Minute).Unix(), "We can pay half now."
 	newer.Date, newer.Body = time.Now().Add(-40*time.Minute).Unix(), "Scratch that, we pay in full on Friday."

@@ -40,39 +40,56 @@ func createMailbox(ctx context.Context, t *testing.T, repo domainConnection.Repo
 	return c
 }
 
-// A mailbox is found by address in its own tenant and environment only, whatever the address's case.
-func TestConnectionFindPublishedMailbox(t *testing.T) {
-	f, repo := connectionFixture(t)
-	mailbox := createMailbox(f.ctx, t, repo, "AR-"+f.run+"@flex.test", "hash-"+f.run)
-	createMailbox(f.other, t, repo, "ar-"+f.run+"-other@flex.test", "hash-other-"+f.run)
-
-	found, err := repo.FindPublishedMailbox(f.ctx, "ar-"+f.run+"@FLEX.test")
-	require.NoError(t, err)
-	require.Equal(t, mailbox.ID, found)
-
-	_, err = repo.FindPublishedMailbox(f.other, "ar-"+f.run+"@flex.test")
-	require.True(t, ierr.IsNotFound(err), "another tenant does not see the mailbox")
-	_, err = repo.FindPublishedMailbox(f.otherEnv, "ar-"+f.run+"@flex.test")
-	require.True(t, ierr.IsNotFound(err), "another environment does not see the mailbox")
-}
-
-// The shared-grant check sees a holder in another tenant, but not the connection itself or an archived one.
-func TestConnectionGrantHeldElsewhere(t *testing.T) {
+// The grant-hash filter sees a holder in another tenant only with the cross-tenant flag, and never an excluded or
+// archived connection.
+func TestConnectionListByGrantHash(t *testing.T) {
 	f, repo := connectionFixture(t)
 	hash := "hash-" + f.run
 	mine := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", hash)
+	createMailbox(f.ctx, t, repo, "ar2-"+f.run+"@flex.test", "hash-unrelated-"+f.run)
 
-	held, err := repo.GrantHeldElsewhere(f.ctx, mine.ID, hash)
+	elsewhere := &types.ConnectionFilter{ProviderType: types.SecretProviderNylas, GrantHash: hash, ExcludeConnectionIDs: []string{mine.ID}, AcrossTenants: true}
+	n, err := repo.Count(f.ctx, elsewhere)
 	require.NoError(t, err)
-	require.False(t, held, "the connection itself is not another holder")
+	require.Zero(t, n, "the connection itself is not another holder")
 
 	theirs := createMailbox(f.other, t, repo, "ar-"+f.run+"@flex.test", hash)
-	held, err = repo.GrantHeldElsewhere(f.ctx, mine.ID, hash)
+	n, err = repo.Count(f.ctx, elsewhere)
 	require.NoError(t, err)
-	require.True(t, held, "a connection in another tenant holds the grant")
+	require.Equal(t, 1, n, "a connection in another tenant holds the grant")
+	scoped := *elsewhere
+	scoped.AcrossTenants = false
+	n, err = repo.Count(f.ctx, &scoped)
+	require.NoError(t, err)
+	require.Zero(t, n, "without the flag only the tenant in ctx is read")
+	holders, err := repo.List(f.ctx, &types.ConnectionFilter{GrantHash: hash, AcrossTenants: true})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{mine.ID, theirs.ID}, []string{holders[0].ID, holders[1].ID})
 
 	require.NoError(t, repo.Delete(f.other, theirs))
-	held, err = repo.GrantHeldElsewhere(f.ctx, mine.ID, hash)
+	n, err = repo.Count(f.ctx, elsewhere)
 	require.NoError(t, err)
-	require.False(t, held, "an archived connection no longer holds it")
+	require.Zero(t, n, "an archived connection no longer holds it")
+}
+
+// The locking reads return the row, archived or not, only in its own tenant and environment.
+func TestConnectionLockingReads(t *testing.T) {
+	f, repo := connectionFixture(t)
+	mailbox := createMailbox(f.ctx, t, repo, "ar-"+f.run+"@flex.test", "hash-"+f.run)
+	require.NoError(t, f.client.WithTx(f.ctx, func(txCtx context.Context) error {
+		locked, err := repo.GetForUpdate(txCtx, mailbox.ID)
+		require.NoError(t, err)
+		require.Equal(t, "hash-"+f.run, locked.Metadata["grant_hash"])
+		_, err = repo.GetForShare(txCtx, mailbox.ID)
+		return err
+	}))
+	_, err := repo.GetForShare(f.otherEnv, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err), "another environment does not see the mailbox")
+	_, err = repo.GetForUpdate(f.other, mailbox.ID)
+	require.True(t, ierr.IsNotFound(err), "another tenant does not see the mailbox")
+
+	require.NoError(t, repo.Delete(f.ctx, mailbox))
+	archived, err := repo.GetForShare(f.ctx, mailbox.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusArchived, archived.Status)
 }

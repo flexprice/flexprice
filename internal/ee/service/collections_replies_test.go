@@ -1,0 +1,183 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/collections"
+	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/emailthread"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+)
+
+type repliesFixture struct {
+	p       ServiceParams
+	threads *testutil.InMemoryEmailThreadStore
+	logs    *testutil.InMemoryEmailLogStore
+	conns   *testutil.InMemoryConnectionStore
+	base    time.Time
+}
+
+func newRepliesFixture(t *testing.T) *repliesFixture {
+	t.Helper()
+	log := logger.NewNoopLogger()
+	f := &repliesFixture{
+		threads: testutil.NewInMemoryEmailThreadStore(nil), logs: testutil.NewInMemoryEmailLogStore(),
+		conns: testutil.NewInMemoryConnectionStore(), base: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+	}
+	f.p = ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), EmailThreadRepo: f.threads, EmailLogRepo: f.logs, ConnectionRepo: f.conns}
+	return f
+}
+
+func (f *repliesFixture) at(minutes int) time.Time {
+	return f.base.Add(time.Duration(minutes) * time.Minute)
+}
+
+// mailbox records a live mailbox connection of the scope in ctx sending as address.
+func (f *repliesFixture) mailbox(t *testing.T, ctx context.Context, id, address string) {
+	t.Helper()
+	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
+		ID: id, Name: "AR", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
+		Metadata: map[string]interface{}{"email_address": address}, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+// thread records a live invoice thread of the scope in ctx; exchangeAt nil means no exchange yet.
+func (f *repliesFixture) thread(t *testing.T, ctx context.Context, id, invoiceID, connID string, awaiting bool, exchangeAt *time.Time) {
+	t.Helper()
+	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
+		ID: id, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, ConnectionID: lo.EmptyableToPtr(connID),
+		Provider: types.EmailProviderNylas, ProviderThreadID: "p-" + id, AwaitingReply: awaiting, LastExchangeAt: exchangeAt,
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+// message records an inbound message in the thread from sender, written at sentAt and recorded at recordedAt.
+func (f *repliesFixture) message(t *testing.T, ctx context.Context, threadID, invoiceID, from string, sentAt, recordedAt time.Time, edits ...func(*emaillog.EmailLog)) {
+	t.Helper()
+	m := customerMessage(ctx, threadID, invoiceID, types.GenerateUUID(), sentAt)
+	m.FromAddress, m.CreatedAt, m.UpdatedAt = from, recordedAt, recordedAt
+	for _, edit := range edits {
+		edit(m)
+	}
+	require.NoError(t, f.logs.Create(ctx, m))
+}
+
+func archivedLog(m *emaillog.EmailLog) { m.Status = types.StatusArchived }
+
+func outboundLog(m *emaillog.EmailLog) {
+	m.Direction, m.Trigger, m.DeliveryStatus = types.EmailDirectionOutbound, types.EmailTriggerExternal, types.EmailDeliveryStatusSent
+}
+
+// The thread with the newest exchange decides the reply state, the larger id breaking a tie; a thread without an
+// exchange never decides, and an archived thread is not read.
+func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newRepliesFixture(t)
+	reply := func(threadID, invoiceID string) {
+		f.message(t, ctx, threadID, invoiceID, "ap@acme.test", f.at(5), f.at(5))
+	}
+	since := f.at(0)
+
+	f.thread(t, ctx, "t1_old", "inv1", "", true, lo.ToPtr(f.at(1)))
+	f.thread(t, ctx, "t1_new", "inv1", "", false, lo.ToPtr(f.at(2)))
+	reply("t1_old", "inv1")
+
+	f.thread(t, ctx, "t2_a", "inv2", "", false, lo.ToPtr(f.at(3)))
+	f.thread(t, ctx, "t2_b", "inv2", "", true, lo.ToPtr(f.at(3)))
+	reply("t2_a", "inv2")
+
+	f.thread(t, ctx, "t3_a", "inv3", "", false, lo.ToPtr(f.at(1)))
+	f.thread(t, ctx, "t3_none", "inv3", "", true, nil)
+	reply("t3_none", "inv3")
+
+	f.thread(t, ctx, "t4_live", "inv4", "", true, lo.ToPtr(f.at(1)))
+	f.thread(t, ctx, "t4_gone", "inv4", "", false, lo.ToPtr(f.at(9)))
+	gone, err := f.threads.Get(ctx, "t4_gone")
+	require.NoError(t, err)
+	gone.Status = types.StatusArchived
+	require.NoError(t, f.threads.Update(ctx, gone))
+	reply("t4_live", "inv4")
+
+	for invoiceID, want := range map[string]bool{"inv1": false, "inv2": true, "inv3": false, "inv4": true} {
+		got, err := awaitingReplySince(ctx, f.p, invoiceID, since)
+		require.NoError(t, err)
+		require.Equal(t, want, got, invoiceID)
+	}
+}
+
+// Only a customer reply recorded after since counts: by when Flexprice recorded it, not its sender's timestamp. A copy
+// claiming the mailbox as sender, an archived message and an outbound one are not customer replies.
+func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newRepliesFixture(t)
+	f.mailbox(t, ctx, "conn_1", "ar@flex.test")
+	f.thread(t, ctx, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	since := f.at(10)
+	check := func(want bool, label string) {
+		t.Helper()
+		got, err := awaitingReplySince(ctx, f.p, "inv1", since)
+		require.NoError(t, err)
+		require.Equal(t, want, got, label)
+	}
+
+	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(1), f.at(9))
+	check(false, "recorded before since")
+	f.message(t, ctx, "t1", "inv1", "AR@Flex.test", f.at(11), f.at(11))
+	check(false, "a copy claiming the mailbox is not the customer's")
+	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), archivedLog)
+	check(false, "an archived message")
+	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), outboundLog)
+	check(false, "an outbound message")
+	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(2), f.at(11))
+	check(true, "written before since but recorded after it")
+
+	other := reminderCtxFor("tenant_b", "env_a")
+	got, err := awaitingReplySince(other, f.p, "inv1", since)
+	require.NoError(t, err)
+	require.False(t, got, "another tenant reads none of it")
+}
+
+// Each row gets the count and latest sent time of its own invoice's customer replies across its live threads.
+func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newRepliesFixture(t)
+	f.mailbox(t, ctx, "conn_1", "ar@flex.test")
+	f.thread(t, ctx, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	f.thread(t, ctx, "t1b", "inv1", "", false, lo.ToPtr(f.at(2)))
+	f.thread(t, ctx, "t2", "inv2", "conn_1", false, lo.ToPtr(f.at(1)))
+	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
+	f.message(t, ctx, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
+	f.message(t, ctx, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
+	f.message(t, ctx, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
+	other := reminderCtxFor("tenant_a", "env_b")
+	f.thread(t, other, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
+	f.message(t, other, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
+
+	rows := []collections.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
+	require.NoError(t, attachReplies(ctx, f.p, rows))
+	require.Equal(t, 2, rows[0].ReplyCount)
+	require.Equal(t, f.at(7), lo.FromPtr(rows[0].LastReplyAt))
+	require.Zero(t, rows[1].ReplyCount, "an archived reply and another environment's thread do not count")
+	require.Nil(t, rows[1].LastReplyAt)
+	require.Zero(t, rows[2].ReplyCount)
+}
+
+// A single reminder read carries its invoice's customer replies, as the list does.
+func TestReminder_GetCarriesTheCustomersReplies(t *testing.T) {
+	f, ctx := emailFixture(t, emailsOn)
+	repliedAt := clock.Now().Add(-time.Hour).UTC()
+	f.customerReplied(t, ctx, "a1", repliedAt)
+
+	got, err := f.svc.Get(ctx, "a1")
+	require.NoError(t, err)
+	require.Equal(t, 1, got.ReplyCount)
+	require.True(t, repliedAt.Equal(lo.FromPtr(got.LastReplyAt)))
+}

@@ -109,7 +109,7 @@ func (s *InMemorySuggestionStore) SupersedeOlderPending(ctx context.Context, inv
 		}
 		newer := lo.ContainsBy(all, func(o *suggestion.StoredSuggestion) bool {
 			theirs := s.source(ctx, o)
-			return o.ID != x.ID && o.ReviewStatus != types.SuggestionStatusAutoApplied && theirs != nil && s.logs.writtenBefore(mine, theirs)
+			return o.ID != x.ID && o.ReviewStatus != types.SuggestionStatusAutoApplied && theirs != nil && messageWrittenBefore(mine, theirs)
 		})
 		if newer {
 			x.ReviewStatus, x.UpdatedAt = types.SuggestionStatusSuperseded, clock.Now()
@@ -147,7 +147,7 @@ func (s *InMemorySuggestionStore) ReplyTriageStates(ctx context.Context, invoice
 			}
 			found = true
 			state.Pending = state.Pending || x.ReviewStatus == types.SuggestionStatusPending
-			if s.awaiting(lo.FromPtr(m.EmailThreadID)) && (newest == nil || s.logs.writtenBefore(newest, m)) {
+			if s.awaiting(lo.FromPtr(m.EmailThreadID)) && (newest == nil || messageWrittenBefore(newest, m)) {
 				newest, state.Intent = m, x.EffectivePayload().Intent
 			}
 		}
@@ -166,4 +166,12 @@ func (s *InMemorySuggestionStore) awaiting(threadID string) bool {
 	defer s.threads.mu.Unlock()
 	t, ok := s.threads.threads[threadID]
 	return ok && t.AwaitingReply
+}
+
+// messageWrittenBefore orders messages by when they were written, then recorded.
+func messageWrittenBefore(a, b *emaillog.EmailLog) bool {
+	if !a.SentAt.Equal(*b.SentAt) {
+		return a.SentAt.Before(*b.SentAt)
+	}
+	return a.CreatedAt.Before(b.CreatedAt)
 }

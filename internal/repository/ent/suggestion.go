@@ -52,7 +52,7 @@ func (r *suggestionRepository) Create(ctx context.Context, s *domainSuggestion.S
 		VALUES ($1, $2, $3, 'published', $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $13, $14, $14)
 		ON CONFLICT DO NOTHING`,
 		s.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), s.EntityType, s.EntityID, s.SourceEmailLogID,
-		s.SuggestionType, s.Source, s.Confidence, nullableJSON(evidence), payload, s.ReviewStatus, now, types.GetUserID(ctx))
+		s.SuggestionType, s.Source, s.Confidence, evidence, payload, s.ReviewStatus, now, types.GetUserID(ctx))
 	if err != nil {
 		SetSpanError(span, err)
 		return false, dbError(err, "Failed to save the suggestion")
@@ -98,12 +98,12 @@ func (r *suggestionRepository) GetForUpdate(ctx context.Context, id string) (*do
 		SetSpanError(span, err)
 		return nil, dbError(err, "Failed to lock the suggestion")
 	}
-	if _, err := scanOneString(rows, "Failed to lock the suggestion"); err != nil {
-		SetSpanError(span, err)
-		if ierr.IsNotFound(err) {
-			return nil, suggestionError(&ent.NotFoundError{}, id)
+	if found, err := drainRows(rows); err != nil || !found {
+		if err == nil {
+			err = &ent.NotFoundError{}
 		}
-		return nil, err
+		SetSpanError(span, err)
+		return nil, suggestionError(err, id)
 	}
 	row, err := client.Suggestion.Query().
 		Where(entsuggestion.ID(id), entsuggestion.TenantID(types.GetTenantID(ctx)), entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx))).
