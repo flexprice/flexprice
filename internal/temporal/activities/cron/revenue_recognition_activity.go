@@ -43,7 +43,7 @@ func NewRevenueRecognitionActivities(
 	}
 }
 
-// billingLookback: an environment's run re-reads a week of billing, so a failed post is retried for a week.
+// billingLookback: the daily run re-reads a week of billing, so a failed post is retried for a week.
 const billingLookback = 7 * 24 * time.Hour
 
 // RecognizeRevenueActivity posts changed billing and recalculates revenue in every enabled environment the input selects.
@@ -64,6 +64,9 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		req := accountingsvc.HandleEventsRequest{Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID}}
 		if req.Scope.IsEmpty() {
 			req.Scope.EnvironmentID = cfg.EnvironmentID
+		}
+		// Only the daily run names no environment; a run someone starts covers all of its scope's history.
+		if in.EnvironmentID == "" {
 			req.Since = clock.Now().Add(-billingLookback)
 		}
 

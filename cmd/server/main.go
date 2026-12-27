@@ -390,7 +390,7 @@ func main() {
 			accountingperiodsvc.NewAccountingPeriodService,
 			revrecsvc.NewRevenueRecognitionService,
 			journalsvc.NewJournalService,
-			billingsvc.NewFlexpriceBillingAccountingService,
+			billingsvc.NewBillingAccountingService,
 			accountingsvc.NewAccountingService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,

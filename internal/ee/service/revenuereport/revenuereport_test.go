@@ -625,7 +625,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
 		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
 	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
-		billingsvc.NewFlexpriceBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
+		billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, accounting: accounting, periods: periods, recognition: recService, reports: NewRevenueReportService(journal, recService, contracts, subs, invoices, nil),
 		store: store, invoices: invoices, taxes: taxes}
 }
@@ -851,7 +851,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
 		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
 	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
-		billingsvc.NewFlexpriceBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
+		billingsvc.NewBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
 
 	// Recognize prevMonth for both contract and standalone invoice so prevMonth is actual.
 	require.NoError(t, accounting.HandleEvents(ctx, accountingsvc.HandleEventsRequest{Events: billingsvc.InvoiceEvents(standaloneInv)}))

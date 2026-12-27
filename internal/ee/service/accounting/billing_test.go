@@ -616,23 +616,10 @@ func TestReconcile(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, missed)
 
-	// A run for the contract covers all of its history, and posts its credit notes along with its invoices.
-	err = billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{ContractID: "contract_1"})
-	require.ErrorContains(t, err, "inv_unsynced")
-	scoped, err := store.InMemoryStore.List(ctx, nil, nil, nil)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventCreditNoteFinalized},
-		lo.Map(scoped, func(e *domainJournal.Entry, _ int) types.JournalEventType { return e.EventType() }))
-
-	err = billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{CustomerID: "cust_1"})
-	require.ErrorContains(t, err, "inv_unsynced")
-	scoped, err = store.InMemoryStore.List(ctx, nil, nil, nil)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventCreditNoteFinalized},
-		lo.Map(scoped, func(e *domainJournal.Entry, _ int) types.JournalEventType { return e.EventType() }))
-
-	for range 2 {
-		err := billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{})
+	// A run for a contract, a customer or the environment covers all of its history: every invoice, and the credit
+	// notes, payments and refunds of those invoices. A second run changes nothing.
+	for _, scope := range []domainJournal.Scope{{ContractID: "contract_1"}, {CustomerID: "cust_1"}, {}, {}} {
+		err := billing.Reconcile(ctx, time.Time{}, scope)
 		require.ErrorContains(t, err, "inv_unsynced")
 		require.NotContains(t, err.Error(), "inv_other")
 
@@ -659,29 +646,29 @@ func TestReconcileRemovesArchivedDocuments(t *testing.T) {
 	// A deleted invoice's credit note, payment and refund did not change, so only a rebuild sends them; they leave with it.
 	tests := []struct {
 		name            string
-		archive         func(books *flexpriceBooks) error
+		archive         func(books *testBooks) error
 		removed         types.JournalEventType
 		wantLeftRebuilt int
 	}{
-		{name: "a deleted invoice", removed: types.JournalEventInvoiceFinalized, wantLeftRebuilt: 0, archive: func(books *flexpriceBooks) error {
+		{name: "a deleted invoice", removed: types.JournalEventInvoiceFinalized, wantLeftRebuilt: 0, archive: func(books *testBooks) error {
 			inv, err := books.invoices.Get(ctx, "inv_1")
 			require.NoError(t, err)
 			inv.Status, inv.UpdatedAt = types.StatusDeleted, clock.Now()
 			return books.invoices.Update(ctx, inv)
 		}},
-		{name: "an archived credit note", removed: types.JournalEventCreditNoteFinalized, wantLeftRebuilt: 3, archive: func(books *flexpriceBooks) error {
+		{name: "an archived credit note", removed: types.JournalEventCreditNoteFinalized, wantLeftRebuilt: 3, archive: func(books *testBooks) error {
 			cn, err := books.creditNotes.Get(ctx, "cn_1")
 			require.NoError(t, err)
 			cn.Status = types.StatusArchived
 			return books.creditNotes.Update(ctx, cn)
 		}},
-		{name: "an archived payment", removed: types.JournalEventPaymentSucceeded, wantLeftRebuilt: 3, archive: func(books *flexpriceBooks) error {
+		{name: "an archived payment", removed: types.JournalEventPaymentSucceeded, wantLeftRebuilt: 3, archive: func(books *testBooks) error {
 			p, err := books.payments.Get(ctx, "pay_1")
 			require.NoError(t, err)
 			p.Status = types.StatusArchived
 			return books.payments.Update(ctx, p)
 		}},
-		{name: "an archived refund", removed: types.JournalEventRefundSucceeded, wantLeftRebuilt: 3, archive: func(books *flexpriceBooks) error {
+		{name: "an archived refund", removed: types.JournalEventRefundSucceeded, wantLeftRebuilt: 3, archive: func(books *testBooks) error {
 			r, err := books.refunds.Get(ctx, "ref_1")
 			require.NoError(t, err)
 			r.Status = types.StatusArchived
@@ -872,7 +859,7 @@ func linePrice(sli *string) *string {
 	return lo.ToPtr("price_" + *sli)
 }
 
-type flexpriceBooks struct {
+type testBooks struct {
 	AccountingService
 	billing     billingsvc.BillingAccountingService
 	revenue     *revenueStub
@@ -883,7 +870,7 @@ type flexpriceBooks struct {
 	refunds     refund.Repository
 }
 
-func newTestService(ctx context.Context, t *testing.T, src testSources) (journalsvc.JournalService, *flexpriceBooks, *testutil.InMemoryJournalStore, AccountingService) {
+func newTestService(ctx context.Context, t *testing.T, src testSources) (journalsvc.JournalService, *testBooks, *testutil.InMemoryJournalStore, AccountingService) {
 	periodStore := testutil.NewInMemoryAccountingPeriodStore()
 	store := testutil.NewInMemoryJournalStore(periodStore)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
@@ -942,18 +929,18 @@ func newTestService(ctx context.Context, t *testing.T, src testSources) (journal
 	settingsStore := testutil.NewInMemorySettingsStore()
 	journal := journalsvc.NewJournalService(store, periods)
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
-	billing := billingsvc.NewFlexpriceBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, activeByDefault{subs}, customers, contracts, pobService)
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, activeByDefault{subs}, customers, contracts, pobService)
 	revenue := &revenueStub{}
 	accounting := NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)
-	return journal, &flexpriceBooks{AccountingService: accounting, billing: billing, revenue: revenue, subs: subs, invoices: invoices, creditNotes: creditNotes, payments: payments, refunds: refunds}, store, accounting
+	return journal, &testBooks{AccountingService: accounting, billing: billing, revenue: revenue, subs: subs, invoices: invoices, creditNotes: creditNotes, payments: payments, refunds: refunds}, store, accounting
 }
 
-func (b *flexpriceBooks) Handle(ctx context.Context, events []domainAccounting.Event) error {
+func (b *testBooks) Handle(ctx context.Context, events []domainAccounting.Event) error {
 	return b.HandleEvents(ctx, HandleEventsRequest{Events: events})
 }
 
 // Reconcile is a recognition run for the scope, or for the environment when the scope is empty.
-func (b *flexpriceBooks) Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error {
+func (b *testBooks) Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error {
 	if scope.IsEmpty() {
 		scope.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
@@ -974,7 +961,7 @@ func (r activeByDefault) List(ctx context.Context, f *types.SubscriptionFilter) 
 	return r.Repository.List(ctx, f)
 }
 
-func handleCreditNote(ctx context.Context, books *flexpriceBooks, cn *creditnote.CreditNote) error {
+func handleCreditNote(ctx context.Context, books *testBooks, cn *creditnote.CreditNote) error {
 	if _, err := books.creditNotes.Get(ctx, cn.ID); err != nil {
 		if err := books.creditNotes.CreateWithLineItems(ctx, cn); err != nil {
 			return err
@@ -985,7 +972,7 @@ func handleCreditNote(ctx context.Context, books *flexpriceBooks, cn *creditnote
 	return books.Handle(ctx, billingsvc.CreditNoteEvents(cn))
 }
 
-func (b *flexpriceBooks) PostPayment(ctx context.Context, p *payment.Payment) error {
+func (b *testBooks) PostPayment(ctx context.Context, p *payment.Payment) error {
 	if _, err := b.payments.Get(ctx, p.ID); err != nil {
 		if err := b.payments.Create(ctx, p); err != nil {
 			return err
@@ -996,7 +983,7 @@ func (b *flexpriceBooks) PostPayment(ctx context.Context, p *payment.Payment) er
 	return b.Handle(ctx, billingsvc.PaymentEvents(p))
 }
 
-func (b *flexpriceBooks) PostRefund(ctx context.Context, r *refund.Refund) error {
+func (b *testBooks) PostRefund(ctx context.Context, r *refund.Refund) error {
 	if _, err := b.refunds.Get(ctx, r.ID); err != nil {
 		if err := b.refunds.Create(ctx, r); err != nil {
 			return err

@@ -157,7 +157,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, creditNotes, taxes, prices, settingsStore, journal)
 	payments := testutil.NewInMemoryPaymentStore()
 	refunds := testutil.NewInMemoryRefundStore()
-	billing := billingsvc.NewFlexpriceBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, subs, customers, contracts, pobService)
+	billing := billingsvc.NewBillingAccountingService(invoices, creditNotes, payments, refunds, taxes, subs, customers, contracts, pobService)
 	subRepo := subscription.Repository(subs)
 	if src.wrapSubs != nil {
 		subRepo = src.wrapSubs(subs)

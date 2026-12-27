@@ -140,6 +140,11 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 			want: []handleCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{ContractID: "contract_1"}, []string{"inv_env_2"}}},
 		},
 		{
+			name: "one environment someone recalculates, all of its history",
+			in:   cronModels.RevenueRecognitionInput{TenantID: "tenant_1", EnvironmentID: "env_2"},
+			want: []handleCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{EnvironmentID: "env_2"}, []string{"inv_env_2"}}},
+		},
+		{
 			name:    "a failed document leaves the other environments to run, and is not retried",
 			in:      cronModels.RevenueRecognitionInput{},
 			errs:    map[string]error{"env_1": unitFailed},
