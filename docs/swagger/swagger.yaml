@@ -3005,6 +3005,12 @@ definitions:
         description: DeliveryDate is YYYY-MM-DD, point_in_time only.
         format: date
         type: string
+      first_day:
+        description: FirstDay and LastDay bound the days the revenue is earned; ignored
+          in a request.
+        format: date
+        readOnly: true
+        type: string
       kind:
         allOf:
         - $ref: '#/definitions/types.ContractPromiseKind'
@@ -3012,6 +3018,10 @@ definitions:
           value.
         enum:
         - fixed
+      last_day:
+        format: date
+        readOnly: true
+        type: string
       name:
         description: Name is what the promise is called; Ferry AI names it after its
           product.
@@ -3073,7 +3083,10 @@ definitions:
       contract_id:
         type: string
       customer:
-        $ref: '#/definitions/ContractReviewCustomer'
+        allOf:
+        - $ref: '#/definitions/ContractReviewCustomer'
+        description: Customer is the saved choice, else the likeliest match, else
+          a new customer.
       edited:
         items:
           type: string
@@ -3087,7 +3100,8 @@ definitions:
       products:
         additionalProperties:
           $ref: '#/definitions/ContractReviewProduct'
-        description: Products holds the saved product decisions by charge path.
+        description: 'Products holds the choices by charge path: saved, else the clear
+          match, else new; an uncertain match has none.'
         type: object
       promises:
         description: 'Promises are the performance obligations: the saved ones, or
@@ -3109,6 +3123,69 @@ definitions:
         items:
           $ref: '#/definitions/ContractReviewPromise'
         type: array
+    type: object
+  ContractScheduleInvoice:
+    properties:
+      date:
+        format: date
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/ContractScheduleLine'
+        type: array
+      total:
+        type: string
+    type: object
+  ContractScheduleLine:
+    properties:
+      amount:
+        type: string
+      period_end:
+        description: PeriodEnd is the last day the line covers.
+        format: date
+        type: string
+      period_start:
+        format: date
+        type: string
+      source:
+        description: Source is the product's path in the review, e.g. charges[0].
+        type: string
+    type: object
+  ContractScheduleMonth:
+    properties:
+      arr:
+        type: string
+      invoiced:
+        type: string
+      invoiced_by_source:
+        additionalProperties:
+          type: string
+        description: Keyed like ContractScheduleLine.Source.
+        type: object
+      period:
+        description: YYYY-MM
+        type: string
+      recognized:
+        type: string
+      recognized_by_source:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
+  ContractSchedulesResponse:
+    properties:
+      invoiced_total:
+        type: string
+      invoices:
+        items:
+          $ref: '#/definitions/ContractScheduleInvoice'
+        type: array
+      months:
+        items:
+          $ref: '#/definitions/ContractScheduleMonth'
+        type: array
+      recognized_total:
+        type: string
     type: object
   ContractValidation:
     properties:
@@ -15397,9 +15474,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 604800000000000
     - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15407,9 +15484,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -24245,6 +24322,83 @@ paths:
       tags:
       - Contracts
       x-scope: write
+  /contracts/{id}/review/complete:
+    post:
+      description: 'Use to create and activate an uploaded contract from its saved
+        review: its customer, products, subscription and performance obligations.
+        Refused with the validations left in details while there are any, and once
+        the contract is created. If activation fails the contract stays a completed
+        draft to activate again.'
+      operationId: completeContractReview
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete contract review
+      tags:
+      - Contracts
+      x-scope: write
+  /contracts/{id}/schedules:
+    get:
+      description: Use to show what an uploaded contract will invoice, recognize as
+        revenue and add to ARR, by month and by product, from its saved review. Empty
+        while its term, prices or invoice frequencies are missing or don't fit. Amounts
+        exclude tax.
+      operationId: getContractSchedules
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractSchedulesResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract schedules
+      tags:
+      - Contracts
+      x-scope: read
   /contracts/{id}/validations:
     get:
       description: Use to list what still stops an uploaded contract from being created
