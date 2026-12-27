@@ -1,4 +1,10 @@
 -- migrate:up
+--
+-- suggestions: suggestions kept for review, such as Ferry's reading of a customer reply on an invoice.
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+
 CREATE TABLE IF NOT EXISTS "suggestions" (
   "id" varchar(50) NOT NULL,
   "tenant_id" varchar(50) NOT NULL,
@@ -22,10 +28,13 @@ CREATE TABLE IF NOT EXISTS "suggestions" (
   "reviewed_at" timestamptz NULL,
   PRIMARY KEY ("id")
 );
--- The table is new, so plain builds inside this transaction block nothing.
--- Each message is read once per suggestion type: a redelivered webhook or a retried workflow adds no second row.
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_suggestions_source_message" ON "suggestions" ("tenant_id", "environment_id", "source_email_log_id", "suggestion_type") WHERE ((source_email_log_id IS NOT NULL) AND ((status)::text = 'published'::text));
-CREATE INDEX IF NOT EXISTS "idx_suggestions_entity_review" ON "suggestions" ("tenant_id", "environment_id", "entity_type", "entity_id", "review_status");
+
 
 -- migrate:down
+--
+-- Destructive once replies are read: suggestions and their reviews are dropped.
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+
 DROP TABLE IF EXISTS "suggestions";

@@ -83,12 +83,7 @@ func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoi
 	if err := closeEntityThreads(ctx, p, types.SystemEntityTypeInvoice, inv.ID); err != nil {
 		return err
 	}
-	return resolveInvoicePromises(ctx, p, inv.ID, types.SettledPromiseStates(), types.PromiseStateKept, types.PromiseResolvedPaymentSettled)
-}
-
-// resolveInvoicePromises moves the invoice's promises in one of from to state for reason.
-func resolveInvoicePromises(ctx context.Context, p ServiceParams, invoiceID string, from []types.PromiseState, state types.PromiseState, reason types.PromiseResolvedReason) error {
-	_, err := p.PromiseRepo.ResolveForInvoice(ctx, invoiceID, from, state, reason)
+	_, err := resolveInvoicePromises(ctx, p, inv.ID, types.SettledPromiseStates(), types.PromiseStateKept, types.PromiseResolvedPaymentSettled)
 	return err
 }
 

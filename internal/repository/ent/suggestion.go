@@ -2,10 +2,6 @@ package ent
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-
-	"github.com/lib/pq"
 
 	"github.com/flexprice/flexprice/ent"
 	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
@@ -18,52 +14,61 @@ import (
 )
 
 type suggestionRepository struct {
-	client postgres.IClient
-	log    *logger.Logger
+	client    postgres.IClient
+	log       *logger.Logger
+	queryOpts SuggestionQueryOptions
 }
 
 func NewSuggestionRepository(client postgres.IClient, log *logger.Logger) domainSuggestion.Repository {
-	return &suggestionRepository{client: client, log: log}
+	return &suggestionRepository{client: client, log: log, queryOpts: SuggestionQueryOptions{}}
 }
 
-// Create inserts with ON CONFLICT DO NOTHING: a conflict on the per-message unique index inside the caller's
-// transaction must not abort it.
-func (r *suggestionRepository) Create(ctx context.Context, s *domainSuggestion.StoredSuggestion) (bool, error) {
-	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "create_suggestion", map[string]interface{}{"entity_id": s.EntityID})
+func (r *suggestionRepository) Create(ctx context.Context, s *domainSuggestion.StoredSuggestion) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "create_suggestion", map[string]interface{}{"suggestion_id": s.ID})
 	defer FinishSpan(span)
 
-	payload, err := json.Marshal(s.Payload)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, ierr.WithError(err).WithHint("Failed to save the suggestion").Mark(ierr.ErrValidation)
+	if s.EnvironmentID == "" {
+		s.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
-	var evidence []byte
+	payload := s.Payload
+	c := r.client.Writer(ctx).Suggestion.Create().
+		SetID(s.ID).
+		SetTenantID(types.GetTenantID(ctx)).
+		SetEnvironmentID(s.EnvironmentID).
+		SetStatus(string(types.StatusPublished)).
+		SetEntityType(s.EntityType).
+		SetEntityID(s.EntityID).
+		SetNillableSourceEmailLogID(s.SourceEmailLogID).
+		SetSuggestionType(s.SuggestionType).
+		SetSource(s.Source).
+		SetConfidence(s.Confidence).
+		SetPayload(&payload).
+		SetReviewStatus(s.ReviewStatus).
+		SetNillableReviewedBy(s.ReviewedBy).
+		SetNillableReviewedAt(s.ReviewedAt).
+		SetCreatedAt(s.CreatedAt).
+		SetUpdatedAt(s.UpdatedAt).
+		SetCreatedBy(s.CreatedBy).
+		SetUpdatedBy(s.UpdatedBy)
+	// Set only when present, so a missing one is SQL NULL rather than JSON null.
 	if s.Evidence != nil {
-		if evidence, err = json.Marshal(s.Evidence); err != nil {
-			SetSpanError(span, err)
-			return false, ierr.WithError(err).WithHint("Failed to save the suggestion").Mark(ierr.ErrValidation)
+		c.SetEvidence(s.Evidence)
+	}
+	if s.OverridePayload != nil {
+		c.SetOverridePayload(s.OverridePayload)
+	}
+	if _, err := c.Save(ctx); err != nil {
+		SetSpanError(span, err)
+		if ent.IsConstraintError(err) {
+			return ierr.WithError(err).
+				WithHint("This message already has a suggestion of this type").
+				WithReportableDetails(map[string]interface{}{"source_email_log_id": s.SourceEmailLogID}).
+				Mark(ierr.ErrAlreadyExists)
 		}
-	}
-	now := clock.Now()
-	res, err := r.client.Writer(ctx).ExecContext(ctx, `
-		INSERT INTO suggestions (id, tenant_id, environment_id, status, entity_type, entity_id, source_email_log_id,
-		                         suggestion_type, source, confidence, evidence, payload, review_status, created_at, updated_at,
-		                         created_by, updated_by)
-		VALUES ($1, $2, $3, 'published', $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $13, $14, $14)
-		ON CONFLICT DO NOTHING`,
-		s.ID, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), s.EntityType, s.EntityID, s.SourceEmailLogID,
-		s.SuggestionType, s.Source, s.Confidence, evidence, payload, s.ReviewStatus, now, types.GetUserID(ctx))
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to save the suggestion")
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		SetSpanError(span, err)
-		return false, dbError(err, "Failed to save the suggestion")
+		return ierr.WithError(err).WithHint("Failed to save the suggestion").Mark(ierr.ErrDatabase)
 	}
 	SetSpanSuccess(span)
-	return n > 0, nil
+	return nil
 }
 
 func (r *suggestionRepository) Get(ctx context.Context, id string) (*domainSuggestion.StoredSuggestion, error) {
@@ -91,22 +96,29 @@ func (r *suggestionRepository) GetForUpdate(ctx context.Context, id string) (*do
 	defer FinishSpan(span)
 
 	client := r.client.Writer(ctx)
+	// Raw only for the row lock: ent here is generated without the sql/lock feature.
 	rows, err := client.QueryContext(ctx,
 		`SELECT id FROM suggestions WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 AND status = 'published' FOR UPDATE`,
 		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, dbError(err, "Failed to lock the suggestion")
+		return nil, ierr.WithError(err).WithHint("Failed to lock the suggestion").Mark(ierr.ErrDatabase)
 	}
-	if found, err := drainRows(rows); err != nil || !found {
-		if err == nil {
-			err = &ent.NotFoundError{}
-		}
+	found, err := drainRows(rows)
+	if err != nil {
 		SetSpanError(span, err)
-		return nil, suggestionError(err, id)
+		return nil, ierr.WithError(err).WithHint("Failed to lock the suggestion").Mark(ierr.ErrDatabase)
+	}
+	if !found {
+		return nil, ierr.NewError("suggestion not found").WithHint("Suggestion not found").
+			WithReportableDetails(map[string]interface{}{"suggestion_id": id}).Mark(ierr.ErrNotFound)
 	}
 	row, err := client.Suggestion.Query().
-		Where(entsuggestion.ID(id), entsuggestion.TenantID(types.GetTenantID(ctx)), entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx))).
+		Where(
+			entsuggestion.ID(id),
+			entsuggestion.TenantID(types.GetTenantID(ctx)),
+			entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
 		Only(ctx)
 	if err != nil {
 		SetSpanError(span, err)
@@ -116,86 +128,47 @@ func (r *suggestionRepository) GetForUpdate(ctx context.Context, id string) (*do
 	return storedSuggestionFromEnt(row), nil
 }
 
-func (r *suggestionRepository) Review(ctx context.Context, s *domainSuggestion.StoredSuggestion) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "review_suggestion", map[string]interface{}{"suggestion_id": s.ID})
+func (r *suggestionRepository) Update(ctx context.Context, s *domainSuggestion.StoredSuggestion) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "update_suggestion", map[string]interface{}{"suggestion_id": s.ID})
 	defer FinishSpan(span)
 
-	update := r.client.Writer(ctx).Suggestion.UpdateOneID(s.ID).
+	u := r.client.Writer(ctx).Suggestion.UpdateOneID(s.ID).
 		Where(
 			entsuggestion.TenantID(types.GetTenantID(ctx)),
 			entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entsuggestion.Status(string(types.StatusPublished)),
-			entsuggestion.ReviewStatus(types.SuggestionStatusPending),
 		).
 		SetReviewStatus(s.ReviewStatus).
-		SetNillableReviewedBy(s.ReviewedBy).
-		SetNillableReviewedAt(s.ReviewedAt).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
-	if s.OverridePayload != nil {
-		update = update.SetOverridePayload(s.OverridePayload)
-	} else {
-		update = update.ClearOverridePayload()
+	if s.Status != "" {
+		u.SetStatus(string(s.Status))
 	}
-	if _, err := update.Save(ctx); err != nil {
+	setOrClearField(s.OverridePayload, func(p types.ReplyTriagePayload) *ent.SuggestionUpdateOne { return u.SetOverridePayload(&p) },
+		u.ClearOverridePayload)
+	setOrClearField(s.ReviewedBy, u.SetReviewedBy, u.ClearReviewedBy)
+	setOrClearField(s.ReviewedAt, u.SetReviewedAt, u.ClearReviewedAt)
+	if _, err := u.Save(ctx); err != nil {
 		SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return ierr.WithError(err).
-				WithHint("This reply was already triaged. Reload to see the decision.").
-				WithReportableDetails(map[string]interface{}{"suggestion_id": s.ID}).
-				Mark(ierr.ErrVersionConflict)
-		}
-		return dbError(err, "Failed to save the decision")
+		return suggestionError(err, s.ID)
 	}
 	SetSpanSuccess(span)
 	return nil
 }
 
-func (r *suggestionRepository) SupersedeOlderPending(ctx context.Context, invoiceID string) error {
-	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "supersede_older_pending_suggestions", map[string]interface{}{"invoice_id": invoiceID})
+func (r *suggestionRepository) List(ctx context.Context, filter *types.SuggestionFilter) ([]*domainSuggestion.StoredSuggestion, error) {
+	if filter == nil {
+		filter = types.NewSuggestionFilter()
+	}
+	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "list_suggestions", map[string]interface{}{"filter": filter})
 	defer FinishSpan(span)
 
-	// Ordered by when each message was written, then recorded, as the thread orders them.
-	_, err := r.client.Writer(ctx).ExecContext(ctx, `
-		UPDATE suggestions s SET review_status = 'superseded', updated_at = $4
-		FROM email_logs m
-		WHERE s.tenant_id = $1 AND s.environment_id = $2 AND s.entity_type = 'invoice' AND s.entity_id = $3
-		  AND s.status = 'published' AND s.suggestion_type = 'reply_triage' AND s.review_status = 'pending'
-		  AND m.id = s.source_email_log_id AND m.tenant_id = $1 AND m.environment_id = $2
-		  AND EXISTS (
-		    SELECT 1 FROM suggestions o
-		    JOIN email_logs om ON om.id = o.source_email_log_id AND om.tenant_id = $1 AND om.environment_id = $2
-		    WHERE o.tenant_id = $1 AND o.environment_id = $2 AND o.entity_type = 'invoice' AND o.entity_id = $3
-		      AND o.status = 'published' AND o.suggestion_type = 'reply_triage' AND o.review_status <> 'auto_applied'
-		      AND o.id <> s.id AND (om.sent_at, om.created_at) > (m.sent_at, m.created_at))`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), invoiceID, clock.Now())
+	query := r.queryOpts.applyFilter(ctx, filter, r.client.Reader(ctx).Suggestion.Query())
+	query = ApplySorting(query, filter, r.queryOpts)
+	query = ApplyPagination(query, filter, r.queryOpts)
+	rows, err := query.All(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		return dbError(err, "Failed to update the invoice's suggestions")
-	}
-	SetSpanSuccess(span)
-	return nil
-}
-
-func (r *suggestionRepository) ListBySourceMessages(ctx context.Context, emailLogIDs []string) ([]*domainSuggestion.StoredSuggestion, error) {
-	if len(emailLogIDs) == 0 {
-		return nil, nil
-	}
-	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "list_suggestions_by_source_messages", map[string]interface{}{"messages": len(emailLogIDs)})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Reader(ctx).Suggestion.Query().
-		Where(
-			entsuggestion.TenantID(types.GetTenantID(ctx)),
-			entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entsuggestion.Status(string(types.StatusPublished)),
-			entsuggestion.SourceEmailLogIDIn(emailLogIDs...),
-		).
-		Order(ent.Asc(entsuggestion.FieldCreatedAt)).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, dbError(err, "Failed to read the suggestions")
+		return nil, ierr.WithError(err).WithHint("Failed to list suggestions").Mark(ierr.ErrDatabase)
 	}
 	out := make([]*domainSuggestion.StoredSuggestion, 0, len(rows))
 	for _, row := range rows {
@@ -205,50 +178,20 @@ func (r *suggestionRepository) ListBySourceMessages(ctx context.Context, emailLo
 	return out, nil
 }
 
-// ReplyTriageStates reads the settled intent from the newest message of a thread still awaiting an answer, by when it
-// was written; auto-replies and superseded readings never count.
-func (r *suggestionRepository) ReplyTriageStates(ctx context.Context, invoiceIDs []string) (map[string]*domainSuggestion.ReplyTriageState, error) {
-	states := map[string]*domainSuggestion.ReplyTriageState{}
-	if len(invoiceIDs) == 0 {
-		return states, nil
+func (r *suggestionRepository) Count(ctx context.Context, filter *types.SuggestionFilter) (int, error) {
+	if filter == nil {
+		filter = types.NewSuggestionFilter()
 	}
-	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "reply_triage_states", map[string]interface{}{"invoices": len(invoiceIDs)})
+	span, ctx := startRepositorySpanWithContext(ctx, "suggestion", "count_suggestions", map[string]interface{}{"filter": filter})
 	defer FinishSpan(span)
 
-	rows, err := r.client.Reader(ctx).QueryContext(ctx, `
-		SELECT s.entity_id,
-		       (array_agg(coalesce(s.override_payload->>'intent', s.payload->>'intent') ORDER BY m.sent_at DESC, m.created_at DESC)
-		          FILTER (WHERE t.awaiting_reply))[1],
-		       bool_or(s.review_status = 'pending')
-		FROM suggestions s
-		JOIN email_logs m ON m.id = s.source_email_log_id AND m.tenant_id = s.tenant_id AND m.environment_id = s.environment_id
-		  AND m.status = 'published'
-		LEFT JOIN email_threads t ON t.id = m.email_thread_id AND t.tenant_id = s.tenant_id AND t.environment_id = s.environment_id
-		WHERE s.tenant_id = $1 AND s.environment_id = $2 AND s.entity_type = 'invoice' AND s.entity_id = ANY($3::text[])
-		  AND s.status = 'published' AND s.suggestion_type = 'reply_triage'
-		  AND s.review_status NOT IN ('auto_applied', 'superseded')
-		GROUP BY s.entity_id`,
-		types.GetTenantID(ctx), types.GetEnvironmentID(ctx), pq.Array(invoiceIDs))
+	count, err := r.queryOpts.applyFilter(ctx, filter, r.client.Reader(ctx).Suggestion.Query()).Count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, dbError(err, "Failed to read the invoices' reply triage")
-	}
-	err = scanRows(rows, func() error {
-		var invoiceID string
-		var intent sql.NullString
-		var pending sql.NullBool
-		if err := rows.Scan(&invoiceID, &intent, &pending); err != nil {
-			return err
-		}
-		states[invoiceID] = &domainSuggestion.ReplyTriageState{Intent: types.ReplyTriageIntent(intent.String), Pending: pending.Bool}
-		return nil
-	})
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, dbError(err, "Failed to read the invoices' reply triage")
+		return 0, ierr.WithError(err).WithHint("Failed to count suggestions").Mark(ierr.ErrDatabase)
 	}
 	SetSpanSuccess(span)
-	return states, nil
+	return count, nil
 }
 
 func suggestionError(err error, id string) error {
@@ -292,4 +235,73 @@ func storedSuggestionFromEnt(e *ent.Suggestion) *domainSuggestion.StoredSuggesti
 		s.Payload = *e.Payload
 	}
 	return s
+}
+
+type SuggestionQuery = *ent.SuggestionQuery
+
+// SuggestionQueryOptions implements query options for suggestion filtering and sorting.
+type SuggestionQueryOptions struct{}
+
+func (o SuggestionQueryOptions) ApplyTenantFilter(ctx context.Context, query SuggestionQuery) SuggestionQuery {
+	return query.Where(entsuggestion.TenantID(types.GetTenantID(ctx)))
+}
+
+func (o SuggestionQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query SuggestionQuery) SuggestionQuery {
+	return query.Where(entsuggestion.EnvironmentID(types.GetEnvironmentID(ctx)))
+}
+
+func (o SuggestionQueryOptions) ApplyStatusFilter(query SuggestionQuery, status string) SuggestionQuery {
+	if status == "" {
+		return query.Where(entsuggestion.Status(string(types.StatusPublished)))
+	}
+	return query.Where(entsuggestion.Status(status))
+}
+
+func (o SuggestionQueryOptions) ApplySortFilter(query SuggestionQuery, field string, order string) SuggestionQuery {
+	field = o.GetFieldName(field)
+	if field == "" {
+		field = entsuggestion.FieldCreatedAt
+	}
+	if order == types.OrderAsc {
+		return query.Order(ent.Asc(field), ent.Asc(entsuggestion.FieldID))
+	}
+	return query.Order(ent.Desc(field), ent.Desc(entsuggestion.FieldID))
+}
+
+func (o SuggestionQueryOptions) ApplyPaginationFilter(query SuggestionQuery, limit int, offset int) SuggestionQuery {
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+	return query
+}
+
+func (o SuggestionQueryOptions) GetFieldName(field string) string {
+	if entsuggestion.ValidColumn(field) {
+		return field
+	}
+	return ""
+}
+
+func (o SuggestionQueryOptions) applyFilter(ctx context.Context, f *types.SuggestionFilter, query SuggestionQuery) SuggestionQuery {
+	query = o.ApplyEnvironmentFilter(ctx, o.ApplyTenantFilter(ctx, query))
+	query = o.ApplyStatusFilter(query, f.GetStatus())
+	if f.EntityType != "" {
+		query = query.Where(entsuggestion.EntityType(f.EntityType))
+	}
+	if len(f.EntityIDs) > 0 {
+		query = query.Where(entsuggestion.EntityIDIn(f.EntityIDs...))
+	}
+	if len(f.SourceEmailLogIDs) > 0 {
+		query = query.Where(entsuggestion.SourceEmailLogIDIn(f.SourceEmailLogIDs...))
+	}
+	if len(f.SuggestionTypes) > 0 {
+		query = query.Where(entsuggestion.SuggestionTypeIn(f.SuggestionTypes...))
+	}
+	if len(f.ReviewStatuses) > 0 {
+		query = query.Where(entsuggestion.ReviewStatusIn(f.ReviewStatuses...))
+	}
+	return query
 }

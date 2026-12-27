@@ -313,7 +313,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		HostedInvoiceTokenRepo:       NewInMemoryHostedInvoiceTokenStore(),
 		EmailLogRepo:                 emailLogStore,
 		EmailThreadRepo:              emailThreadStore,
-		SuggestionRepo:               NewInMemorySuggestionStore(emailLogStore, emailThreadStore),
+		SuggestionRepo:               NewInMemorySuggestionStore(),
 		PromiseRepo:                  NewInMemoryPromiseStore(),
 		TaxAppliedRepo:               NewInMemoryTaxAppliedStore(),
 		TaxAssociationRepo:           NewInMemoryTaxAssociationStore(),
@@ -398,7 +398,7 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.HostedInvoiceTokenRepo.(*InMemoryHostedInvoiceTokenStore).Clear()
 	s.stores.EmailLogRepo.(*InMemoryEmailLogStore).Clear()
 	s.stores.EmailThreadRepo.(*InMemoryEmailThreadStore).Clear()
-	s.stores.SuggestionRepo = NewInMemorySuggestionStore(s.stores.EmailLogRepo.(*InMemoryEmailLogStore), s.stores.EmailThreadRepo.(*InMemoryEmailThreadStore))
+	s.stores.SuggestionRepo = NewInMemorySuggestionStore()
 	s.stores.PromiseRepo = NewInMemoryPromiseStore()
 	s.stores.TaxAppliedRepo.(*InMemoryTaxAppliedStore).Clear()
 	s.stores.TaxAssociationRepo.(*InMemoryTaxAssociationStore).Clear()

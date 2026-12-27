@@ -1,4 +1,10 @@
 -- migrate:up
+--
+-- promises: a customer's promises to pay an invoice, one row per tranche.
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+
 CREATE TABLE IF NOT EXISTS "promises" (
   "id" varchar(50) NOT NULL,
   "tenant_id" varchar(50) NOT NULL,
@@ -24,10 +30,13 @@ CREATE TABLE IF NOT EXISTS "promises" (
   "resolved_reason" varchar(30) NULL,
   PRIMARY KEY ("id")
 );
--- The table is new, so plain builds inside this transaction block nothing.
-CREATE INDEX IF NOT EXISTS "idx_promises_invoice_created" ON "promises" ("tenant_id", "environment_id", "invoice_id", "created_at" DESC);
--- The grace sweep finds the active promises past their grace.
-CREATE INDEX IF NOT EXISTS "idx_promises_active_grace" ON "promises" ("grace_until") WHERE (((state)::text = 'active'::text) AND ((status)::text = 'published'::text));
+
 
 -- migrate:down
+--
+-- Destructive once promises are recorded: they are dropped, and reminders they held stay held.
+
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+
 DROP TABLE IF EXISTS "promises";

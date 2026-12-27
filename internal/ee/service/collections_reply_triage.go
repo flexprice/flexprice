@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -78,14 +79,19 @@ func (s *replyTriageService) replyToRead(ctx context.Context, emailLogID string)
 		msg.EntityType != types.SystemEntityTypeInvoice {
 		return nil, nil
 	}
-	existing, err := s.SuggestionRepo.ListBySourceMessages(ctx, []string{emailLogID})
-	if err != nil {
+	read, err := replyAlreadyRead(ctx, s.ServiceParams, emailLogID)
+	if err != nil || read {
 		return nil, err
 	}
-	if lo.ContainsBy(existing, func(x *suggestion.StoredSuggestion) bool { return x.SuggestionType == types.SuggestionTypeReplyTriage }) {
-		return nil, nil
-	}
 	return msg, nil
+}
+
+// replyAlreadyRead reports whether the message emailLogID has a reply_triage suggestion.
+func replyAlreadyRead(ctx context.Context, p ServiceParams, emailLogID string) (bool, error) {
+	filter := types.NewSuggestionFilter()
+	filter.SourceEmailLogIDs, filter.SuggestionTypes = []string{emailLogID}, []types.SuggestionType{types.SuggestionTypeReplyTriage}
+	n, err := p.SuggestionRepo.Count(ctx, filter)
+	return n > 0, err
 }
 
 // triageRequest is the reply with its thread up to it, auto-replies left out, and the invoice it is about.
@@ -129,16 +135,24 @@ func (s *replyTriageService) triageRequest(ctx context.Context, msg *emaillog.Em
 	return nil, ierr.NewError("reply is not in its thread").WithHint("The reply could not be found in its thread").Mark(ierr.ErrNotFound)
 }
 
-// record stores the reading under the invoice's conversation lock, then supersedes the invoice's older pending
-// readings. The workflow writes after intake commits, so readings can land out of order: superseding compares the
-// messages, not the writes. Idempotent by the unique (source message, type) index.
+// record stores the reading, then supersedes the invoice's older pending readings. Lock order as triage: the
+// invoice's pending readings, then its conversation lock. The guard is the read-once check under that lock (every
+// suggestion write for the invoice holds it), backed by the unique (source message, type) index. The workflow writes
+// after intake commits, so readings can land out of order: superseding compares the messages, not the writes.
 func (s *replyTriageService) record(ctx context.Context, msg *emaillog.EmailLog, r *suggestion.ReplyTriageSuggestion) error {
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := lockPendingReadings(txCtx, s.ServiceParams, msg.EntityID); err != nil {
+			return err
+		}
 		if err := lockInvoiceConversation(txCtx, s.ServiceParams, msg.EntityID); err != nil {
 			return err
 		}
+		read, err := replyAlreadyRead(txCtx, s.ServiceParams, msg.ID)
+		if err != nil || read {
+			return err
+		}
 		evidence := r.Evidence
-		if _, err := s.SuggestionRepo.Create(txCtx, &suggestion.StoredSuggestion{
+		if err := s.SuggestionRepo.Create(txCtx, &suggestion.StoredSuggestion{
 			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
 			EnvironmentID:    types.GetEnvironmentID(txCtx),
 			EntityType:       types.SystemEntityTypeInvoice,
@@ -154,8 +168,80 @@ func (s *replyTriageService) record(ctx context.Context, msg *emaillog.EmailLog,
 		}); err != nil {
 			return err
 		}
-		return s.SuggestionRepo.SupersedeOlderPending(txCtx, msg.EntityID)
+		return supersedeOlderReadings(txCtx, s.ServiceParams, msg.EntityID)
 	})
+}
+
+// listReplyReadings returns the invoices' reply_triage suggestions in one of statuses (any status when empty).
+func listReplyReadings(ctx context.Context, p ServiceParams, invoiceIDs []string, statuses ...types.SuggestionStatus) ([]*suggestion.StoredSuggestion, error) {
+	if len(invoiceIDs) == 0 {
+		return []*suggestion.StoredSuggestion{}, nil
+	}
+	filter := types.NewSuggestionFilter()
+	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, invoiceIDs
+	filter.SuggestionTypes, filter.ReviewStatuses = []types.SuggestionType{types.SuggestionTypeReplyTriage}, statuses
+	return p.SuggestionRepo.List(ctx, filter)
+}
+
+// lockPendingReadings locks the invoice's pending reply readings in id order, as triage locks the one it settles
+// before the conversation lock.
+func lockPendingReadings(ctx context.Context, p ServiceParams, invoiceID string) error {
+	pending, err := listReplyReadings(ctx, p, []string{invoiceID}, types.SuggestionStatusPending)
+	if err != nil {
+		return err
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].ID < pending[j].ID })
+	for _, x := range pending {
+		if _, err := p.SuggestionRepo.GetForUpdate(ctx, x.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// supersedeOlderReadings marks superseded each pending reading of the invoice whose message was written before the
+// message of another of its readings that is not an auto-reply. It runs under the conversation lock; each row is
+// re-read under its lock, so one settled meanwhile is left alone.
+func supersedeOlderReadings(ctx context.Context, p ServiceParams, invoiceID string) error {
+	readings, err := listReplyReadings(ctx, p, []string{invoiceID})
+	if err != nil {
+		return err
+	}
+	threads, err := listInvoiceThreads(ctx, p, invoiceID)
+	if err != nil {
+		return err
+	}
+	messages := map[string]*emaillog.EmailLog{}
+	for _, t := range threads {
+		for _, m := range t.messages {
+			messages[m.ID] = m
+		}
+	}
+	var newest *emaillog.EmailLog
+	for _, x := range readings {
+		m := messages[lo.FromPtr(x.SourceEmailLogID)]
+		if m != nil && x.ReviewStatus != types.SuggestionStatusAutoApplied && (newest == nil || writtenAfter(m, newest)) {
+			newest = m
+		}
+	}
+	for _, x := range readings {
+		m := messages[lo.FromPtr(x.SourceEmailLogID)]
+		if newest == nil || m == nil || x.ReviewStatus != types.SuggestionStatusPending || !writtenAfter(newest, m) {
+			continue
+		}
+		cur, err := p.SuggestionRepo.GetForUpdate(ctx, x.ID)
+		if err != nil {
+			return err
+		}
+		if cur.ReviewStatus != types.SuggestionStatusPending {
+			continue
+		}
+		cur.ReviewStatus = types.SuggestionStatusSuperseded
+		if err := p.SuggestionRepo.Update(ctx, cur); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fallbackTriage is the reading a person starts from when Ferry could not read the reply.

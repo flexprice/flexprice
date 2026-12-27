@@ -229,12 +229,13 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 }
 
 // recordAutoReplySuggestion settles an auto-reply recorded as id with a rules suggestion, so it never waits for a
-// person or reaches Ferry. The unique (source message, type) index keeps a redelivery to one row.
+// person or reaches Ferry. It runs only for a message new to its thread under the conversation lock, so a redelivery
+// writes nothing; the unique (source message, type) index backs that.
 func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *emaillog.EmailLog, id string) error {
 	if row.Direction != types.EmailDirectionInbound || !row.IsAutoReply() {
 		return nil
 	}
-	_, err := s.SuggestionRepo.Create(ctx, &suggestion.StoredSuggestion{
+	return s.SuggestionRepo.Create(ctx, &suggestion.StoredSuggestion{
 		ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUGGESTION),
 		EnvironmentID:    types.GetEnvironmentID(ctx),
 		EntityType:       types.SystemEntityTypeInvoice,
@@ -249,7 +250,6 @@ func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *em
 		ReviewStatus: types.SuggestionStatusAutoApplied,
 		BaseModel:    types.GetDefaultBaseModel(ctx),
 	})
-	return err
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.

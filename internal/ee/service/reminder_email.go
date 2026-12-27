@@ -268,7 +268,7 @@ func (s *emailNotificationService) promiseHoldsReminder(ctx context.Context, cur
 	if cur.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
 		return false, nil
 	}
-	held, err := s.PromiseRepo.HoldsReminders(ctx, cur.EntityID, clock.Now())
+	held, err := invoiceHeldByPromise(ctx, s.ServiceParams, cur.EntityID, clock.Now())
 	if err != nil || !held {
 		return false, err
 	}
