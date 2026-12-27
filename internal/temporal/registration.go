@@ -408,7 +408,7 @@ func RegisterWorkflowsAndActivities(
 		dailyDraftAndCompute:         cronActivities.NewDailyDraftAndComputeActivities(service.NewInvoiceService(params), subscriptionService, params.Logger),
 		revenueRollup:                cronActivities.NewRevenueRollupActivities(revenue.New(params), params.Config, params.Logger),
 		meterUsageOptimize:           cronActivities.NewMeterUsageOptimizeActivities(chStore.GetConn(), params.Config),
-		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingAccountingService, params.AccountingService, params.SettingsRepo, params.Logger),
+		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingAccountingService, params.AccountingService, settingsService, params.Logger),
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),

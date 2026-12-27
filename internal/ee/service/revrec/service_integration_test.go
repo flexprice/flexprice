@@ -163,7 +163,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 		subRepo = src.wrapSubs(subs)
 	}
 	svc := revrec.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, creditNotes, taxes, subRepo, customers, settingsStore, nil)
+		contracts, invoices, creditNotes, taxes, subRepo, customers, settingsStore, nil, nil)
 	revenue := &asOfRevenue{RevenueRecognitionService: svc}
 	accounting := testAccounting{billing: billing,
 		AccountingService: accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)}

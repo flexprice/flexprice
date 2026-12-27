@@ -8,7 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
-	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
 	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
@@ -23,7 +23,7 @@ type RevenueRecognitionActivities struct {
 	recognitionService revrecsvc.RevenueRecognitionService
 	billing            billingsvc.BillingAccountingService
 	accounting         accountingsvc.AccountingService
-	settingsRepo       settings.Repository
+	settings           service.SettingsService
 	logger             *logger.Logger
 }
 
@@ -31,14 +31,14 @@ func NewRevenueRecognitionActivities(
 	recognitionService revrecsvc.RevenueRecognitionService,
 	billing billingsvc.BillingAccountingService,
 	accounting accountingsvc.AccountingService,
-	settingsRepo settings.Repository,
+	settings service.SettingsService,
 	log *logger.Logger,
 ) *RevenueRecognitionActivities {
 	return &RevenueRecognitionActivities{
 		recognitionService: recognitionService,
 		billing:            billing,
 		accounting:         accounting,
-		settingsRepo:       settingsRepo,
+		settings:           settings,
 		logger:             log,
 	}
 }
@@ -50,13 +50,16 @@ const billingLookback = 7 * 24 * time.Hour
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RevenueRecognitionInput) error {
 	defer heartbeat.Start(ctx, time.Minute)()
 
-	configs, err := settings.RevenueRecognitionEnvironments(ctx, a.settingsRepo, in.TenantID, in.EnvironmentID)
+	targets, err := a.settings.ListEnabledEnvironments(ctx, types.FeatureFlagRevRec)
 	if err != nil {
 		return err
 	}
 
 	var errs []error
-	for _, cfg := range configs {
+	for _, cfg := range targets {
+		if (in.TenantID != "" && cfg.TenantID != in.TenantID) || (in.EnvironmentID != "" && cfg.EnvironmentID != in.EnvironmentID) {
+			continue
+		}
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, cfg.TenantID), cfg.EnvironmentID)
 		req := accountingsvc.HandleEventsRequest{Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID}}
 		if req.Scope.IsEmpty() {

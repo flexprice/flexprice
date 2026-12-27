@@ -31,6 +31,11 @@ type RevenueRecognitionBackfillInput struct {
 	EnvironmentID string `json:"environment_id"`
 }
 
+// WorkflowID is the same for every rebuild of an environment, so one runs at a time.
+func (in RevenueRecognitionBackfillInput) WorkflowID() string {
+	return "revenue-recognition-backfill-" + in.EnvironmentID
+}
+
 // BackfillRevenueActivityInput is the environment whose contracts and POBs to sync.
 type BackfillRevenueActivityInput struct {
 	TenantID      string `json:"tenant_id"`

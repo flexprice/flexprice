@@ -623,7 +623,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	journal := journalsvc.NewJournalService(store, periods)
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, prices, settingsStore, journal)
 	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
+		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
 	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
 		billingsvc.NewFlexpriceBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, accounting: accounting, periods: periods, recognition: recService, reports: NewRevenueReportService(journal, recService, contracts, subs, invoices, nil),
@@ -849,7 +849,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, prices, settingsStore, journal)
 	iRec := revrecsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, journal, periods, subs, customers)
 	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
+		contracts, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil, nil)
 	accounting := accountingsvc.NewAccountingService(testutil.NewMockPostgresClient(nil), journal,
 		billingsvc.NewFlexpriceBillingAccountingService(invoices, testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, subs, customers, contracts, pobService), recService)
 

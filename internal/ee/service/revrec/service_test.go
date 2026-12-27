@@ -21,6 +21,7 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -143,7 +144,7 @@ func (f *fakeTemporal) DescribeWorkflowExecution(_ context.Context, _ string, ru
 	return f.described, nil
 }
 
-func newRunFixture(t *testing.T, enabled bool) (*revenueRecognitionService, *fakeTemporal) {
+func newRunFixture(t *testing.T, setting map[string]interface{}) (*revenueRecognitionService, *fakeTemporal) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusActive).
@@ -152,7 +153,7 @@ func newRunFixture(t *testing.T, enabled bool) (*revenueRecognitionService, *fak
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	settingsRepo := testutil.NewInMemorySettingsStore()
 	require.NoError(t, settingsRepo.Create(ctx, &settings.Setting{ID: "setting_revrec", Key: types.SettingKeyRevenueRecognitionConfig,
-		Value: map[string]interface{}{"enabled": enabled}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+		Value: setting, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 	temporal := &fakeTemporal{started: map[string]tmodels.RevenueRecognitionInput{}}
 	return &revenueRecognitionService{temporal: temporal, contractRepo: contracts, customerRepo: customers, settingsRepo: settingsRepo}, temporal
@@ -181,7 +182,7 @@ func TestGetRecognition(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, temporal := newRunFixture(t, true)
+			svc, temporal := newRunFixture(t, map[string]interface{}{"enabled": true})
 			temporal.described = tt.described
 
 			resp, err := svc.GetRecognition(ctx, tt.workflowID, "run_1")
@@ -202,7 +203,8 @@ func TestStartRecognition(t *testing.T) {
 	tests := []struct {
 		name      string
 		req       dto.RecognizeRevenueRequest
-		disabled  bool
+		setting   map[string]interface{}
+		globalOn  bool
 		startRun  bool
 		wantID    string
 		wantInput tmodels.RevenueRecognitionInput
@@ -216,7 +218,11 @@ func TestStartRecognition(t *testing.T) {
 		{name: "one customer", req: dto.RecognizeRevenueRequest{CustomerID: "cust_1"}, wantID: "revenue-recognition-run-" + env + "-customer-cust_1",
 			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, CustomerID: "cust_1"}},
 		{name: "both contract and customer rejected", req: dto.RecognizeRevenueRequest{ContractID: "contract_1", CustomerID: "cust_1"}, wantErr: ierr.IsValidation},
-		{name: "revrec disabled rejected", disabled: true, wantErr: ierr.IsValidation},
+		{name: "revrec disabled rejected", setting: map[string]interface{}{"enabled": false}, globalOn: true, wantErr: ierr.IsValidation},
+		{name: "only a method stored, global switch off", setting: map[string]interface{}{"amortization_method": "daily"}, wantErr: ierr.IsValidation},
+		{name: "only a method stored, global switch on", setting: map[string]interface{}{"amortization_method": "daily"}, globalOn: true,
+			wantID:    "revenue-recognition-run-" + env,
+			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env}},
 		{name: "unknown contract returns not found", req: dto.RecognizeRevenueRequest{ContractID: "contract_missing"}, wantErr: ierr.IsNotFound},
 		{name: "unknown customer returns not found", req: dto.RecognizeRevenueRequest{CustomerID: "cust_missing"}, wantErr: ierr.IsNotFound},
 		{name: "a run already going for the scope", startRun: true, wantErr: ierr.IsAlreadyExists},
@@ -224,7 +230,11 @@ func TestStartRecognition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, temporal := newRunFixture(t, !tt.disabled)
+			if tt.setting == nil {
+				tt.setting = map[string]interface{}{"enabled": true}
+			}
+			svc, temporal := newRunFixture(t, tt.setting)
+			svc.config = &config.Configuration{FeatureConfigs: config.FeatureConfigs{types.FeatureFlagRevRec: {Enabled: tt.globalOn}}}
 			if tt.startRun {
 				_, err := svc.StartRecognition(ctx, &dto.RecognizeRevenueRequest{})
 				require.NoError(t, err)

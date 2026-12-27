@@ -11,6 +11,7 @@ import (
 	domainAccounting "github.com/flexprice/flexprice/internal/domain/accounting"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
 	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
@@ -174,7 +175,7 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			accounting := &recordingAccounting{errs: tt.errs}
 			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-			acts := NewRevenueRecognitionActivities(nil, listedBilling{errs: tt.listErrs}, accounting, settingsStore, logger.NewNoopLogger())
+			acts := NewRevenueRecognitionActivities(nil, listedBilling{errs: tt.listErrs}, accounting, service.NewSettingsService(service.ServiceParams{SettingsRepo: settingsStore}), logger.NewNoopLogger())
 			env.RegisterActivity(acts.RecognizeRevenueActivity)
 
 			_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, tt.in)

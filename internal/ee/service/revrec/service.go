@@ -14,6 +14,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -147,6 +148,7 @@ type revenueRecognitionService struct {
 	subRepo         subscription.Repository
 	settingsRepo    settings.Repository
 	temporal        temporalservice.TemporalService
+	config          *config.Configuration
 }
 
 func NewRevenueRecognitionService(
@@ -163,6 +165,7 @@ func NewRevenueRecognitionService(
 	customerRepo customer.Repository,
 	settingsRepo settings.Repository,
 	temporal temporalservice.TemporalService,
+	cfg *config.Configuration,
 ) RevenueRecognitionService {
 	return &revenueRecognitionService{
 		db: db,
@@ -178,6 +181,7 @@ func NewRevenueRecognitionService(
 		subRepo:         subRepo,
 		settingsRepo:    settingsRepo,
 		temporal:        temporal,
+		config:          cfg,
 	}
 }
 
@@ -351,7 +355,11 @@ func (s *revenueRecognitionService) StartRecognition(ctx context.Context, req *d
 	if err != nil {
 		return nil, err
 	}
-	if !cfg.Enabled {
+	enabled := s.config != nil && s.config.FeatureConfigs.IsEnabled(types.FeatureFlagRevRec)
+	if cfg.Enabled != nil {
+		enabled = *cfg.Enabled
+	}
+	if !enabled {
 		return nil, ierr.NewError("revenue recognition is disabled for this environment").
 			WithHint("Enable revenue recognition before running it").
 			Mark(ierr.ErrValidation)

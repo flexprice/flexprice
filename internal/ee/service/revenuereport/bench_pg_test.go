@@ -64,7 +64,7 @@ func TestReportsAtScale(t *testing.T) {
 	customers := entRepo.NewCustomerRepository(client, log, redis)
 	cRec := revrecsvc.NewContractRecognizer(contracts, pobService, periods, journal, subs, customers)
 	recService := revrecsvc.NewRevenueRecognitionService(client, journal, contractsvc.NewContractService(contracts), pobService, periods,
-		contracts, invoices, creditNotes, taxes, subs, customers, settingsStore, nil)
+		contracts, invoices, creditNotes, taxes, subs, customers, settingsStore, nil, nil)
 	reports := NewRevenueReportService(journal, recService, contracts, subs, invoices, nil)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
