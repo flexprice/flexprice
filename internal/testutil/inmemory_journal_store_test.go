@@ -36,6 +36,7 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 			WithDirection(direction).
 			WithAmount(decimal.NewFromInt(amount)).
 			WithPOBID(pobID).
+			WithProductID(strings.Replace(pobID, "pob_", "prod_", 1)).
 			Build()
 	}
 	debit := func(account types.LedgerAccountKey, amount int64, pobID string) *journal.Line {
@@ -131,6 +132,17 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 			},
 		},
 		{
+			name: "grouped by product, filtered to one",
+			filter: febDeferred(func(f *journalRepo.SumFilter) {
+				f.GroupBy = []types.RevenueReportGroupBy{types.RevenueReportGroupByProduct}
+				f.ProductIDs = []string{"prod_annual"}
+			}),
+			want: []string{
+				"opening|deferred_revenue||||prod_annual|1100",
+				"2026-02|deferred_revenue|revenue_offset|||prod_annual|-100",
+			},
+		},
+		{
 			name:   "filtered by customer",
 			filter: febDeferred(func(f *journalRepo.SumFilter) { f.CustomerIDs = []string{"cust_beta"} }),
 			want: []string{
@@ -168,13 +180,19 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sums, err := store.SumLines(ctx, tt.filter)
 			require.NoError(t, err)
-			require.ElementsMatch(t, tt.want, lo.Map(sums, func(s *journalRepo.LineSum, _ int) string {
-				period := lo.TernaryF(s.PeriodStart == nil, func() string { return "opening" }, func() string { return s.PeriodStart.Format("2006-01") })
-				return strings.Join([]string{
-					period, string(s.Account), string(s.EventType),
-					lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(s.POBID), s.Net.String(),
-				}, "|")
-			}))
+
+			got := make([]string, 0, len(sums))
+			for _, sum := range sums {
+				period := "opening"
+				if sum.PeriodStart != nil {
+					period = sum.PeriodStart.Format("2006-01")
+				}
+				got = append(got, strings.Join([]string{
+					period, string(sum.Account), string(sum.EventType),
+					lo.FromPtr(sum.CustomerID), lo.FromPtr(sum.ContractID), lo.FromPtr(lo.CoalesceOrEmpty(sum.POBID, sum.ProductID)), sum.Net.String(),
+				}, "|"))
+			}
+			require.ElementsMatch(t, tt.want, got)
 		})
 	}
 }

@@ -126,6 +126,7 @@ type RollforwardRow struct {
 	CustomerID *string                                    `json:"customer_id,omitempty"`
 	ContractID *string                                    `json:"contract_id,omitempty"`
 	POBID      *string                                    `json:"pob_id,omitempty"`
+	ProductID  *string                                    `json:"product_id,omitempty"`
 	Opening    decimal.Decimal                            `json:"opening" swaggertype:"string"`
 	Movements  map[types.MovementCategory]decimal.Decimal `json:"movements" swaggertype:"object,string"` // a missing category is 0
 	Closing    decimal.Decimal                            `json:"closing" swaggertype:"string"`
@@ -143,6 +144,7 @@ type WaterfallRequest struct {
 	CustomerIDs []string                   `json:"customer_ids,omitempty"`
 	ContractIDs []string                   `json:"contract_ids,omitempty"`
 	POBIDs      []string                   `json:"pob_ids,omitempty"`
+	ProductIDs  []string                   `json:"product_ids,omitempty"`
 	// SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.
 	SubscriptionIDs []string   `json:"subscription_ids,omitempty"`
 	Details         bool       `json:"details,omitempty"`                                   // month-end deferred and unbilled balances
@@ -187,10 +189,12 @@ type WaterfallResponse struct {
 
 // WaterfallRow is one group's cells; only the grouped key is set, and a null key collects lines without one.
 type WaterfallRow struct {
-	CustomerID *string          `json:"customer_id,omitempty"`
-	ContractID *string          `json:"contract_id,omitempty"`
-	POBID      *string          `json:"pob_id,omitempty"`
-	Cells      []*WaterfallCell `json:"cells"` // one per requested period, in order
+	CustomerID  *string          `json:"customer_id,omitempty"`
+	ContractID  *string          `json:"contract_id,omitempty"`
+	POBID       *string          `json:"pob_id,omitempty"`
+	ProductID   *string          `json:"product_id,omitempty"`
+	ProductName *string          `json:"product_name,omitempty"` // set with product_id, also for an archived product
+	Cells       []*WaterfallCell `json:"cells"`                  // one per requested period, in order
 }
 
 type WaterfallCell struct {
