@@ -3739,7 +3739,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "description": "Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3760,10 +3760,9 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Customer, products, charges, performance obligations and activation",
+                        "description": "Customer, products, charges, performance obligations and activation. Omit to use the saved review",
                         "name": "request",
                         "in": "body",
-                        "required": true,
                         "schema": {
                             "$ref": "#/definitions/CompleteDraftRequest"
                         }
@@ -3900,60 +3899,6 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "read"
-            }
-        },
-        "/contracts/{id}/review/complete": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Use to create and activate an uploaded contract from its saved review: its customer, products, subscription and performance obligations. Refused with the validations left in details while there are any, and once the contract is created. If activation fails the contract stays a completed draft to activate again.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Contracts"
-                ],
-                "summary": "Complete contract review",
-                "operationId": "completeContractReview",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Contract ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/ContractResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Invalid request",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Resource not found",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Server error",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    }
-                },
-                "x-scope": "write"
             }
         },
         "/contracts/{id}/review/{step}": {
@@ -41443,10 +41388,6 @@ const docTemplate = `{
                 "name": {
                     "$ref": "#/definitions/extraction.Term"
                 },
-                "product_id": {
-                    "description": "ProductID is the one existing product the charge's name matched when the contract was read.",
-                    "type": "string"
-                },
                 "promise_name": {
                     "description": "PromiseName is what the customer is promised for the charge.",
                     "allOf": [
@@ -43750,9 +43691,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                7200000000000,
                 3600000000000,
-                7200000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -43763,9 +43704,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

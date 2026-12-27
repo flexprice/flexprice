@@ -4463,7 +4463,7 @@
           "Contracts"
         ],
         "summary": "Complete draft contract",
-        "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+        "description": "Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
         "operationId": "completeContractDraft",
         "parameters": [
           {
@@ -4477,7 +4477,7 @@
           }
         ],
         "requestBody": {
-          "description": "Customer, products, charges, performance obligations and activation",
+          "description": "Customer, products, charges, performance obligations and activation. Omit to use the saved review",
           "content": {
             "application/json": {
               "schema": {
@@ -4485,7 +4485,7 @@
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
@@ -4677,75 +4677,6 @@
           }
         ],
         "x-scope": "read"
-      }
-    },
-    "/contracts/{id}/review/complete": {
-      "post": {
-        "tags": [
-          "Contracts"
-        ],
-        "summary": "Complete contract review",
-        "description": "Use to create and activate an uploaded contract from its saved review: its customer, products, subscription and performance obligations. Refused with the validations left in details while there are any, and once the contract is created. If activation fails the contract stays a completed draft to activate again.",
-        "operationId": "completeContractReview",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Contract ID",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContractResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "write"
       }
     },
     "/contracts/{id}/review/{step}": {
@@ -42904,10 +42835,6 @@
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
-          "product_id": {
-            "type": "string",
-            "description": "ProductID is the one existing product the charge's name matched when the contract was read."
-          },
           "promise_name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -45288,14 +45215,14 @@
           }
         },
         "enum": [
-          "604800000000000",
+          "7200000000000",
           "3600000000000",
-          "7200000000000"
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },

@@ -13824,10 +13824,6 @@ definitions:
         description: ListAmount is the struck-out price the amount replaces.
       name:
         $ref: '#/definitions/extraction.Term'
-      product_id:
-        description: ProductID is the one existing product the charge's name matched
-          when the contract was read.
-        type: string
       promise_name:
         allOf:
         - $ref: '#/definitions/extraction.Term'
@@ -15474,9 +15470,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 3600000000000
     - 7200000000000
+    - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -15484,9 +15480,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -24145,12 +24141,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Use after reviewing a draft contract. Creates its subscription
-        from the charges, and the given performance obligations, as drafts. With activate
-        true, then activates the contract and its subscription; if activation fails
-        the contract stays a completed draft to activate again. With revenue recognition
-        on, its performance obligations follow asynchronously: active, or satisfied
-        once their service has ended.'
+      description: 'Use after reviewing a draft contract. Without a body, creates
+        and activates an uploaded contract from its saved review, and is refused with
+        the validations left in details while there are any. With one, creates its
+        subscription from the charges, and the given performance obligations, as drafts.
+        With activate true, then activates the contract and its subscription; if activation
+        fails the contract stays a completed draft to activate again. With revenue
+        recognition on, its performance obligations follow asynchronously: active,
+        or satisfied once their service has ended.'
       operationId: completeContractDraft
       parameters:
       - description: Contract ID
@@ -24158,10 +24156,10 @@ paths:
         name: id
         required: true
         type: string
-      - description: Customer, products, charges, performance obligations and activation
+      - description: Customer, products, charges, performance obligations and activation.
+          Omit to use the saved review
         in: body
         name: request
-        required: true
         schema:
           $ref: '#/definitions/CompleteDraftRequest'
       produces:
@@ -24319,45 +24317,6 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Save contract review step
-      tags:
-      - Contracts
-      x-scope: write
-  /contracts/{id}/review/complete:
-    post:
-      description: 'Use to create and activate an uploaded contract from its saved
-        review: its customer, products, subscription and performance obligations.
-        Refused with the validations left in details while there are any, and once
-        the contract is created. If activation fails the contract stays a completed
-        draft to activate again.'
-      operationId: completeContractReview
-      parameters:
-      - description: Contract ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ContractResponse'
-        "400":
-          description: Invalid request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "404":
-          description: Resource not found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "500":
-          description: Server error
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Complete contract review
       tags:
       - Contracts
       x-scope: write
