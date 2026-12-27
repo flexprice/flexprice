@@ -107,11 +107,12 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 		}
 	}
 
-	items := lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
+	items := make([]*dto.ContractResponse, 0, len(contracts))
+	for _, c := range contracts {
 		resp := dto.NewContractResponse(c).WithoutExtraction()
 		resp.DocumentTitle = s.documentTitle(c)
-		return resp
-	})
+		items = append(items, resp)
+	}
 
 	if len(filter.ProductIDs) > 0 && len(items) > 0 {
 		values, err := s.contractRepo.ProductValuesByContract(ctx, lo.Map(items, func(item *dto.ContractResponse, _ int) string { return item.ID }))
