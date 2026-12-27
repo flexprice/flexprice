@@ -537,6 +537,20 @@ func (_c *SubscriptionCreate) SetNillablePricingMode(v *types.SubscriptionPricin
 	return _c
 }
 
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (_c *SubscriptionCreate) SetPlanStartedAt(v time.Time) *SubscriptionCreate {
+	_c.mutation.SetPlanStartedAt(v)
+	return _c
+}
+
+// SetNillablePlanStartedAt sets the "plan_started_at" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillablePlanStartedAt(v *time.Time) *SubscriptionCreate {
+	if v != nil {
+		_c.SetPlanStartedAt(*v)
+	}
+	return _c
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_c *SubscriptionCreate) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionCreate {
 	_c.mutation.SetLineItemGrouping(v)
@@ -1285,6 +1299,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 		_spec.SetField(subscription.FieldPricingMode, field.TypeString, value)
 		_node.PricingMode = value
 	}
+	if value, ok := _c.mutation.PlanStartedAt(); ok {
+		_spec.SetField(subscription.FieldPlanStartedAt, field.TypeTime, value)
+		_node.PlanStartedAt = &value
+	}
 	if value, ok := _c.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)
 		_node.LineItemGrouping = value
@@ -1937,6 +1955,24 @@ func (u *SubscriptionUpsert) SetProrationBehavior(v types.ProrationBehavior) *Su
 // UpdateProrationBehavior sets the "proration_behavior" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateProrationBehavior() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldProrationBehavior)
+	return u
+}
+
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (u *SubscriptionUpsert) SetPlanStartedAt(v time.Time) *SubscriptionUpsert {
+	u.Set(subscription.FieldPlanStartedAt, v)
+	return u
+}
+
+// UpdatePlanStartedAt sets the "plan_started_at" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdatePlanStartedAt() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldPlanStartedAt)
+	return u
+}
+
+// ClearPlanStartedAt clears the value of the "plan_started_at" field.
+func (u *SubscriptionUpsert) ClearPlanStartedAt() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldPlanStartedAt)
 	return u
 }
 
@@ -2691,6 +2727,27 @@ func (u *SubscriptionUpsertOne) SetProrationBehavior(v types.ProrationBehavior) 
 func (u *SubscriptionUpsertOne) UpdateProrationBehavior() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateProrationBehavior()
+	})
+}
+
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (u *SubscriptionUpsertOne) SetPlanStartedAt(v time.Time) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPlanStartedAt(v)
+	})
+}
+
+// UpdatePlanStartedAt sets the "plan_started_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdatePlanStartedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePlanStartedAt()
+	})
+}
+
+// ClearPlanStartedAt clears the value of the "plan_started_at" field.
+func (u *SubscriptionUpsertOne) ClearPlanStartedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearPlanStartedAt()
 	})
 }
 
@@ -3639,6 +3696,27 @@ func (u *SubscriptionUpsertBulk) SetProrationBehavior(v types.ProrationBehavior)
 func (u *SubscriptionUpsertBulk) UpdateProrationBehavior() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateProrationBehavior()
+	})
+}
+
+// SetPlanStartedAt sets the "plan_started_at" field.
+func (u *SubscriptionUpsertBulk) SetPlanStartedAt(v time.Time) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPlanStartedAt(v)
+	})
+}
+
+// UpdatePlanStartedAt sets the "plan_started_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdatePlanStartedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePlanStartedAt()
+	})
+}
+
+// ClearPlanStartedAt clears the value of the "plan_started_at" field.
+func (u *SubscriptionUpsertBulk) ClearPlanStartedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearPlanStartedAt()
 	})
 }
 

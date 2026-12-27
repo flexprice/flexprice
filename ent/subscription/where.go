@@ -272,6 +272,11 @@ func PricingMode(v types.SubscriptionPricingMode) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldPricingMode, vc))
 }
 
+// PlanStartedAt applies equality check predicate on the "plan_started_at" field. It's identical to PlanStartedAtEQ.
+func PlanStartedAt(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldPlanStartedAt, v))
+}
+
 // LineItemGrouping applies equality check predicate on the "line_item_grouping" field. It's identical to LineItemGroupingEQ.
 func LineItemGrouping(v types.LineItemGrouping) predicate.Subscription {
 	vc := string(v)
@@ -2748,6 +2753,56 @@ func PricingModeEqualFold(v types.SubscriptionPricingMode) predicate.Subscriptio
 func PricingModeContainsFold(v types.SubscriptionPricingMode) predicate.Subscription {
 	vc := string(v)
 	return predicate.Subscription(sql.FieldContainsFold(FieldPricingMode, vc))
+}
+
+// PlanStartedAtEQ applies the EQ predicate on the "plan_started_at" field.
+func PlanStartedAtEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtNEQ applies the NEQ predicate on the "plan_started_at" field.
+func PlanStartedAtNEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtIn applies the In predicate on the "plan_started_at" field.
+func PlanStartedAtIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldPlanStartedAt, vs...))
+}
+
+// PlanStartedAtNotIn applies the NotIn predicate on the "plan_started_at" field.
+func PlanStartedAtNotIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldPlanStartedAt, vs...))
+}
+
+// PlanStartedAtGT applies the GT predicate on the "plan_started_at" field.
+func PlanStartedAtGT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtGTE applies the GTE predicate on the "plan_started_at" field.
+func PlanStartedAtGTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtLT applies the LT predicate on the "plan_started_at" field.
+func PlanStartedAtLT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtLTE applies the LTE predicate on the "plan_started_at" field.
+func PlanStartedAtLTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldPlanStartedAt, v))
+}
+
+// PlanStartedAtIsNil applies the IsNil predicate on the "plan_started_at" field.
+func PlanStartedAtIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldPlanStartedAt))
+}
+
+// PlanStartedAtNotNil applies the NotNil predicate on the "plan_started_at" field.
+func PlanStartedAtNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldPlanStartedAt))
 }
 
 // LineItemGroupingEQ applies the EQ predicate on the "line_item_grouping" field.
