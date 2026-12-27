@@ -422,7 +422,7 @@ func (s *SubscriptionTrialProrationSuite) SetupTest() {
 		BillingInstalmentRepo: st.BillingInstalmentRepo,
 		SubscriptionPhaseRepo: st.SubscriptionPhaseRepo, SubScheduleRepo: st.SubscriptionScheduleRepo,
 		PlanRepo: st.PlanRepo, PriceRepo: st.PriceRepo, PriceUnitRepo: st.PriceUnitRepo, EventRepo: st.EventRepo,
-		MeterRepo: st.MeterRepo, CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, EmailThreadRepo: st.EmailThreadRepo,
+		MeterRepo: st.MeterRepo, CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, EmailThreadRepo: st.EmailThreadRepo, PromiseRepo: st.PromiseRepo,
 		InvoiceLineItemRepo: st.InvoiceLineItemRepo, EntitlementRepo: st.EntitlementRepo,
 		EntitlementGrantRepo: st.EntitlementGrantRepo, EnvironmentRepo: st.EnvironmentRepo, FeatureRepo: st.FeatureRepo,
 		TenantRepo: st.TenantRepo, UserRepo: st.UserRepo, AuthRepo: st.AuthRepo, WalletRepo: st.WalletRepo,

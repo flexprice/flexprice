@@ -41,7 +41,7 @@ func (f *repliesFixture) at(minutes int) time.Time {
 }
 
 // mailbox records a live mailbox connection of the scope in ctx sending as address.
-func (f *repliesFixture) mailbox(t *testing.T, ctx context.Context, id, address string) {
+func (f *repliesFixture) mailbox(ctx context.Context, t *testing.T, id, address string) {
 	t.Helper()
 	require.NoError(t, f.conns.Create(ctx, &connection.Connection{
 		ID: id, Name: "AR", ProviderType: types.SecretProviderNylas, EnvironmentID: types.GetEnvironmentID(ctx),
@@ -50,7 +50,7 @@ func (f *repliesFixture) mailbox(t *testing.T, ctx context.Context, id, address 
 }
 
 // thread records a live invoice thread of the scope in ctx; exchangeAt nil means no exchange yet.
-func (f *repliesFixture) thread(t *testing.T, ctx context.Context, id, invoiceID, connID string, awaiting bool, exchangeAt *time.Time) {
+func (f *repliesFixture) thread(ctx context.Context, t *testing.T, id, invoiceID, connID string, awaiting bool, exchangeAt *time.Time) {
 	t.Helper()
 	require.NoError(t, f.threads.Create(ctx, &emailthread.EmailThread{
 		ID: id, EntityType: types.SystemEntityTypeInvoice, EntityID: invoiceID, ConnectionID: lo.EmptyableToPtr(connID),
@@ -60,7 +60,7 @@ func (f *repliesFixture) thread(t *testing.T, ctx context.Context, id, invoiceID
 }
 
 // message records an inbound message in the thread from sender, written at sentAt and recorded at recordedAt.
-func (f *repliesFixture) message(t *testing.T, ctx context.Context, threadID, invoiceID, from string, sentAt, recordedAt time.Time, edits ...func(*emaillog.EmailLog)) {
+func (f *repliesFixture) message(ctx context.Context, t *testing.T, threadID, invoiceID, from string, sentAt, recordedAt time.Time, edits ...func(*emaillog.EmailLog)) {
 	t.Helper()
 	m := customerMessage(ctx, threadID, invoiceID, types.GenerateUUID(), sentAt)
 	m.FromAddress, m.CreatedAt, m.UpdatedAt = from, recordedAt, recordedAt
@@ -82,24 +82,24 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
 	reply := func(threadID, invoiceID string) {
-		f.message(t, ctx, threadID, invoiceID, "ap@acme.test", f.at(5), f.at(5))
+		f.message(ctx, t, threadID, invoiceID, "ap@acme.test", f.at(5), f.at(5))
 	}
 	since := f.at(0)
 
-	f.thread(t, ctx, "t1_old", "inv1", "", true, lo.ToPtr(f.at(1)))
-	f.thread(t, ctx, "t1_new", "inv1", "", false, lo.ToPtr(f.at(2)))
+	f.thread(ctx, t, "t1_old", "inv1", "", true, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t1_new", "inv1", "", false, lo.ToPtr(f.at(2)))
 	reply("t1_old", "inv1")
 
-	f.thread(t, ctx, "t2_a", "inv2", "", false, lo.ToPtr(f.at(3)))
-	f.thread(t, ctx, "t2_b", "inv2", "", true, lo.ToPtr(f.at(3)))
+	f.thread(ctx, t, "t2_a", "inv2", "", false, lo.ToPtr(f.at(3)))
+	f.thread(ctx, t, "t2_b", "inv2", "", true, lo.ToPtr(f.at(3)))
 	reply("t2_a", "inv2")
 
-	f.thread(t, ctx, "t3_a", "inv3", "", false, lo.ToPtr(f.at(1)))
-	f.thread(t, ctx, "t3_none", "inv3", "", true, nil)
+	f.thread(ctx, t, "t3_a", "inv3", "", false, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t3_none", "inv3", "", true, nil)
 	reply("t3_none", "inv3")
 
-	f.thread(t, ctx, "t4_live", "inv4", "", true, lo.ToPtr(f.at(1)))
-	f.thread(t, ctx, "t4_gone", "inv4", "", false, lo.ToPtr(f.at(9)))
+	f.thread(ctx, t, "t4_live", "inv4", "", true, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t4_gone", "inv4", "", false, lo.ToPtr(f.at(9)))
 	gone, err := f.threads.Get(ctx, "t4_gone")
 	require.NoError(t, err)
 	gone.Status = types.StatusArchived
@@ -118,8 +118,8 @@ func TestAwaitingReplySince_NewestExchangeDecides(t *testing.T) {
 func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
-	f.mailbox(t, ctx, "conn_1", "ar@flex.test")
-	f.thread(t, ctx, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
 	since := f.at(10)
 	check := func(want bool, label string) {
 		t.Helper()
@@ -128,15 +128,15 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 		require.Equal(t, want, got, label)
 	}
 
-	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(1), f.at(9))
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(1), f.at(9))
 	check(false, "recorded before since")
-	f.message(t, ctx, "t1", "inv1", "AR@Flex.test", f.at(11), f.at(11))
+	f.message(ctx, t, "t1", "inv1", "AR@Flex.test", f.at(11), f.at(11))
 	check(false, "a copy claiming the mailbox is not the customer's")
-	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), archivedLog)
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), archivedLog)
 	check(false, "an archived message")
-	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), outboundLog)
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(11), f.at(11), outboundLog)
 	check(false, "an outbound message")
-	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(2), f.at(11))
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(2), f.at(11))
 	check(true, "written before since but recorded after it")
 
 	other := reminderCtxFor("tenant_b", "env_a")
@@ -149,17 +149,17 @@ func TestAwaitingReplySince_CountsCustomerRepliesRecordedAfterSince(t *testing.T
 func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newRepliesFixture(t)
-	f.mailbox(t, ctx, "conn_1", "ar@flex.test")
-	f.thread(t, ctx, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
-	f.thread(t, ctx, "t1b", "inv1", "", false, lo.ToPtr(f.at(2)))
-	f.thread(t, ctx, "t2", "inv2", "conn_1", false, lo.ToPtr(f.at(1)))
-	f.message(t, ctx, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
-	f.message(t, ctx, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
-	f.message(t, ctx, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
-	f.message(t, ctx, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
+	f.mailbox(ctx, t, "conn_1", "ar@flex.test")
+	f.thread(ctx, t, "t1", "inv1", "conn_1", true, lo.ToPtr(f.at(1)))
+	f.thread(ctx, t, "t1b", "inv1", "", false, lo.ToPtr(f.at(2)))
+	f.thread(ctx, t, "t2", "inv2", "conn_1", false, lo.ToPtr(f.at(1)))
+	f.message(ctx, t, "t1", "inv1", "ap@acme.test", f.at(3), f.at(3))
+	f.message(ctx, t, "t1b", "inv1", "ap@acme.test", f.at(7), f.at(7))
+	f.message(ctx, t, "t1", "inv1", "ar@flex.test", f.at(9), f.at(9))
+	f.message(ctx, t, "t2", "inv2", "ap@acme.test", f.at(4), f.at(4), archivedLog)
 	other := reminderCtxFor("tenant_a", "env_b")
-	f.thread(t, other, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
-	f.message(t, other, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
+	f.thread(other, t, "t_iso", "inv2", "", true, lo.ToPtr(f.at(1)))
+	f.message(other, t, "t_iso", "inv2", "ap@acme.test", f.at(5), f.at(5))
 
 	rows := []collections.InvoiceWithReminder{{InvoiceID: "inv1"}, {InvoiceID: "inv2"}, {InvoiceID: "inv3"}}
 	require.NoError(t, attachReplies(ctx, f.p, rows))
@@ -174,7 +174,7 @@ func TestAttachReplies_CountsEachInvoicesCustomerReplies(t *testing.T) {
 func TestReminder_GetCarriesTheCustomersReplies(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	repliedAt := clock.Now().Add(-time.Hour).UTC()
-	f.customerReplied(t, ctx, "a1", repliedAt)
+	f.customerReplied(ctx, t, "a1", repliedAt)
 
 	got, err := f.svc.Get(ctx, "a1")
 	require.NoError(t, err)

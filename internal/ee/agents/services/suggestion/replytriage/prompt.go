@@ -95,13 +95,13 @@ func userPrompt(req *ReplyTriageRequest) string {
 	today := req.Today.In(loc)
 	var b strings.Builder
 	inv := req.Invoice
-	fmt.Fprintf(&b, "Today: %s (%s)\n", today.Format(time.DateOnly), loc.String())
-	fmt.Fprintf(&b, "Invoice: %s\nCustomer: %s\nAmount remaining: %s %s\n", inv.Number, inv.CustomerName,
-		inv.AmountRemaining.String(), strings.ToUpper(inv.Currency))
+	b.WriteString(fmt.Sprintf("Today: %s (%s)\n", today.Format(time.DateOnly), loc.String()))
+	b.WriteString(fmt.Sprintf("Invoice: %s\nCustomer: %s\nAmount remaining: %s %s\n", inv.Number, inv.CustomerName,
+		inv.AmountRemaining.String(), strings.ToUpper(inv.Currency)))
 	if inv.DueDate != nil {
 		// A due date is a calendar day, stored at UTC midnight; it is not shifted into the customer's zone.
 		due := inv.DueDate.UTC()
-		fmt.Fprintf(&b, "Due date: %s\nDays overdue: %d\n", due.Format(time.DateOnly), daysBetween(due, today))
+		b.WriteString(fmt.Sprintf("Due date: %s\nDays overdue: %d\n", due.Format(time.DateOnly), daysBetween(due, today)))
 	}
 	if earlier := history(req.Messages[:len(req.Messages)-1]); len(earlier) > 0 {
 		b.WriteString("\nEarlier messages in the thread, oldest first:\n")
@@ -135,7 +135,7 @@ func writeMessage(b *strings.Builder, m *ThreadMessage, loc *time.Location, body
 	if m.Inbound {
 		who = "Customer <" + m.From + ">"
 	}
-	fmt.Fprintf(b, "--- %s, %s, subject %q\n", who, m.SentAt.In(loc).Format("2006-01-02 15:04"), m.Subject)
+	b.WriteString(fmt.Sprintf("--- %s, %s, subject %q\n", who, m.SentAt.In(loc).Format("2006-01-02 15:04"), m.Subject))
 	if !m.Inbound {
 		b.WriteString(body + "\n")
 		return

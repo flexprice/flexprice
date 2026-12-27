@@ -15,23 +15,23 @@ import (
 )
 
 // promiseStates lists the state of each of the invoice's promises.
-func (f *reminderFixture) promiseStates(t *testing.T, ctx context.Context, invoiceID string) []string {
+func (f *reminderFixture) promiseStates(ctx context.Context, t *testing.T, invoiceID string) []string {
 	t.Helper()
 	all, err := listInvoicePromises(ctx, f.params(f.reminders), []string{invoiceID})
 	require.NoError(t, err)
 	return lo.Map(all, func(p *promise.Promise, _ int) string { return string(p.State) })
 }
 
-func (f *reminderFixture) reminderStatus(t *testing.T, ctx context.Context, invoiceID string) types.ReminderStatus {
+func (f *reminderFixture) reminderStatus(ctx context.Context, t *testing.T, invoiceID string) types.ReminderStatus {
 	t.Helper()
 	got, err := f.svc.Get(ctx, invoiceID)
 	require.NoError(t, err)
 	return got.Status
 }
 
-func (f *reminderFixture) accept(t *testing.T, ctx context.Context, invoiceID string, payload types.ReplyTriagePayload) *dto.TriageReplyResponse {
+func (f *reminderFixture) accept(ctx context.Context, t *testing.T, invoiceID string, payload types.ReplyTriagePayload) *dto.TriageReplyResponse {
 	t.Helper()
-	x := f.reading(t, ctx, invoiceID, payload)
+	x := f.reading(ctx, t, invoiceID, payload)
 	got, err := f.svc.TriageReply(ctx, invoiceID, &dto.TriageReplyRequest{SuggestionID: x.ID, Decision: types.ReplyTriageAccept})
 	require.NoError(t, err)
 	return got
@@ -57,14 +57,14 @@ func TestPromise_AcceptRecordsAndHolds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f, ctx := emailFixture(t, emailsOn)
-			got := f.accept(t, ctx, "a1", tt.payload)
+			got := f.accept(ctx, t, "a1", tt.payload)
 
 			require.Equal(t, tt.wantStates, lo.Map(got.Promises, func(p dto.PromiseResponse, _ int) types.PromiseState { return p.State }))
 			groups := lo.Uniq(lo.Map(got.Promises, func(p dto.PromiseResponse, _ int) string { return lo.FromPtr(p.TrancheGroupID) }))
 			require.Equal(t, tt.wantGroup, len(groups) == 1 && groups[0] != "")
-			require.Equal(t, types.ReminderStatusHeld, f.reminderStatus(t, ctx, "a1"))
+			require.Equal(t, types.ReminderStatusHeld, f.reminderStatus(ctx, t, "a1"))
 
-			f.accept(t, ctx, "a1", promiseOn(dayFromNow(20)))
+			f.accept(ctx, t, "a1", promiseOn(dayFromNow(20)))
 			open, err := listInvoicePromises(ctx, f.params(f.reminders), []string{"a1"}, types.OpenPromiseStates()...)
 			require.NoError(t, err)
 			require.Len(t, open, 1, "the newer promise supersedes the earlier ones")
@@ -77,7 +77,7 @@ func TestPromise_DispatchSkipsTheReminderEmailWhileHeld(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
 	require.NoError(t, err)
-	f.accept(t, ctx, "a1", promiseOn(dayFromNow(3)))
+	f.accept(ctx, t, "a1", promiseOn(dayFromNow(3)))
 
 	f.dispatch(t, ctx)
 	require.Empty(t, f.sent.all(), "the promise holds the reminder back")
@@ -91,7 +91,7 @@ func TestPromise_DispatchSkipsTheReminderEmailWhileHeld(t *testing.T) {
 // reminder it held; a closed promise cannot change.
 func TestPromise_UpdateDatesMovesAndCancels(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	undated := f.accept(t, ctx, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentPromiseToPay}).Promises[0]
+	undated := f.accept(ctx, t, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentPromiseToPay}).Promises[0]
 
 	dated, err := f.svc.UpdatePromise(ctx, undated.ID, &dto.UpdatePromiseRequest{PromisedDate: lo.ToPtr(dayFromNow(4))})
 	require.NoError(t, err)
@@ -102,12 +102,12 @@ func TestPromise_UpdateDatesMovesAndCancels(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, dated.ID, moved.ID)
 	require.Equal(t, dayFromNow(8), lo.FromPtr(moved.PromisedDate))
-	require.ElementsMatch(t, []string{"superseded", "active"}, f.promiseStates(t, ctx, "a1"))
+	require.ElementsMatch(t, []string{"superseded", "active"}, f.promiseStates(ctx, t, "a1"))
 
 	cancelled, err := f.svc.UpdatePromise(ctx, moved.ID, &dto.UpdatePromiseRequest{Cancel: true})
 	require.NoError(t, err)
 	require.Equal(t, types.PromiseStateCancelled, cancelled.State)
-	require.Equal(t, types.ReminderStatusPending, f.reminderStatus(t, ctx, "a1"), "no promise holds the invoice any more")
+	require.Equal(t, types.ReminderStatusPending, f.reminderStatus(ctx, t, "a1"), "no promise holds the invoice any more")
 
 	_, err = f.svc.UpdatePromise(ctx, moved.ID, &dto.UpdatePromiseRequest{Cancel: true})
 	requireKind(t, err, ierr.ErrVersionConflict)
@@ -118,13 +118,13 @@ func TestPromise_UpdateDatesMovesAndCancels(t *testing.T) {
 func TestPromise_SweepBreaksExpiredPromisesAndReleasesTheirReminders(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	f.overdue(t, ctx, "a2", "cust_1", 50, 3)
-	f.accept(t, ctx, "a1", promiseOn(dayFromNow(-10)))
-	f.accept(t, ctx, "a2", promiseOn(dayFromNow(3)))
+	f.accept(ctx, t, "a1", promiseOn(dayFromNow(-10)))
+	f.accept(ctx, t, "a2", promiseOn(dayFromNow(3)))
 
 	(&reminderService{ServiceParams: f.params(f.reminders)}).sweepBrokenPromises(ctx)
 
-	require.Equal(t, []string{"broken"}, f.promiseStates(t, ctx, "a1"))
-	require.Equal(t, types.ReminderStatusPending, f.reminderStatus(t, ctx, "a1"))
-	require.Equal(t, []string{"active"}, f.promiseStates(t, ctx, "a2"))
-	require.Equal(t, types.ReminderStatusHeld, f.reminderStatus(t, ctx, "a2"))
+	require.Equal(t, []string{"broken"}, f.promiseStates(ctx, t, "a1"))
+	require.Equal(t, types.ReminderStatusPending, f.reminderStatus(ctx, t, "a1"))
+	require.Equal(t, []string{"active"}, f.promiseStates(ctx, t, "a2"))
+	require.Equal(t, types.ReminderStatusHeld, f.reminderStatus(ctx, t, "a2"))
 }

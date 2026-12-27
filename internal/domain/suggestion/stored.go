@@ -44,11 +44,3 @@ func (s *StoredSuggestion) NewReview(status types.SuggestionStatus, override *ty
 	next.ReviewedAt = &at
 	return &next
 }
-
-// ReplyTriageState is the reply triage an invoice shows on its board card and Replies row.
-type ReplyTriageState struct {
-	// Intent is the settled intent of the latest reading of the newest reply still awaiting an answer; empty when none.
-	Intent types.ReplyTriageIntent
-	// Pending is true while any reading of the invoice's replies awaits review.
-	Pending bool
-}

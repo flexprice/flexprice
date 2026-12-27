@@ -15,9 +15,9 @@ import (
 )
 
 // reading records a customer reply to the invoice and a pending reading of it as payload, and returns the reading.
-func (f *reminderFixture) reading(t *testing.T, ctx context.Context, invoiceID string, payload types.ReplyTriagePayload) *suggestion.StoredSuggestion {
+func (f *reminderFixture) reading(ctx context.Context, t *testing.T, invoiceID string, payload types.ReplyTriagePayload) *suggestion.StoredSuggestion {
 	t.Helper()
-	f.customerReplied(t, ctx, invoiceID, clock.Now().Add(-time.Hour))
+	f.customerReplied(ctx, t, invoiceID, clock.Now().Add(-time.Hour))
 	filter := types.NewEmailLogFilter()
 	filter.EntityIDs, filter.Direction = []string{invoiceID}, types.EmailDirectionInbound
 	replies, err := f.logs.List(ctx, filter)
@@ -64,7 +64,7 @@ func TestTriageReply_SettlesAReadingOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f, ctx := emailFixture(t, emailsOn)
-			x := f.reading(t, ctx, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentQuestion})
+			x := f.reading(ctx, t, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentQuestion})
 			req := tt.req
 			req.SuggestionID = x.ID
 
@@ -89,7 +89,7 @@ func TestTriageReply_SettlesAReadingOnce(t *testing.T) {
 func TestTriageReply_ReadingOfAnotherInvoiceIsNotFound(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
 	f.overdue(t, ctx, "a2", "cust_1", 50, 3)
-	x := f.reading(t, ctx, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentQuestion})
+	x := f.reading(ctx, t, "a1", types.ReplyTriagePayload{Intent: types.ReplyIntentQuestion})
 
 	_, err := f.svc.TriageReply(ctx, "a2", &dto.TriageReplyRequest{SuggestionID: x.ID, Decision: types.ReplyTriageAccept})
 	requireKind(t, err, ierr.ErrNotFound)
@@ -99,7 +99,7 @@ func TestTriageReply_ReadingOfAnotherInvoiceIsNotFound(t *testing.T) {
 // whether a reading awaits review, and the current promise.
 func TestTriageReply_ReadingsShowOnThreadsRowsAndDetail(t *testing.T) {
 	f, ctx := emailFixture(t, emailsOn)
-	x := f.reading(t, ctx, "a1", promiseOn(dayFromNow(3)))
+	x := f.reading(ctx, t, "a1", promiseOn(dayFromNow(3)))
 
 	threads, err := f.svc.ListThreads(ctx, "a1")
 	require.NoError(t, err)
