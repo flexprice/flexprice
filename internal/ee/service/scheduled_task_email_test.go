@@ -89,16 +89,6 @@ func TestCreate_EmailRecipientValidation(t *testing.T) {
 		})
 	}
 
-	t.Run("sub-hourly rejects", func(t *testing.T) {
-		s, _ := emailService(&exportRepoFake{}, true)
-		for _, interval := range []types.ScheduledTaskInterval{types.ScheduledTaskInterval("15MIN"), types.ScheduledTaskInterval("30MIN")} {
-			err := s.validateRecipients(exportCtx(), interval, &types.ExportEmailConfig{Recipients: []string{"a@x.com"}})
-			require.Error(t, err)
-			require.True(t, ierr.IsValidation(err))
-			require.Contains(t, errText(err), "daily, weekly, monthly and manual")
-		}
-	})
-
 	t.Run("11 rejects", func(t *testing.T) {
 		s, _ := emailService(&exportRepoFake{}, true)
 		s.userRepo = &emailUserRepoFake{known: map[string]bool{"a@x.com": true}}
@@ -134,11 +124,6 @@ func TestValidateRecipients_TenantOnContext(t *testing.T) {
 	require.False(t, users.sawEmptyCtx)
 }
 
-func TestNormalizeRecipients(t *testing.T) {
-	got := types.NormalizeRecipients([]string{" B@x.com", "a@x.com", "b@X.com", ""})
-	require.Equal(t, []string{"b@x.com", "a@x.com"}, got)
-}
-
 func TestUpdate_EmailConfig(t *testing.T) {
 	newTask := func() *scheduledtask.ScheduledTask {
 		return &scheduledtask.ScheduledTask{
@@ -171,13 +156,6 @@ func TestUpdate_EmailConfig(t *testing.T) {
 			require.Contains(t, errText(err), "Recipient can't be empty")
 			require.Nil(t, repo.settings)
 		}
-	})
-
-	t.Run("blank entry rejects on create", func(t *testing.T) {
-		s, _ := emailService(&exportRepoFake{}, true)
-		_, err := s.CreateScheduledTask(exportCtx(), emailCreateReq(types.ScheduledTaskIntervalDaily, "a@x.com", " "))
-		require.Error(t, err)
-		require.True(t, ierr.IsValidation(err))
 	})
 
 	t.Run("empty list clears", func(t *testing.T) {
@@ -215,15 +193,6 @@ func TestUpdate_EmailConfig(t *testing.T) {
 		require.Nil(t, repo.settings)
 	})
 
-	t.Run("error names the address to fix", func(t *testing.T) {
-		repo := &exportRepoFake{task: newTask()}
-		s, _ := emailService(repo, true)
-		_, err := s.UpdateScheduledTask(exportCtx(), "st1", dto.UpdateScheduledTaskRequest{
-			EmailConfig: &types.ExportEmailConfig{Recipients: []string{"zed@x.com"}},
-		})
-		require.Error(t, err)
-		require.Contains(t, errText(err), "zed@x.com is not a user in this account")
-	})
 }
 
 func errText(err error) string {

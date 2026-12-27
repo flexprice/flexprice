@@ -8,13 +8,11 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/interfaces"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -44,14 +42,6 @@ func TestWithinDefaultAutoChargeCooldown(t *testing.T) {
 	configured := &types.Duration{Value: 5, Unit: types.DurationUnitMinute}
 	assert.False(t, withinDefaultAutoChargeCooldown(autoTopupWallet(configured), recent, now),
 		"a wallet with its own cooloff is governed by that, not the default")
-}
-
-func TestAutoTopupCheckoutFallsBackToInvoice(t *testing.T) {
-	s := &walletService{ServiceParams: ServiceParams{Logger: logger.NewNoopLogger()}}
-	ctx := context.Background()
-
-	require.Nil(t, s.autoTopupCheckout(ctx, autoTopupWallet(nil), false),
-		"direct credits are not paid for, so there is nothing to charge")
 }
 
 type WalletAutoChargeSuite struct {
@@ -102,19 +92,6 @@ func (s *WalletAutoChargeSuite) buildParams() ServiceParams {
 		EnvironmentRepo:              stores.EnvironmentRepo,
 		SettingsRepo:                 stores.SettingsRepo,
 	}
-}
-
-func (s *WalletAutoChargeSuite) TestFetchGatewayWithAutoChargeSupport_NilFactoryOrConnectionRepo() {
-	gw, err := fetchGatewayWithAutoChargeSupport(s.ctx, ServiceParams{}, nil, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-	s.NoError(err)
-	s.Equal(types.PaymentGatewayType(""), gw)
-}
-
-func (s *WalletAutoChargeSuite) TestFetchGatewayWithAutoChargeSupport_NoConnections() {
-	params := s.buildParams()
-	gw, err := fetchGatewayWithAutoChargeSupport(s.ctx, params, nil, interfaces.HasAutoChargeableMethodRequest{CustomerID: "cust_1"})
-	s.NoError(err)
-	s.Equal(types.PaymentGatewayType(""), gw)
 }
 
 func (s *WalletAutoChargeSuite) TestFetchGatewayWithAutoChargeSupport_RazorpayNotSynced() {

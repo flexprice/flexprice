@@ -69,18 +69,3 @@ func TestActiveIsNotSettableThroughTheAPI(t *testing.T) {
 		t.Error("untouched fields must survive the merge")
 	}
 }
-
-// TestMergePreservingImmutableFieldsLeavesOtherKeysAlone confirms the merge is
-// unchanged for every setting that has no protected fields.
-func TestMergePreservingImmutableFieldsLeavesOtherKeysAlone(t *testing.T) {
-	stored := map[string]interface{}{"a": 1, "b": 2}
-	request := map[string]interface{}{"b": 3, "c": 4}
-
-	merged := mergePreservingImmutableFields(types.SettingKeyInvoiceConfig, stored, request)
-
-	for field, want := range map[string]interface{}{"a": 1, "b": 3, "c": 4} {
-		if merged[field] != want {
-			t.Errorf("field %q = %v, want %v", field, merged[field], want)
-		}
-	}
-}

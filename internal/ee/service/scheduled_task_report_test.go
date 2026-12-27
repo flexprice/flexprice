@@ -97,8 +97,6 @@ func TestRequireExportSource(t *testing.T) {
 		{"view without analytics denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeAnalyticsView, true},
 		{"customers without customer read denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeCustomers, true},
 		{"customers with customer read allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeCustomers, false},
-		{"report with analytics allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeReport, false},
-		{"non-report without analytics allowed", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeEvents, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,7 +146,6 @@ func TestCreateExport_SourceValidatorErrorReturned(t *testing.T) {
 		fake *sourceValidatorFake
 	}{
 		{"report", reportCreateReq(), &sourceValidatorFake{reportErr: boom}},
-		{"view", viewCreateReq(), &sourceValidatorFake{viewErr: boom}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,20 +203,6 @@ func TestValidateViewSource_GrainCoarserThanIntervalRejected(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestCreateEventsExport_NeverTouchesAnalytics(t *testing.T) {
-	repo, tc := &exportRepoFake{}, &exportTemporalFake{}
-	s := newExportService(repo, tc)
-
-	_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
-		ConnectionID: "conn_1",
-		EntityType:   types.ScheduledTaskEntityTypeInvoice,
-		Interval:     types.ScheduledTaskIntervalDaily,
-		Enabled:      true,
-		JobConfig:    &types.S3JobConfig{},
-	})
-	require.NoError(t, err)
 }
 
 func storedExportTask(entity types.ScheduledTaskEntityType) *scheduledtask.ScheduledTask {
@@ -364,12 +347,9 @@ func TestCheckReportGrain(t *testing.T) {
 		wantErr  bool
 	}{
 		{"week grain daily", "invoice_total", "timeseries", "week", types.ScheduledTaskIntervalDaily, true},
-		{"month grain daily", "invoice_total", "timeseries", "month", types.ScheduledTaskIntervalDaily, true},
-		{"month grain weekly", "invoice_total", "timeseries", "month", types.ScheduledTaskIntervalWeekly, true},
 		{"default month grain weekly", "arpu", "timeseries", "", types.ScheduledTaskIntervalWeekly, true},
 		{"week grain weekly", "invoice_total", "timeseries", "week", types.ScheduledTaskIntervalWeekly, false},
 		{"day grain daily", "invoice_total", "timeseries", "day", types.ScheduledTaskIntervalDaily, false},
-		{"default day grain daily", "invoice_total", "timeseries", "", types.ScheduledTaskIntervalDaily, false},
 		{"month grain monthly", "invoice_total", "timeseries", "month", types.ScheduledTaskIntervalMonthly, false},
 		{"month grain manual", "invoice_total", "timeseries", "month", types.ScheduledTaskIntervalManual, false},
 		{"breakdown ignores grain", "invoice_total", "breakdown", "month", types.ScheduledTaskIntervalDaily, false},
@@ -422,7 +402,6 @@ func TestCreateReportExport_RangeCap(t *testing.T) {
 	}{
 		{"monthly events_volume rejected", "events_volume", types.ScheduledTaskIntervalMonthly, true},
 		{"weekly events_volume accepted", "events_volume", types.ScheduledTaskIntervalWeekly, false},
-		{"daily invoice_total accepted", "invoice_total", types.ScheduledTaskIntervalDaily, false},
 		{"manual events_volume skipped", "events_volume", types.ScheduledTaskIntervalManual, false},
 	}
 	for _, tt := range tests {

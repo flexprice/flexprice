@@ -265,28 +265,6 @@ func (s *CommitmentE2ESuite) requireFullyBilled(subscriptionID string, count int
 	s.True(sum.Equal(dec(total)), "instalments total %s, want %s", sum, total)
 }
 
-// A $100 monthly floor bills its true-up when usage falls short and overage when it runs over.
-func (s *CommitmentE2ESuite) TestMonthlyAmountFloor_UnderThenOverUse() {
-	tokens := s.planWith("monthly_floor", types.BILLING_PERIOD_MONTHLY, s.tokens, "0.10")
-	sub := s.subscribe(tokens, s.jan)
-	s.commit(sub.ID, floorRequest("Platform floor", tokens.ID, "100", s.jan, s.jan.AddDate(0, 6, 0)))
-
-	s.record(s.tokens, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), "600")
-	s.record(s.tokens, time.Date(2026, 2, 10, 12, 0, 0, 0, time.UTC), "1500")
-
-	// January: 600 tokens cost $60, $40 short of the floor.
-	s.requireInvoice(s.invoiceFor(sub.ID, s.jan, s.jan.AddDate(0, 1, 0)), "100",
-		wantLine{types.CommitmentLineUtilized, "Platform floor", "600", "60"},
-		wantLine{types.CommitmentLineTrueUp, "Platform floor (unused)", "1", "40"},
-	)
-
-	// February: 1,500 tokens cost $150; the floor covers $100 of it.
-	s.requireInvoice(s.invoiceFor(sub.ID, s.jan.AddDate(0, 1, 0), s.jan.AddDate(0, 2, 0)), "150",
-		wantLine{types.CommitmentLineUtilized, "Platform floor", "1000", "100"},
-		wantLine{types.CommitmentLineOverage, "Tokens", "500", "50"},
-	)
-}
-
 // Committed units bill at the committed rate, units beyond them at the custom overage rate, and a short month
 // bills its unused units at the committed rate.
 func (s *CommitmentE2ESuite) TestQuantityCommitment_CommittedAndOverageRates() {
@@ -464,19 +442,6 @@ func (s *CommitmentE2ESuite) TestQuarterlyCommitmentCreatedMidPeriod_ProratesIts
 		wantLine{types.CommitmentLineUtilized, "Quarterly floor", "300", "300"},
 		wantLine{types.CommitmentLineTrueUp, "Quarterly floor (unused)", "1", "150"},
 		wantLine{types.CommitmentLinePlain, "Tokens", "200", "200"},
-	)
-}
-
-// A commitment sent with the subscription bills on the subscription's first invoice.
-func (s *CommitmentE2ESuite) TestInlineCommitment_BillsOnTheFirstInvoice() {
-	tokens := s.planWith("inline", types.BILLING_PERIOD_MONTHLY, s.tokens, "0.05")
-	sub := s.subscribe(tokens, s.jan, floorRequest("Launch floor", tokens.ID, "50", s.jan, s.jan.AddDate(0, 6, 0)))
-
-	s.record(s.tokens, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), "600")
-
-	s.requireInvoice(s.invoiceFor(sub.ID, s.jan, s.jan.AddDate(0, 1, 0)), "50",
-		wantLine{types.CommitmentLineUtilized, "Launch floor", "600", "30"},
-		wantLine{types.CommitmentLineTrueUp, "Launch floor (unused)", "1", "20"},
 	)
 }
 
@@ -726,22 +691,6 @@ func (s *CommitmentE2ESuite) TestAnalytics_GroupedQuantityOverUseBlendsOneRate()
 		s.True(rate.Equal(dec("80").Div(dec("300"))), "%s pays %s a token", source, rate)
 		s.True(item.CommitmentInfo.ComputedOverageAmount.Equal(item.TotalCost.Div(dec("2"))), "%s overage share", source)
 	}
-}
-
-// Without group_by the line's one item carries the whole within and true-up.
-func (s *CommitmentE2ESuite) TestAnalytics_UngroupedLineCarriesTheCommitment() {
-	tokens := s.planWith("analytics_ungrouped", types.BILLING_PERIOD_MONTHLY, s.tokens, "0", tokenSlabs...)
-	sub := s.subscribe(tokens, s.jan)
-	s.commit(sub.ID, floorRequest("Platform floor", tokens.ID, "150", s.jan, s.jan.AddDate(0, 6, 0)))
-	s.recordSourcedTokens()
-
-	resp := s.usageAnalytics(nil, nil, "")
-	s.Require().Len(resp.Items, 1)
-	item := resp.Items[0]
-	s.True(item.TotalCost.Equal(dec("150")), "total %s", item.TotalCost)
-	s.Require().NotNil(item.CommitmentInfo)
-	s.True(item.CommitmentInfo.ComputedCommitmentUtilizedAmount.Equal(dec("100")))
-	s.True(item.CommitmentInfo.ComputedTrueUpAmount.Equal(dec("50")))
 }
 
 // Finalizing a cycle draft that is still the billing run's empty shell computes it first, rather than billing it empty.

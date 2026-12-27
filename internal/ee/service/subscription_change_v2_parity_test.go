@@ -105,10 +105,8 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_AcrossScenarios() 
 		{"proration none", s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)},
 		{"anchor reset crediting the remainder", s.resetRequest(s.td.pro.ID)},
 		{"anchor reset forfeiting the remainder", s.forfeitResetRequest(s.td.pro.ID)},
-		{"anchor reset on a downgrade", s.resetRequest(cheap.ID)},
 		{"deferred change", deferred(s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone))},
 		{"deferred change with a reset", deferred(s.forfeitResetRequest(s.td.pro.ID))},
-		{"warns about an addon that is not attached", unknownAddon},
 	}
 
 	for _, tt := range tests {

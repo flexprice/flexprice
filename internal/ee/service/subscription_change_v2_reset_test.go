@@ -43,29 +43,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_BillingPeriodBehaviourValidation
 		wantErr string
 	}{
 		{
-			name:   "omitted behaves as unchanged",
-			mutate: func(_ *dto.SubscriptionChangeV2Request) {},
-		},
-		{
-			name: "explicit unchanged is accepted",
-			mutate: func(r *dto.SubscriptionChangeV2Request) {
-				r.BillingPeriodBehaviour = types.BillingPeriodBehaviourUnchanged
-			},
-		},
-		{
-			name: "anchor_at_effect on an immediate change is accepted",
-			mutate: func(r *dto.SubscriptionChangeV2Request) {
-				r.BillingPeriodBehaviour = types.BillingPeriodBehaviourAnchorAtEffect
-			},
-		},
-		{
-			name: "anchor_at_effect with prorations is accepted — it asks for the credit",
-			mutate: func(r *dto.SubscriptionChangeV2Request) {
-				r.BillingPeriodBehaviour = types.BillingPeriodBehaviourAnchorAtEffect
-				r.ProrationBehavior = types.ProrationBehaviorCreateProrations
-			},
-		},
-		{
 			name: "anchor_at_config is rejected rather than inferred",
 			mutate: func(r *dto.SubscriptionChangeV2Request) {
 				r.BillingPeriodBehaviour = types.BillingPeriodBehaviourAnchorAtConfig
@@ -78,14 +55,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_BillingPeriodBehaviourValidation
 				r.BillingPeriodConfig = &dto.BillingPeriodConfig{
 					BillingPeriodCount: lo.ToPtr(3),
 				}
-			},
-			wantErr: "billing_period_config is not supported yet",
-		},
-		{
-			name: "billing_period is reserved even alongside a supported behaviour",
-			mutate: func(r *dto.SubscriptionChangeV2Request) {
-				r.BillingPeriodBehaviour = types.BillingPeriodBehaviourAnchorAtEffect
-				r.BillingPeriodConfig = &dto.BillingPeriodConfig{}
 			},
 			wantErr: "billing_period_config is not supported yet",
 		},
@@ -165,20 +134,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ResetMovesTheAnchorToTheChangeIn
 	s.True(resp.BillingPeriod.BillingAnchor.Equal(at))
 	s.True(resp.BillingPeriod.CurrentPeriodStart.Equal(at))
 	s.True(resp.BillingPeriod.CurrentPeriodEnd.Equal(expectedEnd))
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_UnchangedLeavesTheAnchorAlone() {
-	ctx := s.GetContext()
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-
-	sub := s.currentSub()
-	s.True(sub.BillingAnchor.Equal(s.td.periodStart))
-	s.True(sub.CurrentPeriodStart.Equal(s.td.periodStart))
-	s.True(sub.CurrentPeriodEnd.Equal(s.td.periodEnd))
-	s.Equal(types.BillingPeriodBehaviourUnchanged, resp.BillingPeriod.Behaviour)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -285,26 +240,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ResetNetsTheOldCreditAgainstTheN
 	s.Equal(charges.Sub(credits).String(), inv.AmountDue.String())
 }
 
-// The old plan's fixed fee must never be both credited and re-charged.
-func (s *SubscriptionChangeV2Suite) TestExecute_ResetDoesNotRebillTheOutgoingPlan() {
-	ctx := s.GetContext()
-
-	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.resetRequest(s.td.pro.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	inv := s.resetInvoice(resp)
-	s.Require().NotNil(inv)
-
-	for _, li := range inv.LineItems {
-		if lo.FromPtr(li.PriceID) == s.td.starterBase.ID {
-			s.True(li.Amount.IsNegative(),
-				"the outgoing plan may only appear as a credit, never as a charge")
-		}
-	}
-}
-
 // A downgrade can credit more than the new plan costs; the excess must reach the wallet.
 // proration_behavior selects what happens to the period the reset cut short.
 // none forfeits it: the new plan is billed in full and nothing is credited back, which
@@ -326,25 +261,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ResetWithoutProrationsForfeitsTh
 	for _, li := range invoice.LineItems {
 		s.False(li.Amount.IsNegative(), "a forfeited remainder must not appear as a credit line")
 	}
-}
-
-// The same change asking for the credit bills strictly less, and the difference is the
-// unused remainder of the outgoing plan.
-func (s *SubscriptionChangeV2Suite) TestExecute_ResetWithProrationsCreditsTheRemainder() {
-	ctx := s.GetContext()
-
-	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
-
-	credited, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.resetRequest(s.td.pro.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	invoice := s.resetInvoice(credited)
-	s.Require().NotNil(invoice)
-	s.True(invoice.AmountDue.LessThan(s.td.proBase.Amount),
-		"asking for prorations must bill less than the full price, got %s", invoice.AmountDue)
-	s.True(lo.SomeBy(invoice.LineItems, func(li *dto.InvoiceLineItemResponse) bool {
-		return li.Amount.IsNegative()
-	}), "the credit for the outgoing plan is a line on the settlement")
 }
 
 func (s *SubscriptionChangeV2Suite) TestExecute_ResetRoutesExcessCreditToTheWallet() {

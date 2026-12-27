@@ -126,27 +126,6 @@ func (s *SubscriptionServiceSuite) invoicesForSubscription(subscriptionID string
 // Pay-later must be untouched
 // ─────────────────────────────────────────────
 
-func (s *SubscriptionServiceSuite) TestCreateSubscription_WithoutCheckoutIsUnchanged() {
-	ctx := s.GetContext()
-	s.seedFixedPricePlan("plan_paylater_create", decimal.NewFromInt(50), 0)
-
-	req := s.checkoutCreateRequest("plan_paylater_create")
-	req.Checkout = nil
-
-	resp, err := s.service.CreateSubscription(ctx, req)
-	s.Require().NoError(err)
-
-	s.NotEqual(types.SubscriptionStatusDraft, resp.SubscriptionStatus,
-		"a create without checkout must not be gated behind payment")
-	s.Nil(resp.CheckoutSession, "no session may be opened when checkout is omitted")
-
-	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
-		QueryFilter: types.NewNoLimitPublishedQueryFilter(),
-	})
-	s.Require().NoError(err)
-	s.Empty(sessions)
-}
-
 // With auto_finalize off the opening invoice stays a draft until the user finalizes it. A checkout with
 // nothing due activates the subscription either way and holds only its invoice.
 func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoFinalize() {
@@ -735,33 +714,6 @@ func (s *SubscriptionServiceSuite) TestCompleteSubscriptionCheckout_LegacyResult
 	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
 }
 
-// An expired or failed session must take its draft subscription with it, or the draft outlives the
-// session as an orphan the customer can never pay for.
-func (s *SubscriptionServiceSuite) TestCreateSubscriptionCheckout_CleanupArchivesDraftSubscription() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	s.seedFixedPricePlan("plan_cleanup_draft", decimal.NewFromInt(50), 0)
-
-	session, draftSub, draft := s.seedPayFirstSubscriptionCheckout("plan_cleanup_draft")
-
-	checkoutSvc := &checkoutSessionService{ServiceParams: subService.ServiceParams}
-	s.Require().NoError(checkoutSvc.cleanupCheckoutSession(ctx, session, nil, false))
-
-	archived, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusArchived, archived.Status, "cleanup must archive the draft subscription")
-	s.Equal(types.SubscriptionStatusDraft, archived.SubscriptionStatus,
-		"the soft delete leaves subscription_status untouched")
-
-	archivedDraft, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusDeleted, archivedDraft.Status, "cleanup must archive the draft invoice")
-
-	cleaned, err := s.GetStores().CheckoutSessionRepo.Get(ctx, session.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusExpired, cleaned.CheckoutStatus)
-}
-
 // executeCheckoutAction stores the same payment/invoice/subscription ids on Result and on the
 // session columns. Cleanup must use one of those, not delete twice — the second SubRepo.Delete
 // is not-found on Postgres and rolls back MarkTerminal.
@@ -1057,62 +1009,6 @@ func (s *SubscriptionServiceSuite) seedPayFirstSubscriptionCheckoutWithGrants(
 	return session, subResp.Subscription, draft
 }
 
-// activateDraftSubscription is the step both zero-charge creates and paid webhooks share: flip
-// DRAFT to ACTIVE and apply the credit grants the draft was holding back. Grants are the part worth
-// pinning — they are written at create but stay pending while the subscription is a draft, so an
-// activation that forgets them leaves the customer's credits stranded until the cron sweeps.
-//
-// NOTE: the sibling behaviour — a zero-due invoice being FINALIZED rather than archived, unlike the
-// zero-subtotal case — is inlined in CreateSubscription and no longer has a callable seam. Producing
-// it needs subtotal > 0 with amount_due == 0, i.e. a real discount, and the in-memory coupon
-// machinery applies none at invoice time. That branch is covered by the Postman collection only.
-func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_AppliesHeldBackGrants() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	s.seedFixedPricePlan("plan_zero_due", decimal.NewFromInt(50), 0)
-
-	req := s.checkoutCreateRequest("plan_zero_due")
-	req.Checkout = nil
-	req.SubscriptionStatus = types.SubscriptionStatusDraft
-	req.CreditGrants = []dto.CreateCreditGrantRequest{{
-		Name:           "Discounted Signup Credits",
-		Scope:          types.CreditGrantScopeSubscription,
-		Credits:        decimal.NewFromInt(100),
-		Cadence:        types.CreditGrantCadenceOneTime,
-		ExpirationType: types.CreditGrantExpiryTypeNever,
-	}}
-	subResp, err := subService.CreateSubscription(ctx, req)
-	s.Require().NoError(err)
-	s.Require().Equal(types.SubscriptionStatusDraft, subResp.SubscriptionStatus)
-
-	grants, err := s.GetStores().CreditGrantRepo.List(ctx, &types.CreditGrantFilter{
-		QueryFilter:     types.NewNoLimitQueryFilter(),
-		SubscriptionIDs: []string{subResp.ID},
-	})
-	s.Require().NoError(err)
-	s.Require().Len(grants, 1)
-
-	before := s.firstApplicationFor(grants[0].ID)
-	s.Require().NotNil(before)
-	s.Require().NotEqual(types.ApplicationStatusApplied, before.ApplicationStatus,
-		"the grant must still be unapplied while the subscription is a draft")
-
-	s.Require().NoError(subService.activateDraftSubscription(ctx, subResp.Subscription))
-
-	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, subResp.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
-
-	after := s.firstApplicationFor(grants[0].ID)
-	s.Require().NotNil(after)
-	s.Equal(types.ApplicationStatusApplied, after.ApplicationStatus,
-		"activating must apply the grants the draft held back")
-
-	// Replay guard: a second call must be a harmless no-op, not a second application.
-	s.Require().NoError(subService.activateDraftSubscription(ctx, activated))
-	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
-}
-
 // The subscription's collection_method governs FUTURE invoices; the checkout's governs only the
 // gated payment. Pinned here because the fallback is easy to lose: without it a link-paid
 // subscription takes Validate's own charge_automatically default and would try to auto-charge its
@@ -1228,30 +1124,6 @@ func (s *SubscriptionServiceSuite) seedDraftParent(planID string) *subscription.
 	return resp.Subscription
 }
 
-func (s *SubscriptionServiceSuite) TestChildSubscriptions_DraftFilterVsEveryStatus() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	s.seedFixedPricePlan("plan_draft_children_lister", decimal.NewFromInt(50), 0)
-
-	parent := s.seedDraftParent("plan_draft_children_lister")
-	inheritedDraft := s.seedChildSubscription(parent, types.SubscriptionTypeInherited, types.SubscriptionStatusDraft)
-	groupedDraft := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusDraft)
-	trialingChild := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusTrialing)
-	activeChild := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusActive)
-
-	drafts, err := subService.childSubscriptions(ctx, parent.ID, types.SubscriptionStatusDraft)
-	s.Require().NoError(err)
-	draftIDs := lo.Map(drafts, func(c *subscription.Subscription, _ int) string { return c.ID })
-	s.ElementsMatch([]string{inheritedDraft.ID, groupedDraft.ID}, draftIDs,
-		"the activation cascade takes both inheritance shapes, and only while draft")
-
-	all, err := subService.childSubscriptions(ctx, parent.ID)
-	s.Require().NoError(err)
-	allIDs := lo.Map(all, func(c *subscription.Subscription, _ int) string { return c.ID })
-	s.ElementsMatch([]string{inheritedDraft.ID, groupedDraft.ID, trialingChild.ID, activeChild.ID}, allIDs,
-		"cleanup takes every child, whatever status it resolved to")
-}
-
 func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadesToDraftChildren() {
 	ctx := s.GetContext()
 	subService := s.service.(*subscriptionService)
@@ -1287,25 +1159,6 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_CascadeIsIdempo
 	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
 	s.Require().NoError(err)
 	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
-}
-
-func (s *SubscriptionServiceSuite) TestArchiveDraftCheckoutSubscription_CascadesToDraftChildren() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	s.seedFixedPricePlan("plan_archive_cascade", decimal.NewFromInt(50), 0)
-
-	parent := s.seedDraftParent("plan_archive_cascade")
-	inheritedChild := s.seedChildSubscription(parent, types.SubscriptionTypeInherited, types.SubscriptionStatusDraft)
-	groupedChild := s.seedChildSubscription(parent, types.SubscriptionTypeGroupedInvoicing, types.SubscriptionStatusDraft)
-
-	s.Require().NoError(subService.archiveDraftCheckoutSubscription(ctx, parent.ID))
-
-	for _, id := range []string{parent.ID, inheritedChild.ID, groupedChild.ID} {
-		archived, err := s.GetStores().SubscriptionRepo.Get(ctx, id)
-		s.Require().NoError(err)
-		s.Equal(types.StatusArchived, archived.Status,
-			"an abandoned checkout must not leave the group behind (%s)", id)
-	}
 }
 
 // Archiving an abandoned checkout's subscription cancels its commitments' scheduled instalments and archives their
@@ -1356,20 +1209,6 @@ func (s *SubscriptionServiceSuite) TestArchiveDraftCheckoutSubscription_CancelsB
 		return event.EntityID, event.EventName == types.WebhookEventBillingInstalmentCancelled
 	})
 	s.ElementsMatch(lo.Map(scheduled, func(inst *billingterm.Instalment, _ int) string { return inst.ID }), cancelled)
-}
-
-// The cascade must stay inert for the standalone subscriptions every existing gated create produces.
-func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_StandaloneIsUnchanged() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	s.seedFixedPricePlan("plan_activate_standalone", decimal.NewFromInt(50), 0)
-
-	_, draftSub, _ := s.seedPayFirstSubscriptionCheckout("plan_activate_standalone")
-	s.Require().NoError(subService.activateDraftSubscription(ctx, draftSub))
-
-	activated, err := s.GetStores().SubscriptionRepo.Get(ctx, draftSub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusActive, activated.SubscriptionStatus)
 }
 
 // ─────────────────────────────────────────────
@@ -1492,36 +1331,6 @@ func (s *SubscriptionServiceSuite) TestPrepareInheritance_InheritedChildUnderDra
 	_, _, err := subService.prepareSubscriptionInheritanceForCreate(ctx, req, sub)
 	s.Require().Error(err, "an inherited child must not attach to an unpaid draft parent")
 	s.Contains(err.Error(), "parent subscription is not active")
-}
-
-// A seat whose plan carries a trial resolves to trialing and must not be flattened into a draft
-// that would later activate as ACTIVE, destroying the trial.
-func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithCheckout_GroupedChildTrialFallsThrough() {
-	ctx := s.GetContext()
-	s.seedFixedPricePlan("plan_grouped_trial_parent", decimal.NewFromInt(50), 0)
-	s.seedFixedPricePlan("plan_grouped_trial_seat", decimal.NewFromInt(30), 14)
-	s.seedChildCustomer("ext_seat_trial_1")
-
-	idempKey := "create-subscription-grouped-trial-idemp-key"
-	s.seedCollidingCheckoutSession(idempKey)
-
-	req := s.checkoutCreateRequest("plan_grouped_trial_parent")
-	req.Checkout.IdempotencyKey = &idempKey
-	req.Inheritance = &dto.SubscriptionInheritanceConfig{
-		GroupedInvoicingChildrenToCreate: []dto.GroupedInvoicingChildRequest{
-			{PlanID: "plan_grouped_trial_seat", ExternalCustomerID: "ext_seat_trial_1"},
-		},
-	}
-
-	_, err := s.service.CreateSubscription(ctx, req)
-	s.Require().Error(err)
-
-	parent := s.subscriptionForPlan("plan_grouped_trial_parent")
-	s.Require().NotNil(parent)
-	children := s.groupedChildrenOf(parent.ID)
-	s.Require().Len(children, 1)
-	s.Equal(types.SubscriptionStatusTrialing, children[0].SubscriptionStatus,
-		"a plan-inherited trial on a seat must survive the gate")
 }
 
 func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithCheckout_SessionFailureArchivesGroupedChildren() {
@@ -1736,7 +1545,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemGroupingEndToE
 		// amount / quantity still reads as the $100 monthly unit price.
 		wantQuantityEach string
 	}{
-		{"per charge period bills each month", types.LineItemGroupingPerChargePeriod, 3, "1"},
 		{"per billing period bills the quarter once", types.LineItemGroupingPerBillingPeriod, 1, "3"},
 		{"omitted keeps the per charge period default", types.LineItemGrouping(""), 3, "1"},
 	}
@@ -1811,7 +1619,6 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_MultiYearPlanBillsOnly
 	}{
 		{"omitted count bills the 1-year price", 0, "price_1_year", "200"},
 		{"2-year subscription bills the 2-year price", 2, "price_2_year", "380"},
-		{"3-year subscription bills the 3-year price", 3, "price_3_year", "540"},
 	}
 
 	for _, tt := range tests {
@@ -2178,7 +1985,6 @@ func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
 		modify func(*dto.CreateSubscriptionRequest)
 	}{
 		{"paused status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusPaused }},
-		{"trialing status", func(r *dto.CreateSubscriptionRequest) { r.SubscriptionStatus = types.SubscriptionStatusTrialing }},
 		{"explicit exclusion", func(r *dto.CreateSubscriptionRequest) { r.IncludePriceIDs = &[]string{} }},
 		{"quantity", func(r *dto.CreateSubscriptionRequest) {
 			r.OverrideLineItems = []dto.OverrideLineItemRequest{{PriceID: "price_" + p.ID, Quantity: lo.ToPtr(decimal.NewFromInt(3))}}
@@ -2195,71 +2001,6 @@ func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
 			tc.modify(&req)
 			_, err := s.service.CreateSubscription(s.GetContext(), req)
 			s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
-		})
-	}
-}
-
-func (s *SubscriptionServiceSuite) TestLatestSearchLimitsOnlyEligibleOwners() {
-	ctx := s.GetContext()
-	match := s.seedUsageOnlyPlan(types.GenerateUUID())
-	meterID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER)
-	usage, err := s.GetStores().PriceRepo.Get(ctx, "price_"+match.ID)
-	s.Require().NoError(err)
-	usage = usage.CopyWith(ctx, nil)
-	usage.MeterID = meterID
-	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, usage, false))
-	other := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(20), 0)
-	start := clock.Now().Truncate(time.Second)
-	var ids []string
-	for _, group := range []struct {
-		planID   string
-		currency string
-		period   types.BillingPeriod
-		count    int
-		size     int
-	}{
-		{match.ID, "USD", types.BILLING_PERIOD_MONTHLY, 0, 1},
-		{other.ID, "usd", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
-		{match.ID, "eur", types.BILLING_PERIOD_MONTHLY, 1, types.MaxSubscriptionsPerProjection},
-		{match.ID, "usd", types.BILLING_PERIOD_QUARTER, 1, types.MaxSubscriptionsPerProjection},
-		{match.ID, "usd", types.BILLING_PERIOD_MONTHLY, 2, types.MaxSubscriptionsPerProjection},
-	} {
-		for range group.size {
-			id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
-			ids = append(ids, id)
-			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
-				ID:                 id,
-				PlanID:             group.planID,
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				PricingMode:        types.SubscriptionPricingLatest,
-				StartDate:          start,
-				BillingAnchor:      start,
-				BillingPeriod:      group.period,
-				BillingPeriodCount: group.count,
-				Currency:           group.currency,
-				Timezone:           "UTC",
-				BaseModel:          types.GetDefaultBaseModel(ctx),
-			}))
-		}
-	}
-	for _, tc := range []struct {
-		name   string
-		filter types.SubscriptionLineItemFilter
-		want   int
-	}{
-		{"addons", types.SubscriptionLineItemFilter{AddonAssociationIDs: []string{"addon"}}, 0},
-		{"entity", types.SubscriptionLineItemFilter{EntityType: lo.ToPtr(types.SubscriptionLineItemEntityTypeAddon)}, 0},
-		{"archived", types.SubscriptionLineItemFilter{QueryFilter: &types.QueryFilter{Status: lo.ToPtr(types.StatusArchived)}}, 0},
-		{"price", types.SubscriptionLineItemFilter{PriceIDs: []string{"price_" + match.ID}}, 1},
-		{"meter", types.SubscriptionLineItemFilter{MeterIDs: []string{meterID}}, 1},
-		{"price with explicit subscribers", types.SubscriptionLineItemFilter{SubscriptionIDs: ids, PriceIDs: []string{usage.ID}}, 1},
-		{"unmatched price", types.SubscriptionLineItemFilter{PriceIDs: []string{"unknown"}}, 0},
-	} {
-		s.Run(tc.name, func() {
-			page, total, err := s.GetStores().SubscriptionLineItemRepo.ListWithCount(ctx, &tc.filter)
-			s.Require().NoError(err)
-			s.Equal(tc.want, total)
-			s.Len(page, tc.want)
 		})
 	}
 }

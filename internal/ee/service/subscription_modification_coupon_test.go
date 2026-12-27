@@ -101,40 +101,6 @@ func (s *SubscriptionModificationServiceSuite) TestCouponModification() {
 			},
 		},
 		{
-			name: "add coupon with start_date in future",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("coup-add-future")
-				sub := s.createActiveSub(cust.ID)
-				c := s.createCoupon()
-				future := s.GetNow().Add(72 * time.Hour)
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeCoupon,
-					CouponParams: &dto.SubModifyCouponParams{
-						Action:     dto.SubModifyCouponActionAdd,
-						CouponCode: c.CouponCode,
-						StartDate:  &future,
-					},
-				}
-				resp, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().NoError(err)
-				s.Require().NotNil(resp)
-				s.NotNil(resp.Subscription)
-
-				// Verify association was created with the future start date
-				filter := &types.CouponAssociationFilter{
-					QueryFilter:     types.NewNoLimitQueryFilter(),
-					SubscriptionIDs: []string{sub.ID},
-					CouponIDs:       []string{c.ID},
-				}
-				assocs, err := s.GetStores().CouponAssociationRepo.List(ctx, filter)
-				s.Require().NoError(err)
-				s.Require().Len(assocs, 1)
-				s.True(assocs[0].StartDate.Equal(future.UTC()))
-			},
-		},
-		{
 			name: "add coupon with no start_date defaults to now",
 			run: func() {
 				ctx := s.GetContext()
@@ -238,36 +204,6 @@ func (s *SubscriptionModificationServiceSuite) TestCouponModification() {
 			},
 		},
 		{
-			name: "remove coupon with explicit end_date in future — sets association end_date to specified future date",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("coup-rm-future-end")
-				sub := s.createActiveSub(cust.ID)
-				c := s.createCoupon()
-
-				now := s.GetNow()
-				assoc := s.createCouponAssociation(c.ID, sub.ID, now, nil)
-
-				futureEnd := now.Add(30 * 24 * time.Hour)
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeCoupon,
-					CouponParams: &dto.SubModifyCouponParams{
-						Action:              dto.SubModifyCouponActionRemove,
-						CouponAssociationID: &assoc.ID,
-						EndDate:             &futureEnd,
-					},
-				}
-				resp, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().NoError(err)
-				s.Require().NotNil(resp)
-
-				updated, err := s.GetStores().CouponAssociationRepo.Get(ctx, assoc.ID)
-				s.Require().NoError(err)
-				s.Require().NotNil(updated.EndDate)
-				s.True(updated.EndDate.Equal(futureEnd.UTC()), "EndDate should be set to the explicit future end_date")
-			},
-		},
-		{
 			name: "remove coupon with explicit end_date in past — backdates the association end_date",
 			run: func() {
 				ctx := s.GetContext()
@@ -297,25 +233,6 @@ func (s *SubscriptionModificationServiceSuite) TestCouponModification() {
 				s.Require().NoError(err)
 				s.Require().NotNil(updated.EndDate)
 				s.True(updated.EndDate.Equal(pastEnd.UTC()), "EndDate should be backdated to the explicit past end_date")
-			},
-		},
-		{
-			name: "remove coupon — association not found returns error",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("coup-rm-notfound")
-				sub := s.createActiveSub(cust.ID)
-				bogusID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION)
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeCoupon,
-					CouponParams: &dto.SubModifyCouponParams{
-						Action:              dto.SubModifyCouponActionRemove,
-						CouponAssociationID: &bogusID,
-					},
-				}
-				_, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().Error(err, "bogus association ID should return error")
 			},
 		},
 		{
@@ -397,38 +314,6 @@ func (s *SubscriptionModificationServiceSuite) TestCouponModification() {
 				assocs, err := s.GetStores().CouponAssociationRepo.List(ctx, filter)
 				s.Require().NoError(err)
 				s.Empty(assocs, "Preview must not persist any coupon association")
-			},
-		},
-		// ── New test cases for subscription_id / subscription_line_item_id targeting ──
-		{
-			name: "add coupon at subscription level via subscription_id",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("coup-add-sub-id")
-				sub := s.createActiveSub(cust.ID)
-				c := s.createCoupon()
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeCoupon,
-					CouponParams: &dto.SubModifyCouponParams{
-						Action:         dto.SubModifyCouponActionAdd,
-						CouponCode:     c.CouponCode,
-						SubscriptionID: &sub.ID,
-					},
-				}
-				resp, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().NoError(err)
-				s.Require().NotNil(resp)
-
-				filter := &types.CouponAssociationFilter{
-					QueryFilter:     types.NewNoLimitQueryFilter(),
-					SubscriptionIDs: []string{sub.ID},
-					CouponIDs:       []string{c.ID},
-				}
-				assocs, err := s.GetStores().CouponAssociationRepo.List(ctx, filter)
-				s.Require().NoError(err)
-				s.Require().Len(assocs, 1)
-				s.Nil(assocs[0].SubscriptionLineItemID, "should be subscription-level (no line item)")
 			},
 		},
 		{

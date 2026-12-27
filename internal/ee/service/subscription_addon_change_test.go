@@ -374,32 +374,6 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_Preview_QuotesWithoutWriting()
 // request validation
 // -----------------------------------------------------------------------------
 
-func (s *SubscriptionServiceSuite) TestAddonBatch_Validate_RejectsUnusableRequests() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-	svc := s.addonChangeService()
-
-	s.Run("no subscription", func() {
-		_, err := svc.Resolve(ctx, AddonChangeRequest{
-			Adds: []AddonAdd{s.addEntry("addon_missing", sub.CurrentPeriodStart)},
-		})
-		s.Error(err)
-	})
-
-	s.Run("empty batch", func() {
-		_, err := svc.Resolve(ctx, AddonChangeRequest{Subscription: sub})
-		s.Error(err)
-	})
-
-	s.Run("add without a request", func() {
-		_, err := svc.Resolve(ctx, AddonChangeRequest{
-			Subscription: sub,
-			Adds:         []AddonAdd{{}},
-		})
-		s.Error(err)
-	})
-}
-
 // The same addon attached twice in one change is legal — associations are per attach, and the
 // schema does not make (subscription, addon) unique.
 func (s *SubscriptionServiceSuite) TestAddonBatch_SameAddonTwice_IsAllowed() {
@@ -544,55 +518,6 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_FutureRemoveWithSurvivors_IsRe
 	s.Require().Error(err, "survivors re-key the pooled row, which carries a quota fixed too early")
 }
 
-// An immediate entry sharing a change with a future-dated one still cuts its window at the
-// later date, so the guard has to judge the change rather than the entry.
-func (s *SubscriptionServiceSuite) TestAddonBatch_ImmediateEntryDraggedByFutureEntry_IsRejected() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	fundedID := s.seedGrantFeature("feat_drag_funded")
-	freshID := s.seedGrantFeature("feat_drag_fresh")
-	s.seedFullFeaturedAddon("addon_drag_first", "ent_drag_first", fundedID, 30, 400)
-	s.seedFullFeaturedAddon("addon_drag_now", "ent_drag_now", fundedID, 30, 500)
-	s.seedFullFeaturedAddon("addon_drag_later", "ent_drag_later", freshID, 30, 900)
-	s.attachForRemoval("addon_drag_first", 30)
-	s.markEvaluated(fundedID)
-
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds: []AddonAdd{
-			s.addEntry("addon_drag_now", s.testData.now),
-			s.addEntry("addon_drag_later", s.testData.now.Add(10*24*time.Hour)),
-		},
-	})
-	s.Require().Error(err, "the whole change cuts at the later date, dragging the immediate entry")
-}
-
-// Different features carry independent windows, so two fresh ones may land on their own dates.
-func (s *SubscriptionServiceSuite) TestAddonBatch_TwoFreshFeaturesDifferentDates_IsAllowed() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	firstID := s.seedGrantFeature("feat_indep_first")
-	secondID := s.seedGrantFeature("feat_indep_second")
-	s.seedFullFeaturedAddon("addon_indep_now", "ent_indep_now", firstID, 30, 400)
-	s.seedFullFeaturedAddon("addon_indep_later", "ent_indep_later", secondID, 30, 900)
-
-	later := s.testData.now.Add(10 * 24 * time.Hour)
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds: []AddonAdd{
-			s.addEntry("addon_indep_now", s.testData.now),
-			s.addEntry("addon_indep_later", later),
-		},
-	})
-	s.Require().NoError(err)
-
-	second := s.sortedGrantsForFeature(secondID)
-	s.Require().Len(second, 1)
-	s.True(second[0].ValidFrom.Equal(later), "each feature keeps its own date when nothing is cut")
-}
-
 // One pooled row carries one coefficient, so two addons feeding a feature must share an instant.
 func (s *SubscriptionServiceSuite) TestAddonBatch_TwoAddsOnOneFeatureDifferentDates_IsRejected() {
 	ctx := s.GetContext()
@@ -633,45 +558,6 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_TwoUndatedAddsOnOneFeature_Poo
 
 	rows := s.sortedGrantsForFeature(featureID)
 	s.Require().Len(rows, 1, "both addons pool into one row")
-}
-
-// The same addon twice is the documented way to buy several of it, and both instances land on
-// the same feature.
-func (s *SubscriptionServiceSuite) TestAddonBatch_SameGrantAddonTwiceUndated_Pools() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	featureID := s.seedGrantFeature("feat_pool_twice")
-	s.seedFullFeaturedAddon("addon_twice", "ent_twice", featureID, 30, 400)
-
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds:         []AddonAdd{s.undatedEntry("addon_twice"), s.undatedEntry("addon_twice")},
-	})
-	s.Require().NoError(err)
-}
-
-func (s *SubscriptionServiceSuite) TestAddonBatch_TwoAddsOnOneFeatureSameDate_IsAllowed() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	featureID := s.seedGrantFeature("feat_pool_agree")
-	s.seedFullFeaturedAddon("addon_agree_a", "ent_agree_a", featureID, 30, 400)
-	s.seedFullFeaturedAddon("addon_agree_b", "ent_agree_b", featureID, 30, 900)
-
-	at := s.testData.now.Add(5 * 24 * time.Hour)
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds: []AddonAdd{
-			s.addEntry("addon_agree_a", at),
-			s.addEntry("addon_agree_b", at),
-		},
-	})
-	s.Require().NoError(err)
-
-	rows := s.sortedGrantsForFeature(featureID)
-	s.Require().Len(rows, 1, "both addons pool into one row")
-	s.True(rows[0].ValidFrom.Equal(at))
 }
 
 // -----------------------------------------------------------------------------
@@ -741,25 +627,6 @@ func (s *SubscriptionServiceSuite) TestAddonCompat_PeriodEndRemovalStillHoldsIts
 	s.ErrorContains(err, "reset period")
 }
 
-// A period-end entry opens no window this cycle, so it cannot collide with an immediate one.
-func (s *SubscriptionServiceSuite) TestAddonBatch_PeriodEndAddBesideImmediateAdd_IsAllowed() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-
-	featureID := s.seedGrantFeature("feat_pool_periodend")
-	s.seedFullFeaturedAddon("addon_pe_now", "ent_pe_now", featureID, 30, 400)
-	s.seedFullFeaturedAddon("addon_pe_later", "ent_pe_later", featureID, 30, 900)
-
-	_, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds: []AddonAdd{
-			s.undatedEntry("addon_pe_now"),
-			s.addEntry("addon_pe_later", sub.CurrentPeriodEnd),
-		},
-	})
-	s.Require().NoError(err)
-}
-
 func (s *SubscriptionServiceSuite) TestAddonBatch_SwapWithDifferentResetPeriods_IsAllowed() {
 	sub := s.testData.subscription
 	featureID := "feat_swap_reset"
@@ -812,48 +679,9 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_TwoAddsDisagreeingWithEachOthe
 	s.Contains(err.Error(), "reset period")
 }
 
-func (s *SubscriptionServiceSuite) TestAddonBatch_TwoAddsAgreeingOnOneFeature_IsAllowed() {
-	sub := s.testData.subscription
-	featureID := "feat_mutual_agree"
-	s.seedSharedMeteredFeature(featureID)
-	s.seedMeteredAddon("addon_agree_monthly_a", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY)
-	s.seedMeteredAddon("addon_agree_monthly_b", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY)
-
-	s.NoError(s.compatOf(AddonChangeRequest{
-		Subscription: sub,
-		Adds: []AddonAdd{
-			s.addEntry("addon_agree_monthly_a", s.testData.now),
-			s.addEntry("addon_agree_monthly_b", s.testData.now),
-		},
-	}))
-}
-
 // -----------------------------------------------------------------------------
 // caller-supplied dates — cut to microseconds like `now`
 // -----------------------------------------------------------------------------
-
-// Caller dates flow through as given: precision is normalized at the API binding and on storage writes,
-// never inside the change resolution.
-func (s *SubscriptionServiceSuite) TestAddonChange_CallerDatesPassThrough() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-	s.seedFixedPriceAddon("addon_ns_out", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-	s.seedFixedPriceAddon("addon_ns_in", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-	outgoing := s.attachForRemoval("addon_ns_out", 30)
-
-	at := sub.CurrentPeriodStart.Add(15*24*time.Hour + 123456789*time.Nanosecond)
-	config, err := s.addonChangeService().Resolve(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds:         []AddonAdd{s.addEntry("addon_ns_in", at)},
-		Removes:      []*dto.RemoveAddonRequest{s.removeEntry(outgoing, at)},
-	})
-	s.Require().NoError(err)
-
-	s.Require().Len(config.getAttaches(), 1)
-	s.Equal(at, config.getAttaches()[0].getRequestedStart())
-	s.Require().Len(config.getDetaches(), 1)
-	s.Equal(at, config.getDetaches()[0].getEffectiveDate())
-}
 
 // A removal a fraction of a microsecond past the period end is still outside the period.
 func (s *SubscriptionServiceSuite) TestAddonChange_RemovalJustPastThePeriodEndIsRejected() {

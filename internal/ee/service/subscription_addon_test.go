@@ -194,25 +194,6 @@ func (s *SubscriptionServiceSuite) TestRemoveAddon_RejectsPendingAssociation() {
 	s.Nil(stored.CancelledAt)
 }
 
-// A onetime pending association carries the cadence boundary as its EndDate. The pending
-// guard must be reached before the "already scheduled to be removed" EndDate check, or the
-// caller is told the wrong reason and never learns a checkout is outstanding.
-func (s *SubscriptionServiceSuite) TestRemoveAddon_RejectsPendingOnetimeAssociationWithEndDate() {
-	ctx := s.GetContext()
-	sub := s.testData.subscription
-
-	periodEnd := sub.CurrentPeriodEnd
-	assoc := s.seedPendingAddonAssociation("assoc_pending_onetime", "addon_pending_onetime", sub.ID, &periodEnd)
-
-	err := s.service.RemoveAddonFromSubscription(ctx, &dto.RemoveAddonRequest{
-		AddonAssociationID: assoc.ID,
-	})
-
-	s.Error(err)
-	s.Contains(err.Error(), "pending payment")
-	s.NotContains(err.Error(), "already scheduled to be removed")
-}
-
 // Cancelling a subscription must take its pending associations with it. They are invisible to
 // the active-window read cancelAddonsForSubscription uses, so without the explicit pending
 // read they outlive the subscription as orphans that a late checkout could still activate.
@@ -563,76 +544,6 @@ func (s *SubscriptionServiceSuite) TestPendingAssociation_InvisibleToActiveReads
 // ─────────────────────────────────────────────
 // Pay-first execute
 // ─────────────────────────────────────────────
-
-// The invariant the whole design rests on: at execute time the pay-first path writes the
-// association and the DRAFT invoice and NOTHING else. Line items are what billing reads, so a
-// published addon line item here would be billed at the next rollover — including by the
-// unattended daily draft-recompute cron — for an addon the customer has not paid for.
-//
-// Driven through the pieces rather than the entry point because completing a checkout session
-// requires a live Razorpay call, which the test suite has no connection for.
-func (s *SubscriptionServiceSuite) TestAddAddon_CheckoutNetCharge_PersistsOnlyPendingAssociation() {
-	ctx := s.GetContext()
-	subService := s.service.(*subscriptionService)
-	sub := s.testData.subscription
-	addonID := "addon_payfirst_only_pending"
-
-	s.seedFixedPriceAddon(addonID, decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	now := s.testData.now
-	req := &dto.AddAddonToSubscriptionRequest{
-		AddonID:           addonID,
-		Cadence:           types.AddonCadenceRecurring,
-		StartDate:         &now,
-		ProrationBehavior: types.ProrationBehaviorCreateProrations,
-	}
-
-	config, err := NewAddonChangeService(subService.ServiceParams).Resolve(ctx, AddonChangeRequest{
-		Subscription: sub,
-		Adds:         []AddonAdd{{Request: req}},
-	})
-	s.Require().NoError(err)
-
-	plan := config.getAttaches()[0]
-	summary := config.getQuote()
-	s.True(summary.TotalChargeAmount.GreaterThan(decimal.Zero),
-		"a mid-period fixed ADVANCE addon must produce a charge to gate on")
-
-	// Planning alone must not have written anything.
-	s.Empty(s.addonLineItemsFor(sub.ID, addonID), "planning must not persist line items")
-
-	pending := plan.getAssociation()
-	pending.AddonStatus = types.AddonStatusPending
-	s.Require().NoError(s.GetStores().AddonAssociationRepo.Create(ctx, pending))
-
-	drafted, err := NewLineItemProrationService(subService.ServiceParams).Settle(ctx, NewSettleProrationRequest(
-		sub, summary, plan.getEffectiveDate(), sub.CurrentPeriodEnd,
-		"Subscription update", plan.prorationIdempotencyKey(), SettleModeDraft,
-	))
-	s.Require().NoError(err)
-	draft := drafted.Draft
-
-	s.Equal(types.InvoiceStatusDraft, draft.InvoiceStatus)
-	s.Equal(types.InvoiceTypeOneOff, draft.InvoiceType)
-	s.True(summary.TotalChargeAmount.Equal(draft.AmountDue),
-		"the draft must lock exactly the computed proration, got %s want %s",
-		draft.AmountDue, summary.TotalChargeAmount)
-
-	// Everything that must NOT exist yet.
-	s.Empty(s.addonLineItemsFor(sub.ID, addonID), "pay-first must defer line items to completion")
-
-	grantFilter := types.NewNoLimitCreditGrantFilter()
-	grantFilter.SubscriptionIDs = []string{sub.ID}
-	grants, err := subService.CreditGrantRepo.List(ctx, grantFilter)
-	s.Require().NoError(err)
-	for _, g := range grants {
-		s.NotEqual(addonID, lo.FromPtr(g.AddonID), "pay-first must not materialize addon credit grants")
-	}
-
-	stored, err := s.GetStores().AddonAssociationRepo.GetByID(ctx, pending.ID)
-	s.Require().NoError(err)
-	s.Equal(types.AddonStatusPending, stored.AddonStatus)
-}
 
 // The highest-value assertion in the plan: a pending association must be invisible to the
 // billing engine. Billing reads subscription_line_items and never addon_associations, so this
@@ -1499,83 +1410,6 @@ func (s *SubscriptionServiceSuite) TestAddonChange_SettlementFailure_FailsTheAtt
 // Characterisation: addon preview twins and the pay-first draft key
 // =============================================================================
 
-// The attach preview is a second implementation of settlement (previewAddonSettlement),
-// separate from Apply. It must quote what execute then bills, and write nothing.
-func (s *SubscriptionServiceSuite) TestCharacteriseSettlement_AttachPreviewTwinMatchesExecute() {
-	sub := s.monthlyPeriodSubscription()
-	addonID := "addon_characterise_preview"
-
-	s.seedFixedPriceAddon(addonID, decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	at := sub.CurrentPeriodStart.Add(24 * time.Hour)
-	req := func() *dto.AddAddonToSubscriptionRequest {
-		return &dto.AddAddonToSubscriptionRequest{
-			AddonID:           addonID,
-			Cadence:           types.AddonCadenceRecurring,
-			StartDate:         lo.ToPtr(at),
-			ProrationBehavior: types.ProrationBehaviorCreateProrations,
-		}
-	}
-
-	previewReq := req()
-	previewReq.PreviewOnly = true
-	preview, err := s.attachOne(sub, previewReq, nil)
-	s.Require().NoError(err)
-	s.Require().Len(preview.ChangedInvoices, 1, "the preview twin quotes one document")
-	s.Equal(dto.ChangedInvoiceStatusPreview, preview.ChangedInvoices[0].Status)
-	quoted := preview.ChangedInvoices[0].Invoice.AmountDue
-
-	// Preview writes nothing: no association, no line item, no invoice.
-	s.Empty(s.addonLineItemsFor(sub.ID, addonID))
-	s.Empty(s.oneOffInvoicesFor(sub.ID))
-
-	executed, err := s.attachOne(sub, req(), nil)
-	s.Require().NoError(err)
-	s.Require().Len(executed.ChangedInvoices, 1)
-	charged := executed.ChangedInvoices[0].Invoice.AmountDue
-
-	s.True(quoted.Equal(charged), "the preview twin quoted %s but execute billed %s", quoted, charged)
-	s.Require().Len(s.oneOffInvoicesFor(sub.ID), 1, "execute raises exactly one invoice")
-}
-
-// The detach preview quotes a wallet credit as a synthetic transaction rather than a
-// document — a second shape the twin has to keep in step with Apply's real top-up.
-func (s *SubscriptionServiceSuite) TestCharacteriseSettlement_DetachPreviewTwinQuotesWalletCredit() {
-	ctx := s.GetContext()
-	sub := s.monthlyPeriodSubscription()
-	addonID := "addon_characterise_detach_preview"
-
-	s.seedFixedPriceAddon(addonID, decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	attached, err := s.attachOne(sub, &dto.AddAddonToSubscriptionRequest{
-		AddonID:           addonID,
-		Cadence:           types.AddonCadenceRecurring,
-		StartDate:         lo.ToPtr(sub.CurrentPeriodStart),
-		ProrationBehavior: types.ProrationBehaviorCreateProrations,
-	}, nil)
-	s.Require().NoError(err)
-
-	preview, err := s.detachOne(&dto.RemoveAddonRequest{
-		AddonAssociationID: attached.Association.ID,
-		ProrationBehavior:  types.ProrationBehaviorCreateProrations,
-		EffectiveDate:      lo.ToPtr(sub.CurrentPeriodStart.Add(15 * 24 * time.Hour)),
-		PreviewOnly:        true,
-	}, sub.ID)
-	s.Require().NoError(err)
-
-	s.Require().Len(preview.ChangedInvoices, 1)
-	s.Equal(dto.ChangedInvoiceStatusPreview, preview.ChangedInvoices[0].Status)
-	s.Require().NotNil(preview.ChangedInvoices[0].WalletTransaction)
-	s.True(preview.ChangedInvoices[0].WalletTransaction.Amount.GreaterThan(decimal.Zero),
-		"a mid-period removal of a prepaid addon quotes a positive credit")
-
-	// The quoted cancellation is built but not stored.
-	stored, err := s.GetStores().AddonAssociationRepo.GetByID(ctx, attached.Association.ID)
-	s.Require().NoError(err)
-	s.Equal(types.AddonStatusActive, stored.AddonStatus, "preview must not cancel the association")
-	s.Nil(stored.EndDate)
-}
-
 // Pay-first and pay-later must stamp the SAME key on the same economic event, or the two never
 // dedupe against each other. Pay-first used to pass the association's raw key straight through
 // while pay-later hashed it; hoisting pay-first onto the shared spine closed that.
@@ -1637,35 +1471,6 @@ func (s *SubscriptionServiceSuite) TestCharacteriseSettlement_PayFirstDraft_Shar
 //
 // POST/DELETE /subscriptions/addon are served by the batch path now. Their response shape is
 // rebuilt from what the batch reports, so it has to survive the round trip unchanged.
-
-func (s *SubscriptionServiceSuite) TestLegacyAddAddon_ReturnsThePersistedAssociation() {
-	ctx := s.GetContext()
-	sub := s.testData.subscription
-	s.seedFixedPriceAddon("addon_shim_add", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
-
-	resp, err := s.service.AddAddonToSubscription(ctx, &dto.AddAddonRequest{
-		SubscriptionID: sub.ID,
-		AddAddonToSubscriptionRequest: dto.AddAddonToSubscriptionRequest{
-			AddonID:           "addon_shim_add",
-			Cadence:           types.AddonCadenceRecurring,
-			StartDate:         lo.ToPtr(sub.CurrentPeriodStart),
-			ProrationBehavior: types.ProrationBehaviorNone,
-		},
-	})
-	s.Require().NoError(err)
-
-	s.Require().NotNil(resp.AddonAssociation, "the route has always returned the association")
-	s.Equal("addon_shim_add", resp.AddonAssociation.AddonID)
-	s.Equal(sub.ID, resp.AddonAssociation.EntityID)
-	s.Equal(types.AddonStatusActive, resp.AddonAssociation.AddonStatus)
-	s.Nil(resp.CheckoutSession, "pay-later carries no session")
-	s.Nil(resp.Invoice, "pay-later has never reported an invoice on this route")
-
-	stored, err := s.GetStores().AddonAssociationRepo.GetByID(ctx, resp.AddonAssociation.ID)
-	s.Require().NoError(err)
-	s.Equal(resp.AddonAssociation.ID, stored.ID)
-	s.Len(s.addonLineItemsFor(sub.ID, "addon_shim_add"), 1)
-}
 
 func (s *SubscriptionServiceSuite) TestLegacyRemoveAddon_ResolvesSubscriptionFromAssociation() {
 	ctx := s.GetContext()

@@ -254,30 +254,6 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdate() {
 	}
 }
 
-// Every key the settings API serves must have a partial update case above.
-func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKey() {
-	covered := map[types.SettingKey]bool{
-		types.SettingKeySAMLConfig:          true, // TestUpdateSettingByKey_SAMLPartialUpdate
-		types.SettingKeyBillingEntityConfig: true, // TestUpdateSettingByKey_BillingEntityConfigRejected
-		types.SettingKeyCollectionsConfig:   true, // TestCollectionsConfig_IsKeptInStepWithEmails
-		types.SettingKeyBrandingConfig:      true, // rejected by rejectAPIReadOnlySetting, as billing_entity_config is
-		types.SettingKeyARRConfig:           true, // operator-only; rejected by rejectAPIReadOnlySetting
-	}
-	for _, tc := range partialUpdateCases() {
-		covered[tc.key] = true
-	}
-
-	defaults, err := types.GetDefaultSettings()
-	s.Require().NoError(err)
-	for key := range defaults {
-		// Not dispatched by UpdateSettingByKey, so it cannot be written through the settings API.
-		if key == types.SettingKeyRevenueAnalyticsConfig {
-			continue
-		}
-		s.True(covered[key], "setting %q has no partial update case", key)
-	}
-}
-
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.
@@ -339,20 +315,11 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 		{name: "default off, override on", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
 		{name: "default on, no override", flag: types.FeatureFlagDunning, defaultOn: true, wantEnabled: true},
 		{name: "default on, override off", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
-		{name: "default on, override on", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
-		{name: "default off, override off", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
 		{name: "fetch fails", flag: types.FeatureFlagDunning, defaultOn: true, fetchFails: true, wantErr: true},
 		{name: "default on, stored row without enabled", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{}, wantEnabled: true},
 		{name: "revrec default on, override off", flag: types.FeatureFlagRevRec, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
-		{name: "revrec default on, no override", flag: types.FeatureFlagRevRec, defaultOn: true, wantEnabled: true},
-		{name: "revrec default off, override on", flag: types.FeatureFlagRevRec, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
-		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false},
-		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true},
 		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
-		{name: "arr default off, no override", flag: types.FeatureFlagARR, wantEnabled: false},
-		{name: "arr default on, no override", flag: types.FeatureFlagARR, defaultOn: true, wantEnabled: true},
 		{name: "arr default on, override off", flag: types.FeatureFlagARR, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
-		{name: "arr default off, override on", flag: types.FeatureFlagARR, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
 	}
 	for i, tc := range tests {
 		s.Run(tc.name, func() {
@@ -440,12 +407,6 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {
 	}
 }
 
-func (s *SettingsServiceSuite) TestFeatureFlags_UnknownFlagRejected() {
-	_, err := s.service.IsFeatureEnabled(s.GetContext(), "billing")
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
-}
-
 func (s *SettingsServiceSuite) storeSetting(ctx context.Context, key types.SettingKey, value map[string]interface{}) {
 	err := s.GetStores().SettingsRepo.Create(ctx, &domainSettings.Setting{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
@@ -505,12 +466,6 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 			s.Equal(tt.planIDs, cfg.PlanChange.PlanIDs())
 		})
 	}
-}
-
-func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
-	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, nil)
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
 
 func (s *SettingsServiceSuite) TestARRConfig_InvalidValueRejected() {

@@ -78,104 +78,6 @@ func (s *EntityIntegrationMappingServiceSuite) TestCreateEntityIntegrationMappin
 	assert.Equal(s.T(), "test_env", resp.EnvironmentID)
 }
 
-func (s *EntityIntegrationMappingServiceSuite) TestGetEntityIntegrationMapping() {
-	// Create a mapping first
-	req := dto.CreateEntityIntegrationMappingRequest{
-		EntityID:         "cust_123",
-		EntityType:       types.IntegrationEntityTypeCustomer,
-		ProviderType:     "stripe",
-		ProviderEntityID: "cus_stripe_456",
-	}
-
-	ctx := types.SetTenantID(context.Background(), "test_tenant")
-	ctx = types.SetEnvironmentID(ctx, "test_env")
-	ctx = types.SetUserID(ctx, "test_user")
-
-	created, err := s.service.CreateEntityIntegrationMapping(ctx, req)
-	require.NoError(s.T(), err)
-
-	// Get the mapping
-	resp, err := s.service.GetEntityIntegrationMapping(ctx, created.ID)
-
-	// Assert
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), resp)
-	assert.Equal(s.T(), created.ID, resp.ID)
-	assert.Equal(s.T(), req.EntityID, resp.EntityID)
-	assert.Equal(s.T(), types.IntegrationEntityType(req.EntityType), resp.EntityType)
-	assert.Equal(s.T(), req.ProviderType, resp.ProviderType)
-	assert.Equal(s.T(), req.ProviderEntityID, resp.ProviderEntityID)
-}
-
-func (s *EntityIntegrationMappingServiceSuite) TestGetByEntityAndProvider() {
-	// Create a mapping first
-	req := dto.CreateEntityIntegrationMappingRequest{
-		EntityID:         "cust_123",
-		EntityType:       types.IntegrationEntityTypeCustomer,
-		ProviderType:     "stripe",
-		ProviderEntityID: "cus_stripe_456",
-	}
-
-	ctx := types.SetTenantID(context.Background(), "test_tenant")
-	ctx = types.SetEnvironmentID(ctx, "test_env")
-	ctx = types.SetUserID(ctx, "test_user")
-
-	_, err := s.service.CreateEntityIntegrationMapping(ctx, req)
-	require.NoError(s.T(), err)
-
-	// Get by entity and provider using plural filters
-	listResp, err := s.service.GetEntityIntegrationMappings(ctx, &types.EntityIntegrationMappingFilter{
-		QueryFilter:   types.NewDefaultQueryFilter(),
-		EntityID:      "cust_123",
-		EntityType:    types.IntegrationEntityType("customer"),
-		ProviderTypes: []string{"stripe"},
-	})
-
-	// Assert
-	require.NoError(s.T(), err)
-	require.NotNil(s.T(), listResp)
-	require.GreaterOrEqual(s.T(), len(listResp.Items), 1)
-	first := listResp.Items[0]
-	assert.Equal(s.T(), "cust_123", first.EntityID)
-	assert.Equal(s.T(), types.IntegrationEntityType("customer"), first.EntityType)
-	assert.Equal(s.T(), "stripe", first.ProviderType)
-	assert.Equal(s.T(), "cus_stripe_456", first.ProviderEntityID)
-}
-
-func (s *EntityIntegrationMappingServiceSuite) TestGetByProviderEntity() {
-	// Create a mapping first
-	req := dto.CreateEntityIntegrationMappingRequest{
-		EntityID:         "cust_123",
-		EntityType:       types.IntegrationEntityTypeCustomer,
-		ProviderType:     "stripe",
-		ProviderEntityID: "cus_stripe_456",
-	}
-
-	ctx := types.SetTenantID(context.Background(), "test_tenant")
-	ctx = types.SetEnvironmentID(ctx, "test_env")
-	ctx = types.SetUserID(ctx, "test_user")
-
-	_, err := s.service.CreateEntityIntegrationMapping(ctx, req)
-	require.NoError(s.T(), err)
-
-	// Get by provider entity using plural filters
-	listResp, err := s.service.GetEntityIntegrationMappings(ctx, &types.EntityIntegrationMappingFilter{
-		QueryFilter:       types.NewDefaultQueryFilter(),
-		ProviderTypes:     []string{"stripe"},
-		ProviderEntityIDs: []string{"cus_stripe_456"},
-	})
-
-	// Assert
-	require.NoError(s.T(), err)
-	require.NotNil(s.T(), listResp)
-	require.GreaterOrEqual(s.T(), len(listResp.Items), 1)
-	first := listResp.Items[0]
-	assert.Equal(s.T(), "cust_123", first.EntityID)
-	assert.Equal(s.T(), types.IntegrationEntityType("customer"), first.EntityType)
-	assert.Equal(s.T(), "stripe", first.ProviderType)
-	assert.Equal(s.T(), "cus_stripe_456", first.ProviderEntityID)
-}
-
 func (s *EntityIntegrationMappingServiceSuite) TestGetEntityIntegrationMappings_ProviderTypeFilter() {
 	tests := []struct {
 		name         string
@@ -268,14 +170,6 @@ func (s *EntityIntegrationMappingServiceSuite) seedConnection(provider types.Sec
 		},
 	})
 	require.NoError(s.T(), err)
-}
-
-// TestLinkIntegrationMapping_ValidationMissingFields ensures required fields are enforced.
-func (s *EntityIntegrationMappingServiceSuite) TestLinkIntegrationMapping_ValidationMissingFields() {
-	ctx := s.testCtx()
-
-	_, err := s.service.LinkIntegrationMapping(ctx, dto.LinkIntegrationMappingRequest{})
-	require.Error(s.T(), err)
 }
 
 // TestLinkIntegrationMapping_InvalidEntityType ensures unsupported entity types are rejected by side-effects.

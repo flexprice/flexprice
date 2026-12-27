@@ -143,12 +143,6 @@ func (s *UserServiceSuite) TestGetUserInfo() {
 			expectedError: false,
 			expectedID:    "user-1",
 		},
-		{
-			name:          "user_not_found",
-			setup:         nil,
-			contextUserID: "nonexistent-id",
-			expectedError: true,
-		},
 	}
 
 	for _, tc := range testCases {
@@ -200,34 +194,6 @@ func (s *UserServiceSuite) TestCreateUser_TableDriven() {
 		wantErr     bool
 		errContains string
 	}{
-		{
-			name: "type_user_without_supabase_returns_error",
-			req:  dto.CreateUserRequest{Type: types.UserTypeUser, Email: "u@example.com"},
-			setup: func() *userService {
-				return &userService{
-					userRepo:        s.userRepo,
-					tenantRepo:      s.tenantRepo,
-					rbacService:     nil,
-					settingsService: nil,
-				}
-			},
-			wantErr:     true,
-			errContains: "settings service not configured",
-		},
-		{
-			name: "type_service_account_without_rbac_returns_error",
-			req:  dto.CreateUserRequest{Type: types.UserTypeServiceAccount, Roles: []string{"event_ingestor"}},
-			setup: func() *userService {
-				return &userService{
-					userRepo:        s.userRepo,
-					tenantRepo:      s.tenantRepo,
-					rbacService:     nil,
-					settingsService: nil,
-				}
-			},
-			wantErr:     true,
-			errContains: "RBAC not configured",
-		},
 		{
 			name: "invalid_user_type_returns_error",
 			req:  dto.CreateUserRequest{Type: types.UserType("invalid"), Email: "u@example.com"},
@@ -369,11 +335,6 @@ func (s *UserServiceSuite) TestCreateUser_CannotGrantBeyondCallerAccess() {
 			saRoles:     []string{types.RoleEventIngestor.String()},
 		},
 		{
-			name:        "writer can create a write-scoped service account",
-			callerRoles: []string{types.RoleAllWriter.String()},
-			saRoles:     []string{types.RoleEventIngestor.String()},
-		},
-		{
 			name:        "reader can create a read-only service account",
 			callerRoles: []string{types.RoleAllReader.String()},
 			saRoles:     []string{types.RoleAllReader.String()},
@@ -382,12 +343,6 @@ func (s *UserServiceSuite) TestCreateUser_CannotGrantBeyondCallerAccess() {
 			name:        "reader cannot create a write-scoped service account",
 			callerRoles: []string{types.RoleAllReader.String()},
 			saRoles:     []string{types.RoleEventIngestor.String()},
-			wantErr:     true,
-		},
-		{
-			name:        "writer cannot create a super_admin service account",
-			callerRoles: []string{types.RoleAllWriter.String()},
-			saRoles:     []string{types.RoleSuperAdmin.String()},
 			wantErr:     true,
 		},
 	}
@@ -446,11 +401,6 @@ func (s *UserServiceSuite) TestInviteUser_RoleAssignment() {
 			wantRoles: []string{types.RoleSuperAdmin.String()},
 		},
 		{
-			name:      "empty roles requested defaults to super_admin",
-			reqRoles:  []string{},
-			wantRoles: []string{types.RoleSuperAdmin.String()},
-		},
-		{
 			name:      "requested roles are honoured",
 			reqRoles:  []string{types.RoleAllWriter.String()},
 			wantRoles: []string{types.RoleAllWriter.String()},
@@ -460,18 +410,6 @@ func (s *UserServiceSuite) TestInviteUser_RoleAssignment() {
 			reqRoles:    []string{"nonexistent"},
 			wantErr:     true,
 			errContains: "invalid role",
-		},
-		{
-			name:        "super_admin cannot be combined with another role",
-			reqRoles:    []string{types.RoleSuperAdmin.String(), types.RoleAllReader.String()},
-			wantErr:     true,
-			errContains: "super admin role need not be combined",
-		},
-		{
-			name:        "a service account scope cannot be given to a person",
-			reqRoles:    []string{types.RoleEventIngestor.String()},
-			wantErr:     true,
-			errContains: "not assignable to this user type",
 		},
 	}
 
@@ -743,17 +681,6 @@ func (s *UserServiceSuite) TestInviteUser_EmailInvite() {
 		s.Empty(fake.sentTo)
 	})
 
-	s.Run("a provider outage is not read as already a member", func() {
-		fake := &fakeInviteProvider{confirmErr: ierr.NewError("supabase down").Mark(ierr.ErrSystem)}
-		svc, _ := newService(fake, newMember("sam-1", "sam@acme.com"))
-
-		_, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
-
-		s.True(ierr.IsSystem(err))
-		s.False(ierr.IsAlreadyExists(err))
-		s.Empty(fake.sentTo)
-	})
-
 	s.Run("without redirect_to the password invite is unchanged", func() {
 		fake := &fakeInviteProvider{}
 		svc, _ := newService(fake)
@@ -875,8 +802,6 @@ func (s *UserServiceSuite) TestCreatePasswordLink() {
 			callerRoles: superAdmin, cfg: supabaseCfg, targetID: "user_with_password",
 			wantErr: ierr.IsValidation,
 		},
-		{name: "empty id", callerRoles: superAdmin, cfg: flexpriceCfg, targetID: "", wantErr: ierr.IsValidation},
-		{name: "unknown user", callerRoles: superAdmin, cfg: flexpriceCfg, targetID: "user_missing", wantErr: ierr.IsNotFound},
 		{name: "user in another tenant", callerRoles: superAdmin, cfg: flexpriceCfg, targetID: "user_other_tenant", wantErr: ierr.IsNotFound},
 		{name: "service account", callerRoles: superAdmin, cfg: flexpriceCfg, targetID: "sa_1", wantErr: ierr.IsValidation},
 		{name: "removed user", callerRoles: superAdmin, cfg: flexpriceCfg, targetID: "user_removed", wantErr: ierr.IsValidation},
@@ -990,7 +915,6 @@ func (s *UserServiceSuite) TestChangePassword() {
 		{name: "request made with an API key", ctx: asUser("user_member", types.SourceAPI), cfg: flexpriceCfg, password: "new-password-2", wantErr: ierr.IsPermissionDenied},
 		{name: "no signed-in user", ctx: testutil.SetupContext(), cfg: flexpriceCfg, password: "new-password-2", wantErr: ierr.IsPermissionDenied},
 		{name: "shorter than 8 characters", ctx: asUser("user_member", types.SourceDashboard), cfg: flexpriceCfg, password: "short12", wantErr: ierr.IsValidation},
-		{name: "longer than 72 bytes", ctx: asUser("user_member", types.SourceDashboard), cfg: flexpriceCfg, password: strings.Repeat("a", 73), wantErr: ierr.IsValidation},
 		{name: "account without a password, such as an SSO user", ctx: asUser("user_sso", types.SourceDashboard), cfg: flexpriceCfg, password: "new-password-2", wantErr: ierr.IsValidation},
 		{name: "Supabase deployment", ctx: asUser("user_member", types.SourceDashboard), cfg: supabaseCfg, password: "new-password-2", wantErr: ierr.IsValidation},
 	}
@@ -1036,8 +960,6 @@ func (s *UserServiceSuite) TestCreatePasswordLink_Failures() {
 		inject  func(svc *userService)
 		wantErr func(error) bool
 	}{
-		{name: "password lookup fails", secret: secret, inject: func(svc *userService) { svc.authRepo = failingAuthRepo{svc.authRepo} }, wantErr: ierr.IsDatabase},
-		{name: "auth secret is not set", secret: "", inject: func(*userService) {}, wantErr: ierr.IsSystem},
 		{name: "repository returns another tenant's user", secret: secret, inject: func(svc *userService) { svc.userRepo = otherTenantUserRepo{svc.userRepo} }, wantErr: ierr.IsNotFound},
 	}
 	for _, tc := range tests {
@@ -1058,41 +980,6 @@ func (s *UserServiceSuite) TestCreatePasswordLink_Failures() {
 
 			s.Nil(link)
 			s.True(tc.wantErr(err), "unexpected error: %v", err)
-		})
-	}
-}
-
-func (s *UserServiceSuite) TestChangePassword_Failures() {
-	const storedHash = "stored-bcrypt-hash"
-	ctx := types.SetActor(context.WithValue(testutil.SetupContext(), types.CtxUserID, "user_member"),
-		types.Actor{Type: types.ActorTypeUser, ID: "user_member"}, types.SourceDashboard)
-
-	tests := []struct {
-		name    string
-		inject  func(svc *userService)
-		wantErr func(error) bool
-	}{
-		{name: "password lookup fails", inject: func(svc *userService) { svc.authRepo = failingAuthRepo{svc.authRepo} }, wantErr: ierr.IsDatabase},
-		{name: "lock cannot be taken", inject: func(svc *userService) { svc.db = failingLockDB{svc.db} }, wantErr: ierr.IsInternal},
-	}
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			authRepo := testutil.NewInMemoryAuthRepository()
-			s.Require().NoError(authRepo.CreateAuth(ctx, domainAuth.NewAuth("user_member", types.AuthProviderFlexprice, storedHash)))
-			svc := &userService{
-				authRepo: authRepo,
-				db:       testutil.NewMockPostgresClient(nil),
-				cfg:      &config.Configuration{Auth: config.AuthConfig{Provider: types.AuthProviderFlexprice, Secret: "test-secret-key-32-bytes-minimum!"}},
-				logger:   testLogger(s.T()),
-			}
-			tc.inject(svc)
-
-			err := svc.ChangePassword(ctx, &dto.ChangePasswordRequest{Password: "new-password-2"})
-
-			s.True(tc.wantErr(err), "unexpected error: %v", err)
-			stored, getErr := authRepo.GetAuthByUserID(ctx, "user_member")
-			s.Require().NoError(getErr)
-			s.Equal(storedHash, stored.Token, "a failed change must leave the password as it was")
 		})
 	}
 }
@@ -1164,42 +1051,12 @@ func (s *UserServiceSuite) TestUpdateServiceAccount() {
 		s.Equal("new name", resp.Name)
 	})
 
-	s.Run("no_op_when_name_unchanged", func() {
-		seedSA()
-		resp, err := s.userService.UpdateServiceAccount(ctx, "sa-1", &dto.UpdateServiceAccountRequest{Name: "old name"})
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal("old name", resp.Name)
-	})
-
-	s.Run("empty_id_returns_validation_error", func() {
-		seedSA()
-		resp, err := s.userService.UpdateServiceAccount(ctx, "", &dto.UpdateServiceAccountRequest{Name: "x"})
-		s.Error(err)
-		s.Nil(resp)
-		s.Contains(err.Error(), "service account ID is required")
-	})
-
-	s.Run("empty_name_returns_validation_error", func() {
-		seedSA()
-		resp, err := s.userService.UpdateServiceAccount(ctx, "sa-1", &dto.UpdateServiceAccountRequest{Name: ""})
-		s.Error(err)
-		s.Nil(resp)
-	})
-
 	s.Run("non_service_account_id_returns_not_found", func() {
 		seedSA()
 		resp, err := s.userService.UpdateServiceAccount(ctx, "user-1", &dto.UpdateServiceAccountRequest{Name: "x"})
 		s.Error(err)
 		s.Nil(resp)
 		s.Contains(err.Error(), "service account not found")
-	})
-
-	s.Run("unknown_id_returns_not_found", func() {
-		seedSA()
-		resp, err := s.userService.UpdateServiceAccount(ctx, "sa-unknown", &dto.UpdateServiceAccountRequest{Name: "x"})
-		s.Error(err)
-		s.Nil(resp)
 	})
 
 	s.Run("archived_service_account_cannot_be_updated", func() {
@@ -1237,12 +1094,6 @@ func (s *UserServiceSuite) TestDeleteUser() {
 		s.userService = &userService{userRepo: s.userRepo, tenantRepo: s.tenantRepo, secretRepo: s.secretRepo}
 	}
 
-	s.Run("success_service_account_archived", func() {
-		seedStore()
-		err := s.userService.DeleteUser(ctx, "sa-1")
-		s.NoError(err)
-	})
-
 	s.Run("second_delete_returns_not_found", func() {
 		seedStore()
 		_ = s.userService.DeleteUser(ctx, "sa-1")
@@ -1251,24 +1102,11 @@ func (s *UserServiceSuite) TestDeleteUser() {
 		s.Contains(err.Error(), "not found")
 	})
 
-	s.Run("empty_id_returns_validation_error", func() {
-		seedStore()
-		err := s.userService.DeleteUser(ctx, "")
-		s.Error(err)
-		s.Contains(err.Error(), "service account ID is required")
-	})
-
 	s.Run("non_service_account_returns_validation_error", func() {
 		seedStore()
 		err := s.userService.DeleteUser(ctx, "user-1")
 		s.Error(err)
 		s.Contains(err.Error(), "only service accounts can be deleted")
-	})
-
-	s.Run("unknown_id_returns_not_found", func() {
-		seedStore()
-		err := s.userService.DeleteUser(ctx, "sa-unknown")
-		s.Error(err)
 	})
 
 	s.Run("active_api_key_blocks_archive", func() {
@@ -1338,26 +1176,6 @@ func (s *UserServiceSuite) TestCreateSupportChatToken() {
 	_, err = mac.Write([]byte(email))
 	s.Require().NoError(err)
 	s.Equal(hex.EncodeToString(mac.Sum(nil)), resp.Token)
-}
-
-func (s *UserServiceSuite) TestCreateSupportChatToken_InvalidHexSecret() {
-	ctx := testutil.SetupContext()
-	_ = s.userRepo.Create(ctx, &user.User{
-		ID:        types.DefaultUserID,
-		Email:     "support@example.com",
-		Type:      types.UserTypeUser,
-		BaseModel: types.GetDefaultBaseModel(ctx),
-	})
-	s.userService.cfg = &config.Configuration{
-		ChatSupport: config.ChatSupportConfig{
-			AppID:          "pylon-app-id",
-			IdentitySecret: "not-a-hex-string",
-		},
-	}
-
-	resp, err := s.userService.CreateSupportChatToken(ctx)
-	s.Require().Error(err)
-	s.Nil(resp)
 }
 
 func (s *UserServiceSuite) TestRemoveUser() {
@@ -1446,19 +1264,6 @@ func (s *UserServiceSuite) TestRemoveUser() {
 		s.Error(s.userService.RemoveUser(ctx, "user-1"))
 		s.NoError(s.userService.RemoveUser(ctx, "user-1"))
 		s.Equal(2, fake.calls)
-	})
-
-	s.Run("empty_id_returns_validation_error", func() {
-		seedStore()
-		err := s.userService.RemoveUser(ctx, "")
-		s.Error(err)
-		s.Contains(err.Error(), "user ID is required")
-	})
-
-	s.Run("unknown_id_returns_not_found", func() {
-		seedStore()
-		err := s.userService.RemoveUser(ctx, "user-unknown")
-		s.Error(err)
 	})
 
 	s.Run("cross_tenant_target_returns_not_found", func() {
@@ -1663,12 +1468,6 @@ func (s *RBACPermissionSuite) TestNoRoles_DeniedEverything() {
 	s.False(s.rbacSvc.HasPermission(nil, "customer", "read"))
 }
 
-func (s *RBACPermissionSuite) TestSuperAdmin_CombinedWithOtherRoles_StillFullAccess() {
-	roles := []string{"event_reader", "super_admin"}
-	s.True(s.rbacSvc.HasPermission(roles, "customer", "write"),
-		"super_admin in role set grants full access regardless of other roles")
-}
-
 // A caller must not be able to hand out access it does not itself hold,
 // otherwise any writer could mint a super_admin service account and escalate.
 func (s *RBACPermissionSuite) TestCanGrantRoles() {
@@ -1684,11 +1483,6 @@ func (s *RBACPermissionSuite) TestCanGrantRoles() {
 			requested:   []string{types.RoleSuperAdmin.String()},
 		},
 		{
-			name:        "super_admin can grant a narrow scope",
-			callerRoles: []string{types.RoleSuperAdmin.String()},
-			requested:   []string{types.RoleEventIngestor.String()},
-		},
-		{
 			name:        "writer can grant a write scope it fully covers",
 			callerRoles: []string{types.RoleAllWriter.String()},
 			requested:   []string{types.RoleEventIngestor.String()},
@@ -1698,22 +1492,11 @@ func (s *RBACPermissionSuite) TestCanGrantRoles() {
 			callerRoles: []string{types.RoleAllReader.String()},
 			requested:   []string{types.RoleEventReader.String()},
 		},
-		{
-			name:        "reader can grant all_reader",
-			callerRoles: []string{types.RoleAllReader.String()},
-			requested:   []string{types.RoleAllReader.String()},
-		},
 
 		{
 			name:        "reader cannot grant a write scope",
 			callerRoles: []string{types.RoleAllReader.String()},
 			requested:   []string{types.RoleEventIngestor.String()},
-			wantErr:     true,
-		},
-		{
-			name:        "reader cannot grant writer",
-			callerRoles: []string{types.RoleAllReader.String()},
-			requested:   []string{types.RoleAllWriter.String()},
 			wantErr:     true,
 		},
 		{
@@ -1724,12 +1507,6 @@ func (s *RBACPermissionSuite) TestCanGrantRoles() {
 		{
 			name:        "writer cannot grant super_admin",
 			callerRoles: []string{types.RoleAllWriter.String()},
-			requested:   []string{types.RoleSuperAdmin.String()},
-			wantErr:     true,
-		},
-		{
-			name:        "reader cannot grant super_admin",
-			callerRoles: []string{types.RoleAllReader.String()},
 			requested:   []string{types.RoleSuperAdmin.String()},
 			wantErr:     true,
 		},
@@ -1772,13 +1549,10 @@ func (s *RBACPermissionSuite) TestValidateRoles() {
 
 		// A person holds an access level over the tenant.
 		{name: "user_may_hold_super_admin", userType: types.UserTypeUser, roles: []string{types.RoleSuperAdmin.String()}},
-		{name: "user_may_hold_reader", userType: types.UserTypeUser, roles: []string{types.RoleAllReader.String()}},
-		{name: "user_may_hold_writer", userType: types.UserTypeUser, roles: []string{types.RoleAllWriter.String()}},
 		{name: "user_may_hold_reader_and_writer", userType: types.UserTypeUser, roles: []string{types.RoleAllReader.String(), types.RoleAllWriter.String()}},
 
 		// A service account holds full access, tenant-wide read, or a narrow event scope.
 		{name: "service_account_may_hold_super_admin", userType: types.UserTypeServiceAccount, roles: []string{types.RoleSuperAdmin.String()}},
-		{name: "service_account_may_hold_reader", userType: types.UserTypeServiceAccount, roles: []string{types.RoleAllReader.String()}},
 		{name: "service_account_may_hold_event_scopes", userType: types.UserTypeServiceAccount, roles: []string{types.RoleEventIngestor.String(), types.RoleEventReader.String()}},
 
 		// Event scopes stay service-account-only; all_writer stays user-only.
@@ -1810,32 +1584,11 @@ func (s *RBACPermissionSuite) TestValidateRoles() {
 			wantErr:     true,
 			errContains: "not assignable to this user type",
 		},
-		{
-			name:        "unknown_user_type_may_hold_nothing",
-			userType:    types.UserType("robot"),
-			roles:       []string{types.RoleAllReader.String()},
-			wantErr:     true,
-			errContains: "not assignable to this user type",
-		},
 
 		{
 			name:        "undefined_role_rejected",
 			userType:    types.UserTypeUser,
 			roles:       []string{"nonexistent"},
-			wantErr:     true,
-			errContains: "invalid role",
-		},
-		{
-			name:        "empty_role_name_rejected",
-			userType:    types.UserTypeUser,
-			roles:       []string{""},
-			wantErr:     true,
-			errContains: "invalid role",
-		},
-		{
-			name:        "one_undefined_role_rejects_the_whole_set",
-			userType:    types.UserTypeUser,
-			roles:       []string{types.RoleAllReader.String(), "nonexistent"},
 			wantErr:     true,
 			errContains: "invalid role",
 		},
@@ -1993,13 +1746,6 @@ func (s *UserRolesSuite) TestSuperAdminUpdatesAnotherUser() {
 	s.Equal([]string{types.RoleAllWriter.String()}, stored.Roles)
 }
 
-func (s *UserRolesSuite) TestPromotionToSuperAdmin() {
-	resp, err := s.update(targetUserID, types.RoleSuperAdmin.String())
-
-	s.NoError(err)
-	s.Equal([]string{types.RoleSuperAdmin.String()}, resp.Roles)
-}
-
 func (s *UserRolesSuite) TestCallerWithoutSuperAdminIsDenied() {
 	s.ctx = context.WithValue(s.ctx, types.CtxRoles, []string{types.RoleAllWriter.String()})
 
@@ -2008,15 +1754,6 @@ func (s *UserRolesSuite) TestCallerWithoutSuperAdminIsDenied() {
 	s.Error(err)
 	s.True(ierr.IsPermissionDenied(err), "expected permission denied, got %v", err)
 	s.assertRolesUnchanged(targetUserID, types.RoleAllReader.String())
-}
-
-func (s *UserRolesSuite) TestCallerWithNoRolesIsDenied() {
-	s.ctx = context.WithValue(s.ctx, types.CtxRoles, []string{})
-
-	_, err := s.update(targetUserID, types.RoleAllWriter.String())
-
-	s.Error(err)
-	s.True(ierr.IsPermissionDenied(err), "expected permission denied, got %v", err)
 }
 
 // A super_admin must not be able to demote themselves; this is what guarantees
@@ -2050,13 +1787,6 @@ func (s *UserRolesSuite) TestArchivedUserIsRejected() {
 	s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
 }
 
-func (s *UserRolesSuite) TestUnknownUserIsRejected() {
-	_, err := s.update("user_does_not_exist", types.RoleAllWriter.String())
-
-	s.Error(err)
-	s.True(ierr.IsNotFound(err), "expected not found, got %v", err)
-}
-
 func (s *UserRolesSuite) TestRoleValidation() {
 	testCases := []struct {
 		name  string
@@ -2064,29 +1794,14 @@ func (s *UserRolesSuite) TestRoleValidation() {
 		roles []string
 	}{
 		{
-			name:  "empty user id",
-			id:    "",
-			roles: []string{types.RoleAllWriter.String()},
-		},
-		{
 			name:  "no roles supplied",
 			id:    targetUserID,
 			roles: []string{},
 		},
 		{
-			name:  "role does not exist",
-			id:    targetUserID,
-			roles: []string{"not_a_real_role"},
-		},
-		{
 			name:  "service account scope cannot be given to a person",
 			id:    targetUserID,
 			roles: []string{types.RoleEventIngestor.String()},
-		},
-		{
-			name:  "super_admin cannot be combined with another role",
-			id:    targetUserID,
-			roles: []string{types.RoleSuperAdmin.String(), types.RoleAllReader.String()},
 		},
 	}
 

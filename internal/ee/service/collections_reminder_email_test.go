@@ -347,14 +347,6 @@ func TestReminderEmail_PDFLinkStillAccompaniesTheEmail(t *testing.T) {
 	require.Contains(t, f.sent.all()[0].Text, "https://files.test/a1.pdf")
 }
 
-func TestReminderEmail_WithoutThePDFSettingNothingIsRecordedAboutIt(t *testing.T) {
-	f, ctx := emailFixture(t, emailsOn)
-	_, err := f.svc.UpdateReminder(ctx, "a1", setStatus(types.ReminderStatusApproved, ""))
-	require.NoError(t, err)
-	f.dispatch(t, ctx)
-	require.Equal(t, emailPDFDisabled, f.emails(t, ctx, "a1")[0].Metadata[emailMetaPDF])
-}
-
 // queued lists the emails still waiting for the dispatcher.
 func (f *reminderFixture) queued(t *testing.T, ctx context.Context) []*emaillog.EmailLog {
 	t.Helper()

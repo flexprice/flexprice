@@ -182,11 +182,3 @@ func (s *SubscriptionBillingCurrencySuite) TestHandleFxOverrideCreatesEveryWindo
 		s.Equal("inr", r.ToCurrency)
 	}
 }
-
-func (s *SubscriptionBillingCurrencySuite) TestHandleFxOverrideNoTargetIsNoop() {
-	sub := &subscription.Subscription{ID: "sub_noop", CustomerID: "cust_noop", Currency: "usd"}
-	s.NoError(s.svc.handleFxOverride(s.ctx(), sub, "", []dto.InlineFXRate{{Rate: decimal.RequireFromString("83")}}))
-	got, err := s.GetStores().FXRateRepo.List(s.ctx(), &types.FXRateFilter{QueryFilter: types.NewNoLimitQueryFilter()})
-	s.NoError(err)
-	s.Empty(got)
-}

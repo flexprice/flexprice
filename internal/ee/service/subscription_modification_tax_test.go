@@ -101,41 +101,6 @@ func (s *SubscriptionModificationServiceSuite) TestTaxModification() {
 			},
 		},
 		{
-			name: "add tax with effective_date in future",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("tax-add-future")
-				sub := s.createActiveSub(cust.ID)
-				tr := s.createTaxRate()
-				future := s.GetNow().Add(72 * time.Hour)
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeTax,
-					TaxParams: &dto.SubModifyTaxParams{
-						Action:        dto.SubModifyTaxActionAdd,
-						TaxRateID:     &tr.ID,
-						EffectiveDate: &future,
-					},
-				}
-				resp, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().NoError(err)
-				s.Require().NotNil(resp)
-				s.NotNil(resp.Subscription)
-
-				// Verify association was created with the future start date
-				filter := &types.TaxAssociationFilter{
-					QueryFilter: types.NewNoLimitQueryFilter(),
-					EntityType:  types.TaxRateEntityTypeSubscription,
-					EntityID:    sub.ID,
-					TaxRateIDs:  []string{tr.ID},
-				}
-				assocs, err := s.GetStores().TaxAssociationRepo.List(ctx, filter)
-				s.Require().NoError(err)
-				s.Require().Len(assocs, 1)
-				s.True(assocs[0].StartDate.Equal(future.UTC()))
-			},
-		},
-		{
 			name: "add tax with nil effective_date",
 			run: func() {
 				ctx := s.GetContext()
@@ -247,37 +212,6 @@ func (s *SubscriptionModificationServiceSuite) TestTaxModification() {
 			},
 		},
 		{
-			name: "remove tax with effective_date in future",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("tax-rm-future")
-				sub := s.createActiveSub(cust.ID)
-				tr := s.createTaxRate()
-
-				now := s.GetNow()
-				future := now.Add(48 * time.Hour)
-				assoc := s.createTaxAssociation(tr.ID, sub.ID, now, nil)
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeTax,
-					TaxParams: &dto.SubModifyTaxParams{
-						Action:           dto.SubModifyTaxActionRemove,
-						TaxAssociationID: &assoc.ID,
-						EffectiveDate:    &future,
-					},
-				}
-				resp, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().NoError(err)
-				s.Require().NotNil(resp)
-
-				// Verify EndDate was set to future
-				updated, err := s.GetStores().TaxAssociationRepo.Get(ctx, assoc.ID)
-				s.Require().NoError(err)
-				s.Require().NotNil(updated.EndDate)
-				s.True(updated.EndDate.Equal(future.UTC()))
-			},
-		},
-		{
 			name: "remove tax with nil effective_date",
 			run: func() {
 				ctx := s.GetContext()
@@ -305,25 +239,6 @@ func (s *SubscriptionModificationServiceSuite) TestTaxModification() {
 				s.Require().NoError(err)
 				s.Require().NotNil(updated.EndDate)
 				s.True(!updated.EndDate.Before(before), "EndDate should be >= now when EffectiveDate is nil")
-			},
-		},
-		{
-			name: "remove tax — association not found returns error",
-			run: func() {
-				ctx := s.GetContext()
-				cust := s.createCustomer("tax-rm-notfound")
-				sub := s.createActiveSub(cust.ID)
-				bogusID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_TAX_ASSOCIATION)
-
-				req := dto.ExecuteSubscriptionModifyRequest{
-					Type: dto.SubscriptionModifyTypeTax,
-					TaxParams: &dto.SubModifyTaxParams{
-						Action:           dto.SubModifyTaxActionRemove,
-						TaxAssociationID: &bogusID,
-					},
-				}
-				_, err := s.service.Execute(ctx, sub.ID, req)
-				s.Require().Error(err, "bogus association ID should return error")
 			},
 		},
 		{

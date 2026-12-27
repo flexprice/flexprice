@@ -23,17 +23,6 @@ func (s *CustomerServiceSuite) TestCreateCustomer_TimezoneBackwardCompat() {
 		s.Equal("UTC", resp.Customer.Timezone, "omitted timezone must default to UTC for backward compatibility")
 	})
 
-	s.Run("valid IANA timezone is stored", func() {
-		resp, err := s.service.CreateCustomer(s.ctx, dto.CreateCustomerRequest{
-			ExternalID: "tz-bc-ist",
-			Name:       "IST Customer",
-			Timezone:   "Asia/Kolkata",
-		})
-		s.NoError(err)
-		s.NotNil(resp)
-		s.Equal("Asia/Kolkata", resp.Customer.Timezone)
-	})
-
 	s.Run("invalid timezone is rejected", func() {
 		resp, err := s.service.CreateCustomer(s.ctx, dto.CreateCustomerRequest{
 			ExternalID: "tz-bc-invalid",

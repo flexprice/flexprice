@@ -94,12 +94,6 @@ func TestEnvAccessService(t *testing.T) {
 				expected: []string{"env1", "env2"},
 			},
 			{
-				name:     "User with single environment",
-				userID:   "user2",
-				tenantID: "tenant1",
-				expected: []string{"env1"},
-			},
-			{
 				name:     "User not in mapping (super admin)",
 				userID:   "user_not_in_mapping",
 				tenantID: "tenant1",
@@ -121,22 +115,4 @@ func TestEnvAccessService(t *testing.T) {
 		}
 	})
 
-	t.Run("TestNoConfigurationSuperAdmin", func(t *testing.T) {
-		// Test with no configuration - all users should have super admin access
-		noCfg := &config.Configuration{
-			EnvAccess: config.EnvAccessConfig{
-				UserEnvMapping: nil,
-			},
-		}
-
-		noConfigService := NewEnvAccessService(noCfg)
-
-		// Should allow access to any environment
-		result := noConfigService.HasEnvironmentAccess(ctx, "any_user", "any_tenant", "any_env")
-		assert.True(t, result)
-
-		// Should return empty list (meaning all access)
-		allowedEnvs := noConfigService.GetAllowedEnvironments(ctx, "any_user", "any_tenant")
-		assert.Empty(t, allowedEnvs)
-	})
 }

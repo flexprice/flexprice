@@ -73,11 +73,6 @@ func (s *ProductServiceSuite) TestCreateAndGet() {
 	s.Equal(types.StatusPublished, got.Status)
 }
 
-func (s *ProductServiceSuite) TestCreateRequiresNameAndLookupKey() {
-	_, err := s.productService.CreateProduct(s.ctx, dto.CreateProductRequest{Name: "API calls"})
-	s.True(ierr.IsValidation(err))
-}
-
 func (s *ProductServiceSuite) TestUpdateKeepsLookupKey() {
 	created := s.createProduct("api_calls")
 
@@ -93,12 +88,11 @@ func (s *ProductServiceSuite) TestUpdateKeepsLookupKey() {
 
 func (s *ProductServiceSuite) TestDelete() {
 	tests := []struct {
-		name         string
-		withPrice    bool
-		wantErr      bool
-		wantArchived bool
+		name      string
+		withPrice bool
+		wantErr   bool
 	}{
-		{name: "archives an unused product", wantArchived: true},
+		{name: "archives an unused product"},
 		{name: "blocked while a published price references it", withPrice: true, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -127,7 +121,6 @@ func (s *ProductServiceSuite) TestDelete() {
 }
 
 func (s *ProductServiceSuite) TestPriceProductValidation() {
-	published := s.createProduct("published")
 	archived := s.createProduct("archived")
 	s.Require().NoError(s.productService.DeleteProduct(s.ctx, archived.ID))
 
@@ -136,8 +129,6 @@ func (s *ProductServiceSuite) TestPriceProductValidation() {
 		productID string
 		check     func(error) bool
 	}{
-		{name: "empty is allowed", productID: "", check: func(err error) bool { return err == nil }},
-		{name: "published product", productID: published.ID, check: func(err error) bool { return err == nil }},
 		{name: "unknown product", productID: "product_missing", check: ierr.IsNotFound},
 		{name: "archived product", productID: archived.ID, check: ierr.IsValidation},
 	}

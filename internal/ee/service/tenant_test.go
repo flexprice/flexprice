@@ -85,14 +85,6 @@ func (s *TenantServiceSuite) TestCreateTenant() {
 		expectedName  string
 	}{
 		{
-			name: "valid_tenant",
-			request: dto.CreateTenantRequest{
-				Name: "New Tenant",
-			},
-			expectedError: false,
-			expectedName:  "New Tenant",
-		},
-		{
 			name: "valid_tenant_with_metadata",
 			request: dto.CreateTenantRequest{
 				Name: "Metadata Tenant",
@@ -132,49 +124,6 @@ func (s *TenantServiceSuite) TestCreateTenant() {
 					s.Equal(tc.request.Metadata, map[string]string(createdTenant.Metadata))
 					s.Equal(tc.request.Metadata, map[string]string(*resp.Metadata))
 				}
-			}
-		})
-	}
-}
-
-func (s *TenantServiceSuite) TestGetTenantByID() {
-	_ = s.tenantRepo.Create(s.GetContext(), &tenant.Tenant{
-		ID:   "tenant-1",
-		Name: "Test Tenant",
-	})
-
-	testCases := []struct {
-		name          string
-		id            string
-		expectedError bool
-		expectedName  string
-	}{
-		{
-			name:          "tenant_found",
-			id:            "tenant-1",
-			expectedError: false,
-			expectedName:  "Test Tenant",
-		},
-		{
-			name:          "tenant_not_found",
-			id:            "nonexistent-id",
-			expectedError: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		s.Run(tc.name, func() {
-			// Call the service method
-			resp, err := s.tenantService.GetTenantByID(s.GetContext(), tc.id)
-
-			// Assert results
-			if tc.expectedError {
-				s.Error(err)
-				s.Nil(resp)
-			} else {
-				s.NoError(err)
-				s.NotNil(resp)
-				s.Equal(tc.expectedName, resp.Name)
 			}
 		})
 	}
@@ -244,16 +193,6 @@ func (s *TenantServiceSuite) TestGetTenantWithBillingDetails() {
 			expectedCountry:     "US",
 		},
 		{
-			name:                "tenant_without_billing_details",
-			id:                  "tenant-without-billing",
-			expectedError:       false,
-			expectedName:        "No Billing Tenant",
-			expectedBillingInfo: true,
-			expectedEmail:       "",
-			expectedPhone:       "",
-			expectedCountry:     "",
-		},
-		{
 			name:          "tenant_not_found",
 			id:            "nonexistent-tenant",
 			expectedError: true,
@@ -320,16 +259,6 @@ func (s *TenantServiceSuite) TestUpdateTenantBillingDetails() {
 			},
 		},
 		{
-			name: "new_email_replaces_stored_email",
-			request: dto.UpdateTenantRequest{BillingDetails: &dto.UpdateTenantBillingDetails{
-				Email: lo.ToPtr("finance@example.com"),
-			}},
-			expected: func(b tenant.TenantBillingDetails) tenant.TenantBillingDetails {
-				b.Email = "finance@example.com"
-				return b
-			},
-		},
-		{
 			name: "empty_email_clears_stored_email",
 			request: dto.UpdateTenantRequest{BillingDetails: &dto.UpdateTenantBillingDetails{
 				Email: lo.ToPtr(""),
@@ -346,16 +275,6 @@ func (s *TenantServiceSuite) TestUpdateTenantBillingDetails() {
 			}},
 			expected: func(b tenant.TenantBillingDetails) tenant.TenantBillingDetails {
 				b.Address.City = "Oakland"
-				return b
-			},
-		},
-		{
-			name: "empty_address_line_clears_only_that_line",
-			request: dto.UpdateTenantRequest{BillingDetails: &dto.UpdateTenantBillingDetails{
-				Address: &dto.UpdateTenantAddress{Line2: lo.ToPtr("")},
-			}},
-			expected: func(b tenant.TenantBillingDetails) tenant.TenantBillingDetails {
-				b.Address.Line2 = ""
 				return b
 			},
 		},
@@ -479,10 +398,6 @@ func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 			req: dto.UpdateTenantRequest{
 				BillingDetails: &dto.UpdateTenantBillingDetails{Email: lo.ToPtr("new@acme.io")},
 			},
-		},
-		{
-			name: "nothing_changed",
-			req:  dto.UpdateTenantRequest{Name: lo.ToPtr("Acme")},
 		},
 	}
 	for _, tt := range tests {

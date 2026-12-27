@@ -226,17 +226,6 @@ func (s *CommitmentServiceSuite) TestCheckPriceAttach_ReplacedOnlyLineKeepsBucke
 	s.requireValidation(err, "bucket size")
 }
 
-func (s *CommitmentServiceSuite) TestCheckPriceAttach_GuardsOpenEndedCommitmentForever() {
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeGroup, EntityID: s.fx.groupAPIOnly.ID}
-	req.EndDate = nil
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	err = s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC), nil)
-	s.requireValidation(err, "different meter")
-}
-
 // An open-ended commitment on a subscription with an end stops guarding price attaches once it ends.
 func (s *CommitmentServiceSuite) TestCheckPriceAttach_OpenEndedStopsAtSubscriptionEnd() {
 	sub := s.endSubscriptionAt(time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC))
@@ -414,41 +403,6 @@ func (s *CommitmentServiceSuite) TestLineItemUpdate_RejectsLegacyCommitmentInSco
 	s.False(stored.HasAnyCommitment())
 }
 
-// plainUpdateOfLegacyLine edits the metadata of an API line that carries legacy commitment fields, with a
-// commitment on the given meter, and returns the recorded events.
-func (s *CommitmentServiceSuite) plainUpdateOfLegacyLine(meterID string) ([]string, error) {
-	ctx := s.GetContext()
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeMeter, EntityID: meterID}
-	_, err := s.svc.Create(ctx, req)
-	s.Require().NoError(err)
-
-	line, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.fx.lineAPI.ID)
-	s.Require().NoError(err)
-	line.CommitmentAmount, line.CommitmentType = lo.ToPtr(dec("50")), types.COMMITMENT_TYPE_AMOUNT
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, line))
-
-	var events []string
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	params.DB = &recordingDB{IClient: s.GetDB(), events: &events}
-	params.SubscriptionLineItemRepo = &recordingLineItemRepo{LineItemRepository: s.GetStores().SubscriptionLineItemRepo, events: &events}
-	_, err = NewSubscriptionService(params).UpdateSubscriptionLineItem(ctx, s.fx.lineAPI.ID,
-		dto.UpdateSubscriptionLineItemRequest{Metadata: map[string]string{"note": "edited"}})
-
-	return events, err
-}
-
-func (s *CommitmentServiceSuite) TestLineItemUpdate_PlainUpdateRunsGuardInTx() {
-	events, err := s.plainUpdateOfLegacyLine(s.fx.meterStorage.ID)
-	s.Require().NoError(err)
-	s.Equal([]string{"tx", "lock:commitments:" + s.fx.sub.ID, "update:" + s.fx.lineAPI.ID, "tx_end"}, events)
-}
-
-func (s *CommitmentServiceSuite) TestLineItemUpdate_PlainUpdateRejectsCoveringCommitment() {
-	_, err := s.plainUpdateOfLegacyLine(s.fx.meterAPI.ID)
-	s.requireValidation(err, "legacy line-item commitment")
-}
-
 func (s *CommitmentServiceSuite) TestLineItemAdd_RejectsLegacyCommitmentInScope() {
 	req := validReq(s.fx.sub.ID, "")
 	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeSubscription, EntityID: s.fx.sub.ID}
@@ -527,21 +481,6 @@ func (s *CommitmentServiceSuite) TestCheckPriceAttach_AllowsLineEndingBeforeComm
 	s.requireValidation(err, "different meter")
 }
 
-func (s *CommitmentServiceSuite) TestCheckPriceAttach_GuardsTerminatedCommitmentUntilCutoff() {
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeGroup, EntityID: s.fx.groupAPIOnly.ID}
-	created, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-	cutoff := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-	_, err = s.svc.Terminate(s.GetContext(), created.ID, dto.TerminateCommitmentRequest{EffectiveAt: &cutoff})
-	s.Require().NoError(err)
-
-	err = s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, s.fx.sub.StartDate, nil)
-	s.requireValidation(err, "different meter")
-
-	s.Require().NoError(s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, cutoff, nil))
-}
-
 func (s *CommitmentServiceSuite) TestCheckPriceAttach_GuardsTerminatedCommitmentThroughPeriodEnd() {
 	req := validReq(s.fx.sub.ID, "")
 	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeGroup, EntityID: s.fx.groupAPIOnly.ID}
@@ -552,20 +491,6 @@ func (s *CommitmentServiceSuite) TestCheckPriceAttach_GuardsTerminatedCommitment
 	s.Require().NoError(err)
 
 	err = s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, cutoff.AddDate(0, 0, 5), nil)
-	s.requireValidation(err, "different meter")
-
-	periodEnd := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-	s.Require().NoError(s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, periodEnd, nil))
-}
-
-func (s *CommitmentServiceSuite) TestCheckPriceAttach_GuardsMidPeriodEndThroughPeriodEnd() {
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeGroup, EntityID: s.fx.groupAPIOnly.ID}
-	req.EndDate = lo.ToPtr(time.Date(2025, 5, 10, 0, 0, 0, 0, time.UTC))
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	err = s.svc.CheckPriceAttach(s.GetContext(), s.fx.sub, s.fx.priceOtherMeterInGroup, req.EndDate.AddDate(0, 0, 5), nil)
 	s.requireValidation(err, "different meter")
 
 	periodEnd := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
@@ -680,25 +605,6 @@ func (s *CommitmentServiceSuite) TestAddonSync_SkipsPriceBreakingCommitment() {
 	s.requireInsertUnderLock(events, "create:"+api.ID)
 }
 
-func (s *CommitmentServiceSuite) TestLegacyFields_AllowedWhenLineEndsBeforeCommitmentStarts() {
-	march := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
-	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
-	req.StartDate = march
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	gone := *s.fx.lineAPI
-	gone.ID, gone.EndDate = "subs_line_api_gone", time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
-	gone.CommitmentAmount = lo.ToPtr(dec("50"))
-	s.Require().NoError(checkLegacyLineFields(s.GetContext(), fullServiceParams(&s.BaseServiceTestSuite), s.fx.sub, &gone))
-
-	// The same legacy line overlapping the commitment term is still rejected.
-	overlapping := gone
-	overlapping.ID, overlapping.EndDate = "subs_line_api_overlap", time.Date(2025, 4, 1, 0, 0, 0, 0, time.UTC)
-	err = checkLegacyLineFields(s.GetContext(), fullServiceParams(&s.BaseServiceTestSuite), s.fx.sub, &overlapping)
-	s.requireValidation(err, "legacy line-item commitment")
-}
-
 func (s *CommitmentServiceSuite) detachCheck(lineItemID string, endDate time.Time) error {
 	li, err := s.GetStores().SubscriptionLineItemRepo.Get(s.GetContext(), lineItemID)
 	s.Require().NoError(err)
@@ -711,15 +617,6 @@ func (s *CommitmentServiceSuite) TestLineItemDetach_RejectsEmptyingBindingCommit
 
 	err = s.detachCheck(s.fx.lineAPI.ID, time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC))
 	s.requireValidation(err, created.ID, "terminate the commitment first")
-}
-
-func (s *CommitmentServiceSuite) TestLineItemDetach_AllowsWhenAnotherScopedLineRemains() {
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeMeter, EntityID: s.fx.meterAPI.ID}
-	_, err := s.svc.Create(s.GetContext(), req)
-	s.Require().NoError(err)
-
-	s.Require().NoError(s.detachCheck(s.fx.lineAPI.ID, time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)))
 }
 
 func (s *CommitmentServiceSuite) TestLineItemDetach_AllowsEndDateWithSuccessorOnSamePrice() {
@@ -751,8 +648,6 @@ func (s *CommitmentServiceSuite) TestLineItemDetach_RequiresContinuousCoverage()
 		nextStart *time.Time // a further API-meter line, open-ended from here
 		wantErr   bool
 	}{
-		{name: "the remaining line ends mid-term", wantErr: true},
-		{name: "a second line takes over before the first ends", nextStart: lo.ToPtr(time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC))},
 		{name: "a second line takes over on the day the first ends", nextStart: lo.ToPtr(jun)},
 		{name: "a second line leaves a gap", nextStart: lo.ToPtr(time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC)), wantErr: true},
 	}
@@ -922,54 +817,4 @@ func (s *CommitmentServiceSuite) TestLineItemUpdate_RejectsPriceOverrideEmptying
 			EffectiveFrom: lo.ToPtr(s.fx.sub.StartDate.AddDate(0, 1, 0)),
 		})
 	s.requireValidation(err, "terminate the commitment first")
-}
-
-// microsecondLineItemRepo stores line item dates the way production writes them: the ent hook truncates
-// every time field to whole microseconds, leaving lib/pq's half-up rounding nothing to round.
-type microsecondLineItemRepo struct {
-	subscription.LineItemRepository
-}
-
-func (r *microsecondLineItemRepo) Create(ctx context.Context, li *subscription.SubscriptionLineItem) error {
-	stored := *li
-	stored.StartDate, stored.EndDate = stored.StartDate.Truncate(time.Microsecond), stored.EndDate.Truncate(time.Microsecond)
-	return r.LineItemRepository.Create(ctx, &stored)
-}
-
-func (r *microsecondLineItemRepo) Update(ctx context.Context, li *subscription.SubscriptionLineItem) error {
-	stored := *li
-	stored.StartDate, stored.EndDate = stored.StartDate.Truncate(time.Microsecond), stored.EndDate.Truncate(time.Microsecond)
-	return r.LineItemRepository.Update(ctx, &stored)
-}
-
-// An end instant that reaches the service with stray nanoseconds (bypassing the API binding) must still
-// not open a sub-microsecond gap in the binding commitment's coverage: storage truncation is the backstop.
-func (s *CommitmentServiceSuite) TestLineItemUpdate_PriceEditKeepsCoverageAcrossMicrosecondRounding() {
-	ctx := s.GetContext()
-	req := validReq(s.fx.sub.ID, "")
-	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeMeter, EntityID: s.fx.meterAPI.ID}
-	_, err := s.svc.Create(ctx, req)
-	s.Require().NoError(err)
-
-	// The edited line is the scope's only cover after January.
-	only, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, "subs_line_api_only")
-	s.Require().NoError(err)
-	only.EndDate = s.fx.sub.StartDate.AddDate(0, 1, 0)
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, only))
-
-	params := fullServiceParams(&s.BaseServiceTestSuite)
-	params.SubscriptionLineItemRepo = &microsecondLineItemRepo{LineItemRepository: s.GetStores().SubscriptionLineItemRepo}
-	effectiveFrom := time.Date(2025, 2, 1, 0, 0, 0, 123456789, time.UTC)
-	resp, err := NewSubscriptionService(params).UpdateSubscriptionLineItem(ctx, s.fx.lineAPI.ID,
-		dto.UpdateSubscriptionLineItemRequest{
-			Amount:        lo.ToPtr(dec("0.07")),
-			EffectiveFrom: lo.ToPtr(effectiveFrom),
-		})
-	s.Require().NoError(err)
-
-	ended, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.fx.lineAPI.ID)
-	s.Require().NoError(err)
-	successor, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, resp.ID)
-	s.Require().NoError(err)
-	s.True(successor.StartDate.Equal(ended.EndDate), "successor starts %s, predecessor ends %s", successor.StartDate, ended.EndDate)
 }

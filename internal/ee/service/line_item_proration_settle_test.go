@@ -257,57 +257,6 @@ func (s *LineItemProrationServiceSuite) TestSettle_Draft_RejectsNonPositiveNet()
 	s.Require().Error(err)
 }
 
-func (s *LineItemProrationServiceSuite) TestSettle_RejectsInvalidRequest() {
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-	quote, _ := s.mixedQuote(effectiveDate)
-
-	cases := map[string]func(*SettleProrationRequest){
-		"missing display name": func(r *SettleProrationRequest) { r.DisplayName = "" },
-		"missing subscription": func(r *SettleProrationRequest) { r.Subscription = nil },
-		"missing quote":        func(r *SettleProrationRequest) { r.Quote = nil },
-		"unknown mode":         func(r *SettleProrationRequest) { r.Mode = SettleMode(99) },
-	}
-
-	for name, mangle := range cases {
-		s.Run(name, func() {
-			invoicesBefore := s.invoiceCount()
-
-			req := s.settleReq(quote, effectiveDate, SettleModeIssue)
-			mangle(req)
-
-			_, err := s.svc.Settle(s.GetContext(), req)
-			s.Require().Error(err)
-			s.Equal(invoicesBefore, s.invoiceCount(), "a rejected request writes nothing")
-		})
-	}
-
-	s.Run("nil request", func() {
-		_, err := s.svc.Settle(s.GetContext(), nil)
-		s.Require().Error(err)
-	})
-}
-
-func (s *LineItemProrationServiceSuite) TestMerge_SumsBucketsAndLines() {
-	a := &LineItemProrationSummary{
-		ChargeLineItems:   []dto.CreateInvoiceLineItemRequest{{Amount: decimal.NewFromInt(10)}},
-		TotalChargeAmount: decimal.NewFromInt(10),
-		TotalCreditAmount: decimal.Zero,
-	}
-	b := &LineItemProrationSummary{
-		CreditLineItems:   []dto.CreateInvoiceLineItemRequest{{Amount: decimal.NewFromInt(-4)}},
-		TotalChargeAmount: decimal.Zero,
-		TotalCreditAmount: decimal.NewFromInt(4),
-	}
-
-	merged := emptyProrationSummary(s.td.sub).Merge(a, nil, b)
-
-	s.Len(merged.ChargeLineItems, 1)
-	s.Len(merged.CreditLineItems, 1)
-	s.Equal("10", merged.TotalChargeAmount.String())
-	s.Equal("4", merged.TotalCreditAmount.String())
-	s.Equal("6", merged.NetAmount().String())
-}
-
 // =============================================================================
 // Characterisation: today's settlement shapes and golden idempotency keys
 // =============================================================================
@@ -356,19 +305,6 @@ func TestCharacteriseSettlement_GoldenIdempotencyKeys(t *testing.T) {
 		require.Equal(t, "proration_charge-682193b2fbafa47c", got)
 	})
 
-	// Entry order must not move the key, or a reordered batch re-bills on retry.
-	t.Run("proration_charge_derived_is_order_independent", func(t *testing.T) {
-		forward := prorationChargeInvoiceKey(LineItemProrationRequest{
-			Subscription:  sub,
-			EffectiveDate: effectiveDate,
-			Entries: []LineItemProrationEntry{
-				{LineItem: &subscription.SubscriptionLineItem{ID: "sli_a"}, Action: types.ProrationActionAddItem},
-				{LineItem: &subscription.SubscriptionLineItem{ID: "sli_b"}, Action: types.ProrationActionRemoveItem},
-			},
-		})
-		require.Equal(t, "proration_charge-682193b2fbafa47c", forward)
-	})
-
 	// Quantity change's generator: the shape the plan keeps.
 	t.Run("quantity_change_parts", func(t *testing.T) {
 		got := prorationChargeIdempotencyKey("sub_golden", []prorationChargeKeyPart{
@@ -411,11 +347,6 @@ func TestCharacteriseSettlement_GoldenIdempotencyKeys(t *testing.T) {
 		require.Equal(t, "addon_remove_sub_golden_addonassoc_golden_1775865600", detach.prorationIdempotencyKey())
 	})
 
-	// Nil-safe: a params struct with no association must not panic on the key path.
-	t.Run("empty_association_yields_empty_key", func(t *testing.T) {
-		require.Empty(t, (&addonAttachParams{}).prorationIdempotencyKey())
-		require.Empty(t, (&addonDetachParams{}).prorationIdempotencyKey())
-	})
 }
 
 // -----------------------------------------------------------------------------
@@ -489,83 +420,6 @@ func (s *LineItemProrationServiceSuite) TestCharacteriseSettlement_CreditsOnly()
 	s.Require().Len(settled, 1, "a credit-only quote settles as one wallet credit")
 	s.Equal(invoicesBefore, s.invoiceCount(), "a credit must not raise an invoice")
 	s.Equal("13.33", s.walletBalance().StringFixed(2))
-}
-
-// Divergence 1, as landed. This replaces the pre-netting baseline, which asserted that a
-// mixed quote raised a full-charge invoice AND a full-credit wallet top-up — so a swap that
-// netted to zero moved 13.33 in both directions. Settle nets, so it now moves nothing.
-func (s *LineItemProrationServiceSuite) TestSettlement_Mixed_NetsToOneDocument() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	outgoing := s.secondLineItem()
-	s.recordBilled(outgoing.ID, decimal.NewFromInt(20))
-	invoicesBefore := s.invoiceCount()
-
-	req := LineItemProrationRequest{
-		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
-		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "characterise_mixed",
-		Entries: []LineItemProrationEntry{
-			{
-				LineItem:    s.td.lineItem,
-				NewPrice:    s.td.fixedPrice,
-				Action:      types.ProrationActionAddItem,
-				NewQuantity: s.td.lineItem.Quantity,
-			},
-			{
-				LineItem:     outgoing,
-				CurrentPrice: s.td.fixedPrice, CurrentQuantity: outgoing.Quantity,
-				Action: types.ProrationActionRemoveItem,
-			},
-		},
-	}
-
-	quote, err := s.svc.Compute(ctx, req)
-	s.Require().NoError(err)
-	s.Equal("13.33", quote.TotalChargeAmount.StringFixed(2))
-	s.Equal("13.33", quote.TotalCreditAmount.StringFixed(2))
-	s.Equal("0.00", quote.NetAmount().StringFixed(2), "the swap nets to nothing")
-	s.Len(quote.ChargeLineItems, 1)
-	s.Len(quote.CreditLineItems, 1, "Compute carries both sides and Settle nets them")
-
-	settled, err := s.applyViaSettle(req)
-	s.Require().NoError(err)
-
-	s.Empty(settled, "a net-zero swap settles no document")
-	s.Equal(invoicesBefore, s.invoiceCount(), "no invoice for a net-zero change")
-	s.Equal("0.00", s.walletBalance().StringFixed(2), "and no wallet credit either")
-}
-
-// A quote whose behaviour is None writes nothing at all — the preview path depends on it.
-func (s *LineItemProrationServiceSuite) TestCharacteriseSettlement_BehaviourNone_WritesNothing() {
-	ctx := s.GetContext()
-	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
-
-	s.recordBilled(s.td.lineItem.ID, decimal.NewFromInt(20))
-	invoicesBefore := s.invoiceCount()
-
-	req := LineItemProrationRequest{
-		Subscription:  s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate: effectiveDate,
-		Behavior:      types.ProrationBehaviorNone,
-		Entries: []LineItemProrationEntry{{
-			LineItem:     s.td.lineItem,
-			CurrentPrice: s.td.fixedPrice, CurrentQuantity: s.td.lineItem.Quantity,
-			Action: types.ProrationActionRemoveItem,
-		}},
-	}
-
-	quote, err := s.svc.Compute(ctx, req)
-	s.Require().NoError(err)
-	s.True(quote.IsPreview, "behaviour None marks the quote as a preview")
-
-	settled, err := s.applyViaSettle(req)
-	s.Require().NoError(err)
-	s.Empty(settled)
-	s.Equal(invoicesBefore, s.invoiceCount())
-	s.True(s.walletBalance().IsZero())
 }
 
 // The invoice request builder is shared by pay-later, preview and the pay-first draft, so

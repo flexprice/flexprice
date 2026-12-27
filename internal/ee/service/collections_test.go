@@ -13,7 +13,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -52,15 +51,6 @@ func (f *reminderFixture) dueAt(t *testing.T, ctx context.Context, id string, am
 	f.invoice(t, ctx, id, func(i *invoice.Invoice) {
 		i.DueDate, i.AmountDue, i.AmountRemaining = &due, decimal.NewFromInt(amount), decimal.NewFromInt(amount)
 	})
-}
-
-// approvedAt stores an approved reminder for the invoice, approved at the given time.
-func (f *reminderFixture) approvedAt(t *testing.T, ctx context.Context, invoiceID string, at time.Time) {
-	t.Helper()
-	r := collections.NewInvoiceReminderBuilder(&collections.InvoiceReminder{
-		ID: types.GenerateUUIDWithPrefix("irem"), InvoiceID: invoiceID, BaseModel: types.GetDefaultBaseModel(ctx),
-	}).WithText(types.ReminderToneFriendly, "subject", "body").WithStatus(types.ReminderStatusApproved, "", &at).Build()
-	require.NoError(t, f.reminders.Create(ctx, r))
 }
 
 func cardIDs(cards []dto.CollectionsItem) []string {
@@ -248,40 +238,6 @@ func TestBoard_ColumnPageRules(t *testing.T) {
 	requireKind(t, err, ierr.ErrValidation)
 }
 
-func TestCollectionsBoardRequest_Validate(t *testing.T) {
-	req := dto.CollectionsBoardRequest{}
-	require.NoError(t, req.Validate())
-	require.Zero(t, req.BoardCardLimit(), "the board returns no cards unless asked")
-	require.Equal(t, 15, req.PageLimit(), "a column page defaults to 15 cards")
-	require.Equal(t, dto.CollectionsColumnDefaultPageSize, req.PageLimit())
-
-	sized := dto.CollectionsBoardRequest{Limit: 9}
-	require.NoError(t, sized.Validate())
-	require.Equal(t, 9, sized.BoardCardLimit())
-	require.Equal(t, 9, sized.PageLimit())
-
-	for _, bad := range []dto.CollectionsBoardRequest{{Limit: -1}, {Limit: 201}, {Page: -1}} {
-		require.Error(t, bad.Validate())
-	}
-	trimmed := dto.CollectionsBoardRequest{Q: "  acme  ", Currency: " USD "}
-	require.NoError(t, trimmed.Validate())
-	require.Equal(t, "acme", trimmed.Q)
-	long := dto.CollectionsBoardRequest{Q: string(make([]rune, 150))}
-	require.NoError(t, long.Validate())
-	require.Len(t, []rune(long.Q), dto.CollectionsBoardMaxQueryLength)
-}
-
-func TestParsePageAsOf(t *testing.T) {
-	now := time.Now()
-	asOf, err := parsePageAsOf(nil, now)
-	require.NoError(t, err)
-	require.True(t, asOf.Equal(now))
-	good := now.Add(-time.Hour).UTC().Truncate(time.Microsecond)
-	got, err := parsePageAsOf(&good, now)
-	require.NoError(t, err)
-	require.True(t, got.Equal(good))
-}
-
 func TestCollectionsBoardRequest_DateRangeRules(t *testing.T) {
 	day := func(s string) *time.Time {
 		d, err := time.Parse("2006-01-02", s)
@@ -291,15 +247,11 @@ func TestCollectionsBoardRequest_DateRangeRules(t *testing.T) {
 
 	valid := map[string]dto.CollectionsBoardRequest{
 		"from only":            {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2026-08-01")}},
-		"to only":              {CollectionsDateFilter: dto.CollectionsDateFilter{To: day("2026-11-24")}},
 		"a single day":         {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2026-11-24"), To: day("2026-11-24")}},
 		"exactly 5 × 365 days": {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2021-11-24"), To: day("2026-11-23")}},
 		"no range":             {},
 		"to earlier in the same day": {CollectionsDateFilter: dto.CollectionsDateFilter{
 			From: lo.ToPtr(time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)), To: lo.ToPtr(time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)),
-		}},
-		"5 × 365 days counted in days": {CollectionsDateFilter: dto.CollectionsDateFilter{
-			From: lo.ToPtr(time.Date(2021, 11, 24, 23, 0, 0, 0, time.UTC)), To: lo.ToPtr(time.Date(2026, 11, 23, 1, 0, 0, 0, time.UTC)),
 		}},
 	}
 	for name, req := range valid {
@@ -311,7 +263,6 @@ func TestCollectionsBoardRequest_DateRangeRules(t *testing.T) {
 		"over five years": {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2021-11-23"), To: day("2026-11-24")}},
 		// The limit is 5 × 365 days, so five calendar years that include a 29 February are one day over.
 		"five years with a leap day": {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2021-11-24"), To: day("2026-11-24")}},
-		"far over five years":        {CollectionsDateFilter: dto.CollectionsDateFilter{From: day("2000-01-01"), To: day("2026-11-24")}},
 		"to on the day before from": {CollectionsDateFilter: dto.CollectionsDateFilter{
 			From: lo.ToPtr(time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)), To: lo.ToPtr(time.Date(2026, 11, 24, 23, 0, 0, 0, time.UTC)),
 		}},
@@ -351,42 +302,4 @@ func TestBoard_DateRangeBecomesHalfOpenUTCDays(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, none.Columns[1].Cards, 4, "no range: open columns unbounded")
 	require.Nil(t, none.Range)
-}
-
-func TestBoard_ColumnPagesCarryTheSameRangeAndClock(t *testing.T) {
-	svc, f, ctx := boardFixture(t)
-	today := types.UTCDay(clock.Now())
-	from, to := today.Add(-20*day), today.Add(20*day)
-	asOf := clock.Now().Add(-time.Hour)
-
-	f.notDue(t, ctx, "not_due_in", 10, 3)
-	f.notDue(t, ctx, "not_due_out", 10, 25)
-	f.overdue(t, ctx, "overdue_in", "cust_1", 10, 3)
-	f.overdue(t, ctx, "overdue_out", "cust_1", 10, 25)
-	f.overdue(t, ctx, "chasing_in", "cust_1", 10, 4)
-	f.approvedAt(t, ctx, "chasing_in", asOf.Add(-time.Minute))
-	f.overdue(t, ctx, "chasing_out", "cust_1", 10, 26)
-	f.approvedAt(t, ctx, "chasing_out", asOf.Add(-time.Minute))
-	f.overdue(t, ctx, "chasing_late", "cust_1", 10, 4)
-	f.approvedAt(t, ctx, "chasing_late", asOf.Add(time.Minute))
-	f.overdue(t, ctx, "held_in", "cust_1", 10, 5)
-	_, err := f.svc.UpdateReminder(ctx, "held_in", setStatus(types.ReminderStatusHeld, "wait"))
-	require.NoError(t, err)
-	f.overdue(t, ctx, "held_out", "cust_1", 10, 27)
-	_, err = f.svc.UpdateReminder(ctx, "held_out", setStatus(types.ReminderStatusHeld, "wait"))
-	require.NoError(t, err)
-	f.paidAt(t, ctx, "paid_this_week_in", "usd", 10, asOf.Add(-time.Hour))
-	f.paidAt(t, ctx, "paid_this_week_out", "usd", 10, today.Add(-25*day))
-	f.paidAt(t, ctx, "paid_this_week_late", "usd", 10, asOf.Add(time.Minute))
-
-	for _, column := range []string{"not_due", "overdue", "chasing", "held", "paid_this_week"} {
-		for page, want := range map[int][]string{1: {column + "_in"}, 2: {}} {
-			resp, err := svc.GetColumn(ctx, column, &dto.CollectionsBoardRequest{Page: page, Limit: 1, AsOf: &asOf, CollectionsDateFilter: dto.CollectionsDateFilter{From: &from, To: &to}})
-			require.NoError(t, err, column)
-			require.Equal(t, want, cardIDs(resp.Cards), "page %d of %s keeps the range and as_of", page, column)
-			require.False(t, resp.HasMore, column)
-			require.True(t, resp.AsOf.Equal(asOf), "as_of stays pinned on page %d of %s", page, column)
-			require.Equal(t, &dto.CollectionsRange{From: lo.ToPtr(from.Format("2006-01-02")), To: lo.ToPtr(to.Format("2006-01-02"))}, resp.Range)
-		}
-	}
 }

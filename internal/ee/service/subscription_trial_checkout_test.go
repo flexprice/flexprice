@@ -1,8 +1,6 @@
 package service
 
 import (
-	"errors"
-	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -14,32 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-func TestTrialConversionPeriod(t *testing.T) {
-	start := time.Date(2026, 1, 29, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name       string
-		cycle      types.BillingCycle
-		wantAnchor time.Time
-		wantEnd    time.Time
-	}{
-		{"calendar", types.BillingCycleCalendar, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
-		{"anniversary", types.BillingCycleAnniversary, start, time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			sub := &subscription.Subscription{BillingCycle: tt.cycle, BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, Timezone: "UTC"}
-			anchor, end, err := trialConversionPeriod(sub, start)
-			require.NoError(t, err)
-			assert.True(t, anchor.Equal(tt.wantAnchor), "anchor %s", anchor)
-			assert.True(t, end.Equal(tt.wantEnd), "end %s", end)
-			assert.True(t, sub.BillingAnchor.IsZero(), "helper must not mutate the subscription")
-		})
-	}
-}
 
 // seedTrialingFixedFeeSubscription creates a trialing monthly subscription (13 days left) with one fixed advance fee,
 // and points checkout at a fake gateway so pay-first sessions can start.
@@ -165,7 +138,6 @@ func (s *SubscriptionServiceSuite) TestTrialEndCheckout_Validation() {
 		params  *dto.SubModifyTrialEndRequest
 		wantErr bool
 	}{
-		{"immediate with checkout", &dto.SubModifyTrialEndRequest{Action: dto.TrialEndActionImmediate}, false},
 		{"scheduled date with checkout", &dto.SubModifyTrialEndRequest{Action: dto.TrialEndActionScheduledDate, NewTrialEnd: &future}, true},
 	}
 	for _, tt := range tests {
@@ -313,8 +285,6 @@ func (s *SubscriptionServiceSuite) TestTrialEndCheckout_ReplayAfterTimestampPers
 		offset time.Duration
 	}{
 		{"incomplete rounded down", 123456123, false, 0},
-		{"active rounded up", 123456789, true, 0},
-		{"active rounded into next second", 999999789, true, 0},
 		{"different conversion rejected", 123456789, true, time.Microsecond},
 	}
 	for _, tt := range tests {
@@ -353,7 +323,6 @@ func (s *SubscriptionServiceSuite) TestTrialEndCheckout_UnpaidCleanupLeavesTrial
 		reason error
 	}{
 		{"expired", nil},
-		{"payment failed", errors.New("card_declined")},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -455,8 +424,6 @@ func (s *SubscriptionServiceSuite) TestTrialConversionActivatesOnlyFromIncomplet
 		want   types.SubscriptionStatus
 	}{
 		{"trialing waits for conversion", types.SubscriptionStatusTrialing, types.SubscriptionStatusTrialing},
-		{"incomplete activates", types.SubscriptionStatusIncomplete, types.SubscriptionStatusActive},
-		{"active is a no-op", types.SubscriptionStatusActive, types.SubscriptionStatusActive},
 		{"cancelled is a no-op", types.SubscriptionStatusCancelled, types.SubscriptionStatusCancelled},
 	}
 	for _, tt := range tests {

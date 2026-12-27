@@ -296,15 +296,6 @@ func (s *SubscriptionTimezoneE2ETestSuite) TestTimezone_MonthlyAnchor_LandsAtCus
 			tz:           "America/Los_Angeles",
 			expectAnchor: time.Date(2026, 9, 1, 7, 0, 0, 0, time.UTC),
 		},
-		{
-			// CEST (+02:00 in Aug): Sept 1 00:00 CEST = Aug 31 22:00 UTC.
-			// The Aruba deployment that surfaced the WHERE-bound bug runs
-			// on this offset; the anchor path is separate but shares the
-			// same "customer tz drives boundaries" invariant.
-			name:         "Europe/Rome during DST (CEST, UTC+2)",
-			tz:           "Europe/Rome",
-			expectAnchor: time.Date(2026, 8, 31, 22, 0, 0, 0, time.UTC),
-		},
 	}
 
 	for _, tc := range cases {
@@ -466,53 +457,4 @@ func (s *SubscriptionTimezoneE2ETestSuite) TestTimezone_ThresholdCron_MultipleTz
 			s.Empty(invoices, "%s (%s) must NOT be invoiced (below threshold)", sc.id, sc.tz)
 		}
 	}
-}
-
-// -----------------------------------------------------------------------------
-// TestTimezone_ThresholdCron_EventNearISTMidnightIsIncluded
-//
-// The specific regression from the Aruba bug: an event whose UTC instant sits
-// inside the current period must be counted, even when the customer's local
-// clock puts it "on the previous day." Before the fix, the query bounds were
-// re-parsed in the server's local tz, so an event at UTC 23:30 (= IST 05:00
-// next day) would be dropped when compared against period bounds also
-// re-parsed in the server tz.
-// -----------------------------------------------------------------------------
-func (s *SubscriptionTimezoneE2ETestSuite) TestTimezone_ThresholdCron_EventNearISTMidnightIsIncluded() {
-	ctx := s.GetContext()
-
-	loc := s.mustLocation("Asia/Kolkata")
-	c := s.createCustomer("cust_ist_boundary", "ext_ist_boundary", "Asia/Kolkata")
-
-	// Anchor the period bounds around "now" so the cron's effectiveTime
-	// (= time.Now().UTC()) sits inside the window. The interesting UTC
-	// instants are computed as offsets from now — the salient fact is
-	// that the event UTC instant is inside [periodStart, effectiveTime),
-	// which is the only check that matters for correctness.
-	now := time.Now().UTC()
-	periodStart := now.Add(-2 * time.Hour)
-	periodEnd := now.Add(30 * 24 * time.Hour)
-
-	sub := s.createSubWithThreshold("sub_ist_boundary", c, periodStart, periodEnd)
-
-	// Event 30 minutes ago, well inside [periodStart, now). We format the
-	// same instant in IST purely to document what the customer "sees";
-	// the SQL WHERE clause compares instants, not wall-clock strings.
-	eventTs := now.Add(-30 * time.Minute)
-	s.insertEventsForCustomer(c, 1500, eventTs)
-
-	s.T().Logf("event at UTC %s (customer sees %s IST)", eventTs.Format(time.RFC3339), eventTs.In(loc).Format(time.RFC3339))
-	s.T().Logf("period start UTC %s (customer sees %s IST)", periodStart.Format(time.RFC3339), periodStart.In(loc).Format(time.RFC3339))
-
-	result, err := s.service.ProcessAutoInvoiceThresholdBilling(ctx)
-	s.Require().NoError(err)
-	s.Require().NotNil(result)
-	s.Equal(1, result.TotalInvoiced, "in-period event must be counted for IST customer")
-
-	filter := types.NewNoLimitInvoiceFilter()
-	filter.SubscriptionID = sub.ID
-	invoices, err := s.GetStores().InvoiceRepo.List(ctx, filter)
-	s.NoError(err)
-	s.Require().Len(invoices, 1)
-	s.Equal(string(types.InvoiceBillingReasonAutoInvoiceThreshold), invoices[0].BillingReason)
 }

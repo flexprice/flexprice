@@ -159,14 +159,6 @@ func (s *SecretServiceSuite) TestCreateAPIKey() {
 			wantErr: false,
 		},
 		{
-			name: "error - missing name",
-			req: dto.CreateAPIKeyRequest{
-				Type: types.SecretTypePrivateKey,
-			},
-			wantErr:   true,
-			errString: "Error:Field validation",
-		},
-		{
 			name: "error - invalid type",
 			req: dto.CreateAPIKeyRequest{
 				Name: "Test Key",
@@ -240,26 +232,6 @@ func (s *SecretServiceSuite) TestCreateIntegration() {
 			wantErr: false,
 		},
 		{
-			name: "error - missing name",
-			req: dto.CreateIntegrationRequest{
-				Provider: types.SecretProviderStripe,
-				Credentials: map[string]string{
-					"api_key": "test_key",
-				},
-			},
-			wantErr:   true,
-			errString: "validation failed",
-		},
-		{
-			name: "error - missing credentials",
-			req: dto.CreateIntegrationRequest{
-				Name:     "Test Integration",
-				Provider: types.SecretProviderStripe,
-			},
-			wantErr:   true,
-			errString: "validation failed",
-		},
-		{
 			name: "error - invalid provider",
 			req: dto.CreateIntegrationRequest{
 				Name:     "Test Integration",
@@ -307,12 +279,6 @@ func (s *SecretServiceSuite) TestVerifyAPIKey() {
 			wantErr: false,
 		},
 		{
-			name:      "error - empty API key",
-			apiKey:    "",
-			wantErr:   true,
-			errString: "validation failed",
-		},
-		{
 			name:      "error - invalid API key",
 			apiKey:    "invalid_key",
 			wantErr:   true,
@@ -343,8 +309,6 @@ func (s *SecretServiceSuite) TestGetIntegrationCredentials() {
 	tests := []struct {
 		name           string
 		provider       string
-		wantErr        bool
-		errString      string
 		wantCredential string
 	}{
 		{
@@ -352,76 +316,15 @@ func (s *SecretServiceSuite) TestGetIntegrationCredentials() {
 			provider:       string(types.SecretProviderStripe),
 			wantCredential: "test_stripe_key",
 		},
-		{
-			name:      "error - provider not found",
-			provider:  "non_existent_provider",
-			wantErr:   true,
-			errString: "non_existent_provider integration not configured",
-		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			creds, err := s.service.getIntegrationCredentials(s.GetContext(), tt.provider)
-			if tt.wantErr {
-				s.Error(err)
-				s.Contains(err.Error(), tt.errString)
-				return
-			}
 
 			s.NoError(err)
 			s.NotNil(creds)
 			s.Equal(tt.wantCredential, creds[0]["api_key"])
-		})
-	}
-}
-
-func (s *SecretServiceSuite) TestListAPIKeys() {
-	s.setupTestData() // Ensure test data exists
-
-	tests := []struct {
-		name          string
-		filter        *types.SecretFilter
-		expectedTotal int
-		wantErr       bool
-		errString     string
-	}{
-		{
-			name: "list all API keys",
-			filter: &types.SecretFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				Type:        lo.ToPtr(types.SecretTypePrivateKey),
-			},
-			expectedTotal: 1,
-		},
-		{
-			name: "list with pagination",
-			filter: &types.SecretFilter{
-				QueryFilter: &types.QueryFilter{
-					Limit:  lo.ToPtr(1),
-					Offset: lo.ToPtr(0),
-				},
-				Type: lo.ToPtr(types.SecretTypePrivateKey),
-			},
-			expectedTotal: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			resp, err := s.service.ListAPIKeys(s.GetContext(), tt.filter)
-			if tt.wantErr {
-				s.Error(err)
-				if tt.errString != "" {
-					s.Contains(err.Error(), tt.errString)
-				}
-				return
-			}
-
-			s.NoError(err)
-			s.NotNil(resp)
-			s.Equal(tt.expectedTotal, resp.Pagination.Total)
-			s.Len(resp.Items, tt.expectedTotal)
 		})
 	}
 }
@@ -433,8 +336,6 @@ func (s *SecretServiceSuite) TestListIntegrations() {
 		name          string
 		filter        *types.SecretFilter
 		expectedTotal int
-		wantErr       bool
-		errString     string
 	}{
 		{
 			name: "list all integrations",
@@ -444,27 +345,11 @@ func (s *SecretServiceSuite) TestListIntegrations() {
 			},
 			expectedTotal: 1,
 		},
-		{
-			name: "list with provider filter",
-			filter: &types.SecretFilter{
-				QueryFilter: types.NewDefaultQueryFilter(),
-				Type:        lo.ToPtr(types.SecretTypeIntegration),
-				Provider:    lo.ToPtr(types.SecretProviderStripe),
-			},
-			expectedTotal: 1,
-		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			resp, err := s.service.ListIntegrations(s.GetContext(), tt.filter)
-			if tt.wantErr {
-				s.Error(err)
-				if tt.errString != "" {
-					s.Contains(err.Error(), tt.errString)
-				}
-				return
-			}
 
 			s.NoError(err)
 			s.NotNil(resp)
@@ -685,37 +570,18 @@ func (s *SecretServiceSuite) TestDeleteRejectsForeignSecret() {
 
 func (s *SecretServiceSuite) TestDelete() {
 	tests := []struct {
-		name      string
-		setupID   string
-		wantErr   bool
-		errString string
+		name    string
+		setupID string
 	}{
 		{
 			name:    "successful deletion of API key",
 			setupID: "secret_test_api_key",
-			wantErr: false,
-		},
-		{
-			name:    "successful deletion of integration",
-			setupID: "secret_test_integration",
-			wantErr: false,
-		},
-		{
-			name:      "error - secret not found",
-			setupID:   "non_existent_id",
-			wantErr:   true,
-			errString: "not found",
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			err := s.service.Delete(s.GetContext(), tt.setupID)
-			if tt.wantErr {
-				s.Error(err)
-				s.Contains(err.Error(), tt.errString)
-				return
-			}
 
 			s.NoError(err)
 

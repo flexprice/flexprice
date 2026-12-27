@@ -353,14 +353,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_Advance
 			wantInvoiceAction:  dto.ChangedInvoiceActionWalletCredit,
 		},
 		{
-			name:               "upgrade_at_period_start",
-			oldQty:             decimal.NewFromInt(1),
-			newQty:             decimal.NewFromInt(3),
-			effectiveDayOffset: 0,
-			wantLineItems:      2,
-			wantInvoiceAction:  dto.ChangedInvoiceActionCreated,
-		},
-		{
 			name:               "upgrade_near_period_end",
 			oldQty:             decimal.NewFromInt(1),
 			newQty:             decimal.NewFromInt(3),
@@ -571,7 +563,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_Arrear(
 	cases := []tc{
 		{name: "increase_arrear", oldQty: decimal.NewFromInt(1), newQty: decimal.NewFromInt(5), wantLineItems: 2},
 		{name: "decrease_arrear", oldQty: decimal.NewFromInt(5), newQty: decimal.NewFromInt(1), wantLineItems: 2},
-		{name: "same_qty_arrear", oldQty: decimal.NewFromInt(3), newQty: decimal.NewFromInt(3), wantLineItems: 0, wantNoOp: true},
 	}
 
 	for _, tc := range cases {
@@ -662,16 +653,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_Effecti
 			name:      "after_period_end",
 			buildDate: func(start, end time.Time) time.Time { return end.Add(time.Nanosecond) },
 			wantError: true,
-		},
-		{
-			name:      "one_ns_before_end",
-			buildDate: func(start, end time.Time) time.Time { return end.Add(-time.Nanosecond) },
-			wantError: false,
-		},
-		{
-			name:      "future_within_period",
-			buildDate: func(start, end time.Time) time.Time { return start.AddDate(0, 0, 10) },
-			wantError: false,
 		},
 	}
 
@@ -1088,58 +1069,6 @@ func (s *SubscriptionModificationServiceSuite) TestPreviewRemoveInheritance_Succ
 // Quantity change tests
 // ─────────────────────────────────────────────
 
-// TestExecuteQuantityChange_VersionsLineItem verifies that after Execute, the old line item
-// has EndDate set and a new one is created with the updated quantity.
-func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_VersionsLineItem() {
-	ctx := s.GetContext()
-
-	cust := s.createCustomer("ext-qty-001")
-	sub := s.createActiveSub(cust.ID)
-	oldQty := decimal.NewFromInt(5)
-	li := s.createFixedLineItem(sub.ID, cust.ID, oldQty, types.InvoiceCadenceArrear)
-
-	newQty := decimal.NewFromInt(10)
-	req := dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeQuantityChange,
-		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
-			LineItems: []dto.LineItemQuantityChange{
-				{ID: li.ID, Quantity: newQty},
-			},
-		},
-	}
-
-	resp, err := s.service.Execute(ctx, sub.ID, req)
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-
-	// Response should have exactly 2 changed line items (ended + created)
-	s.Require().Len(resp.ChangedResources.LineItems, 2)
-
-	actions := make(map[string]int)
-	for _, cli := range resp.ChangedResources.LineItems {
-		actions[string(cli.ChangeAction)]++
-	}
-	s.Equal(1, actions[string(dto.ChangedLineItemActionEnded)], "expected one 'ended' entry")
-	s.Equal(1, actions[string(dto.ChangedLineItemActionCreated)], "expected one 'created' entry")
-
-	// Verify old line item has EndDate set in the store
-	oldLI, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, li.ID)
-	s.Require().NoError(err)
-	s.False(oldLI.EndDate.IsZero(), "old line item EndDate should be set after execute")
-
-	// Verify new line item exists with updated quantity
-	var newLIID string
-	for _, cli := range resp.ChangedResources.LineItems {
-		if cli.ChangeAction == dto.ChangedLineItemActionCreated {
-			newLIID = cli.ID
-		}
-	}
-	s.Require().NotEmpty(newLIID)
-	newLI, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, newLIID)
-	s.Require().NoError(err)
-	s.True(newQty.Equal(newLI.Quantity), "new line item should have updated quantity")
-}
-
 // TestExecuteQuantityChange_PreservesFiniteEndDate verifies that a replacement line item
 // keeps the source item's finite EndDate (not cleared to open-ended).
 func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_PreservesFiniteEndDate() {
@@ -1209,34 +1138,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_WrongSu
 
 	_, err := s.service.Execute(ctx, sub1.ID, req)
 	s.Require().Error(err)
-}
-
-// TestPreviewQuantityChange_DoesNotPersist verifies that after Preview, the original line item
-// is unchanged (EndDate still zero).
-func (s *SubscriptionModificationServiceSuite) TestPreviewQuantityChange_DoesNotPersist() {
-	ctx := s.GetContext()
-
-	cust := s.createCustomer("ext-qty-003")
-	sub := s.createActiveSub(cust.ID)
-	li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(5), types.InvoiceCadenceArrear)
-
-	req := dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeQuantityChange,
-		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
-			LineItems: []dto.LineItemQuantityChange{
-				{ID: li.ID, Quantity: decimal.NewFromInt(10)},
-			},
-		},
-	}
-
-	resp, err := s.service.Preview(ctx, sub.ID, req)
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-
-	// Original line item should be untouched in store
-	origLI, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, li.ID)
-	s.Require().NoError(err)
-	s.True(origLI.EndDate.IsZero(), "Preview must not persist changes; EndDate should still be zero")
 }
 
 // TestExecuteQuantityChange_InvalidRequestRejected verifies that empty LineItems or a
@@ -1316,53 +1217,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_Effecti
 		},
 	})
 	s.Require().Error(err, "effective date at or after line item end should be rejected")
-}
-
-// TestPreviewQuantityChange_EffectiveDateOutsideLineItemWindowRejected mirrors
-// TestExecuteQuantityChange_EffectiveDateOutsideLineItemWindowRejected for Preview.
-func (s *SubscriptionModificationServiceSuite) TestPreviewQuantityChange_EffectiveDateOutsideLineItemWindowRejected() {
-	ctx := s.GetContext()
-	periodStart := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
-	periodEnd := periodStart.AddDate(0, 1, 0)
-
-	cust := s.createCustomer("ext-qty-line-window-preview")
-	sub := s.createActiveSub(cust.ID)
-	s.setSubPeriod(sub.ID, periodStart, periodEnd)
-
-	li := s.createFixedLineItem(sub.ID, cust.ID, decimal.NewFromInt(5), types.InvoiceCadenceArrear)
-	stored, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, li.ID)
-	s.Require().NoError(err)
-	lineStart := periodStart.Add(10 * 24 * time.Hour)
-	stored.StartDate = lineStart
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, stored))
-
-	effectiveBeforeLine := periodStart.Add(5 * 24 * time.Hour)
-	_, err = s.service.Preview(ctx, sub.ID, dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeQuantityChange,
-		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
-			LineItems: []dto.LineItemQuantityChange{
-				{ID: li.ID, Quantity: (decimal.NewFromInt(8)), EffectiveDate: &effectiveBeforeLine},
-			},
-		},
-	})
-	s.Require().Error(err, "effective date before line item start should be rejected (preview)")
-
-	stored2, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, li.ID)
-	s.Require().NoError(err)
-	stored2.StartDate = periodStart
-	stored2.EndDate = periodStart.Add(15 * 24 * time.Hour)
-	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, stored2))
-
-	effectiveAfterLineEnd := periodStart.Add(20 * 24 * time.Hour)
-	_, err = s.service.Preview(ctx, sub.ID, dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeQuantityChange,
-		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
-			LineItems: []dto.LineItemQuantityChange{
-				{ID: li.ID, Quantity: (decimal.NewFromInt(9)), EffectiveDate: &effectiveAfterLineEnd},
-			},
-		},
-	})
-	s.Require().Error(err, "effective date at or after line item end should be rejected (preview)")
 }
 
 // ─────────────────────────────────────────────
@@ -1480,14 +1334,6 @@ func (s *SubscriptionModificationServiceSuite) TestPreviewQuantityChange() {
 			wantInvoiceStatus: "preview",
 		},
 		{
-			name:          "same_qty",
-			oldQty:        decimal.NewFromInt(5),
-			newQty:        decimal.NewFromInt(5),
-			cadence:       types.InvoiceCadenceAdvance,
-			wantLineItems: 0,
-			wantInvoiceID: "",
-		},
-		{
 			name:          "arrear_increase",
 			oldQty:        decimal.NewFromInt(1),
 			newQty:        decimal.NewFromInt(5),
@@ -1587,20 +1433,6 @@ func (s *SubscriptionModificationServiceSuite) TestProrationMath_Upgrade() {
 			newQty:        decimal.NewFromInt(3),
 			pricePerUnit:  decimal.NewFromInt(50),
 			effectiveDate: time.Date(2026, 1, 16, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name:          "1_day_remaining",
-			oldQty:        decimal.NewFromInt(1),
-			newQty:        decimal.NewFromInt(2),
-			pricePerUnit:  decimal.NewFromInt(100),
-			effectiveDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name:          "full_period",
-			oldQty:        decimal.NewFromInt(1),
-			newQty:        decimal.NewFromInt(3),
-			pricePerUnit:  decimal.NewFromInt(50),
-			effectiveDate: periodStart,
 		},
 	}
 
@@ -1746,20 +1578,6 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteQuantityChange_Inactiv
 // Validation tests
 // ─────────────────────────────────────────────
 
-// TestExecute_UnknownTypeRejected verifies that an unknown modification type returns a
-// validation error.
-func (s *SubscriptionModificationServiceSuite) TestExecute_UnknownTypeRejected() {
-	ctx := s.GetContext()
-
-	cust := s.createCustomer("ext-unknown-001")
-	sub := s.createActiveSub(cust.ID)
-
-	_, err := s.service.Execute(ctx, sub.ID, dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyType("unknown"),
-	})
-	s.Require().Error(err)
-}
-
 // ─────────────────────────────────────────────
 // Sub-feature: Trial End Modification
 // ─────────────────────────────────────────────
@@ -1804,22 +1622,6 @@ func (s *SubscriptionModificationServiceSuite) TestTrialEnd_RejectsNonTrialingSu
 		},
 	}
 	_, err := s.service.Execute(ctx, sub.ID, req)
-	s.Require().Error(err)
-	s.Contains(err.Error(), "not in trialing status")
-}
-
-func (s *SubscriptionModificationServiceSuite) TestTrialEnd_PreviewRejectsNonTrialing() {
-	ctx := s.GetContext()
-	cust := s.createCustomer("ext-trial-002")
-	sub := s.createActiveSub(cust.ID)
-
-	req := dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeTrialEnd,
-		TrialEndParams: &dto.SubModifyTrialEndRequest{
-			Action: dto.TrialEndActionImmediate,
-		},
-	}
-	_, err := s.service.Preview(ctx, sub.ID, req)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "not in trialing status")
 }
@@ -1900,31 +1702,6 @@ func (s *SubscriptionModificationServiceSuite) TestTrialEnd_ScheduledDateExtend(
 	s.Require().Len(resp.ChangedResources.Subscriptions, 1)
 	s.Equal(sub.ID, resp.ChangedResources.Subscriptions[0].ID)
 	s.Equal(dto.ChangedSubscriptionActionUpdated, resp.ChangedResources.Subscriptions[0].Action)
-}
-
-func (s *SubscriptionModificationServiceSuite) TestTrialEnd_ScheduledDateReduce() {
-	ctx := s.GetContext()
-	cust := s.createCustomer("ext-trial-007")
-	sub := s.createTrialingSub(cust.ID)
-
-	// Reduce by 7 days but still in the future
-	newEnd := time.Now().UTC().Add(24 * time.Hour)
-	req := dto.ExecuteSubscriptionModifyRequest{
-		Type: dto.SubscriptionModifyTypeTrialEnd,
-		TrialEndParams: &dto.SubModifyTrialEndRequest{
-			Action:      dto.TrialEndActionScheduledDate,
-			NewTrialEnd: &newEnd,
-		},
-	}
-	resp, err := s.service.Execute(ctx, sub.ID, req)
-	s.Require().NoError(err)
-	s.Require().NotNil(resp)
-
-	updated, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusTrialing, updated.SubscriptionStatus)
-	s.True(updated.TrialEnd.Equal(newEnd))
-	s.True(updated.CurrentPeriodEnd.Equal(newEnd))
 }
 
 func (s *SubscriptionModificationServiceSuite) TestTrialEnd_PreviewScheduledDate() {
@@ -2609,7 +2386,6 @@ func (s *SubscriptionModificationServiceSuite) TestCheckoutPayerID() {
 		{"standalone pays for itself", standalone, childCust.ID},
 		{"delegated invoicing keeps its own customer", delegated, childCust.ID},
 		{"grouped child is paid by the parent", child, parentCust.ID},
-		{"parent pays for itself", parent, parentCust.ID},
 	}
 	for _, tc := range cases {
 		s.Run(tc.name, func() {

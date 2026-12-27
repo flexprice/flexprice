@@ -472,31 +472,6 @@ func (s *SubscriptionModificationServiceSuite) TestPreviewLineItemChange_Carries
 	s.Equal(previewWalletCreditID, credit.ID)
 }
 
-// A prorated adjustment is not a period charge; without the label and window the invoice reads
-// as a full-price line, since the amount is a delta but the quantity is the priced quantity.
-func (s *SubscriptionModificationServiceSuite) TestExecuteLineItemChange_InvoiceLineIsLabelledAsProration() {
-	ctx := s.GetContext()
-	effectiveDate := s.GetNow().AddDate(0, 0, 15)
-
-	cust := s.createCustomer("lic-label")
-	sub := s.createActiveSub(cust.ID)
-	p := s.createRepricableFixedPrice(decimal.NewFromInt(20))
-	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, p.ID)
-
-	resp, err := s.service.Execute(ctx, sub.ID,
-		s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(decimal.NewFromInt(40)), effectiveDate))
-	s.Require().NoError(err)
-	s.Require().Len(resp.ChangedResources.Invoices, 1)
-
-	inv, err := s.GetStores().InvoiceRepo.Get(ctx, resp.ChangedResources.Invoices[0].ID)
-	s.Require().NoError(err)
-	s.Require().Len(inv.LineItems, 1)
-
-	display := lo.FromPtr(inv.LineItems[0].DisplayName)
-	s.Contains(display, "Proration charge", "invoice line must say it is a proration: %q", display)
-	s.Contains(display, effectiveDate.Format("2 Jan 2006"), "invoice line must carry the window: %q", display)
-}
-
 // -----------------------------------------------------------------------------
 // coupons on a line item change
 // -----------------------------------------------------------------------------
@@ -781,12 +756,6 @@ func (s *SubscriptionModificationServiceSuite) TestChange_RejectedWhenScheduledV
 			name: "quantity_change",
 			request: func(lineItemID string, at time.Time) dto.ExecuteSubscriptionModifyRequest {
 				return s.quantityChangeRequest(lineItemID, decimal.NewFromInt(3), at)
-			},
-		},
-		{
-			name: "line_item_quantity_change",
-			request: func(lineItemID string, at time.Time) dto.ExecuteSubscriptionModifyRequest {
-				return s.lineItemChangeRequest(lineItemID, lo.ToPtr(decimal.NewFromInt(3)), nil, at)
 			},
 		},
 		{

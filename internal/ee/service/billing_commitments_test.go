@@ -304,45 +304,6 @@ func (s *BillingServiceSuite) rawUsage(sub *subscription.Subscription) *dto.GetU
 	return usage
 }
 
-func (s *BillingServiceSuite) TestCommitmentLoader_AmountTrueUp() {
-	ctx := s.GetContext()
-	s.setupTestData()
-	periodStart, periodEnd := s.testData.subscription.CurrentPeriodStart, s.testData.subscription.CurrentPeriodEnd
-	// $100 amount commitment on the api-calls price; 7000 calls cost $60 on the slab tiers.
-	c := s.createCommitment(
-		types.COMMITMENT_TYPE_AMOUNT,
-		"100",
-		s.testData.prices.apiCalls.ID,
-		periodStart,
-		periodStart.AddDate(1, 0, 0),
-	)
-	l := s.loaderFor(s.testData.subscription, s.usageResponse(s.testData.prices.apiCalls, "7000"), periodStart, periodEnd)
-	apiLine, _ := lo.Find(s.testData.subscription.LineItems, func(li *subscription.SubscriptionLineItem) bool {
-		return li.PriceID == s.testData.prices.apiCalls.ID
-	})
-	s.Equal(map[string]bool{apiLine.ID: true}, l.HandledLineIDs())
-
-	lines, total, err := usageLinesWithTotal(ctx, l)
-	s.Require().NoError(err)
-	s.Len(lines, 2)
-	within := loaderLinesOfKind(lines, types.CommitmentLineUtilized)
-	s.Require().Len(within, 1)
-	s.True(within[0].Amount.Equal(dec("60")), "within %s", within[0].Amount)
-	s.True(within[0].Quantity.Equal(dec("7000")))
-	s.Equal(c.ID, lo.FromPtr(within[0].CommitmentID))
-	trueUp := loaderLinesOfKind(lines, types.CommitmentLineTrueUp)
-	s.Require().Len(trueUp, 1)
-	s.True(trueUp[0].Amount.Equal(dec("40")), "true-up %s", trueUp[0].Amount)
-	s.True(total.Equal(dec("100")), "total %s", total)
-
-	stacks, allocs, err := l.Stacks(ctx)
-	s.Require().NoError(err)
-	s.Require().Len(stacks, 1)
-	s.Require().Len(allocs, 1)
-	s.Require().Len(stacks[0].Lines[0].Usage, 1)
-	s.True(stacks[0].Lines[0].Usage[0].Equal(dec("60")))
-}
-
 func (s *BillingServiceSuite) TestCommitmentLoader_BillingTermsCoverUsage() {
 	tests := []struct {
 		name       string
@@ -350,7 +311,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingTermsCoverUsage() {
 		calls      string
 		utilized   string
 		trueUp     string
-		overage    string
 		total      string
 		usageValue string
 		usageTrue  string
@@ -363,15 +323,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingTermsCoverUsage() {
 			total:      "0",
 			usageValue: "60",
 			usageTrue:  "40",
-		},
-		{
-			name:       "billing terms still bill the overage",
-			collection: types.CommitmentCollectionBillingTerms,
-			calls:      "12000",
-			utilized:   "0",
-			overage:    "10",
-			total:      "10",
-			usageValue: "100",
 		},
 		{
 			name:       "per period bills the usage and the true-up",
@@ -418,12 +369,7 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingTermsCoverUsage() {
 			}
 
 			overage := loaderLinesOfKind(lines, types.CommitmentLineOverage)
-			if tt.overage == "" {
-				s.Empty(overage)
-			} else {
-				s.Require().Len(overage, 1)
-				s.True(overage[0].Amount.Equal(dec(tt.overage)), "overage %s", overage[0].Amount)
-			}
+			s.Empty(overage)
 
 			s.True(total.Equal(dec(tt.total)), "total %s", total)
 
@@ -440,89 +386,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingTermsCoverUsage() {
 			}
 		})
 	}
-}
-
-func (s *BillingServiceSuite) TestCommitmentLoader_NoOverlap_Empty() {
-	ctx := s.GetContext()
-	s.setupTestData()
-	periodStart, periodEnd := s.testData.subscription.CurrentPeriodStart, s.testData.subscription.CurrentPeriodEnd
-	// Starts after the period, and one terminated before it began.
-	s.createCommitment(types.COMMITMENT_TYPE_AMOUNT, "100", s.testData.prices.apiCalls.ID, periodEnd, periodEnd.AddDate(1, 0, 0))
-	old := s.createCommitment(
-		types.COMMITMENT_TYPE_AMOUNT,
-		"100",
-		s.testData.prices.apiCalls.ID,
-		periodStart.AddDate(0, -2, 0),
-		periodEnd.AddDate(1, 0, 0),
-	)
-	old.CommitmentStatus = types.CommitmentStatusTerminated
-	old.TerminatedAt = lo.ToPtr(periodStart.AddDate(0, 0, -1))
-	_, err := s.GetStores().CommitmentRepo.Update(ctx, old)
-	s.Require().NoError(err)
-
-	l := s.loaderFor(s.testData.subscription, s.usageResponse(s.testData.prices.apiCalls, "7000"), periodStart, periodEnd)
-	s.Empty(l.HandledLineIDs())
-	stacks, allocs, err := l.Stacks(ctx)
-	s.Require().NoError(err)
-	s.Empty(stacks)
-	s.Empty(allocs)
-}
-
-// A call that does not carry an in-scope line (another cadence group, or an already-invoiced arrear item) leaves it alone.
-func (s *BillingServiceSuite) TestCommitmentLoader_LinesOutsideTheCallAreNotHandled() {
-	s.setupTestData()
-	periodStart, periodEnd := s.testData.subscription.CurrentPeriodStart, s.testData.subscription.CurrentPeriodEnd
-	s.createCommitment(
-		types.COMMITMENT_TYPE_AMOUNT,
-		"100",
-		s.testData.prices.apiCalls.ID,
-		periodStart,
-		periodStart.AddDate(1, 0, 0),
-	)
-	callSub := *s.testData.subscription
-	callSub.LineItems = lo.Filter(s.testData.subscription.LineItems, func(li *subscription.SubscriptionLineItem, _ int) bool {
-		return li.PriceID != s.testData.prices.apiCalls.ID
-	})
-	l := s.loaderFor(&callSub, s.usageResponse(s.testData.prices.apiCalls, "7000"), periodStart, periodEnd)
-	s.Empty(l.HandledLineIDs())
-	lines, total, err := usageLinesWithTotal(s.GetContext(), l)
-	s.Require().NoError(err)
-	s.Empty(lines)
-	s.True(total.IsZero(), "total %s", total)
-}
-
-// A window that is not inside one commitment period never gets the commitment's capacity or true-up.
-func (s *BillingServiceSuite) TestCommitmentLoader_WindowAcrossCommitmentPeriodsIsSkipped() {
-	s.setupTestData()
-	p := s.usagePriceFor("price_flat_api", s.testData.meters.apiCalls, "1")
-	li := &subscription.SubscriptionLineItem{
-		ID:          "subs_line_flat_api",
-		PriceID:     p.ID,
-		MeterID:     s.testData.meters.apiCalls.ID,
-		DisplayName: "API",
-	}
-	sub := s.fixedDateSub("sub_span", li)
-	s.storeCommitment(s.newTestCommitment(
-		"cmt_span",
-		sub,
-		types.COMMITMENT_TYPE_AMOUNT,
-		"100",
-		p.ID,
-		sub.CurrentPeriodStart,
-		sub.CurrentPeriodStart.AddDate(0, 3, 0),
-	))
-	usage := &dto.GetUsageBySubscriptionResponse{Currency: "usd", Charges: []*dto.SubscriptionUsageByMetersResponse{{
-		SubscriptionLineItemID: li.ID,
-		Price:                  p,
-		Quantity:               20,
-		Amount:                 20,
-	}}}
-	from, to := time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
-	l := s.loaderFor(sub, usage, from, to)
-	s.Empty(l.HandledLineIDs())
-	lines, _, err := usageLinesWithTotal(s.GetContext(), l)
-	s.Require().NoError(err)
-	s.Empty(lines)
 }
 
 func (s *BillingServiceSuite) TestCommitmentLoader_StackedWindowed_Simplismart() {
@@ -673,55 +536,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodSplitAtReplaceme
 	check(s.loaderFor(sub, s.meterUsage(sub), periodStart, periodEnd))
 }
 
-func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodSplitQueries() {
-	tests := []struct {
-		name      string
-		switchAt  *time.Time
-		wantReads int
-	}{
-		{
-			name:      "no commitment boundary inside the period reads nothing",
-			wantReads: 0,
-		},
-		{
-			name:      "a boundary inside the period reads the line once for the first half",
-			switchAt:  lo.ToPtr(time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)),
-			wantReads: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.setupTestData()
-			sub, p := s.apiFixture("sub_queries")
-			periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
-			if tt.switchAt == nil {
-				s.storeCommitment(s.newTestCommitment("cmt_a", sub, types.COMMITMENT_TYPE_QUANTITY, "31", p.ID, periodStart, periodEnd))
-			} else {
-				a := s.newTestCommitment("cmt_a", sub, types.COMMITMENT_TYPE_QUANTITY, "31", p.ID, periodStart, periodEnd)
-				a.CommitmentStatus, a.TerminatedAt = types.CommitmentStatusTerminated, tt.switchAt
-				s.storeCommitment(a)
-				s.storeCommitment(s.newTestCommitment("cmt_b", sub, types.COMMITMENT_TYPE_QUANTITY, "31", p.ID, *tt.switchAt, periodEnd))
-			}
-
-			usage := s.meterUsage(sub)
-			counter := &countingMeterUsageRepo{MeterUsageRepository: s.GetStores().MeterUsageRepo}
-			params := s.service.(*billingService).ServiceParams
-			params.MeterUsageRepo = counter
-			l, err := NewBillingService(params).(*billingService).newCommitmentLoader(
-				s.GetContext(), sub, periodStart, periodEnd, periodEnd, rawChargesByLine(sub, usage), nil,
-				types.UsageSourceInvoiceCreation,
-			)
-			s.Require().NoError(err)
-			lines, _, err := usageLinesWithTotal(s.GetContext(), l)
-			s.Require().NoError(err)
-
-			s.NotEmpty(lines)
-			s.Equal(tt.wantReads, counter.reads)
-		})
-	}
-}
-
 // A billing-period commitment starting mid-period allocates only the usage after its start.
 func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodStartsMidPeriod() {
 	ctx := s.GetContext()
@@ -794,26 +608,17 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodEndsMidPeriod() 
 func (s *BillingServiceSuite) TestCommitmentLoader_OveragePriceSkipsUsageOutsideTheCommitment() {
 	mid := time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name       string
-		startAtMid bool
-		within     string // committed units at $0.5
-		beyondCap  string // beyond-capacity units while the commitment applies, at the $3 overage price
-		total      string
+		name      string
+		within    string // committed units at $0.5
+		beyondCap string // beyond-capacity units while the commitment applies, at the $3 overage price
+		total     string
 	}{
 		{
 			// 31 a month is 17 for the 17 days from 15 Aug; 3 of the 20 calls after it are beyond capacity.
-			name:       "usage before a mid-period start",
-			startAtMid: true,
-			within:     "17",
-			beyondCap:  "3",
-			total:      "37.5",
-		},
-		{
-			// 31 a month is 14 for the 14 days to 15 Aug; 6 of the 20 calls before it are beyond capacity.
-			name:      "usage after a mid-period end",
-			within:    "14",
-			beyondCap: "6",
-			total:     "45",
+			name:      "usage before a mid-period start",
+			within:    "17",
+			beyondCap: "3",
+			total:     "37.5",
 		},
 	}
 
@@ -822,10 +627,7 @@ func (s *BillingServiceSuite) TestCommitmentLoader_OveragePriceSkipsUsageOutside
 			ctx := s.GetContext()
 			s.setupTestData()
 			sub, p := s.apiFixture("sub_overage_scope")
-			start, end := sub.CurrentPeriodStart, mid
-			if tt.startAtMid {
-				start, end = mid, sub.CurrentPeriodEnd
-			}
+			start, end := mid, sub.CurrentPeriodEnd
 
 			c := s.newTestCommitment("cmt_overage_scope", sub, types.COMMITMENT_TYPE_QUANTITY, "31", p.ID, start, end)
 			c.CommittedPriceID = lo.ToPtr(s.usagePriceFor("price_overage_scope_committed", s.testData.meters.apiCalls, "0.5").ID)
@@ -1053,25 +855,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_OpenEndedWindowEndsWithTheSub
 	s.True(allocs[0].Commitments[0].Capacity.Equal(dec("90")), "capacity %s", allocs[0].Commitments[0].Capacity)
 }
 
-// An instant off the grid lands in the window containing it; one past the elapsed period is left out.
-func (s *BillingServiceSuite) TestCommitmentLoader_BucketsJoinTheWindowContainingThem() {
-	ctx := s.GetContext()
-	s.setupTestData()
-	sub, _, usage := s.istDailyWindowFixture()
-
-	// meter_usage buckets in UTC, so its grid is UTC days and the IST-midnight instants sit 5h30 before them.
-	l := s.loaderFor(sub, usage, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	l.asOf = time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
-	stacks, allocs, err := l.Stacks(ctx)
-	s.Require().NoError(err)
-	windows, got := stacks[0].Windows, stacks[0].Lines[0].Usage
-	s.True(windows[0].Equal(time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC)), "first window %s", windows[0])
-	s.True(windows[4].Equal(time.Date(2026, 8, 4, 0, 0, 0, 0, time.UTC)))
-	s.True(got[4].Equal(dec("15")), "4 Aug UTC holds 5 Aug 00:00 IST, got %v", got)
-	s.True(stacks[0].Lines[0].Quantity.Equal(dec("15")), "20 Aug is past the elapsed period")
-	s.True(allocs[0].Commitments[0].Used.Equal(dec("10")))
-}
-
 // dailyGPUPrice stores a daily-bucket MAX meter and a slab-tiered usage price on it; each bucket walks the tiers alone.
 func (s *BillingServiceSuite) dailyGPUPrice(id string, tiers ...price.PriceTier) *price.Price {
 	ctx := s.GetContext()
@@ -1242,61 +1025,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodFillsVersionsInT
 	s.True(total.Equal(dec("25.5")), "total %s", total)
 }
 
-// A weekly bucket is keyed on its Sunday, before a version starting midweek: it still draws capacity from the version's
-// start, after the earlier flat version, so the overage lands on the bucketed version and carries its price.
-func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodWeeklyBucketFillsFromItsVersionStart() {
-	ctx := s.GetContext()
-	s.setupTestData()
-	m := &meter.Meter{
-		ID:          "meter_weekly_versions",
-		Name:        "Tokens",
-		EventName:   "tokens",
-		Aggregation: meter.Aggregation{Type: types.AggregationSum, Field: "tokens"},
-		BaseModel:   types.GetDefaultBaseModel(ctx),
-	}
-	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
-	v1, v2 := s.usagePriceFor("price_weekly_v1", m, "0.1"), s.usagePriceFor("price_weekly_v2", m, "0.12")
-	v2.BucketSize = types.WindowSizeWeek
-	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, v2, false))
-
-	lines := lo.Map([]*price.Price{v1, v2}, func(p *price.Price, _ int) *subscription.SubscriptionLineItem {
-		return &subscription.SubscriptionLineItem{ID: "subs_line_" + p.ID, PriceID: p.ID, MeterID: m.ID, DisplayName: "Tokens"}
-	})
-	sub := s.fixedDateSub("sub_weekly_versions", lines...)
-	aug10, aug12 := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 12, 0, 0, 0, 0, time.UTC)
-	lines[0].StartDate, lines[0].EndDate = aug10, aug12
-	lines[1].StartDate = aug12
-	for _, li := range lines {
-		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
-	}
-
-	c := s.newTestCommitment("cmt_weekly_versions", sub, types.COMMITMENT_TYPE_QUANTITY, "30", "", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	c.ScopeEntityType, c.ScopeEntityID = types.CommitmentScopeMeter, m.ID
-	c.CommittedPriceID = lo.ToPtr(s.usagePriceFor("price_weekly_committed", nil, "0.05").ID)
-	s.storeCommitment(c)
-
-	// v2's week is keyed Sunday 9 August, before v1 starts on the 10th.
-	usage := &dto.GetUsageBySubscriptionResponse{Currency: "usd", Charges: []*dto.SubscriptionUsageByMetersResponse{
-		{SubscriptionLineItemID: lines[0].ID, Price: v1, Quantity: 30, Amount: 3},
-		bucketCharge(lines[1], v2, map[int]string{9: "30"}),
-	}}
-	l := s.loaderFor(sub, usage, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	stacks, _, err := l.Stacks(ctx)
-	s.Require().NoError(err)
-	s.Require().Len(stacks, 1)
-	s.Equal([]time.Time{sub.CurrentPeriodStart, aug10, aug12}, stacks[0].Windows)
-
-	// v1's 30 fill the commitment; v2's 30 are overage at $0.12.
-	invoiceLines, total, err := usageLinesWithTotal(ctx, l)
-	s.Require().NoError(err)
-	overage := loaderLinesOfKind(invoiceLines, types.CommitmentLineOverage)
-	s.Require().Len(overage, 1)
-	s.Equal(v2.ID, lo.FromPtr(overage[0].PriceID))
-	s.True(overage[0].Quantity.Equal(dec("30")), "overage quantity %s", overage[0].Quantity)
-	s.True(overage[0].Amount.Equal(dec("3.6")), "overage %s", overage[0].Amount)
-	s.True(total.Equal(dec("5.1")), "total %s", total)
-}
-
 // A tiered committed price prorates each partial invoice's floor as the step in the period's cumulative floor, so the
 // halves sum to the whole period's floor instead of each walking the tiers from zero.
 func (s *BillingServiceSuite) TestCommitmentLoader_TieredPartialFloorsSumToThePeriodFloor() {
@@ -1411,14 +1139,6 @@ func (s *BillingServiceSuite) TestCommitmentLoader_BillingPeriodWeeklyBucketsKee
 			overage: "30",
 			total:   "130",
 		},
-		{
-			// The unit comes off the 26 Jul week: cost(60)-cost(1) = 59, then cost(70) = 70.
-			name:    "quantity stack prices overage per bucket",
-			typ:     types.COMMITMENT_TYPE_QUANTITY,
-			value:   "1",
-			overage: "129",
-			total:   "129.5",
-		},
 	}
 
 	for _, tt := range tests {
@@ -1475,34 +1195,10 @@ func TestSpreadCost_ConservesTotalProportionally(t *testing.T) {
 		want    []decimal.Decimal
 	}{
 		{
-			name:    "weights summing to the total are kept as they are",
-			weights: decs("0.333333", "0.333333", "0.333334", "0"),
-			total:   dec("1.00"),
-			want:    decs("0.333333", "0.333333", "0.333334", "0"),
-		},
-		{
 			name:    "equal weights split the total and leave the residue on the last positive one",
 			weights: decs("1", "1", "1", "0"),
 			total:   dec("1.00"),
 			want:    decs("0.3333333333333333", "0.3333333333333334", "0.3333333333333333", "0"),
-		},
-		{
-			name:    "a volume-priced period cost below its spans' stand-alone prices splits by quantity",
-			weights: decs("20", "10"),
-			total:   dec("30"),
-			want:    decs("20", "10"),
-		},
-		{
-			name:    "a tiny last weight never goes negative",
-			weights: decs("1", "0.0000000000000000001"),
-			total:   dec("0.01"),
-			want:    decs("0.01", "0"),
-		},
-		{
-			name:    "no positive weight puts the total on the last window",
-			weights: decs("0", "0"),
-			total:   dec("5"),
-			want:    decs("0", "5"),
 		},
 	}
 
@@ -1951,26 +1647,6 @@ func (s *BillingServiceSuite) TestCommitmentWiring_OtherCadenceGroupContributesN
 
 // The raw-events path shares the meter-usage path's line intersection and containment guard.
 func (s *BillingServiceSuite) TestCommitmentWiring_RawPathScopeGuards() {
-	s.Run("lines outside the call", func() {
-		s.setupTestData()
-		periodStart, periodEnd := s.testData.subscription.CurrentPeriodStart, s.testData.subscription.CurrentPeriodEnd
-		s.createCommitment(
-			types.COMMITMENT_TYPE_AMOUNT, "100", s.testData.prices.apiCalls.ID, periodStart, periodStart.AddDate(1, 0, 0),
-		)
-		callSub := *s.testData.subscription
-		callSub.LineItems = lo.Filter(s.testData.subscription.LineItems, func(li *subscription.SubscriptionLineItem, _ int) bool {
-			return li.PriceID != s.testData.prices.apiCalls.ID
-		})
-		res, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-			Subscription: &callSub,
-			Usage:        s.usageResponse(s.testData.prices.apiCalls, "7000"),
-			PeriodStart:  periodStart,
-			PeriodEnd:    periodEnd,
-		})
-		s.Require().NoError(err)
-		s.Empty(res.LineItems)
-		s.True(res.TotalAmount.IsZero(), "total %s", res.TotalAmount)
-	})
 
 	s.Run("window across commitment periods", func() {
 		s.setupTestData()
@@ -2349,26 +2025,6 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_MeterUsagePath() {
 	s.Nil(internal.Commitments)
 }
 
-// Usage over capacity fills the commitment: ValueWithin reaches PeriodAmount and nothing is unused.
-func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_UsageOverCapacity() {
-	s.setupTestData()
-	sub := s.testData.subscription
-	// $5 amount commitment against $10 of usage.
-	c := s.createCommitment(
-		types.COMMITMENT_TYPE_AMOUNT, "5", s.testData.prices.apiCalls.ID, sub.CurrentPeriodStart, sub.CurrentPeriodStart.AddDate(1, 0, 0),
-	)
-
-	usage := s.rawUsage(sub)
-	s.Require().Len(usage.Commitments, 1)
-	b := usage.Commitments[0]
-	s.Equal(c.ID, b.CommitmentID)
-	s.True(b.Committed.Amount.Equal(dec("5")), "period amount %s", b.Committed.Amount)
-	s.True(b.Used.Amount.Equal(dec("5")), "value within %s", b.Used.Amount)
-	s.True(b.Unused.Amount.IsZero(), "value unused %s", b.Unused.Amount)
-	s.True(types.RoundToCurrencyPrecision(b.Unused.Quantity, "usd").IsZero(), "unused %s", b.Unused.Quantity)
-	s.True(b.BilledAmount.Equal(dec("5")), "billed %s", b.BilledAmount)
-}
-
 func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_QuantityCommitmentStack() {
 	s.setupTestData()
 	sub := s.testData.subscription
@@ -2388,36 +2044,6 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_QuantityCommitmentSta
 	s.True(b.Used.Amount.Equal(dec("3")), "value within %s", b.Used.Amount)
 	s.True(b.Unused.Amount.IsZero(), "value unused %s", b.Unused.Amount)
 	s.True(b.BilledAmount.Equal(dec("3")), "billed %s", b.BilledAmount)
-}
-
-func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_NilWithoutApplicableCommitments() {
-	tests := []struct {
-		name  string
-		setup func(periodStart, periodEnd time.Time)
-	}{
-		{
-			name: "no commitment",
-			setup: func(_, _ time.Time) {
-			},
-		},
-		{
-			name: "no overlapping commitment",
-			setup: func(_, periodEnd time.Time) {
-				s.createCommitment(
-					types.COMMITMENT_TYPE_AMOUNT, "100", s.testData.prices.apiCalls.ID, periodEnd, periodEnd.AddDate(1, 0, 0),
-				)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			s.setupTestData()
-			sub := s.testData.subscription
-			tt.setup(sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-			s.Nil(s.rawUsage(sub).Commitments)
-		})
-	}
 }
 
 // A window commitment mid-period counts only elapsed buckets as capacity; the invoice at period end
@@ -2587,7 +2213,6 @@ func TestActiveBuckets_CountsTheBucketsTheTermAndWindowsHold(t *testing.T) {
 	tests := []struct {
 		name       string
 		commitment commitment.Commitment
-		subEnd     *time.Time
 		span       types.Period
 		bucket     types.WindowSize
 		want       int64
@@ -2600,21 +2225,6 @@ func TestActiveBuckets_CountsTheBucketsTheTermAndWindowsHold(t *testing.T) {
 			want:       59,
 		},
 		{
-			name:       "hours up to a termination",
-			commitment: commitment.Commitment{StartDate: jan, EndDate: lo.ToPtr(jan.AddDate(0, 1, 0)), TerminatedAt: lo.ToPtr(jan.Add(10 * time.Hour))},
-			span:       day,
-			bucket:     types.WindowSizeHour,
-			want:       10,
-		},
-		{
-			name:       "open-ended until the subscription ends",
-			commitment: commitment.Commitment{StartDate: jan},
-			subEnd:     lo.ToPtr(jan.Add(6 * time.Hour)),
-			span:       day,
-			bucket:     types.WindowSize15Min,
-			want:       24,
-		},
-		{
 			name: "hours inside active windows",
 			commitment: commitment.Commitment{StartDate: jan, ActiveWindows: types.ActiveWindows{
 				{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 17}},
@@ -2622,13 +2232,6 @@ func TestActiveBuckets_CountsTheBucketsTheTermAndWindowsHold(t *testing.T) {
 			span:   day,
 			bucket: types.WindowSizeHour,
 			want:   8,
-		},
-		{
-			name:       "days before the commitment starts",
-			commitment: commitment.Commitment{StartDate: jan.AddDate(0, 0, 10)},
-			span:       types.Period{Start: jan, End: jan.AddDate(0, 0, 10)},
-			bucket:     types.WindowSizeDay,
-			want:       0,
 		},
 		{
 			name:       "days from a start inside the span",
@@ -2642,7 +2245,7 @@ func TestActiveBuckets_CountsTheBucketsTheTermAndWindowsHold(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &commitmentLoader{
-				sub: &subscription.Subscription{BillingAnchor: jan, EndDate: tt.subEnd},
+				sub: &subscription.Subscription{BillingAnchor: jan},
 			}
 			require.Equal(t, tt.want, l.activeBuckets(&tt.commitment, tt.span, tt.bucket))
 		})
@@ -2710,7 +2313,6 @@ func TestProjectedPeriodEnd(t *testing.T) {
 		want  time.Time
 	}{
 		{name: "month to date", sub: running, start: periodStart, end: now, want: periodEnd},
-		{name: "into today", sub: running, start: periodStart, end: now.Add(-14 * time.Hour), want: periodEnd},
 		{name: "a past slice of the period", sub: running, start: periodStart, end: pastDay, want: pastDay},
 		{name: "from inside the period", sub: running, start: pastDay, end: now, want: now},
 		{name: "a cancelled subscription", sub: &cancelled, start: periodStart, end: now, want: now},

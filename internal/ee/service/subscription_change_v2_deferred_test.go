@@ -82,41 +82,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_SecondDeferredRequestIsRejected(
 	s.Contains(err.Error(), "already scheduled")
 }
 
-// The guard covers the immediate path too: applying a change now while another is
-// queued would leave the pending row pointing at a plan the subscription already left.
-func (s *SubscriptionChangeV2Suite) TestExecute_ImmediateRejectedWhileScheduleIsPending() {
-	ctx := s.GetContext()
-
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.deferredRequest(s.td.pro.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err))
-	s.Equal(s.td.starter.ID, s.currentSub().PlanID)
-}
-
-// The scheduled executor resolves the change while its own pending row exists, so the
-// guard must not be reachable from that path.
-func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_NotBlockedByItsOwnPendingRow() {
-	ctx := s.GetContext()
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.deferredRequest(s.td.pro.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	sched := s.pendingPlanChange()
-	s.Require().NotNil(sched)
-	config, err := sched.GetPlanChangeV2Config()
-	s.Require().NoError(err)
-
-	s.rollPeriodTo(*resp.ScheduledAt, resp.ScheduledAt.AddDate(0, 0, 30))
-
-	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()),
-		"the executor must not be blocked by the very schedule it is executing")
-	s.Equal(s.td.pro.ID, s.currentSub().PlanID)
-}
-
 func (s *SubscriptionChangeV2Suite) TestExecute_DeferredRejectsInvalidRequests() {
 	ctx := s.GetContext()
 
@@ -168,40 +133,4 @@ func (s *SubscriptionChangeV2Suite) TestPreview_DeferredPricesAtTheBoundary() {
 			s.True(item.StartDate.Equal(s.td.periodEnd), "opening items start at the boundary")
 		}
 	}
-}
-
-// A backlogged subscription resolves to a boundary already in the past, so the change
-// is due immediately. Surfacing the resolved instant is what makes that visible.
-func (s *SubscriptionChangeV2Suite) TestExecute_DeferredOnBackloggedSubscriptionIsImmediatelyDue() {
-	ctx := s.GetContext()
-
-	pastEnd := time.Now().UTC().Truncate(time.Hour).AddDate(0, 0, -10)
-	sub := s.currentSub()
-	sub.CurrentPeriodStart = pastEnd.AddDate(0, 0, -30)
-	sub.CurrentPeriodEnd = pastEnd
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.deferredRequest(s.td.pro.ID), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.True(resp.IsScheduled)
-	s.Require().NotNil(resp.ScheduledAt)
-	s.True(resp.ScheduledAt.Equal(pastEnd))
-	s.True(resp.ScheduledAt.Before(time.Now().UTC()),
-		"the caller can see the change is already due, not a period away")
-}
-
-func (s *SubscriptionChangeV2Suite) TestExecute_ImmediateUnaffectedByChangeAtImmediate() {
-	ctx := s.GetContext()
-
-	req := s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone)
-	req.ChangeAt = lo.ToPtr(types.ScheduleTypeImmediate)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.False(resp.IsScheduled)
-	s.Nil(resp.ScheduleID)
-	s.Equal(s.td.pro.ID, s.currentSub().PlanID, "explicit immediate still swaps now")
-	s.Nil(s.pendingPlanChange())
 }

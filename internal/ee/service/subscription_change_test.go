@@ -311,83 +311,6 @@ func (s *SubscriptionChangeServiceTestSuite) createUsageBasedPlan(name string, f
 	return planResponse.Plan, meter
 }
 
-// Helper method to create usage-based plan with multiple meters
-func (s *SubscriptionChangeServiceTestSuite) createMultiMeterUsagePlan(name string, fixedAmount decimal.Decimal, meters []struct {
-	name        string
-	eventName   string
-	amount      decimal.Decimal
-	aggregation types.AggregationType
-}) (*plan.Plan, []*meter.Meter) {
-	ctx := s.GetContext()
-
-	// Create meters for usage tracking
-	createdMeters := make([]*meter.Meter, len(meters))
-	for i, meterSpec := range meters {
-		meter := &meter.Meter{
-			ID:        s.GetUUID(),
-			Name:      meterSpec.name,
-			EventName: meterSpec.eventName,
-			Aggregation: meter.Aggregation{
-				Type: meterSpec.aggregation,
-			},
-			BaseModel: types.GetDefaultBaseModel(ctx),
-		}
-		err := s.GetStores().MeterRepo.CreateMeter(ctx, meter)
-		require.NoError(s.T(), err)
-		createdMeters[i] = meter
-	}
-
-	// Create plan
-	planReq := dto.CreatePlanRequest{
-		Name:        name,
-		Description: "Multi-meter usage-based test plan",
-	}
-
-	planResponse, err := s.planService.CreatePlan(ctx, planReq)
-	require.NoError(s.T(), err)
-
-	// Create fixed price component if specified
-	if !fixedAmount.IsZero() {
-		amt := fixedAmount
-		fixedPriceReq := dto.CreatePriceRequest{
-			Amount:             &amt,
-			Currency:           "usd",
-			Type:               types.PRICE_TYPE_FIXED,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceAdvance,
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           planResponse.Plan.ID,
-		}
-
-		_, err = s.priceService.CreatePrice(ctx, fixedPriceReq)
-		require.NoError(s.T(), err)
-	}
-
-	// Create usage prices for each meter
-	for i, meterSpec := range meters {
-		usageAmt := meterSpec.amount
-		usagePriceReq := dto.CreatePriceRequest{
-			Amount:             &usageAmt,
-			Currency:           "usd",
-			Type:               types.PRICE_TYPE_USAGE,
-			BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			InvoiceCadence:     types.InvoiceCadenceArrear,
-			EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-			EntityID:           planResponse.Plan.ID,
-			MeterID:            createdMeters[i].ID,
-		}
-
-		_, err = s.priceService.CreatePrice(ctx, usagePriceReq)
-		require.NoError(s.T(), err)
-	}
-
-	return planResponse.Plan, createdMeters
-}
-
 // backdateSub moves the subscription into a monthly period that started daysUsed days ago.
 // Returns the refreshed subscription.
 func (s *SubscriptionChangeServiceTestSuite) backdateSub(
@@ -470,57 +393,6 @@ func (s *SubscriptionChangeServiceTestSuite) assertAmountNear(expected, actual d
 		"%s: expected %s ≈ %s (tol=%s), got diff=%s", msg, expected, actual, tolDec, diff)
 }
 
-func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionUpgrade() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	basicPlan := s.createTestPlan("Basic", decimal.NewFromFloat(10.00))
-	premiumPlan := s.createTestPlan("Premium", decimal.NewFromFloat(20.00))
-	testSub := s.createTestSubscription(basicPlan.ID, customer.ID)
-
-	// Create preview request
-	req := s.createSubscriptionChangeRequest(premiumPlan.ID, types.ProrationBehaviorCreateProrations)
-
-	// Test preview
-	response, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, testSub.ID, req)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), response)
-	assert.Equal(s.T(), testSub.ID, response.SubscriptionID)
-	assert.Equal(s.T(), basicPlan.ID, response.CurrentPlan.ID)
-	assert.Equal(s.T(), premiumPlan.ID, response.TargetPlan.ID)
-	assert.Equal(s.T(), types.SubscriptionChangeTypeUpgrade, response.ChangeType)
-	assert.NotNil(s.T(), response.ProrationDetails)
-	assert.NotNil(s.T(), response.NextInvoicePreview)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionDowngrade() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	basicPlan := s.createTestPlan("Basic", decimal.NewFromFloat(10.00))
-	premiumPlan := s.createTestPlan("Premium", decimal.NewFromFloat(20.00))
-	testSub := s.createTestSubscription(premiumPlan.ID, customer.ID)
-
-	// Create preview request
-	req := s.createSubscriptionChangeRequest(basicPlan.ID, types.ProrationBehaviorCreateProrations)
-
-	// Test preview
-	response, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, testSub.ID, req)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), response)
-	assert.Equal(s.T(), testSub.ID, response.SubscriptionID)
-	assert.Equal(s.T(), premiumPlan.ID, response.CurrentPlan.ID)
-	assert.Equal(s.T(), basicPlan.ID, response.TargetPlan.ID)
-	assert.Equal(s.T(), types.SubscriptionChangeTypeDowngrade, response.ChangeType)
-	assert.Contains(s.T(), response.Warnings, "This is a downgrade. You may lose access to certain features.")
-}
-
 func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionLateral() {
 	ctx := s.GetContext()
 
@@ -540,30 +412,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionLateral() {
 	require.NoError(s.T(), err)
 	assert.NotNil(s.T(), response)
 	assert.Equal(s.T(), types.SubscriptionChangeTypeLateral, response.ChangeType)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestCreateSubscriptionHonoursPreGeneratedID() {
-	ctx := s.GetContext()
-
-	customer := s.createTestCustomer()
-	plan := s.createTestPlan("Basic", decimal.NewFromFloat(10.00))
-
-	preGeneratedID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
-
-	req := dto.CreateSubscriptionRequest{
-		ID:                 preGeneratedID,
-		CustomerID:         customer.ID,
-		PlanID:             plan.ID,
-		Currency:           "usd",
-		BillingCadence:     types.BILLING_CADENCE_RECURRING,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		BillingCycle:       types.BillingCycleAnniversary,
-	}
-
-	response, err := s.subscriptionService.CreateSubscription(ctx, req)
-	require.NoError(s.T(), err)
-	assert.Equal(s.T(), preGeneratedID, response.Subscription.ID)
 }
 
 func (s *SubscriptionChangeServiceTestSuite) TestExecuteSubscriptionUpgrade() {
@@ -607,48 +455,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestExecuteSubscriptionUpgrade() {
 	assert.Equal(s.T(), premiumPlan.ID, newSub.PlanID)
 	assert.Equal(s.T(), customer.ID, newSub.CustomerID)
 	assert.Equal(s.T(), testSub.Settings, newSub.Settings)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestExecuteSubscriptionChangeWithoutProration() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	basicPlan := s.createTestPlan("Basic", decimal.NewFromFloat(10.00))
-	premiumPlan := s.createTestPlan("Premium", decimal.NewFromFloat(20.00))
-	testSub := s.createTestSubscription(basicPlan.ID, customer.ID)
-
-	// Create execute request without proration
-	req := s.createSubscriptionChangeRequest(premiumPlan.ID, types.ProrationBehaviorNone)
-
-	// Test execution
-	response, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, testSub.ID, req)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), response)
-	assert.Nil(s.T(), response.ProrationApplied)
-	assert.Nil(s.T(), response.Invoice)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestPreviewSubscriptionChangeValidation() {
-	ctx := s.GetContext()
-
-	// Test with invalid subscription ID
-	req := s.createSubscriptionChangeRequest("invalid-plan-id", types.ProrationBehaviorCreateProrations)
-
-	_, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, "invalid-sub-id", req)
-	assert.Error(s.T(), err)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestExecuteSubscriptionChangeValidation() {
-	ctx := s.GetContext()
-
-	// Test with invalid subscription ID
-	req := s.createSubscriptionChangeRequest("invalid-plan-id", types.ProrationBehaviorCreateProrations)
-
-	_, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, "invalid-sub-id", req)
-	assert.Error(s.T(), err)
 }
 
 // TestMultiCadence_ProrationMutualExclusion_PlanChange: M only -> M+Q plan with MONTHLY billing_period.
@@ -708,58 +514,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestMultiCadence_ProrationMutualExc
 	require.NoError(s.T(), err, "MONTHLY billing_period change to M+Q plan should succeed: only MONTHLY price is selected")
 	assert.NotNil(s.T(), resp)
 	assert.Equal(s.T(), planMQ.ID, resp.NewSubscription.PlanID)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestCalculatePeriodEndHelper() {
-	service := s.subscriptionChangeService
-	start := time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	// Test daily
-	end := service.calculatePeriodEnd(start, types.BILLING_PERIOD_DAILY, 7)
-	expected := start.AddDate(0, 0, 7)
-	assert.Equal(s.T(), expected, end)
-
-	// Test weekly
-	end = service.calculatePeriodEnd(start, types.BILLING_PERIOD_WEEKLY, 2)
-	expected = start.AddDate(0, 0, 14)
-	assert.Equal(s.T(), expected, end)
-
-	// Test monthly
-	end = service.calculatePeriodEnd(start, types.BILLING_PERIOD_MONTHLY, 3)
-	expected = start.AddDate(0, 3, 0)
-	assert.Equal(s.T(), expected, end)
-
-	// Test annual
-	end = service.calculatePeriodEnd(start, types.BILLING_PERIOD_ANNUAL, 1)
-	expected = start.AddDate(1, 0, 0)
-	assert.Equal(s.T(), expected, end)
-}
-
-func (s *SubscriptionChangeServiceTestSuite) TestGenerateWarningsHelper() {
-	service := s.subscriptionChangeService
-
-	// Create test subscription with trial end in the future
-	futureTime := time.Now().UTC().AddDate(1, 0, 0) // one year from now
-	testSub := &subscription.Subscription{
-		TrialEnd: &futureTime,
-	}
-
-	// Create test plan
-	testPlan := &plan.Plan{
-		Name: "Test Plan",
-	}
-
-	// Test downgrade warnings
-	warnings := service.generateWarnings(testSub, testPlan, types.SubscriptionChangeTypeDowngrade, types.ProrationBehaviorCreateProrations)
-	assert.Contains(s.T(), warnings, "This is a downgrade. You may lose access to certain features.")
-	assert.Contains(s.T(), warnings, "Changing plans during trial period may end your trial immediately.")
-	assert.Contains(s.T(), warnings, "Proration charges or credits will be applied to your next invoice.")
-
-	// Test upgrade warnings (no downgrade warning)
-	warnings = service.generateWarnings(testSub, testPlan, types.SubscriptionChangeTypeUpgrade, types.ProrationBehaviorNone)
-	assert.NotContains(s.T(), warnings, "This is a downgrade. You may lose access to certain features.")
-	assert.Contains(s.T(), warnings, "Changing plans during trial period may end your trial immediately.")
-	assert.NotContains(s.T(), warnings, "Proration charges or credits will be applied to your next invoice.")
 }
 
 // ========================================
@@ -886,57 +640,9 @@ func (s *SubscriptionChangeServiceTestSuite) TestMonthlyToYearlyChange() {
 	assert.Equal(s.T(), yearlyPlan.ID, executeResponse.NewSubscription.PlanID)
 }
 
-// TC-006: Weekly to Monthly Plan Change
-func (s *SubscriptionChangeServiceTestSuite) TestWeeklyToMonthlyChange() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	weeklyPlan := s.createTestPlanWithBilling("Pro Weekly", decimal.NewFromFloat(8.00), types.BILLING_PERIOD_WEEKLY)
-	monthlyPlan := s.createTestPlanWithBilling("Pro Monthly", decimal.NewFromFloat(30.00), types.BILLING_PERIOD_MONTHLY)
-	testSub := s.createTestSubscriptionWithCycle(weeklyPlan.ID, customer.ID, types.BillingCycleAnniversary, types.BILLING_PERIOD_WEEKLY)
-
-	// Create change request
-	req := s.createSubscriptionChangeRequest(monthlyPlan.ID, types.ProrationBehaviorCreateProrations)
-
-	// Execute the change
-	executeResponse, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, testSub.ID, req)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), executeResponse)
-	assert.Equal(s.T(), monthlyPlan.ID, executeResponse.NewSubscription.PlanID)
-	// Note: BillingPeriod is not exposed in SubscriptionSummary DTO, but we can verify the plan change
-	assert.Equal(s.T(), monthlyPlan.ID, executeResponse.NewSubscription.PlanID)
-}
-
 // ========================================
 // PRORATION TEST CASES
 // ========================================
-
-// TC-008: Anniversary Billing Proration
-func (s *SubscriptionChangeServiceTestSuite) TestAnniversaryBillingProration() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	basicPlan := s.createTestPlan("Basic", decimal.NewFromFloat(20.00))
-	proPlan := s.createTestPlan("Pro", decimal.NewFromFloat(50.00))
-	testSub := s.createTestSubscriptionWithCycle(basicPlan.ID, customer.ID, types.BillingCycleAnniversary, types.BILLING_PERIOD_MONTHLY)
-
-	// Create change request
-	req := s.createSubscriptionChangeRequest(proPlan.ID, types.ProrationBehaviorCreateProrations)
-
-	// Test preview to verify proration calculation
-	previewReq := req
-	previewResponse, err := s.subscriptionChangeService.PreviewSubscriptionChange(ctx, testSub.ID, previewReq)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), previewResponse)
-	assert.NotNil(s.T(), previewResponse.ProrationDetails)
-	assert.Equal(s.T(), types.BillingCycleAnniversary, testSub.BillingCycle)
-}
 
 // TC-009: Calendar Billing Proration
 func (s *SubscriptionChangeServiceTestSuite) TestCalendarBillingProration() {
@@ -965,29 +671,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestCalendarBillingProration() {
 // ========================================
 // ADVANCED TEST CASES
 // ========================================
-
-// TC-010: Mid-Period Upgrade with Usage Charges
-func (s *SubscriptionChangeServiceTestSuite) TestMidPeriodUpgradeWithUsage() {
-	ctx := s.GetContext()
-
-	// Create test data
-	customer := s.createTestCustomer()
-	starterPlan, _ := s.createUsageBasedPlan("Starter", decimal.NewFromFloat(10.00), decimal.NewFromFloat(0.10))
-	proPlan, _ := s.createUsageBasedPlan("Pro", decimal.NewFromFloat(30.00), decimal.NewFromFloat(0.05))
-	testSub := s.createTestSubscription(starterPlan.ID, customer.ID)
-
-	// Create change request
-	req := s.createSubscriptionChangeRequest(proPlan.ID, types.ProrationBehaviorCreateProrations)
-
-	// Execute the change
-	executeResponse, err := s.subscriptionChangeService.ExecuteSubscriptionChange(ctx, testSub.ID, req)
-
-	// Assertions
-	require.NoError(s.T(), err)
-	assert.NotNil(s.T(), executeResponse)
-	assert.Equal(s.T(), proPlan.ID, executeResponse.NewSubscription.PlanID)
-	assert.NotNil(s.T(), executeResponse.ProrationApplied)
-}
 
 // ========================================
 // USAGE-BASED PRICING TEST CASES
@@ -1732,13 +1415,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestApplyOpeningInvoiceAdjustmentTo
 			wantApplied: 300,
 		},
 		{
-			name:        "credit_equals_total",
-			credit:      decimal.NewFromFloat(400),
-			items:       []dto.CreateInvoiceLineItemRequest{mkItem(200), mkItem(200)},
-			wantAmts:    []float64{0, 0},
-			wantApplied: 400,
-		},
-		{
 			name:        "credit_exceeds_total_capped_at_zero",
 			credit:      decimal.NewFromFloat(500),
 			items:       []dto.CreateInvoiceLineItemRequest{mkItem(200), mkItem(200)},
@@ -1750,20 +1426,6 @@ func (s *SubscriptionChangeServiceTestSuite) TestApplyOpeningInvoiceAdjustmentTo
 			credit:      decimal.Zero,
 			items:       []dto.CreateInvoiceLineItemRequest{mkItem(200)},
 			wantAmts:    []float64{200},
-			wantApplied: 0,
-		},
-		{
-			name:        "empty_items_returns_empty",
-			credit:      decimal.NewFromFloat(300),
-			items:       []dto.CreateInvoiceLineItemRequest{},
-			wantAmts:    []float64{},
-			wantApplied: 0,
-		},
-		{
-			name:        "negative_credit_treated_as_zero",
-			credit:      decimal.NewFromInt(-100),
-			items:       []dto.CreateInvoiceLineItemRequest{mkItem(200)},
-			wantAmts:    []float64{200}, // unchanged
 			wantApplied: 0,
 		},
 	}

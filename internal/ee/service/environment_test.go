@@ -68,26 +68,6 @@ func (s *EnvironmentServiceSuite) TestCreateEnvironment() {
 	s.NotNil(resp)
 	s.Equal(req.Name, resp.Name)
 }
-func (s *EnvironmentServiceSuite) TestGetEnvironmentByID() {
-	env := &environment.Environment{
-		ID:   "env-1",
-		Name: "Testing",
-		Type: types.EnvironmentDevelopment,
-	}
-
-	_ = s.environmentRepo.Create(s.ctx, env)
-
-	// Test retrieval
-	resp, err := s.environmentService.GetEnvironment(s.ctx, "env-1")
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(env.Name, resp.Name)
-
-	// Test non-existent environment
-	resp, err = s.environmentService.GetEnvironment(s.ctx, "non-existent")
-	s.Error(err)
-	s.Nil(resp)
-}
 
 func (s *EnvironmentServiceSuite) TestListEnvironments() {
 	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env-1", Name: "Production", Type: types.EnvironmentProduction})

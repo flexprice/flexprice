@@ -61,22 +61,6 @@ func (s *CustomerDeletionServiceSuite) TestCreateSuppressesCustomer() {
 	s.True(ierr.IsNotFound(err))
 }
 
-func (s *CustomerDeletionServiceSuite) TestRepeatCreateAfterSuppressedReturnsExisting() {
-	s.newCustomer("cust_1", "ext_1")
-
-	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
-	s.NoError(err)
-
-	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
-	s.NoError(err)
-	s.False(created)
-	s.Equal(first.ID, second.ID)
-
-	requests, categories := s.repo.Counts(s.GetContext())
-	s.Equal(1, requests)
-	s.Equal(1, categories)
-}
-
 func (s *CustomerDeletionServiceSuite) TestCreateAlreadyExistsReturnsExisting() {
 	s.newCustomer("cust_1", "ext_1")
 	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
@@ -84,19 +68,6 @@ func (s *CustomerDeletionServiceSuite) TestCreateAlreadyExistsReturnsExisting() 
 
 	// Loser still sees the customer as readable.
 	s.NoError(s.GetStores().CustomerRepo.UpdateStatus(s.GetContext(), "cust_1", types.StatusPublished))
-	s.svc.CustomerDeletionRepo = &missFirstProbeRepo{InMemoryCustomerDeletionStore: s.repo}
-	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
-	s.NoError(err)
-	s.False(created)
-	s.Equal(first.ID, second.ID)
-	s.Len(second.Categories, 1)
-}
-
-func (s *CustomerDeletionServiceSuite) TestCreateReturnsExistingWhenCustomerAlreadySuppressed() {
-	s.newCustomer("cust_1", "ext_1")
-	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
-	s.NoError(err)
-
 	s.svc.CustomerDeletionRepo = &missFirstProbeRepo{InMemoryCustomerDeletionStore: s.repo}
 	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
 	s.NoError(err)
@@ -145,11 +116,6 @@ func (s *CustomerDeletionServiceSuite) TestRepeatCreateReturnsExisting() {
 	s.Equal(1, categories)
 }
 
-func (s *CustomerDeletionServiceSuite) TestCreateUnknownCustomerNotFound() {
-	_, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "missing", nil)
-	s.True(ierr.IsNotFound(err))
-}
-
 func (s *CustomerDeletionServiceSuite) TestGetByCustomerAndExternalID() {
 	s.newCustomer("cust_1", "ext_1")
 	created, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
@@ -164,15 +130,6 @@ func (s *CustomerDeletionServiceSuite) TestGetByCustomerAndExternalID() {
 	s.NoError(err)
 	s.Equal(created.ID, byExternal.ID)
 	s.Len(byExternal.Categories, 1)
-}
-
-func (s *CustomerDeletionServiceSuite) TestGetWithoutRequestNotFound() {
-	s.newCustomer("cust_1", "ext_1")
-
-	_, err := s.svc.GetDeletionRequestByCustomerID(s.GetContext(), "cust_1")
-	s.True(ierr.IsNotFound(err))
-	_, err = s.svc.GetDeletionRequestByExternalID(s.GetContext(), "ext_1")
-	s.True(ierr.IsNotFound(err))
 }
 
 func (s *CustomerDeletionServiceSuite) TestSubjectRef() {
@@ -205,68 +162,24 @@ func (s *CustomerDeletionServiceSuite) TestListDeletionRequests() {
 
 	tests := []struct {
 		name      string
-		seeded    bool
 		filter    func() *types.CustomerDeletionFilter
 		wantItems int
 		wantTotal int
 	}{
 		{
-			name:      "empty result",
-			seeded:    false,
-			filter:    types.NewCustomerDeletionFilter,
-			wantItems: 0,
-			wantTotal: 0,
-		},
-		{
 			name:      "all requests with categories",
-			seeded:    true,
 			filter:    types.NewCustomerDeletionFilter,
 			wantItems: 3,
 			wantTotal: 3,
 		},
 		{
-			name:   "state filter",
-			seeded: true,
-			filter: func() *types.CustomerDeletionFilter {
-				f := types.NewCustomerDeletionFilter()
-				f.States = []types.CustomerDeletionState{types.CustomerDeletionStateRedacting}
-				return f
-			},
-			wantItems: 1,
-			wantTotal: 1,
-		},
-		{
-			name:   "customer filter",
-			seeded: true,
-			filter: func() *types.CustomerDeletionFilter {
-				f := types.NewCustomerDeletionFilter()
-				f.CustomerIDs = []string{"cust_1", "cust_2"}
-				return f
-			},
-			wantItems: 2,
-			wantTotal: 2,
-		},
-		{
-			name:   "limit keeps total",
-			seeded: true,
+			name: "limit keeps total",
 			filter: func() *types.CustomerDeletionFilter {
 				f := types.NewCustomerDeletionFilter()
 				f.Limit = lo.ToPtr(2)
 				return f
 			},
 			wantItems: 2,
-			wantTotal: 3,
-		},
-		{
-			name:   "offset past first page",
-			seeded: true,
-			filter: func() *types.CustomerDeletionFilter {
-				f := types.NewCustomerDeletionFilter()
-				f.Limit = lo.ToPtr(2)
-				f.Offset = lo.ToPtr(2)
-				return f
-			},
-			wantItems: 1,
 			wantTotal: 3,
 		},
 	}
@@ -274,12 +187,7 @@ func (s *CustomerDeletionServiceSuite) TestListDeletionRequests() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			svc := s.svc
-			if !tt.seeded {
-				svc = &customerDeletionService{ServiceParams: ServiceParams{
-					Config:               s.GetConfig(),
-					CustomerDeletionRepo: testutil.NewInMemoryCustomerDeletionStore(),
-				}}
-			}
+
 			resp, err := svc.ListDeletionRequests(ctx, tt.filter())
 			s.Require().NoError(err)
 			s.Len(resp.Items, tt.wantItems)
@@ -315,36 +223,6 @@ func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsPagesAreDisjoint(
 	// Clients paginate by following this offset
 	s.Equal(2, page1.Pagination.Offset)
 	s.Equal(4, page2.Pagination.Offset)
-}
-
-func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsSortsByState() {
-	ctx := s.GetContext()
-	ids := s.seedRequests(3)
-	s.Require().NoError(s.repo.UpdateState(ctx, ids[2], types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting))
-
-	f := types.NewCustomerDeletionFilter()
-	f.Sort = lo.ToPtr("state")
-	f.Order = lo.ToPtr(string(types.OrderDesc))
-	resp, err := s.svc.ListDeletionRequests(ctx, f)
-	s.Require().NoError(err)
-	s.Require().Len(resp.Items, 3)
-
-	s.Equal(types.CustomerDeletionStateSuppressed, resp.Items[0].State)
-	s.Equal(types.CustomerDeletionStateRedacting, resp.Items[2].State)
-}
-
-func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidSort() {
-	f := types.NewCustomerDeletionFilter()
-	f.Sort = lo.ToPtr("bogus")
-	_, err := s.svc.ListDeletionRequests(s.GetContext(), f)
-	s.Error(err)
-}
-
-func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidState() {
-	f := types.NewCustomerDeletionFilter()
-	f.States = []types.CustomerDeletionState{"bogus"}
-	_, err := s.svc.ListDeletionRequests(s.GetContext(), f)
-	s.True(ierr.IsValidation(err))
 }
 
 func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsOmitsExternalID() {

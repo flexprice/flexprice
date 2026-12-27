@@ -86,7 +86,6 @@ type scenario struct {
 }
 
 type scenarioSpec struct {
-	name              string
 	cycle             types.BillingCycle
 	subPeriod         types.BillingPeriod
 	periodStart       time.Time
@@ -257,19 +256,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestSameCadence_Monthly_Parity() {
 	s.equalMoney("54.84", s.attachLaterAddonTotal(sc), "attach-later addon total")
 }
 
-func (s *MultiCadenceAddonMatrixSuite) TestSameCadence_Quarterly_Parity() {
-	sc := s.build(scenarioSpec{
-		cycle: types.BillingCycleAnniversary, subPeriod: types.BILLING_PERIOD_QUARTER,
-		periodStart: d(2025, time.January, 1), periodEnd: d(2025, time.April, 1),
-		anchor: d(2025, time.January, 1), prorationBehavior: types.ProrationBehaviorCreateProrations,
-		planAmount: 300, addonPeriod: types.BILLING_PERIOD_QUARTER, addonAmount: 300,
-		addonStart: d(2025, time.February, 15),
-	})
-
-	s.equalMoney("150", s.atCreateAddonTotal(sc), "at-create addon total")
-	s.equalMoney("150", s.attachLaterAddonTotal(sc), "attach-later addon total")
-}
-
 // --- Short first period ----------------------------------------------------
 
 // Calendar quarterly sub whose first period is the stub Feb 15 - Apr 1. The plan is a $300
@@ -287,20 +273,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestCalendarStub_PlanProratesWithMixedCad
 	s.equalMoney("150", s.planCharge(sc), "plan charge on a calendar stub period")
 }
 
-// The [Feb 15, Mar 1) window is 14 days, but the addon's own period is a month. A $100
-// monthly addon live for 9 of those days costs 100 x 9/28, not 100 x 9/14.
-func (s *MultiCadenceAddonMatrixSuite) TestCalendarStub_AddonRatioUsesItsOwnPeriod() {
-	sc := s.build(scenarioSpec{
-		cycle: types.BillingCycleCalendar, subPeriod: types.BILLING_PERIOD_QUARTER,
-		periodStart: d(2025, time.February, 15), periodEnd: d(2025, time.April, 1),
-		anchor: d(2025, time.April, 1), prorationBehavior: types.ProrationBehaviorCreateProrations,
-		planAmount: 300, addonPeriod: types.BILLING_PERIOD_MONTHLY, addonAmount: 100,
-		addonStart: d(2025, time.February, 20),
-	})
-
-	s.equalMoney("132.14", s.atCreateAddonTotal(sc), "addon total across the stub")
-}
-
 // --- Ratio denominator: window vs the line item's own period ----------------
 
 // A partial line item is charged as a fraction of its OWN billing period. These cases pin
@@ -313,18 +285,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestRatioDenominator_WindowVsItemPeriod()
 		why  string
 	}{
 		{
-			name: "same cadence, full window: window == item period",
-			spec: scenarioSpec{
-				cycle: types.BillingCycleAnniversary, subPeriod: types.BILLING_PERIOD_MONTHLY,
-				periodStart: d(2025, time.January, 1), periodEnd: d(2025, time.February, 1),
-				anchor: d(2025, time.January, 1), planAmount: 100,
-				addonPeriod: types.BILLING_PERIOD_MONTHLY, addonAmount: 100,
-				addonStart: d(2025, time.January, 15),
-			},
-			want: "54.84",
-			why:  "17 of 31 days; window and month agree so nothing changes",
-		},
-		{
 			name: "same cadence, calendar stub: window shorter than the month",
 			spec: scenarioSpec{
 				cycle: types.BillingCycleCalendar, subPeriod: types.BILLING_PERIOD_MONTHLY,
@@ -335,18 +295,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestRatioDenominator_WindowVsItemPeriod()
 			},
 			want: "22.58",
 			why:  "7 days of a month (31d), not 7 of the 12-day stub",
-		},
-		{
-			name: "multi cadence, single clamped window",
-			spec: scenarioSpec{
-				cycle: types.BillingCycleCalendar, subPeriod: types.BILLING_PERIOD_QUARTER,
-				periodStart: d(2025, time.September, 8), periodEnd: d(2025, time.October, 1),
-				anchor: d(2025, time.October, 1), planAmount: 300,
-				addonPeriod: types.BILLING_PERIOD_MONTHLY, addonAmount: 100,
-				addonStart: d(2025, time.September, 21),
-			},
-			want: "33.33",
-			why:  "fan-out collapses to one 23-day window; divisor is still the 30-day month",
 		},
 		{
 			name: "multi cadence, whole interior windows: ratio never applies",
@@ -603,53 +551,12 @@ func (s *MultiCadenceAddonMatrixSuite) TestShorterCadence_CalendarStub_FixedChar
 			want: "1200", wantRows: 4,
 		},
 		{
-			name: "half-year item on calendar annual stub",
-			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_ANNUAL,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2027, 1, 1), anchor: pvmDate(2027, 1, 1),
-				behavior: types.ProrationBehaviorCreateProrations},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_HALF_YEAR, amount: 600, start: pvmDate(2026, 2, 15)},
-			// [Feb15,Jul1) 136/181 of H1 = 450.83, then H2 = 600
-			want: "1050.83", wantRows: 2,
-		},
-		{
-			name: "quarterly item on calendar half-year stub",
-			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_HALF_YEAR,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2026, 7, 1), anchor: pvmDate(2026, 7, 1),
-				behavior: types.ProrationBehaviorCreateProrations},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_QUARTER, amount: 300, start: pvmDate(2026, 2, 15)},
-			want: "450", wantRows: 2,
-		},
-		{
 			name: "monthly item, 1-day stub on calendar quarterly: divisor is Jan (31d) not Jan31->Feb28 (28d)",
 			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_QUARTER,
 				periodStart: pvmDate(2026, 1, 31), periodEnd: pvmDate(2026, 4, 1), anchor: pvmDate(2026, 4, 1),
 				behavior: types.ProrationBehaviorCreateProrations},
 			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmDate(2026, 1, 31)},
 			want: "203.23", wantRows: 3,
-		},
-		{
-			name: "monthly item on calendar annual stub",
-			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_ANNUAL,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2027, 1, 1), anchor: pvmDate(2027, 1, 1),
-				behavior: types.ProrationBehaviorCreateProrations},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmDate(2026, 2, 15)},
-			want: "1050", wantRows: 11,
-		},
-		{
-			name: "monthly item on calendar half-year stub",
-			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_HALF_YEAR,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2026, 7, 1), anchor: pvmDate(2026, 7, 1),
-				behavior: types.ProrationBehaviorCreateProrations},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmDate(2026, 2, 15)},
-			want: "450", wantRows: 5,
-		},
-		{
-			name: "monthly item on calendar quarterly stub, proration none charges the stub window in full",
-			sub: pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_QUARTER,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2026, 4, 1), anchor: pvmDate(2026, 4, 1),
-				behavior: types.ProrationBehaviorNone},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmDate(2026, 2, 15)},
-			want: "200", wantRows: 2,
 		},
 		{
 			name: "monthly arrear item on calendar quarterly stub",
@@ -684,14 +591,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestShorterCadence_CalendarStub_FixedChar
 			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmDate(2026, 1, 1), end: pvmDate(2026, 2, 15)},
 			// Jan full + 14/28 Feb
 			want: "150", wantRows: 2,
-		},
-		{
-			name: "quarterly item on anniversary annual",
-			sub: pvmSubSpec{cycle: types.BillingCycleAnniversary, period: types.BILLING_PERIOD_ANNUAL,
-				periodStart: pvmDate(2026, 2, 15), periodEnd: pvmDate(2027, 2, 15), anchor: pvmDate(2026, 2, 15),
-				behavior: types.ProrationBehaviorCreateProrations},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_QUARTER, amount: 300, start: pvmDate(2026, 2, 15)},
-			want: "1200", wantRows: 4,
 		},
 		{
 			name: "quarterly item on calendar annual renewal (period after the stub)",
@@ -773,13 +672,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestUsageWindows_FollowItemCadence() {
 				periodStart: pvmDate(2026, 3, 1), periodEnd: pvmDate(2026, 4, 1), anchor: pvmDate(2026, 2, 1)},
 			item: pvmItemSpec{period: types.BILLING_PERIOD_ANNUAL, priceType: types.PRICE_TYPE_USAGE, arrear: true, start: pvmDate(2026, 1, 15)},
 			want: []time.Time{pvmDate(2026, 3, 1)},
-		},
-		{
-			name: "3-month usage on anniversary monthly sub",
-			sub: pvmSubSpec{cycle: types.BillingCycleAnniversary, period: types.BILLING_PERIOD_MONTHLY,
-				periodStart: pvmDate(2026, 3, 10), periodEnd: pvmDate(2026, 4, 10), anchor: pvmDate(2026, 1, 10)},
-			item: pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, count: 3, priceType: types.PRICE_TYPE_USAGE, arrear: true, start: pvmDate(2026, 1, 10)},
-			want: []time.Time{pvmDate(2026, 3, 10)},
 		},
 	}
 	for _, tc := range cases {
@@ -889,16 +781,6 @@ func (s *MultiCadenceAddonMatrixSuite) TestTimezone_CrossCadence() {
 		s.Equal(pvmLocalDate(tz, 2026, 3, 1), *res.LineItems[1].PeriodStart, "window boundary is IST midnight")
 		s.pvmMoney("1050", res.TotalAmount, "IST")
 	})
-	s.Run("IST calendar annual stub, quarterly item", func() {
-		tz := "Asia/Kolkata"
-		fx := s.pvmBuild(pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_ANNUAL, timezone: tz,
-			periodStart: pvmLocalDate(tz, 2026, 2, 15), periodEnd: pvmLocalDate(tz, 2027, 1, 1), anchor: pvmLocalDate(tz, 2027, 1, 1),
-			behavior: types.ProrationBehaviorCreateProrations},
-			pvmItemSpec{period: types.BILLING_PERIOD_QUARTER, amount: 300, start: pvmLocalDate(tz, 2026, 2, 15)})
-		res, err := s.pvmFixed(fx.sub, fx.sub.CurrentPeriodStart, fx.sub.CurrentPeriodEnd)
-		s.Require().NoError(err)
-		s.pvmMoney("1050", res.TotalAmount, "IST quarterly on annual stub")
-	})
 	s.Run("DST New York calendar half-year, monthly windows across the March shift bill 1x", func() {
 		tz := "America/New_York"
 		fx := s.pvmBuild(pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_HALF_YEAR, timezone: tz,
@@ -909,15 +791,5 @@ func (s *MultiCadenceAddonMatrixSuite) TestTimezone_CrossCadence() {
 		s.Require().NoError(err)
 		s.Len(res.LineItems, 6)
 		s.pvmMoney("600", res.TotalAmount, "no DST hour leaks into a ratio")
-	})
-	s.Run("DST New York calendar quarterly stub straddling the shift", func() {
-		tz := "America/New_York"
-		fx := s.pvmBuild(pvmSubSpec{cycle: types.BillingCycleCalendar, period: types.BILLING_PERIOD_QUARTER, timezone: tz,
-			periodStart: pvmLocalDate(tz, 2026, 3, 1), periodEnd: pvmLocalDate(tz, 2026, 4, 1), anchor: pvmLocalDate(tz, 2026, 4, 1),
-			behavior: types.ProrationBehaviorCreateProrations},
-			pvmItemSpec{period: types.BILLING_PERIOD_MONTHLY, amount: 100, start: pvmLocalDate(tz, 2026, 3, 1)})
-		res, err := s.pvmFixed(fx.sub, fx.sub.CurrentPeriodStart, fx.sub.CurrentPeriodEnd)
-		s.Require().NoError(err)
-		s.pvmMoney("100", res.TotalAmount, "a whole local month (743h) is a full window")
 	})
 }

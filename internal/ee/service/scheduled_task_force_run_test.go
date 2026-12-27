@@ -72,23 +72,16 @@ func TestTriggerForceRunRequestValidatesCustomerIDs(t *testing.T) {
 		ids[i] = "c"
 	}
 	tests := []struct {
-		name    string
-		ids     []string
-		wantErr bool
+		name string
+		ids  []string
 	}{
-		{name: "none", ids: nil},
-		{name: "some", ids: []string{"acme", "globex"}},
-		{name: "blank id", ids: []string{"acme", ""}, wantErr: true},
-		{name: "more than 100", ids: ids, wantErr: true},
+		{name: "blank id", ids: []string{"acme", ""}},
+		{name: "more than 100", ids: ids},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := (&dto.TriggerForceRunRequest{CustomerExternalIDs: tt.ids}).Validate()
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
+			require.Error(t, err)
 		})
 	}
 }

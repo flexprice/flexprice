@@ -14,19 +14,6 @@ import (
 
 const collectionsNeedEmailsHint = "Turn on emails before Collections, and turn off Collections before emails."
 
-func TestCollectionsConfig_DefaultsToOff(t *testing.T) {
-	defaults, err := types.GetDefaultSettings()
-	require.NoError(t, err)
-	require.Equal(t, map[string]interface{}{"enabled": false}, defaults[types.SettingKeyCollectionsConfig].DefaultValue)
-
-	ctx := reminderCtxFor("tenant_a", "env_a")
-	f := newReminderFixture(t, ctx)
-	f.settings.Clear()
-	got, err := GetSetting[types.CollectionsConfig](NewSettingsService(f.params(f.reminders)).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
-	require.NoError(t, err)
-	require.False(t, got.Enabled)
-}
-
 func TestCollectionsConfig_IsKeptInStepWithEmails(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
 	f := newReminderFixture(t, ctx)

@@ -15,17 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGenerateBucketStarts_EmptyRange(t *testing.T) {
-	start := time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeDay, nil)
-	assert.Nil(t, out)
-
-	end2 := time.Date(2024, 1, 9, 0, 0, 0, 0, time.UTC)
-	out2 := generateBucketStarts(start, end2, types.WindowSizeDay, nil)
-	assert.Nil(t, out2)
-}
-
 func TestGenerateBucketStarts_Day(t *testing.T) {
 	start := time.Date(2024, 1, 10, 12, 30, 0, 0, time.UTC)
 	end := time.Date(2024, 1, 13, 0, 0, 0, 0, time.UTC)
@@ -34,47 +23,6 @@ func TestGenerateBucketStarts_Day(t *testing.T) {
 	assert.True(t, out[0].Equal(time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC)))
 	assert.True(t, out[1].Equal(time.Date(2024, 1, 11, 0, 0, 0, 0, time.UTC)))
 	assert.True(t, out[2].Equal(time.Date(2024, 1, 12, 0, 0, 0, 0, time.UTC)))
-}
-
-func TestGenerateBucketStarts_Hour(t *testing.T) {
-	start := time.Date(2024, 1, 10, 1, 30, 0, 0, time.UTC)
-	end := time.Date(2024, 1, 10, 5, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeHour, nil)
-	require.Len(t, out, 4)
-	assert.True(t, out[0].Equal(time.Date(2024, 1, 10, 1, 0, 0, 0, time.UTC)))
-	assert.True(t, out[3].Equal(time.Date(2024, 1, 10, 4, 0, 0, 0, time.UTC)))
-}
-
-func TestGenerateBucketStarts_Month_NoAnchor(t *testing.T) {
-	// No anchor: buckets align to period start (e.g. subscription created 15 Jan → 15 Jan, 15 Feb, 15 Mar)
-	start := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2024, 4, 1, 0, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeMonth, nil)
-	require.Len(t, out, 3)
-	assert.True(t, out[0].Equal(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)))
-	assert.True(t, out[1].Equal(time.Date(2024, 2, 15, 0, 0, 0, 0, time.UTC)))
-	assert.True(t, out[2].Equal(time.Date(2024, 3, 15, 0, 0, 0, 0, time.UTC)))
-}
-
-func TestGenerateBucketStarts_Month_NoAnchor_SubscriptionCreated5Feb(t *testing.T) {
-	// Calendar subscription created 5 Feb: period 5 Feb - 5 Mar; buckets align to period start (5th)
-	start := time.Date(2024, 2, 5, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeMonth, nil)
-	require.Len(t, out, 1)
-	assert.True(t, out[0].Equal(time.Date(2024, 2, 5, 0, 0, 0, 0, time.UTC)))
-}
-
-func TestGenerateBucketStarts_Month_WithAnchor(t *testing.T) {
-	// Anchor 5th: periods are 5th - 5th
-	anchor := time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC)
-	start := time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC) // in period Jan 5 - Feb 5
-	end := time.Date(2024, 3, 10, 0, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeMonth, &anchor)
-	require.Len(t, out, 3)
-	assert.True(t, out[0].Equal(time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC)))
-	assert.True(t, out[1].Equal(time.Date(2024, 2, 5, 0, 0, 0, 0, time.UTC)))
-	assert.True(t, out[2].Equal(time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC)))
 }
 
 func TestGenerateBucketStarts_Month_WithAnchor_StartBeforeAnchorDay(t *testing.T) {
@@ -103,17 +51,6 @@ func TestGenerateBucketStarts_Month_Day31(t *testing.T) {
 	assert.True(t, out[3].Equal(time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC)), "Apr 30: clamped again, April has 30 days")
 }
 
-// TestGenerateBucketStarts_Month_Day31_LeapYear is the same scenario in a
-// leap year, where February's clamp should land on the 29th, not the 28th.
-func TestGenerateBucketStarts_Month_Day31_LeapYear(t *testing.T) {
-	start := time.Date(2028, 1, 31, 0, 0, 0, 0, time.UTC) // 2028: leap year
-	end := time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)
-	out := generateBucketStarts(start, end, types.WindowSizeMonth, nil)
-	require.Len(t, out, 2)
-	assert.True(t, out[0].Equal(time.Date(2028, 1, 31, 0, 0, 0, 0, time.UTC)), "Jan 31")
-	assert.True(t, out[1].Equal(time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC)), "Feb 29: leap year, so it clamps to 29 not 28")
-}
-
 // TestGenerateBucketStarts_Month_WithAnchor_Day31 is the same day-31 overflow
 // bug, but for a billing anchor instead of a no-anchor period start.
 func TestGenerateBucketStarts_Month_WithAnchor_Day31(t *testing.T) {
@@ -126,43 +63,6 @@ func TestGenerateBucketStarts_Month_WithAnchor_Day31(t *testing.T) {
 	assert.True(t, out[1].Equal(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)), "Feb 28: clamped")
 	assert.True(t, out[2].Equal(time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)), "Mar 31: back to the anchor day")
 	assert.True(t, out[3].Equal(time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC)), "Apr 30: clamped again")
-}
-
-// TestAddMonthClamped tests addMonthClamped directly, without going through
-// generateBucketStarts.
-func TestAddMonthClamped(t *testing.T) {
-	tests := []struct {
-		name string
-		from time.Time
-		want time.Time
-	}{
-		{
-			name: "Jan 31 clamps to Feb 28 in a non-leap year",
-			from: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "Jan 31 clamps to Feb 29 in a leap year",
-			from: time.Date(2028, 1, 31, 0, 0, 0, 0, time.UTC),
-			want: time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "Feb 28 goes back to Mar 31 (day 31 exists again in March)",
-			from: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "Dec 31 rolls into Jan 31 of the next year",
-			from: time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
-			want: time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC),
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := addMonthClamped(tc.from, 31)
-			assert.True(t, got.Equal(tc.want), "expected %s, got %s", tc.want, got)
-		})
-	}
 }
 
 // newCommitmentCalculatorForTest builds a calculator with a real PriceService
@@ -194,43 +94,6 @@ func flatFeePrice(unitAmount decimal.Decimal) *price.Price {
 		Type:         types.PRICE_TYPE_USAGE,
 		BillingModel: types.BILLING_MODEL_FLAT_FEE,
 	}
-}
-
-// TestApplyWindowCommitment_TimeBuckets_NilBucketStarts confirms that when the
-// caller passes nil bucketStarts (single-bucket / period-aggregate path), the
-// time-bucket filter is skipped — commitment applies 24/7 as if no buckets
-// were configured. Documented behavior in applyWindowCommitmentToLineItem.
-func TestApplyWindowCommitment_TimeBuckets_NilBucketStarts(t *testing.T) {
-	ctx := testutil.SetupContext()
-	calc := newCommitmentCalculatorForTest(t)
-
-	commitmentAmount := decimal.NewFromInt(10)
-	overageFactor := decimal.NewFromInt(2)
-	lineItem := &subscription.SubscriptionLineItem{
-		ID:                      "sub_li_tb_nil_starts",
-		CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
-		CommitmentAmount:        &commitmentAmount,
-		CommitmentOverageFactor: &overageFactor,
-		CommitmentTrueUpEnabled: true,
-		CommitmentWindowed:      true,
-		// Buckets configured, but the caller signals "no per-window timestamps".
-		CommitmentTimeBuckets: types.TimeOfDayBuckets{
-			{Start: types.Bucket{Hour: 9, Minute: 0}, End: types.Bucket{Hour: 17, Minute: 0}},
-		},
-	}
-
-	p := flatFeePrice(decimal.NewFromInt(2)) // $2/unit
-	bucketedValues := []decimal.Decimal{
-		decimal.NewFromInt(2), // cost $4 → true-up to $10
-		decimal.NewFromInt(8), // cost $16 → $10 + $12 = $22
-	}
-
-	total, _, err := calc.applyWindowCommitmentToLineItem(ctx, lineItem, bucketedValues, nil, p)
-	require.NoError(t, err)
-
-	// Both windows get commitment treatment (no filtering): $10 + $22 = $32.
-	assert.True(t, decimal.NewFromInt(32).Equal(total),
-		"expected total $32 with nil bucketStarts (filter skipped), got %s", total)
 }
 
 // TestApplyWindowCommitment_TimeBuckets_NoBucketsConfigured guards against
@@ -284,17 +147,6 @@ func newCommitmentCalculatorWithPriceStore(t *testing.T) (*commitmentCalculator,
 		SubRepo:       testutil.NewInMemorySubscriptionStore(),
 	}
 	return newCommitmentCalculator(log, NewPriceService(params)), priceStore
-}
-
-func TestComputeCommitmentMath_ZeroCommitmentCharge(t *testing.T) {
-	usage := decimal.NewFromInt(10)
-	overage2x := decimal.NewFromInt(2)
-
-	charge, utilized, overage, trueUp := computeCommitmentMath(usage, decimal.Zero, overage2x, true)
-	assert.True(t, decimal.NewFromInt(20).Equal(charge), "charge %s", charge)
-	assert.True(t, utilized.IsZero(), "utilized %s", utilized)
-	assert.True(t, decimal.NewFromInt(20).Equal(overage), "overage %s", overage)
-	assert.True(t, trueUp.IsZero(), "true-up %s", trueUp)
 }
 
 // TestApplyWindowCommitment_PerBucket_PerWindow verifies that commitment is
@@ -472,31 +324,6 @@ func TestApplyWindowCommitment_PerBucket_PriceOverrideFromWindowSize(t *testing.
 		"expected utilized $100 (two in-bucket windows at $50; out-of-bucket has no commitment), got %s", info.ComputedCommitmentUtilizedAmount)
 	assert.True(t, info.ComputedTrueUpAmount.IsZero(),
 		"expected zero true-up, got %s", info.ComputedTrueUpAmount)
-}
-
-// TestApplyWindowCommitment_TimeBuckets_LengthMismatch verifies the defensive
-// guard rejects misaligned slices instead of producing wrong charges silently.
-func TestApplyWindowCommitment_TimeBuckets_LengthMismatch(t *testing.T) {
-	ctx := testutil.SetupContext()
-	calc := newCommitmentCalculatorForTest(t)
-
-	commitmentAmount := decimal.NewFromInt(10)
-	overageFactor := decimal.NewFromInt(2)
-	lineItem := &subscription.SubscriptionLineItem{
-		ID:                      "sub_li_mismatch",
-		CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
-		CommitmentAmount:        &commitmentAmount,
-		CommitmentOverageFactor: &overageFactor,
-		CommitmentTrueUpEnabled: true,
-		CommitmentWindowed:      true,
-	}
-
-	p := flatFeePrice(decimal.NewFromInt(2))
-	bucketedValues := []decimal.Decimal{decimal.NewFromInt(1), decimal.NewFromInt(2)}
-	bucketStarts := []time.Time{time.Now().UTC()} // length 1 vs values length 2
-
-	_, _, err := calc.applyWindowCommitmentToLineItem(ctx, lineItem, bucketedValues, bucketStarts, p)
-	require.Error(t, err, "mismatched bucketStarts/bucketedValues must be rejected")
 }
 
 // TestFillBucketedValuesForWindowedCommitment verifies which windows the

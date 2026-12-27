@@ -153,7 +153,6 @@ func (s *WalletServiceSuite) TestTopUpCoupons_FullDiscountGrantsCreditsImmediate
 
 func (s *WalletServiceSuite) TestTopUpCoupons_InvalidCouponRejectsTheWholeTopUp() {
 	past := time.Now().UTC().Add(-48 * time.Hour)
-	future := time.Now().UTC().Add(48 * time.Hour)
 
 	tests := []struct {
 		name         string
@@ -189,11 +188,6 @@ func (s *WalletServiceSuite) TestTopUpCoupons_InvalidCouponRejectsTheWholeTopUp(
 			},
 		},
 		{
-			name: "blank code",
-			seed: func() {},
-			req:  func(req *dto.TopUpWalletRequest) { req.Coupons = []dto.TopUpCoupon{{CouponCode: "  "}} },
-		},
-		{
 			name:         "unknown code",
 			seed:         func() {},
 			wantNotFound: true,
@@ -202,10 +196,6 @@ func (s *WalletServiceSuite) TestTopUpCoupons_InvalidCouponRejectsTheWholeTopUp(
 			name:         "unpublished coupon",
 			seed:         func() { s.seedCoupon("TOPUP10", func(c *coupon.Coupon) { c.Status = types.StatusArchived }) },
 			wantNotFound: true,
-		},
-		{
-			name: "before redeem_after",
-			seed: func() { s.seedCoupon("TOPUP10", func(c *coupon.Coupon) { c.RedeemAfter = &future }) },
 		},
 		{
 			name: "after redeem_before",

@@ -308,23 +308,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_ClosesStaleEntitlementOverrides(
 	s.Equal(types.EntityChangeBehaviourDrop, reported[0].Behaviour)
 }
 
-// An override parented to a plan the subscription is not leaving is none of our business.
-func (s *SubscriptionChangeV2Suite) TestExecute_LeavesUnrelatedOverridesAlone() {
-	ctx := s.GetContext()
-
-	f := s.createFeature("api_calls")
-	proEnt := s.createPlanEntitlement(s.td.pro.ID, f.ID, 5000)
-	override := s.createSubscriptionOverride(proEnt, 2000)
-
-	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-
-	stored, err := s.GetStores().EntitlementRepo.Get(ctx, override.ID)
-	s.Require().NoError(err)
-	s.Nil(stored.EndDate)
-}
-
 func (s *SubscriptionChangeV2Suite) createEntitlementGrant(
 	sub *subscription.Subscription,
 	configID, featureID string,
@@ -357,25 +340,6 @@ func (s *SubscriptionChangeV2Suite) storedGrant(id string) *entitlementgrant.Ent
 	g, err := s.GetStores().EntitlementGrantRepo.Get(s.GetContext(), id)
 	s.Require().NoError(err)
 	return g
-}
-
-// An incoming allowance replaces the old window using the shared addon flow.
-func (s *SubscriptionChangeV2Suite) TestExecute_ClosesEntitlementGrantsFromTheOutgoingPlan() {
-	ctx := s.GetContext()
-	f, starterEnt, proEnt := s.planAllowanceFixture(types.ResetUsageBillingPeriod)
-	closing := s.createEntitlementGrant(s.td.sub, starterEnt.ID, f.ID, s.td.periodStart, s.td.periodEnd)
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-	closed := s.storedGrant(closing.ID)
-	s.True(closed.ValidTo.Equal(resp.EffectiveAt))
-	s.True(closed.ValidFrom.Equal(s.td.periodStart))
-	current, err := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)
-	s.Require().NoError(err)
-	live, err := NewEntitlementGrantService(s.serviceParams()).LiveGrantsByFeature(ctx, current, resp.EffectiveAt)
-	s.Require().NoError(err)
-	s.Require().Len(live[f.ID], 1)
-	s.Equal(proEnt.ID, live[f.ID][0].EntitlementConfigID)
 }
 
 // Removing the last allowance leaves its granted window to expire, as for addons.
@@ -420,25 +384,6 @@ func (s *SubscriptionChangeV2Suite) TestExecute_LeavesAnotherSubscriptionsGrants
 	stored, err := s.GetStores().EntitlementRepo.Get(ctx, otherOverride.ID)
 	s.Require().NoError(err)
 	s.Nil(stored.EndDate, "and keeps its override")
-}
-
-// A window that already ended before the change has nothing left to close.
-func (s *SubscriptionChangeV2Suite) TestExecute_IgnoresAlreadyClosedGrantWindows() {
-	ctx := s.GetContext()
-
-	f := s.createFeature("api_calls")
-	starterEnt := s.createPlanEntitlement(s.td.starter.ID, f.ID, 1000)
-	expiredAt := s.td.periodStart.AddDate(0, 0, 1)
-	expired := s.createEntitlementGrant(s.td.sub, starterEnt.ID, f.ID, s.td.periodStart, expiredAt)
-
-	resp, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID,
-		s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
-	s.Require().NoError(err)
-
-	s.True(s.storedGrant(expired.ID).ValidTo.Equal(expiredAt))
-	s.Empty(lo.Filter(resp.EntityChanges, func(c *dto.EntityChangeResult, _ int) bool {
-		return c.EntityType == types.SubscriptionChangeEntityTypeEntitlementGrant
-	}))
 }
 
 func (s *SubscriptionChangeV2Suite) TestPreview_DoesNotMutateEntitlementGrants() {

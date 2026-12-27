@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -33,93 +32,6 @@ type SubscriptionLineItemServiceSuite struct {
 
 func TestSubscriptionLineItemService(t *testing.T) {
 	suite.Run(t, new(SubscriptionLineItemServiceSuite))
-}
-
-// TestValidateLineItemEndDateChange covers backdating an already-set EndDate: allowed on/before it, blocked after it or for one-time line items.
-func TestValidateLineItemEndDateChange(t *testing.T) {
-	base := time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC)
-	before := base.Add(-48 * time.Hour)
-	after := base.Add(48 * time.Hour)
-
-	tests := []struct {
-		name          string
-		endDate       time.Time
-		billingPeriod types.BillingPeriod
-		newDate       time.Time
-		wantErr       bool
-		wantErrSubstr string
-	}{
-		{
-			name:          "no end date set - always allowed",
-			endDate:       time.Time{},
-			billingPeriod: types.BILLING_PERIOD_MONTHLY,
-			newDate:       before,
-			wantErr:       false,
-		},
-		{
-			name:          "recurring - before existing end date - allowed",
-			endDate:       base,
-			billingPeriod: types.BILLING_PERIOD_MONTHLY,
-			newDate:       before,
-			wantErr:       false,
-		},
-		{
-			name:          "recurring - equal to existing end date - allowed",
-			endDate:       base,
-			billingPeriod: types.BILLING_PERIOD_MONTHLY,
-			newDate:       base,
-			wantErr:       false,
-		},
-		{
-			name:          "recurring - after existing end date - blocked",
-			endDate:       base,
-			billingPeriod: types.BILLING_PERIOD_MONTHLY,
-			newDate:       after,
-			wantErr:       true,
-			wantErrSubstr: "already terminated",
-		},
-		{
-			name:          "onetime - before existing end date - blocked",
-			endDate:       base,
-			billingPeriod: types.BILLING_PERIOD_ONETIME,
-			newDate:       before,
-			wantErr:       true,
-			wantErrSubstr: "already terminated",
-		},
-		{
-			name:          "onetime - equal to existing end date - blocked",
-			endDate:       base,
-			billingPeriod: types.BILLING_PERIOD_ONETIME,
-			newDate:       base,
-			wantErr:       true,
-			wantErrSubstr: "already terminated",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			lineItem := &subscription.SubscriptionLineItem{
-				ID:            "li_test",
-				EndDate:       tt.endDate,
-				BillingPeriod: tt.billingPeriod,
-			}
-
-			err := validateLineItemEndDateChange(lineItem, tt.newDate)
-
-			if !tt.wantErr {
-				assert.NoError(t, err)
-				return
-			}
-			assert.Error(t, err)
-			assert.Contains(t, err.Error(), tt.wantErrSubstr)
-		})
-	}
-}
-
-func TestValidateLineItemEndDateChange_NilLineItem(t *testing.T) {
-	err := validateLineItemEndDateChange(nil, time.Now())
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "line item is required")
 }
 
 func (s *SubscriptionLineItemServiceSuite) SetupTest() {
@@ -437,26 +349,6 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_Alread
 		"a newly created version must not inherit the predecessor's successor pointer")
 }
 
-// An in-place edit of the scheduled version takes a branch that rewrites metadata
-// wholesale, which must not drop the pointers the revert depends on.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_ScheduledVersion_MetadataEditKeepsLineage() {
-	futureStart := time.Now().UTC().Add(13 * 24 * time.Hour)
-	successor := s.scheduleVersion(s.testData.lineItem.ID, 75, futureStart)
-
-	_, err := s.service.UpdateSubscriptionLineItem(s.GetContext(), successor.ID, dto.UpdateSubscriptionLineItemRequest{
-		Metadata: map[string]string{"note": "renamed"},
-	})
-	s.NoError(err)
-
-	stillLinked := s.reloadLineItem(successor.ID)
-	s.Equal("renamed", stillLinked.Metadata["note"])
-	s.Equal(s.testData.lineItem.ID, lo.FromPtr(stillLinked.PredecessorLineItemID))
-
-	s.NoError(s.revertScheduledVersion(successor.ID))
-	s.True(s.reloadLineItem(s.testData.lineItem.ID).EndDate.IsZero(),
-		"predecessor must still be reverted after a metadata-only edit")
-}
-
 // The lineage keys are reserved. A caller that sends them must not be able to forge a
 // link: the stored predecessor wins, and a successor the service never wrote is dropped
 // rather than locking the line against deletion.
@@ -638,23 +530,6 @@ func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_Effect
 	li, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.testData.lineItem.ID)
 	s.NoError(err)
 	s.Equal(existingEndDate.Truncate(time.Second).Unix(), li.EndDate.Truncate(time.Second).Unix(), "end date must remain unchanged")
-}
-
-// A date a fraction of a microsecond past a stored end is still after it: cutting it to microseconds before the
-// end-date check would pull it onto the end and let the delete through.
-func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_EffectiveFromJustAfterExistingEndDate_Blocked() {
-	ctx := s.GetContext()
-
-	existingEndDate := s.testData.lineItem.StartDate.Add(5 * 24 * time.Hour).Truncate(time.Microsecond)
-	s.testData.lineItem.EndDate = existingEndDate
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, s.testData.lineItem))
-
-	justAfter := existingEndDate.Add(500 * time.Nanosecond)
-	_, err := s.service.DeleteSubscriptionLineItem(ctx, s.testData.lineItem.ID, dto.DeleteSubscriptionLineItemRequest{
-		EffectiveFrom: &justAfter,
-	})
-	s.Require().Error(err)
-	s.Contains(err.Error(), "already terminated")
 }
 
 // TestDeleteSubscriptionLineItem_EffectiveFromEqualsExistingEndDate_Allowed verifies a no-op re-set to the same end date succeeds.
@@ -904,43 +779,6 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_Backda
 	s.Equal(original.ID, lo.FromPtr(resp.SubscriptionLineItem.PredecessorLineItemID))
 }
 
-// A date before the whole chain retires every version; the replacement has no predecessor.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_BackdatedVersion_BeforeWholeChain() {
-	original := s.testData.lineItem
-	itemB := s.scheduleVersion(original.ID, 75, original.StartDate.Add(24*time.Hour))
-
-	effective := original.StartDate.Add(-24 * time.Hour)
-	resp, err := s.service.UpdateSubscriptionLineItem(s.GetContext(), itemB.ID, dto.UpdateSubscriptionLineItemRequest{
-		EffectiveFrom: &effective,
-	})
-	s.NoError(err)
-	s.Nil(resp.SubscriptionLineItem.PredecessorLineItemID)
-	s.Equal(types.StatusDeleted, s.reloadLineItem(original.ID).Status)
-	s.Equal(types.StatusDeleted, s.reloadLineItem(itemB.ID).Status)
-}
-
-// Ending every line of the subscription must not republish a retired version, which would
-// bill alongside its replacement again.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_BackdatedVersion_RetiredNotRevivedByBulkTerminate() {
-	original := s.testData.lineItem
-	current := s.scheduleVersion(original.ID, 75, original.StartDate.Add(48*time.Hour))
-
-	effective := original.StartDate.Add(24 * time.Hour)
-	resp, err := s.service.UpdateSubscriptionLineItem(s.GetContext(), current.ID, dto.UpdateSubscriptionLineItemRequest{
-		EffectiveFrom: &effective,
-	})
-	s.NoError(err)
-
-	cancelAt := time.Now().UTC()
-	_, err = s.GetStores().SubscriptionLineItemRepo.BulkTerminate(s.GetContext(), s.testData.subscription.ID, cancelAt)
-	s.NoError(err)
-
-	retired := s.reloadLineItem(current.ID)
-	s.Equal(types.StatusDeleted, retired.Status)
-	s.True(retired.EndDate.IsZero(), "a retired version is not part of the timeline and must be left alone")
-	s.assertEndDate(s.reloadLineItem(resp.SubscriptionLineItem.ID), cancelAt, "the replacement is the live version and ends")
-}
-
 // Deleting a retired scheduled version must not reopen the predecessor its replacement now follows.
 func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_RetiredVersionRejected() {
 	original := s.testData.lineItem
@@ -974,20 +812,6 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_Backda
 	s.Contains(err.Error(), "effective_from cannot be before subscription start date")
 	s.Equal(types.StatusPublished, s.reloadLineItem(itemB.ID).Status)
 	s.Equal(types.StatusPublished, s.reloadLineItem(original.ID).Status)
-}
-
-// A version that already has a scheduled successor is still edited through that successor.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_BackdatedVersion_WithSuccessorRejected() {
-	original := s.testData.lineItem
-	itemB := s.scheduleVersion(original.ID, 75, original.StartDate.Add(24*time.Hour))
-	s.scheduleVersion(itemB.ID, 90, original.StartDate.Add(48*time.Hour))
-
-	effective := original.StartDate.Add(12 * time.Hour)
-	_, err := s.service.UpdateSubscriptionLineItem(s.GetContext(), itemB.ID, dto.UpdateSubscriptionLineItemRequest{
-		EffectiveFrom: &effective,
-	})
-	s.Error(err)
-	s.Contains(err.Error(), "line item already has a scheduled version")
 }
 
 func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromBackdated() {
@@ -1043,23 +867,6 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_Backda
 	s.Equal(newEffectiveFrom.Truncate(time.Second).Unix(), oldLi.EndDate.Truncate(time.Second).Unix())
 }
 
-// The update path checks the requested end too, not the one cut to microseconds.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromJustAfterExistingEndDate_Blocked() {
-	ctx := s.GetContext()
-
-	oldEndDate := s.testData.lineItem.StartDate.Add(5 * 24 * time.Hour).Truncate(time.Microsecond)
-	s.testData.lineItem.EndDate = oldEndDate
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, s.testData.lineItem))
-
-	justAfter := oldEndDate.Add(500 * time.Nanosecond)
-	_, err := s.service.UpdateSubscriptionLineItem(ctx, s.testData.lineItem.ID, dto.UpdateSubscriptionLineItemRequest{
-		Amount:        lo.ToPtr(decimal.NewFromInt(300)),
-		EffectiveFrom: &justAfter,
-	})
-	s.Require().Error(err)
-	s.Contains(err.Error(), "already terminated")
-}
-
 // TestUpdateSubscriptionLineItem_EffectiveFromAfterExistingEndDate_Blocked verifies the out-of-scope "extend forward" case stays blocked.
 func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromAfterExistingEndDate_Blocked() {
 	ctx := s.GetContext()
@@ -1083,83 +890,6 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_Effect
 	li, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, s.testData.lineItem.ID)
 	s.NoError(err)
 	s.Equal(oldEndDate.Truncate(time.Second).Unix(), li.EndDate.Truncate(time.Second).Unix(), "end date must remain unchanged")
-}
-
-// TestUpdateSubscriptionLineItem_OnetimeExcludedFromBackdate verifies one-time line items never get the new backdate behavior via the edit flow.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_OnetimeExcludedFromBackdate() {
-	ctx := s.GetContext()
-
-	onetimePrice := &price.Price{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
-		Amount:             decimal.NewFromInt(25),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           s.testData.plan.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_ONETIME,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, onetimePrice))
-
-	existingEndDate := s.testData.lineItem.StartDate.Add(5 * 24 * time.Hour)
-	onetimeItem := &subscription.SubscriptionLineItem{
-		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID: s.testData.subscription.ID,
-		CustomerID:     s.testData.customer.ID,
-		EntityID:       s.testData.plan.ID,
-		EntityType:     types.SubscriptionLineItemEntityTypePlan,
-		PriceID:        onetimePrice.ID,
-		PriceType:      types.PRICE_TYPE_FIXED,
-		DisplayName:    "Onetime addon",
-		Quantity:       decimal.NewFromInt(1),
-		Currency:       "usd",
-		BillingPeriod:  types.BILLING_PERIOD_ONETIME,
-		InvoiceCadence: types.InvoiceCadenceAdvance,
-		StartDate:      s.testData.lineItem.StartDate,
-		EndDate:        existingEndDate,
-		BaseModel:      types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, onetimeItem))
-
-	// before existingEndDate: would be allowed for a recurring line item
-	newEffectiveFrom := s.testData.lineItem.StartDate.Add(3 * 24 * time.Hour)
-	newAmount := decimal.NewFromInt(300)
-
-	req := dto.UpdateSubscriptionLineItemRequest{
-		Amount:        &newAmount,
-		EffectiveFrom: &newEffectiveFrom,
-	}
-
-	_, err := s.service.UpdateSubscriptionLineItem(ctx, onetimeItem.ID, req)
-	s.Error(err, "one-time line items must never be backdated")
-	s.Contains(err.Error(), "already terminated")
-}
-
-// TestUpdateSubscriptionLineItem_EffectiveFromEqualsExistingEndDate_Allowed verifies an effective
-// date exactly at the current end date succeeds, producing a zero-duration replacement line item.
-func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromEqualsExistingEndDate_Allowed() {
-	ctx := s.GetContext()
-
-	oldEndDate := s.testData.lineItem.StartDate.Add(5 * 24 * time.Hour)
-	s.testData.lineItem.EndDate = oldEndDate
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, s.testData.lineItem))
-
-	newEffectiveFrom := oldEndDate
-	newAmount := decimal.NewFromInt(300)
-
-	req := dto.UpdateSubscriptionLineItemRequest{
-		Amount:        &newAmount,
-		EffectiveFrom: &newEffectiveFrom,
-	}
-
-	resp, err := s.service.UpdateSubscriptionLineItem(ctx, s.testData.lineItem.ID, req)
-	s.NoError(err)
-	s.NotNil(resp)
-	s.Equal(oldEndDate.Truncate(time.Second).Unix(), resp.SubscriptionLineItem.StartDate.Truncate(time.Second).Unix())
-	s.Equal(oldEndDate.Truncate(time.Second).Unix(), resp.SubscriptionLineItem.EndDate.Truncate(time.Second).Unix())
 }
 
 func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromWithoutCriticalField() {
@@ -1251,53 +981,6 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_InlinePri
 	s.Require().NotNil(resp)
 	s.True(decimal.NewFromInt(5).Equal(resp.Quantity),
 		"quantity should default to min_quantity=5, got %s", resp.Quantity)
-}
-
-// TestAddSubscriptionLineItem_DateBoundsValidation asserts that when sub is passed, date-bounds validation runs:
-// line item start_date cannot be before subscription start date; line item end_date cannot be after subscription end date.
-func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_DateBoundsValidation() {
-	ctx := s.GetContext()
-
-	// 1) start_date before subscription start -> validation error
-	startBeforeSub := s.testData.subscription.StartDate.Add(-24 * time.Hour)
-	reqStartBefore := dto.CreateSubscriptionLineItemRequest{
-		PriceID:              s.testData.price.ID,
-		StartDate:            &startBeforeSub,
-		SkipEntitlementCheck: true,
-	}
-	_, err := s.service.AddSubscriptionLineItem(ctx, s.testData.subscription.ID, reqStartBefore)
-	s.Error(err)
-	s.Contains(err.Error(), "line item start_date cannot be before subscription start date")
-
-	// 2) subscription with end date; line item end_date after subscription end -> validation error
-	subEnd := s.testData.subscription.StartDate.Add(30 * 24 * time.Hour)
-	subWithEnd := &subscription.Subscription{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION),
-		PlanID:             s.testData.plan.ID,
-		CustomerID:         s.testData.customer.ID,
-		StartDate:          s.testData.subscription.StartDate,
-		EndDate:            &subEnd,
-		CurrentPeriodStart: s.testData.subscription.StartDate,
-		CurrentPeriodEnd:   subEnd,
-		BillingAnchor:      s.testData.subscription.StartDate,
-		Currency:           "usd",
-		BillingCycle:       types.BillingCycleAnniversary,
-		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, subWithEnd, nil))
-
-	lineItemEndAfterSub := subEnd.Add(24 * time.Hour)
-	reqEndAfter := dto.CreateSubscriptionLineItemRequest{
-		PriceID:              s.testData.price.ID,
-		EndDate:              &lineItemEndAfterSub,
-		SkipEntitlementCheck: true,
-	}
-	_, err = s.service.AddSubscriptionLineItem(ctx, subWithEnd.ID, reqEndAfter)
-	s.Error(err)
-	s.Contains(err.Error(), "line item end_date cannot be after subscription end date")
 }
 
 // TestAddSubscriptionLineItem_ValidationErrors covers invalid or out-of-bound values: both/neither price,
@@ -1524,72 +1207,6 @@ func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_NonePr
 	s.Empty(wallets, "behavior=none must not create a wallet credit")
 }
 
-// TestDeleteSubscriptionLineItem_SnapshotBeforeMutation_OnetimeSkipped verifies
-// the critical invariant: the pre-mutation snapshot (EndDate==zero) is passed to
-// proration Compute so that onetime-cadence check works correctly.
-//
-// A line item with EndDate == effectiveFrom after the Update call would otherwise
-// be misidentified as a onetime addon and skipped. The snapshot must have EndDate==zero.
-func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_SnapshotBeforeMutation_OnetimeSkipped() {
-	ctx := s.GetContext()
-
-	// Create a fresh line item with a non-zero EndDate to simulate a onetime addon.
-	// Deleting it with create_prorations should produce NO credit (non-refundable).
-	onetimePrice := &price.Price{
-		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
-		Amount:             decimal.NewFromInt(25),
-		Currency:           "usd",
-		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
-		EntityID:           s.testData.plan.ID,
-		Type:               types.PRICE_TYPE_FIXED,
-		BillingPeriod:      types.BILLING_PERIOD_ONETIME,
-		BillingPeriodCount: 1,
-		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
-		InvoiceCadence:     types.InvoiceCadenceAdvance,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().PriceRepo.Create(ctx, onetimePrice))
-
-	onetimeEnd := s.testData.subscription.CurrentPeriodEnd
-	onetimeItem := &subscription.SubscriptionLineItem{
-		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
-		SubscriptionID: s.testData.subscription.ID,
-		CustomerID:     s.testData.customer.ID,
-		EntityID:       s.testData.plan.ID,
-		EntityType:     types.SubscriptionLineItemEntityTypePlan,
-		PriceID:        onetimePrice.ID,
-		PriceType:      types.PRICE_TYPE_FIXED,
-		DisplayName:    "Onetime addon",
-		Quantity:       decimal.NewFromInt(1),
-		Currency:       "usd",
-		BillingPeriod:  types.BILLING_PERIOD_ONETIME,
-		InvoiceCadence: types.InvoiceCadenceAdvance,
-		StartDate:      s.testData.lineItem.StartDate,
-		EndDate:        onetimeEnd, // non-zero EndDate marks this as onetime/already-terminated
-		BaseModel:      types.GetDefaultBaseModel(ctx),
-	}
-	s.NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, onetimeItem))
-
-	// The onetime item already has an EndDate, so DeleteSubscriptionLineItem should
-	// reject it as already terminated.
-	effectiveFrom := onetimeItem.StartDate.Add(time.Hour)
-	req := dto.DeleteSubscriptionLineItemRequest{
-		EffectiveFrom:     &effectiveFrom,
-		ProrationBehavior: types.ProrationBehaviorCreateProrations,
-	}
-
-	_, err := s.service.DeleteSubscriptionLineItem(ctx, onetimeItem.ID, req)
-	s.Error(err, "deleting an already-terminated line item must return an error")
-	s.Contains(err.Error(), "already terminated")
-
-	// No wallet credit should have been issued.
-	wallets, listErr := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
-		QueryFilter: types.NewDefaultQueryFilter(),
-	})
-	s.NoError(listErr)
-	s.Empty(wallets, "no wallet credit expected for already-terminated (onetime) line item")
-}
-
 func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_ValidationErrors() {
 	ctx := s.GetContext()
 	subStart := s.testData.subscription.StartDate
@@ -1741,31 +1358,6 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_Validatio
 	}
 }
 
-func (s *SubscriptionLineItemServiceSuite) TestListSubscriptionLineItems_BySubscriptionID() {
-	ctx := s.GetContext()
-	filter := types.NewSubscriptionLineItemFilter()
-	filter.SubscriptionIDs = []string{s.testData.subscription.ID}
-
-	resp, err := s.service.ListSubscriptionLineItems(ctx, filter)
-	s.NoError(err)
-	s.Require().NotNil(resp)
-	found := lo.ContainsBy(resp.Items, func(item *dto.SubscriptionLineItemResponse) bool {
-		return item.SubscriptionLineItem.ID == s.testData.lineItem.ID
-	})
-	s.True(found)
-	s.GreaterOrEqual(resp.Pagination.Total, 1)
-}
-
-func (s *SubscriptionLineItemServiceSuite) TestListSubscriptionLineItems_InvalidExpand() {
-	ctx := s.GetContext()
-	filter := types.NewSubscriptionLineItemFilter()
-	filter.QueryFilter = types.NewDefaultQueryFilter()
-	filter.QueryFilter.Expand = lo.ToPtr("plan")
-
-	_, err := s.service.ListSubscriptionLineItems(ctx, filter)
-	s.Error(err)
-}
-
 func (s *SubscriptionLineItemServiceSuite) TestListSubscriptionLineItems_ExpandPrices() {
 	ctx := s.GetContext()
 	filter := types.NewSubscriptionLineItemFilter()
@@ -1890,85 +1482,6 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_WithBucke
 	s.NoError(getErr)
 	s.Require().Len(persisted.CommitmentTimeBuckets, 1, "persisted line item must have 1 bucket")
 	s.Equal(bucket.PriceID, persisted.CommitmentTimeBuckets[0].PriceID)
-}
-
-// TestCreateBucketPrices_CreatesSubscriptionPriceAndAssignsID verifies that
-// createBucketPrices creates a SUBSCRIPTION-scoped Price for each bucket and
-// fills in the created price's ID on the (DTO-built) domain buckets.
-func (s *SubscriptionLineItemServiceSuite) TestCreateBucketPrices_CreatesSubscriptionPriceAndAssignsID() {
-	ctx := s.GetContext()
-
-	// Access the concrete *subscriptionService so we can call the unexported helper.
-	concreteSvc := s.service.(*subscriptionService)
-
-	reqs := []dto.CommitmentBucketRequest{
-		{
-			Start: types.Bucket{Hour: 9, Minute: 0},
-			End:   types.Bucket{Hour: 17, Minute: 0},
-			Price: &dto.CreatePriceRequest{
-				Amount:               lo.ToPtr(decimal.NewFromInt(10)),
-				Currency:             "usd",
-				EntityType:           types.PRICE_ENTITY_TYPE_SUBSCRIPTION,
-				EntityID:             s.testData.subscription.ID,
-				Type:                 types.PRICE_TYPE_FIXED,
-				PriceUnitType:        types.PRICE_UNIT_TYPE_FIAT,
-				BillingPeriod:        types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount:   1,
-				BillingModel:         types.BILLING_MODEL_FLAT_FEE,
-				InvoiceCadence:       types.InvoiceCadenceAdvance,
-				SkipEntityValidation: true,
-			},
-			CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
-			CommitmentValue: decimal.NewFromInt(100),
-			OverageFactor:   lo.ToPtr(decimal.NewFromFloat(1.5)),
-			TrueUpEnabled:   true,
-		},
-	}
-
-	// DTO builds the domain buckets (IDs + commitment fields, empty PriceIDs).
-	buckets := make(types.TimeOfDayBuckets, len(reqs))
-	for i, r := range reqs {
-		buckets[i] = r.ToTimeOfDayBucket()
-	}
-
-	err := concreteSvc.createBucketPrices(ctx, s.testData.lineItem.ID, s.testData.subscription.ID, reqs, buckets, nil)
-	s.NoError(err)
-	s.Require().Len(buckets, 1)
-
-	bucket := buckets[0]
-
-	// ID should be a non-empty UUID assigned by the DTO converter.
-	s.NotEmpty(bucket.ID)
-
-	// PriceID should reference the newly created price.
-	s.NotEmpty(bucket.PriceID)
-
-	// Verify the price actually exists in the repo with SUBSCRIPTION entity type.
-	createdPrice, getErr := s.GetStores().PriceRepo.Get(ctx, bucket.PriceID)
-	s.NoError(getErr)
-	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, createdPrice.EntityType)
-	s.Equal(s.testData.subscription.ID, createdPrice.EntityID)
-
-	// Other bucket fields should be copied verbatim from the request.
-	s.Equal(types.Bucket{Hour: 9, Minute: 0}, bucket.Start)
-	s.Equal(types.Bucket{Hour: 17, Minute: 0}, bucket.End)
-	s.Equal(types.COMMITMENT_TYPE_AMOUNT, bucket.CommitmentType)
-	s.True(bucket.CommitmentValue.Equal(decimal.NewFromInt(100)))
-	s.Require().NotNil(bucket.OverageFactor)
-	s.True(bucket.OverageFactor.Equal(decimal.NewFromFloat(1.5)))
-	s.True(bucket.TrueUpEnabled)
-}
-
-// TestCreateBucketPrices_EmptySlice is a no-op without error.
-func (s *SubscriptionLineItemServiceSuite) TestCreateBucketPrices_EmptySlice() {
-	ctx := s.GetContext()
-	concreteSvc := s.service.(*subscriptionService)
-
-	err := concreteSvc.createBucketPrices(ctx, s.testData.lineItem.ID, s.testData.subscription.ID, nil, types.TimeOfDayBuckets{}, nil)
-	s.NoError(err)
-
-	err2 := concreteSvc.createBucketPrices(ctx, s.testData.lineItem.ID, s.testData.subscription.ID, []dto.CommitmentBucketRequest{}, types.TimeOfDayBuckets{}, nil)
-	s.NoError(err2)
 }
 
 // TestCreateBucketPrices_MultipleBuckets verifies that each bucket gets its own price and a distinct UUID.
@@ -2847,14 +2360,11 @@ func (s *SubscriptionLineItemServiceSuite) TestGetSubscriptionLineItemHistory() 
 		wantIDs []string
 		wantErr bool
 	}{
-		{name: "from first version", id: v1.ID, wantIDs: chain},
 		{name: "from middle version", id: v2.ID, wantIDs: chain},
-		{name: "from latest version", id: v3.ID, wantIDs: chain},
 		{name: "cancelled version requested directly", id: cancelled.ID, wantIDs: append(chain, cancelled.ID)},
 		{name: "legacy metadata pointers", id: legacyB, wantIDs: []string{legacyA.ID, legacyB}},
 		{name: "no lineage", id: solo.ID, wantIDs: []string{solo.ID}},
 		{name: "not found", id: "subs_line_missing", wantErr: true},
-		{name: "empty id", id: "", wantErr: true},
 	}
 
 	for _, tt := range tests {

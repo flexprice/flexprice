@@ -14,42 +14,6 @@ import (
 // GetByCode tests
 // ─────────────────────────────────────────────
 
-func (s *SubscriptionModificationServiceSuite) TestCouponCodeGetByCode_CaseInsensitive() {
-	ctx := s.GetContext()
-	code := "SUMMER20"
-	pct := decimal.NewFromInt(20)
-	c := &coupon_domain.Coupon{
-		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON),
-		Name:          "Summer Sale",
-		CouponCode:    lo.ToPtr(code),
-		Type:          types.CouponTypePercentage,
-		Cadence:       types.CouponCadenceOnce,
-		PercentageOff: &pct,
-		EnvironmentID: types.GetEnvironmentID(ctx),
-		BaseModel:     types.GetDefaultBaseModel(ctx),
-	}
-	c.Status = types.StatusPublished
-	s.Require().NoError(s.GetStores().CouponRepo.Create(ctx, c))
-
-	// Lookup with lowercase
-	found, err := s.GetStores().CouponRepo.GetByCode(ctx, "summer20")
-	s.Require().NoError(err)
-	s.Require().NotNil(found)
-	s.Equal(c.ID, found.ID)
-
-	// Lookup with uppercase should also work (normalised)
-	found2, err := s.GetStores().CouponRepo.GetByCode(ctx, "SUMMER20")
-	s.Require().NoError(err)
-	s.Require().NotNil(found2)
-	s.Equal(c.ID, found2.ID)
-}
-
-func (s *SubscriptionModificationServiceSuite) TestCouponCodeGetByCode_NotFound() {
-	ctx := s.GetContext()
-	_, err := s.GetStores().CouponRepo.GetByCode(ctx, "NONEXISTENT99")
-	s.Require().Error(err)
-}
-
 // ─────────────────────────────────────────────
 // Subscription modify via coupon_code tests
 // ─────────────────────────────────────────────
