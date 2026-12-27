@@ -145,15 +145,8 @@ func (s *accountingService) post(ctx context.Context, documentIDs []string, even
 			}
 
 			documentEntries := document.Entries()
-			for _, entry := range documentEntries {
-				if len(entry.Lines()) == 0 {
-					continue
-				}
-				if err := domainJournal.ValidateEntry(entry.Lines()); err != nil {
-					failed[documentID] = err
-				}
-			}
-			if failed[documentID] != nil {
+			if err := validateEntries(documentEntries); err != nil {
+				failed[documentID] = err
 				delete(documents, documentID)
 				continue
 			}
@@ -181,4 +174,16 @@ func (s *accountingService) post(ctx context.Context, documentIDs []string, even
 		return nil, nil, err
 	}
 	return documents, failed, nil
+}
+
+func validateEntries(entries []*domainJournal.Entry) error {
+	for _, entry := range entries {
+		if len(entry.Lines()) == 0 {
+			continue
+		}
+		if err := domainJournal.ValidateEntry(entry.Lines()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -126,6 +126,10 @@ func (s *flexpriceBilling) Load(ctx context.Context, events []domainAccounting.E
 
 // invoicesInBooks reads the invoices with their timezone and contract; an archived subscription's invoices get neither.
 func (s *flexpriceBilling) invoicesInBooks(ctx context.Context, invoiceIDs []string) ([]*invoice.Invoice, map[string]*time.Location, map[string]string, error) {
+	// An empty ID list would read every invoice.
+	if len(invoiceIDs) == 0 {
+		return nil, nil, nil, nil
+	}
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.InvoiceIDs = invoiceIDs
 	invoices, err := s.invoiceRepo.List(ctx, filter)

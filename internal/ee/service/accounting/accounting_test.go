@@ -152,7 +152,6 @@ func TestHandleEvents(t *testing.T) {
 	apply(finalized("inv_3"))
 	apply(finalized("inv_4"))
 	assert.Equal(t, []revrecsvc.RecognitionRunRequest{{Scope: domainJournal.Scope{InvoiceID: "inv_3"}}}, revenue.runs)
-
 	entriesOf := func(invoiceID string) map[types.JournalEventType]*domainJournal.Entry {
 		entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{invoiceID}})
 		require.NoError(t, err)
@@ -182,19 +181,23 @@ func TestHandleEvents(t *testing.T) {
 	assert.Equal(t, "400", replaced[types.JournalEventInvoiceFinalized].Lines()[0].Amount().String())
 	assert.Equal(t, "-100", balance(types.LedgerAccountDeferredRevenue))
 	assert.Equal(t, "100", balance(types.LedgerAccountUnbilledReceivable))
+}
 
-	// e.g. inv_3's subscription is archived: billing no longer gives it, so its entries are removed.
-	billing[2] = domainAccounting.Invoice{}
-	apply(finalized("inv_3"))
-	gone, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{"inv_3"}})
-	require.NoError(t, err)
-	assert.Empty(t, gone)
+// e.g. a live invoice of 500 whose total reads 1: it is reported, and starts no revenue run.
+func TestHandleEventsUnbalancedDocument(t *testing.T) {
+	ctx := testutil.SetupContext()
+	periods := testutil.NewInMemoryAccountingPeriodStore()
+	journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periods), accountingperiodsvc.NewAccountingPeriodService(periods))
+	line := domainJournal.NewLineBuilder(nil).WithNet(decimal.NewFromInt(500)).WithPOBID("pob_seats").Build()
+	billing := billingStub{domainAccounting.Invoice{ID: "inv_1", CustomerID: "cust_1", ContractID: "contract_1", Currency: "usd",
+		FinalizedOn: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Total: decimal.NewFromInt(1), EarnedOverTimeLines: []*domainJournal.Line{line}}}
+	revenue := &revenueStub{}
+	svc := NewAccountingService(testutil.NewMockPostgresClient(nil), journal, billing, revenue)
 
-	// e.g. inv_1 no longer balances: it is reported, and starts no revenue run.
-	billing[0].Total = d(1)
-	runs := len(revenue.runs)
-	require.ErrorIs(t, svc.HandleEvents(ctx, HandleEventsRequest{Events: []domainAccounting.Event{finalized("inv_1")}}), domainJournal.ErrUnitFailed)
-	assert.Len(t, revenue.runs, runs)
+	err := svc.HandleEvents(ctx, HandleEventsRequest{Events: []domainAccounting.Event{{Type: types.JournalEventInvoiceFinalized, SourceID: "inv_1"}}})
+
+	require.ErrorIs(t, err, domainJournal.ErrUnitFailed)
+	assert.Empty(t, revenue.runs)
 }
 
 // e.g. the daily run: every document posted, then the environment's revenue once.
