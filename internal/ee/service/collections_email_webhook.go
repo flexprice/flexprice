@@ -241,9 +241,10 @@ func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *em
 		Source:           types.SuggestionSourceRules,
 		Confidence:       100,
 		Evidence:         &types.ReplyTriageEvidence{Reason: "rfc3834", QuoteStart: -1, QuoteEnd: -1, QuoteStartUTF16: -1, QuoteEndUTF16: -1},
-		Payload:          types.ReplyTriagePayload{Intent: types.ReplyIntentAutoReply, SuggestedAction: "none"},
-		ReviewStatus:     types.SuggestionStatusAutoApplied,
-		BaseModel:        types.GetDefaultBaseModel(ctx),
+		Payload: types.ReplyTriagePayload{Intent: types.ReplyIntentAutoReply, SuggestedAction: types.ReplyIntentAutoReply.SuggestedAction(),
+			Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}}},
+		ReviewStatus: types.SuggestionStatusAutoApplied,
+		BaseModel:    types.GetDefaultBaseModel(ctx),
 	})
 	return err
 }

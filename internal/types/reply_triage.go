@@ -55,6 +55,25 @@ func (i ReplyTriageIntent) Validate() error {
 	return validateEnum("intent", i, ReplyTriageIntents())
 }
 
+// SuggestedAction is what the console offers for a reply read as i.
+func (i ReplyTriageIntent) SuggestedAction() string {
+	switch i {
+	case ReplyIntentPromiseToPay:
+		return "record_promise"
+	case ReplyIntentSaysPaid:
+		return "check_payment"
+	case ReplyIntentDispute:
+		return "review_dispute"
+	case ReplyIntentQuestion:
+		return "answer_question"
+	case ReplyIntentContactChange:
+		return "update_contact"
+	case ReplyIntentAutoReply:
+		return "none"
+	}
+	return "review"
+}
+
 // ReplyTriageDecision is what an operator does with a reply triage suggestion.
 type ReplyTriageDecision string
 

@@ -164,7 +164,7 @@ func fallbackTriage(msg *emaillog.EmailLog, reason string) *suggestion.ReplyTria
 		Source:   types.SuggestionSourceRules,
 		Evidence: types.ReplyTriageEvidence{Reason: reason, QuoteStart: -1, QuoteEnd: -1, QuoteStartUTF16: -1, QuoteEndUTF16: -1},
 		Payload: types.ReplyTriagePayload{
-			Intent: types.ReplyIntentUnsure, SuggestedAction: "review", Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}},
+			Intent: types.ReplyIntentUnsure, SuggestedAction: types.ReplyIntentUnsure.SuggestedAction(), Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}},
 			DraftReply: types.ReplyDraft{Subject: replySubject(msg.Subject)},
 		},
 	}

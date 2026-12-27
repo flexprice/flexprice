@@ -33,7 +33,7 @@ func sanitize(req *ReplyTriageRequest, out *modelOutput) (types.ReplyTriagePaylo
 	}
 	return types.ReplyTriagePayload{
 		Intent:          intent,
-		SuggestedAction: suggestedActions[string(intent)],
+		SuggestedAction: intent.SuggestedAction(),
 		Extracted:       extracted,
 		DraftReply:      types.ReplyDraft{Subject: subject, Body: truncateRunes(strings.TrimSpace(out.DraftReply.Body), maxBodyRunes)},
 	}, confidence

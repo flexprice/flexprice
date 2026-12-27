@@ -79,14 +79,19 @@ func recordInvoiceThread(ctx context.Context, p ServiceParams, t *emailthread.Em
 	return p.EmailThreadRepo.UpsertForProviderThread(ctx, t)
 }
 
-// closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it. Every path that
-// settles an owed invoice calls it in the transaction of its invoice update, without the conversation lock
-// (emailthread.Repository.CloseForEntity).
+// closeSettledInvoiceThreads closes the invoice's dunning threads once its payment status settles it, and marks its
+// open or broken promises kept. Every path that settles an owed invoice calls it in the transaction of its invoice
+// update, after the invoice row, without the conversation lock (emailthread.Repository.CloseForEntity). The promise
+// write's guard is the state filter: a settled invoice has none left to mark on a repeat.
 func closeSettledInvoiceThreads(ctx context.Context, p ServiceParams, inv *invoice.Invoice) error {
 	if !invoiceSettled(inv) {
 		return nil
 	}
-	return p.EmailThreadRepo.CloseForEntity(ctx, types.SystemEntityTypeInvoice, inv.ID)
+	if err := p.EmailThreadRepo.CloseForEntity(ctx, types.SystemEntityTypeInvoice, inv.ID); err != nil {
+		return err
+	}
+	_, err := p.PromiseRepo.ResolveForInvoice(ctx, inv.ID, types.SettledPromiseStates(), types.PromiseStateKept, types.PromiseResolvedPaymentSettled)
+	return err
 }
 
 // invoiceSettled reports whether nothing is left to collect: a gateway can report SUCCEEDED for a partial payment.

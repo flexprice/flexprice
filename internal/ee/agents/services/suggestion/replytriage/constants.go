@@ -30,14 +30,3 @@ const (
 	untrustedOpenTag = "<untrusted_customer_email>"
 	untrustedEndTag  = "</untrusted_customer_email>"
 )
-
-// suggestedActions is what the console offers for each intent; it is derived, never taken from the model.
-var suggestedActions = map[string]string{
-	"promise_to_pay": "record_promise",
-	"says_paid":      "check_payment",
-	"dispute":        "review_dispute",
-	"question":       "answer_question",
-	"contact_change": "update_contact",
-	"auto_reply":     "none",
-	"unsure":         "review",
-}

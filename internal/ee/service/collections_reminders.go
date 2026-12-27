@@ -32,6 +32,8 @@ type ReminderService interface {
 	HandleNylasWebhook(ctx context.Context, body []byte, header http.Header) error
 	UpdateReminder(ctx context.Context, invoiceID string, req *dto.UpdateReminderRequest) (*dto.InvoiceReminderResponse, error)
 	BulkUpdateReminders(ctx context.Context, req *dto.BulkUpdateRemindersRequest) (*dto.BulkUpdateRemindersResponse, error)
+	TriageReply(ctx context.Context, invoiceID string, req *dto.TriageReplyRequest) (*dto.TriageReplyResponse, error)
+	UpdatePromise(ctx context.Context, id string, req *dto.UpdatePromiseRequest) (*dto.PromiseResponse, error)
 }
 
 type reminderService struct {

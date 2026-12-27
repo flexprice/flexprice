@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/render"
@@ -254,7 +255,25 @@ func (s *emailNotificationService) lockForSend(ctx context.Context, id string, s
 		*stopped = err
 		return nil, nil
 	}
+	held, err := s.promiseHoldsReminder(ctx, cur)
+	if err != nil || held {
+		return nil, err
+	}
 	return cur, nil
+}
+
+// promiseHoldsReminder skips a queued reminder email, already locked as cur, while a promise to pay holds the
+// invoice: one still needing a date, or one within its grace. The guard is the queued status under the row lock.
+func (s *emailNotificationService) promiseHoldsReminder(ctx context.Context, cur *emaillog.EmailLog) (bool, error) {
+	if cur.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+		return false, nil
+	}
+	held, err := s.PromiseRepo.HoldsReminders(ctx, cur.EntityID, clock.Now())
+	if err != nil || !held {
+		return false, err
+	}
+	skipped := emaillog.NewEmailLogBuilder(cur).WithDeliveryStatus(types.EmailDeliveryStatusSkipped).WithStatusReason(promiseHoldReason).Build()
+	return true, s.EmailLogRepo.Update(ctx, skipped)
 }
 
 // invoiceButton is the hosted invoice a reminder email links, and whether the customer can pay there, as the hosted
