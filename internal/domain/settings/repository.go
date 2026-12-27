@@ -29,12 +29,14 @@ type Repository interface {
 	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
 }
 
+// GetRevenueRecognitionConfig reads past the cache: a rebuild started by a settings change runs on another process,
+// whose cached copy can be two minutes old.
 func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {
 	var cfg types.RevenueRecognitionConfig
 	if repo == nil {
 		return cfg, nil
 	}
-	setting, err := repo.GetByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
+	setting, err := repo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), types.SettingKeyRevenueRecognitionConfig)
 	if err != nil {
 		if ierr.IsNotFound(err) {
 			return cfg, nil

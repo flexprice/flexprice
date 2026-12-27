@@ -49,7 +49,8 @@ func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admin
 		}
 		for _, target := range targets {
 			in := tmodels.RevenueRecognitionBackfillInput{TenantID: target.TenantID, EnvironmentID: target.EnvironmentID}
-			_, err := s.startRun(ctx, in.WorkflowID(), types.TemporalRevenueRecognitionBackfillWorkflow, in)
+			envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, target.TenantID), target.EnvironmentID)
+			_, err := s.startRun(envCtx, in.WorkflowID(), types.TemporalRevenueRecognitionBackfillWorkflow, in)
 			if err != nil && !ierr.IsAlreadyExists(err) {
 				return nil, err
 			}

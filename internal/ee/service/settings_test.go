@@ -456,9 +456,11 @@ func (s *SettingsServiceSuite) TestRevenueRecognitionConfig_UpdateStartsBackfill
 			s.Require().Len(temporalSvc.calls, tc.wantStarts)
 			if tc.wantStarts > 0 {
 				s.Equal("revenue-recognition-backfill-"+types.GetEnvironmentID(ctx), temporalSvc.calls[0].opts.ID)
+				s.Equal(types.TemporalRevenueRecognitionBackfillWorkflow, temporalSvc.calls[0].wfType)
 			}
 		})
 	}
+
 }
 
 func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {
