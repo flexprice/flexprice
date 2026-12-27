@@ -18,6 +18,7 @@ var trackedEntities = map[string]bool{
 	"BillingInstalment": true,
 	"BillingTerm":       true,
 	"CheckoutSession":   true,
+	"Contract":          true,
 	"CreditNote":        true,
 	"Customer":          true,
 	"Feature":           true,

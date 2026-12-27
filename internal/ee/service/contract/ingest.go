@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
@@ -168,7 +169,7 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 		WithUpdatedAt(now).
 		Build()
 	cleanupCtx := context.WithoutCancel(ctx)
-	if err := c.contracts.Create(ctx, contract); err != nil {
+	if err := c.contracts.Create(activity.WithAction(ctx, id, activity.ContractDrafted), contract); err != nil {
 		if delErr := store.Delete(cleanupCtx, key); delErr != nil {
 			c.logger.Error(ctx, "contract upload cleanup failed", "error", delErr, "contract_id", id, "key", key)
 		}
@@ -592,7 +593,7 @@ func (c *contractIngestService) activate(ctx context.Context, contractID string,
 			WithContractStatus(types.ContractStatusActive).
 			WithTermStart(lo.ToPtr(termStart)).
 			Build()
-		if err := c.contracts.Update(ctx, activated); err != nil {
+		if err := c.contracts.Update(activity.WithAction(ctx, contractID, activity.ContractActivated), activated); err != nil {
 			return err
 		}
 		for _, id := range subIDs {
