@@ -81,6 +81,7 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID s
 	if err := c.applyTerms(step, doc, c.termsByPath(current), req); err != nil {
 		return nil, err
 	}
+	c.startOnSignedDate(&out.Result.Term, doc)
 	if req.Customer != nil {
 		if err := c.applyCustomerChoice(ctx, step, doc, req.Customer); err != nil {
 			return nil, err
@@ -135,15 +136,20 @@ func (c *contractIngestService) applyTerms(step types.ContractReviewStep, doc *r
 		if value != "" && !unchanged && !c.validValue(path, value) {
 			return c.invalidValue(path, value)
 		}
-		if value == t.Value {
+		if value == t.Value && !t.Derived {
 			delete(doc.Values, path)
 			continue
 		}
 		doc.Values[path] = value
 	}
 	for _, path := range req.Confirmed {
-		if _, err := c.stepTerm(terms, step, path); err != nil {
+		t, err := c.stepTerm(terms, step, path)
+		if err != nil {
 			return err
+		}
+		// A confirmed default is saved, so it no longer follows the value it came from.
+		if _, edited := doc.Values[path]; t.Derived && !edited {
+			doc.Values[path] = t.Value
 		}
 	}
 	doc.Confirmed = lo.Uniq(append(doc.Confirmed, req.Confirmed...))
@@ -180,7 +186,25 @@ func (c *contractIngestService) loadReview(ctx context.Context, contractID strin
 	if doc.Products == nil {
 		doc.Products = map[string]dto.ContractReviewProduct{}
 	}
+	c.startOnSignedDate(&out.Result.Term, &doc)
 	return contract, out, &doc, nil
+}
+
+// startOnSignedDate starts a contract that doesn't say when it starts on its signed date, as the reviewer left it.
+func (c *contractIngestService) startOnSignedDate(term *extraction.ContractTerm, doc *reviewDoc) {
+	stated := term.EffectiveDate.IsSet() && !term.EffectiveDate.Derived
+	if stated || len(term.EffectiveDate.Options) > 0 {
+		return
+	}
+	signed := term.SignedDate
+	if value, ok := doc.Values[signedDatePath]; ok {
+		signed.Value = value
+	}
+	if !signed.IsSet() {
+		term.EffectiveDate.Value, term.EffectiveDate.Derived = "", false
+		return
+	}
+	term.EffectiveDate = c.derivedTerm(signed.Value, signed.Confidence)
 }
 
 // reviewed returns a copy of the extracted terms with the reviewer's charges added and removed and

@@ -179,6 +179,10 @@ func (c *contractIngestService) draftTerm(r *extraction.Result, settled []string
 	if !startOK {
 		flag(effectiveDatePath, "Enter the start date.")
 	}
+	if startOK && r.Term.EffectiveDate.Derived && !lo.Contains(settled, effectiveDatePath) {
+		validations = append(validations, dto.ContractValidation{Stage: types.ContractReviewStepOverview, Type: types.ContractValidationNeedsReview, Path: effectiveDatePath,
+			Message: fmt.Sprintf("The contract doesn't say when it starts. Confirm the signed date, %s, or change it.", start.Format(messageDateLayout))})
+	}
 	months, _ := c.parseInt(r.Term.TermMonths.Value)
 	monthsOK := months > 0 && months <= maxTermMonths
 	if !monthsOK {

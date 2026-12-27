@@ -480,6 +480,68 @@ func TestGetReviewValidations(t *testing.T) {
 	}
 }
 
+func TestReview_StartsOnTheSignedDate(t *testing.T) {
+	const start = "term.effective_date"
+	overview := types.ContractReviewStepOverview
+	sign := func(date string) reviewSave { return values(overview, map[string]string{"term.signed_date": date}) }
+	asks := []string{"overview needs_review " + start}
+	tests := []struct {
+		name   string
+		signed string
+		saves  []reviewSave
+		want   []string
+		start  string
+		end    string
+	}{
+		{name: "asks to confirm it", signed: "2026-10-24", want: asks, start: "2026-10-24", end: "2027-10-23"},
+		{name: "follows a corrected signed date", signed: "2026-10-24", saves: []reviewSave{sign("2026-10-27")}, want: asks, start: "2026-10-27", end: "2027-10-26"},
+		{name: "follows a signed date the file didn't have", saves: []reviewSave{sign("2026-10-27")}, want: asks, start: "2026-10-27", end: "2027-10-26"},
+		{name: "confirmed, then the signed date is corrected", signed: "2026-10-24", saves: []reviewSave{confirm(overview, start), sign("2026-10-27")}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "typed as the signed date, then that is corrected", signed: "2026-10-24",
+			saves: []reviewSave{values(overview, map[string]string{start: "2026-10-24"}), sign("2026-10-27")}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "cleared, then the signed date is corrected", signed: "2026-10-24",
+			saves: []reviewSave{values(overview, map[string]string{start: ""}), sign("2026-10-27")}, want: []string{"overview invalid " + start}},
+		{name: "confirmed", signed: "2026-10-24", saves: []reviewSave{confirm(overview, start)}, start: "2026-10-24", end: "2027-10-23"},
+		{name: "changed", signed: "2026-10-24", saves: []reviewSave{values(overview, map[string]string{start: "2026-12-01"})}, start: "2026-12-01", end: "2027-11-30"},
+		{name: "cleared stays empty", signed: "2026-10-24", saves: []reviewSave{values(overview, map[string]string{start: ""})}, want: []string{"overview invalid " + start}},
+		{name: "no signed date either", want: []string{"overview invalid " + start}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			id := readyReview(ctx, t, f, func(r *extraction.Result) {
+				r.Term.EffectiveDate, r.Term.SignedDate.Value = missing(), tt.signed
+				r.Charges[0].ServiceStart, r.Charges[0].ServiceEnd = missing(), missing()
+			})
+			var answer *dto.ContractReviewResponse
+			for _, s := range tt.saves {
+				var err error
+				answer, err = f.svc.SaveReviewStep(ctx, id, s.step, &s.req)
+				require.NoError(t, err)
+			}
+			require.Equal(t, append([]string{}, tt.want...), validationsOf(ctx, t, f, id))
+
+			got, err := f.svc.GetReview(ctx, id)
+			require.NoError(t, err)
+			if answer != nil {
+				require.Equal(t, got, answer, "the save answers with the same review")
+			}
+			require.Equal(t, tt.start, got.Result.Term.EffectiveDate.Value)
+			require.Empty(t, got.Result.Term.EffectiveDate.Quote)
+			require.Equal(t, tt.end, got.Result.Derived.EndDate.Value)
+			require.Equal(t, tt.start, got.Revenue[0].FirstDay, "a product without its own dates starts with the contract")
+
+			req := draftOf(ctx, t, f, id)
+			if tt.start == "" {
+				require.Nil(t, req.TermStart)
+				return
+			}
+			require.Equal(t, tt.start, req.TermStart.Format(dateLayout), "creation starts on the same day")
+		})
+	}
+}
+
 func TestGetReviewValidations_NoCustomerChosen(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
