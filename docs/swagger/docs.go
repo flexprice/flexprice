@@ -13301,7 +13301,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the recognition entries. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
                 "consumes": [
                     "application/json"
                 ],
@@ -33925,7 +33925,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "earned_to_date": {
-                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
+                    "description": "EarnedToDate is the revenue its posted journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -34662,9 +34662,6 @@ const docTemplate = `{
         "RecognizeRevenueRequest": {
             "type": "object",
             "properties": {
-                "as_of": {
-                    "type": "string"
-                },
                 "contract_id": {
                     "type": "string"
                 },
@@ -35507,10 +35504,6 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
-                },
-                "posted_by": {
-                    "description": "only entries posted at or before it: the books as they were then",
-                    "type": "string"
                 }
             }
         },
@@ -49740,13 +49733,11 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "preview",
-                "draft",
-                "finalized"
+                "draft"
             ],
             "x-enum-varnames": [
                 "JournalEntryStatusPreview",
-                "JournalEntryStatusDraft",
-                "JournalEntryStatusFinalized"
+                "JournalEntryStatusDraft"
             ]
         },
         "types.ListResponse-dto_EventDeletionStatusResponse": {

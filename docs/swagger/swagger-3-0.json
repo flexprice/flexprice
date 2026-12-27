@@ -15803,7 +15803,7 @@
           "Revenue Recognition"
         ],
         "summary": "Recognize revenue",
-        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the recognition entries. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
         "operationId": "recognizeRevenue",
         "requestBody": {
           "description": "Scope: contract_id, customer_id, or empty for the whole environment",
@@ -35888,7 +35888,7 @@
           },
           "earned_to_date": {
             "type": "string",
-            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out."
+            "description": "EarnedToDate is the revenue its posted journal entries recognized; previews are left out."
           },
           "id": {
             "type": "string"
@@ -36606,9 +36606,6 @@
       "RecognizeRevenueRequest": {
         "type": "object",
         "properties": {
-          "as_of": {
-            "type": "string"
-          },
           "contract_id": {
             "type": "string"
           },
@@ -37376,10 +37373,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "posted_by": {
-            "type": "string",
-            "description": "only entries posted at or before it: the books as they were then"
           }
         }
       },
@@ -51444,13 +51437,11 @@
         "type": "string",
         "enum": [
           "preview",
-          "draft",
-          "finalized"
+          "draft"
         ],
         "x-enum-varnames": [
           "JournalEntryStatusPreview",
-          "JournalEntryStatusDraft",
-          "JournalEntryStatusFinalized"
+          "JournalEntryStatusDraft"
         ],
         "x-speakeasy-name-override": "JournalEntryStatus"
       },

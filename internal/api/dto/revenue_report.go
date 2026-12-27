@@ -27,7 +27,6 @@ type RollforwardRequest struct {
 	CustomerIDs []string                     `json:"customer_ids,omitempty"`
 	ContractIDs []string                     `json:"contract_ids,omitempty"`
 	POBIDs      []string                     `json:"pob_ids,omitempty"`
-	PostedBy    *time.Time                   `json:"posted_by,omitempty"`                                 // only entries posted at or before it: the books as they were then
 	Limit       int                          `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // item rows per page; totals are never paged
 	Offset      int                          `json:"offset,omitempty" validate:"omitempty,min=0"`
 }
@@ -280,21 +279,14 @@ type RevenueRecognitionRunResponse struct {
 
 // RecognizeRevenueRequest limits recognition to one contract or one customer; empty covers the whole environment.
 type RecognizeRevenueRequest struct {
-	ContractID string     `json:"contract_id,omitempty"`
-	CustomerID string     `json:"customer_id,omitempty"`
-	AsOf       *time.Time `json:"as_of,omitempty"`
+	ContractID string `json:"contract_id,omitempty"`
+	CustomerID string `json:"customer_id,omitempty"`
 }
 
 func (r *RecognizeRevenueRequest) Validate() error {
 	if r.ContractID != "" && r.CustomerID != "" {
 		return ierr.NewError("set contract_id or customer_id, not both").
 			WithHint("Recognize revenue for one contract, one customer, or the whole environment").
-			Mark(ierr.ErrValidation)
-	}
-	// Recalculation books ended months as drafts, so a future cutoff would book revenue not yet earned.
-	if r.AsOf != nil && r.AsOf.After(clock.Now()) {
-		return ierr.NewError("as_of cannot be in the future").
-			WithHint("Leave as_of empty to recognize up to now").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

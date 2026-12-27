@@ -2,7 +2,6 @@ package admin
 
 import (
 	"strings"
-	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -21,11 +20,9 @@ func (r *StartRevenueRecognitionBackfillRequest) Validate() error {
 }
 
 // StartRevenueRecognitionRunRequest starts a recognition run: every enabled environment, one tenant's, or one environment.
-// Since overrides how far back changed billing is posted.
 type StartRevenueRecognitionRunRequest struct {
-	TenantID      string     `json:"tenant_id"`
-	EnvironmentID string     `json:"environment_id"`
-	Since         *time.Time `json:"since"`
+	TenantID      string `json:"tenant_id"`
+	EnvironmentID string `json:"environment_id"`
 }
 
 func (r *StartRevenueRecognitionRunRequest) Validate() error {
