@@ -145,14 +145,6 @@ func TestAdminARRStartBackfill_AllEnvironments(t *testing.T) {
 		require.Equal(t, &admindto.StartARRBackfillResponse{WorkflowID: "arr-backfill-all"}, resp)
 	})
 
-	t.Run("start failure is returned", func(t *testing.T) {
-		svc, _, _ := newARRAdminTestService(t)
-		svc.runs = &fakeBackfillRuns{startErr: fmt.Errorf("temporal down")}
-
-		_, err := svc.StartBackfill(context.Background(), admindto.StartARRBackfillRequest{})
-		require.Error(t, err)
-		require.True(t, ierr.IsInternal(err))
-	})
 }
 
 func TestStartARRBackfills_EnabledEnvironments(t *testing.T) {

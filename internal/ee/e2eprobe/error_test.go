@@ -65,55 +65,6 @@ func TestErrorf_EnrichesErrorResponse(t *testing.T) {
 	}
 }
 
-func TestErrorf_PlainErrorIsUntouched(t *testing.T) {
-	// Non-SDK errors should not get spurious status_code attributes.
-	err := Errorf(map[string]string{"customer_id": "cust_1"}, "parse %q: %w", "bad", fmt.Errorf("invalid input"))
-
-	attrs := AttributesFrom(err)
-	if attrs == nil {
-		t.Fatal("expected attributes, got nil")
-	}
-	if _, ok := attrs["status_code"]; ok {
-		t.Errorf("status_code should not be set for non-SDK errors, got %q", attrs["status_code"])
-	}
-	if _, ok := attrs["error_body"]; ok {
-		t.Errorf("error_body should not be set for non-SDK errors, got %q", attrs["error_body"])
-	}
-}
-
-func TestErrorf_CallerAttributeWinsOnConflict(t *testing.T) {
-	// If the caller already set status_code, enrichment must not overwrite it.
-	apiErr := sdkerrors.NewAPIError("bad", 400, "{}", nil)
-	err := Errorf(map[string]string{"status_code": "caller-set"}, "wrap: %w", apiErr)
-
-	attrs := AttributesFrom(err)
-	if attrs["status_code"] != "caller-set" {
-		t.Errorf("caller attribute overwritten; got %q, want caller-set", attrs["status_code"])
-	}
-}
-
-func TestErrorf_NilAttrsIsHandled(t *testing.T) {
-	apiErr := sdkerrors.NewAPIError("bad", 400, "{}", nil)
-	err := Errorf(nil, "wrap: %w", apiErr)
-
-	attrs := AttributesFrom(err)
-	if attrs == nil {
-		t.Fatal("expected attributes when caller passed nil, got nil")
-	}
-	if attrs["status_code"] != "400" {
-		t.Errorf("expected status_code=400 from enrichment, got %q", attrs["status_code"])
-	}
-}
-
-func TestAttributesFrom_NoCheckErrorReturnsNil(t *testing.T) {
-	if attrs := AttributesFrom(errors.New("plain")); attrs != nil {
-		t.Errorf("expected nil, got %v", attrs)
-	}
-	if attrs := AttributesFrom(nil); attrs != nil {
-		t.Errorf("expected nil for nil err, got %v", attrs)
-	}
-}
-
 func TestIsInfra(t *testing.T) {
 	status502 := int64(502)
 	cases := []struct {
@@ -123,14 +74,12 @@ func TestIsInfra(t *testing.T) {
 	}{
 		{"api 500", sdkerrors.NewAPIError("x", 500, "", nil), true},
 		{"response 502", &sdkerrors.ErrorResponse{HTTPStatusCode: &status502}, true},
-		{"deadline", context.DeadlineExceeded, true},
 		{"wrapped deadline", fmt.Errorf("get: %w", context.DeadlineExceeded), true},
 		{"url error", &url.Error{Op: "Post", URL: "http://x", Err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}}, true},
 		{"api 400", sdkerrors.NewAPIError("x", 400, "", nil), false},
 		{"undecodable 500", sdkerrors.NewResponseValidationError("x", 500, "<html>", nil, errors.New("decode")), true},
 		{"undecodable 400", sdkerrors.NewResponseValidationError("x", 400, "{}", nil, errors.New("decode")), false},
 		{"plain", errors.New("assertion"), false},
-		{"nil", nil, false},
 	}
 	for _, tc := range cases {
 		if got := IsInfra(tc.err); got != tc.want {

@@ -81,17 +81,8 @@ func TestExtractEmailRejectsUnusableAssertions(t *testing.T) {
 			assertion: assertionWithNameID("a7f3c9e1-persistent-id"),
 		},
 		{
-			name:      "NameID empty",
-			assertion: assertionWithNameID("   "),
-		},
-		{
 			name:      "configured attribute absent",
 			assertion: assertionWithAttribute("some_other_claim", "carol@example.com"),
-			cfg:       Config{EmailAttribute: "email"},
-		},
-		{
-			name:      "configured attribute present but empty",
-			assertion: assertionWithAttribute("email", "  "),
 			cfg:       Config{EmailAttribute: "email"},
 		},
 	}

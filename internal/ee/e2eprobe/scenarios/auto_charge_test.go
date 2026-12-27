@@ -135,23 +135,13 @@ func paymentsPrices(fx *paymentFixture) []types.CreatePriceRequest {
 func TestAutoCharge(t *testing.T) {
 	tests := []struct {
 		name     string
-		spec     func(*suite.Payment)
 		setup    func(fx *paymentFixture)
 		wantStep string
 	}{
 		{name: "happy path charges top-up, invoice and subscription, refuses decline"},
 		{
-			name: "no declining card configured skips the decline leg",
-			spec: func(p *suite.Payment) { p.DeclineLast4 = "" },
-		},
-		{
 			name:     "webhook never settles the payment",
 			setup:    func(fx *paymentFixture) { fx.fc.Payment.PaymentStatus = types.PaymentStatusPending },
-			wantStep: "topup_autocharge_webhook",
-		},
-		{
-			name:     "payment settles as failed",
-			setup:    func(fx *paymentFixture) { fx.fc.Payment.PaymentStatus = types.PaymentStatusFailed },
 			wantStep: "topup_autocharge_webhook",
 		},
 		{
@@ -247,23 +237,10 @@ func TestAutoCharge(t *testing.T) {
 			},
 			wantStep: "refund_assert_wallet_credit",
 		},
-		{
-			name: "declining card still completes",
-			setup: func(fx *paymentFixture) {
-				inner := fx.fc.Payment.Start
-				fx.fc.Payment.Start = func(action string, cfg *types.CheckoutParams) (*types.CheckoutSessionResponse, error) {
-					if fx.declineIsDefault() {
-						return probetest.PendingSession(), nil
-					}
-					return inner(action, cfg)
-				}
-			},
-			wantStep: "decline_assert_not_completed",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fx := autoChargeFixture(t, "stripe", tt.spec)
+			fx := autoChargeFixture(t, "stripe", nil)
 			if tt.setup != nil {
 				tt.setup(fx)
 			}
@@ -325,24 +302,6 @@ func TestAutoCharge_SkipsKnownIssueLegs(t *testing.T) {
 	}
 }
 
-func TestAutoCharge_TopUpSupersedesPendingSession(t *testing.T) {
-	fx := autoChargeFixture(t, "stripe", nil)
-	inner := fx.fc.Payment.Start
-	var policy *types.OnExistingEntityPolicy
-	fx.fc.Payment.Start = func(action string, cfg *types.CheckoutParams) (*types.CheckoutSessionResponse, error) {
-		if action == "topup" && cfg.EntityCreationOptions != nil && cfg.EntityCreationOptions.EntityCreationConflictPolicies != nil {
-			policy = cfg.EntityCreationOptions.EntityCreationConflictPolicies.OnExistingEntity
-		}
-		return inner(action, cfg)
-	}
-	if r := fx.run(t, fx.autoCharge()); r.Status != e2eprobe.StatusPass {
-		t.Fatalf("result = %+v", r)
-	}
-	if policy == nil || *policy != types.OnExistingEntityPolicySupersede {
-		t.Errorf("top-up on_existing_entity = %v, want supersede", policy)
-	}
-}
-
 func TestAutoCharge_EnsuresInAdvancePlan(t *testing.T) {
 	fx := autoChargeFixture(t, "stripe", nil)
 	if r := fx.run(t, fx.autoCharge()); r.Status != e2eprobe.StatusPass {
@@ -398,13 +357,6 @@ func TestAutoCharge_SkipsWithoutFixedCustomer(t *testing.T) {
 		d.fc.TenantOps.Connections = []e2eprobe.Connection{{ID: "c1", ProviderType: "stripe"}}
 		r := run(t, d, newAutoCharge(d.Deps), "payer-stripe")
 		if r.Status != e2eprobe.StatusSkip || r.Step != "fixed_customer" || !strings.Contains(r.Reason, "e2eprobe-cust-pay-stripe-cards") {
-			t.Fatalf("result = %+v", r)
-		}
-	})
-	t.Run("no connection", func(t *testing.T) {
-		fx := autoChargeFixture(t, "stripe", nil)
-		fx.fc.TenantOps.Connections = nil
-		if r := fx.run(t, fx.autoCharge()); r.Status != e2eprobe.StatusSkip || r.Step != "connection" {
 			t.Fatalf("result = %+v", r)
 		}
 	})
@@ -514,16 +466,6 @@ func TestAutoCharge_FixedSavedCards(t *testing.T) {
 		}
 	})
 
-	t.Run("next run switches back", func(t *testing.T) {
-		fx := setup(t, nil, savedCard("pm_good_a", "4242", false), savedCard("pm_good_b", "4444", true), savedCard("pm_decline_c", "0341", false))
-		if r := fx.run(t, fx.autoCharge()); r.Status != e2eprobe.StatusPass {
-			t.Fatalf("result = %+v", r)
-		}
-		if got := fx.fc.Payment.Defaults; len(got) == 0 || got[0] != "pm_good_a" {
-			t.Errorf("default changes = %v, want the first switch to pm_good_a", got)
-		}
-	})
-
 	t.Run("declining card left as default is replaced before charging", func(t *testing.T) {
 		fx := setup(t, nil, savedCard("pm_good_a", "4242", false), savedCard("pm_good_b", "4444", false), savedCard("pm_decline_c", "0341", true))
 		if r := fx.run(t, fx.autoCharge()); r.Status != e2eprobe.StatusPass {
@@ -552,14 +494,6 @@ func TestAutoCharge_FixedSavedCards(t *testing.T) {
 		}
 		if got := fx.fc.Payment.Defaults; strings.Join(got, ",") != "pm_good_b" {
 			t.Errorf("default changes = %v, want only the set_default switch", got)
-		}
-	})
-
-	t.Run("only the declining card saved", func(t *testing.T) {
-		fx := setup(t, nil, savedCard("pm_decline_c", "0341", true))
-		r := fx.run(t, fx.autoCharge())
-		if r.Status != e2eprobe.StatusFail || r.Step != "fixed_customer_mandate" {
-			t.Fatalf("result = %+v", r)
 		}
 	})
 

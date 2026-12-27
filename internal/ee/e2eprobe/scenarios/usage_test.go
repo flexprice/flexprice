@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/ledger"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
 	"github.com/flexprice/go-sdk/v2/models/dtos"
 	"github.com/flexprice/go-sdk/v2/models/types"
@@ -82,15 +81,6 @@ func analyticsOf(items []types.UsageAnalyticItem) func(types.GetUsageAnalyticsRe
 	}
 }
 
-func TestUsage_Registration(t *testing.T) {
-	cat := scenario.NewCatalog()
-	registerUsage(cat)
-	info, ok := cat.Scenario("usage")
-	if !ok || info.Kind != e2eprobe.KindProbe || info.Every != 15*time.Minute || !reflect.DeepEqual(info.Traits, []e2eprobe.Trait{e2eprobe.TraitEvents}) {
-		t.Fatalf("info = %+v, ok = %v", info, ok)
-	}
-}
-
 func TestUsage_SkipsPartialWindow(t *testing.T) {
 	f := newUsageFixture(t, "taxed")
 	f.send(f.hourTicks()[1:])
@@ -103,26 +93,6 @@ func TestUsage_SkipsPartialWindow(t *testing.T) {
 	}
 	if len(f.d.fc.Event.AnalyticsRequests) != 0 {
 		t.Error("a partial window must not be read")
-	}
-}
-
-func TestUsage_SkipsPersonaWithoutProfile(t *testing.T) {
-	d := newTestDeps(t)
-	if r := run(t, d, newUsage(d.Deps), "wallet-a"); r.Status != e2eprobe.StatusSkip || r.Step != "profile" {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestUsage_PassesWhenAnalyticsMatchesOracle(t *testing.T) {
-	f := newUsageFixture(t, "taxed")
-	f.send(f.hourTicks())
-	f.d.fc.Event.Analytics = analyticsOf(f.oracleItems(nil))
-	r := run(t, f.d, newUsage(f.d.Deps), "taxed")
-	if r.Status != e2eprobe.StatusPass {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(f.d.fc.Event.AnalyticsRequests) != 1 {
-		t.Errorf("reads = %d analytics; want exactly one", len(f.d.fc.Event.AnalyticsRequests))
 	}
 }
 

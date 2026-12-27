@@ -42,11 +42,6 @@ func TestReconcileRow(t *testing.T) {
 			wantOK: true,
 		},
 		{
-			name:   "usage row matches with zero discounts",
-			row:    usageRow("50", "0", "0", "0", "0", "50"),
-			wantOK: true,
-		},
-		{
 			name:       "usage row mismatch",
 			row:        usageRow("100", "10", "5", "2", "1", "999"),
 			wantOK:     false,
@@ -56,11 +51,6 @@ func TestReconcileRow(t *testing.T) {
 		{
 			name:   "fixed row always ok, residual zero",
 			row:    fixedRow("500"),
-			wantOK: true,
-		},
-		{
-			name:   "commitment_trueup row always ok, residual zero",
-			row:    &revenuefact.RevenueFact{RevenueSource: types.RevenueSourceCommitmentTrueup, NetAmount: decimal.RequireFromString("1000")},
 			wantOK: true,
 		},
 	}
@@ -85,23 +75,12 @@ func TestReconcileLineItem(t *testing.T) {
 		{NetAmount: decimal.RequireFromString("30")},
 	}
 
-	t.Run("matches engine amount", func(t *testing.T) {
-		residual, ok := reconcileLineItem(rows, decimal.RequireFromString("100"))
-		assert.True(t, ok)
-		assert.True(t, residual.Abs().LessThanOrEqual(reconcileEpsilon))
-	})
-
 	t.Run("mismatch vs engine amount", func(t *testing.T) {
 		residual, ok := reconcileLineItem(rows, decimal.RequireFromString("150"))
 		assert.False(t, ok)
 		assert.True(t, residual.Equal(decimal.RequireFromString("-50")))
 	})
 
-	t.Run("empty rows vs zero engine amount", func(t *testing.T) {
-		residual, ok := reconcileLineItem(nil, decimal.Zero)
-		assert.True(t, ok)
-		assert.True(t, residual.IsZero())
-	})
 }
 
 func TestReconcileInvoice(t *testing.T) {

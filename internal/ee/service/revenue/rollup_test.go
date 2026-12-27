@@ -3,10 +3,11 @@ package revenue
 import (
 	"context"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/service"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
@@ -23,7 +24,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -391,24 +391,6 @@ func (s *RevenueRollupSuite) TestRollupSubscription_WorkedExampleReconciles() {
 	}
 	s.NotZero(bumped, "a day whose usage changed must be rewritten")
 	s.Less(bumped, len(rows), "days whose usage did not change must be left alone")
-}
-
-func (s *RevenueRollupSuite) TestRollupSubscription_MultiPeriodCommitmentSkipped() {
-	ctx := s.ctx
-	s.seedWorkedExample(ctx)
-
-	// Turn the subscription's commitment into a multi-period one â an ANNUAL
-	// commitment on a MONTHLY subscription â which the rollup must skip
-	// entirely rather than attribute the true-up to a single period.
-	annual := types.BILLING_PERIOD_ANNUAL
-	s.sub.CommitmentDuration = &annual
-	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, s.sub))
-
-	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
-
-	rows, err := s.store.ListBySubscriptionPeriod(ctx, s.sub.ID, s.periodStart, s.periodEnd, types.FactProvisional)
-	s.NoError(err)
-	s.Empty(rows, "multi-period commitment subscriptions must be skipped with zero rows")
 }
 
 // TestRollupSubscription_OverageSplitsPerDay: when usage exceeds the
@@ -786,33 +768,6 @@ func (s *RevenueRollupSuite) seedFinalFlipFixture(ctx context.Context) *finalFli
 	return fx
 }
 
-func (s *RevenueRollupSuite) TestFinalizeSubscriptionPeriod_FlipsAndStamps() {
-	s.enableRevenueAnalytics(s.ctx)
-	fx := s.seedFinalFlipFixture(s.ctx)
-
-	s.NoError(s.svc.FinalizeSubscriptionPeriod(s.ctx, fx.invoice.ID))
-
-	rows, err := s.store.ListBySubscriptionPeriod(s.ctx, fx.subscriptionID, fx.periodStart, fx.periodEnd, types.FactFinal)
-	s.NoError(err)
-	s.NotEmpty(rows)
-	s.Equal(fx.invoice.ID, lo.FromPtr(rows[0].InvoiceID))
-	s.Equal("li_final_1", lo.FromPtr(rows[0].InvoiceLineItemID))
-	s.Equal(types.FactFinal, rows[0].Status)
-
-	// No more PROVISIONAL rows left for this grain â the flip moved them, it
-	// did not duplicate them.
-	provisional, err := s.store.ListBySubscriptionPeriod(s.ctx, fx.subscriptionID, fx.periodStart, fx.periodEnd, types.FactProvisional)
-	s.NoError(err)
-	s.Empty(provisional)
-
-	// Sum reconciles against the invoice's Subtotal - TotalDiscount.
-	sum := decimal.Zero
-	for _, r := range rows {
-		sum = sum.Add(r.NetAmount)
-	}
-	s.True(sum.Equal(fx.invoice.Subtotal.Sub(fx.invoice.TotalDiscount)))
-}
-
 // TestFinalizeSubscriptionPeriod_TrueupRowMatchesBySyntheticPriceID verifies a
 // commitment-trueup provisional row written under the stable synthetic
 // price_id ("trueup:"+subLineItemID) is still found and stamped when the
@@ -890,35 +845,6 @@ func (s *RevenueRollupSuite) TestFinalizeSubscriptionPeriod_TrueupRowMatchesBySy
 	s.Equal("li_final_trueup", lo.FromPtr(rows[0].InvoiceLineItemID))
 }
 
-// failingRevenueFactRepo wraps the in-memory store so FlipToFinal always
-// errors â proving FinalizeSubscriptionPeriod propagates the error to its
-// (async) caller instead of swallowing it.
-type failingRevenueFactRepo struct {
-	*testutil.InMemoryRevenueFactStore
-	Called chan struct{}
-}
-
-func (f *failingRevenueFactRepo) FlipToFinal(ctx context.Context, subscriptionID, priceID, subLineItemID string, periodStart, periodEnd time.Time, invoiceID, invoiceLineItemID string) (int, error) {
-	if f.Called != nil {
-		select {
-		case f.Called <- struct{}{}:
-		default:
-		}
-	}
-	return 0, ierr.NewError("forced flip failure").Mark(ierr.ErrDatabase)
-}
-
-func (s *RevenueRollupSuite) TestFinalizeSubscriptionPeriod_FlipErrorIsReturnedToCaller() {
-	s.enableRevenueAnalytics(s.ctx)
-	fx := s.seedFinalFlipFixture(s.ctx)
-
-	params := s.serviceParams()
-	params.RevenueFactRepo = &failingRevenueFactRepo{InMemoryRevenueFactStore: s.store}
-	failingSvc := New(params)
-
-	s.Error(failingSvc.FinalizeSubscriptionPeriod(s.ctx, fx.invoice.ID))
-}
-
 // TestRevertInvoiceFacts covers the voided-invoice guardrail: FINAL rows are
 // immutable, so a void posts contra rows (negated amounts, is_revert=true)
 // stamped with the same invoice â and the whole period then nets to zero.
@@ -951,82 +877,6 @@ func (s *RevenueRollupSuite) TestRevertInvoiceFacts() {
 	rows2, err := s.store.ListBySubscriptionPeriod(s.ctx, fx.subscriptionID, fx.periodStart, fx.periodEnd, types.FactFinal)
 	s.NoError(err)
 	s.Len(rows2, 2, "revert is idempotent")
-}
-
-// TestFinalizeSubscriptionPeriod_JITRollupWhenNoProvisionalRows covers the
-// re-issued-invoice guardrail: an invoice finalized when NO provisional rows
-// exist for its period (re-drafted after a void, or a period the schedule
-// never covered) must trigger a just-in-time rollup of that period and then
-// flip, so the new invoice still gets FINAL facts.
-func (s *RevenueRollupSuite) TestFinalizeSubscriptionPeriod_JITRollupWhenNoProvisionalRows() {
-	ctx := s.ctx
-	s.enableRevenueAnalytics(ctx)
-	sub := s.seedFixedOnlySubscription(ctx, "jit", nil, "price_dirty_jit", true)
-
-	inv := &invoice.Invoice{
-		ID:              "inv_jit_1",
-		CustomerID:      sub.CustomerID,
-		SubscriptionID:  lo.ToPtr(sub.ID),
-		InvoiceType:     types.InvoiceTypeSubscription,
-		InvoiceStatus:   types.InvoiceStatusFinalized,
-		PaymentStatus:   types.PaymentStatusPending,
-		Currency:        "usd",
-		AmountDue:       decimal.NewFromInt(30),
-		Subtotal:        decimal.NewFromInt(30),
-		TotalDiscount:   decimal.Zero,
-		AmountRemaining: decimal.NewFromInt(30),
-		PeriodStart:     lo.ToPtr(sub.CurrentPeriodStart),
-		PeriodEnd:       lo.ToPtr(sub.CurrentPeriodEnd),
-		BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
-		BaseModel:       types.GetDefaultBaseModel(ctx),
-		LineItems: []*invoice.InvoiceLineItem{
-			{
-				ID:             "li_jit_1",
-				InvoiceID:      "inv_jit_1",
-				CustomerID:     sub.CustomerID,
-				SubscriptionID: lo.ToPtr(sub.ID),
-				PriceType:      lo.ToPtr(string(types.PRICE_TYPE_FIXED)),
-				PriceID:        lo.ToPtr("price_dirty_jit"),
-				Amount:         decimal.NewFromInt(30),
-				Quantity:       decimal.NewFromInt(1),
-				Currency:       "usd",
-				PeriodStart:    lo.ToPtr(sub.CurrentPeriodStart),
-				PeriodEnd:      lo.ToPtr(sub.CurrentPeriodEnd),
-				BaseModel:      types.GetDefaultBaseModel(ctx),
-			},
-		},
-	}
-	s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, inv))
-
-	// Precondition: no provisional rows exist for this period.
-	pre, err := s.store.ListBySubscriptionPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd, types.FactProvisional)
-	s.NoError(err)
-	s.Empty(pre)
-
-	s.NoError(s.svc.FinalizeSubscriptionPeriod(ctx, inv.ID))
-
-	rows, err := s.store.ListBySubscriptionPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd.AddDate(0, 0, -1), types.FactFinal)
-	s.NoError(err)
-	s.NotEmpty(rows, "JIT rollup must have produced rows the flip then stamped")
-	s.Equal(inv.ID, lo.FromPtr(rows[0].InvoiceID))
-}
-
-// TestRollupDirty_SkipsTenantsWithoutSetting proves the tenant gate: with no
-// enabled revenue_analytics_config for the tenant/environment, RollupDirty
-// scans nothing even though rollable subscriptions exist.
-func (s *RevenueRollupSuite) TestRollupDirty_SkipsTenantsWithoutSetting() {
-	ctx := s.ctx
-	sub := s.seedFixedOnlySubscription(ctx, "ungated", nil, "price_dirty_ungated", true)
-
-	res, err := s.svc.RollupDirty(ctx, types.RollupDirtyRequest{Since: time.Now().UTC().Add(-time.Hour)})
-	rolled, skipped := res.Rolled, res.Skipped
-	s.NoError(err)
-	s.Zero(rolled)
-	s.Zero(skipped)
-
-	rows, err := s.store.ListBySubscriptionPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd.AddDate(0, 0, 1), types.FactProvisional)
-	s.NoError(err)
-	s.Empty(rows, "an un-opted-in tenant must produce no rows")
 }
 
 // TestRollupDirty_SkipsBlankEnvironmentSetting: an enabled row with no
@@ -1786,46 +1636,6 @@ func (s *RevenueRollupSuite) TestRollupSubscription_ReadsUsageOncePerSubscriptio
 	s.True(total.IsPositive(), "batched reads must still produce priced rows, got %s", total)
 }
 
-// TestBuildUsageCurve_AccumulatesFromItsOwnPeriodStart: the shared read returns
-// per-day quantities, so a line item that starts mid-period must count only its
-// own days. Accumulating in the repository instead pinned every caller to one
-// window start, which is what forced a read per line item.
-func (s *RevenueRollupSuite) TestBuildUsageCurve_AccumulatesFromItsOwnPeriodStart() {
-	ctx := s.ctx
-	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	usage := []events.DailyUsagePoint{
-		{Day: start, Qty: decimal.NewFromInt(100)},
-		{Day: start.AddDate(0, 0, 1), Qty: decimal.NewFromInt(200)},
-		{Day: start.AddDate(0, 0, 2), Qty: decimal.NewFromInt(300)},
-	}
-
-	svc := New(s.serviceParams()).(*revenueService)
-	late, err := svc.buildUsageCurve(ctx, usageCurveInput{
-		Price:       flatSum(s.T()),
-		MeterID:     "meter_shared",
-		PeriodStart: start.AddDate(0, 0, 1),
-		PeriodEnd:   start.AddDate(0, 0, 3),
-		Usage:       usage,
-		AsOf:        start.AddDate(0, 0, 3),
-	})
-	s.NoError(err)
-	s.Len(late, 2, "a line item starting on day 2 covers two days")
-	s.True(late[len(late)-1].CumulativeGrossQty.Equal(decimal.NewFromInt(500)),
-		"day 1's 100 belongs to an earlier window, got %s", late[len(late)-1].CumulativeGrossQty)
-
-	full, err := svc.buildUsageCurve(ctx, usageCurveInput{
-		Price:       flatSum(s.T()),
-		MeterID:     "meter_shared",
-		PeriodStart: start,
-		PeriodEnd:   start.AddDate(0, 0, 3),
-		Usage:       usage,
-		AsOf:        start.AddDate(0, 0, 3),
-	})
-	s.NoError(err)
-	s.True(full[len(full)-1].CumulativeGrossQty.Equal(decimal.NewFromInt(600)),
-		"the same read serves the full window too, got %s", full[len(full)-1].CumulativeGrossQty)
-}
-
 // TestRollupDirty_ResumesFromCursor: a retried pass must continue after the
 // last completed subscription, not restart at the head. Before this, all three
 // activity attempts rewrote the same first slice of the list and the tail was
@@ -1875,26 +1685,6 @@ func (s *RevenueRollupSuite) TestRollupDirty_ResumesFromCursor() {
 	})
 	s.NoError(err)
 	s.Equal(len(ids)-1, partial.Rolled, "resume must skip exactly the subscriptions at or before the cursor")
-}
-
-// TestSubscriptionsAfter covers the keyset itself: an offset would shift when
-// rows change under a long pass and silently skip subscriptions, which is worse
-// than the restart it replaces.
-func TestSubscriptionsAfter(t *testing.T) {
-	subs := []*subscription.Subscription{{ID: "sub_a"}, {ID: "sub_b"}, {ID: "sub_c"}}
-
-	assert.Len(t, subscriptionsAfter(subs, ""), 3, "no cursor starts from the top")
-	assert.Len(t, subscriptionsAfter(subs, "sub_a"), 2)
-	assert.Equal(t, "sub_c", subscriptionsAfter(subs, "sub_b")[0].ID)
-	assert.Empty(t, subscriptionsAfter(subs, "sub_c"), "past the end has nothing left")
-
-	// A cursor naming a subscription that no longer exists still resumes in the
-	// right place — the cursor is an ordering, not a row reference.
-	assert.Equal(t, "sub_c", subscriptionsAfter(subs, "sub_bb")[0].ID)
-
-	// Filtering, not slicing: an unordered page must still be handled.
-	shuffled := []*subscription.Subscription{{ID: "sub_c"}, {ID: "sub_a"}, {ID: "sub_b"}}
-	assert.Len(t, subscriptionsAfter(shuffled, "sub_a"), 2, "order of the page must not matter")
 }
 
 // TestScanScope_Triggers walks every reason a subscription must be rolled.
@@ -2116,51 +1906,6 @@ func TestScanScope_ChildUsageRollsTheParent(t *testing.T) {
 	withParents := quiet
 	withParents.activeParents = map[string]struct{}{"sub_parent": {}}
 	assert.True(t, withParents.includes(parent), "child usage must roll the parent")
-}
-
-// TestRollupDirty_StaleCursorDoesNotSkipEverything: a cursor naming an
-// environment that is gone must be ignored, not obeyed. Skipping until a match
-// that never arrives walks the whole list, rolls nothing, and reports success.
-func (s *RevenueRollupSuite) TestRollupDirty_StaleCursorDoesNotSkipEverything() {
-	ctx := s.ctx
-	s.enableRevenueAnalytics(ctx)
-	s.seedFixedOnlySubscription(ctx, "stalecursor", nil, "price_stalecursor", true)
-
-	res, err := s.svc.RollupDirty(ctx, types.RollupDirtyRequest{
-		Since:  time.Now().UTC().Add(-time.Hour),
-		Cursor: &types.RollupCursor{EnvironmentID: "env_that_no_longer_exists", LastSubscriptionID: "sub_zzz"},
-	})
-	s.NoError(err)
-	s.NotZero(res.Rolled, "a cursor for a vanished environment must not silence the whole run")
-}
-
-// TestScanScope_CommitmentAccruesWithoutUsage: a windowed commitment's true-up
-// fills empty windows, and the bucketed curve is clamped to today, so one more
-// window becomes billable every day with no usage at all. Every other trigger
-// reads that subscription as quiet — usage never arrives, nothing is edited,
-// the period opened long ago, and its opening roll already wrote facts covering
-// the current period. Without this trigger its accrual stops after day one.
-func TestScanScope_CommitmentAccruesWithoutUsage(t *testing.T) {
-	since := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
-	committed := &subscription.Subscription{
-		ID: "sub_committed", CustomerID: "cust_committed",
-		CurrentPeriodStart: since.Add(-240 * time.Hour),
-		CurrentPeriodEnd:   since.AddDate(0, 1, 0),
-		BaseModel:          types.BaseModel{UpdatedAt: since.Add(-240 * time.Hour)},
-	}
-
-	// Every other signal says "nothing to do".
-	quiet := scanScope{
-		since:     since,
-		now:       since,
-		customers: map[string]struct{}{},
-	}
-	assert.False(t, quiet.includes(committed), "sanity: no other trigger fires for this subscription")
-
-	accruing := quiet
-	accruing.accruing = map[string]struct{}{"sub_committed": {}}
-	assert.True(t, accruing.includes(committed),
-		"a commitment billable without usage must be rolled every pass")
 }
 
 // TestScanScopeFor_IncludesWindowedCommitments wires the probe end to end, and

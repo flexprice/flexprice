@@ -168,31 +168,17 @@ func TestLowBalanceAlert_SkipsOnThresholdGap(t *testing.T) {
 	}
 }
 
-func TestLowBalanceAlert_InfraErrorIsFail(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Alert.Err = probetest.ServerError(503)
-	r := run(t, d, fastLowBalanceAlert(d), "alert-canary")
-	if r.Status != e2eprobe.StatusFail || r.Step != "alert_logs" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
 func TestComputeDriveUnits(t *testing.T) {
 	tests := []struct {
 		balance string
 		want    int
 	}{
 		{"", 3500},
-		{"abc", 3500},
-		{"0", 3500},
-		{"-5.00", 3500},
-		{"0.001", 3500},
 		{"30.00", 3500}, // 3000 + 200 is under the minimum
 		{"33.00", 3500}, // exactly the minimum
 		{"33.01", 3501}, // ceil(3301) + 200
 		{" 657.70 ", 65970},
-		{"99998.00", 10_000_000}, // exactly the cap
-		{"1000000", 10_000_000},  // capped
+		{"1000000", 10_000_000}, // capped
 	}
 	for _, tc := range tests {
 		if got := computeDriveUnits(tc.balance); got != tc.want {

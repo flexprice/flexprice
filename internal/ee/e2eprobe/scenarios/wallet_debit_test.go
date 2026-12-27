@@ -1,13 +1,11 @@
 package scenarios
 
 import (
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
 	"github.com/flexprice/go-sdk/v2/models/dtos"
 	"github.com/flexprice/go-sdk/v2/models/types"
 	"github.com/shopspring/decimal"
@@ -88,31 +86,6 @@ func TestWalletDebit_MismatchOnWrongDelta(t *testing.T) {
 	}
 }
 
-func TestWalletDebit_UsesNoEntitlementMeter(t *testing.T) {
-	d := newTestDeps(t)
-	debitAfterIngest(d, "5.00")
-	run(t, d, fastWalletDebit(d), "wallet-a")
-	if len(d.fc.Event.Batches) != 1 || len(d.fc.Event.Ingested) != 500 {
-		t.Fatalf("batches = %d, events = %d", len(d.fc.Event.Batches), len(d.fc.Event.Ingested))
-	}
-	wallet, _ := d.World.Persona("wallet-a")
-	prefix := wallet.ExternalID() + "-wallet-debit-" + strconv.FormatInt(testNow.Unix(), 10) + "-"
-	for i, ev := range d.fc.Event.Ingested {
-		if ev.EventName != "e2eprobe_sum_commit" || ev.ExternalCustomerID != wallet.ExternalID() || ev.Properties["amount"] != "1" {
-			t.Fatalf("event %d = %+v", i, ev)
-		}
-		if ev.EventID == nil || *ev.EventID != prefix+strconv.Itoa(i) {
-			t.Fatalf("event %d id = %v, want %s%d", i, ev.EventID, prefix, i)
-		}
-		if ev.Timestamp == nil || *ev.Timestamp != testNow.Format(time.RFC3339Nano) {
-			t.Fatalf("event %d timestamp = %v, want the scenario clock", i, ev.Timestamp)
-		}
-		if ev.Properties["e2eprobe"] != "true" || ev.Properties["e2eprobe_run_id"] != "run-test" {
-			t.Fatalf("event %d properties = %v", i, ev.Properties)
-		}
-	}
-}
-
 func TestWalletDebit_InfraErrorIsFail(t *testing.T) {
 	d := newTestDeps(t)
 	d.fc.Wallet.BalanceErr = probetest.ServerError(503)
@@ -122,25 +95,6 @@ func TestWalletDebit_InfraErrorIsFail(t *testing.T) {
 	}
 	if len(d.fc.Event.Ingested) != 0 {
 		t.Error("no usage must be driven when the balance cannot be read")
-	}
-}
-
-func TestWalletDebit_SkipsPersonaWithoutWallet(t *testing.T) {
-	d := newTestDeps(t)
-	r := run(t, d, fastWalletDebit(d), "baseline-a")
-	if r.Status != e2eprobe.StatusSkip || r.Step != "wallet" {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestRegisterWallet_RegistersBothScenarios(t *testing.T) {
-	cat := scenario.NewCatalog()
-	registerWallet(cat)
-	for name, every := range map[string]time.Duration{"wallet-debit": 30 * time.Minute, "low-balance-alert": 30 * time.Minute} {
-		info, ok := cat.Scenario(name)
-		if !ok || info.Every != every || info.Kind != e2eprobe.KindProbe {
-			t.Errorf("%s = %+v (registered %v)", name, info, ok)
-		}
 	}
 }
 

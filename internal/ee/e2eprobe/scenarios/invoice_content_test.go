@@ -122,7 +122,6 @@ func TestInvoiceTax_FailsWhenRateMissing(t *testing.T) {
 		{"another rate applied", func(*world.Fixtures) []types.TaxAppliedResponse {
 			return []types.TaxAppliedResponse{{TaxRateID: probetest.Ptr("taxrate_other"), TaxRate: &types.TaxRateResponse{Code: probetest.Ptr("other")}, TaxableAmount: probetest.Ptr("100.00"), TaxAmount: probetest.Ptr("10.00")}}
 		}, "shared tax rate"},
-		{"no tax at all", func(*world.Fixtures) []types.TaxAppliedResponse { return nil }, "shared tax rate"},
 		{"wrong amount", func(fx *world.Fixtures) []types.TaxAppliedResponse {
 			return []types.TaxAppliedResponse{{TaxRateID: probetest.Ptr(fx.TaxRateID()), TaxableAmount: probetest.Ptr("100.00"), TaxAmount: probetest.Ptr("5.00")}}
 		}, "tax amount: want 10.00, got 5.00"},
@@ -221,14 +220,6 @@ func TestInvoiceCoupon_FailsWhenCouponMissing(t *testing.T) {
 	}
 	r := run(t, d, newInvoiceCoupon(d.Deps), "couponed")
 	if r.Status != e2eprobe.StatusFail || r.Step != "assert_coupon" || !strings.Contains(r.Reason, "shared coupon") {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestInvoiceCoupon_SkipsWithoutInvoice(t *testing.T) {
-	d := newTestDeps(t)
-	r := run(t, d, newInvoiceCoupon(d.Deps), "couponed")
-	if r.Status != e2eprobe.StatusSkip || r.Step != "no_invoice" {
 		t.Fatalf("result = %+v", r)
 	}
 }

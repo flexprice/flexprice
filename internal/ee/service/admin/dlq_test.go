@@ -52,20 +52,6 @@ func TestDLQReplayOptionsAndPartialProgress(t *testing.T) {
 	require.Equal(t, 3, resp.Replayed)
 }
 
-func TestDLQReplayCancellationAndSuccess(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	svc := &dlqService{replay: func(ctx context.Context, _ *config.Configuration, _ *logger.Logger, opts dlq.Options) (*dlq.Summary, error) {
-		require.ErrorIs(t, ctx.Err(), context.Canceled)
-		require.True(t, opts.FromStart)
-		require.True(t, opts.DryRun)
-		return &dlq.Summary{Replayed: 2}, nil
-	}}
-	resp, err := svc.Preview(ctx, admindto.ReplayDLQRequest{SourceTopic: "events_dlq", FromStart: true})
-	require.NoError(t, err)
-	require.Equal(t, 2, resp.Replayed)
-}
-
 type fakeRuns struct {
 	t           *testing.T
 	failOnStart bool

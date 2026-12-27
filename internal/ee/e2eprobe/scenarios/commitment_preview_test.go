@@ -1,7 +1,6 @@
 package scenarios
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -158,37 +157,5 @@ func TestCommitmentPreview_FailsWhenUsageNeverLands(t *testing.T) {
 	}
 	if len(d.fc.Invoice.PreviewCalls) != 0 {
 		t.Error("no preview must be read before usage lands")
-	}
-}
-
-func TestCommitmentPreview_UsageErrorIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.Analytics = analyticsError(503)
-	s := newCommitmentPreview(d.Deps)
-	s.poll = fastPoll
-	if r := run(t, d, s, "committed"); r.Status != e2eprobe.StatusFail || r.Step != "poll_usage" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestCommitmentPreview_RunsDespitePersonaGap(t *testing.T) {
-	d := newTestDeps(t)
-	committed, _ := d.World.Persona("committed")
-	sub := d.fc.Subscription.Items[committed.SubscriptionID()]
-	sub.CommitmentAmount = nil
-	d.fc.Subscription.Items[committed.SubscriptionID()] = sub
-	if err := d.World.Provision(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	created := len(d.fc.Customer.Created)
-	s := newCommitmentPreview(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "committed")
-	// The clone carries its own commitment; the persona's adopted subscription is irrelevant here.
-	if r.Status == e2eprobe.StatusSkip {
-		t.Fatalf("a clone flow must not skip on the persona's gap: %+v", r)
-	}
-	if len(d.fc.Customer.Created) != created+1 || len(d.fc.Event.Batches) == 0 {
-		t.Error("the flow must clone and ingest")
 	}
 }

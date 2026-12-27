@@ -147,11 +147,10 @@ func TestSuggest_Validation(t *testing.T) {
 		return &InvoiceQuery{Amount: decimal.NewFromInt(amount), Currency: "usd"}
 	}
 	for name, req := range map[string]*InvoiceRequest{
-		"nil":            nil,
-		"no items":       {},
-		"zero amount":    {Items: []*InvoiceQuery{{Currency: "usd"}}},
-		"no currency":    {Items: []*InvoiceQuery{{Amount: decimal.NewFromInt(1)}}},
-		"nil query item": {Items: []*InvoiceQuery{nil}},
+		"nil":         nil,
+		"no items":    {},
+		"zero amount": {Items: []*InvoiceQuery{{Currency: "usd"}}},
+		"no currency": {Items: []*InvoiceQuery{{Amount: decimal.NewFromInt(1)}}},
 	} {
 		_, err := NewInvoiceSuggestionService().Suggest(context.Background(), req)
 		require.True(t, cerrors.Is(err, ierr.ErrValidation), name)

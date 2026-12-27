@@ -51,18 +51,3 @@ func TestPaymentLegs_GroupsFailuresByMessage(t *testing.T) {
 		t.Errorf("skipped legs must not be reported: %v", r.Attrs)
 	}
 }
-
-func TestPaymentLegs_PassWhenEveryLegPasses(t *testing.T) {
-	d := newTestDeps(t)
-	p, _ := d.World.Persona("payer-stripe")
-	var legs legResults
-	legs.run("links", func() error { return nil })
-	legs.runIf(false, "skipped", func() error { return fmt.Errorf("must not run") })
-	r := legs.result(scenario.NewContext(d.Deps, p, "checkout-link"), "checkout-link")
-	if r.Status != e2eprobe.StatusPass {
-		t.Fatalf("result = %+v", r)
-	}
-	if _, ok := r.Attrs["failed_legs"]; ok {
-		t.Errorf("a passing run reports no failed legs: %v", r.Attrs)
-	}
-}

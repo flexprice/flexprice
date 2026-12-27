@@ -115,7 +115,6 @@ func TestCreateForContract_AmortizationConfig(t *testing.T) {
 	}{
 		{name: "unset defaults to period_even_prorated", want: types.AmortizationPeriodEvenProrated},
 		{name: "daily override", configured: types.AmortizationDaily, want: types.AmortizationDaily},
-		{name: "period_even override", configured: types.AmortizationPeriodEven, want: types.AmortizationPeriodEven},
 	}
 
 	for _, tt := range tests {

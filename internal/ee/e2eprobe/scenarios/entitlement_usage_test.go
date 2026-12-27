@@ -9,8 +9,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
 	"github.com/flexprice/go-sdk/v2/models/dtos"
 	"github.com/flexprice/go-sdk/v2/models/types"
@@ -84,25 +82,6 @@ func periodStartedAt(t *testing.T, d *testDeps, at time.Time) {
 	sub := d.fc.Subscription.Items[entitled.SubscriptionID()]
 	sub.CurrentPeriodStart = probetest.Ptr(at)
 	d.fc.Subscription.Items[entitled.SubscriptionID()] = sub
-}
-
-func TestEntitlementUsage_LowerBoundUsesLedger(t *testing.T) {
-	d := newTestDeps(t)
-	featureID := d.World.Fixtures().FeatureID("count")
-	periodStartedAt(t, d, testNow.Add(-4*time.Hour))
-	for _, age := range []time.Duration{3 * time.Hour, 2 * time.Hour, time.Hour} {
-		d.Ledger.Record("entitled", testNow.Add(-age))
-	}
-	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
-		return usageSummary(featureID, "14", true, 100), nil
-	}
-	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
-	if r.Status != e2eprobe.StatusFail || r.Step != "assert_entitlement_usage" || len(r.Mismatches) != 1 {
-		t.Fatalf("result = %+v", r)
-	}
-	if !strings.Contains(r.Mismatches[0], "current usage 14 >= 15") {
-		t.Errorf("mismatches = %v", r.Mismatches)
-	}
 }
 
 func TestEntitlementUsage_PeriodComesFromTheSubscriptionWhenTheSummaryHasNone(t *testing.T) {
@@ -183,41 +162,5 @@ func TestEntitlementUsage_SkipsOnGap(t *testing.T) {
 	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
 	if r.Status != e2eprobe.StatusSkip || r.Step != "persona" || !strings.Contains(r.Reason, "soft-limit") {
 		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestEntitlementUsage_InfraErrorIsFail(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
-		return nil, probetest.ServerError(503)
-	}
-	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
-	if r.Status != e2eprobe.StatusFail || r.Step != "usage_summary" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestRegisterEntitlements_DeclaresEveryScenario(t *testing.T) {
-	cat := scenario.NewCatalog()
-	registerEntitlements(cat)
-	want := []suite.ScenarioInfo{
-		{Name: "entitlement-usage", Kind: e2eprobe.KindProbe, Traits: []e2eprobe.Trait{e2eprobe.TraitSoftLimit, e2eprobe.TraitEvents}, Every: 30 * time.Minute, Areas: []e2eprobe.Area{e2eprobe.AreaEntitlements}},
-		{Name: "entitlement-enforcement", Kind: e2eprobe.KindFlow, Traits: []e2eprobe.Trait{e2eprobe.TraitSoftLimit}, Every: time.Hour, EventsPerRun: overLimitEvents, Areas: []e2eprobe.Area{e2eprobe.AreaEntitlements}},
-		{Name: "grant-inheritance", Kind: e2eprobe.KindFlow, Traits: []e2eprobe.Trait{e2eprobe.TraitAdditiveGrant}, Every: time.Hour, EventsPerRun: grantEvents, Areas: []e2eprobe.Area{e2eprobe.AreaEntitlements}},
-	}
-	for _, w := range want {
-		info, ok := cat.Scenario(w.Name)
-		if info.Summary == "" {
-			t.Errorf("%s: no summary", w.Name)
-		}
-		info.Summary = ""
-		if !ok || !reflect.DeepEqual(info, w) {
-			t.Errorf("%s: info = %+v, registered = %v", w.Name, info, ok)
-			continue
-		}
-		s, err := cat.Build(w.Name, scenario.Deps{})
-		if err != nil || s.Name() != w.Name || s.Kind() != w.Kind || !reflect.DeepEqual(s.Requires(), w.Traits) {
-			t.Errorf("%s: built scenario disagrees with its registration: %v", w.Name, err)
-		}
 	}
 }

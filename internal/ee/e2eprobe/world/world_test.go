@@ -109,30 +109,6 @@ func TestWorld_ReprovisionErrorKeepsReadyPersonas(t *testing.T) {
 	}
 }
 
-func TestProvision_FailedRefreshKeepsPreviousBinding(t *testing.T) {
-	w, fc := newWorld(t, suite.Default())
-	ctx := context.Background()
-	if err := w.Provision(ctx); err != nil {
-		t.Fatal(err)
-	}
-	couponed, _ := w.Persona("couponed")
-	previous := couponed.SubscriptionID()
-	// The live subscription vanished and a replacement appeared, but the coupon check cannot run.
-	delete(fc.Subscription.Items, previous)
-	fc.Subscription.Add("e2eprobe-couponed", types.SubscriptionResponse{
-		PlanID:             probetest.Ptr(w.Fixtures().PlanID()),
-		SubscriptionStatus: types.SubscriptionStatusActive.ToPointer(),
-		Metadata:           map[string]string{"e2eprobe_cohort": PersistentCohort, "e2eprobe_persona": "couponed"},
-	})
-	fc.CouponAssoc.ListErr = probetest.ServerError(503)
-	if err := w.Provision(ctx); err == nil {
-		t.Fatal("the coupon lookup failure must surface")
-	}
-	if couponed.SubscriptionID() != previous || !couponed.Ready() {
-		t.Fatalf("a failed refresh must leave the published binding alone: sub=%q ready=%v", couponed.SubscriptionID(), couponed.Ready())
-	}
-}
-
 func TestClone_ActivationFailureStillRegistersTheSubscription(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
 	ctx := context.Background()

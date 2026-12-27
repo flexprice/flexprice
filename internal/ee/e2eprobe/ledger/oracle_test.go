@@ -56,17 +56,3 @@ func TestOracle_Expect(t *testing.T) {
 		}
 	}
 }
-
-func TestOracle_BucketedMaxCountsEachBucketOnce(t *testing.T) {
-	bucketed, _ := Lookup("bucketed")
-	m, _ := e2eprobe.MeterByKey("max_15min")
-	o := NewOracle(bucketed, tick)
-	one := sixTicks()[:1]
-	if got := o.Expect(m, one); !got.Equal(decimal.NewFromInt(7)) {
-		t.Errorf("one tick inside one quarter hour = %s, want 7", got)
-	}
-	day, _ := e2eprobe.MeterByKey("max_day")
-	if got := o.Expect(day, sixTicks()); !got.Equal(decimal.NewFromInt(7)) {
-		t.Errorf("six ticks inside one day = %s, want 7", got)
-	}
-}

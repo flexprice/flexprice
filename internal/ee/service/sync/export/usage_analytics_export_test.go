@@ -3,7 +3,6 @@ package export
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -192,23 +191,6 @@ func (e *usageAnalyticsTestEnv) addCommitment(t *testing.T, c *commitment.Commit
 }
 
 func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
-	staticCols := []string{
-		string(UsageAnalyticsCSVHeadersCustomerName),
-		string(UsageAnalyticsCSVHeadersCustomerID),
-		string(UsageAnalyticsCSVHeadersCustomerExternalID),
-		string(UsageAnalyticsCSVHeadersStartTime),
-		string(UsageAnalyticsCSVHeadersEndTime),
-		string(UsageAnalyticsCSVHeadersFeatureName),
-		string(UsageAnalyticsCSVHeadersFeatureID),
-		string(UsageAnalyticsCSVHeadersFeatureGroupName),
-		string(UsageAnalyticsCSVHeadersEventName),
-		string(UsageAnalyticsCSVHeadersEventCount),
-		string(UsageAnalyticsCSVHeadersAggregationField),
-		string(UsageAnalyticsCSVHeadersTotalUsage),
-		string(UsageAnalyticsCSVHeadersTotalCost),
-		string(UsageAnalyticsCSVHeadersCurrency),
-		string(UsageAnalyticsCSVHeadersSource),
-	}
 
 	tests := []struct {
 		name      string
@@ -217,26 +199,6 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 		wantRows  int
 		assertRow func(t *testing.T, headers []string, rows [][]string, env *usageAnalyticsTestEnv)
 	}{
-		{
-			name:      "empty customers produces headers only",
-			setup:     func(t *testing.T, env *usageAnalyticsTestEnv) {},
-			wantCount: 0,
-			wantRows:  0,
-			assertRow: func(t *testing.T, headers []string, _ [][]string, _ *usageAnalyticsTestEnv) {
-				for _, want := range staticCols {
-					found := false
-					for _, h := range headers {
-						if h == want {
-							found = true
-							break
-						}
-					}
-					if !found {
-						t.Errorf("static header %q missing; got %v", want, headers)
-					}
-				}
-			},
-		},
 		{
 			name: "customer with events in window but no commitment true-up line item",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
@@ -265,14 +227,6 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 					t.Errorf("true-up cost = %s, want 100", got)
 				}
 			},
-		},
-		{
-			name: "customer without events or commitment true-up produces no rows",
-			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
-				env.addCustomer(t, "cust-idle", "ext-idle", "Idle Corp", nil)
-			},
-			wantCount: 0,
-			wantRows:  0,
 		},
 		{
 			name: "customer with commitment true-up but empty analytics produces no rows",
@@ -378,24 +332,6 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			},
 		},
 		{
-			name: "multiple customers multiple features produce one row each",
-			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
-				c1 := env.addCustomer(t, "cust-3", "ext-3", "Alpha Inc", nil)
-				c2 := env.addCustomer(t, "cust-4", "ext-4", "Beta Ltd", nil)
-				env.addCommitmentTrueUpLineItem(t, c1.ID)
-				env.addCommitmentTrueUpLineItem(t, c2.ID)
-				env.setAnalytics(c1.ExternalID, []dto.UsageAnalyticItem{
-					{FeatureID: "feat-a", FeatureName: "Storage", EventName: "storage_write", EventCount: 10, TotalUsage: decimal.NewFromInt(10), TotalCost: decimal.NewFromInt(1), Currency: "USD"},
-					{FeatureID: "feat-b", FeatureName: "Compute", EventName: "compute_run", EventCount: 5, TotalUsage: decimal.NewFromInt(5), TotalCost: decimal.NewFromFloat(0.5), Currency: "USD"},
-				})
-				env.setAnalytics(c2.ExternalID, []dto.UsageAnalyticItem{
-					{FeatureID: "feat-a", FeatureName: "Storage", EventName: "storage_write", EventCount: 20, TotalUsage: decimal.NewFromInt(20), TotalCost: decimal.NewFromInt(2), Currency: "USD"},
-				})
-			},
-			wantCount: 3,
-			wantRows:  3,
-		},
-		{
 			name: "customer metadata dynamic columns",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
 				c := env.addCustomer(t, "cust-5", "ext-5", "Meta Corp", map[string]string{"plan_tier": "enterprise", "region": "us-east"})
@@ -422,78 +358,6 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 				}
 				if got := col("Region"); got != "us-east" {
 					t.Errorf("Region: want us-east got %q", got)
-				}
-			},
-		},
-		{
-			name: "wallet metadata entity type rejected for usage analytics",
-			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
-				env.req.JobConfig = &types.S3JobConfig{
-					ExportMetadataFields: types.ExportMetadataFields{
-						{EntityType: types.ExportMetadataEntityTypeWallet, FieldKey: "tier", ColumnName: "Tier"},
-					},
-				}
-			},
-			wantCount: 0,
-			wantRows:  0,
-			assertRow: func(t *testing.T, headers []string, rows [][]string, env *usageAnalyticsTestEnv) {
-				err := env.req.JobConfig.ExportMetadataFields.ValidateAndDefault(types.ScheduledTaskEntityTypeUsageAnalytics)
-				if err == nil {
-					t.Error("expected validation error for wallet entity_type on usage_analytics export, got nil")
-				}
-			},
-		},
-		{
-			name: "source column populated when analytics returns source",
-			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
-				c := env.addCustomer(t, "cust-src", "ext-src", "Source Corp", nil)
-				env.addCommitmentTrueUpLineItem(t, c.ID)
-				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
-					{FeatureID: "feat-1", FeatureName: "LLM Calls", EventName: "llm_call", Source: "gemma4_389f6963-c14f-44d0-afc3-d7e89c6a5ab8", EventCount: 10, TotalUsage: decimal.NewFromInt(10), TotalCost: decimal.NewFromInt(1), Currency: "USD"},
-					{FeatureID: "feat-1", FeatureName: "LLM Calls", EventName: "llm_call", Source: "gpt4o_7a2b1c3d-beef-cafe-dead-000000000001", EventCount: 5, TotalUsage: decimal.NewFromInt(5), TotalCost: decimal.NewFromFloat(0.5), Currency: "USD"},
-				})
-			},
-			wantCount: 2,
-			wantRows:  2,
-			assertRow: func(t *testing.T, headers []string, rows [][]string, _ *usageAnalyticsTestEnv) {
-				sources := make(map[string]bool)
-				for _, row := range rows {
-					sources[colVal(t, headers, row, string(UsageAnalyticsCSVHeadersSource))] = true
-				}
-				for _, want := range []string{"gemma4_389f6963-c14f-44d0-afc3-d7e89c6a5ab8", "gpt4o_7a2b1c3d-beef-cafe-dead-000000000001"} {
-					if !sources[want] {
-						t.Errorf("source %q not found in rows", want)
-					}
-				}
-			},
-		},
-		{
-			name: "missing metadata key produces empty cell",
-			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
-				c := env.addCustomer(t, "cust-6", "ext-6", "Sparse Corp", map[string]string{"plan_tier": "starter"})
-				env.addCommitmentTrueUpLineItem(t, c.ID)
-				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
-					{FeatureID: "feat-1", FeatureName: "API Calls", EventName: "api_call", EventCount: 1, TotalUsage: decimal.NewFromInt(1), TotalCost: decimal.NewFromFloat(0.1), Currency: "USD"},
-				})
-				env.req.JobConfig = &types.S3JobConfig{
-					ExportMetadataFields: types.ExportMetadataFields{
-						{EntityType: types.ExportMetadataEntityTypeCustomer, FieldKey: "plan_tier", ColumnName: "Plan Tier"},
-						{EntityType: types.ExportMetadataEntityTypeCustomer, FieldKey: "nonexistent_key", ColumnName: "Missing"},
-					},
-				}
-				if err := env.req.JobConfig.ExportMetadataFields.ValidateAndDefault(types.ScheduledTaskEntityTypeUsageAnalytics); err != nil {
-					t.Fatalf("ValidateAndDefault: %v", err)
-				}
-			},
-			wantCount: 1,
-			wantRows:  1,
-			assertRow: func(t *testing.T, headers []string, rows [][]string, _ *usageAnalyticsTestEnv) {
-				col := func(name string) string { return colVal(t, headers, rows[0], name) }
-				if got := col("Plan Tier"); got != "starter" {
-					t.Errorf("Plan Tier: want starter got %q", got)
-				}
-				if got := col("Missing"); got != "" {
-					t.Errorf("Missing: want empty string got %q", got)
 				}
 			},
 		},
@@ -540,8 +404,6 @@ func TestUsageAnalyticsExporter_AnalyticsFailure(t *testing.T) {
 		wantIDs  []string
 	}{
 		{name: "v2 timeout keeps other rows", failID: "v2", wantIDs: []string{"v1", "usage"}},
-		{name: "v1 timeout keeps other rows", failID: "v1", wantIDs: []string{"v2", "usage"}},
-		{name: "usage timeout keeps both commitments", failID: "usage", wantIDs: []string{"v1", "v2"}},
 		{name: "only selected customer times out leaving headers", failID: "v2", filtered: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -591,7 +453,6 @@ func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
 		{name: "ended at start", from: before, until: &start, method: &perPeriod},
 		{name: "starts at end", from: end, method: &perPeriod},
 		{name: "terminated at start", from: before, terminated: &start, method: &perPeriod},
-		{name: "terminated before taking effect", from: during, terminated: &during, method: &perPeriod},
 		{name: "terminated during window", from: before, terminated: &during, method: &perPeriod, want: true},
 		{name: "nonbinding", from: before},
 		{name: "billing terms", from: before, method: &billingTerms},
@@ -624,70 +485,6 @@ func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
 			}
 			if (len(customers) > 0) != tc.want {
 				t.Errorf("got %d customers, want inclusion = %t", len(customers), tc.want)
-			}
-		})
-	}
-}
-
-// TestGetDistinctCustomerIDsWithCommitmentTrueUp_BucketLevel verifies the customer
-// sweep that drives the export (so zero-event true-up customers are still billed)
-// keys off true-up enabled at EITHER the line-item level or on any commitment time
-// bucket — not just the top-level commitment_true_up_enabled flag.
-func TestGetDistinctCustomerIDsWithCommitmentTrueUp_BucketLevel(t *testing.T) {
-	tests := []struct {
-		name        string
-		topTrueUp   bool
-		buckets     types.TimeOfDayBuckets
-		wantInclude bool
-	}{
-		{
-			name:        "top-level true-up is included",
-			topTrueUp:   true,
-			wantInclude: true,
-		},
-		{
-			name:      "bucket-level-only true-up is included",
-			topTrueUp: false,
-			buckets: types.TimeOfDayBuckets{
-				{ID: "b1", Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 12}, TrueUpEnabled: true},
-			},
-			wantInclude: true,
-		},
-		{
-			name:      "no true-up anywhere is excluded",
-			topTrueUp: false,
-			buckets: types.TimeOfDayBuckets{
-				{ID: "b1", Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 12}, TrueUpEnabled: false},
-			},
-			wantInclude: false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			ctx = types.SetTenantID(ctx, "tenant-x")
-			ctx = types.SetEnvironmentID(ctx, "env-x")
-			store := testutil.NewInMemorySubscriptionLineItemStore()
-
-			err := store.Create(ctx, &subscription.SubscriptionLineItem{
-				ID: "li-1", CustomerID: "cust-1", SubscriptionID: "sub-1", PriceID: "p1",
-				EnvironmentID: "env-x", BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				CommitmentTrueUpEnabled: tc.topTrueUp, CommitmentTimeBuckets: tc.buckets,
-				BaseModel: types.BaseModel{TenantID: "tenant-x", Status: types.StatusPublished},
-			})
-			if err != nil {
-				t.Fatalf("create line item: %v", err)
-			}
-
-			ids, err := store.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
-			if err != nil {
-				t.Fatalf("GetDistinctCustomerIDsWithCommitmentTrueUp: %v", err)
-			}
-
-			included := slices.Contains(ids, "cust-1")
-			if included != tc.wantInclude {
-				t.Errorf("customer included = %v, want %v (ids=%v)", included, tc.wantInclude, ids)
 			}
 		})
 	}

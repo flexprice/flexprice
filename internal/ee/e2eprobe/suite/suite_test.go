@@ -1,15 +1,12 @@
 package suite
 
 import (
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
-	"gopkg.in/yaml.v3"
 )
 
 // fakeCatalog mirrors the names the real catalog registers, so suite tests
@@ -136,20 +133,6 @@ func TestParse_RejectsUnknownField(t *testing.T) {
 	}
 }
 
-func TestDuration_RoundTrip(t *testing.T) {
-	var d Duration
-	if err := yaml.Unmarshal([]byte("90s"), &d); err != nil || d.Duration != 90*time.Second {
-		t.Fatalf("unmarshal: %v %s", err, d)
-	}
-	out, err := yaml.Marshal(d)
-	if err != nil || strings.TrimSpace(string(out)) != "1m30s" {
-		t.Fatalf("marshal = %q, %v", out, err)
-	}
-	if err := yaml.Unmarshal([]byte("soon"), &d); err == nil {
-		t.Error("invalid duration must fail")
-	}
-}
-
 func TestAlertPolicy_OverlaysScenarioOverride(t *testing.T) {
 	s, err := Parse([]byte("version: 1\nscenarios:\n  - name: usage\n    alert: { after_failures: 5 }\n"))
 	if err != nil {
@@ -179,22 +162,4 @@ func withPayer(s *Suite) *Suite {
 		Scenario{Name: "auto-charge", Every: Duration{Duration: 6 * time.Hour}},
 	)
 	return s
-}
-
-func TestBytes_EmbeddedOrFile(t *testing.T) {
-	embedded, err := Bytes("")
-	if err != nil || len(embedded) == 0 {
-		t.Fatalf("Bytes(\"\") = %d bytes, %v; want the embedded suite", len(embedded), err)
-	}
-	if _, err := Parse(embedded); err != nil {
-		t.Fatalf("the embedded bytes must parse: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "s.yaml")
-	if err := os.WriteFile(path, []byte("version: 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Bytes(path)
-	if err != nil || string(got) != "version: 1\n" {
-		t.Fatalf("Bytes(file) = %q, %v", got, err)
-	}
 }

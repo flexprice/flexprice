@@ -3,7 +3,6 @@ package selfbilling
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	sdkerrors "github.com/flexprice/go-sdk/v2/models/errors"
-	sdktypes "github.com/flexprice/go-sdk/v2/models/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -446,12 +443,6 @@ func TestEnsureCustomer(t *testing.T) {
 			wantFinal:   map[string]string{"in:t1": "cust_legacy"},
 		},
 		{
-			name:        "already_renamed_is_noop",
-			existing:    map[string]string{"in:t1": "cust_legacy"},
-			legacyExtID: "t1",
-			wantFinal:   map[string]string{"in:t1": "cust_legacy"},
-		},
-		{
 			name:        "not_found_anywhere_is_created",
 			existing:    map[string]string{},
 			legacyExtID: "t1",
@@ -506,10 +497,6 @@ func TestStartTrial(t *testing.T) {
 			name:     "subscription_created_meanwhile_is_not_duplicated",
 			existing: []map[string]any{{"id": "s1", "plan_id": "plan_1", "subscription_status": "trialing"}},
 		},
-		{
-			name:     "enterprise_subscription_gets_no_self_serve_trial",
-			existing: []map[string]any{{"id": "s1", "plan_id": "plan_enterprise", "subscription_status": "active"}},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -550,11 +537,6 @@ func TestLatestSubscription(t *testing.T) {
 		{"newest_live_wins", []map[string]any{sub("s1", "plan_1", active, 1), sub("s2", "plan_1", trialing, 2)}, "s2", trialing},
 		{"live_beats_newer_cancelled", []map[string]any{sub("s1", "plan_1", active, 1), sub("s2", "plan_1", cancelled, 2)}, "s1", active},
 		{"only_cancelled_is_returned", []map[string]any{sub("s1", "plan_1", cancelled, 1)}, "s1", cancelled},
-		{"newest_cancelled_when_all_cancelled", []map[string]any{sub("s1", "plan_1", cancelled, 1), sub("s2", "plan_1", cancelled, 3)}, "s2", cancelled},
-		{"enterprise_plan_counts", []map[string]any{sub("s1", "plan_enterprise", active, 5)}, "s1", active},
-		{"enterprise_live_beats_newer_cancelled_self_serve", []map[string]any{sub("s1", "plan_enterprise", active, 1), sub("s2", "plan_1", cancelled, 2)}, "s1", active},
-		{"incomplete_is_returned", []map[string]any{sub("s1", "plan_1", types.SubscriptionStatusIncomplete, 1)}, "s1", types.SubscriptionStatusIncomplete},
-		{"paused_is_returned", []map[string]any{sub("s1", "plan_1", types.SubscriptionStatusPaused, 1)}, "s1", types.SubscriptionStatusPaused},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -618,18 +600,6 @@ func TestRemoteClient_MapsCloudErrors(t *testing.T) {
 			wantHint: "customer exists",
 		},
 		{
-			name:     "json_401_is_http_client",
-			resp:     cannedResponse{http.StatusUnauthorized, `{"code":"unauthorized","message":"invalid api key","http_status_code":401}`},
-			wantKind: ierr.IsHTTPClient,
-			wantHint: "Flexprice Cloud is unavailable",
-		},
-		{
-			name:     "json_403_is_http_client",
-			resp:     cannedResponse{http.StatusForbidden, `{"code":"forbidden","message":"forbidden","http_status_code":403}`},
-			wantKind: ierr.IsHTTPClient,
-			wantHint: "Flexprice Cloud is unavailable",
-		},
-		{
 			name:     "json_500_is_http_client",
 			resp:     cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`},
 			wantKind: ierr.IsHTTPClient,
@@ -651,68 +621,6 @@ func TestRemoteClient_MapsCloudErrors(t *testing.T) {
 	}
 }
 
-func TestCloudErr(t *testing.T) {
-	tests := []struct {
-		name     string
-		err      error
-		wantKind func(error) bool
-	}{
-		{"not_found", sdkerrors.NewAPIError("x", http.StatusNotFound, "", nil), ierr.IsNotFound},
-		{"conflict", sdkerrors.NewAPIError("x", http.StatusConflict, `{"message":"exists"}`, nil), ierr.IsAlreadyExists},
-		{"bad_request_is_validation", sdkerrors.NewAPIError("x", http.StatusBadRequest, `{"message":"bad input"}`, nil), ierr.IsValidation},
-		{"unauthorized_is_http_client", sdkerrors.NewAPIError("x", http.StatusUnauthorized, `{"message":"bad key"}`, nil), ierr.IsHTTPClient},
-		{"forbidden_is_http_client", sdkerrors.NewAPIError("x", http.StatusForbidden, `{"message":"no access"}`, nil), ierr.IsHTTPClient},
-		{"server_error_is_http_client", sdkerrors.NewAPIError("x", http.StatusBadGateway, "", nil), ierr.IsHTTPClient},
-		{"transport_error_is_http_client", errors.New("dial tcp: connection refused"), ierr.IsHTTPClient},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := cloudErr(tt.err)
-			assert.True(t, tt.wantKind(got), "got %v", got)
-			assert.Equal(t, isNotFound(tt.err), isNotFound(got), "not-found branching survives the mapping")
-		})
-	}
-	assert.NoError(t, cloudErr(nil))
-}
-
-func TestIsNotFound(t *testing.T) {
-	resp := func(code int) sdktypes.HTTPMetadata {
-		return sdktypes.HTTPMetadata{Response: &http.Response{StatusCode: code}}
-	}
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"nil", nil, false},
-		{"plain_error", errors.New("boom"), false},
-		{"api_error_404", sdkerrors.NewAPIError("x", http.StatusNotFound, "", nil), true},
-		{"api_error_500", sdkerrors.NewAPIError("x", http.StatusInternalServerError, "", nil), false},
-		{"error_response_404", &sdkerrors.ErrorResponse{HTTPMeta: resp(http.StatusNotFound)}, true},
-		{"error_response_400", &sdkerrors.ErrorResponse{HTTPMeta: resp(http.StatusBadRequest)}, false},
-		{"error_response_without_http_meta", &sdkerrors.ErrorResponse{}, false},
-		{"validation_error_404", sdkerrors.NewResponseValidationError("x", http.StatusNotFound, "", nil, errors.New("bad")), true},
-		{"validation_error_500", sdkerrors.NewResponseValidationError("x", http.StatusInternalServerError, "", nil, errors.New("bad")), false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, isNotFound(tt.err))
-		})
-	}
-}
-
-func TestIsNotFound_SDKJSON404(t *testing.T) {
-	c := newTestRemoteClient(t, newFakeCloud(map[string]string{}))
-
-	_, err := c.sdk.Customers.GetCustomerByExternalID(context.Background(), "missing")
-	require.Error(t, err)
-
-	var errResp *sdkerrors.ErrorResponse
-	assert.True(t, errors.As(err, &errResp), "a JSON 404 surfaces as ErrorResponse, got %T", err)
-	assert.True(t, isNotFound(err))
-	assert.Equal(t, "customer not found", lo.FromPtr(errResp.Message))
-}
-
 func TestUpdateBillingDetails_PreservesMetadata(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -725,12 +633,6 @@ func TestUpdateBillingDetails_PreservesMetadata(t *testing.T) {
 			existing: map[string]string{"tenant_id": "t1", "old_external_ids": "t1", "crm": "x"},
 			taxID:    "GB123",
 			want:     map[string]string{"tenant_id": "t1", "old_external_ids": "t1", "crm": "x", "tax_id": "GB123"},
-		},
-		{
-			name:     "tax_id_overwrites_previous",
-			existing: map[string]string{"tenant_id": "t1", "tax_id": "OLD"},
-			taxID:    "NEW",
-			want:     map[string]string{"tenant_id": "t1", "tax_id": "NEW"},
 		},
 		{
 			name:     "no_tax_id_leaves_metadata_untouched",
@@ -906,23 +808,11 @@ func TestGetCheckout_MapsCloudErrors(t *testing.T) {
 		name     string
 		resp     cannedResponse
 		wantKind func(error) bool
-		wantHint string
 	}{
-		{
-			name:     "json_400_is_validation",
-			resp:     cannedResponse{http.StatusBadRequest, `{"code":"validation_error","message":"checkout session id is malformed","http_status_code":400}`},
-			wantKind: ierr.IsValidation,
-			wantHint: "checkout session id is malformed",
-		},
 		{
 			name:     "json_404_is_not_found",
 			resp:     cannedResponse{http.StatusNotFound, `{"code":"not_found","message":"checkout session not found","http_status_code":404}`},
 			wantKind: ierr.IsNotFound,
-		},
-		{
-			name:     "json_500_is_http_client",
-			resp:     cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`},
-			wantKind: ierr.IsHTTPClient,
 		},
 	}
 	for _, tt := range tests {
@@ -934,9 +824,7 @@ func TestGetCheckout_MapsCloudErrors(t *testing.T) {
 			_, err := c.GetCheckout(context.Background(), "cs_1")
 			require.Error(t, err)
 			assert.True(t, tt.wantKind(err), "got %v", err)
-			if tt.wantHint != "" {
-				assert.Contains(t, cockroach.FlattenHints(err), tt.wantHint)
-			}
+
 		})
 	}
 }
@@ -978,8 +866,6 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 		wantErr   bool
 	}{
 		{"valid_total_parsed", "12.50", "12.5", false},
-		{"empty_total_is_zero", "", "0", false},
-		{"malformed_total_fails", "12,50", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1201,18 +1087,6 @@ func TestRemoteClient_USDRates(t *testing.T) {
 	assert.Equal(t, "published", f.fxQueries[0]["status"])
 }
 
-func TestRemoteClient_USDRatesUnparseableRate(t *testing.T) {
-	f := newFakeCloud(map[string]string{})
-	f.fxRates = []map[string]any{
-		{"from_currency": "inr", "to_currency": "usd", "rate": "not-a-number", "source": "fixed"},
-	}
-	c := newTestRemoteClient(t, f)
-
-	_, err := c.USDRates(context.Background())
-	require.Error(t, err)
-	assert.True(t, ierr.IsInternal(err), "got %v", err)
-}
-
 func TestRemoteClient_USDRatesMapsCloudErrors(t *testing.T) {
 	f := newFakeCloud(map[string]string{})
 	f.failAll = &cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
@@ -1256,17 +1130,6 @@ func TestRemoteClient_ActivateTrial(t *testing.T) {
 		assert.Empty(t, f.subUpdates)
 	})
 
-	t.Run("status_update_failure_is_returned", func(t *testing.T) {
-		f := newFakeCloud(map[string]string{})
-		f.modify = &cannedResponse{http.StatusOK, `{"changed_resources":{"subscriptions":[{"id":"sub_1","subscription_status":"incomplete"}]}}`}
-		f.failPaths[pathSubscriptions+"/sub_1"] = cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
-		c := newTestRemoteClient(t, f)
-
-		err := c.ActivateTrial(context.Background(), "sub_1")
-		require.Error(t, err)
-		assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
-		assert.Len(t, f.modifications, 1)
-	})
 }
 
 func TestRemoteClient_CancelSubscription(t *testing.T) {

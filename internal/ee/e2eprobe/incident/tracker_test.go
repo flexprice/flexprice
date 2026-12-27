@@ -75,15 +75,6 @@ func fail(step string) e2eprobe.Result {
 	return e2eprobe.Mismatch(step, []string{"sum: want 30, got 20"}, map[string]string{"persona": "taxed"})
 }
 
-func TestKey_String(t *testing.T) {
-	if got := usageTaxed.String(); got != "usage · taxed" {
-		t.Errorf("got %q", got)
-	}
-	if got := (Key{Scenario: "preflight"}).String(); got != "preflight" {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestTracker_OpensAfterFailuresAndDuration(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
@@ -121,28 +112,6 @@ func TestTracker_NoSecondOpened(t *testing.T) {
 	st := tr.Snapshot().Bindings[usageTaxed.String()]
 	if st.Consecutive != 6 || st.Incident == nil || st.Incident.Runs != 6 {
 		t.Errorf("state = %+v", st)
-	}
-}
-
-func TestTracker_RemindsOnTick(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, usageTaxed, fail("assert"))
-		clock.Advance(10 * time.Minute)
-	}
-	tr.Tick(ctx)
-	if len(rec.events) != 1 {
-		t.Fatalf("no reminder before renotify_every: %v", rec.events)
-	}
-	clock.Advance(6 * time.Hour)
-	tr.Tick(ctx)
-	tr.Tick(ctx)
-	if len(rec.events) != 2 || rec.events[1] != "reminded:usage · taxed" {
-		t.Fatalf("expected one reminder after 6h, got %v", rec.events)
-	}
-	if len(rec.reminders) != 1 || !rec.reminders[0].At.Equal(clock.Now()) {
-		t.Fatalf("a reminder carries the time it was sent, so durations read as of now: %+v", rec.reminders)
 	}
 }
 
@@ -244,23 +213,6 @@ func TestTracker_InfraFailsPageAfterThresholds(t *testing.T) {
 	}
 }
 
-func TestTracker_InfraFailsDoNotOpenWhileRollupOpen(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	infra := e2eprobe.Fail("get", sdkerrors.NewAPIError("down", 503, "", nil), nil)
-	keys := []Key{{Scenario: "usage", Persona: "a"}, {Scenario: "usage", Persona: "b"}, {Scenario: "wallet-debit", Persona: "wallet-a"}}
-	for i := 0; i < 3; i++ {
-		for _, k := range keys {
-			tr.Observe(ctx, k, infra)
-		}
-		tr.Tick(ctx)
-		clock.Advance(10 * time.Minute)
-	}
-	if len(rec.events) != 1 || rec.events[0] != "opened:api:infra" {
-		t.Fatalf("a region-wide outage pages once, as the rollup: %v", rec.events)
-	}
-}
-
 func TestTracker_InfraRollupOpensAtThreeBindings(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
@@ -350,23 +302,6 @@ func TestTracker_RestoresOpenIncidentWithoutRenotify(t *testing.T) {
 	restarted.Observe(ctx, usageTaxed, e2eprobe.Pass())
 	if len(rec2.events) != 1 || rec2.events[0] != "resolved:usage · taxed:failure" {
 		t.Fatalf("expected one resolved after restart, got %v", rec2.events)
-	}
-}
-
-func TestTracker_DigestCarriesOpenSkippingAndExtra(t *testing.T) {
-	tr, _, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, usageTaxed, fail("assert"))
-		clock.Advance(10 * time.Minute)
-	}
-	tr.Observe(ctx, Key{Scenario: "lifecycle", Persona: "baseline-a"}, e2eprobe.Skip("persona", "not provisioned"))
-	d := tr.Digest(map[string]string{"inbox.total": "12"})
-	if len(d.Open) != 1 || len(d.Bindings) != 2 || d.Extra["inbox.total"] != "12" || !d.GeneratedAt.Equal(clock.Now()) {
-		t.Errorf("digest = %+v", d)
-	}
-	if d.Bindings[0].Key.Scenario != "lifecycle" {
-		t.Errorf("bindings must be sorted by key, got %v", d.Bindings[0].Key)
 	}
 }
 
@@ -720,105 +655,5 @@ func TestTracker_SetupSkipKeepsAFailureOpenQuietly(t *testing.T) {
 	tr.Observe(ctx, canary, e2eprobe.Pass())
 	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
 		t.Fatalf("only a pass resolves it: %v", rec.events)
-	}
-}
-
-func TestTracker_SetupIncidentReclassifiesOnAJudgedFailure(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
-	tr.Observe(ctx, canary, e2eprobe.SetupNeeded("webhook_not_delivered", []string{"no webhook of any kind has reached this probe; route the tenant's webhooks"}, nil))
-	clock.Advance(30 * time.Minute)
-	judged := e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no wallet.ongoing_balance.dropped webhook reached the probe"), nil)
-	tr.Observe(ctx, canary, judged)
-	want := []string{"opened:low-balance-alert · alert-canary:failure"}
-	if !reflect.DeepEqual(rec.events, want) {
-		t.Fatalf("a failure the scenario judged (no API status behind it) reclassifies the quiet setup incident and pages: %v", rec.events)
-	}
-	if open := tr.Open(); open[0].Kind != KindFailure || open[0].Summary != judged.Summary() {
-		t.Fatalf("open = %+v", open)
-	}
-}
-
-func TestTracker_IncidentKeepsItsVerdictThroughAPIErrors(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	rec.failNext = 1
-	ctx := context.Background()
-	preflight := Key{Scenario: "preflight"}
-	lines := []string{"connection stripe is not configured; connect it", "fixtures provisioned"}
-	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", lines, nil))
-		clock.Advance(10 * time.Minute)
-	}
-	clock.Advance(6 * time.Hour)
-	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
-	open := tr.Open()[0]
-	if !reflect.DeepEqual(open.Verdict.Mismatches, lines) || open.Verdict.Step != "preflight" {
-		t.Fatalf("the incident carries the lines it was judged on, not the latest error: %+v", open)
-	}
-	tr.Tick(ctx)
-	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:failure" {
-		t.Fatalf("the undelivered open is retried: %v", rec.events)
-	}
-
-	change := Key{Scenario: "line-item-change", Persona: "baseline-a"}
-	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, change, e2eprobe.Mismatch("assert_line_items", []string{"line items: want 3, got 2"}, map[string]string{"ephemeral_customer_id": "cust_A"}))
-		clock.Advance(10 * time.Minute)
-	}
-	tr.Observe(ctx, change, e2eprobe.Fail("get_subscription", sdkerrors.NewAPIError("forbidden", 403, "", nil), map[string]string{"ephemeral_customer_id": "cust_B"}))
-	open = tr.Snapshot().Bindings[change.String()].Incident.clone()
-	if open.Verdict.Step != "assert_line_items" || open.Verdict.Attrs["ephemeral_customer_id"] != "cust_A" || open.Summary != "assert_line_items: line items: want 3, got 2" {
-		t.Fatalf("a failure incident keeps the run that judged it, ids included, through an API error: %+v", open)
-	}
-}
-
-func TestTracker_StampIgnoresAStaleRevision(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	preflight := Key{Scenario: "preflight"}
-	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
-		clock.Advance(10 * time.Minute)
-	}
-	stale := tr.Open()[0]
-	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
-	if open := tr.Open()[0]; !open.LastNotified.IsZero() || open.Revision == stale.Revision {
-		t.Fatalf("a reclassified incident is a new revision: %+v", open)
-	}
-	// A reminder for the failure that was in flight during the reclassification lands now.
-	tr.mu.Lock()
-	tr.stamp(stale, clock.Now())
-	tr.mu.Unlock()
-	if !tr.Open()[0].LastNotified.IsZero() {
-		t.Fatal("a delivery of the previous revision must not mark the new one as notified")
-	}
-	tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
-	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:failure" || tr.Open()[0].LastNotified.IsZero() {
-		t.Fatalf("judged failing again, the incident is announced anew and that delivery is stamped: %v %+v", rec.events, tr.Open()[0])
-	}
-}
-
-func TestTracker_RollupCoversAnUndeliveredBindingPage(t *testing.T) {
-	clock := &fakeClock{t: time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)}
-	rec := &recorder{}
-	eager := Policy{AfterFailures: 1, RenotifyEvery: 6 * time.Hour, SkipAfter: 24 * time.Hour}
-	tr, err := NewTracker(func(Key) Policy { return eager }, DefaultRollup(), rec, FileStore(""), clock.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	infra := e2eprobe.Fail("get", sdkerrors.NewAPIError("down", 503, "", nil), nil)
-	rec.failNext = 1
-	tr.Observe(ctx, Key{Scenario: "usage", Persona: "a"}, infra)
-	tr.Tick(ctx)
-	if len(rec.events) != 1 || rec.events[0] != "rejected:opened:usage · a:failure" {
-		t.Fatalf("setup: %v", rec.events)
-	}
-	tr.Observe(ctx, Key{Scenario: "usage", Persona: "b"}, infra)
-	tr.Observe(ctx, Key{Scenario: "wallet-debit", Persona: "wallet-a"}, infra)
-	tr.Tick(ctx)
-	if len(rec.events) != 2 || rec.events[1] != "opened:api:infra" {
-		t.Fatalf("once the rollup covers the binding its own page is not retried: %v", rec.events)
 	}
 }

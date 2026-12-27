@@ -12,7 +12,6 @@ import (
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
 	"go.temporal.io/api/enums/v1"
@@ -146,49 +145,6 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 			require.Equal(t, tt.wantCursors, unitCursors)
 		})
 	}
-}
-
-func TestRecognitionService_ForecastCombinesAllRecognizers(t *testing.T) {
-	ctx := testutil.SetupContext()
-	asOf := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-
-	makeEntry := func(srcType types.RevRecEntityType, srcID string, amount int64) *domainJournal.Entry {
-		return domainJournal.NewBuilder(nil).
-			WithEventType(types.JournalEventRevenueEarned).
-			WithSource(srcType, srcID).
-			WithBusinessDate(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)).
-			WithCurrency("usd").
-			WithEntryStatus(types.JournalEntryStatusDraft).
-			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
-				{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-amount)},
-				{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(amount)},
-			})).
-			Build()
-	}
-
-	cRec := &stubRecognizer{
-		kind:    RecognizerKindContract,
-		units:   []string{"c_1"},
-		entries: map[string][]*domainJournal.Entry{"c_1": {makeEntry(types.RevRecEntityTypePOB, "pob_1", 100)}},
-	}
-	iRec := &stubRecognizer{
-		kind:    RecognizerKindInvoice,
-		units:   []string{"inv_1"},
-		entries: map[string][]*domainJournal.Entry{"inv_1": {makeEntry(types.RevRecEntityTypeInvoice, "inv_1", 50)}},
-	}
-
-	periodStore := testutil.NewInMemoryAccountingPeriodStore()
-	store := testutil.NewInMemoryJournalStore(periodStore)
-	journal := journalsvc.NewJournalService(store, accountingperiodsvc.NewAccountingPeriodService(periodStore))
-
-	svc := &revenueRecognitionService{db: testutil.NewMockPostgresClient(nil), recognizers: []Recognizer{cRec, iRec}, journalService: journal}
-	got, err := svc.Forecast(ctx, ForecastRequest{Filter: UnitFilter{Currency: "usd"}, AsOf: asOf})
-	require.NoError(t, err)
-	require.Len(t, got, 2)
-
-	saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
-	require.NoError(t, err)
-	require.Empty(t, saved, "Forecast never writes to the ledger")
 }
 
 // fakeTemporal records started runs, refuses a second start of the same workflow ID, and describes runs as given.

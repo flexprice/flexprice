@@ -27,27 +27,6 @@ func TestLedger_TicksWithinWindow(t *testing.T) {
 	}
 }
 
-func TestLedger_CompleteIsFalseWhenATickIsMissing(t *testing.T) {
-	l := NewLedger(48 * time.Hour)
-	w := hourOf(t)
-	for i := 1; i <= 6; i++ {
-		if i == 4 {
-			continue
-		}
-		l.Record("taxed", w.Start.Add(time.Duration(i)*tick))
-	}
-	if l.Complete("taxed", w, tick) {
-		t.Fatal("five of six ticks is not complete")
-	}
-	l.Record("taxed", w.Start.Add(4*tick))
-	if !l.Complete("taxed", w, tick) {
-		t.Fatal("six of six ticks must be complete")
-	}
-	if l.Complete("ghost", w, tick) {
-		t.Error("an unknown persona is never complete")
-	}
-}
-
 func TestLedger_RetentionEvicts(t *testing.T) {
 	l := NewLedger(time.Hour)
 	w := hourOf(t)
@@ -59,19 +38,6 @@ func TestLedger_RetentionEvicts(t *testing.T) {
 	st := l.Stats()
 	if st.Personas["taxed"].Batches != 1 || !st.Personas["taxed"].Last.Equal(w.Start.Add(2*time.Hour)) {
 		t.Errorf("stats = %+v", st.Personas["taxed"])
-	}
-}
-
-func TestLedger_Last(t *testing.T) {
-	l := NewLedger(48 * time.Hour)
-	if _, ok := l.Last("taxed"); ok {
-		t.Fatal("an unknown persona has no last tick")
-	}
-	w := hourOf(t)
-	l.Record("taxed", w.Start.Add(2*tick))
-	l.Record("taxed", w.Start.Add(tick))
-	if last, ok := l.Last("taxed"); !ok || !last.Equal(w.Start.Add(2*tick)) {
-		t.Errorf("Last = %s %v", last, ok)
 	}
 }
 

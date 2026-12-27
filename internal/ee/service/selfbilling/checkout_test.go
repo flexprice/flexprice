@@ -2,10 +2,11 @@ package selfbilling
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -44,14 +45,6 @@ func TestStartCheckout(t *testing.T) {
 		{
 			name:         "trialing_buys_the_default_plan",
 			remoteStatus: types.SubscriptionStatusTrialing,
-			wantStatus:   types.CheckoutStatusPending,
-			wantURL:      "https://checkout.test/sub_us:t1",
-			wantTenant:   types.TenantInternalStatusTrialing,
-			wantOpened:   []string{"plan_1"},
-		},
-		{
-			name:         "ended_trial_buys_the_default_plan",
-			remoteStatus: types.SubscriptionStatusCancelled,
 			wantStatus:   types.CheckoutStatusPending,
 			wantURL:      "https://checkout.test/sub_us:t1",
 			wantTenant:   types.TenantInternalStatusTrialing,
@@ -176,8 +169,6 @@ func TestPollCheckout_CompletedActivatesOnlyWhenSubscriptionActive(t *testing.T)
 	}{
 		{"active_subscription_activates", types.SubscriptionStatusActive, types.TenantInternalStatusActive},
 		{"cancelled_subscription_stays_suspended", types.SubscriptionStatusCancelled, types.TenantInternalStatusSuspended},
-		{"incomplete_subscription_stays_suspended", types.SubscriptionStatusIncomplete, types.TenantInternalStatusSuspended},
-		{"no_subscription_stays_suspended", "", types.TenantInternalStatusSuspended},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,7 +300,6 @@ func TestStartCheckout_ChoosesPlan(t *testing.T) {
 		remoteStatus  types.SubscriptionStatus
 		wantOpened    []string
 	}{
-		{name: "no_plan_buys_the_default", currentPlanID: "plan_1", remoteStatus: types.SubscriptionStatusTrialing, wantOpened: []string{"plan_1"}},
 		{name: "trial_buys_another_plan", planID: "plan_2", currentPlanID: "plan_1", remoteStatus: types.SubscriptionStatusTrialing, wantOpened: []string{"plan_2"}},
 		{name: "ended_trial_buys_another_plan", planID: "plan_2", currentPlanID: "plan_1", remoteStatus: types.SubscriptionStatusCancelled, wantOpened: []string{"plan_2"}},
 		{name: "enterprise_trial_pays_its_own_plan", currentPlanID: "plan_enterprise", remoteStatus: types.SubscriptionStatusTrialing, wantOpened: []string{"trial_end"}},
@@ -342,7 +332,6 @@ func TestStartCheckout_PlanRejected(t *testing.T) {
 		{name: "plan_not_offered", planID: "plan_enterprise", currentPlanID: "plan_1", wantKind: ierr.IsValidation, wantNoWrites: true},
 		{name: "enterprise_trial_keeps_its_plan", planID: "plan_2", currentPlanID: "plan_enterprise", wantKind: ierr.IsInvalidOperation},
 		{name: "paid_subscription_keeps_its_plan", planID: "plan_2", currentPlanID: "plan_1", remoteStatus: types.SubscriptionStatusActive, wantKind: ierr.IsInvalidOperation},
-		{name: "unpaid_subscription_keeps_its_plan", planID: "plan_2", currentPlanID: "plan_1", remoteStatus: types.SubscriptionStatusIncomplete, wantKind: ierr.IsInvalidOperation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

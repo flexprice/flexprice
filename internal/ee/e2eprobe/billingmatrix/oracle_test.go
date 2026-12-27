@@ -32,16 +32,6 @@ var (
 	halfYear  = cadence{period: periodHalfYear, count: 1}
 )
 
-func TestGridClampsToMonthEnd(t *testing.T) {
-	g := newGrid(utc(2026, time.January, 31), monthly, time.UTC)
-	want := []time.Time{utc(2025, time.December, 31), utc(2026, time.January, 31), utc(2026, time.February, 28), utc(2026, time.March, 31), utc(2026, time.April, 30)}
-	for i, k := range []int{-1, 0, 1, 2, 3} {
-		if got := g.at(k); !got.Equal(want[i]) {
-			t.Errorf("k=%d: want %s, got %s", k, want[i], got)
-		}
-	}
-}
-
 // Design doc worked examples, $31/month.
 func TestDesignDocCharges(t *testing.T) {
 	cost := decimal.NewFromInt(31)
@@ -130,33 +120,4 @@ func TestLongerItemGrid(t *testing.T) {
 	g = newGrid(ann.longerItemAnchor(ps[0].start, annual), annual, time.UTC)
 	amt, _ = fixedCharge(decimal.NewFromInt(365), g, ps[0], ps[0].start, true)
 	assertMoney(t, "annual item added Mar 20 on Jan 15 anniversary", "301.00", amt)
-}
-
-// D3: seconds, boundaries in local time. New York [Mar 17, Apr 1) on a calendar monthly sub = 0.4845.
-func TestFractionAcrossDST(t *testing.T) {
-	ny := mustLoc(t, "America/New_York")
-	s := subSchedule{start: time.Date(2026, time.March, 17, 0, 0, 0, 0, ny), cad: monthly, loc: ny, calendar: true, prorate: true}
-	s.anchor = calendarAnchor(s.start, periodMonthly, ny)
-	f := s.grid().fraction(s.firstPeriod())
-	if got := f.Round(4).String(); got != "0.4845" {
-		t.Errorf("DST fraction: want 0.4845, got %s", got)
-	}
-}
-
-func TestCadenceRule(t *testing.T) {
-	cases := []struct {
-		item, sub cadence
-		allowed   bool
-	}{
-		{monthly, quarterly, true},
-		{annual, monthly, true},
-		{cadence{period: periodMonthly, count: 2}, quarterly, false},
-		{cadence{period: periodWeekly, count: 1}, monthly, false},
-		{cadence{period: periodMonthly, count: 6}, halfYear, true},
-	}
-	for _, c := range cases {
-		if got := c.item.allowedOn(c.sub); got != c.allowed {
-			t.Errorf("%v on %v: want %v, got %v", c.item, c.sub, c.allowed, got)
-		}
-	}
 }

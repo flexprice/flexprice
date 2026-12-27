@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/inbox"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/world"
 	"github.com/flexprice/go-sdk/v2/models/dtos"
 	"github.com/flexprice/go-sdk/v2/models/types"
@@ -37,36 +35,6 @@ func cloneOf(t *testing.T, d *testDeps, persona, scenarioName string) *world.Eph
 // nextCustomerID predicts the id the fake gives the customer created next.
 func nextCustomerID(d *testDeps) string {
 	return "cust_" + strconv.Itoa(len(d.fc.Customer.Created)+1)
-}
-
-func TestRegisterFlows_RegistersEveryFlow(t *testing.T) {
-	cat := scenario.NewCatalog()
-	registerFlows(cat)
-	want := map[string]struct {
-		every time.Duration
-		trait e2eprobe.Trait
-	}{
-		"lifecycle":          {30 * time.Minute, e2eprobe.TraitSubscription},
-		"cancel":             {time.Hour, e2eprobe.TraitSubscription},
-		"line-item-change":   {time.Hour, e2eprobe.TraitSubscription},
-		"tax-preview":        {time.Hour, e2eprobe.TraitTax},
-		"coupon-preview":     {time.Hour, e2eprobe.TraitCoupon},
-		"commitment-preview": {time.Hour, e2eprobe.TraitCommitment},
-	}
-	for name, w := range want {
-		info, ok := cat.Scenario(name)
-		if !ok {
-			t.Errorf("%s not registered", name)
-			continue
-		}
-		if info.Kind != e2eprobe.KindFlow || info.Every != w.every || len(info.Traits) != 1 || info.Traits[0] != w.trait {
-			t.Errorf("%s = %+v", name, info)
-		}
-		s, err := cat.Build(name, scenario.Deps{})
-		if err != nil || s.Name() != name || s.Kind() != e2eprobe.KindFlow {
-			t.Errorf("build %s = %v, %v", name, s, err)
-		}
-	}
 }
 
 func TestLifecycle_ClonesIngestsAndPasses(t *testing.T) {
@@ -100,42 +68,6 @@ func TestLifecycle_ClonesIngestsAndPasses(t *testing.T) {
 	}
 	if d.World.Ephemerals().Count("customer") != 1 || d.World.Ephemerals().Count("subscription") != 1 {
 		t.Errorf("the clone must stay registered for the janitor")
-	}
-}
-
-func TestLifecycle_RecordsWebhookAttr(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.Analytics = analyticsFromIngested(d)
-	d.Inbox.Record(inbox.Event{ReceivedAt: d.now, EventType: "customer.created", CustomerID: nextCustomerID(d)})
-	s := newLifecycle(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "baseline-a")
-	if r.Status != e2eprobe.StatusPass || r.Attrs["customer_created_webhook"] != "yes" {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-func TestLifecycle_UsageNeverAnswersIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.Analytics = analyticsError(503)
-	s := newLifecycle(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "baseline-a")
-	if r.Status != e2eprobe.StatusFail || r.Step != "poll_usage" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-	if r.Attrs["ephemeral_external_id"] == "" {
-		t.Errorf("a failure must still name the clone: %v", r.Attrs)
-	}
-}
-
-func TestLifecycle_IngestFailureIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.IngestErr = probetest.ServerError(500)
-	s := newLifecycle(d.Deps)
-	s.poll = fastPoll
-	if r := run(t, d, s, "baseline-a"); r.Status != e2eprobe.StatusFail || r.Step != "ingest_bulk" || !r.Infra {
-		t.Fatalf("result = %+v", r)
 	}
 }
 

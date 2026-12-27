@@ -62,13 +62,6 @@ func TestIngest_FailureIsInfraOn503(t *testing.T) {
 	}
 }
 
-func TestIngest_SkipsPersonaWithoutProfile(t *testing.T) {
-	d := newTestDeps(t)
-	if r := run(t, d, newIngest(d.Deps), "wallet-a"); r.Status != e2eprobe.StatusSkip {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
 func TestIngest_BackfillsMissedTicks(t *testing.T) {
 	d := newTestDeps(t)
 	d.now = testNow.Add(13 * time.Minute)

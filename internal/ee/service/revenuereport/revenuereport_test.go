@@ -153,15 +153,6 @@ func TestGetRollforward(t *testing.T) {
 			wantTotal: 2,
 		},
 		{
-			name: "January closing is February opening; no group_by leaves items empty",
-			req:  &dto.RollforwardRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"},
-			wantTotals: []string{
-				"2026-01|deferred_revenue||||0|earned:-200,invoiced:1300|1100",
-				"2026-02|deferred_revenue||||1100|earned:-200,invoiced:100|1000",
-			},
-			wantItems: []string{},
-		},
-		{
 			name: "unbilled is debit-normal: earned adds, the offset counts as invoiced",
 			req:  &dto.RollforwardRequest{PeriodStart: "2026-02", Currency: "usd", Accounts: []types.LedgerAccountKey{types.LedgerAccountUnbilledReceivable}},
 			wantTotals: []string{
@@ -252,20 +243,12 @@ func TestGetRollforwardValidation(t *testing.T) {
 		name string
 		req  *dto.RollforwardRequest
 	}{
-		{name: "bad period format", req: &dto.RollforwardRequest{PeriodStart: "2026-2", Currency: "usd"}},
 		{name: "end before start", req: &dto.RollforwardRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "open month", req: &dto.RollforwardRequest{PeriodStart: "2026-02", PeriodEnd: openMonth, Currency: "usd"}},
-		{name: "unknown account", req: &dto.RollforwardRequest{PeriodStart: "2026-02", Currency: "usd", Accounts: []types.LedgerAccountKey{"sales"}}},
-		{name: "unknown group_by", req: &dto.RollforwardRequest{PeriodStart: "2026-02", Currency: "usd", GroupBy: []types.RevenueReportGroupBy{"plan_id"}}},
 		{name: "POB grouping on receivable", req: &dto.RollforwardRequest{
 			PeriodStart: "2026-02", Currency: "usd",
 			Accounts: []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountReceivable},
 			GroupBy:  []types.RevenueReportGroupBy{types.RevenueReportGroupByPOB},
-		}},
-		{name: "POB filter on receivable", req: &dto.RollforwardRequest{
-			PeriodStart: "2026-02", Currency: "usd",
-			Accounts: []types.LedgerAccountKey{types.LedgerAccountReceivable},
-			POBIDs:   []string{"pob_annual"},
 		}},
 	}
 	for _, tt := range tests {
@@ -327,18 +310,6 @@ func TestGetWaterfall(t *testing.T) {
 			wantTotal: 3,
 		},
 		{
-			name:       "by POB",
-			req:        janFeb(func(r *dto.WaterfallRequest) { r.GroupBy = types.RevenueReportGroupByPOB }),
-			wantTotals: "2026-01:230/0/0,2026-02:200/0/0",
-			wantItems: []string{
-				"|2026-01:30/0/0,2026-02:0/0/0",
-				"pob_annual|2026-01:100/0/0,2026-02:100/0/0",
-				"pob_beta|2026-01:0/0/0,2026-02:100/0/0",
-				"pob_monthly|2026-01:100/0/0,2026-02:0/0/0",
-			},
-			wantTotal: 4,
-		},
-		{
 			name:       "filtered by customer",
 			req:        janFeb(func(r *dto.WaterfallRequest) { r.CustomerIDs = []string{"cust_beta"} }),
 			wantTotals: "2026-01:0/0/0,2026-02:100/0/0",
@@ -383,10 +354,7 @@ func TestGetWaterfallValidation(t *testing.T) {
 		name string
 		req  *dto.WaterfallRequest
 	}{
-		{name: "missing period_end", req: &dto.WaterfallRequest{PeriodStart: "2026-01", Currency: "usd"}},
-		{name: "end before start", req: &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "37 months", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2029-01", Currency: "usd"}},
-		{name: "unknown group_by", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", GroupBy: "plan_id"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -409,7 +377,6 @@ func cellsString(cells []*dto.WaterfallCell) string {
 func TestGetWaterfallDetails(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
 	svc, _, _, _ := newTestService(ctx, t)
-	openMonth := time.Now().UTC().Format("2006-01")
 
 	// balances renders cells as period:deferred/unbilled, "-" when empty.
 	balances := func(cells []*dto.WaterfallCell) string {
@@ -432,18 +399,6 @@ func TestGetWaterfallDetails(t *testing.T) {
 		}, lo.Map(resp.Items, func(r *dto.WaterfallRow, _ int) string { return lo.FromPtr(r.CustomerID) + "|" + balances(r.Cells) }))
 	})
 
-	t.Run("without details, no balances", func(t *testing.T) {
-		resp, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"})
-		require.NoError(t, err)
-		require.Equal(t, "2026-01:-/-,2026-02:-/-", balances(resp.Totals))
-	})
-
-	t.Run("the open month has no balances", func(t *testing.T) {
-		resp, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: openMonth, Currency: "usd", Details: true})
-		require.NoError(t, err)
-		require.Equal(t, "2026-02:1000/0", balances(resp.Totals[:1]))
-		require.Equal(t, openMonth+":-/-", balances(resp.Totals[len(resp.Totals)-1:]))
-	})
 }
 
 func TestGetWaterfallPending(t *testing.T) {

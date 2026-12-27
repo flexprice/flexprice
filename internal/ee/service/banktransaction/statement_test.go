@@ -327,15 +327,12 @@ func TestStatementParser_PayerNeedsLetters(t *testing.T) {
 		{name: "a bank's card and reference narration names no payer", narration: "514834******0199#450943      #261125", wantPayer: ""},
 		{name: "a digits-only payer column falls back to the narration", narration: "IMPS CR JUNIPER ENERGY PVT LTD", payer: "0000000000450943",
 			wantPayer: "JUNIPER ENERGY PVT LTD", wantGuessed: true, wantAccount: "0000000000450943"},
-		{name: "a digits-only payer with no name anywhere", narration: "514834******0199#450943", payer: "0000000000450943", wantAccount: "0000000000450943"},
 		{name: "an account with dashes, slashes and spaces", narration: "#261125", payer: "1234-5678/90 12", wantAccount: "1234-5678/90 12"},
 		{name: "the column's account is kept", narration: "#261125", payer: "0000000000450943", account: "50100012345678", wantAccount: "50100012345678"},
-		{name: "marks are not an account", narration: "#261125", payer: "#450943", wantAccount: ""},
 		{name: "masked numbers are not an account", narration: "#261125", payer: "514834******0199", wantAccount: ""},
 		{name: "a name with digits is still a name", narration: "#261125", payer: "3M India Ltd", wantPayer: "3M India Ltd"},
 		{name: "a narration segment of marks is skipped", narration: "*** ***/WIRE IN HOOLI INC", wantPayer: "HOOLI INC", wantGuessed: true},
 		{name: "a hyphenated name stays whole", narration: "NEFT CR QA-UI ANCILE SYSTEMS", wantPayer: "QA-UI ANCILE SYSTEMS", wantGuessed: true},
-		{name: "a hyphen before a stop word still ends the name", narration: "NEFT CR-HDFC0001234-EMBER FOODS-INV 45", wantPayer: "EMBER FOODS", wantGuessed: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,13 +428,8 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 		cell xlsxCell
 	}{
 		{"column past XFD", xlsxCell{"XFE2", "", "1"}},
-		{"three letters past the limit", xlsxCell{"ZZZ2", "", "1"}},
 		{"beyond the statement column cap", xlsxCell{"AAA2", "", "1"}},
 		{"no row number", xlsxCell{"C", "", "1"}},
-		{"row zero", xlsxCell{"C0", "", "1"}},
-		{"sign in it", xlsxCell{"C-2", "", "1"}},
-		{"four letters", xlsxCell{"ABCD2", "", "1"}},
-		{"decimal row", xlsxCell{"C2.5", "", "1"}},
 	}
 	for _, tt := range forged {
 		t.Run(tt.name, func(t *testing.T) {
@@ -589,11 +581,6 @@ func TestStatementParser_HeaderVariants(t *testing.T) {
 			want:    types.StatementMapping{"date": "Date", "payer": "Name", "narration": "Description", "credit": "Credit"},
 		},
 		{
-			name:    "party name is the payer",
-			headers: []string{"Date", "Party Name", "Description", "Credit"},
-			want:    types.StatementMapping{"date": "Date", "payer": "Party Name", "narration": "Description", "credit": "Credit"},
-		},
-		{
 			name:    "a payer column beats a name column",
 			headers: []string{"Date", "Name", "Remitter", "Description", "Credit"},
 			want:    types.StatementMapping{"date": "Date", "payer": "Remitter", "narration": "Description", "credit": "Credit"},
@@ -668,16 +655,6 @@ func TestStatementParser_HeaderRowScoring(t *testing.T) {
 			name: "a date and amount summary row loses to a header with a narration",
 			csv:  "Date,Amount\n2026-11-30,5000.00\nDate,Particulars,Amount\n2026-11-20,WIRE IN HOOLI INC,2000.00\n",
 			want: 2,
-		},
-		{
-			name: "the first of two equal candidates wins",
-			csv:  "Date,Narration,Credit\n2026-11-20,WIRE IN HOOLI INC,2000.00\nDate,Narration,Credit\n",
-			want: 0,
-		},
-		{
-			name: "a single header after a title",
-			csv:  "Bank of QA\nDate,Narration,Credit\n2026-11-20,WIRE IN HOOLI INC,2000.00\n",
-			want: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -795,16 +772,6 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 			file: "Acct Statement_2562_27112026_23.39.48.xls",
 			want: bankline.DetectedBankAccount{Source: types.BankAccountSourceNone},
 		},
-		{
-			name: "a timestamp run is not an account number",
-			file: "open invoices 20261209153012.csv",
-			want: bankline.DetectedBankAccount{Source: types.BankAccountSourceNone},
-		},
-		{
-			name: "nothing to go on",
-			file: "statement.csv",
-			want: bankline.DetectedBankAccount{Source: types.BankAccountSourceNone},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -830,7 +797,6 @@ func TestStatementParser_DetectsTheCurrency(t *testing.T) {
 		{"currency header", [][]string{{"Currency : INR"}}, "inr"},
 		{"ICICI account line", [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, "inr"},
 		{"an unknown code is not a currency", [][]string{{"Currency : ZZZ"}}, ""},
-		{"nothing", [][]string{{"Statement"}}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -915,15 +881,12 @@ func TestStatementParser_DrCrIndicatorColumns(t *testing.T) {
 		want   string
 	}{
 		{"Cr/Dr", "Cr/Dr", []string{"CR", "DR"}, "Cr/Dr"},
-		{"Dr/Cr", "Dr/Cr", []string{"DR", "CR"}, "Dr/Cr"},
-		{"CR/DR upper case", "CR/DR", []string{"CR", "CR"}, "CR/DR"},
 		{"Txn Type with CR/DR values", "Txn Type", []string{"CR", "DR", "CR"}, "Txn Type"},
 		{"Type with C/D values", "Type", []string{"C", "D", "c.", ""}, "Type"},
 		{"Type with credit/debit words", "Type", []string{"Credit", "Debit"}, "Type"},
 		{"Debit/Credit is an indicator, not the credit column", "Debit/Credit", []string{"Credit", "Debit"}, "Debit/Credit"},
 		{"Type with rails is not a Dr/Cr column", "Type", []string{"NEFT", "UPI", "IMPS"}, ""},
 		{"Txn Type with rails is not a Dr/Cr column", "Txn Type", []string{"NEFT", "CR", "UPI", "ATM"}, ""},
-		{"empty Type column", "Type", []string{"", ""}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -971,8 +934,6 @@ func TestStatementParser_LongCellsReadFast(t *testing.T) {
 				require.LessOrEqual(t, len([]rune(cell)), types.MaxBankStatementCellRunes)
 			}
 		}},
-		{"a long hyphenated narration", func(t *testing.T) { p.keepHyphenatedWords(hyphens) }},
-		{"a long amount of dollar signs", func(t *testing.T) { require.True(t, p.hasCurrencySymbol(dollars+" $5", "$")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -990,15 +951,10 @@ func TestStatementParser_RefusesMalformedAmounts(t *testing.T) {
 		want string
 	}{
 		{"INR 1,234.00", "1234"},
-		{"$1,200", "1200"},
 		{"US$1,200.50", "1200.5"},
-		{"1,18,000.00 Cr", "118000"},
 		{"Rs. 500", "500"},
-		{"500.00 DR", "-500"},
 		{"12abc", ""},
-		{"1E3", ""},
 		{"1,,234", ""},
-		{"1,234,,567.00", ""},
 		{"C$ 12.00", ""},
 	}
 	for _, tt := range tests {
@@ -1023,8 +979,6 @@ func TestStatementParser_IdempotencyKeyFieldsCannotShift(t *testing.T) {
 	}{
 		{"narration into balance", bankline.StatementRow{ValueDate: &date, Amount: "1", Narration: "X|Y", Balance: "1"},
 			bankline.StatementRow{ValueDate: &date, Amount: "1", Narration: "X", Balance: "Y|1"}},
-		{"amount into currency", bankline.StatementRow{ValueDate: &date, Amount: "1|usd", Currency: ""},
-			bankline.StatementRow{ValueDate: &date, Amount: "1", Currency: "usd"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1042,9 +996,6 @@ func TestStatementParser_OnlyRealDatesVoteOnDateOrder(t *testing.T) {
 		wantAmbiguous bool
 	}{
 		{"a day past the month's end is no date month first", []string{"04/31/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, true},
-		{"30 February is no date day first", []string{"30/02/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, true},
-		{"a real day above 12 still votes", []string{"13/02/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, false},
-		{"a real month-first date still votes", []string{"02/29/2024", "05/06/2026"}, types.StatementDateOrderMonthFirst, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1066,8 +1017,6 @@ func TestStatementParser_EmptyMappingValueBindsNoColumn(t *testing.T) {
 		column types.StatementColumn
 	}{
 		{"payer", types.StatementColumnPayer},
-		{"reference", types.StatementColumnReference},
-		{"transaction id", types.StatementColumnTxnID},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

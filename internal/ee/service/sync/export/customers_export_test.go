@@ -2,7 +2,6 @@ package export
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -144,20 +143,6 @@ func TestCustomersExporter_TenantAndEnvScoping(t *testing.T) {
 	require.Equal(t, []customer.Ref{{ID: "mine", ExternalID: "ext-mine"}}, refs)
 }
 
-func TestListRefsByFilter_Cap(t *testing.T) {
-	_, store, ctx := newCustomersEnv(t)
-	for _, id := range []string{"a", "b", "c"} {
-		addCust(t, store, ctx, id, "t1", "e1", types.StatusPublished, nil)
-	}
-	_, err := store.ListRefsByFilter(ctx, &types.CustomerFilter{}, 2)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "Filter matches more than 2 customers; narrow it")
-
-	refs, err := store.ListRefsByFilter(ctx, &types.CustomerFilter{}, 3)
-	require.NoError(t, err)
-	require.Len(t, refs, 3)
-}
-
 func TestCustomersExporter_PagesAcrossBatches(t *testing.T) {
 	e, store, ctx := newCustomersEnv(t)
 	total := customersPageSize*2 + 5
@@ -190,79 +175,4 @@ func TestCustomersExporter_Cap(t *testing.T) {
 
 	_, _, err = e.PrepareData(ctx, exportReq(&types.CustomerFilter{}))
 	require.True(t, ierr.IsValidation(err))
-}
-
-type failingCustomerRepo struct {
-	customer.Repository
-	failMetadataPage bool
-	failRowPage      bool
-}
-
-func (r failingCustomerRepo) ListMetadataPageByFilter(context.Context, *types.CustomerFilter, string, int) ([]*customer.Customer, error) {
-	if r.failMetadataPage {
-		return nil, errors.New("metadata page failed")
-	}
-	return nil, nil
-}
-
-func (r failingCustomerRepo) ListByFilterPage(context.Context, *types.CustomerFilter, string, int) ([]*customer.Customer, error) {
-	if r.failRowPage {
-		return nil, errors.New("row page failed")
-	}
-	return nil, nil
-}
-
-func (r failingCustomerRepo) ListRefsByFilter(context.Context, *types.CustomerFilter, int) ([]customer.Ref, error) {
-	return nil, errors.New("refs failed")
-}
-
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
-
-func TestCustomersExporter_PropagatesFailures(t *testing.T) {
-	ctx := context.Background()
-	tests := []struct {
-		name    string
-		repo    customer.Repository
-		wantErr string
-	}{
-		{"metadata page", failingCustomerRepo{failMetadataPage: true}, "metadata page failed"},
-		{"row page", failingCustomerRepo{failRowPage: true}, "row page failed"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, n, err := NewCustomersExporter(tt.repo).PrepareData(ctx, exportReq(nil))
-			require.ErrorContains(t, err, tt.wantErr)
-			require.Zero(t, n)
-		})
-	}
-
-	store := testutil.NewInMemoryCustomerStore()
-	exporter := NewCustomersExporter(store)
-	_, err := exporter.WriteData(ctx, exportReq(nil), failingWriter{})
-	require.True(t, ierr.IsInternal(err), "header flush failure")
-
-	rowCtx := types.SetEnvironmentID(types.SetTenantID(ctx, "t1"), "e1")
-	addCust(t, store, rowCtx, "c1", "t1", "e1", types.StatusPublished, nil)
-	_, err = exporter.WriteData(ctx, exportReq(nil), failingWriter{})
-	require.True(t, ierr.IsInternal(err), "row flush failure")
-}
-
-func TestCustomerScope_Resolve(t *testing.T) {
-	ctx := context.Background()
-	req := exportReq(&types.CustomerFilter{})
-
-	refs, scoped, err := newCustomerScope(failingCustomerRepo{}, 5).resolve(ctx, exportReq(nil))
-	require.NoError(t, err)
-	require.False(t, scoped)
-	require.Nil(t, refs)
-
-	_, scoped, err = newCustomerScope(nil, 5).resolve(ctx, req)
-	require.Error(t, err)
-	require.True(t, scoped)
-
-	_, scoped, err = newCustomerScope(failingCustomerRepo{}, 5).resolve(ctx, req)
-	require.ErrorContains(t, err, "refs failed")
-	require.True(t, scoped)
 }

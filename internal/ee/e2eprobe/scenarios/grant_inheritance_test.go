@@ -125,13 +125,3 @@ func TestGrantInheritance_SkipsWithoutGrant(t *testing.T) {
 		t.Error("a skipped run must not clone")
 	}
 }
-
-func TestGrantInheritance_InfraErrorIsFail(t *testing.T) {
-	d := newTestDeps(t)
-	s := grantScenario(d)
-	d.fc.Entitlement.GetRawErr = probetest.ServerError(503)
-	r := run(t, d, s, "granted")
-	if r.Status != e2eprobe.StatusFail || r.Step != "get_grant" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}

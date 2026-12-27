@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
-	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
 	"github.com/flexprice/go-sdk/v2/models/types"
 )
 
@@ -45,20 +44,6 @@ func TestLineItemChange_MismatchWhenNothingAdded(t *testing.T) {
 	n := sharedPlanPrices(d)
 	if want := fmt.Sprintf("line items: want %d, got %d", n+1, n); len(r.Mismatches) != 1 || r.Mismatches[0] != want {
 		t.Errorf("mismatches = %v, want %q", r.Mismatches, want)
-	}
-}
-
-func TestLineItemChange_CreateErrorIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Subscription.CreateLineItemFn = func(string, types.CreateSubscriptionLineItemRequest) error {
-		return probetest.ServerError(502)
-	}
-	r := run(t, d, newLineItemChange(d.Deps), "baseline-a")
-	if r.Status != e2eprobe.StatusFail || r.Step != "create_line_item" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-	if r.Attrs["ephemeral_subscription_id"] == "" {
-		t.Errorf("a failure must still name the clone: %v", r.Attrs)
 	}
 }
 

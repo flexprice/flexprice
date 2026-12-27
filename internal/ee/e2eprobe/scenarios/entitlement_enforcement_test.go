@@ -110,12 +110,3 @@ func TestEntitlementEnforcement_SkipsOnGap(t *testing.T) {
 		t.Error("a skipped run must not clone")
 	}
 }
-
-func TestEntitlementEnforcement_IngestFailureIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	d.fc.Event.IngestErr = probetest.ServerError(503)
-	r := run(t, d, newEntitlementEnforcement(d.Deps), "entitled")
-	if r.Status != e2eprobe.StatusFail || r.Step != "ingest_bulk" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-}

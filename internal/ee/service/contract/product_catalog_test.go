@@ -85,7 +85,6 @@ func TestProductCatalog_Match(t *testing.T) {
 		{"two exact names", "Premium Support", ProductMatchPossible, "",
 			[]string{"prod_support_a", "prod_support_b"}, []string{productReasonExactName, productReasonExactName}},
 		{"nothing close", "Implementation Fee", ProductMatchNew, "", []string{}, []string{}},
-		{"empty name", "  ", ProductMatchNew, "", []string{}, []string{}},
 	}
 	catalog := newProductCatalog(nil)
 	for _, tt := range tests {

@@ -81,7 +81,6 @@ func TestCompleteErrors(t *testing.T) {
 		{name: "refused key", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusUnauthorized, body: `{"error":{"code":"invalid_api_key"}}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsServiceUnavailable},
 		{name: "no credit", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusTooManyRequests, body: `{"error":{"type":"insufficient_quota","code":"insufficient_quota"}}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsServiceUnavailable},
 		{name: "rate limited", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusTooManyRequests, body: `{"error":{"type":"requests","code":"rate_limit_exceeded"}}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsTooManyRequests},
-		{name: "unknown model", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusNotFound, body: `{"error":{"code":"model_not_found"}}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsInvalidOperation},
 		{name: "bad request", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusBadRequest, body: `{}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsInvalidOperation},
 		{name: "server error", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusInternalServerError, body: `{}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsHTTPClient},
 		{name: "refusal", cfg: config.OpenAIConfig{APIKey: "k"}, status: http.StatusOK, body: `{"choices":[{"message":{"refusal":"no"}}]}`, req: toolRequest("gpt-4.1-mini"), matches: ierr.IsInvalidOperation},

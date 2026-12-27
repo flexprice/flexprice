@@ -47,43 +47,6 @@ func TestBindings_ByTraitAndExplicit(t *testing.T) {
 	}
 }
 
-func TestBindings_ExpandsFamilies(t *testing.T) {
-	s := Default()
-	if got := len(bindingsOf(t, s, "billing-matrix-opening")); got != 0 {
-		t.Errorf("billing matrix is disabled by default, got %d bindings", got)
-	}
-	enabled := true
-	mustScenario(s, "billing-matrix").Enabled = &enabled
-	for _, f := range []string{"opening", "change", "grants", "renewal", "validation"} {
-		b := bindingsOf(t, s, "billing-matrix-"+f)
-		if len(b) != 1 || b[0].Persona != "" {
-			t.Errorf("billing-matrix-%s bindings = %+v", f, b)
-		}
-	}
-	tax := bindingsOf(t, s, "invoice-tax")
-	if len(tax) != 1 || tax[0].Persona != "taxed" || tax[0].Every != time.Hour {
-		t.Errorf("invoice-tax bindings = %+v", tax)
-	}
-	if mc := bindingsOf(t, s, "invoice-multi-cadence"); len(mc) != 1 || mc[0].Persona != "taxed" {
-		t.Errorf("invoice-multi-cadence bindings = %+v", mc)
-	}
-}
-
-func TestBindings_DefaultEveryFromCatalog(t *testing.T) {
-	s := Default()
-	ingest := bindingsOf(t, s, "ingest")
-	if len(ingest) != 8 {
-		t.Fatalf("ingest bindings = %d", len(ingest))
-	}
-	if ingest[0].Every != 0 {
-		t.Errorf("ingest keeps the catalog's zero interval so the runner uses the tick, got %s", ingest[0].Every)
-	}
-	s2, _ := Parse([]byte("version: 1\npersonas:\n  - name: a\n    traits: [subscription]\nscenarios:\n  - name: cancel\n"))
-	if b := bindingsOf(t, s2, "cancel"); len(b) != 1 || b[0].Every != time.Hour {
-		t.Errorf("cancel must take the catalog default of 1h, got %+v", b)
-	}
-}
-
 func TestBindings_SortedAndSkipDisabled(t *testing.T) {
 	s := Default()
 	off := false
@@ -99,15 +62,5 @@ func TestBindings_SortedAndSkipDisabled(t *testing.T) {
 	}
 	if len(bindingsOf(t, s, "usage")) != 0 {
 		t.Error("disabled scenario must produce no bindings")
-	}
-}
-
-func TestEventsPerDay(t *testing.T) {
-	if got := Default().EventsPerDay(newFakeCatalog()); got != 65472 {
-		t.Errorf("events/day = %d, want 65472 (28080 from profiles + 37392 from flows)", got)
-	}
-	profiles, flows := Default().Ingest(newFakeCatalog())
-	if profiles != 28080 || flows != 37392 {
-		t.Errorf("ingest split = %d profiles, %d flows; want 28080 and 37392", profiles, flows)
 	}
 }

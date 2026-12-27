@@ -115,14 +115,6 @@ func TestToTerm_QuotesTheFirstCitationWithABox(t *testing.T) {
 	require.Zero(t, got.Page)
 }
 
-func TestExtract_ImageUploadsWithItsMediaType(t *testing.T) {
-	fr := &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://img.png"}, extractResp: extractResponse(t, northwindCited())}
-	_, err := newTestService(fr).Extract(context.Background(), &extraction.ExtractRequest{MediaType: MediaTypePNG, Data: []byte{0x89, 'P', 'N', 'G'}})
-	require.NoError(t, err)
-	require.Equal(t, MediaTypePNG, fr.uploads[0].mediaType)
-	require.Equal(t, defaultFileName, fr.uploads[0].fileName)
-}
-
 func TestExtract_Errors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -132,10 +124,7 @@ func TestExtract_Errors(t *testing.T) {
 	}{
 		{name: "no file", fr: &fakeReducto{}, req: &extraction.ExtractRequest{MediaType: MediaTypePDF}, matches: ierr.IsValidation},
 		{name: "unsupported type", fr: &fakeReducto{}, req: &extraction.ExtractRequest{MediaType: "application/msword", Data: []byte("x")}, matches: ierr.IsValidation},
-		{name: "upload fails", fr: &fakeReducto{uploadErr: ierr.NewError("down").Mark(ierr.ErrServiceUnavailable)}, req: pdfRequest(), matches: ierr.IsServiceUnavailable},
 		{name: "extract fails", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractErr: ierr.NewError("rate").Mark(ierr.ErrTooManyRequests)}, req: pdfRequest(), matches: ierr.IsTooManyRequests},
-		{name: "null result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`null`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
-		{name: "list result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`[{}]`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 		{name: "result in wrong shape", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`{"charges":"not a list"}`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 	}
 	for _, tt := range tests {

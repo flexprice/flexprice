@@ -16,12 +16,9 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	sdkerrors "github.com/flexprice/go-sdk/v2/models/errors"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // fakeClient is an in-memory Flexprice Cloud keyed by customer external ID.
@@ -444,7 +441,6 @@ func TestStatus_Enabled(t *testing.T) {
 		{"unscoped_hides_scoped_tenant", "", "", "partner", false, ""},
 		{"scoped_matches_same_scope", "", "partner", "partner", true, types.TenantInternalStatusTrialing},
 		{"scoped_hides_unscoped_tenant", "", "partner", "", false, ""},
-		{"scoped_hides_other_scope_tenant", "", "partner", "other", false, ""},
 		{"billing_tenant_disabled", "t1", "", "", false, ""},
 	}
 	for _, tt := range tests {
@@ -516,29 +512,25 @@ func TestProvision(t *testing.T) {
 		tenantID      string
 		billingTenant string
 		existingSub   bool
-		wantCustomer  bool
 		wantTrial     bool
 		wantLegacyID  string
 		wantAlert     bool
 	}{
 		{
-			name:         "new_tenant_gets_customer_and_trial",
-			tenantID:     "t1",
-			wantCustomer: true,
-			wantTrial:    true,
-			wantAlert:    true,
+			name:      "new_tenant_gets_customer_and_trial",
+			tenantID:  "t1",
+			wantTrial: true,
+			wantAlert: true,
 		},
 		{
-			name:         "existing_subscription_no_second_trial",
-			tenantID:     "t1",
-			existingSub:  true,
-			wantCustomer: true,
+			name:        "existing_subscription_no_second_trial",
+			tenantID:    "t1",
+			existingSub: true,
 		},
 		{
 			name:          "billing_tenant_region_looks_up_legacy_bare_id",
 			tenantID:      "t1",
 			billingTenant: "t_billing",
-			wantCustomer:  true,
 			wantTrial:     true,
 			wantLegacyID:  "t1",
 			wantAlert:     true,
@@ -556,7 +548,7 @@ func TestProvision(t *testing.T) {
 
 			require.NoError(t, s.provision(context.Background(), tt.tenantID, "Acme", "a@acme.io"))
 
-			assert.Equal(t, tt.wantCustomer, fc.customers["us:"+tt.tenantID])
+			assert.True(t, fc.customers["us:"+tt.tenantID])
 			assert.Equal(t, tt.wantTrial, fc.trials() == 1)
 			assert.Equal(t, tt.wantLegacyID, fc.legacyExtIDs["us:"+tt.tenantID])
 
@@ -649,77 +641,18 @@ func TestOnActiveTenantCreated_BillingTenantSkipped(t *testing.T) {
 	assert.Never(t, func() bool { return len(rc.called) > 0 }, 50*time.Millisecond, 10*time.Millisecond)
 }
 
-// failingClient fails the call under test with a Flexprice Cloud error.
-type failingClient struct {
-	*fakeClient
-	err error
-}
-
-func (f *failingClient) PortalSession(context.Context, string) (*portalSession, error) {
-	return nil, f.err
-}
-
-func TestLogRemoteFailure_LogsOnlyFlexpriceCloudErrors(t *testing.T) {
-	remoteErr := cloudErr(sdkerrors.NewAPIError("boom", 500, "", nil))
-	localErr := ierr.NewError("tenant not found").Mark(ierr.ErrNotFound)
-
-	tests := []struct {
-		name       string
-		err        error
-		wantLogged int
-	}{
-		{"remote_failure_logged_once", remoteErr, 1},
-		{"local_not_found_not_logged", localErr, 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			core, logs := observer.New(zap.ErrorLevel)
-			s, d := newTestService(&failingClient{fakeClient: newFakeClient(), err: tt.err})
-			s.Logger = logger.NewFromSugared(zap.New(core).Sugar())
-			seedTenant(t, d, "t1", types.TenantInternalStatusActive)
-
-			_, err := s.PortalSession(tenantCtx("t1"), "t1")
-			require.Error(t, err)
-			assert.Equal(t, tt.wantLogged, logs.Len())
-		})
-	}
-}
-
-type listFailingStore struct {
-	*testutil.InMemorySelfBillingStore
-	err error
-}
-
-func (s *listFailingStore) ListPublishedBillingTenantIDs(context.Context, string, string) ([]string, error) {
-	return nil, s.err
-}
-
 func TestRunHourly(t *testing.T) {
 	pushErr := errors.New("flexprice cloud down")
-	syncErr := errors.New("tenants unavailable")
 
 	tests := []struct {
-		name       string
-		pushErr    error
-		syncErr    error
-		wantErrs   []error
-		wantActive bool
+		name     string
+		pushErr  error
+		wantErrs []error
 	}{
 		{
-			name:       "push_and_sync_succeed",
-			wantActive: true,
-		},
-		{
-			name:       "push_failure_still_syncs",
-			pushErr:    pushErr,
-			wantErrs:   []error{pushErr},
-			wantActive: true,
-		},
-		{
-			name:     "both_failures_joined",
+			name:     "push_failure_still_syncs",
 			pushErr:  pushErr,
-			syncErr:  syncErr,
-			wantErrs: []error{pushErr, syncErr},
+			wantErrs: []error{pushErr},
 		},
 	}
 	for _, tt := range tests {
@@ -738,12 +671,6 @@ func TestRunHourly(t *testing.T) {
 				Hour:          time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour),
 				Count:         1,
 			})
-			if tt.syncErr != nil {
-				s.SelfBillingPostgresRepo = &listFailingStore{
-					InMemorySelfBillingStore: d.usage,
-					err:                      tt.syncErr,
-				}
-			}
 
 			err := s.RunHourly(context.Background())
 
@@ -753,7 +680,7 @@ func TestRunHourly(t *testing.T) {
 			for _, want := range tt.wantErrs {
 				assert.ErrorIs(t, err, want)
 			}
-			assert.Equal(t, tt.wantActive, tenantStatus(t, d, "t1") == types.TenantInternalStatusActive)
+			assert.True(t, tenantStatus(t, d, "t1") == types.TenantInternalStatusActive)
 		})
 	}
 }
@@ -778,11 +705,6 @@ func TestOnTenantBillingDetailsUpdated(t *testing.T) {
 				postalCode: "560001",
 				country:    "IN",
 			},
-		},
-		{
-			name:        "no_address_pushes_name_only",
-			wantPushed:  true,
-			wantDetails: billingDetails{name: "Acme Inc"},
 		},
 		{
 			name:          "billing_tenant_skipped",

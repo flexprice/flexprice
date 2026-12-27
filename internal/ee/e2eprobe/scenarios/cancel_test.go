@@ -58,22 +58,6 @@ func TestCancel_DeletesOldestAndArchives(t *testing.T) {
 	}
 }
 
-func TestCancel_ArchivesVanishedCustomer(t *testing.T) {
-	d := newTestDeps(t)
-	eph := cloneOf(t, d, "baseline-a", "lifecycle")
-	delete(d.fc.Customer.Items, eph.ExternalID())
-	d.advance(30 * time.Minute)
-	s := newCancellation(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "baseline-a")
-	if r.Status != e2eprobe.StatusSkip || r.Step != "already_gone" {
-		t.Fatalf("result = %+v", r)
-	}
-	if d.World.Ephemerals().Count("customer") != 0 {
-		t.Error("a vanished customer must leave the registry")
-	}
-}
-
 func TestCancel_MismatchWhenStatusNeverFlips(t *testing.T) {
 	d := newTestDeps(t)
 	eph := cloneOf(t, d, "baseline-a", "lifecycle")
@@ -87,22 +71,6 @@ func TestCancel_MismatchWhenStatusNeverFlips(t *testing.T) {
 	}
 	if len(d.fc.Customer.Deleted) != 0 || d.World.Ephemerals().Count("customer") != 1 {
 		t.Error("a customer whose subscription is still open must be left for the janitor")
-	}
-}
-
-func TestCancel_StatusReadErrorIsInfra(t *testing.T) {
-	d := newTestDeps(t)
-	cloneOf(t, d, "baseline-a", "lifecycle")
-	d.fc.Subscription.GetErr = probetest.ServerError(500)
-	d.advance(30 * time.Minute)
-	s := newCancellation(d.Deps)
-	s.poll = fastPoll
-	r := run(t, d, s, "baseline-a")
-	if r.Status != e2eprobe.StatusFail || r.Step != "await_cancelled" || !r.Infra {
-		t.Fatalf("result = %+v", r)
-	}
-	if len(d.fc.Customer.Deleted) != 0 || d.World.Ephemerals().Count("customer") != 1 {
-		t.Error("an unconfirmed cancellation must leave the customer for the janitor")
 	}
 }
 

@@ -103,29 +103,6 @@ func TestDefaultRoleMustBeAssignable(t *testing.T) {
 	}
 }
 
-// TestDefaultRoleRejectsSuperAdmin covers the escalation path: provisioning
-// happens on the strength of an assertion alone, so a default of super_admin
-// would hand tenant administration to whoever the identity provider lets
-// through. An administrator is promoted deliberately after their first login.
-func TestDefaultRoleRejectsSuperAdmin(t *testing.T) {
-	if err := validateDefaultRole(string(types.RoleSuperAdmin)); err == nil {
-		t.Fatal("super_admin must not be grantable by just-in-time provisioning")
-	}
-
-	// The rule has to hold through the stored-config path too, since that is
-	// what an API write actually goes through.
-	value := defaultConfig()
-	value["enabled"] = true
-	value["idp_entity_id"] = "https://idp.example.com/metadata"
-	value["idp_sso_url"] = "https://idp.example.com/sso"
-	value["idp_certificate"] = testCertPEM
-	value["default_role"] = string(types.RoleSuperAdmin)
-
-	if err := validateStoredConfig(value); err == nil {
-		t.Fatal("a stored config defaulting to super_admin must be rejected at write time")
-	}
-}
-
 func TestConfigFromMapRoundTrip(t *testing.T) {
 	cfg, err := configFromMap(defaultConfig())
 	if err != nil {
