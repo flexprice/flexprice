@@ -264,32 +264,25 @@ func (s *reminderService) redate(ctx context.Context, inv *invoice.Invoice, p *p
 const brokenPromiseBatch = 200
 
 // sweepBrokenPromises marks active promises whose grace ended broken (grace_expired) and releases the reminders they
-// held. Documented cross-tenant job: the listing spans tenants (PromiseFilter.AcrossTenants), every follow-up runs
-// scoped to the promise's tenant and environment. The dispatch guard reads grace_until, so this only keeps states
-// and the queue current. Each promise is settled in its own transaction under the conversation lock and invoice row.
-func sweepBrokenPromises(ctx context.Context, p ServiceParams) error {
+// held. Documented cross-tenant job: the listing spans tenants (PromiseFilter.AcrossTenants), then each promise is
+// settled scoped to its own tenant and environment, in its own transaction. The dispatch guard reads grace_until, so
+// this only keeps states and the queue current; a failure is logged and retried by the next dispatch run.
+func (s *reminderService) sweepBrokenPromises(ctx context.Context) {
 	now := clock.Now()
-	filter := &types.PromiseFilter{
-		QueryFilter: types.NewDefaultQueryFilter(), States: []types.PromiseState{types.PromiseStateActive},
-		GraceEndedBefore: &now, AcrossTenants: true,
-	}
-	filter.Limit = lo.ToPtr(brokenPromiseBatch)
-	expired, err := p.PromiseRepo.List(ctx, filter)
+	expired, err := s.PromiseRepo.List(types.WithForceWriter(ctx), &types.PromiseFilter{
+		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(brokenPromiseBatch), Sort: lo.ToPtr("grace_until"), Order: lo.ToPtr(types.OrderAsc)},
+		States:      []types.PromiseState{types.PromiseStateActive}, GraceEndedBefore: &now, AcrossTenants: true,
+	})
 	if err != nil {
-		return err
+		s.Logger.Error(ctx, "could not list expired promises", "error", err)
+		return
 	}
-	svc := &reminderService{ServiceParams: p}
-	var firstErr error
 	for _, e := range expired {
 		scoped := types.SetEnvironmentID(types.SetTenantID(ctx, e.TenantID), e.EnvironmentID)
-		if err := svc.breakPromise(scoped, e.InvoiceID, e.ID, now); err != nil {
-			p.Logger.Error(scoped, "could not mark an expired promise broken", "error", err, "promise_id", e.ID)
-			if firstErr == nil {
-				firstErr = err
-			}
+		if err := s.breakPromise(scoped, e.InvoiceID, e.ID, now); err != nil {
+			s.Logger.Error(scoped, "could not mark an expired promise broken", "error", err, "promise_id", e.ID)
 		}
 	}
-	return firstErr
 }
 
 // breakPromise marks the promise id broken once its grace ended at now, and releases the reminder it held.

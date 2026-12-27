@@ -87,6 +87,14 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 			_, err := f.svc.BulkUpdateReminders(ctx, bulkStatus(types.ReminderStatusApproved, []string{"a1"}))
 			return err
 		},
+		"triage": func() error {
+			_, err := f.svc.TriageReply(ctx, "a1", &dto.TriageReplyRequest{SuggestionID: "sug_1", Decision: types.ReplyTriageAccept})
+			return err
+		},
+		"update promise": func() error {
+			_, err := f.svc.UpdatePromise(ctx, "prm_1", &dto.UpdatePromiseRequest{Cancel: true})
+			return err
+		},
 	}
 
 	f.setCollections(t, ctx, false)
