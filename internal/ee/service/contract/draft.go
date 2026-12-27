@@ -58,28 +58,6 @@ func (c *contractIngestService) GetReviewValidations(ctx context.Context, contra
 	return &dto.ContractValidationsResponse{Validations: validations}, nil
 }
 
-func (c *contractIngestService) CompleteReview(ctx context.Context, contractID string) (*dto.ContractResponse, error) {
-	ctx = types.WithForceWriter(ctx)
-	contract, out, doc, err := c.loadReview(ctx, contractID)
-	if err != nil {
-		return nil, err
-	}
-	req, validations, err := c.buildDraft(ctx, contract, out, doc)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.canCompleteDraft(ctx, contract, req); err != nil {
-		return nil, err
-	}
-	if len(validations) > 0 {
-		return nil, ierr.NewError("contract review is not finished").
-			WithHint("Fix what is left on the review before creating the contract").
-			WithReportableDetails(map[string]any{"validations": validations}).
-			Mark(ierr.ErrValidation)
-	}
-	return c.CompleteDraft(ctx, contractID, req)
-}
-
 // buildDraft turns the saved review into the request that creates its contract, and lists what stops it. The request
 // is complete only when the list is empty.
 func (c *contractIngestService) buildDraft(ctx context.Context, contract *domainContract.Contract, out *extraction.Extraction, doc *reviewDoc) (*dto.CompleteDraftRequest, []dto.ContractValidation, error) {
@@ -512,6 +490,10 @@ func (c *contractIngestService) unsureValues(r *extraction.Result, doc *reviewDo
 			return
 		}
 		if strings.HasPrefix(path, customerPrefix) && !newCustomer {
+			return
+		}
+		// Ferry judges the type from the whole file, so there is no printed value to confirm it against.
+		if path == contractTypePath {
 			return
 		}
 		listed := lo.SomeBy(found, func(v dto.ContractValidation) bool { return v.Stage == stage && v.Path == path })

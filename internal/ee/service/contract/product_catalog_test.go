@@ -22,7 +22,6 @@ type storeProductService struct {
 	interfaces.ProductService
 	store   *testutil.InMemoryProductStore
 	listErr error
-	listed  []*productRepo.Filter
 }
 
 func (s *storeProductService) GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error) {
@@ -34,7 +33,6 @@ func (s *storeProductService) GetProduct(ctx context.Context, id string) (*dto.P
 }
 
 func (s *storeProductService) GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error) {
-	s.listed = append(s.listed, filter)
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
@@ -117,6 +115,12 @@ func TestGetReview_ProductMatches(t *testing.T) {
 	require.Equal(t, "prod_api_overage", got.ProductMatches["charges[1]"].Candidates[0].ProductID)
 	require.Equal(t, types.ContractProductMatchNew, got.ProductMatches["charges[2]"].Status, "an archived product is not suggested")
 	require.Equal(t, map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform, "charges[2]": newImplementation}, got.Products, "a possible match is not chosen")
+
+	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
+		WithID("prod_platform_new").WithName("Platform Fee").WithStatus(types.StatusPublished).Build()))
+	got, err = f.svc.GetReview(ctx, id)
+	require.NoError(t, err)
+	require.NotContains(t, got.Products, "charges[0]", "a second product with the name leaves the choice to the reviewer")
 }
 
 func TestSaveReviewStep_ProductDecisions(t *testing.T) {

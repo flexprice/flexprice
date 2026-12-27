@@ -270,18 +270,17 @@ func (c *contractIngestService) applyMatches(extracted *extraction.Result, doc *
 		}
 	}
 
-	for i, ch := range extracted.Charges {
+	for i := range extracted.Charges {
 		path := c.catalog.chargePath(i)
 		_, decided := doc.Products[path]
 		_, renamed := doc.Values[path+"."+nameField]
 		if decided || renamed || c.isRemoved(doc, path) {
 			continue
 		}
-		productID := lo.CoalesceOrEmpty(ch.ProductID, matches[path].ProductID)
-		switch {
-		case productID != "":
-			doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: productID}
-		case matches[path].Status == types.ContractProductMatchNew:
+		switch match := matches[path]; match.Status {
+		case types.ContractProductMatchMatched:
+			doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: match.ProductID}
+		case types.ContractProductMatchNew:
 			doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceNew}
 		}
 	}

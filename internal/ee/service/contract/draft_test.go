@@ -447,23 +447,23 @@ func TestGetReviewValidations(t *testing.T) {
 			want: []string{"overview invalid billing.currency", "products invalid charges[2]", "invoicing invalid billing.payment_terms", "revenue invalid contract_value"},
 		},
 		{
-			name: "unsure values come in stage order and only for billed charges",
+			name: "unsure values come in stage order, without the contract type and only for billed charges",
 			extracted: func(r *extraction.Result) {
 				r.Charges[0].BillingPeriod.Confidence = 60
 				r.Charges[0].Name.Confidence = 60
 				r.Charges[1].BillingPeriod.Confidence = 60
-				r.ContractType.Confidence = 60
+				r.ContractType.Confidence, r.Term.EffectiveDate.Confidence = 88, 88
 				r.Term.NoticeDays.Confidence = 60
 			},
-			want: []string{"overview needs_review contract_type", "products needs_review charges[0].name", "invoicing needs_review charges[0].billing_period"},
+			want: []string{"overview needs_review term.effective_date", "products needs_review charges[0].name", "invoicing needs_review charges[0].billing_period"},
 		},
 		{
 			name: "unsure values confirmed or edited",
 			extracted: func(r *extraction.Result) {
 				r.Charges[0].Name.Confidence = 60
-				r.ContractType.Confidence = 60
+				r.Term.EffectiveDate.Confidence = 60
 			},
-			saves: []reviewSave{confirm(types.ContractReviewStepOverview, "contract_type"), values(types.ContractReviewStepProducts, map[string]string{"charges[0].name": "Platform"})},
+			saves: []reviewSave{confirm(types.ContractReviewStepOverview, "term.effective_date"), values(types.ContractReviewStepProducts, map[string]string{"charges[0].name": "Platform"})},
 		},
 	}
 	for _, tt := range tests {
@@ -615,19 +615,6 @@ func TestGetReviewValidations_Errors(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.svc.GetReviewValidations(ctx, c.ID())
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
-}
-
-func TestGetReviewValidations_ProductReads(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	id := readyReview(ctx, t, f, nil)
-
-	f.products.listed = nil
-	require.Empty(t, validationsOf(ctx, t, f, id))
-	require.Len(t, f.products.listed, 4, "the catalog, then the chosen products")
-	require.Equal(t, []string{"prod_platform"}, f.products.listed[1].ProductIDs)
-	require.Equal(t, []string{"implementation_fee"}, f.products.listed[2].LookupKeys)
-	require.Equal(t, []string{"Implementation Fee"}, f.products.listed[3].Filters[0].Value.Array)
 }
 
 func TestBuildDraft_CustomerTermAndProducts(t *testing.T) {
@@ -823,12 +810,12 @@ func creatableReview(ctx context.Context, t *testing.T) (*ingestFixture, *fakeSu
 	return f, subs, pobs, id
 }
 
-func TestCompleteReview(t *testing.T) {
+func TestCompleteDraft_FromTheReview(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f, subs, pobs, id := creatableReview(ctx, t)
 	want := draftOf(ctx, t, f, id)
 
-	resp, err := f.svc.CompleteReview(ctx, id)
+	resp, err := f.svc.CompleteDraft(ctx, id, nil)
 	require.NoError(t, err)
 	require.Equal(t, "cust_nw", resp.CustomerID)
 	require.Equal(t, "196000", resp.ContractValue.String())
@@ -845,12 +832,12 @@ func TestCompleteReview(t *testing.T) {
 	}
 	require.Equal(t, "196000", allocated.String())
 
-	_, err = f.svc.CompleteReview(ctx, id)
+	_, err = f.svc.CompleteDraft(ctx, id, nil)
 	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 	require.Len(t, subs.created, 1, "a second call creates nothing")
 }
 
-func TestCompleteReview_RefusesWhileValidationsAreLeft(t *testing.T) {
+func TestCompleteDraft_RefusesTheReviewWhileValidationsAreLeft(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f, subs, _, id := creatableReview(ctx, t)
 	archived, err := f.customers.Get(ctx, "cust_nw")
@@ -861,7 +848,7 @@ func TestCompleteReview_RefusesWhileValidationsAreLeft(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, left.Validations, 1)
 
-	_, refused := f.svc.CompleteReview(ctx, id)
+	_, refused := f.svc.CompleteDraft(ctx, id, nil)
 	require.True(t, ierr.IsValidation(refused), "got %v", refused)
 	want, err := json.Marshal(left.Validations)
 	require.NoError(t, err)

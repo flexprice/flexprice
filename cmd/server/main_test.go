@@ -140,7 +140,6 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() interfaces.CustomerService { return nil },
 			func() interfaces.ProductService { return nil },
 			func() interfaces.PlanService { return nil },
-			func() contractsvc.BillingService { return nil },
 			func() interfaces.SubscriptionService { return nil },
 			func() postgres.IClient { return nil },
 			func() pobsvc.PerformanceObligationService { return nil },

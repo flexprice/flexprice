@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -130,6 +129,8 @@ func TestGetReviewSchedules(t *testing.T) {
 		{name: "no start", charges: caribou, change: func(r *extraction.Result) { r.Term.EffectiveDate = term("") }, totals: "0/0"},
 		{name: "no currency", charges: caribou, change: func(r *extraction.Result) { r.Billing.Currency = term("") }, totals: "0/0"},
 		{name: "no price", charges: []extraction.Charge{yearly("Platform", "", "MONTHLY", "advance")}, totals: "0/0"},
+		{name: "a price without its period", charges: []extraction.Charge{yearly("Platform", "1200", "MONTHLY", "advance")},
+			change: func(r *extraction.Result) { r.Charges[0].AmountPeriod = term("") }, totals: "0/0"},
 		{name: "a frequency longer than the term", charges: []extraction.Charge{yearly("Platform", "12000", "ANNUAL", "advance")},
 			change: func(r *extraction.Result) { r.Term.TermMonths = term("6") }, totals: "0/0"},
 	}
@@ -153,9 +154,8 @@ func TestGetReviewSchedules(t *testing.T) {
 					WithAmortizationMethod(tt.amortization).WithStatus(types.StatusPublished).Build()))
 			}
 			pobs := pobsvc.NewPerformanceObligationService(pobStore, contracts, nil, nil, nil, nil, nil, testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()))
-			billing := service.NewBillingService(service.ServiceParams{Logger: logger.NewNoopLogger()})
 			ingest := contractsvc.NewContractIngestService(contracts, nil, nil, contractsvc.NewContractService(contracts), pobs, nil, nil, nil, nil,
-				testutil.NewStoreCustomerService(customers), noProducts{}, nil, billing, nil, logger.NewNoopLogger())
+				testutil.NewStoreCustomerService(customers), noProducts{}, nil, nil, logger.NewNoopLogger())
 			if tt.timezone != "" {
 				require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Name: "Harbor", Timezone: tt.timezone, EnvironmentID: "env_schedules", BaseModel: types.GetDefaultBaseModel(ctx)}))
 				_, err := ingest.SaveReviewStep(ctx, c.ID(), types.ContractReviewStepOverview, &dto.SaveContractReviewRequest{

@@ -432,7 +432,6 @@ func NewRouter(
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
 			contract.GET("/:id/validations", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractValidations)
 			contract.GET("/:id/schedules", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractSchedules)
-			contract.POST("/:id/review/complete", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteContractReview)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}

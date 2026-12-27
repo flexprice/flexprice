@@ -55,9 +55,8 @@ type ContractIngestService interface {
 	GetReviewValidations(ctx context.Context, contractID string) (*dto.ContractValidationsResponse, error)
 	// GetReviewSchedules returns what the reviewed contract will invoice, recognize and add to ARR once it is created.
 	GetReviewSchedules(ctx context.Context, contractID string) (*dto.ContractSchedulesResponse, error)
-	// CompleteReview creates and activates the contract from its saved review.
-	CompleteReview(ctx context.Context, contractID string) (*dto.ContractResponse, error)
 	// CompleteDraft attaches a draft subscription and draft POBs to the draft contract, and activates the subscription when asked.
+	// Without a request it builds one from the saved review, and activates.
 	CompleteDraft(ctx context.Context, contractID string, req *dto.CompleteDraftRequest) (*dto.ContractResponse, error)
 	// Activate starts a completed draft contract's subscriptions on the term start; the contract and its POBs follow them.
 	Activate(ctx context.Context, contractID string, req *dto.ActivateContractRequest) (*dto.ContractResponse, error)
@@ -72,12 +71,6 @@ type WorkflowStarter interface {
 	ExecuteWorkflow(ctx context.Context, workflowType types.TemporalWorkflowType, params interface{}) (models.WorkflowRun, error)
 }
 
-// BillingService is the part of billing the review's schedules use; the billing package imports this one.
-type BillingService interface {
-	ClassifyLineItems(params *dto.ClassifyLineItemsParams) *dto.LineItemClassification
-	CalculateFixedCharges(ctx context.Context, params *dto.CalculateFixedChargesParams) (*dto.CalculateFixedChargesResult, error)
-}
-
 type contractIngestService struct {
 	contracts       contractRepo.Repository
 	db              postgres.IClient
@@ -87,7 +80,6 @@ type contractIngestService struct {
 	customers       interfaces.CustomerService
 	products        interfaces.ProductService
 	plans           interfaces.PlanService
-	billing         BillingService
 	storage         storage.Resolver
 	extractor       extraction.ExtractionServiceInterface
 	matcher         suggestion.SuggestionService[*customersuggestion.CustomerRequest]
@@ -112,7 +104,6 @@ func NewContractIngestService(
 	customers interfaces.CustomerService,
 	products interfaces.ProductService,
 	plans interfaces.PlanService,
-	billing BillingService,
 	cfg *config.Configuration,
 	logger *logger.Logger,
 ) ContractIngestService {
@@ -125,7 +116,6 @@ func NewContractIngestService(
 		customers:       customers,
 		products:        products,
 		plans:           plans,
-		billing:         billing,
 		storage:         storageResolver,
 		extractor:       extractor,
 		matcher:         matcher,
@@ -278,12 +268,6 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 		return err
 	}
 
-	matches := c.productMatches(ctx, contractID, out.Result.Charges)
-	for i := range out.Result.Charges {
-		if match := matches[c.catalog.chargePath(i)]; match.Status == types.ContractProductMatchMatched {
-			out.Result.Charges[i].ProductID = match.ProductID
-		}
-	}
 	out.Result.CustomerMatch = c.initialMatch()
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -402,6 +386,13 @@ func (c *contractIngestService) uploadFileName(name string) string {
 }
 
 func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID string, req *dto.CompleteDraftRequest) (*dto.ContractResponse, error) {
+	if req == nil {
+		var err error
+		req, err = c.reviewedDraft(ctx, contractID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -447,9 +438,24 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			lineItems = append(lineItems, items...)
 		}
 
-		subReq, err := subscriptionRequest(req, customerID, lineItems)
+		period, periodCount, err := subscriptionCadence(lineItems)
 		if err != nil {
 			return err
+		}
+
+		subReq := dto.CreateSubscriptionRequest{
+			CustomerID:         customerID,
+			PlanID:             req.PlanID,
+			Currency:           req.Currency,
+			StartDate:          req.TermStart,
+			EndDate:            lo.ToPtr(req.TermEnd),
+			BillingPeriod:      period,
+			BillingPeriodCount: periodCount,
+			BillingCycle:       types.BillingCycleAnniversary,
+			SubscriptionStatus: types.SubscriptionStatusDraft,
+			LineItems:          lineItems,
+			PaymentTermsType:   req.PaymentTermsType,
+			PaymentTermsDays:   req.PaymentTermsDays,
 		}
 		if subReq.PlanID == "" {
 			subReq.PlanID, err = c.contractPlanID(ctx)
@@ -506,6 +512,29 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 		}
 	}
 	return c.contractService.GetContract(ctx, contractID)
+}
+
+// reviewedDraft is the saved review as a request, refused while anything stops the contract from being created.
+func (c *contractIngestService) reviewedDraft(ctx context.Context, contractID string) (*dto.CompleteDraftRequest, error) {
+	ctx = types.WithForceWriter(ctx)
+	contract, out, doc, err := c.loadReview(ctx, contractID)
+	if err != nil {
+		return nil, err
+	}
+	req, validations, err := c.buildDraft(ctx, contract, out, doc)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.canCompleteDraft(ctx, contract, req); err != nil {
+		return nil, err
+	}
+	if len(validations) > 0 {
+		return nil, ierr.NewError("contract review is not finished").
+			WithHint("Fix what is left on the review before creating the contract").
+			WithReportableDetails(map[string]any{"validations": validations}).
+			Mark(ierr.ErrValidation)
+	}
+	return req, nil
 }
 
 // learnCustomer remembers the extracted legal name of a completed contract as an alias of the customer the person
@@ -1016,27 +1045,6 @@ func recurringTerm(req *dto.CompleteDraftRequest, charge dto.CreateContractCharg
 	item.StartDate = lo.ToPtr(start)
 	item.EndDate = lo.ToPtr(end)
 	return last - first, nil
-}
-
-func subscriptionRequest(req *dto.CompleteDraftRequest, customerID string, lineItems []dto.CreateSubscriptionLineItemRequest) (dto.CreateSubscriptionRequest, error) {
-	period, periodCount, err := subscriptionCadence(lineItems)
-	if err != nil {
-		return dto.CreateSubscriptionRequest{}, err
-	}
-	return dto.CreateSubscriptionRequest{
-		CustomerID:         customerID,
-		PlanID:             req.PlanID,
-		Currency:           req.Currency,
-		StartDate:          req.TermStart,
-		EndDate:            lo.ToPtr(req.TermEnd),
-		BillingPeriod:      period,
-		BillingPeriodCount: periodCount,
-		BillingCycle:       types.BillingCycleAnniversary,
-		SubscriptionStatus: types.SubscriptionStatusDraft,
-		LineItems:          lineItems,
-		PaymentTermsType:   req.PaymentTermsType,
-		PaymentTermsDays:   req.PaymentTermsDays,
-	}, nil
 }
 
 // subscriptionCadence is the shortest price frequency, which every other must be a multiple of; monthly when all

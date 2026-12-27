@@ -2,26 +2,21 @@ package contract
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	domainRevrec "github.com/flexprice/flexprice/internal/domain/revrec"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
-	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
-const (
-	monthLayout = "2006-01"
-	// sourceKey is the metadata key that holds an unsaved line item's charge path.
-	sourceKey = "source"
-)
+const monthLayout = "2006-01"
 
 func (c *contractIngestService) GetReviewSchedules(ctx context.Context, contractID string) (*dto.ContractSchedulesResponse, error) {
 	ctx = types.WithForceWriter(ctx)
@@ -46,67 +41,47 @@ func (c *contractIngestService) GetReviewSchedules(ctx context.Context, contract
 	}
 	var sources []string
 	for i, ch := range reviewed.Charges {
-		if c.isBillable(ch) {
-			sources = append(sources, c.catalog.chargePath(i))
+		if !c.isBillable(ch) {
+			continue
 		}
+		// A recurring price has no total until what it covers is chosen.
+		if !c.billsOnce(ch) && types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value)) == 0 {
+			return resp, nil
+		}
+		sources = append(sources, c.catalog.chargePath(i))
 	}
 
-	sub, err := draftSubscription(ctx, req, sources)
-	if ierr.IsValidation(err) {
-		return resp, nil
+	invoices := map[string]*dto.ContractScheduleInvoice{}
+	var items []dto.CreateSubscriptionLineItemRequest
+	for i, charge := range req.Charges {
+		chargeItems, err := chargeLineItems(req, i, charge, charge.ProductID)
+		if ierr.IsValidation(err) {
+			return resp, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range chargeItems {
+			if err := addInvoiceLines(invoices, req, item, sources[i]); err != nil {
+				return nil, err
+			}
+		}
+		items = append(items, chargeItems...)
 	}
-	if err != nil {
-		return nil, err
+	for _, inv := range invoices {
+		// Billing skips an invoice that comes to 0.
+		if !inv.Total.IsZero() {
+			resp.Invoices = append(resp.Invoices, inv)
+		}
 	}
+	sort.Slice(resp.Invoices, func(i, j int) bool { return resp.Invoices[i].Date < resp.Invoices[j].Date })
+
 	pobs, err := c.draftPOBs(ctx, contract, req, sources, validations)
 	if err != nil {
 		return nil, err
 	}
-	resp.Invoices, err = c.draftInvoices(ctx, sub)
-	if err != nil {
-		return nil, err
-	}
-
-	addScheduleMonths(resp, sub, pobs)
+	addScheduleMonths(resp, req, items, pobs)
 	return resp, nil
-}
-
-// draftSubscription is the unsaved subscription, with its line items and prices, that the request would create.
-func draftSubscription(ctx context.Context, req *dto.CompleteDraftRequest, sources []string) (*subscription.Subscription, error) {
-	var lineItems []dto.CreateSubscriptionLineItemRequest
-	for i, charge := range req.Charges {
-		charge.Metadata = map[string]string{sourceKey: sources[i]}
-		items, err := chargeLineItems(req, i, charge, charge.ProductID)
-		if err != nil {
-			return nil, err
-		}
-		lineItems = append(lineItems, items...)
-	}
-
-	subReq, err := subscriptionRequest(req, req.CustomerID, lineItems)
-	if err != nil {
-		return nil, err
-	}
-	subReq.ApplyDefaults()
-	subReq.Timezone = req.Timezone
-	sub := subReq.ToSubscription(ctx)
-
-	for _, item := range lineItems {
-		priceReq := item.Price.ToCreatePriceRequest(sub)
-		price, err := priceReq.ToPrice(ctx)
-		if err != nil {
-			return nil, err
-		}
-		item.PriceID = price.ID
-		line := item.ToSubscriptionLineItem(ctx, dto.LineItemParams{
-			Subscription: &dto.SubscriptionResponse{Subscription: sub},
-			Price:        &dto.PriceResponse{Price: price},
-			EntityType:   types.SubscriptionLineItemEntityTypeSubscription,
-		})
-		line.Price = price
-		sub.LineItems = append(sub.LineItems, line)
-	}
-	return sub, nil
 }
 
 // draftPOBs are the unsaved POBs by charge path, without the ones whose revenue is invalid.
@@ -136,81 +111,67 @@ func (c *contractIngestService) draftPOBs(ctx context.Context, contract *domainC
 	return pobs, nil
 }
 
-// draftInvoices puts each period's advance charges on the invoice at its start and its arrears on the one at its end.
-func (c *contractIngestService) draftInvoices(ctx context.Context, sub *subscription.Subscription) ([]*dto.ContractScheduleInvoice, error) {
-	periods, err := types.CalculateBillingPeriods(&types.CalculateBillingPeriodsParams{
-		InitialPeriodStart: sub.StartDate,
-		EndDate:            sub.EndDate,
-		Anchor:             sub.BillingAnchor,
-		PeriodCount:        sub.BillingPeriodCount,
-		BillingPeriod:      sub.BillingPeriod,
-		Timezone:           sub.Timezone,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	loc := types.LoadTimezone(sub.Timezone)
-	invoices := []*dto.ContractScheduleInvoice{{Date: utils.LocalDay(sub.StartDate, loc).Format(dateLayout)}}
-	for i, period := range periods {
-		invoices = append(invoices, &dto.ContractScheduleInvoice{Date: utils.LocalDay(period.End, loc).Format(dateLayout)})
-		items := c.billing.ClassifyLineItems(&dto.ClassifyLineItemsParams{Subscription: sub, CurrentPeriodStart: period.Start, CurrentPeriodEnd: period.End})
-
-		if err := c.addScheduleLines(ctx, invoices[i], sub, items.CurrentPeriodAdvance, period); err != nil {
-			return nil, err
-		}
-		if err := c.addScheduleLines(ctx, invoices[i+1], sub, items.CurrentPeriodArrear, period); err != nil {
-			return nil, err
+// addInvoiceLines adds the item's lines to the invoices, by date: in advance at the start of each of its periods, in
+// arrears at the end. A review's periods are always whole, so every line is the full price.
+func addInvoiceLines(invoices map[string]*dto.ContractScheduleInvoice, req *dto.CompleteDraftRequest, item dto.CreateSubscriptionLineItemRequest, source string) error {
+	price := item.Price
+	periods := []types.Period{{Start: *item.StartDate, End: item.StartDate.AddDate(0, 0, 1)}}
+	if price.BillingPeriod != types.BILLING_PERIOD_ONETIME {
+		var err error
+		periods, err = types.CalculateBillingPeriods(&types.CalculateBillingPeriodsParams{
+			InitialPeriodStart: *item.StartDate,
+			EndDate:            item.EndDate,
+			Anchor:             *req.TermStart,
+			PeriodCount:        price.BillingPeriodCount,
+			BillingPeriod:      price.BillingPeriod,
+			Timezone:           req.Timezone,
+		})
+		if err != nil {
+			return err
 		}
 	}
 
-	// Billing skips an invoice that comes to 0.
-	return lo.Reject(invoices, func(inv *dto.ContractScheduleInvoice, _ int) bool { return inv.Total.IsZero() }), nil
-}
-
-func (c *contractIngestService) addScheduleLines(ctx context.Context, inv *dto.ContractScheduleInvoice, sub *subscription.Subscription, items []*subscription.SubscriptionLineItem, period types.Period) error {
-	billed := *sub
-	billed.LineItems = items
-	charges, err := c.billing.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{Subscription: &billed, PeriodStart: period.Start, PeriodEnd: period.End})
-	if err != nil {
-		return err
-	}
-
-	sources := map[string]string{}
-	for _, item := range items {
-		sources[item.ID] = item.Metadata[sourceKey]
-	}
-	loc := types.LoadTimezone(sub.Timezone)
-	for _, line := range charges.LineItems {
+	loc := types.LoadTimezone(req.Timezone)
+	amount := types.RoundToCurrencyPrecision(*price.Amount, req.Currency)
+	for _, period := range periods {
+		billedOn := period.Start
+		if price.InvoiceCadence == types.InvoiceCadenceArrear {
+			billedOn = period.End
+		}
+		date := utils.LocalDay(billedOn, loc).Format(dateLayout)
+		if invoices[date] == nil {
+			invoices[date] = &dto.ContractScheduleInvoice{Date: date}
+		}
+		inv := invoices[date]
+		inv.Total = inv.Total.Add(amount)
 		inv.Lines = append(inv.Lines, dto.ContractScheduleLine{
-			Source:      sources[lo.FromPtr(line.SubscriptionLineItemID)],
-			PeriodStart: utils.LocalDay(*line.PeriodStart, loc).Format(dateLayout),
-			PeriodEnd:   utils.LocalDay(line.PeriodEnd.Add(-time.Second), loc).Format(dateLayout),
-			Amount:      line.Amount,
+			Source:      source,
+			PeriodStart: utils.LocalDay(period.Start, loc).Format(dateLayout),
+			PeriodEnd:   utils.LocalDay(period.End, loc).AddDate(0, 0, -1).Format(dateLayout),
+			Amount:      amount,
 		})
 	}
-	inv.Total = inv.Total.Add(charges.TotalAmount)
 	return nil
 }
 
 // addScheduleMonths fills the months and totals, from the term's first month to its last or the last invoice's.
-func addScheduleMonths(resp *dto.ContractSchedulesResponse, sub *subscription.Subscription, pobs map[string]*domainPOB.PerformanceObligation) {
-	loc := types.LoadTimezone(sub.Timezone)
-	lastDay := utils.LocalDay(*sub.EndDate, loc).AddDate(0, 0, -1)
+func addScheduleMonths(resp *dto.ContractSchedulesResponse, req *dto.CompleteDraftRequest, items []dto.CreateSubscriptionLineItemRequest, pobs map[string]*domainPOB.PerformanceObligation) {
+	loc := types.LoadTimezone(req.Timezone)
+	lastDay := utils.LocalDay(req.TermEnd, loc).AddDate(0, 0, -1)
 	if n := len(resp.Invoices); n > 0 && resp.Invoices[n-1].Date[:len(monthLayout)] > lastDay.Format(monthLayout) {
 		lastDay = lastDay.AddDate(0, 0, 1)
 	}
 
 	byPeriod := map[string]*dto.ContractScheduleMonth{}
-	for _, month := range utils.Months(utils.LocalDay(sub.StartDate, loc), lastDay) {
+	for _, month := range utils.Months(utils.LocalDay(*req.TermStart, loc), lastDay) {
 		m := &dto.ContractScheduleMonth{
 			Period:             month.Format(monthLayout),
 			InvoicedBySource:   map[string]decimal.Decimal{},
 			RecognizedBySource: map[string]decimal.Decimal{},
 		}
 		start := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, loc)
-		m.ARR = monthARR(sub, start)
-		addMonthRevenue(m, pobs, start, sub.Currency)
+		m.ARR = monthARR(items, start, req.Currency)
+		addMonthRevenue(m, pobs, start, req.Currency)
 		resp.RecognizedTotal = resp.RecognizedTotal.Add(m.Recognized)
 		resp.Months = append(resp.Months, m)
 		byPeriod[m.Period] = m
@@ -226,17 +187,16 @@ func addScheduleMonths(resp *dto.ContractSchedulesResponse, sub *subscription.Su
 	}
 }
 
-func monthARR(sub *subscription.Subscription, start time.Time) decimal.Decimal {
+func monthARR(items []dto.CreateSubscriptionLineItemRequest, start time.Time, currency string) decimal.Decimal {
 	arr := decimal.Zero
-	for _, item := range sub.LineItems {
-		started := item.StartDate.Before(start.AddDate(0, 1, 0))
-		ended := !item.EndDate.IsZero() && !item.EndDate.After(start)
-		if item.IsOneTime() || !started || ended {
+	for _, item := range items {
+		price := item.Price
+		if price.BillingPeriod == types.BILLING_PERIOD_ONETIME || !item.StartDate.Before(start.AddDate(0, 1, 0)) || !item.EndDate.After(start) {
 			continue
 		}
-		arr = arr.Add(types.Annualize(item.Price.Amount.Mul(item.Quantity), item.BillingPeriod, item.BillingPeriodCount))
+		arr = arr.Add(types.Annualize(*price.Amount, price.BillingPeriod, price.BillingPeriodCount))
 	}
-	return types.RoundToCurrencyPrecision(arr, sub.Currency)
+	return types.RoundToCurrencyPrecision(arr, currency)
 }
 
 // addMonthRevenue rounds both cumulative amounts before subtracting, as recognition does.
