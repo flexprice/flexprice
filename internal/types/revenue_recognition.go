@@ -132,24 +132,18 @@ const (
 type JournalEntryStatus string
 
 const (
-	JournalEntryStatusPreview   JournalEntryStatus = "preview"
-	JournalEntryStatusDraft     JournalEntryStatus = "draft"
-	JournalEntryStatusFinalized JournalEntryStatus = "finalized"
+	// JournalEntryStatusPreview is a forecast of a month that has not ended; JournalEntryStatusDraft is posted.
+	JournalEntryStatusPreview JournalEntryStatus = "preview"
+	JournalEntryStatusDraft   JournalEntryStatus = "draft"
 )
-
-// DraftAndFinalizedJournalStatuses selects persisted journal entries for revenue reports.
-var DraftAndFinalizedJournalStatuses = []JournalEntryStatus{
-	JournalEntryStatusDraft,
-	JournalEntryStatusFinalized,
-}
 
 func (s JournalEntryStatus) Validate() error {
 	switch s {
-	case JournalEntryStatusPreview, JournalEntryStatusDraft, JournalEntryStatusFinalized:
+	case JournalEntryStatusPreview, JournalEntryStatusDraft:
 		return nil
 	default:
 		return ierr.NewError("invalid journal entry status").
-			WithHint("entry_status must be one of preview, draft, or finalized").
+			WithHint("entry_status must be preview or draft").
 			Mark(ierr.ErrValidation)
 	}
 }

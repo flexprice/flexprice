@@ -58,6 +58,11 @@ func (c CreditNoteReason) String() string {
 	return string(c)
 }
 
+// CorrectsBill: the credit note fixes a wrong bill, so revenue stays. e.g. a duplicate invoice credited back.
+func (c CreditNoteReason) CorrectsBill() bool {
+	return c == CreditNoteReasonBillingError || c == CreditNoteReasonDuplicate || c == CreditNoteReasonFraudulent
+}
+
 func (c CreditNoteReason) Validate() error {
 
 	allowed := []CreditNoteReason{
