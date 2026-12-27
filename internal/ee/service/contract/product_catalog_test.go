@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/product"
@@ -115,7 +116,7 @@ func TestGetReview_ProductMatches(t *testing.T) {
 	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[1]"].Status)
 	require.Equal(t, "prod_api_overage", got.ProductMatches["charges[1]"].Candidates[0].ProductID)
 	require.Equal(t, types.ContractProductMatchNew, got.ProductMatches["charges[2]"].Status, "an archived product is not suggested")
-	require.Equal(t, map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform}, got.Products, "only the clear match is chosen")
+	require.Equal(t, map[string]dto.ContractReviewProduct{"charges[0]": existingPlatform, "charges[2]": newImplementation}, got.Products, "a possible match is not chosen")
 }
 
 func TestSaveReviewStep_ProductDecisions(t *testing.T) {
@@ -158,22 +159,24 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 	require.Equal(t, "Implementation services", got.Promises[2].Name)
 }
 
-func TestReview_ProductMatchOnATruncatedCatalog(t *testing.T) {
+func TestReview_ProductMatchReadsTheWholeCatalog(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
-	seedProducts(t, ctx, f.products)
-	for i := 0; i < catalogMaxPages*catalogPageSize; i++ {
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// The oldest product comes last in a newest-first read.
+	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
+		WithID("prod_platform").WithName("Platform Fee").WithStatus(types.StatusPublished).WithCreatedAt(created).Build()))
+	for i := 1; i <= 1000; i++ {
 		require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
-			WithID(fmt.Sprintf("prod_filler_%d", i)).WithName(fmt.Sprintf("Filler %d", i)).WithStatus(types.StatusPublished).Build()))
+			WithID(fmt.Sprintf("prod_filler_%d", i)).WithName(fmt.Sprintf("Filler %d", i)).WithStatus(types.StatusPublished).
+			WithCreatedAt(created.Add(time.Duration(i)*time.Minute)).Build()))
 	}
 	id := extractedContract(t, ctx, f)
 
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[0]"].Status, "an unread product could match too")
-	require.Empty(t, got.ProductMatches["charges[0]"].ProductID)
-	require.Equal(t, types.ContractProductMatchPossible, got.ProductMatches["charges[2]"].Status, "an unread product could match")
-	require.Empty(t, got.Promises[0].ProductID, "no product is assigned without a decision")
+	require.Equal(t, existingPlatform, got.Products["charges[0]"], "the 1,001st product is found")
+	require.Equal(t, newImplementation, got.Products["charges[2]"])
 }
 
 func TestReview_ProductMatchFollowsTheEditedName(t *testing.T) {
@@ -200,6 +203,7 @@ func TestReview_ProductMatchUnavailable(t *testing.T) {
 
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err, "a failed product lookup does not fail the review")
+	require.Empty(t, got.Products, "nothing is chosen while the products can't be read")
 	for _, m := range got.ProductMatches {
 		require.Equal(t, types.ContractProductMatchUnavailable, m.Status)
 		require.Empty(t, m.Candidates)

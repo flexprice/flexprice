@@ -17,8 +17,6 @@ import (
 )
 
 const (
-	catalogPageSize      = 100
-	catalogMaxPages      = 10
 	maxProductCandidates = 5
 	minNameSimilarity    = 0.5
 )
@@ -57,16 +55,12 @@ func (p *productCatalog) Match(ctx context.Context, charges []extraction.Charge)
 	if len(charges) == 0 {
 		return matches, nil
 	}
-	products, complete, err := p.published(ctx)
+	products, err := p.products.GetProducts(ctx, &productRepo.Filter{QueryFilter: types.NewNoLimitPublishedQueryFilter()})
 	if err != nil {
 		return nil, err
 	}
 	for i := range charges {
-		m := p.match(charges[i].Name.Value, products)
-		if !complete {
-			m.Status, m.ProductID = types.ContractProductMatchPossible, ""
-		}
-		matches[p.chargePath(i)] = m
+		matches[p.chargePath(i)] = p.match(charges[i].Name.Value, products.Items)
 	}
 	return matches, nil
 }
@@ -165,24 +159,4 @@ func (p *productCatalog) normalize(name string) string {
 		return ' '
 	}, strings.ToLower(name))
 	return strings.Join(strings.Fields(n), " ")
-}
-
-// published reads at most catalogMaxPages pages of published products.
-func (p *productCatalog) published(ctx context.Context) ([]*dto.ProductResponse, bool, error) {
-	out := []*dto.ProductResponse{}
-	for page := 0; page < catalogMaxPages; page++ {
-		filter := productRepo.NewFilter()
-		filter.QueryFilter.Limit = lo.ToPtr(catalogPageSize)
-		filter.QueryFilter.Offset = lo.ToPtr(page * catalogPageSize)
-		filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
-		resp, err := p.products.GetProducts(ctx, filter)
-		if err != nil {
-			return nil, false, err
-		}
-		out = append(out, lo.Compact(resp.Items)...)
-		if len(resp.Items) < catalogPageSize {
-			return out, true, nil
-		}
-	}
-	return out, false, nil
 }

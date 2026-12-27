@@ -255,20 +255,35 @@ func (c *contractIngestService) applyChargeChanges(step types.ContractReviewStep
 	return nil
 }
 
-// applyClearMatches chooses the customer and products that clearly matched when the contract was read, unless the
-// reviewer chose others, renamed the charge or removed it. It is applied on every read, never saved.
-func (c *contractIngestService) applyClearMatches(extracted *extraction.Result, doc *reviewDoc) {
-	if match := extracted.CustomerMatch; doc.Customer == nil && match != nil && match.Status == types.ContractCustomerMatchExisting {
-		doc.Customer = &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: match.CustomerID}
+// applyMatches fills the customer and product choices the reviewer hasn't made; an uncertain product stays unchosen.
+// It is applied on every read, never saved.
+func (c *contractIngestService) applyMatches(extracted *extraction.Result, doc *reviewDoc, matches map[string]*dto.ContractProductMatch) {
+	if match := extracted.CustomerMatch; doc.Customer == nil && match != nil {
+		switch match.Status {
+		case types.ContractCustomerMatchExisting:
+			doc.Customer = &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: match.CustomerID}
+		case types.ContractCustomerMatchPossible:
+			// Candidates are stored best first.
+			doc.Customer = &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceExisting, CustomerID: match.Candidates[0].CustomerID}
+		case types.ContractCustomerMatchNew:
+			doc.Customer = &dto.ContractReviewCustomer{Choice: types.ContractReviewChoiceNew}
+		}
 	}
+
 	for i, ch := range extracted.Charges {
 		path := c.catalog.chargePath(i)
 		_, decided := doc.Products[path]
 		_, renamed := doc.Values[path+"."+nameField]
-		if ch.ProductID == "" || decided || renamed || c.isRemoved(doc, path) {
+		if decided || renamed || c.isRemoved(doc, path) {
 			continue
 		}
-		doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: ch.ProductID}
+		productID := lo.CoalesceOrEmpty(ch.ProductID, matches[path].ProductID)
+		switch {
+		case productID != "":
+			doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceExisting, ProductID: productID}
+		case matches[path].Status == types.ContractProductMatchNew:
+			doc.Products[path] = dto.ContractReviewProduct{Choice: types.ContractReviewChoiceNew}
+		}
 	}
 }
 
@@ -279,7 +294,6 @@ func (c *contractIngestService) isRemoved(doc *reviewDoc, path string) bool {
 
 // reviewView adds the current customer and product matches, the derived values and the revenue lines.
 func (c *contractIngestService) reviewView(ctx context.Context, contract *domainContract.Contract, out *extraction.Extraction, doc *reviewDoc) (*dto.ContractReviewResponse, error) {
-	c.applyClearMatches(out.Result, doc)
 	reviewed, err := c.reviewed(out.Result, doc)
 	if err != nil {
 		return nil, err
@@ -298,12 +312,21 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 	result.CustomerMatch = out.Result.CustomerMatch
 	result.Derived = c.derive(&result)
 	matches := c.productMatches(ctx, contract.ID(), result.Charges)
+	c.applyMatches(out.Result, doc, matches)
 	for path := range matches {
 		if c.isRemoved(doc, path) {
 			delete(matches, path)
 		}
 	}
 	suggested := c.chargePromises(&result, matches, doc.Products, c.productNames(ctx, matches, doc.Products))
+	revenue := c.revenueLines(&result, doc, suggested)
+	termStart, hasStart := c.parseDate(result.Term.EffectiveDate.Value)
+	for i, line := range revenue {
+		first, last, ok := c.promisePeriod(line, termStart)
+		if ok && (hasStart || line.ServiceDurationUnit == "") {
+			revenue[i].FirstDay, revenue[i].LastDay = first.Format(dateLayout), last.Format(dateLayout)
+		}
+	}
 	promises := suggested
 	if doc.Promises != nil {
 		promises = *doc.Promises
@@ -319,7 +342,7 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 		ProductMatches:    matches,
 		Promises:          promises,
 		SuggestedPromises: suggested,
-		Revenue:           c.revenueLines(&result, doc, suggested),
+		Revenue:           revenue,
 		Checks:            c.reviewChecks(&result, promises),
 	}, nil
 }
@@ -444,6 +467,7 @@ func (c *contractIngestService) applyPromises(ctx context.Context, step types.Co
 			Mark(ierr.ErrValidation)
 	}
 	for i, p := range promises {
+		promises[i].FirstDay, promises[i].LastDay = "", ""
 		path := "promises[" + strconv.Itoa(i) + "]"
 		if !c.validAmount(p.Value) {
 			return c.invalidValue(path+".value", p.Value)
@@ -620,7 +644,7 @@ func (c *contractIngestService) revenueLines(r *extraction.Result, doc *reviewDo
 }
 
 // chargePromises proposes one fixed promise per charge, for the charge's product and its value over the term:
-// a one-time charge on its delivery date (else the contract start), any other straight-line over the period it
+// a charge billed once on its delivery date (else the contract start), any other straight-line over the period it
 // states (a start with an end or months, or up to the contract's end), else over the months it states or the term,
 // counted from the contract start. Each is named for what the charge promises, else its product.
 func (c *contractIngestService) chargePromises(r *extraction.Result, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct, productNames map[string]string) []dto.ContractReviewPromise {
@@ -647,7 +671,7 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 		path := c.catalog.chargePath(i)
 		p := dto.ContractReviewPromise{Source: path, ProductName: ch.Name.Value, Value: c.chargeValue(ch, months, r.Billing.Currency.Value), Kind: types.ContractPromiseKindFixed,
 			Recognition: types.RecognitionMethodPointInTime, DeliveryDate: date(ch.DeliveryDate, contractStart)}
-		if ch.Kind != types.ContractChargeKindOneTime {
+		if !c.billsOnce(ch) {
 			p.Recognition, p.DeliveryDate = types.RecognitionMethodStraightLine, ""
 			start, startOK := c.parseDate(ch.ServiceStart.Value)
 			n, monthsOK := validMonths(ch.ServiceMonths.Value)

@@ -384,6 +384,7 @@ func main() {
 			provideContractExtractionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
 			banktransactionsvc.NewBankTransactionService,
+			provideContractBilling,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
@@ -1080,6 +1081,10 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
 	return base
+}
+
+func provideContractBilling(s service.BillingService) contractsvc.BillingService {
+	return s
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {

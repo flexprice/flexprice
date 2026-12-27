@@ -184,6 +184,52 @@ func (h *ContractHandler) GetContractValidations(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// @Summary Get contract schedules
+// @ID getContractSchedules
+// @Description Use to show what an uploaded contract will invoice, recognize as revenue and add to ARR, by month and by product, from its saved review. Empty while its term, prices or invoice frequencies are missing or don't fit. Amounts exclude tax.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractSchedulesResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/schedules [get]
+func (h *ContractHandler) GetContractSchedules(c *gin.Context) {
+	resp, err := h.ingest.GetReviewSchedules(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Complete contract review
+// @ID completeContractReview
+// @Description Use to create and activate an uploaded contract from its saved review: its customer, products, subscription and performance obligations. Refused with the validations left in details while there are any, and once the contract is created. If activation fails the contract stays a completed draft to activate again.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/review/complete [post]
+func (h *ContractHandler) CompleteContractReview(c *gin.Context) {
+	resp, err := h.ingest.CompleteReview(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // @Summary Save contract review step
 // @ID saveContractReviewStep
 // @Description Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.
