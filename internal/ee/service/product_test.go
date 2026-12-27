@@ -6,6 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/suite"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/contract"
@@ -17,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
@@ -24,15 +29,13 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/suite"
 )
 
 type ProductServiceSuite struct {
 	suite.Suite
 	ctx            context.Context
 	productService ProductService
+	journals       *testutil.InMemoryJournalStore
 	priceService   *priceService
 	priceRepo      *testutil.InMemoryPriceStore
 	featureRepo    *testutil.InMemoryFeatureStore
@@ -104,11 +107,12 @@ func (s *ProductServiceSuite) SetupTest() {
 	s.temporal = &productMoveTemporal{}
 	productTemporalService = func() temporalservice.TemporalService { return s.temporal }
 	log := logger.NewNoopLogger()
+	s.journals = testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore())
 	s.params = ServiceParams{
 		InvoiceRepo:              invoices,
 		InvoiceLineItemRepo:      invoiceLines,
 		CreditNoteRepo:           testutil.NewInMemoryCreditNoteStore(),
-		JournalRepo:              testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore()),
+		JournalService:           journalsvc.NewJournalService(s.journals, nil),
 		ProductRepo:              testutil.NewInMemoryProductStore(),
 		PriceRepo:                s.priceRepo,
 		FeatureRepo:              s.featureRepo,
@@ -850,10 +854,10 @@ func (s *ProductServiceSuite) TestMoveProductInvoicesAndJournal() {
 				WithInvoiceLineItemID("line_price").
 				Build())
 		}
-		s.Require().NoError(s.params.JournalRepo.CreateWithLines(s.ctx, domainJournal.NewBuilder(nil).
+		s.Require().NoError(s.journals.CreateWithLines(s.ctx, domainJournal.NewBuilder(nil).
 			WithID(id).
 			WithSource(sourceType, sourceID).
-			WithEntryStatus(types.JournalEntryStatusFinalized).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(journalLines).
 			Build()))
 	}
@@ -882,7 +886,7 @@ func (s *ProductServiceSuite) TestMoveProductInvoicesAndJournal() {
 	for id, want := range map[string]string{
 		"entry_invoice": "prod_new", "entry_credit_note": "prod_new", "entry_contract": "prod_old", "entry_other_source": "prod_old",
 	} {
-		entry, err := s.params.JournalRepo.Get(s.ctx, id)
+		entry, err := s.journals.Get(s.ctx, id)
 		s.Require().NoError(err)
 		for _, l := range entry.Lines() {
 			s.Equal(want, l.ProductID(), id)

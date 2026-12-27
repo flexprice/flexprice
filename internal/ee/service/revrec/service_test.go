@@ -21,13 +21,11 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	tmodels "github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
-	"github.com/samber/lo"
 )
 
 type stubRecognizer struct {
@@ -50,102 +48,28 @@ func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ 
 	return s.entries[id], nil
 }
 
-func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
+func TestRunRecognitionGoesOnAfterAFailedUnit(t *testing.T) {
 	ctx := testutil.SetupContext()
-	envID := types.GetEnvironmentID(ctx)
-	asOf := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	settingsStore := testutil.NewInMemorySettingsStore()
+	require.NoError(t, settingsStore.Create(ctx, &settings.Setting{
+		ID:            "setting_revrec",
+		Key:           types.SettingKeyRevenueRecognitionConfig,
+		Value:         map[string]any{"enabled": true},
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
 
-	tests := []struct {
-		name          string
-		resume        *RecognitionCursor
-		failContract  string
-		wantContracts []string
-		wantInvoices  []string
-		wantCursors   []RecognitionCursor
-	}{
-		{
-			name:          "fresh run processes contracts then invoices",
-			wantContracts: []string{"c_1", "c_2"},
-			wantInvoices:  []string{"inv_1", "inv_2"},
-			wantCursors: []RecognitionCursor{
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_2"},
-				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_2"},
-			},
-		},
-		{
-			name:          "resume mid-contracts skips finished contract and runs invoices",
-			resume:        &RecognitionCursor{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-			wantContracts: []string{"c_2"},
-			wantInvoices:  []string{"inv_1", "inv_2"},
-			wantCursors: []RecognitionCursor{
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_2"},
-				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_2"},
-			},
-		},
-		{
-			name:          "resume mid-invoices skips contracts and finished invoice",
-			resume:        &RecognitionCursor{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_1"},
-			wantContracts: nil,
-			wantInvoices:  []string{"inv_2"},
-			wantCursors: []RecognitionCursor{
-				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_2"},
-			},
-		},
-		{
-			name:          "a failed unit holds the cursor before it, so a retry redoes it",
-			failContract:  "c_2",
-			wantContracts: []string{"c_1", "c_2"},
-			wantInvoices:  []string{"inv_1", "inv_2"},
-			wantCursors: []RecognitionCursor{
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
-			},
-		},
-	}
+	periodStore := testutil.NewInMemoryAccountingPeriodStore()
+	journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periodStore), accountingperiodsvc.NewAccountingPeriodService(periodStore))
+	cRec := &stubRecognizer{kind: RecognizerKindContract, units: []string{"c_1", "c_2"}, fail: "c_1"}
+	iRec := &stubRecognizer{kind: RecognizerKindInvoice, units: []string{"inv_1", "inv_2"}}
+	svc := &revenueRecognitionService{db: testutil.NewMockPostgresClient(nil), recognizers: []Recognizer{cRec, iRec}, journalService: journal, settingsRepo: settingsStore}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			settingsStore := testutil.NewInMemorySettingsStore()
-			require.NoError(t, settingsStore.Create(ctx, &settings.Setting{
-				ID:            "setting_revrec",
-				Key:           types.SettingKeyRevenueRecognitionConfig,
-				Value:         map[string]any{"enabled": true},
-				EnvironmentID: envID,
-				BaseModel:     types.GetDefaultBaseModel(ctx),
-			}))
-
-			periodStore := testutil.NewInMemoryAccountingPeriodStore()
-			journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periodStore), accountingperiodsvc.NewAccountingPeriodService(periodStore))
-			cRec := &stubRecognizer{kind: RecognizerKindContract, units: []string{"c_1", "c_2"}, fail: tt.failContract}
-			iRec := &stubRecognizer{kind: RecognizerKindInvoice, units: []string{"inv_1", "inv_2"}}
-			svc := &revenueRecognitionService{db: testutil.NewMockPostgresClient(nil), recognizers: []Recognizer{cRec, iRec}, journalService: journal, settingsRepo: settingsStore}
-
-			var unitCursors []RecognitionCursor
-			err := svc.RunRecognition(ctx, RecognitionRunRequest{
-				AsOf:   asOf,
-				Resume: tt.resume,
-				OnProgress: func(c RecognitionCursor) {
-					if c.UnitID != "" && (tt.resume == nil || c != *tt.resume) {
-						unitCursors = append(unitCursors, c)
-					}
-				},
-			})
-			if tt.failContract != "" {
-				require.ErrorContains(t, err, "contract "+tt.failContract)
-				require.ErrorIs(t, err, domainJournal.ErrUnitFailed)
-			} else {
-				require.NoError(t, err)
-			}
-			require.Equal(t, tt.wantContracts, cRec.recognized)
-			require.Equal(t, tt.wantInvoices, iRec.recognized)
-			require.Equal(t, tt.wantCursors, unitCursors)
-		})
-	}
+	err := svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), Scope: domainJournal.Scope{EnvironmentID: types.GetEnvironmentID(ctx)}})
+	require.ErrorContains(t, err, "contract c_1")
+	require.ErrorIs(t, err, domainJournal.ErrUnitFailed)
+	require.Equal(t, []string{"c_1", "c_2"}, cRec.recognized)
+	require.Equal(t, []string{"inv_1", "inv_2"}, iRec.recognized)
 }
 
 func TestRecognitionService_ForecastCombinesAllRecognizers(t *testing.T) {
@@ -275,7 +199,6 @@ func TestGetRecognition(t *testing.T) {
 func TestStartRecognition(t *testing.T) {
 	ctx := testutil.SetupContext()
 	env := types.GetEnvironmentID(ctx)
-	asOf := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name      string
 		req       dto.RecognizeRevenueRequest
@@ -286,14 +209,13 @@ func TestStartRecognition(t *testing.T) {
 		wantErr   func(error) bool
 	}{
 		{name: "whole environment", wantID: "revenue-recognition-run-" + env,
-			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, Recalculate: true}},
-		{name: "one contract as of a date", req: dto.RecognizeRevenueRequest{ContractID: "contract_1", AsOf: &asOf},
+			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env}},
+		{name: "one contract", req: dto.RecognizeRevenueRequest{ContractID: "contract_1"},
 			wantID:    "revenue-recognition-run-" + env + "-contract-contract_1",
-			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, ContractID: "contract_1", AsOf: &asOf, Recalculate: true}},
+			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, ContractID: "contract_1"}},
 		{name: "one customer", req: dto.RecognizeRevenueRequest{CustomerID: "cust_1"}, wantID: "revenue-recognition-run-" + env + "-customer-cust_1",
-			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, CustomerID: "cust_1", Recalculate: true}},
+			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, CustomerID: "cust_1"}},
 		{name: "both contract and customer rejected", req: dto.RecognizeRevenueRequest{ContractID: "contract_1", CustomerID: "cust_1"}, wantErr: ierr.IsValidation},
-		{name: "a future as_of rejected", req: dto.RecognizeRevenueRequest{AsOf: lo.ToPtr(clock.Now().Add(time.Hour))}, wantErr: ierr.IsValidation},
 		{name: "revrec disabled rejected", disabled: true, wantErr: ierr.IsValidation},
 		{name: "unknown contract returns not found", req: dto.RecognizeRevenueRequest{ContractID: "contract_missing"}, wantErr: ierr.IsNotFound},
 		{name: "unknown customer returns not found", req: dto.RecognizeRevenueRequest{CustomerID: "cust_missing"}, wantErr: ierr.IsNotFound},

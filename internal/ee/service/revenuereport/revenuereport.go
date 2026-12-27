@@ -15,6 +15,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -24,16 +25,13 @@ import (
 
 // RevenueReportService builds revenue reports from the journal; nothing is persisted.
 type RevenueReportService interface {
-	// GetRollforward returns the opening, movements by category and closing per ended month and account.
 	GetRollforward(ctx context.Context, req *dto.RollforwardRequest) (*dto.RollforwardResponse, error)
-	// GetWaterfall returns revenue per group and month: actual, pending and scheduled.
 	GetWaterfall(ctx context.Context, req *dto.WaterfallRequest) (*dto.WaterfallResponse, error)
-	// GetInvoicingSchedule returns the invoice totals per month: invoiced, voided and upcoming.
 	GetInvoicingSchedule(ctx context.Context, req *dto.InvoicingScheduleRequest) (*dto.InvoicingScheduleResponse, error)
 }
 
 type revenueReportService struct {
-	journalRepo        journalRepo.Repository
+	journals           journalsvc.JournalService
 	recognitionService revrecsvc.RevenueRecognitionService
 	contractRepo       contractRepo.Repository
 	subRepo            subscription.Repository
@@ -42,7 +40,7 @@ type revenueReportService struct {
 }
 
 func NewRevenueReportService(
-	journalRepo journalRepo.Repository,
+	journals journalsvc.JournalService,
 	recognitionService revrecsvc.RevenueRecognitionService,
 	contractRepo contractRepo.Repository,
 	subRepo subscription.Repository,
@@ -50,7 +48,7 @@ func NewRevenueReportService(
 	invoiceService service.InvoiceService,
 ) RevenueReportService {
 	return &revenueReportService{
-		journalRepo:        journalRepo,
+		journals:           journals,
 		recognitionService: recognitionService,
 		contractRepo:       contractRepo,
 		subRepo:            subRepo,
@@ -59,7 +57,6 @@ func NewRevenueReportService(
 	}
 }
 
-// groupKey is one account's rollforward line across periods; a key that is not grouped by stays empty.
 type groupKey struct {
 	account    types.LedgerAccountKey
 	customerID string
@@ -68,7 +65,6 @@ type groupKey struct {
 }
 
 const (
-	// defaultLimit is the item rows per page when the request sets none.
 	defaultLimit = 50
 	periodLayout = "2006-01"
 )
@@ -76,7 +72,7 @@ const (
 // currencies lists every currency with entries, most entries first, and the one to report: the requested one, else
 // the first.
 func (s *revenueReportService) currencies(ctx context.Context, requested string) (string, []string, error) {
-	currencies, err := s.journalRepo.Currencies(ctx)
+	currencies, err := s.journals.Currencies(ctx)
 	if err != nil {
 		return "", nil, err
 	}
@@ -105,11 +101,10 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 		PeriodStart:   start,
 		PeriodEnd:     end,
 		Accounts:      req.ReportAccounts(),
-		EntryStatuses: types.DraftAndFinalizedJournalStatuses,
+		EntryStatuses: []types.JournalEntryStatus{types.JournalEntryStatusDraft},
 		CustomerIDs:   req.CustomerIDs,
 		ContractIDs:   req.ContractIDs,
 		POBIDs:        req.POBIDs,
-		CreatedAtLTE:  req.PostedBy,
 		GroupBy:       req.GroupBy,
 	})
 	if err != nil {
@@ -127,10 +122,9 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 	return resp, nil
 }
 
-// rollforwardRows returns every group's rows for the filter's months, ordered by customer, contract, POB and account.
 func (s *revenueReportService) rollforwardRows(ctx context.Context, f *journalRepo.SumFilter) ([]*dto.RollforwardRow, error) {
 	// e.g. [{opening, deferred, acme, 1100}, {Feb, deferred, revenue_offset, acme, −100}, {Feb, deferred, invoice_finalized, beta, 100}, ...]
-	sums, err := s.journalRepo.SumLines(ctx, f)
+	sums, err := s.journals.SumLines(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +160,7 @@ func (s *revenueReportService) rollforwardRows(ctx context.Context, f *journalRe
 	return rows, nil
 }
 
-// rollGroup returns one group's rows from start to end, signed in the account's normal direction; months with no
-// balance and no movement are skipped.
+// rollGroup returns one group's rows, signed in the account's normal direction; empty months are skipped.
 // e.g. unbilled with Dr 100 revenue_earned in Feb → Feb row: opening 0, earned +100, closing 100.
 func rollGroup(key groupKey, sums []*journalRepo.LineSum, start, end time.Time) []*dto.RollforwardRow {
 	// e.g. openings [opening 1100], moves [Feb revenue_offset −100]
@@ -214,7 +207,6 @@ func rollGroup(key groupKey, sums []*journalRepo.LineSum, start, end time.Time) 
 	return rows
 }
 
-// totalsOf sums rows per period and account across groups, ordered by period then account.
 func totalsOf(rows []*dto.RollforwardRow) []*dto.RollforwardRow {
 	type totalKey struct {
 		period  string
@@ -248,7 +240,6 @@ func totalsOf(rows []*dto.RollforwardRow) []*dto.RollforwardRow {
 	return result
 }
 
-// movementCategory maps a line to its rollforward category: the offset is earned on deferred and invoiced on unbilled.
 func movementCategory(eventType types.JournalEventType, account types.LedgerAccountKey) types.MovementCategory {
 	switch eventType {
 	case types.JournalEventInvoiceFinalized, types.JournalEventInvoiceVoided:
@@ -266,21 +257,17 @@ func movementCategory(eventType types.JournalEventType, account types.LedgerAcco
 	}
 }
 
-// cellKey is one waterfall cell: the group (customer, contract or POB; "" when the line has none) and a YYYY-MM month.
 type cellKey struct {
 	group  string
 	period string
 }
 
-// balance is a group's closing deferred and unbilled at a month end.
 type balance struct {
 	deferred decimal.Decimal
 	unbilled decimal.Decimal
 }
 
-// GetWaterfall builds each cell from four sources: actual from the journal, pending from the daily run's previews,
-// scheduled from a recognition dry run at the range's end, and month-end balances from the rollforward. Lines without
-// the grouped key collect under a null-key row, so rows add up to totals.
+// GetWaterfall builds each cell from the journal (actual), previews (pending), a dry run (scheduled) and the rollforward.
 // e.g. by customer on Mar 15, Jan–Apr: acme [Jan actual 200, Feb actual 200, Mar pending 90.32 + scheduled 109.68, Apr scheduled 100].
 func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.WaterfallRequest) (*dto.WaterfallResponse, error) {
 	if err := req.Validate(); err != nil {
@@ -301,7 +288,7 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 	// e.g. ["2026-01", "2026-02"]
 	periods := lo.Map(utils.Months(start, end), func(month time.Time, _ int) string { return month.Format(periodLayout) })
 
-	actual, err := s.postedRevenue(ctx, req, groupBy, start, end, types.DraftAndFinalizedJournalStatuses)
+	actual, err := s.postedRevenue(ctx, req, groupBy, start, end, []types.JournalEntryStatus{types.JournalEntryStatusDraft})
 	if err != nil {
 		return nil, err
 	}
@@ -326,9 +313,9 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 }
 
 // postedRevenue is the revenue the journal holds in the statuses for each month of the range, per group.
-// e.g. draft and finalized → {acme, 2026-01}: 200, {acme, 2026-02}: 200
+// e.g. draft → {acme, 2026-01}: 200, {acme, 2026-02}: 200
 func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, start, end time.Time, statuses []types.JournalEntryStatus) (map[cellKey]decimal.Decimal, error) {
-	sums, err := s.journalRepo.SumLines(ctx, &journalRepo.SumFilter{
+	sums, err := s.journals.SumLines(ctx, &journalRepo.SumFilter{
 		Currency:        req.Currency,
 		PeriodStart:     start,
 		PeriodEnd:       end,
@@ -353,9 +340,7 @@ func (s *revenueReportService) postedRevenue(ctx context.Context, req *dto.Water
 	return revenue, nil
 }
 
-// forecastRevenue is pending, the open month to date as the latest daily run previewed it, and scheduled, what a run at
-// the range's end (or now, for a range already ended) would add on top: invoiced but not yet earned, and ended months not
-// posted yet. So pending + scheduled is what each month still recognizes.
+// forecastRevenue is pending (the open month as previewed) and scheduled (what a run at the range's end would add).
 // e.g. on Mar 15, annual 1,200 from Jan 1: preview → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
 func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, start, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
 	// With no journal entries and no requested currency there is no single currency to forecast in.
@@ -393,8 +378,7 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 	return pending, scheduled, nil
 }
 
-// monthEndBalances is each group's closing deferred and unbilled for the months in range ended by now, with the last
-// such month; empty without details or when no month in range has ended.
+// monthEndBalances is each group's closing deferred and unbilled for the ended months in range.
 // e.g. {acme, 2026-01}: {deferred 1100, unbilled 0}, {acme, 2026-02}: {deferred 1000, unbilled 0}; through "2026-02"
 func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, start, end, now time.Time) (map[cellKey]balance, string, error) {
 	lastEnded := utils.LastEndedMonth(now)
@@ -408,7 +392,7 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 		PeriodStart:     start,
 		PeriodEnd:       detailsEnd,
 		Accounts:        []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
-		EntryStatuses:   types.DraftAndFinalizedJournalStatuses,
+		EntryStatuses:   []types.JournalEntryStatus{types.JournalEntryStatusDraft},
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,
@@ -453,7 +437,6 @@ func revenueByCell(entries []*domainJournal.Entry, groupBy types.RevenueReportGr
 	return revenue
 }
 
-// groupValue picks the grouped key of a line sum; empty when the line has none.
 func groupValue(groupBy types.RevenueReportGroupBy, customerID, contractID, pobID *string) string {
 	switch groupBy {
 	case types.RevenueReportGroupByContract:
@@ -465,8 +448,7 @@ func groupValue(groupBy types.RevenueReportGroupBy, customerID, contractID, pobI
 	}
 }
 
-// waterfallRows gives each group with any amount one cell per period, ordered by group with the null-key row first;
-// balances through detailsThrough default to zero, later ones stay empty.
+// waterfallRows gives each group with any amount one cell per period, the null-key row first.
 // e.g. actual {beta, 2026-02}: 100 → [{customer_id: cust_beta, cells: [Jan 0, Feb actual 100 total 100]}]
 func waterfallRows(groupBy types.RevenueReportGroupBy, periods []string, actual, pending, scheduled map[cellKey]decimal.Decimal, balances map[cellKey]balance, detailsThrough string) []*dto.WaterfallRow {
 	keys := append(append(append(lo.Keys(actual), lo.Keys(pending)...), lo.Keys(scheduled)...), lo.Keys(balances)...)
@@ -534,10 +516,7 @@ func waterfallTotals(periods []string, rows []*dto.WaterfallRow, detailsThrough 
 	return totals
 }
 
-// GetInvoicingSchedule sums each subscription's invoice totals per month of its own timezone: finalized invoices as
-// invoiced and voided ones as void on their billing date, drafts and previews of invoices not created yet as upcoming.
-// e.g. 100 a month in advance from Jan 1, invoiced through Mar 1, Jan–Apr: Jan invoiced 100, Feb invoiced 100, Mar upcoming
-// 100, Apr upcoming 100.
+// e.g. 100 a month in advance from Jan 1, invoiced through Mar 1, Jan–Apr: Jan, Feb invoiced 100; Mar, Apr upcoming 100.
 func (s *revenueReportService) GetInvoicingSchedule(ctx context.Context, req *dto.InvoicingScheduleRequest) (*dto.InvoicingScheduleResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -572,9 +551,7 @@ func (s *revenueReportService) GetInvoicingSchedule(ctx context.Context, req *dt
 	return &dto.InvoicingScheduleResponse{Months: months}, nil
 }
 
-// addSubscriptionSchedule adds one subscription's invoice totals to the months in range, keyed by YYYY-MM; lastMonth is
-// the range's last month. Finalized invoices count as invoiced and voided ones as void on their billing date; drafts, and
-// the preview of each cycle invoice not created yet, at its period's end, count as upcoming.
+// addSubscriptionSchedule adds one subscription's invoiced, void and upcoming totals to the months in range.
 // e.g. monthly from Jan 1 with Jan and Feb cycle invoices finalized: Mar and Apr upcoming from the previews at Apr 1, May 1.
 func (s *revenueReportService) addSubscriptionSchedule(ctx context.Context, months map[string]*dto.InvoicingScheduleMonth, subID, currency string, lastMonth time.Time) error {
 	sub, err := s.subRepo.Get(ctx, subID)

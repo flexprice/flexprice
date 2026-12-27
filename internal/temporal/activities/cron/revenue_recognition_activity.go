@@ -6,42 +6,48 @@ import (
 	"slices"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/activities/heartbeat"
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 )
 
 type RevenueRecognitionActivities struct {
 	recognitionService revrecsvc.RevenueRecognitionService
-	billingJournal     billingjournal.BillingJournalService
+	billing            billingsvc.BillingAccountingService
+	accounting         accountingsvc.AccountingService
 	settingsRepo       settings.Repository
 	logger             *logger.Logger
 }
 
 func NewRevenueRecognitionActivities(
 	recognitionService revrecsvc.RevenueRecognitionService,
-	billingJournal billingjournal.BillingJournalService,
+	billing billingsvc.BillingAccountingService,
+	accounting accountingsvc.AccountingService,
 	settingsRepo settings.Repository,
 	log *logger.Logger,
 ) *RevenueRecognitionActivities {
 	return &RevenueRecognitionActivities{
 		recognitionService: recognitionService,
-		billingJournal:     billingJournal,
+		billing:            billing,
+		accounting:         accounting,
 		settingsRepo:       settingsRepo,
 		logger:             log,
 	}
 }
 
-// ReconcileBillingActivity posts the billing entries missed since in.Since in every environment the input selects that
-// has revenue recognition on; a zero Since reposts all history.
-func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
+// billingLookback: an environment's run re-reads a week of billing, so a failed post is retried for a week.
+const billingLookback = 7 * 24 * time.Hour
+
+// RecognizeRevenueActivity posts changed billing and recalculates revenue in every enabled environment the input selects.
+func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RevenueRecognitionInput) error {
 	defer heartbeat.Start(ctx, time.Minute)()
 
 	configs, err := settings.RevenueRecognitionEnvironments(ctx, a.settingsRepo, in.TenantID, in.EnvironmentID)
@@ -52,9 +58,18 @@ func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Cont
 	var errs []error
 	for _, cfg := range configs {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, cfg.TenantID), cfg.EnvironmentID)
-		err := a.billingJournal.Reconcile(envCtx, in.Since, domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID})
+		req := accountingsvc.HandleEventsRequest{Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID}}
+		if req.Scope.IsEmpty() {
+			req.Scope.EnvironmentID = cfg.EnvironmentID
+			req.Since = clock.Now().Add(-billingLookback)
+		}
+
+		// A failed list does not stop the revenue run.
+		var listErr error
+		req.Events, listErr = a.billing.EventsSince(envCtx, req.Since, req.Scope)
+		err := errors.Join(listErr, a.accounting.HandleEvents(envCtx, req))
 		if err != nil {
-			a.logger.Error(envCtx, "billing journal reconcile failed", "error", err, "since", in.Since,
+			a.logger.Error(envCtx, "revenue recognition run failed", "error", err, "since", req.Since,
 				"tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
 			errs = append(errs, err)
 		}
@@ -62,46 +77,17 @@ func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Cont
 	return unitFailures(errors.Join(errs...))
 }
 
-func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
-	// Billing entries posted by the reconcile just before may not have reached the replica yet.
-	ctx = types.WithForceWriter(ctx)
-	if in.Recalculate {
-		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
-		// Recalculation has no resume cursor, so it heartbeats on a timer for its whole run.
-		defer heartbeat.Start(ctx, time.Minute)()
-		err := a.recognitionService.Recalculate(ctx, revrecsvc.RecalculateRequest{
-			Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
-			AsOf:  in.AsOf,
-		})
-		if err != nil {
-			a.logger.Error(ctx, "revenue recognition recalculation failed", "error", err, "as_of", in.AsOf,
-				"tenant_id", in.TenantID, "environment_id", in.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
-		}
-		return unitFailures(err)
-	}
-
-	err := a.recognitionService.RunRecognition(ctx, revrecsvc.RecognitionRunRequest{
-		Since:         in.Since,
-		AsOf:          in.AsOf,
-		TenantID:      in.TenantID,
-		EnvironmentID: in.EnvironmentID,
-		Scope:         domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
-		Resume:        heartbeatCursor(ctx),
-		OnProgress:    func(c revrecsvc.RecognitionCursor) { activity.RecordHeartbeat(ctx, c) },
-	})
-	if err != nil {
-		a.logger.Error(ctx, "revenue recognition run failed", "error", err, "since", in.Since, "as_of", in.AsOf,
-			"tenant_id", in.TenantID, "environment_id", in.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
-	}
-	return unitFailures(err)
-}
-
+// BackfillRevenueActivity syncs contracts and POBs, then posts all billing and recalculates all revenue.
 func (a *RevenueRecognitionActivities) BackfillRevenueActivity(ctx context.Context, in cronModels.BackfillRevenueActivityInput) error {
+	defer heartbeat.Start(ctx, time.Minute)()
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 
-	defer heartbeat.Start(ctx, time.Minute)()
+	syncErr := a.recognitionService.Backfill(ctx)
+	req := accountingsvc.HandleEventsRequest{Scope: domainJournal.Scope{EnvironmentID: in.EnvironmentID}}
+	var listErr error
+	req.Events, listErr = a.billing.EventsSince(ctx, req.Since, req.Scope)
 
-	err := a.recognitionService.Backfill(ctx)
+	err := errors.Join(syncErr, listErr, a.accounting.HandleEvents(ctx, req))
 	if err != nil {
 		a.logger.Error(ctx, "revenue recognition backfill failed", "error", err, "tenant_id", in.TenantID, "environment_id", in.EnvironmentID)
 	}
@@ -117,7 +103,6 @@ func unitFailures(err error) error {
 	return temporal.NewNonRetryableApplicationError("revenue recognition units failed", "UnitFailures", err)
 }
 
-// onlyUnitFailures reports whether every failure joined in err is marked with ErrUnitFailed.
 func onlyUnitFailures(err error) bool {
 	switch e := err.(type) {
 	case interface{ Unwrap() []error }:
@@ -135,12 +120,4 @@ func onlyUnitFailures(err error) bool {
 		return onlyUnitFailures(e.Unwrap())
 	}
 	return false
-}
-
-func heartbeatCursor(ctx context.Context) *revrecsvc.RecognitionCursor {
-	var recorded revrecsvc.RecognitionCursor
-	if !activity.HasHeartbeatDetails(ctx) || activity.GetHeartbeatDetails(ctx, &recorded) != nil {
-		return nil
-	}
-	return &recorded
 }

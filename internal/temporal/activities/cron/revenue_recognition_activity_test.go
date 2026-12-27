@@ -7,9 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/clock"
+	domainAccounting "github.com/flexprice/flexprice/internal/domain/accounting"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	accountingsvc "github.com/flexprice/flexprice/internal/ee/service/accounting"
+	billingsvc "github.com/flexprice/flexprice/internal/ee/service/billing"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/logger"
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
@@ -22,23 +25,8 @@ import (
 
 type recordingRecognition struct {
 	revrecsvc.RevenueRecognitionService
-	got revrecsvc.RecognitionRunRequest
-	err error
-
 	backfilled              bool
-	recalculate             revrecsvc.RecalculateRequest
 	tenantID, environmentID string
-}
-
-func (r *recordingRecognition) Recalculate(ctx context.Context, req revrecsvc.RecalculateRequest) error {
-	r.recalculate, r.tenantID, r.environmentID = req, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	return nil
-}
-
-func (r *recordingRecognition) RunRecognition(_ context.Context, req revrecsvc.RecognitionRunRequest) error {
-	r.got = req
-	req.OnProgress(revrecsvc.RecognitionCursor{EnvironmentID: "env_1", Kind: revrecsvc.RecognizerKindContract, UnitID: "contract_2"})
-	return r.err
 }
 
 func (r *recordingRecognition) Backfill(ctx context.Context) error {
@@ -46,24 +34,46 @@ func (r *recordingRecognition) Backfill(ctx context.Context) error {
 	return nil
 }
 
-type reconcileCall struct {
+// listedBilling gives one event per environment, and fails to list the environments in errs.
+type listedBilling struct {
+	billingsvc.BillingAccountingService
+	errs map[string]error
+}
+
+func (b listedBilling) EventsSince(ctx context.Context, _ time.Time, _ domainJournal.Scope) ([]domainAccounting.Event, error) {
+	environmentID := types.GetEnvironmentID(ctx)
+	if err := b.errs[environmentID]; err != nil {
+		return nil, err
+	}
+	return []domainAccounting.Event{{Type: types.JournalEventInvoiceFinalized, SourceID: "inv_" + environmentID}}, nil
+}
+
+type handleCall struct {
 	tenantID, environmentID string
 	since                   time.Time
 	scope                   domainJournal.Scope
+	documentIDs             []string
 }
 
-type recordingBilling struct {
-	billingjournal.BillingJournalService
-	calls []reconcileCall
+// recordingAccounting records what each call asked for, and fails the environments in errs.
+type recordingAccounting struct {
+	accountingsvc.AccountingService
+	calls []handleCall
 	errs  map[string]error
 }
 
-func (b *recordingBilling) Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error {
-	b.calls = append(b.calls, reconcileCall{types.GetTenantID(ctx), types.GetEnvironmentID(ctx), since, scope})
-	return b.errs[types.GetEnvironmentID(ctx)]
+func (a *recordingAccounting) HandleEvents(ctx context.Context, req accountingsvc.HandleEventsRequest) error {
+	call := handleCall{tenantID: types.GetTenantID(ctx), environmentID: types.GetEnvironmentID(ctx), since: req.Since, scope: req.Scope}
+	for _, event := range req.Events {
+		call.documentIDs = append(call.documentIDs, event.SourceID)
+	}
+	a.calls = append(a.calls, call)
+	return a.errs[types.GetEnvironmentID(ctx)]
 }
 
 var unitFailed = fmt.Errorf("invoice inv_1: %w: %w", domainJournal.ErrUnitFailed, errors.New("post failed"))
+
+var errListFailed = errors.New("listing invoices failed")
 
 // requireRetry asserts err is nil, or whether Temporal retries it.
 func requireRetry(t *testing.T, err error, wantErr, wantRetry bool) {
@@ -78,8 +88,9 @@ func requireRetry(t *testing.T, err error, wantErr, wantRetry bool) {
 
 func TestBackfillRevenueActivity(t *testing.T) {
 	rec := &recordingRecognition{}
+	accounting := &recordingAccounting{}
 	env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-	acts := NewRevenueRecognitionActivities(rec, nil, nil, nil)
+	acts := NewRevenueRecognitionActivities(rec, listedBilling{}, accounting, nil, nil)
 	env.RegisterActivity(acts.BackfillRevenueActivity)
 
 	_, err := env.ExecuteActivity(acts.BackfillRevenueActivity, cronModels.BackfillRevenueActivityInput{TenantID: "tenant_1", EnvironmentID: "env_1"})
@@ -87,9 +98,11 @@ func TestBackfillRevenueActivity(t *testing.T) {
 	require.True(t, rec.backfilled)
 	require.Equal(t, "tenant_1", rec.tenantID, "the environment is set on ctx")
 	require.Equal(t, "env_1", rec.environmentID)
+	require.Equal(t, []handleCall{{"tenant_1", "env_1", time.Time{}, domainJournal.Scope{EnvironmentID: "env_1"}, []string{"inv_env_1"}}},
+		accounting.calls, "all billing and all revenue of the environment")
 }
 
-func TestReconcileBillingActivity(t *testing.T) {
+func TestRecognizeRevenueActivity(t *testing.T) {
 	ctx := testutil.SetupContext()
 	settingsStore := testutil.NewInMemorySettingsStore()
 	enable := func(id, tenantID, envID string, enabled bool) {
@@ -101,123 +114,78 @@ func TestReconcileBillingActivity(t *testing.T) {
 	enable("setting_1", "tenant_1", "env_1", true)
 	enable("setting_2", "tenant_1", "env_2", true)
 	enable("setting_3", "tenant_1", "env_off", false)
-	since := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	// The lookback is replaced by this marker once checked, so the calls compare exactly.
+	week := time.Time{}.Add(billingLookback)
+	env1 := handleCall{"tenant_1", "env_1", week, domainJournal.Scope{EnvironmentID: "env_1"}, []string{"inv_env_1"}}
+	env2 := handleCall{"tenant_1", "env_2", week, domainJournal.Scope{EnvironmentID: "env_2"}, []string{"inv_env_2"}}
 
 	tests := []struct {
 		name      string
-		in        cronModels.RecognizeRevenueActivityInput
+		in        cronModels.RevenueRecognitionInput
+		listErrs  map[string]error
 		errs      map[string]error
-		want      []reconcileCall
+		want      []handleCall
 		wantErr   bool
 		wantRetry bool
 	}{
 		{
-			name: "every enabled environment",
-			in:   cronModels.RecognizeRevenueActivityInput{Since: since},
-			want: []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
+			name: "every enabled environment, what changed in the last week, each as its own environment scope",
+			in:   cronModels.RevenueRecognitionInput{},
+			want: []handleCall{env1, env2},
 		},
 		{
-			name: "one environment and contract",
-			in:   cronModels.RecognizeRevenueActivityInput{TenantID: "tenant_1", EnvironmentID: "env_2", ContractID: "contract_1"},
-			want: []reconcileCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{ContractID: "contract_1"}}},
+			name: "one contract, all of its history",
+			in:   cronModels.RevenueRecognitionInput{TenantID: "tenant_1", EnvironmentID: "env_2", ContractID: "contract_1"},
+			want: []handleCall{{"tenant_1", "env_2", time.Time{}, domainJournal.Scope{ContractID: "contract_1"}, []string{"inv_env_2"}}},
 		},
 		{
-			name:    "a failed source leaves the other environments to post, and is not retried",
-			in:      cronModels.RecognizeRevenueActivityInput{Since: since},
+			name:    "a failed document leaves the other environments to run, and is not retried",
+			in:      cronModels.RevenueRecognitionInput{},
 			errs:    map[string]error{"env_1": unitFailed},
-			want:    []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
+			want:    []handleCall{env1, env2},
 			wantErr: true,
 		},
 		{
-			name:      "a failure outside a source is retried",
-			in:        cronModels.RecognizeRevenueActivityInput{Since: since},
-			errs:      map[string]error{"env_2": errors.New("listing invoices failed")},
-			want:      []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
+			name:      "a failure outside a document is retried",
+			in:        cronModels.RevenueRecognitionInput{},
+			errs:      map[string]error{"env_2": errListFailed},
+			want:      []handleCall{env1, env2},
 			wantErr:   true,
 			wantRetry: true,
 		},
 		{
-			name:      "a failed source with a failure outside a source is retried",
-			in:        cronModels.RecognizeRevenueActivityInput{Since: since},
-			errs:      map[string]error{"env_1": unitFailed, "env_2": errors.New("listing invoices failed")},
-			want:      []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
+			name:      "a failed document with a failure outside a document is retried",
+			in:        cronModels.RevenueRecognitionInput{},
+			errs:      map[string]error{"env_1": unitFailed, "env_2": errListFailed},
+			want:      []handleCall{env1, env2},
+			wantErr:   true,
+			wantRetry: true,
+		},
+		{
+			name:      "billing that cannot be listed still recalculates revenue, with no events",
+			in:        cronModels.RevenueRecognitionInput{},
+			listErrs:  map[string]error{"env_1": errListFailed},
+			want:      []handleCall{{"tenant_1", "env_1", week, domainJournal.Scope{EnvironmentID: "env_1"}, nil}, env2},
 			wantErr:   true,
 			wantRetry: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			billing := &recordingBilling{errs: tt.errs}
+			accounting := &recordingAccounting{errs: tt.errs}
 			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-			acts := NewRevenueRecognitionActivities(nil, billing, settingsStore, logger.NewNoopLogger())
-			env.RegisterActivity(acts.ReconcileBillingActivity)
-
-			_, err := env.ExecuteActivity(acts.ReconcileBillingActivity, tt.in)
-			requireRetry(t, err, tt.wantErr, tt.wantRetry)
-			require.Equal(t, tt.want, billing.calls)
-		})
-	}
-}
-
-func TestRecognizeRevenueActivity(t *testing.T) {
-	t.Run("a first attempt starts from the top", func(t *testing.T) {
-		rec := &recordingRecognition{}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		acts := NewRevenueRecognitionActivities(rec, nil, nil, nil)
-		env.RegisterActivity(acts.RecognizeRevenueActivity)
-
-		_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
-		require.NoError(t, err)
-		require.Nil(t, rec.got.Resume)
-	})
-
-	t.Run("a recalculation replaces the scope's entries in its environment", func(t *testing.T) {
-		rec := &recordingRecognition{}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		acts := NewRevenueRecognitionActivities(rec, nil, nil, nil)
-		env.RegisterActivity(acts.RecognizeRevenueActivity)
-		asOf := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-
-		_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{
-			AsOf: asOf, Recalculate: true, TenantID: "tenant_1", EnvironmentID: "env_1", ContractID: "contract_1",
-		})
-		require.NoError(t, err)
-		require.Equal(t, "tenant_1", rec.tenantID, "the environment is set on ctx")
-		require.Equal(t, "env_1", rec.environmentID)
-		require.Equal(t, revrecsvc.RecalculateRequest{Scope: domainJournal.Scope{ContractID: "contract_1"}, AsOf: asOf}, rec.recalculate)
-		require.Zero(t, rec.got, "no recognition run")
-	})
-
-	t.Run("failed units are not retried", func(t *testing.T) {
-		tests := []struct {
-			name      string
-			err       error
-			wantRetry bool
-		}{
-			{"unit failures only", errors.Join(fmt.Errorf("environment env_1: %w", unitFailed), unitFailed), false},
-			{"a unit failure with a discovery failure", errors.Join(unitFailed, errors.New("contract units: list failed")), true},
-		}
-		for _, tt := range tests {
-			rec := &recordingRecognition{err: tt.err}
-			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-			acts := NewRevenueRecognitionActivities(rec, nil, nil, logger.NewNoopLogger())
+			acts := NewRevenueRecognitionActivities(nil, listedBilling{errs: tt.listErrs}, accounting, settingsStore, logger.NewNoopLogger())
 			env.RegisterActivity(acts.RecognizeRevenueActivity)
 
-			_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
-			requireRetry(t, err, true, tt.wantRetry)
-		}
-	})
-
-	t.Run("a retry resumes from the heartbeat cursor", func(t *testing.T) {
-		rec := &recordingRecognition{}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		cursor := revrecsvc.RecognitionCursor{EnvironmentID: "env_1", Kind: revrecsvc.RecognizerKindInvoice, UnitID: "inv_1"}
-		env.SetHeartbeatDetails(cursor)
-		acts := NewRevenueRecognitionActivities(rec, nil, nil, nil)
-		env.RegisterActivity(acts.RecognizeRevenueActivity)
-
-		_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
-		require.NoError(t, err)
-		require.Equal(t, &cursor, rec.got.Resume)
-	})
+			_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, tt.in)
+			requireRetry(t, err, tt.wantErr, tt.wantRetry)
+			for i, call := range accounting.calls {
+				if !call.since.IsZero() {
+					require.WithinDuration(t, clock.Now().Add(-billingLookback), call.since, time.Minute)
+					accounting.calls[i].since = week
+				}
+			}
+			require.Equal(t, tt.want, accounting.calls)
+		})
+	}
 }

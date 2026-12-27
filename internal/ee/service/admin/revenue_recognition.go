@@ -79,7 +79,7 @@ func (s *revenueRecognitionService) StartRun(ctx context.Context, req admindto.S
 	}
 
 	return s.startRun(ctx, "revenue-recognition-run-"+scope, types.TemporalRevenueRecognitionWorkflow,
-		tmodels.RevenueRecognitionInput{Since: req.Since, TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
+		tmodels.RevenueRecognitionInput{TenantID: req.TenantID, EnvironmentID: req.EnvironmentID})
 }
 
 // startRun starts workflow under workflowID; while a run is open there, another is refused.

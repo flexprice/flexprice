@@ -672,7 +672,7 @@ func (s *productService) moveInvoices(ctx context.Context, filter types.InvoiceL
 }
 
 // moveInvoiceBatch gives the filter's lines, and their journal lines, the current product of their price or commitment.
-// It holds the lock that posting and recognition take, and the row lock a draft recompute takes.
+// It holds the lock that recognition takes, and the row lock a draft recompute takes.
 func (s *productService) moveInvoiceBatch(ctx context.Context, filter *types.InvoiceLineItemFilter) error {
 	return s.DB.WithTx(ctx, func(ctx context.Context) error {
 		lockKeys := lo.Map(filter.InvoiceIDs, func(id string, _ int) string { return domainJournal.InvoiceLockKey(id) })
@@ -704,6 +704,6 @@ func (s *productService) moveInvoiceBatch(ctx context.Context, filter *types.Inv
 		for _, note := range notes {
 			sourceIDs = append(sourceIDs, note.ID)
 		}
-		return s.JournalRepo.SetLineProduct(ctx, sourceIDs, lineIDs, productID)
+		return s.JournalService.SetLineProduct(ctx, sourceIDs, lineIDs, productID)
 	})
 }
