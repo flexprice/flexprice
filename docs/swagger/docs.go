@@ -12823,7 +12823,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background.",
+                "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background. Set preview to see what would move without changing anything.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12889,7 +12889,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. An item whose last change is still running is refused.",
+                "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. Set preview to see what would move without changing anything. An item whose last change is still running is refused.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13525,7 +13525,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract or performance obligation.",
+                "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract, performance obligation or product.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13578,7 +13578,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing revenue per customer, contract or performance obligation and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
+                "description": "Use when showing revenue per customer, contract, performance obligation or product and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
                 "consumes": [
                     "application/json"
                 ],
@@ -26396,6 +26396,13 @@ const docTemplate = `{
                     "description": "Name is the contract's name: the reviewer's, else \"Customer · Contract type · Start month\".",
                     "type": "string"
                 },
+                "product_values": {
+                    "description": "ProductValues is how the contract value splits across its products, by product ID. Set only by a search with product_ids.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
                 },
@@ -30896,6 +30903,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "price_count": {
+                    "description": "PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands\nprice_count.",
+                    "type": "integer"
+                },
                 "product_id": {
                     "type": "string"
                 },
@@ -34274,7 +34285,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "override_count": {
-                    "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references.",
+                    "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands\noverride_count.",
                     "type": "integer"
                 },
                 "override_source": {
@@ -34455,6 +34466,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "preview": {
+                    "description": "Preview returns what would move and changes nothing.",
+                    "type": "boolean"
+                },
                 "price_ids": {
                     "type": "array",
                     "items": {
@@ -34466,8 +34481,45 @@ const docTemplate = `{
         "ProductItemsResponse": {
             "type": "object",
             "properties": {
+                "movements": {
+                    "$ref": "#/definitions/ProductMovements"
+                },
                 "workflow_id": {
                     "type": "string"
+                }
+            }
+        },
+        "ProductMovementItems": {
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ProductMovements": {
+            "type": "object",
+            "properties": {
+                "active_subscriptions": {
+                    "$ref": "#/definitions/ProductMovementItems"
+                },
+                "draft_invoices": {
+                    "$ref": "#/definitions/ProductMovementItems"
+                },
+                "finalized_invoices": {
+                    "$ref": "#/definitions/ProductMovementItems"
+                },
+                "overrides": {
+                    "$ref": "#/definitions/ProductMovementItems"
+                },
+                "prices": {
+                    "$ref": "#/definitions/ProductMovementItems"
                 }
             }
         },
@@ -34491,6 +34543,9 @@ const docTemplate = `{
         "ProductReferences": {
             "type": "object",
             "properties": {
+                "addon_prices": {
+                    "$ref": "#/definitions/ListPricesResponse"
+                },
                 "commitments": {
                     "$ref": "#/definitions/ListCommitmentsResponse"
                 },
@@ -34500,7 +34555,10 @@ const docTemplate = `{
                 "features": {
                     "$ref": "#/definitions/ListFeaturesResponse"
                 },
-                "prices": {
+                "plan_prices": {
+                    "$ref": "#/definitions/ListPricesResponse"
+                },
+                "subscription_prices": {
                     "$ref": "#/definitions/ListPricesResponse"
                 }
             }
@@ -35577,6 +35635,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pob_id": {
+                    "type": "string"
+                },
+                "product_id": {
                     "type": "string"
                 }
             }
@@ -40916,6 +40977,12 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "product_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "subscription_ids": {
                     "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
                     "type": "array",
@@ -40974,6 +41041,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pob_id": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_name": {
+                    "description": "set with product_id, also for an archived product",
                     "type": "string"
                 }
             }
@@ -46122,12 +46196,14 @@ const docTemplate = `{
             "enum": [
                 "customer_id",
                 "contract_id",
-                "pob_id"
+                "pob_id",
+                "product_id"
             ],
             "x-enum-varnames": [
                 "RevenueReportGroupByCustomer",
                 "RevenueReportGroupByContract",
-                "RevenueReportGroupByPOB"
+                "RevenueReportGroupByPOB",
+                "RevenueReportGroupByProduct"
             ]
         },
         "types.RoundType": {

@@ -685,7 +685,8 @@ func (o PriceQueryOptions) ApplySortFilter(query PriceQuery, field string, order
 	if order == "asc" {
 		orderFunc = ent.Asc
 	}
-	return query.Order(orderFunc(o.GetFieldName(field)))
+	// Prices of one plan share an entity_id, so the id keeps pages from repeating or missing rows.
+	return query.Order(orderFunc(o.GetFieldName(field)), ent.Asc(price.FieldID))
 }
 
 func (o PriceQueryOptions) ApplyPaginationFilter(query PriceQuery, limit int, offset int) PriceQuery {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -30,6 +31,7 @@ const productReferencesLimit = 20
 const (
 	productMoveBatchSize        = 500
 	productMoveInvoiceBatchSize = 100
+	productMovePreviewIDs       = 100
 )
 
 var productTemporalService = temporalservice.GetGlobalTemporalService
@@ -118,7 +120,8 @@ func (s *productService) GetProducts(ctx context.Context, filter *productRepo.Fi
 }
 
 // productUsageFilters are the searches that define what uses any of the products: published features,
-// current prices that are not overrides, commitments, and contracts with an obligation on the product.
+// current prices that are not overrides, commitments, and contracts with an obligation on the product. Prices of a
+// contract's subscription are left out: the contract stands for them.
 // Each asks for its first productReferencesLimit rows.
 func productUsageFilters(productIDs []string) (*types.FeatureFilter, *types.PriceFilter, *commitment.Filter, *contractRepo.Filter) {
 	features := types.NewDefaultFeatureFilter()
@@ -129,6 +132,7 @@ func productUsageFilters(productIDs []string) (*types.FeatureFilter, *types.Pric
 	prices := types.NewPriceFilter()
 	prices.ProductIDs = productIDs
 	prices.ExcludeOverrides = true
+	prices.ExcludeContractCharges = true
 	prices.Limit = lo.ToPtr(productReferencesLimit)
 
 	commitments := commitment.NewDefaultFilter()
@@ -142,8 +146,7 @@ func productUsageFilters(productIDs []string) (*types.FeatureFilter, *types.Pric
 	return features, prices, commitments, contracts
 }
 
-// productReferences runs the four searches and returns the page and total of each. A plan or add-on
-// price carries the number of subscription overrides made from it.
+// productReferences runs the searches, prices once per kind of price, and returns the page and total of each.
 func (s *productService) productReferences(
 	ctx context.Context,
 	features *types.FeatureFilter,
@@ -156,10 +159,18 @@ func (s *productService) productReferences(
 		return nil, err
 	}
 
-	prices.Expand = lo.ToPtr(string(types.ExpandPlan) + "," + string(types.ExpandAddons))
-	priceList, err := NewPriceService(s.ServiceParams).GetPrices(ctx, prices)
-	if err != nil {
-		return nil, err
+	prices.Expand = lo.ToPtr(strings.Join([]string{
+		string(types.ExpandPlan), string(types.ExpandAddons), string(types.ExpandOverrideCount),
+	}, ","))
+	pricesByType := map[types.PriceEntityType]*dto.ListPricesResponse{}
+	for _, entityType := range []types.PriceEntityType{
+		types.PRICE_ENTITY_TYPE_PLAN, types.PRICE_ENTITY_TYPE_ADDON, types.PRICE_ENTITY_TYPE_SUBSCRIPTION,
+	} {
+		prices.EntityType = lo.ToPtr(entityType)
+		pricesByType[entityType], err = NewPriceService(s.ServiceParams).GetPrices(ctx, prices)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	commitmentList, err := NewCommitmentService(s.ServiceParams).List(ctx, commitments)
@@ -172,40 +183,13 @@ func (s *productService) productReferences(
 		return nil, err
 	}
 
-	// A subscription-only price that was edited also has a child on a subscription; that child is not an override.
-	catalogPrices := lo.Filter(priceList.Items, func(p *dto.PriceResponse, _ int) bool {
-		return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN || p.EntityType == types.PRICE_ENTITY_TYPE_ADDON
-	})
-	if len(catalogPrices) > 0 {
-		overrides := types.NewNoLimitPriceFilter()
-		overrides.EntityType = lo.ToPtr(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)
-		overrides.Filters = []*types.FilterCondition{{
-			Field:    lo.ToPtr("parent_price_id"),
-			Operator: lo.ToPtr(types.IN),
-			DataType: lo.ToPtr(types.DataTypeArray),
-			// An override's parent is the first version of the price, whichever version it was made from.
-			Value: &types.Value{Array: lo.Map(catalogPrices, func(p *dto.PriceResponse, _ int) string {
-				return p.GetRootPriceID()
-			})},
-		}}
-
-		overridesByRoot, err := s.PriceRepo.CountBy(ctx, overrides, "parent_price_id")
-		if err != nil {
-			return nil, err
-		}
-
-		for _, p := range catalogPrices {
-			if count := overridesByRoot[p.GetRootPriceID()]; count > 0 {
-				p.OverrideCount = lo.ToPtr(count)
-			}
-		}
-	}
-
 	return &dto.ProductReferences{
-		Contracts:   contractList,
-		Features:    featureList,
-		Prices:      priceList,
-		Commitments: commitmentList,
+		Contracts:          contractList,
+		Features:           featureList,
+		PlanPrices:         pricesByType[types.PRICE_ENTITY_TYPE_PLAN],
+		AddonPrices:        pricesByType[types.PRICE_ENTITY_TYPE_ADDON],
+		SubscriptionPrices: pricesByType[types.PRICE_ENTITY_TYPE_SUBSCRIPTION],
+		Commitments:        commitmentList,
 	}, nil
 }
 
@@ -279,7 +263,6 @@ func (s *productService) DeleteProduct(ctx context.Context, id string) error {
 	// An ended or cancelled contract keeps its product for good, and so do the charges of any contract's
 	// subscription, so neither may block: the product could never be archived.
 	features, prices, commitments, contracts := productUsageFilters([]string{id})
-	prices.ExcludeContractCharges = true
 	commitments.ExcludeContractCharges = true
 	contracts.ContractStatuses = []types.ContractStatus{types.ContractStatusDraft, types.ContractStatusActive}
 
@@ -289,7 +272,8 @@ func (s *productService) DeleteProduct(ctx context.Context, id string) error {
 	}
 
 	inUse := references.Contracts.Pagination.Total+references.Features.Pagination.Total+
-		references.Prices.Pagination.Total+references.Commitments.Pagination.Total > 0
+		references.PlanPrices.Pagination.Total+references.AddonPrices.Pagination.Total+
+		references.SubscriptionPrices.Pagination.Total+references.Commitments.Pagination.Total > 0
 	if inUse {
 		return ierr.NewError("product is still in use").
 			WithHint("This product is still in use").
@@ -342,7 +326,7 @@ func (s *productService) AssignProduct(ctx context.Context, productID string, re
 			WithReportableDetails(map[string]any{"item_ids": assigned}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in)
+	return s.startProductMove(ctx, in, req.Preview)
 }
 
 func (s *productService) ChangeProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error) {
@@ -371,7 +355,7 @@ func (s *productService) ChangeProduct(ctx context.Context, productID string, re
 			WithReportableDetails(map[string]any{"item_id": itemIDs[0]}).
 			Mark(ierr.ErrValidation)
 	}
-	return s.startProductMove(ctx, in)
+	return s.startProductMove(ctx, in, req.Preview)
 }
 
 // itemProducts returns the current product of each item, "" for an item with none.
@@ -510,17 +494,13 @@ func (s *productService) versionsAndOverrides(ctx context.Context, priceIDs []st
 
 // itemsInContract returns the items that would move a charge a contract uses. A contract's revenue finds its performance
 // obligation by the product of the price, so that product can't change.
-func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput) ([]string, error) {
+func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput, pricesByItem map[string][]*price.Price) ([]string, error) {
 	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	usedByContract := lo.Keyify(contractPriceIDs)
 
-	pricesByItem, err := s.pricesToMove(ctx, in)
-	if err != nil {
-		return nil, err
-	}
 	var itemIDs []string
 	for itemID, prices := range pricesByItem {
 		for _, p := range prices {
@@ -545,12 +525,18 @@ func (s *productService) itemsInContract(ctx context.Context, in models.ProductM
 	return itemIDs, nil
 }
 
-func (s *productService) startProductMove(ctx context.Context, in models.ProductMoveWorkflowInput) (*dto.ProductItemsResponse, error) {
+// startProductMove checks the items, then saves the product on them and starts the run, or for a preview returns what the
+// run would move.
+func (s *productService) startProductMove(ctx context.Context, in models.ProductMoveWorkflowInput, preview bool) (*dto.ProductItemsResponse, error) {
 	if err := s.ValidateProduct(ctx, in.ProductID); err != nil {
 		return nil, err
 	}
 
-	inContract, err := s.itemsInContract(ctx, in)
+	pricesByItem, err := s.pricesToMove(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	inContract, err := s.itemsInContract(ctx, in, pricesByItem)
 	if err != nil {
 		return nil, err
 	}
@@ -559,6 +545,14 @@ func (s *productService) startProductMove(ctx context.Context, in models.Product
 			WithHint("This charge is in a contract, so its product can't change.").
 			WithReportableDetails(map[string]any{"item_ids": inContract}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if preview {
+		movements, err := s.productMovements(ctx, in, pricesByItem)
+		if err != nil {
+			return nil, err
+		}
+		return &dto.ProductItemsResponse{Movements: movements}, nil
 	}
 
 	temporalSvc := productTemporalService()
@@ -598,6 +592,124 @@ func (s *productService) startProductMove(ctx context.Context, in models.Product
 		return nil, err
 	}
 	return resp, nil
+}
+
+// productMovements lists what the run would move, with the queries the run uses.
+func (s *productService) productMovements(ctx context.Context, in models.ProductMoveWorkflowInput, pricesByItem map[string][]*price.Price) (*dto.ProductMovements, error) {
+	pricesByID := map[string]*price.Price{}
+	for _, prices := range pricesByItem {
+		for _, p := range prices {
+			pricesByID[p.ID] = p
+		}
+	}
+
+	now := clock.Now()
+	var priceIDs, overrideIDs []string
+	for id, p := range pricesByID {
+		ended := p.EndDate != nil && !p.EndDate.After(now)
+		if ended || p.ProductID == in.ProductID {
+			continue
+		}
+		// The later versions of a subscription-only price have a parent too, on the same subscription.
+		parent := pricesByID[p.ParentPriceID]
+		if p.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && p.ParentPriceID != "" && (parent == nil || parent.EntityID != p.EntityID) {
+			overrideIDs = append(overrideIDs, id)
+		} else {
+			priceIDs = append(priceIDs, id)
+		}
+	}
+
+	var invoiceIDs []string
+	for _, ids := range lo.Chunk(lo.Keys(pricesByID), productMoveBatchSize) {
+		found, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &types.InvoiceLineItemFilter{PriceIDs: ids}, in.ProductID)
+		if err != nil {
+			return nil, err
+		}
+		invoiceIDs = append(invoiceIDs, found...)
+	}
+	if len(in.CommitmentIDs) > 0 {
+		found, err := s.InvoiceLineItemRepo.ListInvoicesOffProduct(ctx, &types.InvoiceLineItemFilter{CommitmentIDs: in.CommitmentIDs}, in.ProductID)
+		if err != nil {
+			return nil, err
+		}
+		invoiceIDs = append(invoiceIDs, found...)
+	}
+
+	idsByStatus := map[types.InvoiceStatus][]string{}
+	for _, ids := range lo.Chunk(lo.Uniq(invoiceIDs), productMoveBatchSize) {
+		filter := types.NewNoLimitInvoiceFilter()
+		filter.InvoiceIDs = ids
+		filter.SkipLineItems = true
+		invoices, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, inv := range invoices {
+			idsByStatus[inv.InvoiceStatus] = append(idsByStatus[inv.InvoiceStatus], inv.ID)
+		}
+	}
+
+	subscriptionIDs, err := s.activeSubscriptionIDs(ctx, slices.Concat(priceIDs, overrideIDs), in.CommitmentIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	firstIDs := func(ids []string) dto.ProductMovementItems {
+		slices.Sort(ids)
+		return dto.ProductMovementItems{Total: len(ids), IDs: append([]string{}, ids[:min(len(ids), productMovePreviewIDs)]...)}
+	}
+	return &dto.ProductMovements{
+		Prices:              firstIDs(priceIDs),
+		Overrides:           firstIDs(overrideIDs),
+		DraftInvoices:       firstIDs(idsByStatus[types.InvoiceStatusDraft]),
+		FinalizedInvoices:   firstIDs(idsByStatus[types.InvoiceStatusFinalized]),
+		ActiveSubscriptions: firstIDs(subscriptionIDs),
+	}, nil
+}
+
+// activeSubscriptionIDs returns the active and trialing subscriptions that bill any of the prices or commitments.
+func (s *productService) activeSubscriptionIDs(ctx context.Context, priceIDs, commitmentIDs []string) ([]string, error) {
+	now := clock.Now()
+	var subscriptionIDs []string
+	for _, ids := range lo.Chunk(priceIDs, productMoveBatchSize) {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.PriceIDs = ids
+		filter.ActiveFilter = true
+		filter.CurrentPeriodStart = &now
+		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range lineItems {
+			subscriptionIDs = append(subscriptionIDs, item.SubscriptionID)
+		}
+	}
+	if len(commitmentIDs) > 0 {
+		filter := commitment.NewNoLimitFilter()
+		filter.IDs = commitmentIDs
+		commitments, err := s.CommitmentRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range commitments {
+			subscriptionIDs = append(subscriptionIDs, c.SubscriptionID)
+		}
+	}
+
+	var active []string
+	for _, ids := range lo.Chunk(lo.Uniq(subscriptionIDs), productMoveBatchSize) {
+		filter := types.NewNoLimitSubscriptionFilter()
+		filter.SubscriptionIDs = ids
+		filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing}
+		subscriptions, err := s.SubRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, sub := range subscriptions {
+			active = append(active, sub.ID)
+		}
+	}
+	return active, nil
 }
 
 func (s *productService) MoveProduct(ctx context.Context, in models.ProductMoveWorkflowInput) error {

@@ -49,11 +49,31 @@ type ProductItemsRequest struct {
 	FeatureIDs    []string `json:"feature_ids,omitempty"`
 	PriceIDs      []string `json:"price_ids,omitempty"`
 	CommitmentIDs []string `json:"commitment_ids,omitempty"`
+	// Preview returns what would move and changes nothing.
+	Preview bool `json:"preview,omitempty"`
 }
 
-// ProductItemsResponse has the workflow that moves the items' past invoices and revenue.
+// ProductItemsResponse has the workflow that moves the items' past invoices and revenue, or for a preview what it would
+// move.
 type ProductItemsResponse struct {
-	WorkflowID string `json:"workflow_id"`
+	WorkflowID string            `json:"workflow_id,omitempty"`
+	Movements  *ProductMovements `json:"movements,omitempty"`
+}
+
+// ProductMovements is what takes the new product: current prices, their overrides, invoices with a line that has an amount,
+// and active subscriptions, whose next invoices use it.
+type ProductMovements struct {
+	Prices              ProductMovementItems `json:"prices"`
+	Overrides           ProductMovementItems `json:"overrides"`
+	DraftInvoices       ProductMovementItems `json:"draft_invoices"`
+	FinalizedInvoices   ProductMovementItems `json:"finalized_invoices"`
+	ActiveSubscriptions ProductMovementItems `json:"active_subscriptions"`
+}
+
+// ProductMovementItems is how many items of one kind move, with the IDs of the first 100.
+type ProductMovementItems struct {
+	Total int      `json:"total"`
+	IDs   []string `json:"ids"`
 }
 
 // ProductResponse represents the product response
@@ -72,8 +92,8 @@ type ProductResponse struct {
 	References *ProductReferences `json:"references,omitempty"`
 }
 
-// ProductReferenceCounts is how many published items use a product. Prices leave out ended prices and
-// subscription overrides of a plan or add-on price.
+// ProductReferenceCounts is how many published items use a product. Prices leave out ended prices, subscription
+// overrides of a plan or add-on price, and prices of a contract's subscription.
 type ProductReferenceCounts struct {
 	Contracts   int `json:"contracts"`
 	Features    int `json:"features"`
@@ -81,12 +101,16 @@ type ProductReferenceCounts struct {
 	Commitments int `json:"commitments"`
 }
 
-// ProductReferences is the first page of each search that lists what uses a product, with its total.
+// ProductReferences is the first page of each search that lists what uses a product, with its total. Subscription prices
+// are those made directly on one subscription; overrides are counted on the plan or add-on price they follow,
+// and those of a contract's subscription are left out, since the contract is listed.
 type ProductReferences struct {
-	Contracts   *ListContractsResponse   `json:"contracts"`
-	Features    *ListFeaturesResponse    `json:"features"`
-	Prices      *ListPricesResponse      `json:"prices"`
-	Commitments *ListCommitmentsResponse `json:"commitments"`
+	Contracts          *ListContractsResponse   `json:"contracts"`
+	Features           *ListFeaturesResponse    `json:"features"`
+	PlanPrices         *ListPricesResponse      `json:"plan_prices"`
+	AddonPrices        *ListPricesResponse      `json:"addon_prices"`
+	SubscriptionPrices *ListPricesResponse      `json:"subscription_prices"`
+	Commitments        *ListCommitmentsResponse `json:"commitments"`
 }
 
 func NewProductResponse(p *product.Product) *ProductResponse {

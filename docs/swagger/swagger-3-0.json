@@ -15212,7 +15212,7 @@
           "Products"
         ],
         "summary": "Assign product",
-        "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background.",
+        "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background. Set preview to see what would move without changing anything.",
         "operationId": "assignProduct",
         "parameters": [
           {
@@ -15293,7 +15293,7 @@
           "Products"
         ],
         "summary": "Change product",
-        "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. An item whose last change is still running is refused.",
+        "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. Set preview to see what would move without changing anything. An item whose last change is still running is refused.",
         "operationId": "changeProduct",
         "parameters": [
           {
@@ -16070,7 +16070,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue rollforward",
-        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract or performance obligation.",
+        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract, performance obligation or product.",
         "operationId": "getRevenueRollforward",
         "requestBody": {
           "description": "Rollforward request",
@@ -16130,7 +16130,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue waterfall",
-        "description": "Use when showing revenue per customer, contract or performance obligation and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
+        "description": "Use when showing revenue per customer, contract, performance obligation or product and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
         "operationId": "getRevenueWaterfall",
         "requestBody": {
           "description": "Waterfall request",
@@ -28693,6 +28693,13 @@
             "type": "string",
             "description": "Name is the contract's name: the reviewer's, else \"Customer \u00b7 Contract type \u00b7 Start month\"."
           },
+          "product_values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "ProductValues is how the contract value splits across its products, by product ID. Set only by a search with product_ids."
+          },
           "status": {
             "$ref": "#/components/schemas/types.Status"
           },
@@ -32942,6 +32949,10 @@
           "name": {
             "type": "string"
           },
+          "price_count": {
+            "type": "integer",
+            "description": "PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands\nprice_count."
+          },
           "product_id": {
             "type": "string"
           },
@@ -36230,7 +36241,7 @@
           },
           "override_count": {
             "type": "integer",
-            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only in a product's references."
+            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands\noverride_count."
           },
           "override_source": {
             "$ref": "#/components/schemas/types.PriceOverrideSource"
@@ -36404,6 +36415,10 @@
               "type": "string"
             }
           },
+          "preview": {
+            "type": "boolean",
+            "description": "Preview returns what would move and changes nothing."
+          },
           "price_ids": {
             "type": "array",
             "items": {
@@ -36415,8 +36430,45 @@
       "ProductItemsResponse": {
         "type": "object",
         "properties": {
+          "movements": {
+            "$ref": "#/components/schemas/ProductMovements"
+          },
           "workflow_id": {
             "type": "string"
+          }
+        }
+      },
+      "ProductMovementItems": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProductMovements": {
+        "type": "object",
+        "properties": {
+          "active_subscriptions": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "draft_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "finalized_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
           }
         }
       },
@@ -36440,6 +36492,9 @@
       "ProductReferences": {
         "type": "object",
         "properties": {
+          "addon_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
           "commitments": {
             "$ref": "#/components/schemas/ListCommitmentsResponse"
           },
@@ -36449,7 +36504,10 @@
           "features": {
             "$ref": "#/components/schemas/ListFeaturesResponse"
           },
-          "prices": {
+          "plan_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
+          "subscription_prices": {
             "$ref": "#/components/schemas/ListPricesResponse"
           }
         }
@@ -37446,6 +37504,9 @@
             "description": "YYYY-MM"
           },
           "pob_id": {
+            "type": "string"
+          },
+          "product_id": {
             "type": "string"
           }
         }
@@ -42407,6 +42468,12 @@
               "type": "string"
             }
           },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "subscription_ids": {
             "type": "array",
             "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
@@ -42466,6 +42533,13 @@
           },
           "pob_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string",
+            "description": "set with product_id, also for an archived product"
           }
         }
       },
@@ -47801,12 +47875,14 @@
         "enum": [
           "customer_id",
           "contract_id",
-          "pob_id"
+          "pob_id",
+          "product_id"
         ],
         "x-enum-varnames": [
           "RevenueReportGroupByCustomer",
           "RevenueReportGroupByContract",
-          "RevenueReportGroupByPOB"
+          "RevenueReportGroupByPOB",
+          "RevenueReportGroupByProduct"
         ],
         "x-speakeasy-name-override": "RevenueReportGroupBy"
       },

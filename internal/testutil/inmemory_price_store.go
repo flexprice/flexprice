@@ -226,6 +226,8 @@ func (s *InMemoryPriceStore) CountBy(ctx context.Context, filter *types.PriceFil
 			value = p.ProductID
 		case "parent_price_id":
 			value = p.ParentPriceID
+		case "meter_id":
+			value = p.MeterID
 		default:
 			return nil, ierr.NewErrorf("unsupported column '%s' in the in-memory price count", column).
 				Mark(ierr.ErrValidation)
