@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
+	"github.com/flexprice/flexprice/internal/expression"
 	"github.com/flexprice/flexprice/internal/logger"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -1000,7 +1001,8 @@ func newUsageRollupConsumer(t *testing.T, dedupEnabled bool) (*meterUsageTrackin
 			},
 			HourlyUsageRepo: store,
 		},
-		meterUsageRepo: testutil.NewInMemoryMeterUsageStore(),
+		meterUsageRepo:       testutil.NewInMemoryMeterUsageStore(),
+		eventFilterEvaluator: expression.NewEventFilterEvaluator(),
 	}
 	return svc, store
 }

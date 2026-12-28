@@ -10,7 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/events"
 )
 
-func TestFilterEvaluator_Evaluate(t *testing.T) {
+func TestEventFilterEvaluator_Evaluate(t *testing.T) {
 	const (
 		noon = "2026-12-24T12:00:00Z"
 		peak = `event.hour >= 18 || event.hour < 5`
@@ -52,7 +52,7 @@ func TestFilterEvaluator_Evaluate(t *testing.T) {
 			timestamp, err := time.Parse(time.RFC3339, tt.timestamp)
 			require.NoError(t, err)
 
-			got, err := NewFilterEvaluator().Evaluate(tt.expr, &events.Event{
+			got, err := NewEventFilterEvaluator().Evaluate(tt.expr, &events.Event{
 				Source:             "api",
 				ExternalCustomerID: "acme-1",
 				Timestamp:          timestamp,
@@ -64,7 +64,7 @@ func TestFilterEvaluator_Evaluate(t *testing.T) {
 	}
 }
 
-func TestFilterEvaluator_Evaluate_WrongPropertyType(t *testing.T) {
+func TestEventFilterEvaluator_Evaluate_WrongPropertyType(t *testing.T) {
 	tests := []struct {
 		name       string
 		expr       string
@@ -76,14 +76,14 @@ func TestFilterEvaluator_Evaluate_WrongPropertyType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			counted, err := NewFilterEvaluator().Evaluate(tt.expr, &events.Event{Properties: tt.properties})
+			counted, err := NewEventFilterEvaluator().Evaluate(tt.expr, &events.Event{Properties: tt.properties})
 			require.ErrorContains(t, err, "no such overload")
 			require.False(t, counted)
 		})
 	}
 }
 
-func TestFilterEvaluator_Validate(t *testing.T) {
+func TestEventFilterEvaluator_Validate(t *testing.T) {
 	tests := []struct {
 		name    string
 		expr    string
@@ -100,7 +100,7 @@ func TestFilterEvaluator_Validate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := NewFilterEvaluator().Validate(tt.expr)
+			err := NewEventFilterEvaluator().Validate(tt.expr)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				return

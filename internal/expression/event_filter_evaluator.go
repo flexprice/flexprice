@@ -27,14 +27,14 @@ type filterEvent struct {
 	Properties         map[string]any
 }
 
-// FilterEvaluator decides with a CEL expression whether an event counts.
-type FilterEvaluator struct {
+// EventFilterEvaluator decides with a CEL expression whether an event counts.
+type EventFilterEvaluator struct {
 	env      *cel.Env
 	programs *goCache.Cache
 }
 
-// NewFilterEvaluator returns the shared evaluator, so that every caller reuses the compiled programs.
-var NewFilterEvaluator = sync.OnceValue(func() *FilterEvaluator {
+// NewEventFilterEvaluator returns the shared evaluator, so that every caller reuses the compiled programs.
+var NewEventFilterEvaluator = sync.OnceValue(func() *EventFilterEvaluator {
 	eventType := cel.ObjectType("expression.filterEvent")
 	env, err := cel.NewEnv(
 		ext.NativeTypes(reflect.TypeFor[filterEvent](), ext.ParseStructTags(true)),
@@ -45,7 +45,7 @@ var NewFilterEvaluator = sync.OnceValue(func() *FilterEvaluator {
 	if err != nil {
 		panic(fmt.Sprintf("filter expression env: %v", err))
 	}
-	return &FilterEvaluator{env: env, programs: goCache.New(filterProgramTTL, filterProgramTTL)}
+	return &EventFilterEvaluator{env: env, programs: goCache.New(filterProgramTTL, filterProgramTTL)}
 })
 
 // eventProperty reads a property of the event, or null when the event lacks it.
@@ -55,7 +55,7 @@ func eventProperty(event, name ref.Val) ref.Val {
 }
 
 // Evaluate reports whether the event satisfies the expression.
-func (f *FilterEvaluator) Evaluate(expr string, event *events.Event) (bool, error) {
+func (f *EventFilterEvaluator) Evaluate(expr string, event *events.Event) (bool, error) {
 	program, cached := f.programs.Get(expr)
 	if !cached {
 		compiled, err := f.compile(expr)
@@ -82,7 +82,7 @@ func (f *FilterEvaluator) Evaluate(expr string, event *events.Event) (bool, erro
 }
 
 // Validate reports what is wrong with an expression before it is saved.
-func (f *FilterEvaluator) Validate(expr string) error {
+func (f *EventFilterEvaluator) Validate(expr string) error {
 	if len(expr) > MaxExpressionLength {
 		return fmt.Errorf("expression exceeds maximum length of %d characters", MaxExpressionLength)
 	}
@@ -90,7 +90,7 @@ func (f *FilterEvaluator) Validate(expr string) error {
 	return err
 }
 
-func (f *FilterEvaluator) compile(expr string) (cel.Program, error) {
+func (f *EventFilterEvaluator) compile(expr string) (cel.Program, error) {
 	ast, issues := f.env.Compile(expr)
 	if issues.Err() != nil {
 		first := issues.Errors()[0]

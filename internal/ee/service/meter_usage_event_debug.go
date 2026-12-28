@@ -215,7 +215,7 @@ func (s *meterUsageService) runDebugTracker(ctx context.Context, event *events.E
 	matchedMeters := make([]dto.MatchedMeter, 0, len(meters))
 	noMatchMessage := fmt.Sprintf("No meters found matching event_name: %s", event.EventName)
 	for _, m := range meters {
-		counted, err := countsTowardsMeter(event, m)
+		counted, err := countsTowardsMeter(s.eventFilterEvaluator, event, m)
 		if err != nil {
 			noMatchMessage += fmt.Sprintf("; filter expression of meter %s failed: %v", m.ID, err)
 		}

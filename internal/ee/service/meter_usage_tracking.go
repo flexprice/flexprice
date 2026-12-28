@@ -60,13 +60,14 @@ type MeterUsageTrackingService interface {
 
 type meterUsageTrackingService struct {
 	ServiceParams
-	pubSub              pubsub.PubSub
-	lazyPubSub          pubsub.PubSub
-	bulkPubSub          pubsub.PubSub
-	meterUsageRepo      events.MeterUsageRepository
-	expressionEvaluator expression.Evaluator
-	analyticsPublisher  analytics.MeterUsageSinkPublisher
-	deletionWindow      EventDeletionWindowService
+	pubSub               pubsub.PubSub
+	lazyPubSub           pubsub.PubSub
+	bulkPubSub           pubsub.PubSub
+	meterUsageRepo       events.MeterUsageRepository
+	expressionEvaluator  expression.Evaluator
+	eventFilterEvaluator *expression.EventFilterEvaluator
+	analyticsPublisher   analytics.MeterUsageSinkPublisher
+	deletionWindow       EventDeletionWindowService
 }
 
 // NewMeterUsageTrackingService creates a new meter usage tracking service
@@ -77,11 +78,12 @@ func NewMeterUsageTrackingService(
 	deletionWindow EventDeletionWindowService,
 ) MeterUsageTrackingService {
 	svc := &meterUsageTrackingService{
-		ServiceParams:       params,
-		meterUsageRepo:      meterUsageRepo,
-		expressionEvaluator: expression.NewCELEvaluator(),
-		analyticsPublisher:  analyticsPublisher,
-		deletionWindow:      deletionWindow,
+		ServiceParams:        params,
+		meterUsageRepo:       meterUsageRepo,
+		expressionEvaluator:  expression.NewCELEvaluator(),
+		eventFilterEvaluator: expression.NewEventFilterEvaluator(),
+		analyticsPublisher:   analyticsPublisher,
+		deletionWindow:       deletionWindow,
 	}
 
 	ps, err := kafka.NewPubSubFromConfig(
@@ -344,7 +346,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		eventProducedRecord := false
 		for _, m := range meters {
-			counted, err := countsTowardsMeter(evt, m)
+			counted, err := countsTowardsMeter(s.eventFilterEvaluator, evt, m)
 			if err != nil {
 				s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
 					"event_id", evt.ID,
@@ -532,7 +534,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// Step 2: Match meters by filters, dedup check, and build usage records
 	records := make([]*events.MeterUsage, 0, len(meters))
 	for _, m := range meters {
-		counted, err := countsTowardsMeter(event, m)
+		counted, err := countsTowardsMeter(s.eventFilterEvaluator, event, m)
 		if err != nil {
 			s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
 				"event_id", event.ID,
@@ -769,14 +771,14 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 
 // countsTowardsMeter reports whether the meter's filters and filter expression let the event through.
 // An event the expression cannot be evaluated for does not count.
-func countsTowardsMeter(event *events.Event, m *meter.Meter) (bool, error) {
+func countsTowardsMeter(evaluator *expression.EventFilterEvaluator, event *events.Event, m *meter.Meter) (bool, error) {
 	if !checkMeterFilters(event, m.Filters) {
 		return false, nil
 	}
 	if m.FilterExpression == "" {
 		return true, nil
 	}
-	return expression.NewFilterEvaluator().Evaluate(m.FilterExpression, event)
+	return evaluator.Evaluate(m.FilterExpression, event)
 }
 
 func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
