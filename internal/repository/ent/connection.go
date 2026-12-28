@@ -793,10 +793,6 @@ func (o ConnectionQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 		query = query.Where(connection.BillingEntityID(f.BillingEntityID))
 	}
 
-	if len(f.ExcludeConnectionIDs) > 0 {
-		query = query.Where(connection.IDNotIn(f.ExcludeConnectionIDs...))
-	}
-
 	if f.GrantHash != "" {
 		query = query.Where(predicate.Connection(func(s *sql.Selector) {
 			s.Where(sqljson.ValueEQ(connection.FieldMetadata, f.GrantHash, sqljson.Path("grant_hash")))

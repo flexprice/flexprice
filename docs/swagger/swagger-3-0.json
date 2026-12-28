@@ -2981,6 +2981,107 @@
         "x-scope": "read"
       }
     },
+    "/collections/promises/{id}": {
+      "patch": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Date, move or cancel a promise to pay",
+        "description": "Use when a customer's promise to pay needs a date (setting promised_date activates it), moves to another date (the old promise is superseded by a new one, which is returned), or is cancelled (cancel=true; the reminder it held is released when no other promise holds the invoice). 409 when the promise is no longer open.",
+        "operationId": "updateCollectionsPromise",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Promise ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "New date or cancel",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePromiseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromiseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Collections is not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Promise not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The promise is no longer open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/collections/reminders": {
       "get": {
         "tags": [
@@ -3351,6 +3452,262 @@
           }
         ],
         "x-scope": "read"
+      }
+    },
+    "/collections/reminders/{id}/threads": {
+      "get": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "List email conversations for a reminder",
+        "operationId": "listReminderEmailThreads",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invoice ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailThreadsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Collections is not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/collections/reminders/{id}/threads/{thread_id}/messages": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Reply to a reminder email thread",
+        "operationId": "replyToReminderThread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invoice ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "path",
+            "description": "Email thread ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Stable key for this reply attempt; or idempotency_key in the body",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Reply text",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailThreadReplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Thread not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/collections/reminders/{id}/triage": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Settle a reading of a customer reply",
+        "description": "Use when an operator accepts, edits, rejects or changes the intent of Ferry's reading of a customer reply on an overdue invoice. Accepting or editing a promise_to_pay records the promise (one per tranche), supersedes the invoice's older open promises and holds its pending reminder. With send_reply the settled draft is sent into the reply's thread (or thread_id) after the decision is saved, keyed by the suggestion id so a retry sends it once. 409 when the reading was already settled.",
+        "operationId": "triageReminderReply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invoice ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Decision",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageReplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageReplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Collections is not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Suggestion not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The reading was already settled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
       }
     },
     "/commitments": {
@@ -10878,6 +11235,251 @@
             "ApiKeyAuth": []
           }
         ]
+      }
+    },
+    "/integrations/email-senders": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "List connected email senders",
+        "operationId": "listEmailSenders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEmailSendersResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/integrations/email-senders/oauth/callback": {
+      "get": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Return from Nylas mailbox authorization",
+        "operationId": "emailSenderOAuthCallback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Nylas authorization code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Signed connection state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Provider error when authorization was declined",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the console Integrations page",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/email-senders/oauth/complete": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Complete a Nylas mailbox connection",
+        "operationId": "completeEmailSenderOAuth",
+        "requestBody": {
+          "description": "Code and state returned by Nylas",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization started by another session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/integrations/email-senders/oauth/start": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Start a Nylas mailbox connection",
+        "operationId": "startEmailSenderOAuth",
+        "requestBody": {
+          "description": "Mailbox provider",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/integrations/email-senders/{id}": {
+      "delete": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Disconnect an email sender",
+        "operationId": "deleteEmailSender",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Connection ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "content": {}
+          },
+          "404": {
+            "description": "Sender not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
       }
     },
     "/integrations/link": {
@@ -28321,9 +28923,16 @@
           "invoice_number": {
             "type": "string"
           },
+          "last_reply_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "paid_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "promise": {
+            "$ref": "#/components/schemas/PromiseSummary"
           },
           "reminder_status": {
             "$ref": "#/components/schemas/types.ReminderStatus"
@@ -28333,6 +28942,16 @@
           },
           "reminder_tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
+          },
+          "reply_count": {
+            "type": "integer"
+          },
+          "reply_intent": {
+            "$ref": "#/components/schemas/types.ReplyTriageIntent"
+          },
+          "triage_pending": {
+            "type": "boolean",
+            "description": "TriagePending is true while a reading of the invoice's replies waits for review."
           }
         }
       },
@@ -28677,6 +29296,31 @@
           "timezone": {
             "type": "string",
             "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC."
+          }
+        }
+      },
+      "CompleteEmailSenderOAuthRequest": {
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        }
+      },
+      "CompleteEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
           }
         }
       },
@@ -32544,11 +33188,29 @@
       "EmailLogResponse": {
         "type": "object",
         "properties": {
+          "answered_email_log_id": {
+            "type": "string",
+            "description": "AnsweredEmailLogID is the thread message a console reply answers."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body_text": {
+            "type": "string",
+            "description": "BodyText is what the sender wrote, without the quoted history."
+          },
           "cc_addresses": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "ConnectionID is the connected mailbox that sent or received the email."
           },
           "created_at": {
             "type": "string",
@@ -32567,6 +33229,12 @@
           "delivery_status": {
             "$ref": "#/components/schemas/types.EmailDeliveryStatus"
           },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
+          },
+          "email_thread_id": {
+            "type": "string"
+          },
           "entity_id": {
             "type": "string"
           },
@@ -32579,6 +33247,9 @@
           "from_address": {
             "type": "string"
           },
+          "from_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -32587,6 +33258,18 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+            "format": "date-time"
+          },
+          "pending_provider_thread_cursor": {
+            "type": "string"
+          },
+          "pending_provider_thread_id": {
+            "type": "string",
+            "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next."
           },
           "provider": {
             "$ref": "#/components/schemas/types.EmailProvider"
@@ -32631,6 +33314,111 @@
           },
           "updated_by": {
             "type": "string"
+          }
+        }
+      },
+      "EmailMessageResponse": {
+        "type": "object",
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "description": "Attachments names the files the email carried, such as the invoice PDF.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_reply": {
+            "type": "boolean",
+            "description": "AutoReply marks a machine-sent message (out of office, bounce): shown, but never counted as a reply."
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "from_address": {
+            "type": "string"
+          },
+          "from_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "suggestion": {
+            "$ref": "#/components/schemas/SuggestionResponse"
+          },
+          "to_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EmailSender": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailThreadResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "last_message_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailMessageResponse"
+            }
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailThreadsResponse": {
+        "type": "object",
+        "properties": {
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailThreadResponse"
+            }
           }
         }
       },
@@ -34749,6 +35537,9 @@
           "email": {
             "$ref": "#/components/schemas/ReminderEmailStatus"
           },
+          "email_extras": {
+            "$ref": "#/components/schemas/ReminderEmailExtras"
+          },
           "id": {
             "type": "string"
           },
@@ -34757,6 +35548,10 @@
           },
           "invoice_number": {
             "type": "string"
+          },
+          "last_reply_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "original_body": {
             "type": "string"
@@ -34767,6 +35562,22 @@
           "original_tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
           },
+          "promise": {
+            "$ref": "#/components/schemas/PromiseSummary"
+          },
+          "promises": {
+            "type": "array",
+            "description": "Promises are the invoice's open promises and its latest closed one; only GET /collections/reminders/{id} returns them.",
+            "items": {
+              "$ref": "#/components/schemas/PromiseResponse"
+            }
+          },
+          "reply_count": {
+            "type": "integer"
+          },
+          "reply_intent": {
+            "$ref": "#/components/schemas/types.ReplyTriageIntent"
+          },
           "status": {
             "$ref": "#/components/schemas/types.ReminderStatus"
           },
@@ -34776,12 +35587,26 @@
           "subject": {
             "type": "string"
           },
+          "suggested_reason": {
+            "type": "string"
+          },
+          "suggested_tone": {
+            "$ref": "#/components/schemas/types.ReminderTone"
+          },
+          "text_edited": {
+            "type": "boolean",
+            "description": "TextEdited is true when a person typed in the subject or body: the text differs from its tone's template."
+          },
           "tone": {
             "$ref": "#/components/schemas/types.ReminderTone"
           },
           "tone_reason": {
             "type": "string",
             "description": "ToneReason explains the tone shown: the invoice's age, \"Tone set to firm by you\", or \"Approved with a firm tone, kept as approved\". It says nothing about edits or status; use edited and status_reason."
+          },
+          "triage_pending": {
+            "type": "boolean",
+            "description": "TriagePending is true while a reading of the invoice's replies waits for review."
           },
           "updated_at": {
             "type": "string",
@@ -35485,6 +36310,17 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListEmailSendersResponse": {
+        "type": "object",
+        "properties": {
+          "senders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailSender"
+            }
           }
         }
       },
@@ -36812,6 +37648,75 @@
           }
         }
       },
+      "PromiseResponse": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "grace_until": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "promised_amount": {
+            "type": "string"
+          },
+          "promised_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_reason": {
+            "$ref": "#/components/schemas/types.PromiseResolvedReason"
+          },
+          "source_email_log_id": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/types.PromiseState"
+          },
+          "tranche_group_id": {
+            "type": "string"
+          },
+          "tranche_index": {
+            "type": "integer"
+          }
+        }
+      },
+      "PromiseSummary": {
+        "type": "object",
+        "properties": {
+          "grace_until": {
+            "type": "string"
+          },
+          "promised_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/types.PromiseState"
+          },
+          "tranches": {
+            "type": "integer",
+            "description": "Tranches is how many open instalments the promise has; 1 for a single date."
+          }
+        }
+      },
       "ProrationDetail": {
         "type": "object",
         "properties": {
@@ -37092,6 +37997,23 @@
           }
         }
       },
+      "ReminderEmailExtras": {
+        "type": "object",
+        "properties": {
+          "attach_pdf": {
+            "type": "boolean",
+            "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out."
+          },
+          "invoice_url": {
+            "type": "string",
+            "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none."
+          },
+          "payable": {
+            "type": "boolean",
+            "description": "Payable labels that button Pay invoice instead of View invoice."
+          }
+        }
+      },
       "ReminderEmailStatus": {
         "type": "object",
         "properties": {
@@ -37133,6 +38055,13 @@
             "items": {
               "$ref": "#/components/schemas/CollectionsCurrencyTotal"
             }
+          },
+          "replies": {
+            "type": "integer"
+          },
+          "replies_answered": {
+            "type": "integer",
+            "description": "RepliesAnswered counts the invoices whose customer replied and was answered since: Replies' progress."
           },
           "skipped": {
             "type": "integer"
@@ -38275,6 +39204,23 @@
           }
         }
       },
+      "SendEmailThreadReplyRequest": {
+        "required": [
+          "body_text"
+        ],
+        "type": "object",
+        "properties": {
+          "body_text": {
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 128,
+            "type": "string",
+            "description": "IdempotencyKey is stable across retries of one reply; the Idempotency-Key header may carry it instead."
+          }
+        }
+      },
       "SendInvoiceEmailRequest": {
         "type": "object",
         "properties": {
@@ -38353,6 +39299,29 @@
           "usage": {
             "type": "string",
             "description": "usage is the total usage amount from this source (optional, for additional context)"
+          }
+        }
+      },
+      "StartEmailSenderOAuthRequest": {
+        "required": [
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google",
+              "microsoft"
+            ]
+          }
+        }
+      },
+      "StartEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "authorization_url": {
+            "type": "string"
           }
         }
       },
@@ -40281,6 +41250,49 @@
           }
         }
       },
+      "SuggestionResponse": {
+        "type": "object",
+        "properties": {
+          "confidence": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/types.ReplyTriageEvidence"
+          },
+          "id": {
+            "type": "string"
+          },
+          "override_payload": {
+            "$ref": "#/components/schemas/types.ReplyTriagePayload"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/types.ReplyTriagePayload"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewed_by": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.SuggestionSource"
+          },
+          "source_email_log_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.SuggestionStatus"
+          },
+          "suggestion_type": {
+            "$ref": "#/components/schemas/types.SuggestionType"
+          }
+        }
+      },
       "TaskResponse": {
         "type": "object",
         "properties": {
@@ -40815,6 +41827,56 @@
           },
           "wallet_transaction": {
             "$ref": "#/components/schemas/WalletTransactionResponse"
+          }
+        }
+      },
+      "TriageReplyRequest": {
+        "required": [
+          "decision",
+          "suggestion_id"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/types.ReplyTriageDecision"
+          },
+          "edited_draft_body": {
+            "maxLength": 50000,
+            "type": "string"
+          },
+          "edited_payload": {
+            "$ref": "#/components/schemas/types.ReplyTriagePayload"
+          },
+          "override_intent": {
+            "$ref": "#/components/schemas/types.ReplyTriageIntent"
+          },
+          "send_reply": {
+            "type": "boolean"
+          },
+          "suggestion_id": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "thread_id": {
+            "maxLength": 50,
+            "type": "string"
+          }
+        }
+      },
+      "TriageReplyResponse": {
+        "type": "object",
+        "properties": {
+          "promises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromiseResponse"
+            }
+          },
+          "reply_email_log_id": {
+            "type": "string"
+          },
+          "suggestion": {
+            "$ref": "#/components/schemas/SuggestionResponse"
           }
         }
       },
@@ -41460,6 +42522,19 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "UpdatePromiseRequest": {
+        "type": "object",
+        "properties": {
+          "cancel": {
+            "type": "boolean"
+          },
+          "promised_date": {
+            "type": "string",
+            "description": "PromisedDate is YYYY-MM-DD.",
+            "format": "date-time"
           }
         }
       },
@@ -45613,7 +46688,8 @@
           "complained",
           "failed",
           "suppressed",
-          "skipped"
+          "skipped",
+          "received"
         ],
         "x-enum-varnames": [
           "EmailDeliveryStatusQueued",
@@ -45624,7 +46700,8 @@
           "EmailDeliveryStatusComplained",
           "EmailDeliveryStatusFailed",
           "EmailDeliveryStatusSuppressed",
-          "EmailDeliveryStatusSkipped"
+          "EmailDeliveryStatusSkipped",
+          "EmailDeliveryStatusReceived"
         ],
         "x-speakeasy-name-override": "EmailDeliveryStatus"
       },
@@ -45642,6 +46719,9 @@
             "items": {
               "$ref": "#/components/schemas/types.EmailDeliveryStatus"
             }
+          },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
           },
           "end_time": {
             "type": "string",
@@ -45698,11 +46778,13 @@
         "type": "string",
         "enum": [
           "resend",
-          "local"
+          "local",
+          "nylas"
         ],
         "x-enum-varnames": [
           "EmailProviderResend",
-          "EmailProviderLocal"
+          "EmailProviderLocal",
+          "EmailProviderNylas"
         ],
         "x-speakeasy-name-override": "EmailProvider"
       },
@@ -45710,11 +46792,17 @@
         "type": "string",
         "enum": [
           "invoice_finalized",
-          "invoice_payment_reminder"
+          "invoice_payment_reminder",
+          "dunning_reply",
+          "customer_reply",
+          "mailbox_message"
         ],
         "x-enum-varnames": [
           "EmailTemplateInvoiceFinalized",
-          "EmailTemplateInvoicePaymentReminder"
+          "EmailTemplateInvoicePaymentReminder",
+          "EmailTemplateDunningReply",
+          "EmailTemplateCustomerReply",
+          "EmailTemplateMailboxMessage"
         ],
         "x-speakeasy-name-override": "EmailTemplateKey"
       },
@@ -45722,11 +46810,15 @@
         "type": "string",
         "enum": [
           "auto",
-          "manual"
+          "manual",
+          "inbound",
+          "external"
         ],
         "x-enum-varnames": [
           "EmailTriggerAuto",
-          "EmailTriggerManual"
+          "EmailTriggerManual",
+          "EmailTriggerInbound",
+          "EmailTriggerExternal"
         ],
         "x-speakeasy-name-override": "EmailTrigger"
       },
@@ -48297,6 +49389,7 @@
           "paddle",
           "whop",
           "tabs",
+          "nylas",
           "aws_marketplace",
           "gcp_marketplace",
           "azure_marketplace"
@@ -48322,6 +49415,7 @@
           "SecretProviderPaddle",
           "SecretProviderWhop",
           "SecretProviderTabs",
+          "SecretProviderNylas",
           "SecretProviderAWSMarketplace",
           "SecretProviderGCPMarketplace",
           "SecretProviderAzureMarketplace"
@@ -51108,6 +52202,23 @@
           }
         }
       },
+      "suggestion.ReplyTriageSuggestion": {
+        "type": "object",
+        "properties": {
+          "confidence": {
+            "type": "integer"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/types.ReplyTriageEvidence"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/types.ReplyTriagePayload"
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.SuggestionSource"
+          }
+        }
+      },
       "suggestion.Suggestion": {
         "type": "object",
         "properties": {
@@ -51116,6 +52227,9 @@
           },
           "invoice": {
             "$ref": "#/components/schemas/suggestion.InvoiceSuggestion"
+          },
+          "reply_triage": {
+            "$ref": "#/components/schemas/suggestion.ReplyTriageSuggestion"
           },
           "type": {
             "$ref": "#/components/schemas/types.SuggestionType"
@@ -51423,6 +52537,7 @@
           "not_due",
           "overdue",
           "chasing",
+          "replied",
           "held",
           "paid_this_week"
         ],
@@ -51430,6 +52545,7 @@
           "CollectionsColumnNotDue",
           "CollectionsColumnOverdue",
           "CollectionsColumnChasing",
+          "CollectionsColumnReplied",
           "CollectionsColumnHeld",
           "CollectionsColumnPaidThisWeek"
         ],
@@ -51661,6 +52777,18 @@
           "CustomerDeletionStateCancelled"
         ],
         "x-speakeasy-name-override": "CustomerDeletionState"
+      },
+      "types.EmailDirection": {
+        "type": "string",
+        "enum": [
+          "outbound",
+          "inbound"
+        ],
+        "x-enum-varnames": [
+          "EmailDirectionOutbound",
+          "EmailDirectionInbound"
+        ],
+        "x-speakeasy-name-override": "EmailDirection"
       },
       "types.EmailType": {
         "type": "string",
@@ -52065,6 +53193,56 @@
         ],
         "x-speakeasy-name-override": "PriceOverrideSource"
       },
+      "types.PromiseResolvedReason": {
+        "type": "string",
+        "enum": [
+          "payment_settled",
+          "grace_expired",
+          "superseded",
+          "disputed",
+          "manual"
+        ],
+        "x-enum-varnames": [
+          "PromiseResolvedPaymentSettled",
+          "PromiseResolvedGraceExpired",
+          "PromiseResolvedSuperseded",
+          "PromiseResolvedDisputed",
+          "PromiseResolvedManual"
+        ],
+        "x-speakeasy-name-override": "PromiseResolvedReason"
+      },
+      "types.PromiseState": {
+        "type": "string",
+        "enum": [
+          "needs_date",
+          "active",
+          "kept",
+          "broken",
+          "cancelled",
+          "superseded"
+        ],
+        "x-enum-varnames": [
+          "PromiseStateNeedsDate",
+          "PromiseStateActive",
+          "PromiseStateKept",
+          "PromiseStateBroken",
+          "PromiseStateCancelled",
+          "PromiseStateSuperseded"
+        ],
+        "x-speakeasy-name-override": "PromiseState"
+      },
+      "types.PromiseTranche": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "PromiseTranche"
+      },
       "types.ReminderStatus": {
         "type": "string",
         "enum": [
@@ -52094,6 +53272,150 @@
           "ReminderToneFinal"
         ],
         "x-speakeasy-name-override": "ReminderTone"
+      },
+      "types.ReplyContact": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "replace_primary": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ReplyContact"
+      },
+      "types.ReplyDraft": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ReplyDraft"
+      },
+      "types.ReplyTriageDecision": {
+        "type": "string",
+        "enum": [
+          "accept",
+          "edit",
+          "reject",
+          "change_intent"
+        ],
+        "x-enum-varnames": [
+          "ReplyTriageAccept",
+          "ReplyTriageEdit",
+          "ReplyTriageReject",
+          "ReplyTriageChangeIntent"
+        ],
+        "x-speakeasy-name-override": "ReplyTriageDecision"
+      },
+      "types.ReplyTriageEvidence": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "prompt_version": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "quote_end": {
+            "type": "integer"
+          },
+          "quote_end_utf16": {
+            "type": "integer"
+          },
+          "quote_start": {
+            "type": "integer"
+          },
+          "quote_start_utf16": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ReplyTriageEvidence"
+      },
+      "types.ReplyTriageExtracted": {
+        "type": "object",
+        "properties": {
+          "claimed_payment_ref": {
+            "type": "string"
+          },
+          "dispute_category": {
+            "type": "string"
+          },
+          "new_contact": {
+            "$ref": "#/components/schemas/types.ReplyContact"
+          },
+          "promised_amount": {
+            "type": "string"
+          },
+          "promised_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tranches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.PromiseTranche"
+            }
+          }
+        },
+        "x-speakeasy-name-override": "ReplyTriageExtracted"
+      },
+      "types.ReplyTriageIntent": {
+        "type": "string",
+        "enum": [
+          "promise_to_pay",
+          "says_paid",
+          "dispute",
+          "question",
+          "contact_change",
+          "auto_reply",
+          "unsure"
+        ],
+        "x-enum-varnames": [
+          "ReplyIntentPromiseToPay",
+          "ReplyIntentSaysPaid",
+          "ReplyIntentDispute",
+          "ReplyIntentQuestion",
+          "ReplyIntentContactChange",
+          "ReplyIntentAutoReply",
+          "ReplyIntentUnsure"
+        ],
+        "x-speakeasy-name-override": "ReplyTriageIntent"
+      },
+      "types.ReplyTriagePayload": {
+        "type": "object",
+        "properties": {
+          "draft_reply": {
+            "$ref": "#/components/schemas/types.ReplyDraft"
+          },
+          "extracted": {
+            "$ref": "#/components/schemas/types.ReplyTriageExtracted"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/types.ReplyTriageIntent"
+          },
+          "suggested_action": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "ReplyTriagePayload"
       },
       "types.ReportParamFilter": {
         "type": "object",
@@ -52216,15 +53538,39 @@
         ],
         "x-speakeasy-name-override": "SuggestionSource"
       },
+      "types.SuggestionStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "edited",
+          "rejected",
+          "overridden",
+          "auto_applied",
+          "superseded"
+        ],
+        "x-enum-varnames": [
+          "SuggestionStatusPending",
+          "SuggestionStatusAccepted",
+          "SuggestionStatusEdited",
+          "SuggestionStatusRejected",
+          "SuggestionStatusOverridden",
+          "SuggestionStatusAutoApplied",
+          "SuggestionStatusSuperseded"
+        ],
+        "x-speakeasy-name-override": "SuggestionStatus"
+      },
       "types.SuggestionType": {
         "type": "string",
         "enum": [
           "customer",
-          "invoice"
+          "invoice",
+          "reply_triage"
         ],
         "x-enum-varnames": [
           "SuggestionTypeCustomer",
-          "SuggestionTypeInvoice"
+          "SuggestionTypeInvoice",
+          "SuggestionTypeReplyTriage"
         ],
         "x-speakeasy-name-override": "SuggestionType"
       },

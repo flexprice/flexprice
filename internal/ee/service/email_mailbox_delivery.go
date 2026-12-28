@@ -345,7 +345,7 @@ func (s *emailNotificationService) queuedForDispatch(ctx context.Context, limit 
 		return nil, err
 	}
 	usable := lo.FilterMap(mailboxes, func(c *connection.Connection, _ int) (string, bool) {
-		return c.ID, metadataString(c.Metadata, "sender_status") != "reauth_required"
+		return c.ID, mailboxSendable(c)
 	})
 	now := clock.Now()
 	stranded, err := s.EmailLogRepo.List(ctx, &types.EmailLogFilter{

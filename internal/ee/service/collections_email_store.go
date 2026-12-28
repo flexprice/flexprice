@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -97,10 +98,10 @@ func nylasClient(p ServiceParams) (*nylas.Client, error) {
 	return client, nil
 }
 
-// defaultNylasSender is the default connected mailbox for the billing entity in ctx, or nil when there is none or
-// Nylas is off. Mailboxes are environment-wide unless owned by an entity; one owned by another entity is never used,
-// and the entity's own default wins over the environment's. Without a webhook secret replies could not be received,
-// so reminders stay on the shared sender.
+// defaultNylasSender is the first connected mailbox for the billing entity in ctx, or nil when there is none or Nylas
+// is off; playbooks will choose the sender instead. Mailboxes are environment-wide unless owned by an entity; one owned
+// by another entity is never used, and the entity's own wins over the environment's. Without a webhook secret replies
+// could not be received, so reminders stay on the shared sender.
 func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Connection, error) {
 	if p.Config.Email.Nylas.APIKey == "" || p.Config.Email.Nylas.WebhookSecret == "" {
 		return nil, nil
@@ -109,13 +110,19 @@ func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 	if err != nil {
 		return nil, err
 	}
+	// Filtered into a new slice, so sorting leaves the listed (possibly cached) one as it was.
+	mailboxes := lo.Filter(connections, func(c *connection.Connection, _ int) bool {
+		return c.ProviderType == types.SecretProviderNylas && c.EncryptedSecretData.Nylas != nil && mailboxSendable(c)
+	})
+	sort.SliceStable(mailboxes, func(i, j int) bool {
+		if !mailboxes[i].CreatedAt.Equal(mailboxes[j].CreatedAt) {
+			return mailboxes[i].CreatedAt.Before(mailboxes[j].CreatedAt)
+		}
+		return mailboxes[i].ID < mailboxes[j].ID
+	})
 	entityID := types.GetBillingEntityID(ctx)
 	var shared *connection.Connection
-	for _, conn := range connections {
-		if conn.ProviderType != types.SecretProviderNylas || !metadataBool(conn.Metadata, "is_default") ||
-			conn.EncryptedSecretData.Nylas == nil || metadataString(conn.Metadata, "sender_status") != "connected" {
-			continue
-		}
+	for _, conn := range mailboxes {
 		switch owner := lo.FromPtr(conn.BillingEntityID); {
 		case owner == "":
 			if shared == nil {
@@ -128,6 +135,11 @@ func defaultNylasSender(ctx context.Context, p ServiceParams) (*connection.Conne
 	return shared, nil
 }
 
+// mailboxSendable reports a mailbox that is connected: not awaiting reconnection and not being removed.
+func mailboxSendable(conn *connection.Connection) bool {
+	return metadataString(conn.Metadata, "sender_status") == "connected"
+}
+
 // nylasGrant loads a connected mailbox and its decrypted grant id.
 func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*connection.Connection, string, error) {
 	conn, err := p.ConnectionRepo.Get(ctx, connectionID)
@@ -135,7 +147,7 @@ func nylasGrant(ctx context.Context, p ServiceParams, connectionID string) (*con
 		return nil, "", err
 	}
 	if conn.ProviderType != types.SecretProviderNylas || conn.EncryptedSecretData.Nylas == nil || conn.Status != types.StatusPublished ||
-		metadataString(conn.Metadata, "sender_status") == "reauth_required" {
+		!mailboxSendable(conn) {
 		return nil, "", ierr.NewError("mailbox is not connected").
 			WithHint("Reconnect the mailbox this email is sent from").
 			Mark(ierr.ErrInvalidOperation)
