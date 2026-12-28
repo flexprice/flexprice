@@ -352,7 +352,7 @@ func linesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter,
 }
 
 func (r *invoiceLineItemRepository) ListInvoicesNotOnProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
-	span := StartRepositorySpan(ctx, "invoice_line_item", "list_invoices_not_on_product", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "list_invoices_not_on_product", map[string]interface{}{
 		"price_ids":  filter.PriceIDs,
 		"product_id": productID,
 	})
@@ -373,7 +373,7 @@ func (r *invoiceLineItemRepository) ListInvoicesNotOnProduct(ctx context.Context
 }
 
 func (r *invoiceLineItemRepository) SetProduct(ctx context.Context, filter *types.InvoiceLineItemFilter, productID string) ([]string, error) {
-	span := StartRepositorySpan(ctx, "invoice_line_item", "set_product", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "invoice_line_item", "set_product", map[string]interface{}{
 		"invoices":   len(filter.InvoiceIDs),
 		"product_id": productID,
 	})

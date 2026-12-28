@@ -504,6 +504,7 @@ func (s *productService) withoutContractPrices(
 	in models.ProductMoveWorkflowInput,
 	pricesByItem map[string][]*price.Price,
 ) (map[string][]*price.Price, []*price.Price, error) {
+	ctx = types.WithForceWriter(ctx)
 	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -531,6 +532,7 @@ func (s *productService) withoutContractPrices(
 // itemsInContract returns the items that would move a charge a contract uses. A contract's revenue finds its performance
 // obligation by the product of the price, so that product can't change.
 func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput, pricesByItem map[string][]*price.Price) ([]string, error) {
+	ctx = types.WithForceWriter(ctx)
 	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
 	if err != nil {
 		return nil, err
