@@ -32549,11 +32549,29 @@
       "EmailLogResponse": {
         "type": "object",
         "properties": {
+          "answered_email_log_id": {
+            "type": "string",
+            "description": "AnsweredEmailLogID is the thread message a console reply answers."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body_text": {
+            "type": "string",
+            "description": "BodyText is what the sender wrote, without the quoted history."
+          },
           "cc_addresses": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "ConnectionID is the connected mailbox that sent or received the email."
           },
           "created_at": {
             "type": "string",
@@ -32572,6 +32590,12 @@
           "delivery_status": {
             "$ref": "#/components/schemas/types.EmailDeliveryStatus"
           },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
+          },
+          "email_thread_id": {
+            "type": "string"
+          },
           "entity_id": {
             "type": "string"
           },
@@ -32584,6 +32608,9 @@
           "from_address": {
             "type": "string"
           },
+          "from_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -32592,6 +32619,18 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+            "format": "date-time"
+          },
+          "pending_provider_thread_cursor": {
+            "type": "string"
+          },
+          "pending_provider_thread_id": {
+            "type": "string",
+            "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next."
           },
           "provider": {
             "$ref": "#/components/schemas/types.EmailProvider"
@@ -44232,8 +44271,7 @@
           "AggregationMax",
           "AggregationWeightedSum"
         ],
-        "x-speakeasy-name-override": "AggregationType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "AggregationType"
       },
       "types.AlertCondition": {
         "type": "string",
@@ -44655,8 +44693,7 @@
           "BILLING_MODEL_PACKAGE",
           "BILLING_MODEL_TIERED"
         ],
-        "x-speakeasy-name-override": "BillingModel",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingModel"
       },
       "types.BillingPeriod": {
         "type": "string",
@@ -44757,8 +44794,7 @@
           "BILLING_TIER_VOLUME",
           "BILLING_TIER_SLAB"
         ],
-        "x-speakeasy-name-override": "BillingTier",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingTier"
       },
       "types.Bucket": {
         "type": "object",
@@ -45591,14 +45627,14 @@
           }
         },
         "enum": [
-          "604800000000000",
+          "3600000000000",
           "7200000000000",
-          "3600000000000"
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
+          "EntitlementGrantMinDuration",
           "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -45629,7 +45665,8 @@
           "complained",
           "failed",
           "suppressed",
-          "skipped"
+          "skipped",
+          "received"
         ],
         "x-enum-varnames": [
           "EmailDeliveryStatusQueued",
@@ -45640,7 +45677,8 @@
           "EmailDeliveryStatusComplained",
           "EmailDeliveryStatusFailed",
           "EmailDeliveryStatusSuppressed",
-          "EmailDeliveryStatusSkipped"
+          "EmailDeliveryStatusSkipped",
+          "EmailDeliveryStatusReceived"
         ],
         "x-speakeasy-name-override": "EmailDeliveryStatus"
       },
@@ -45658,6 +45696,9 @@
             "items": {
               "$ref": "#/components/schemas/types.EmailDeliveryStatus"
             }
+          },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
           },
           "end_time": {
             "type": "string",
@@ -45714,11 +45755,13 @@
         "type": "string",
         "enum": [
           "resend",
-          "local"
+          "local",
+          "nylas"
         ],
         "x-enum-varnames": [
           "EmailProviderResend",
-          "EmailProviderLocal"
+          "EmailProviderLocal",
+          "EmailProviderNylas"
         ],
         "x-speakeasy-name-override": "EmailProvider"
       },
@@ -45726,11 +45769,17 @@
         "type": "string",
         "enum": [
           "invoice_finalized",
-          "invoice_payment_reminder"
+          "invoice_payment_reminder",
+          "dunning_reply",
+          "customer_reply",
+          "mailbox_message"
         ],
         "x-enum-varnames": [
           "EmailTemplateInvoiceFinalized",
-          "EmailTemplateInvoicePaymentReminder"
+          "EmailTemplateInvoicePaymentReminder",
+          "EmailTemplateDunningReply",
+          "EmailTemplateCustomerReply",
+          "EmailTemplateMailboxMessage"
         ],
         "x-speakeasy-name-override": "EmailTemplateKey"
       },
@@ -45738,11 +45787,15 @@
         "type": "string",
         "enum": [
           "auto",
-          "manual"
+          "manual",
+          "inbound",
+          "external"
         ],
         "x-enum-varnames": [
           "EmailTriggerAuto",
-          "EmailTriggerManual"
+          "EmailTriggerManual",
+          "EmailTriggerInbound",
+          "EmailTriggerExternal"
         ],
         "x-speakeasy-name-override": "EmailTrigger"
       },
@@ -47724,8 +47777,7 @@
           "PRICE_TYPE_USAGE",
           "PRICE_TYPE_FIXED"
         ],
-        "x-speakeasy-name-override": "PriceType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "PriceType"
       },
       "types.PriceUnitFilter": {
         "type": "object",
@@ -48054,8 +48106,7 @@
           "ResetUsageBillingPeriod",
           "ResetUsageNever"
         ],
-        "x-speakeasy-name-override": "ResetUsage",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "ResetUsage"
       },
       "types.ResumeMode": {
         "type": "string",
@@ -48145,8 +48196,7 @@
           "ROUND_UP",
           "ROUND_DOWN"
         ],
-        "x-speakeasy-name-override": "RoundType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "RoundType"
       },
       "types.S3CompressionType": {
         "type": "string",
@@ -48657,8 +48707,7 @@
           "SubscriptionLineItemEntityTypeAddon",
           "SubscriptionLineItemEntityTypeSubscription"
         ],
-        "x-speakeasy-name-override": "SubscriptionLineItemEntityType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "SubscriptionLineItemEntityType"
       },
       "types.SubscriptionLineItemFilter": {
         "type": "object",
@@ -49292,7 +49341,7 @@
           },
           "period_start": {
             "type": "string",
-            "description": "Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:\nthey are the columns the table's unique index is built on.",
+            "description": "A daily window may contain multiple incremental records.",
             "format": "date-time"
           },
           "plan_id": {
@@ -49913,8 +49962,7 @@
           "WindowSizeWeek",
           "WindowSizeMonth"
         ],
-        "x-speakeasy-name-override": "WindowSize",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "WindowSize"
       },
       "types.WorkflowExecutionFilter": {
         "type": "object",
@@ -51678,6 +51726,18 @@
         ],
         "x-speakeasy-name-override": "CustomerDeletionState"
       },
+      "types.EmailDirection": {
+        "type": "string",
+        "enum": [
+          "outbound",
+          "inbound"
+        ],
+        "x-enum-varnames": [
+          "EmailDirectionOutbound",
+          "EmailDirectionInbound"
+        ],
+        "x-speakeasy-name-override": "EmailDirection"
+      },
       "types.EmailType": {
         "type": "string",
         "enum": [
@@ -53361,26 +53421,6 @@
         },
         "x-speakeasy-include": true
       },
-      "webhookDto.Meter": {
-        "type": "object",
-        "properties": {
-          "aggregation": {
-            "$ref": "#/components/schemas/meter.Aggregation"
-          },
-          "event_name": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "reset_usage": {
-            "$ref": "#/components/schemas/types.ResetUsage"
-          }
-        }
-      },
       "webhookDto.Payment": {
         "type": "object",
         "properties": {
@@ -53515,86 +53555,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "prices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.Price"
-            }
-          }
-        }
-      },
-      "webhookDto.Price": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "billing_cadence": {
-            "$ref": "#/components/schemas/types.BillingCadence"
-          },
-          "billing_model": {
-            "$ref": "#/components/schemas/types.BillingModel"
-          },
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "display_amount": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "display_price_unit_amount": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "lookup_key": {
-            "type": "string"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/price.JSONBMetadata"
-          },
-          "meter": {
-            "$ref": "#/components/schemas/webhookDto.Meter"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "price_unit_amount": {
-            "type": "string"
-          },
-          "tier_mode": {
-            "$ref": "#/components/schemas/types.BillingTier"
-          },
-          "tiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/price.PriceTier"
-            }
-          },
-          "transform_quantity": {
-            "$ref": "#/components/schemas/price.JSONBTransformQuantity"
-          },
-          "type": {
-            "$ref": "#/components/schemas/types.PriceType"
           }
         }
       },
@@ -53814,12 +53774,6 @@
           "invoicing_customer_id": {
             "type": "string"
           },
-          "line_items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.SubscriptionLineItem"
-            }
-          },
           "lookup_key": {
             "type": "string"
           },
@@ -53855,76 +53809,6 @@
           "trial_start": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "webhookDto.SubscriptionLineItem": {
-        "type": "object",
-        "properties": {
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "entity_type": {
-            "$ref": "#/components/schemas/types.SubscriptionLineItemEntityType"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "meter_display_name": {
-            "type": "string"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "plan_display_name": {
-            "type": "string"
-          },
-          "price": {
-            "$ref": "#/components/schemas/webhookDto.Price"
-          },
-          "price_id": {
-            "type": "string"
-          },
-          "price_type": {
-            "$ref": "#/components/schemas/types.PriceType"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "string"
-          },
-          "start_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "subscription_id": {
-            "type": "string"
           }
         }
       },
