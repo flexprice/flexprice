@@ -512,6 +512,7 @@ func (s *productService) versionsAndOverrides(ctx context.Context, priceIDs []st
 // itemsInContract returns the items that would move a charge a contract uses. A contract's revenue finds its performance
 // obligation by the product of the price, so that product can't change.
 func (s *productService) itemsInContract(ctx context.Context, in models.ProductMoveWorkflowInput) ([]string, error) {
+	ctx = types.WithForceWriter(ctx)
 	contractPriceIDs, err := s.ContractRepo.ListPriceIDs(ctx)
 	if err != nil {
 		return nil, err
