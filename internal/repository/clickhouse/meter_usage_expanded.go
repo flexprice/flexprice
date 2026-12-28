@@ -2,7 +2,6 @@ package clickhouse
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -65,12 +64,50 @@ func (r *meterUsageExpandedRepository) BulkInsert(ctx context.Context, rows []us
 	return nil
 }
 
+// VerifyExpandedDay compares the newest version of every settled canonical
+// event with expanded usage. A newer expanded version supersedes an older one.
+// Grouping by the replacement key tolerates retries without FINAL on meter_usage.
+func (r *meterUsageExpandedRepository) VerifyExpandedDay(ctx context.Context, day, before time.Time) error {
+	const query = `SELECT count() FROM (
+ SELECT external_customer_id,meter_id,timestamp,id
+ FROM (
+  SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,0 AS expanded
+  FROM meter_usage WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<? AND ingested_at<?
+  UNION ALL
+  SELECT external_customer_id,meter_id,timestamp,id,ingested_at,qty_total,1 AS expanded
+  FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND timestamp>=? AND timestamp<?
+ )
+ GROUP BY external_customer_id,meter_id,timestamp,id
+ HAVING countIf(expanded=0)>0 AND (
+   countIf(expanded=1)=0 OR maxIf(ingested_at,expanded=0)>maxIf(ingested_at,expanded=1)
+   OR (maxIf(ingested_at,expanded=0)=maxIf(ingested_at,expanded=1)
+       AND argMaxIf(qty_total,ingested_at,expanded=0)!=argMaxIf(qty_total,ingested_at,expanded=1)))
+ LIMIT 1)`
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	end := day.Add(24 * time.Hour)
+	var missing uint64
+	if err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, tenant, env, day, end, before, tenant, env, day, end).Scan(&missing); err != nil {
+		return err
+	}
+	if missing != 0 {
+		return ierr.NewError("expanded usage is missing a canonical event version or has a different quantity").Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 // ListDailyRollupPartitionsToRebuild finds affected partitions even when an earlier run completed expansion.
-func (r *meterUsageExpandedRepository) ListDailyRollupPartitionsToRebuild(ctx context.Context) ([]time.Time, error) {
-	const query = `SELECT arraySort(groupUniqArray(toStartOfDay(local_day_start, 'UTC')))
- FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1`
+func (r *meterUsageExpandedRepository) ListDailyRollupPartitionsToRebuild(ctx context.Context, previousBefore time.Time) ([]time.Time, error) {
+	tenant, env := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	query := `SELECT arraySort(groupUniqArray(toStartOfDay(local_day_start, 'UTC'))) FROM (
+ SELECT local_day_start FROM meter_usage_expanded WHERE tenant_id=? AND environment_id=? AND is_backfill=1`
+	args := []any{tenant, env}
+	if !previousBefore.IsZero() {
+		query += ` UNION ALL SELECT bucket_start FROM analytics_rollup_daily
+ WHERE tenant_id=? AND environment_id=? AND bucket_start<?`
+		args = append(args, tenant, env, previousBefore)
+	}
 	var partitionDates []time.Time
-	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx)).Scan(&partitionDates)
+	err := r.store.GetConn().QueryRow(backfillQuery(ctx), query+")", args...).Scan(&partitionDates)
 	return partitionDates, err
 }
 
@@ -86,7 +123,7 @@ func (r *meterUsageExpandedRepository) RebuildDailyRollupPartition(ctx context.C
 		defer cancel()
 		_ = conn.Exec(cleanup, "DROP TABLE IF EXISTS "+stage)
 	}()
-	if err := conn.Exec(ctx, "CREATE TABLE "+stage+" AS analytics_rollup_daily"); err != nil {
+	if err := conn.Exec(ctx, "CREATE TABLE "+stage+" AS analytics_rollup_daily ENGINE = AggregatingMergeTree()"); err != nil {
 		return err
 	}
 	if err := conn.Exec(backfillQuery(ctx), `INSERT INTO `+stage+`
@@ -131,7 +168,7 @@ func (r *meterUsageExpandedRepository) check(ctx context.Context, query string, 
 		return err
 	}
 	if unmatched != 0 {
-		return errors.New("analytics reconciliation mismatch, keep canonical reads until repaired")
+		return ierr.NewError("analytics reconciliation mismatch, keep canonical reads until repaired").Mark(ierr.ErrDatabase)
 	}
 	return nil
 }

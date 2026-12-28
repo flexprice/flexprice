@@ -589,7 +589,7 @@ func (s *SubscriptionPauseSuite) pauseGracePeriodSetting(days *int) {
 	if days == nil {
 		return
 	}
-	value, err := utils.ToMap(types.SubscriptionConfig{GracePeriodDays: 3, PauseGracePeriodDays: days})
+	value, err := utils.ToMap(settings.SubscriptionConfig{GracePeriodDays: 3, PauseGracePeriodDays: days})
 	s.Require().NoError(err)
 	s.Require().NoError(s.GetStores().SettingsRepo.Create(ctx, &settings.Setting{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
@@ -1251,7 +1251,7 @@ func (s *SubscriptionPauseSuite) TestPauseAndResume_PublishWebhooks() {
 	s.Require().NoError(err)
 	s.Equal(1, s.webhookCount(sub.ID, types.WebhookEventSubscriptionPaused))
 	s.Equal(1, s.webhookCount(sub.ID, types.WebhookEventSubscriptionResumed))
-	s.Equal(2, s.webhookCount(sub.ID, types.WebhookEventSubscriptionUpdated))
+	s.Equal(0, s.webhookCount(sub.ID, types.WebhookEventSubscriptionUpdated))
 }
 
 // A refused pause or resume publishes nothing.
@@ -2050,10 +2050,13 @@ func (s *SubscriptionPauseSuite) TestUpdateWhilePaused_StatusChangeRefused() {
 func (s *SubscriptionPauseSuite) TestUpdateWhilePaused_ExternalPauseFollowsUpdates() {
 	periodStart, periodEnd := s.openPeriod()
 	sub := s.billedSubscription("subs_update_external_pause", periodStart, periodEnd)
-	sub.SubscriptionStatus = types.SubscriptionStatusPaused
-	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
-
 	_, err := s.service.UpdateSubscription(s.GetContext(), sub.ID, dto.UpdateSubscriptionRequest{
+		Status: types.SubscriptionStatusPaused,
+	})
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusPaused, s.subscription(sub.ID).SubscriptionStatus)
+
+	_, err = s.service.UpdateSubscription(s.GetContext(), sub.ID, dto.UpdateSubscriptionRequest{
 		Status: types.SubscriptionStatusActive,
 	})
 	s.NoError(err)

@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS flexprice.meter_usage
     `event_name` LowCardinality(String),
     `timestamp` DateTime CODEC(DoubleDelta, ZSTD(1)),
     `ingested_at` DateTime64(3) DEFAULT now64(3) CODEC(Delta(8), ZSTD(1)),
-    `qty_total` Decimal(18, 8) CODEC(ZSTD(1)),
+    `qty_total` Decimal(38, 15) CODEC(ZSTD(1)),
     `unique_hash` String DEFAULT '' CODEC(ZSTD(1)),
     `source` LowCardinality(String) DEFAULT '',
     `properties` String DEFAULT '' CODEC(ZSTD(3))

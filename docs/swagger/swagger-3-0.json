@@ -4372,6 +4372,124 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/connections/email-sender/oauth/complete": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Complete a Nylas mailbox connection",
+        "operationId": "completeEmailSenderOAuth",
+        "requestBody": {
+          "description": "Code and state returned by Nylas",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization started by another session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/connections/email-sender/oauth/start": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Start a Nylas mailbox connection",
+        "operationId": "startEmailSenderOAuth",
+        "requestBody": {
+          "description": "Mailbox provider",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmailSenderOAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartEmailSenderOAuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/contracts/search": {
       "post": {
         "tags": [
@@ -4666,7 +4784,7 @@
           "Contracts"
         ],
         "summary": "Complete draft contract",
-        "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+        "description": "Use after reviewing a draft contract. Without a body, creates and activates an uploaded contract from its saved review, and is refused with the validations left in details while there are any. With one, creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
         "operationId": "completeContractDraft",
         "parameters": [
           {
@@ -4680,7 +4798,7 @@
           }
         ],
         "requestBody": {
-          "description": "Customer, products, charges, performance obligations and activation",
+          "description": "Customer, products, charges, performance obligations and activation. Omit to use the saved review",
           "content": {
             "application/json": {
               "schema": {
@@ -4688,7 +4806,7 @@
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {
@@ -4739,6 +4857,78 @@
         ],
         "x-scope": "write",
         "x-codegen-request-body-name": "request"
+      }
+    },
+    "/contracts/{id}/document": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract document",
+        "description": "Use to open or download the file a contract was uploaded from, exactly as it was uploaded. Contracts that were not uploaded have none.",
+        "operationId": "getContractDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The uploaded file (PDF, PNG or JPG)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
       }
     },
     "/contracts/{id}/review": {
@@ -4816,7 +5006,7 @@
           "Contracts"
         ],
         "summary": "Save contract review step",
-        "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
+        "description": "Use to save one review step (overview, products, invoicing or revenue) of an uploaded contract: edited term values, confirmed terms, on overview the customer decision, on products the product decisions and added and removed charges, and on revenue the performance obligations. The older steps customer, charges, promises and terms still work. Refused once the contract is created.",
         "operationId": "saveContractReviewStep",
         "parameters": [
           {
@@ -4837,6 +5027,9 @@
               "type": "string",
               "enum": [
                 "overview",
+                "products",
+                "invoicing",
+                "revenue",
                 "customer",
                 "charges",
                 "promises",
@@ -4905,6 +5098,144 @@
         ],
         "x-scope": "write",
         "x-codegen-request-body-name": "request"
+      }
+    },
+    "/contracts/{id}/schedules": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract schedules",
+        "description": "Use to show what an uploaded contract will invoice, recognize as revenue and add to ARR, by month and by product, from its saved review. Empty while its term, prices or invoice frequencies are missing or don't fit. Amounts exclude tax.",
+        "operationId": "getContractSchedules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractSchedulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/contracts/{id}/validations": {
+      "get": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Get contract validations",
+        "description": "Use to list what still stops an uploaded contract from being created from its saved review, for every stage at once. Empty when it can be created, and once it is.",
+        "operationId": "getContractValidations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractValidationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
       }
     },
     "/costs": {
@@ -15134,6 +15465,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Set to references to include what uses the product",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15267,7 +15606,7 @@
           "Products"
         ],
         "summary": "Delete product",
-        "description": "Use when retiring a product. Fails while any published price references it.",
+        "description": "Use when retiring a product. Fails with the references in the error details while a feature, price, commitment, or draft or active contract uses it.",
         "operationId": "deleteProduct",
         "parameters": [
           {
@@ -15327,6 +15666,178 @@
             "ApiKeyAuth": []
           }
         ]
+      }
+    },
+    "/products/{id}/assign": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Assign product",
+        "description": "Use when features, prices or commitments have no product yet. Past invoices and revenue of the items move to the product in the background. Set preview to see what would move without changing anything.",
+        "operationId": "assignProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Product ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Items",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductItemsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "items"
+      }
+    },
+    "/products/{id}/change": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Change product",
+        "description": "Use when moving one feature, price or commitment from its current product to this one. Its past invoices and revenue move in the background. Set preview to see what would move without changing anything. An item whose last change is still running is refused.",
+        "operationId": "changeProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Product ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Items",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductItemsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Last product change already in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "items"
       }
     },
     "/rbac/roles": {
@@ -15754,7 +16265,7 @@
           "Revenue Recognition"
         ],
         "summary": "Recognize revenue",
-        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the recognition entries. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
         "operationId": "recognizeRevenue",
         "requestBody": {
           "description": "Scope: contract_id, customer_id, or empty for the whole environment",
@@ -15895,6 +16406,66 @@
         "x-scope": "read"
       }
     },
+    "/revenue_reports/arr_waterfall": {
+      "post": {
+        "tags": [
+          "Revenue Reports"
+        ],
+        "summary": "Get ARR waterfall",
+        "description": "Use when showing ARR or MRR movement across periods (month, week, or day): opening, new, expansion, contraction, churn, closing, unit counts, and NDR, with optional paged per-customer or per-customer-product items.",
+        "operationId": "getArrWaterfall",
+        "requestBody": {
+          "description": "ARR waterfall request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrWaterfallRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrWaterfallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/revenue_reports/invoicing_schedule": {
       "post": {
         "tags": [
@@ -15961,7 +16532,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue rollforward",
-        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract or performance obligation.",
+        "description": "Use when explaining how deferred revenue, unbilled receivable or another ledger account moved in ended months: opening balance, movements by category (invoiced, earned, adjustments, payments, refunds) and closing balance, optionally per customer, contract, performance obligation or product.",
         "operationId": "getRevenueRollforward",
         "requestBody": {
           "description": "Rollforward request",
@@ -16021,7 +16592,7 @@
           "Revenue Reports"
         ],
         "summary": "Get revenue waterfall",
-        "description": "Use when showing revenue per customer, contract or performance obligation and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
+        "description": "Use when showing revenue per customer, contract, performance obligation or product and month: actual (posted), pending (earned, not yet posted) and scheduled (invoiced, not yet earned), with optional month-end deferred and unbilled balances. Covers at most 36 months.",
         "operationId": "getRevenueWaterfall",
         "requestBody": {
           "description": "Waterfall request",
@@ -18388,7 +18959,7 @@
           "Subscriptions"
         ],
         "summary": "Execute subscription plan change",
-        "description": "Use when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
+        "description": "Deprecated: use POST /subscriptions/{id}/change/v2/execute, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when applying a plan change (e.g. upgrade or downgrade). Executes proration and generates invoice or credit as needed.",
         "operationId": "executeSubscriptionChange",
         "parameters": [
           {
@@ -18454,6 +19025,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []
@@ -18468,7 +19040,7 @@
           "Subscriptions"
         ],
         "summary": "Preview subscription plan change",
-        "description": "Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
+        "description": "Deprecated: use POST /subscriptions/{id}/change/v2/preview, which keeps the same subscription. Use this endpoint only to change the billing interval or to change a parent subscription, which v2 does not support.\nUse when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).",
         "operationId": "previewSubscriptionChange",
         "parameters": [
           {
@@ -18534,6 +19106,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []
@@ -18548,7 +19121,7 @@
         "tags": [
           "Subscriptions"
         ],
-        "summary": "Execute a plan change (v2, swap in place)",
+        "summary": "Execute a plan change",
         "description": "Change a subscription's plan in place. Subscription id, billing anchor and period bounds are preserved; line items are sliced and settled in one transaction.\n\nchange_at controls timing. Omitted or 'immediate' applies the change now. 'end_of_period' records a pending schedule that executes at the subscription's current period end: the response returns is_scheduled, schedule_id and scheduled_at instead of a completed change, and nothing is swapped or billed until the boundary.\n\nscheduled_at is resolved from the subscription's current period end at request time. If that period end is already in the past (a backdated start date, a resumed pause, or worker downtime can all leave a subscription behind), the change is due immediately and fires on the next billing scan rather than a period away \u2014 inspect scheduled_at to see this.\n\nOnly one plan change may be pending per subscription. By default (on_conflict_policies.on_pending_schedule = 'reject') a second request returns 400; cancel the existing schedule via POST /subscriptions/schedules/{schedule_id}/cancel first. Pending schedules are listable via GET /subscriptions/{id}/schedules.\n\nSet on_conflict_policies.on_pending_schedule to 'supersede' to replace the queued change instead: the pending schedule is cancelled and this request applied in the same transaction, so both land or neither does. The cancelled schedule ids are returned in superseded_schedules, and preview reports the same list without writing.",
         "operationId": "executeSubscriptionPlanChangeV2",
         "parameters": [
@@ -18629,7 +19202,7 @@
         "tags": [
           "Subscriptions"
         ],
-        "summary": "Preview a plan change (v2, swap in place)",
+        "summary": "Preview a plan change",
         "description": "Preview a subscription plan change without writing. Swap-in-place: subscription id, billing anchor and period bounds are preserved.",
         "operationId": "previewSubscriptionPlanChangeV2",
         "parameters": [
@@ -24095,6 +24668,251 @@
         ]
       }
     },
+    "/workflows/runs": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Trigger workflow run",
+        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key again returns the run it created, with 200.",
+        "operationId": "createWorkflowRun",
+        "requestBody": {
+          "description": "Workflow run",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Run already created for this idempotency_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Run accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "workflow_run"
+      }
+    },
+    "/workflows/runs/search": {
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Query workflow runs",
+        "description": "Use when listing or searching runs, newest first, filtered by workflow, status or creation time.",
+        "operationId": "queryWorkflowRuns",
+        "requestBody": {
+          "description": "Filter",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/types.WorkflowRunFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "filter"
+      }
+    },
+    "/workflows/runs/{id}": {
+      "get": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Get workflow run",
+        "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step and message.",
+        "operationId": "getWorkflowRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workflow run ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated fields to expand: workflow_definition",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are disabled in this region",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
     "/workflows/search": {
       "post": {
         "tags": [
@@ -24571,6 +25389,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkflowDefinitionResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListWorkflowRunsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunResponse"
             }
           },
           "pagination": {
@@ -25180,6 +26012,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out commitments of a subscription that belongs to a contract."
+          },
           "expand": {
             "type": "string"
           },
@@ -25200,6 +26036,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches commitments with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -25210,6 +26050,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "scope_entity_ids": {
             "type": "array",
@@ -25300,6 +26146,13 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "description": "ProductIDs matches contracts with a performance obligation on any of the products.",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -26462,6 +27315,197 @@
               "items": {
                 "type": "string"
               }
+            }
+          }
+        }
+      },
+      "ArrWaterfallCustomerCounts": {
+        "type": "object",
+        "properties": {
+          "churned": {
+            "type": "integer"
+          },
+          "closing": {
+            "type": "integer"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "opening": {
+            "type": "integer"
+          }
+        }
+      },
+      "ArrWaterfallItem": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "closing": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallMovements": {
+        "type": "object",
+        "properties": {
+          "churn": {
+            "type": "string"
+          },
+          "contraction": {
+            "type": "string"
+          },
+          "expansion": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          }
+        }
+      },
+      "ArrWaterfallPeriodTotal": {
+        "type": "object",
+        "properties": {
+          "closing": {
+            "type": "string"
+          },
+          "customers": {
+            "$ref": "#/components/schemas/ArrWaterfallCustomerCounts"
+          },
+          "movements": {
+            "$ref": "#/components/schemas/ArrWaterfallMovements"
+          },
+          "ndr": {
+            "type": "string"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArrWaterfallRequest": {
+        "type": "object",
+        "properties": {
+          "classify_by": {
+            "$ref": "#/components/schemas/types.ARRWaterfallClassifyBy"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customer_view": {
+            "$ref": "#/components/schemas/types.ARRWaterfallCustomerView"
+          },
+          "discounts": {
+            "$ref": "#/components/schemas/types.ARRWaterfallDiscounts"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to today, and a later date reads up to today"
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/types.ARRWaterfallGranularity"
+          },
+          "include_items": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMetric"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/types.ARRWaterfallMovement"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "plan_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "start_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD; defaults to 12 months back"
+          }
+        }
+      },
+      "ArrWaterfallResponse": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallItem"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.ARRWaterfallStatus"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArrWaterfallPeriodTotal"
             }
           }
         }
@@ -27957,6 +29001,31 @@
           }
         }
       },
+      "CompleteEmailSenderOAuthRequest": {
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 4096,
+            "type": "string"
+          }
+        }
+      },
+      "CompleteEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/types.MailboxConnectResult"
+          }
+        }
+      },
       "ComputeInvoiceResponse": {
         "type": "object",
         "properties": {
@@ -28032,8 +29101,7 @@
             "type": "string"
           },
           "reason": {
-            "type": "string",
-            "description": "Reason is exact_name, lookup_key or similar_name."
+            "$ref": "#/components/schemas/types.ContractProductMatchReason"
           }
         }
       },
@@ -28050,8 +29118,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string",
-            "description": "Status is matched, possible, new or unavailable."
+            "$ref": "#/components/schemas/types.ContractProductMatchStatus"
           }
         }
       },
@@ -28111,6 +29178,13 @@
             "type": "string",
             "description": "Name is the contract's name: the reviewer's, else \"Customer \u00b7 Contract type \u00b7 Start month\"."
           },
+          "product_values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "ProductValues is how the contract value splits across its products, by product ID. Set only by a search with product_ids."
+          },
           "status": {
             "$ref": "#/components/schemas/types.Status"
           },
@@ -28141,7 +29215,7 @@
             "type": "string"
           },
           "step": {
-            "type": "string"
+            "$ref": "#/components/schemas/types.ContractReviewStep"
           }
         }
       },
@@ -28152,11 +29226,7 @@
         "type": "object",
         "properties": {
           "choice": {
-            "type": "string",
-            "enum": [
-              "existing",
-              "new"
-            ]
+            "$ref": "#/components/schemas/types.ContractReviewChoice"
           },
           "customer_id": {
             "type": "string"
@@ -28170,11 +29240,11 @@
         "type": "object",
         "properties": {
           "choice": {
+            "$ref": "#/components/schemas/types.ContractReviewChoice"
+          },
+          "name": {
             "type": "string",
-            "enum": [
-              "existing",
-              "new"
-            ]
+            "description": "Name is a new product's name."
           },
           "product_id": {
             "type": "string"
@@ -28182,11 +29252,6 @@
         }
       },
       "ContractReviewPromise": {
-        "required": [
-          "kind",
-          "recognition",
-          "value"
-        ],
         "type": "object",
         "properties": {
           "delivery_date": {
@@ -28194,12 +29259,19 @@
             "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
             "format": "date"
           },
-          "kind": {
+          "first_day": {
             "type": "string",
-            "description": "Kind is fixed; only fixed promises count towards the contract value.",
-            "enum": [
-              "fixed"
-            ]
+            "description": "FirstDay and LastDay bound the days the revenue is earned; ignored in a request.",
+            "format": "date",
+            "readOnly": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/types.ContractPromiseKind"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "readOnly": true
           },
           "name": {
             "type": "string",
@@ -28213,24 +29285,14 @@
             "type": "string"
           },
           "recognition": {
-            "type": "string",
-            "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
-            "enum": [
-              "straight_line",
-              "point_in_time"
-            ]
+            "$ref": "#/components/schemas/types.RecognitionMethod"
           },
           "service_duration": {
             "type": "integer",
             "description": "ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the\ncontract's effective date; set it or the period, never both."
           },
           "service_duration_unit": {
-            "type": "string",
-            "enum": [
-              "day",
-              "month",
-              "year"
-            ]
+            "$ref": "#/components/schemas/types.ContractServiceDurationUnit"
           },
           "service_end": {
             "type": "string",
@@ -28247,7 +29309,7 @@
           },
           "value": {
             "type": "string",
-            "description": "Value is a plain decimal in the contract's currency."
+            "description": "Value is a plain decimal in the contract's currency; empty when it was cleared."
           }
         }
       },
@@ -28256,7 +29318,7 @@
         "properties": {
           "checks": {
             "type": "array",
-            "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+            "description": "Checks are what does not add up across the contract.",
             "items": {
               "$ref": "#/components/schemas/ContractReviewCheck"
             }
@@ -28291,7 +29353,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ContractReviewProduct"
             },
-            "description": "Products holds the saved product decisions by charge path."
+            "description": "Products holds the choices by charge path: saved, else the clear match, else new; an uncertain match has none."
           },
           "promises": {
             "type": "array",
@@ -28303,11 +29365,147 @@
           "result": {
             "$ref": "#/components/schemas/extraction.Result"
           },
+          "revenue": {
+            "type": "array",
+            "description": "Revenue has one line per billed product: Ferry AI's, with the reviewer's changes from the revenue step.",
+            "items": {
+              "$ref": "#/components/schemas/ContractReviewPromise"
+            }
+          },
           "suggested_promises": {
             "type": "array",
             "description": "SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.",
             "items": {
               "$ref": "#/components/schemas/ContractReviewPromise"
+            }
+          }
+        }
+      },
+      "ContractScheduleInvoice": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleLine"
+            }
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
+      "ContractScheduleLine": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "description": "PeriodEnd is the last day the line covers.",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string",
+            "description": "Source is the product's path in the review, e.g. charges[0]."
+          }
+        }
+      },
+      "ContractScheduleMonth": {
+        "type": "object",
+        "properties": {
+          "arr": {
+            "type": "string"
+          },
+          "invoiced": {
+            "type": "string"
+          },
+          "invoiced_by_source": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Keyed like ContractScheduleLine.Source."
+          },
+          "period": {
+            "type": "string",
+            "description": "YYYY-MM"
+          },
+          "recognized": {
+            "type": "string"
+          },
+          "recognized_by_source": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ContractSchedulesResponse": {
+        "type": "object",
+        "properties": {
+          "invoiced_total": {
+            "type": "string"
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleInvoice"
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractScheduleMonth"
+            }
+          },
+          "recognized_total": {
+            "type": "string"
+          }
+        }
+      },
+      "ContractValidation": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path is the term it is about, e.g. charges[0].amount, or the product, e.g. charges[0]."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Stage is the review stage that fixes it.",
+            "enum": [
+              "overview",
+              "products",
+              "invoicing",
+              "revenue"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/types.ContractValidationType"
+          }
+        }
+      },
+      "ContractValidationsResponse": {
+        "type": "object",
+        "properties": {
+          "validations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractValidation"
             }
           }
         }
@@ -29625,6 +30823,10 @@
           "name": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string",
+            "description": "ProductID is the product a new usage price on this feature takes when it is created without one"
+          },
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
@@ -29922,6 +31124,11 @@
           "event_name": {
             "type": "string",
             "example": "api_request"
+          },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is a CEL expression that must be true for an event to count, on top of the filters.\nIt reads event.hour and event.minute (both in UTC), event.timestamp, event.source, event.external_customer_id\nand event.property(\"name\"), which is null when the event lacks the property.\nProperty numbers are decimals, so do arithmetic on them with decimals: event.property(\"seconds\") / 60.0 > 5.0.",
+            "example": "event.hour >= 18"
           },
           "filters": {
             "type": "array",
@@ -30537,7 +31744,7 @@
           },
           "include_price_ids": {
             "type": "array",
-            "description": "IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence\nprices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list\nattaches only those IDs. Each listed ID must belong to the plan, match the subscription\ncurrency, and have a cadence that equals or strictly divides the subscription cadence.\nPointer-slice distinguishes nil from [].\nNOTE: no `dive,required` on this tag \u2014 swaggo misinterprets `required`\ninside `dive` as marking the whole field required, which then shows up\nin the OpenAPI schema and breaks callers that omit the field. Per-element\nnon-emptiness is enforced explicitly in Validate() below.",
+            "description": "IncludePriceIDs selects plan prices to attach. Omitted: those whose billing_period and billing_period_count\nboth match the subscription, plus ONETIME. []: none; line_items still apply. A list: only those IDs, each\nfrom the plan, in the subscription currency, on a cadence that equals, divides or is a whole multiple of\nthe subscription's. No `dive,required` tag: swaggo would mark the whole field required.",
             "items": {
               "type": "string"
             }
@@ -30630,6 +31837,9 @@
           },
           "plan_id": {
             "type": "string"
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -30940,7 +32150,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "lookup_key": {
             "maxLength": 255,
@@ -30948,6 +32158,28 @@
           },
           "name": {
             "maxLength": 255,
+            "type": "string"
+          }
+        }
+      },
+      "CreateWorkflowRunRequest": {
+        "required": [
+          "idempotency_key"
+        ],
+        "type": "object",
+        "properties": {
+          "idempotency_key": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
             "type": "string"
           }
         }
@@ -31677,11 +32909,29 @@
       "EmailLogResponse": {
         "type": "object",
         "properties": {
+          "answered_email_log_id": {
+            "type": "string",
+            "description": "AnsweredEmailLogID is the thread message a console reply answers."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body_text": {
+            "type": "string",
+            "description": "BodyText is what the sender wrote, without the quoted history."
+          },
           "cc_addresses": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "ConnectionID is the connected mailbox that sent or received the email."
           },
           "created_at": {
             "type": "string",
@@ -31700,6 +32950,12 @@
           "delivery_status": {
             "$ref": "#/components/schemas/types.EmailDeliveryStatus"
           },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
+          },
+          "email_thread_id": {
+            "type": "string"
+          },
           "entity_id": {
             "type": "string"
           },
@@ -31712,6 +32968,9 @@
           "from_address": {
             "type": "string"
           },
+          "from_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -31720,6 +32979,18 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "description": "NextAttemptAt is when a queued email waiting out a provider rate limit may be tried again.",
+            "format": "date-time"
+          },
+          "pending_provider_thread_cursor": {
+            "type": "string"
+          },
+          "pending_provider_thread_id": {
+            "type": "string",
+            "description": "PendingProviderThreadID is the provider thread of a sent email whose thread is not yet fully recorded, and\nPendingProviderThreadCursor the page of it to read next."
           },
           "provider": {
             "$ref": "#/components/schemas/types.EmailProvider"
@@ -32343,6 +33614,13 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "price_count": {
+            "type": "integer",
+            "description": "PriceCount is the number of current prices on the feature, overrides left out. Set only when the request expands\nprice_count."
+          },
+          "product_id": {
             "type": "string"
           },
           "reporting_unit": {
@@ -33638,6 +34916,13 @@
             "type": "string",
             "description": "line_item_discount is the discount amount in invoice currency applied directly to this line item."
           },
+          "line_item_ids": {
+            "type": "array",
+            "description": "line_item_ids are the line_items combined into this row; set only on combined rows of grouped_line_items",
+            "items": {
+              "type": "string"
+            }
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -33680,6 +34965,10 @@
           },
           "price_unit_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
           },
           "quantity": {
             "type": "string"
@@ -33993,6 +35282,13 @@
           },
           "fx_conversion": {
             "$ref": "#/components/schemas/types.FxConversion"
+          },
+          "grouped_line_items": {
+            "type": "array",
+            "description": "grouped_line_items is what to show a customer: line_items with one row per usage meter or fixed charge,\nhowever many prices or charge periods it was billed over. A combined row lists its sources in line_item_ids,\nhas no price_id when they were not all billed at one rate, and reuses the id of its latest source. Omitted\nwhen nothing combines; show line_items then. Edits and credit notes always work on line_items.",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineItemResponse"
+            }
           },
           "hosted_invoice_url": {
             "type": "string",
@@ -34885,6 +36181,9 @@
             "type": "string",
             "example": "api_request"
           },
+          "filter_expression": {
+            "type": "string"
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -35270,7 +36569,7 @@
           },
           "earned_to_date": {
             "type": "string",
-            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out."
+            "description": "EarnedToDate is the revenue its posted journal entries recognized; previews are left out."
           },
           "id": {
             "type": "string"
@@ -35610,6 +36909,10 @@
             "type": "string",
             "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
           },
+          "override_count": {
+            "type": "integer",
+            "description": "OverrideCount is the number of subscription overrides of a plan or add-on price. Set only when the request expands\noverride_count."
+          },
           "override_source": {
             "$ref": "#/components/schemas/types.PriceOverrideSource"
           },
@@ -35767,6 +37070,121 @@
           }
         }
       },
+      "ProductItemsRequest": {
+        "type": "object",
+        "properties": {
+          "commitment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "feature_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Preview returns what would move and changes nothing."
+          },
+          "price_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProductItemsResponse": {
+        "type": "object",
+        "properties": {
+          "movements": {
+            "$ref": "#/components/schemas/ProductMovements"
+          },
+          "workflow_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ProductMovementItems": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProductMovements": {
+        "type": "object",
+        "properties": {
+          "active_subscriptions": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "draft_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "finalized_invoices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "kept_contract_prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/ProductMovementItems"
+          }
+        }
+      },
+      "ProductReferenceCounts": {
+        "type": "object",
+        "properties": {
+          "commitments": {
+            "type": "integer"
+          },
+          "contracts": {
+            "type": "integer"
+          },
+          "features": {
+            "type": "integer"
+          },
+          "prices": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProductReferences": {
+        "type": "object",
+        "properties": {
+          "addon_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
+          "commitments": {
+            "$ref": "#/components/schemas/ListCommitmentsResponse"
+          },
+          "contracts": {
+            "$ref": "#/components/schemas/ListContractsResponse"
+          },
+          "features": {
+            "$ref": "#/components/schemas/ListFeaturesResponse"
+          },
+          "plan_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          },
+          "subscription_prices": {
+            "$ref": "#/components/schemas/ListPricesResponse"
+          }
+        }
+      },
       "ProductResponse": {
         "type": "object",
         "properties": {
@@ -35785,6 +37203,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "reference_counts": {
+            "$ref": "#/components/schemas/ProductReferenceCounts"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ProductReferences"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
@@ -35913,9 +37337,6 @@
       "RecognizeRevenueRequest": {
         "type": "object",
         "properties": {
-          "as_of": {
-            "type": "string"
-          },
           "contract_id": {
             "type": "string"
           },
@@ -36683,10 +38104,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "posted_by": {
-            "type": "string",
-            "description": "only entries posted at or before it: the books as they were then"
           }
         }
       },
@@ -36754,6 +38171,9 @@
           },
           "pob_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string"
           }
         }
       },
@@ -36762,18 +38182,14 @@
         "properties": {
           "add_charges": {
             "type": "array",
-            "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
+            "description": "AddCharges appends a blank charge of each kind after the existing ones; products step only.",
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_fixed",
-                "one_time"
-              ]
+              "$ref": "#/components/schemas/types.ContractChargeKind"
             }
           },
           "confirmed": {
             "type": "array",
-            "description": "Confirmed replaces the step's confirmed term paths; omit it to keep them.",
+            "description": "Confirmed adds to the confirmed term paths.",
             "items": {
               "type": "string"
             }
@@ -36786,18 +38202,18 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ContractReviewProduct"
             },
-            "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; charges step only.\nOmit it to keep them."
+            "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; products step only.\nOmit it to keep them."
           },
           "promises": {
             "type": "array",
-            "description": "Promises replaces the performance obligations; promises step only. Omit it to keep them.",
+            "description": "Promises are the revenue lines the reviewer changed, each naming its product in source; revenue step only. They\nreplace the earlier changes; omit it to keep them. An amount or timing left out keeps following its product.",
             "items": {
               "$ref": "#/components/schemas/ContractReviewPromise"
             }
           },
           "removed_charges": {
             "type": "array",
-            "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; charges step only. Omit it to keep them.",
+            "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; products step only. Omit it to keep them.",
             "items": {
               "type": "string"
             }
@@ -37347,6 +38763,25 @@
           }
         }
       },
+      "StartEmailSenderOAuthRequest": {
+        "required": [
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/types.MailboxProvider"
+          }
+        }
+      },
+      "StartEmailSenderOAuthResponse": {
+        "type": "object",
+        "properties": {
+          "authorization_url": {
+            "type": "string"
+          }
+        }
+      },
       "StatementImportProgressResponse": {
         "type": "object",
         "properties": {
@@ -37878,6 +39313,13 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "include_price_ids": {
+            "type": "array",
+            "description": "IncludePriceIDs selects target plan prices to attach, with the same rules as subscription create.\nOmitted: those whose billing_period and billing_period_count both match the subscription, plus ONETIME.\n[]: none. A list: only those IDs. A deferred change checks the list again when it takes effect and\nfails if a listed price has since ended.",
+            "items": {
+              "type": "string"
+            }
           },
           "metadata": {
             "type": "object",
@@ -38563,6 +40005,11 @@
       "SubscriptionResponse": {
         "type": "object",
         "properties": {
+          "activated_at": {
+            "type": "string",
+            "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+            "format": "date-time"
+          },
           "active_pause_id": {
             "type": "string",
             "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled"
@@ -38770,6 +40217,9 @@
             "type": "string",
             "description": "PlanID is the identifier for the plan in our system"
           },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
+          },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
           },
@@ -38826,6 +40276,11 @@
       "SubscriptionResponseV2": {
         "type": "object",
         "properties": {
+          "activated_at": {
+            "type": "string",
+            "description": "ActivatedAt is when the subscription first became active. An incomplete subscription with it had a renewal fail.\nIt is null if the subscription never became active, or did so before this was recorded.",
+            "format": "date-time"
+          },
           "active_pause_id": {
             "type": "string",
             "description": "ActivePauseID references the current active pause configuration\nThis will be null if no pause is active or scheduled"
@@ -39025,6 +40480,9 @@
           "plan_prices_out_of_sync": {
             "type": "boolean",
             "description": "PlanPricesOutOfSync is true when the subscription's synced_price_sequence\nis behind the plan's current max prices.sequence \u2014 i.e. plan-price\nchanges have not yet been reconciled into this subscription's line items."
+          },
+          "pricing_mode": {
+            "$ref": "#/components/schemas/types.SubscriptionPricingMode"
           },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
@@ -40193,6 +41651,10 @@
           "description": {
             "type": "string"
           },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression replaces the filter expression of the feature's meter for events processed from now on.\nOmit it to leave the expression unchanged, or send an empty string to remove it."
+          },
           "filters": {
             "type": "array",
             "items": {
@@ -40392,7 +41854,7 @@
           },
           "product_id": {
             "type": "string",
-            "description": "ProductID sets the price's product while it has none; once set it never changes."
+            "description": "ProductID sets the price's product while it has none; change product moves it to another one."
           },
           "tier_mode": {
             "$ref": "#/components/schemas/types.BillingTier"
@@ -40859,7 +42321,7 @@
         "properties": {
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "name": {
             "maxLength": 255,
@@ -41646,7 +43108,7 @@
         "properties": {
           "as_of": {
             "type": "string",
-            "description": "report date: pending and scheduled split here; defaults to now"
+            "description": "report date: months ended by it get balances, and a range ended by it is forecast at it; defaults to now"
           },
           "contract_ids": {
             "type": "array",
@@ -41690,6 +43152,12 @@
             "description": "YYYY-MM"
           },
           "pob_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "product_ids": {
             "type": "array",
             "items": {
               "type": "string"
@@ -41754,6 +43222,13 @@
           },
           "pob_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string",
+            "description": "set with product_id, also for an archived product"
           }
         }
       },
@@ -41788,7 +43263,7 @@
           },
           "input_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "kind": {
             "type": "string"
@@ -41798,7 +43273,7 @@
           },
           "output_schema": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "title": {
             "type": "string"
@@ -41823,7 +43298,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -41864,7 +43339,7 @@
           },
           "definition": {
             "type": "object",
-            "properties": {}
+            "additionalProperties": true
           },
           "environment_id": {
             "type": "string"
@@ -41940,6 +43415,98 @@
             "type": "string"
           },
           "workflow_type": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowRunDefinitionResponse": {
+        "type": "object",
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "current_version_id": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lookup_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/WorkflowDefinitionVersionResponse"
+          }
+        }
+      },
+      "WorkflowRunResponse": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "output": {
+            "$ref": "#/components/schemas/types.WorkflowRunOutput"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workflow_definition": {
+            "$ref": "#/components/schemas/WorkflowRunDefinitionResponse"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
             "type": "string"
           }
         }
@@ -42049,6 +43616,9 @@
           "kind": {
             "type": "string"
           },
+          "list_amount": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "name": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -42081,6 +43651,10 @@
           },
           "unit": {
             "$ref": "#/components/schemas/extraction.Term"
+          },
+          "waived": {
+            "type": "boolean",
+            "description": "Waived marks a zero amount the contract says is waived."
           }
         }
       },
@@ -42150,6 +43724,24 @@
       "extraction.Customer": {
         "type": "object",
         "properties": {
+          "address_city": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_country": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line1": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_line2": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_postal_code": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
+          "address_state": {
+            "$ref": "#/components/schemas/extraction.Term"
+          },
           "billing_address": {
             "$ref": "#/components/schemas/extraction.Term"
           },
@@ -42195,7 +43787,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/types.ContractCustomerMatchStatus"
           },
           "steps": {
             "type": "integer"
@@ -42342,9 +43934,6 @@
           },
           "term": {
             "$ref": "#/components/schemas/extraction.ContractTerm"
-          },
-          "to_check": {
-            "$ref": "#/components/schemas/extraction.ToCheck"
           }
         }
       },
@@ -42394,29 +43983,6 @@
           },
           "up_to": {
             "type": "string"
-          }
-        }
-      },
-      "extraction.ToCheck": {
-        "type": "object",
-        "properties": {
-          "charges": {
-            "type": "integer"
-          },
-          "customer": {
-            "type": "integer"
-          },
-          "overview": {
-            "type": "integer"
-          },
-          "promises": {
-            "type": "integer"
-          },
-          "terms": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
           }
         }
       },
@@ -42685,6 +44251,9 @@
           "name": {
             "type": "string"
           },
+          "product_id": {
+            "type": "string"
+          },
           "reporting_unit": {
             "$ref": "#/components/schemas/types.ReportingUnit"
           },
@@ -42732,6 +44301,10 @@
           "event_name": {
             "type": "string",
             "description": "EventName is the unique identifier for the event that this meter is tracking\nIt is a mandatory field in the events table and hence being used as the primary matching field\nWe can have multiple meters tracking the same event but with different filters and aggregation"
+          },
+          "filter_expression": {
+            "type": "string",
+            "description": "FilterExpression is an optional CEL expression over the whole event that must be true, on top\nof the filters, for the event to count. For ex event.hour >= 18, in UTC"
           },
           "filters": {
             "type": "array",
@@ -43077,8 +44650,7 @@
           "AggregationMax",
           "AggregationWeightedSum"
         ],
-        "x-speakeasy-name-override": "AggregationType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "AggregationType"
       },
       "types.AlertCondition": {
         "type": "string",
@@ -43500,8 +45072,7 @@
           "BILLING_MODEL_PACKAGE",
           "BILLING_MODEL_TIERED"
         ],
-        "x-speakeasy-name-override": "BillingModel",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingModel"
       },
       "types.BillingPeriod": {
         "type": "string",
@@ -43602,8 +45173,7 @@
           "BILLING_TIER_VOLUME",
           "BILLING_TIER_SLAB"
         ],
-        "x-speakeasy-name-override": "BillingTier",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "BillingTier"
       },
       "types.Bucket": {
         "type": "object",
@@ -44438,11 +46008,13 @@
         "enum": [
           "604800000000000",
           "3600000000000",
+          "604800000000000",
           "7200000000000"
         ],
         "x-enum-varnames": [
           "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow",
           "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
@@ -44474,7 +46046,8 @@
           "complained",
           "failed",
           "suppressed",
-          "skipped"
+          "skipped",
+          "received"
         ],
         "x-enum-varnames": [
           "EmailDeliveryStatusQueued",
@@ -44485,7 +46058,8 @@
           "EmailDeliveryStatusComplained",
           "EmailDeliveryStatusFailed",
           "EmailDeliveryStatusSuppressed",
-          "EmailDeliveryStatusSkipped"
+          "EmailDeliveryStatusSkipped",
+          "EmailDeliveryStatusReceived"
         ],
         "x-speakeasy-name-override": "EmailDeliveryStatus"
       },
@@ -44503,6 +46077,9 @@
             "items": {
               "$ref": "#/components/schemas/types.EmailDeliveryStatus"
             }
+          },
+          "direction": {
+            "$ref": "#/components/schemas/types.EmailDirection"
           },
           "end_time": {
             "type": "string",
@@ -44559,11 +46136,13 @@
         "type": "string",
         "enum": [
           "resend",
-          "local"
+          "local",
+          "nylas"
         ],
         "x-enum-varnames": [
           "EmailProviderResend",
-          "EmailProviderLocal"
+          "EmailProviderLocal",
+          "EmailProviderNylas"
         ],
         "x-speakeasy-name-override": "EmailProvider"
       },
@@ -44571,11 +46150,17 @@
         "type": "string",
         "enum": [
           "invoice_finalized",
-          "invoice_payment_reminder"
+          "invoice_payment_reminder",
+          "dunning_reply",
+          "customer_reply",
+          "mailbox_message"
         ],
         "x-enum-varnames": [
           "EmailTemplateInvoiceFinalized",
-          "EmailTemplateInvoicePaymentReminder"
+          "EmailTemplateInvoicePaymentReminder",
+          "EmailTemplateDunningReply",
+          "EmailTemplateCustomerReply",
+          "EmailTemplateMailboxMessage"
         ],
         "x-speakeasy-name-override": "EmailTemplateKey"
       },
@@ -44583,11 +46168,15 @@
         "type": "string",
         "enum": [
           "auto",
-          "manual"
+          "manual",
+          "inbound",
+          "external"
         ],
         "x-enum-varnames": [
           "EmailTriggerAuto",
-          "EmailTriggerManual"
+          "EmailTriggerManual",
+          "EmailTriggerInbound",
+          "EmailTriggerExternal"
         ],
         "x-speakeasy-name-override": "EmailTrigger"
       },
@@ -45159,6 +46748,10 @@
           "name_contains": {
             "type": "string"
           },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches features with no product. It can not be combined with product_ids."
+          },
           "offset": {
             "minimum": 0,
             "type": "integer"
@@ -45169,6 +46762,12 @@
               "asc",
               "desc"
             ]
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "sort": {
             "type": "array",
@@ -46460,6 +48059,14 @@
           "entity_type": {
             "$ref": "#/components/schemas/types.PriceEntityType"
           },
+          "exclude_contract_charges": {
+            "type": "boolean",
+            "description": "ExcludeContractCharges leaves out prices of a subscription that belongs to a contract."
+          },
+          "exclude_overrides": {
+            "type": "boolean",
+            "description": "ExcludeOverrides leaves out subscription prices that override a plan or add-on price."
+          },
           "expand": {
             "type": "string"
           },
@@ -46480,6 +48087,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "no_product": {
+            "type": "boolean",
+            "description": "NoProduct matches prices with no product. It can not be combined with product_ids."
           },
           "offset": {
             "minimum": 0,
@@ -46547,8 +48158,7 @@
           "PRICE_TYPE_USAGE",
           "PRICE_TYPE_FIXED"
         ],
-        "x-speakeasy-name-override": "PriceType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "PriceType"
       },
       "types.PriceUnitFilter": {
         "type": "object",
@@ -46877,8 +48487,7 @@
           "ResetUsageBillingPeriod",
           "ResetUsageNever"
         ],
-        "x-speakeasy-name-override": "ResetUsage",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "ResetUsage"
       },
       "types.ResumeMode": {
         "type": "string",
@@ -46947,12 +48556,14 @@
         "enum": [
           "customer_id",
           "contract_id",
-          "pob_id"
+          "pob_id",
+          "product_id"
         ],
         "x-enum-varnames": [
           "RevenueReportGroupByCustomer",
           "RevenueReportGroupByContract",
-          "RevenueReportGroupByPOB"
+          "RevenueReportGroupByPOB",
+          "RevenueReportGroupByProduct"
         ],
         "x-speakeasy-name-override": "RevenueReportGroupBy"
       },
@@ -46966,8 +48577,7 @@
           "ROUND_UP",
           "ROUND_DOWN"
         ],
-        "x-speakeasy-name-override": "RoundType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "RoundType"
       },
       "types.S3CompressionType": {
         "type": "string",
@@ -47134,6 +48744,7 @@
           "paddle",
           "whop",
           "tabs",
+          "nylas",
           "aws_marketplace",
           "gcp_marketplace",
           "azure_marketplace"
@@ -47159,6 +48770,7 @@
           "SecretProviderPaddle",
           "SecretProviderWhop",
           "SecretProviderTabs",
+          "SecretProviderNylas",
           "SecretProviderAWSMarketplace",
           "SecretProviderGCPMarketplace",
           "SecretProviderAzureMarketplace"
@@ -47478,8 +49090,7 @@
           "SubscriptionLineItemEntityTypeAddon",
           "SubscriptionLineItemEntityTypeSubscription"
         ],
-        "x-speakeasy-name-override": "SubscriptionLineItemEntityType",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "SubscriptionLineItemEntityType"
       },
       "types.SubscriptionLineItemFilter": {
         "type": "object",
@@ -47697,6 +49308,7 @@
           "feature",
           "customer",
           "plan",
+          "addon",
           "subscription",
           "invoice",
           "payment",
@@ -47709,16 +49321,19 @@
           "checkout_session",
           "payment_method",
           "price",
+          "product",
           "event",
           "commitment",
           "billing_term",
           "billing_instalment",
+          "contract",
           "workflow_run"
         ],
         "x-enum-varnames": [
           "SystemEntityTypeFeature",
           "SystemEntityTypeCustomer",
           "SystemEntityTypePlan",
+          "SystemEntityTypeAddon",
           "SystemEntityTypeSubscription",
           "SystemEntityTypeInvoice",
           "SystemEntityTypePayment",
@@ -47731,10 +49346,12 @@
           "SystemEntityTypeCheckoutSession",
           "SystemEntityTypePaymentMethod",
           "SystemEntityTypePrice",
+          "SystemEntityTypeProduct",
           "SystemEntityTypeEvent",
           "SystemEntityTypeCommitment",
           "SystemEntityTypeBillingTerm",
           "SystemEntityTypeBillingInstalment",
+          "SystemEntityTypeContract",
           "SystemEntityTypeWorkflowRun"
         ],
         "x-speakeasy-name-override": "SystemEntityType"
@@ -48107,7 +49724,7 @@
           },
           "period_start": {
             "type": "string",
-            "description": "Exact-match on the window boundaries. Together with SubscriptionID these identify a single row:\nthey are the columns the table's unique index is built on.",
+            "description": "A daily window may contain multiple incremental records.",
             "format": "date-time"
           },
           "plan_id": {
@@ -48539,6 +50156,8 @@
           "commitment.created",
           "commitment.updated",
           "commitment.terminated",
+          "workflow_run.completed",
+          "workflow_run.failed",
           "billing_terms.created",
           "billing_terms.updated",
           "billing_instalment.created",
@@ -48602,7 +50221,9 @@
           "marketplace.usage_report.succeeded",
           "marketplace.connection.auth_failed",
           "marketplace.usage_flush.completed",
-          "marketplace.usage_flush.failed"
+          "marketplace.usage_flush.failed",
+          "price_sync.completed",
+          "price.product_changed"
         ],
         "x-enum-varnames": [
           "WebhookEventSubscriptionCreated",
@@ -48626,6 +50247,8 @@
           "WebhookEventCommitmentCreated",
           "WebhookEventCommitmentUpdated",
           "WebhookEventCommitmentTerminated",
+          "WebhookEventWorkflowRunCompleted",
+          "WebhookEventWorkflowRunFailed",
           "WebhookEventBillingTermsCreated",
           "WebhookEventBillingTermsUpdated",
           "WebhookEventBillingInstalmentCreated",
@@ -48689,7 +50312,9 @@
           "WebhookEventMarketplaceUsageReportSucceeded",
           "WebhookEventMarketplaceConnectionAuthFailed",
           "WebhookEventMarketplaceUsageFlushCompleted",
-          "WebhookEventMarketplaceUsageFlushFailed"
+          "WebhookEventMarketplaceUsageFlushFailed",
+          "WebhookEventPriceSyncCompleted",
+          "WebhookEventPriceProductChanged"
         ],
         "x-speakeasy-name-override": "WebhookEventName",
         "x-speakeasy-unknown-values": "allow"
@@ -48720,8 +50345,7 @@
           "WindowSizeWeek",
           "WindowSizeMonth"
         ],
-        "x-speakeasy-name-override": "WindowSize",
-        "x-speakeasy-unknown-values": "allow"
+        "x-speakeasy-name-override": "WindowSize"
       },
       "types.WorkflowExecutionFilter": {
         "type": "object",
@@ -49000,6 +50624,10 @@
           },
           "price_unit_id": {
             "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "product_id is the product of the price or commitment this line item bills, as it was when the line was last computed."
           },
           "quantity": {
             "type": "string"
@@ -49967,6 +51595,98 @@
           }
         }
       },
+      "types.ARRWaterfallClassifyBy": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "product"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallClassifyByCustomer",
+          "ARRWaterfallClassifyByProduct"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallClassifyBy"
+      },
+      "types.ARRWaterfallCustomerView": {
+        "type": "string",
+        "enum": [
+          "subscription",
+          "billing"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallCustomerViewSubscription",
+          "ARRWaterfallCustomerViewBilling"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallCustomerView"
+      },
+      "types.ARRWaterfallDiscounts": {
+        "type": "string",
+        "enum": [
+          "included",
+          "excluded"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallDiscountsIncluded",
+          "ARRWaterfallDiscountsExcluded"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallDiscounts"
+      },
+      "types.ARRWaterfallGranularity": {
+        "type": "string",
+        "enum": [
+          "month",
+          "week",
+          "day"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallGranularityMonth",
+          "ARRWaterfallGranularityWeek",
+          "ARRWaterfallGranularityDay"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallGranularity"
+      },
+      "types.ARRWaterfallMetric": {
+        "type": "string",
+        "enum": [
+          "arr",
+          "mrr"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMetricARR",
+          "ARRWaterfallMetricMRR"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMetric"
+      },
+      "types.ARRWaterfallMovement": {
+        "type": "string",
+        "enum": [
+          "new",
+          "expansion",
+          "contraction",
+          "churn"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallMovementNew",
+          "ARRWaterfallMovementExpansion",
+          "ARRWaterfallMovementContraction",
+          "ARRWaterfallMovementChurn"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallMovement"
+      },
+      "types.ARRWaterfallStatus": {
+        "type": "string",
+        "enum": [
+          "disabled",
+          "preparing",
+          "ready"
+        ],
+        "x-enum-varnames": [
+          "ARRWaterfallStatusDisabled",
+          "ARRWaterfallStatusPreparing",
+          "ARRWaterfallStatusReady"
+        ],
+        "x-speakeasy-name-override": "ARRWaterfallStatus"
+      },
       "types.BankAccountSource": {
         "type": "string",
         "enum": [
@@ -50162,6 +51882,36 @@
         ],
         "x-speakeasy-name-override": "CollectionsColumnKey"
       },
+      "types.ContractChargeKind": {
+        "type": "string",
+        "enum": [
+          "recurring_fixed",
+          "one_time"
+        ],
+        "x-enum-varnames": [
+          "ContractChargeKindRecurringFixed",
+          "ContractChargeKindOneTime"
+        ],
+        "x-speakeasy-name-override": "ContractChargeKind"
+      },
+      "types.ContractCustomerMatchStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "existing",
+          "possible",
+          "new",
+          "unavailable"
+        ],
+        "x-enum-varnames": [
+          "ContractCustomerMatchPending",
+          "ContractCustomerMatchExisting",
+          "ContractCustomerMatchPossible",
+          "ContractCustomerMatchNew",
+          "ContractCustomerMatchUnavailable"
+        ],
+        "x-speakeasy-name-override": "ContractCustomerMatchStatus"
+      },
       "types.ContractDocument": {
         "type": "object",
         "properties": {
@@ -50198,6 +51948,108 @@
           "ContractExtractionStatusFailed"
         ],
         "x-speakeasy-name-override": "ContractExtractionStatus"
+      },
+      "types.ContractProductMatchReason": {
+        "type": "string",
+        "enum": [
+          "exact_name",
+          "lookup_key",
+          "similar_name"
+        ],
+        "x-enum-varnames": [
+          "ContractProductMatchReasonExactName",
+          "ContractProductMatchReasonLookupKey",
+          "ContractProductMatchReasonSimilarName"
+        ],
+        "x-speakeasy-name-override": "ContractProductMatchReason"
+      },
+      "types.ContractProductMatchStatus": {
+        "type": "string",
+        "enum": [
+          "matched",
+          "possible",
+          "new",
+          "unavailable"
+        ],
+        "x-enum-varnames": [
+          "ContractProductMatchMatched",
+          "ContractProductMatchPossible",
+          "ContractProductMatchNew",
+          "ContractProductMatchUnavailable"
+        ],
+        "x-speakeasy-name-override": "ContractProductMatchStatus"
+      },
+      "types.ContractPromiseKind": {
+        "type": "string",
+        "enum": [
+          "fixed"
+        ],
+        "x-enum-varnames": [
+          "ContractPromiseKindFixed"
+        ],
+        "x-speakeasy-name-override": "ContractPromiseKind"
+      },
+      "types.ContractReviewChoice": {
+        "type": "string",
+        "enum": [
+          "existing",
+          "new"
+        ],
+        "x-enum-varnames": [
+          "ContractReviewChoiceExisting",
+          "ContractReviewChoiceNew"
+        ],
+        "x-speakeasy-name-override": "ContractReviewChoice"
+      },
+      "types.ContractReviewStep": {
+        "type": "string",
+        "enum": [
+          "overview",
+          "products",
+          "invoicing",
+          "revenue",
+          "customer",
+          "charges",
+          "promises",
+          "terms"
+        ],
+        "x-enum-varnames": [
+          "ContractReviewStepOverview",
+          "ContractReviewStepProducts",
+          "ContractReviewStepInvoicing",
+          "ContractReviewStepRevenue",
+          "ContractReviewStepCustomer",
+          "ContractReviewStepCharges",
+          "ContractReviewStepPromises",
+          "ContractReviewStepTerms"
+        ],
+        "x-speakeasy-name-override": "ContractReviewStep"
+      },
+      "types.ContractServiceDurationUnit": {
+        "type": "string",
+        "enum": [
+          "day",
+          "month",
+          "year"
+        ],
+        "x-enum-varnames": [
+          "ContractServiceDurationDay",
+          "ContractServiceDurationMonth",
+          "ContractServiceDurationYear"
+        ],
+        "x-speakeasy-name-override": "ContractServiceDurationUnit"
+      },
+      "types.ContractValidationType": {
+        "type": "string",
+        "enum": [
+          "needs_review",
+          "invalid"
+        ],
+        "x-enum-varnames": [
+          "ContractValidationNeedsReview",
+          "ContractValidationInvalid"
+        ],
+        "x-speakeasy-name-override": "ContractValidationType"
       },
       "types.CustomerDeletionCategoryType": {
         "type": "string",
@@ -50256,6 +52108,18 @@
           "CustomerDeletionStateCancelled"
         ],
         "x-speakeasy-name-override": "CustomerDeletionState"
+      },
+      "types.EmailDirection": {
+        "type": "string",
+        "enum": [
+          "outbound",
+          "inbound"
+        ],
+        "x-enum-varnames": [
+          "EmailDirectionOutbound",
+          "EmailDirectionInbound"
+        ],
+        "x-speakeasy-name-override": "EmailDirection"
       },
       "types.EmailType": {
         "type": "string",
@@ -50470,13 +52334,11 @@
         "type": "string",
         "enum": [
           "preview",
-          "draft",
-          "finalized"
+          "draft"
         ],
         "x-enum-varnames": [
           "JournalEntryStatusPreview",
-          "JournalEntryStatusDraft",
-          "JournalEntryStatusFinalized"
+          "JournalEntryStatusDraft"
         ],
         "x-speakeasy-name-override": "JournalEntryStatus"
       },
@@ -50509,6 +52371,30 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
+      },
+      "types.MailboxConnectResult": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "already_connected"
+        ],
+        "x-enum-varnames": [
+          "MailboxConnected",
+          "MailboxAlreadyConnected"
+        ],
+        "x-speakeasy-name-override": "MailboxConnectResult"
+      },
+      "types.MailboxProvider": {
+        "type": "string",
+        "enum": [
+          "google",
+          "microsoft"
+        ],
+        "x-enum-varnames": [
+          "MailboxProviderGoogle",
+          "MailboxProviderMicrosoft"
+        ],
+        "x-speakeasy-name-override": "MailboxProvider"
       },
       "types.MarketplaceFailureReason": {
         "type": "string",
@@ -50789,6 +52675,18 @@
         ],
         "x-speakeasy-name-override": "StatementRowStatus"
       },
+      "types.SubscriptionPricingMode": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "latest"
+        ],
+        "x-enum-varnames": [
+          "SubscriptionPricingManual",
+          "SubscriptionPricingLatest"
+        ],
+        "x-speakeasy-name-override": "SubscriptionPricingMode"
+      },
       "types.SuggestionSource": {
         "type": "string",
         "enum": [
@@ -50930,6 +52828,116 @@
           }
         },
         "x-speakeasy-name-override": "WorkflowDefinitionFilter"
+      },
+      "types.WorkflowRunError": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string",
+            "description": "StepID is the failed step; empty when the run stopped outside a step."
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunError"
+      },
+      "types.WorkflowRunFilter": {
+        "type": "object",
+        "properties": {
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expand": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sort": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.WorkflowRunStatus"
+            }
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunFilter"
+      },
+      "types.WorkflowRunOutput": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/types.WorkflowStepResult"
+        },
+        "x-speakeasy-name-override": "WorkflowRunOutput"
+      },
+      "types.WorkflowRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowRunStatusQueued",
+          "WorkflowRunStatusRunning",
+          "WorkflowRunStatusCompleted",
+          "WorkflowRunStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowRunStatus",
+        "x-speakeasy-unknown-values": "allow"
+      },
+      "types.WorkflowStepResult": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowStepStatus"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowStepResult"
+      },
+      "types.WorkflowStepStatus": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowStepStatusSucceeded",
+          "WorkflowStepStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowStepStatus"
       },
       "types.WorkflowTriggerType": {
         "type": "string",
@@ -51866,26 +53874,6 @@
         },
         "x-speakeasy-include": true
       },
-      "webhookDto.Meter": {
-        "type": "object",
-        "properties": {
-          "aggregation": {
-            "$ref": "#/components/schemas/meter.Aggregation"
-          },
-          "event_name": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "reset_usage": {
-            "$ref": "#/components/schemas/types.ResetUsage"
-          }
-        }
-      },
       "webhookDto.Payment": {
         "type": "object",
         "properties": {
@@ -52020,86 +54008,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "prices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.Price"
-            }
-          }
-        }
-      },
-      "webhookDto.Price": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "billing_cadence": {
-            "$ref": "#/components/schemas/types.BillingCadence"
-          },
-          "billing_model": {
-            "$ref": "#/components/schemas/types.BillingModel"
-          },
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "display_amount": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "display_price_unit_amount": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "lookup_key": {
-            "type": "string"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/price.JSONBMetadata"
-          },
-          "meter": {
-            "$ref": "#/components/schemas/webhookDto.Meter"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "price_unit_amount": {
-            "type": "string"
-          },
-          "tier_mode": {
-            "$ref": "#/components/schemas/types.BillingTier"
-          },
-          "tiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/price.PriceTier"
-            }
-          },
-          "transform_quantity": {
-            "$ref": "#/components/schemas/price.JSONBTransformQuantity"
-          },
-          "type": {
-            "$ref": "#/components/schemas/types.PriceType"
           }
         }
       },
@@ -52319,12 +54227,6 @@
           "invoicing_customer_id": {
             "type": "string"
           },
-          "line_items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/webhookDto.SubscriptionLineItem"
-            }
-          },
           "lookup_key": {
             "type": "string"
           },
@@ -52360,76 +54262,6 @@
           "trial_start": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "webhookDto.SubscriptionLineItem": {
-        "type": "object",
-        "properties": {
-          "billing_period": {
-            "$ref": "#/components/schemas/types.BillingPeriod"
-          },
-          "billing_period_count": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "entity_type": {
-            "$ref": "#/components/schemas/types.SubscriptionLineItemEntityType"
-          },
-          "id": {
-            "type": "string"
-          },
-          "invoice_cadence": {
-            "$ref": "#/components/schemas/types.InvoiceCadence"
-          },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "meter_display_name": {
-            "type": "string"
-          },
-          "meter_id": {
-            "type": "string"
-          },
-          "plan_display_name": {
-            "type": "string"
-          },
-          "price": {
-            "$ref": "#/components/schemas/webhookDto.Price"
-          },
-          "price_id": {
-            "type": "string"
-          },
-          "price_type": {
-            "$ref": "#/components/schemas/types.PriceType"
-          },
-          "price_unit": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "string"
-          },
-          "start_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "subscription_id": {
-            "type": "string"
           }
         }
       },
@@ -52703,6 +54535,49 @@
           },
           "wallet": {
             "$ref": "#/components/schemas/webhookDto.Wallet"
+          }
+        },
+        "x-speakeasy-include": true
+      },
+      "webhookDto.WorkflowRunSummary": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
+            "type": "string"
+          }
+        }
+      },
+      "webhookDto.WorkflowRunWebhookPayload": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/types.WebhookEventName"
+          },
+          "workflow_run": {
+            "$ref": "#/components/schemas/webhookDto.WorkflowRunSummary"
           }
         },
         "x-speakeasy-include": true

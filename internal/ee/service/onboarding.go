@@ -280,7 +280,7 @@ func (s *onboardingService) processMessage(ctx context.Context, msg *message.Mes
 
 // generateEvents generates events at a rate of 1 per second
 func (s *onboardingService) generateEvents(ctx context.Context, eventMsg *types.OnboardingEventsMessage) {
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
+	eventService := NewEventService(s.EventRepo, s.MeterUsageRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
 
 	// Calculate total events to generate
 	totalEvents := eventMsg.Duration * 5
@@ -507,6 +507,7 @@ func (s *onboardingService) OnboardNewUserWithTenant(ctx context.Context, req dt
 		if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
 			return nil, err
 		}
+		StartARRBackfillIfEnabled(types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), env.ID), s.ServiceParams)
 
 		// if envType == types.EnvironmentDevelopment {
 		// 	if err := s.SetupSandboxEnvironment(ctx, tenantID, req.UserID, env.ID); err != nil {

@@ -45,6 +45,7 @@ type ExpandedUsage struct {
 
 type MeterUsageExpandedRepository interface {
 	BulkInsert(ctx context.Context, rows []ExpandedUsage) error
-	ListDailyRollupPartitionsToRebuild(ctx context.Context) ([]time.Time, error)
+	VerifyExpandedDay(ctx context.Context, day, before time.Time) error
+	ListDailyRollupPartitionsToRebuild(ctx context.Context, previousBefore time.Time) ([]time.Time, error)
 	RebuildDailyRollupPartition(ctx context.Context, partitionDate time.Time) error
 }

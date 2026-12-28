@@ -78,6 +78,8 @@ type Tx struct {
 	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
+	// EmailThread is the client for interacting with the EmailThread builders.
+	EmailThread *EmailThreadClient
 	// Entitlement is the client for interacting with the Entitlement builders.
 	Entitlement *EntitlementClient
 	// EntitlementGrant is the client for interacting with the EntitlementGrant builders.
@@ -182,6 +184,8 @@ type Tx struct {
 	WorkflowDefinitionVersion *WorkflowDefinitionVersionClient
 	// WorkflowExecution is the client for interacting with the WorkflowExecution builders.
 	WorkflowExecution *WorkflowExecutionClient
+	// WorkflowRun is the client for interacting with the WorkflowRun builders.
+	WorkflowRun *WorkflowRunClient
 
 	// lazily loaded.
 	client     *Client
@@ -345,6 +349,7 @@ func (tx *Tx) init() {
 	tx.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(tx.config)
 	tx.CustomerDeletionRequest = NewCustomerDeletionRequestClient(tx.config)
 	tx.EmailLog = NewEmailLogClient(tx.config)
+	tx.EmailThread = NewEmailThreadClient(tx.config)
 	tx.Entitlement = NewEntitlementClient(tx.config)
 	tx.EntitlementGrant = NewEntitlementGrantClient(tx.config)
 	tx.EntityIntegrationMapping = NewEntityIntegrationMappingClient(tx.config)
@@ -397,6 +402,7 @@ func (tx *Tx) init() {
 	tx.WorkflowDefinition = NewWorkflowDefinitionClient(tx.config)
 	tx.WorkflowDefinitionVersion = NewWorkflowDefinitionVersionClient(tx.config)
 	tx.WorkflowExecution = NewWorkflowExecutionClient(tx.config)
+	tx.WorkflowRun = NewWorkflowRunClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

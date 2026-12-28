@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- dedup salt, not security-sensitive
 	"strings"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
-	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/expression"
@@ -33,9 +31,6 @@ import (
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
-// Default dedup lock TTL.
-const eventDeduplicationLockTTL = config.DefaultRedisDeduplicationTTL
-
 // Bounds marker writes; unmarked events reprocess.
 const markEventsProcessedTimeout = 10 * time.Second
 
@@ -43,9 +38,6 @@ const markEventsProcessedTimeout = 10 * time.Second
 // Unlike FeatureUsageTrackingService, this skips subscription/feature/price resolution.
 // It matches events to meters, extracts quantity, and writes to the meter_usage table.
 type MeterUsageTrackingService interface {
-	// PublishEvent publishes an event for meter usage tracking
-	PublishEvent(ctx context.Context, event *events.Event) error
-
 	// RegisterHandler registers the consumer handler with the router
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 
@@ -61,31 +53,30 @@ type MeterUsageTrackingService interface {
 
 type meterUsageTrackingService struct {
 	ServiceParams
-	pubSub              pubsub.PubSub
-	lazyPubSub          pubsub.PubSub
-	bulkPubSub          pubsub.PubSub
-	rollupConfigs       usageanalytics.RollupConfigRepository
-	meterUsageRepo      events.MeterUsageRepository
-	expressionEvaluator expression.Evaluator
-	analyticsPublisher  analytics.MeterUsageSinkPublisher
-	deletionWindow      EventDeletionWindowService
+	pubSub               pubsub.PubSub
+	lazyPubSub           pubsub.PubSub
+	bulkPubSub           pubsub.PubSub
+	meterUsageRepo       events.MeterUsageRepository
+	expressionEvaluator  expression.Evaluator
+	eventFilterEvaluator *expression.EventFilterEvaluator
+	analyticsPublisher   analytics.MeterUsageSinkPublisher
+	deletionWindow       EventDeletionWindowService
 }
 
 // NewMeterUsageTrackingService creates a new meter usage tracking service
 func NewMeterUsageTrackingService(
 	params ServiceParams,
 	meterUsageRepo events.MeterUsageRepository,
-	rollupConfigs usageanalytics.RollupConfigRepository,
 	analyticsPublisher analytics.MeterUsageSinkPublisher,
 	deletionWindow EventDeletionWindowService,
 ) MeterUsageTrackingService {
 	svc := &meterUsageTrackingService{
-		ServiceParams:       params,
-		rollupConfigs:       rollupConfigs,
-		meterUsageRepo:      meterUsageRepo,
-		expressionEvaluator: expression.NewCELEvaluator(),
-		analyticsPublisher:  analyticsPublisher,
-		deletionWindow:      deletionWindow,
+		ServiceParams:        params,
+		meterUsageRepo:       meterUsageRepo,
+		expressionEvaluator:  expression.NewCELEvaluator(),
+		eventFilterEvaluator: expression.NewEventFilterEvaluator(),
+		analyticsPublisher:   analyticsPublisher,
+		deletionWindow:       deletionWindow,
 	}
 
 	ps, err := kafka.NewPubSubFromConfig(
@@ -122,33 +113,6 @@ func NewMeterUsageTrackingService(
 	svc.bulkPubSub = bulkPS
 
 	return svc
-}
-
-// PublishEvent publishes an event to the meter usage tracking topic
-func (s *meterUsageTrackingService) PublishEvent(ctx context.Context, event *events.Event) error {
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("failed to marshal event for meter usage tracking: %w", err)
-	}
-
-	// Deterministic partition key: tenant + customer
-	partitionKey := event.TenantID
-	if event.ExternalCustomerID != "" {
-		partitionKey = fmt.Sprintf("%s:%s", event.TenantID, event.ExternalCustomerID)
-	}
-
-	uniqueID := fmt.Sprintf("%s-%d-%d", event.ID, clock.Now().UnixNano(), rand.Int63()) // #nosec G404 -- dedup salt, not security-sensitive
-	msg := message.NewMessage(uniqueID, payload)
-	msg.Metadata.Set("tenant_id", event.TenantID)
-	msg.Metadata.Set("environment_id", event.EnvironmentID)
-	msg.Metadata.Set("partition_key", partitionKey)
-
-	topic := s.Config.MeterUsageTracking.Topic
-	if err := s.pubSub.Publish(ctx, topic, msg); err != nil {
-		return fmt.Errorf("failed to publish event for meter usage tracking: %w", err)
-	}
-
-	return nil
 }
 
 // RegisterHandler registers the consumer with throttle middleware
@@ -348,7 +312,15 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		eventProducedRecord := false
 		for _, m := range meters {
-			if !checkMeterFilters(evt, m.Filters) {
+			counted, err := countsTowardsMeter(s.eventFilterEvaluator, evt, m)
+			if err != nil {
+				s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
+					"event_id", evt.ID,
+					"meter_id", m.ID,
+					"error", err,
+				)
+			}
+			if !counted {
 				continue
 			}
 			qty, err := s.extractQuantity(evt, m)
@@ -530,7 +502,15 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// Step 2: Match meters by filters, dedup check, and build usage records
 	records := make([]*events.MeterUsage, 0, len(meters))
 	for _, m := range meters {
-		if !checkMeterFilters(event, m.Filters) {
+		counted, err := countsTowardsMeter(s.eventFilterEvaluator, event, m)
+		if err != nil {
+			s.Logger.Info(ctx, "failed to evaluate filter expression, skipping meter",
+				"event_id", event.ID,
+				"meter_id", m.ID,
+				"error", err,
+			)
+		}
+		if !counted {
 			continue
 		}
 
@@ -756,6 +736,18 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 		s.Logger.Error(ctx, "failed to publish rejected event webhook",
 			"error", err, "event_id", event.ID, "event_name", event.EventName)
 	}
+}
+
+// countsTowardsMeter reports whether the meter's filters and filter expression let the event through.
+// An event the expression cannot be evaluated for does not count.
+func countsTowardsMeter(evaluator *expression.EventFilterEvaluator, event *events.Event, m *meter.Meter) (bool, error) {
+	if !checkMeterFilters(event, m.Filters) {
+		return false, nil
+	}
+	if m.FilterExpression == "" {
+		return true, nil
+	}
+	return evaluator.Evaluate(m.FilterExpression, event)
 }
 
 func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {

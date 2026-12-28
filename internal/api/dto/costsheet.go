@@ -156,33 +156,6 @@ type DeleteCostsheetResponse struct {
 	ID      string `json:"id"`
 }
 
-// Legacy DTOs for backward compatibility
-
-// CalculateROIRequest represents the request to calculate ROI for a cost sheet
-type CalculateROIRequest struct {
-	// SubscriptionID is required to get subscription details
-	SubscriptionID string `json:"subscription_id" validate:"required"`
-
-	// MeterID references the meter to track usage
-	MeterID string `json:"meter_id,omitempty"`
-
-	// PriceID references the price configuration
-	PriceID string `json:"price_id,omitempty"`
-
-	// Optional time range. If not provided, uses entire subscription period
-	PeriodStart *time.Time `json:"period_start,omitempty"`
-	PeriodEnd   *time.Time `json:"period_end,omitempty"`
-}
-
-// CreateCostSheetRequest represents the legacy request to create a costsheet (deprecated)
-type CreateCostSheetRequest struct {
-	// MeterID references the meter to track usage
-	MeterID string `json:"meter_id" validate:"required"`
-
-	// PriceID references the price configuration
-	PriceID string `json:"price_id" validate:"required"`
-}
-
 // GetCostBreakdownRequest represents the request to calculate costs for a time period.
 type GetCostBreakdownRequest struct {
 	// SubscriptionID to get the time period from if StartTime and EndTime are not provided
@@ -227,43 +200,4 @@ type CostBreakdownItem struct {
 type CostPeriod struct {
 	StartTime time.Time `json:"start_time"`
 	EndTime   time.Time `json:"end_time"`
-}
-
-// ROIResponse represents the calculated ROI metrics.
-type ROIResponse struct {
-	// ROI is the return on investment percentage
-	ROI decimal.Decimal `json:"roi" swaggertype:"string"`
-
-	// TotalRevenue is the total revenue for the period
-	TotalRevenue decimal.Decimal `json:"total_revenue" swaggertype:"string"`
-
-	// TotalCost is the total cost for the period
-	TotalCost decimal.Decimal `json:"total_cost" swaggertype:"string"`
-
-	// Profit is the difference between revenue and cost
-	Profit decimal.Decimal `json:"profit" swaggertype:"string"`
-
-	// Period shows the time range for this calculation
-	Period CostPeriod `json:"period"`
-}
-
-// CostSheetResponse represents a legacy costsheet response (deprecated)
-type CostSheetResponse struct {
-	ID       string `json:"id"`
-	MeterID  string `json:"meter_id"`
-	PriceID  string `json:"price_id"`
-	TenantID string `json:"tenant_id"`
-	Status   string `json:"status"`
-}
-
-// ListCostSheetsResponse represents the legacy response for listing costsheets (deprecated)
-type ListCostSheetsResponse struct {
-	Items      []*CostSheetResponse      `json:"items"`
-	Pagination *types.PaginationResponse `json:"pagination"`
-}
-
-// UpdateCostSheetRequest represents the legacy request to update a costsheet (deprecated)
-type UpdateCostSheetRequest struct {
-	MeterID string `json:"meter_id,omitempty"`
-	PriceID string `json:"price_id,omitempty"`
 }

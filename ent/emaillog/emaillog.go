@@ -64,6 +64,26 @@ const (
 	FieldIdempotencyKey = "idempotency_key"
 	// FieldMetadata holds the string denoting the metadata field in the database.
 	FieldMetadata = "metadata"
+	// FieldDirection holds the string denoting the direction field in the database.
+	FieldDirection = "direction"
+	// FieldEmailThreadID holds the string denoting the email_thread_id field in the database.
+	FieldEmailThreadID = "email_thread_id"
+	// FieldConnectionID holds the string denoting the connection_id field in the database.
+	FieldConnectionID = "connection_id"
+	// FieldFromName holds the string denoting the from_name field in the database.
+	FieldFromName = "from_name"
+	// FieldBodyText holds the string denoting the body_text field in the database.
+	FieldBodyText = "body_text"
+	// FieldAttachments holds the string denoting the attachments field in the database.
+	FieldAttachments = "attachments"
+	// FieldAnsweredEmailLogID holds the string denoting the answered_email_log_id field in the database.
+	FieldAnsweredEmailLogID = "answered_email_log_id"
+	// FieldNextAttemptAt holds the string denoting the next_attempt_at field in the database.
+	FieldNextAttemptAt = "next_attempt_at"
+	// FieldPendingProviderThreadID holds the string denoting the pending_provider_thread_id field in the database.
+	FieldPendingProviderThreadID = "pending_provider_thread_id"
+	// FieldPendingProviderThreadCursor holds the string denoting the pending_provider_thread_cursor field in the database.
+	FieldPendingProviderThreadCursor = "pending_provider_thread_cursor"
 	// Table holds the table name of the emaillog in the database.
 	Table = "email_logs"
 )
@@ -96,6 +116,16 @@ var Columns = []string{
 	FieldDeliveredAt,
 	FieldIdempotencyKey,
 	FieldMetadata,
+	FieldDirection,
+	FieldEmailThreadID,
+	FieldConnectionID,
+	FieldFromName,
+	FieldBodyText,
+	FieldAttachments,
+	FieldAnsweredEmailLogID,
+	FieldNextAttemptAt,
+	FieldPendingProviderThreadID,
+	FieldPendingProviderThreadCursor,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -143,6 +173,8 @@ var (
 	DeliveryStatusValidator func(string) error
 	// DefaultMetadata holds the default value on creation for the "metadata" field.
 	DefaultMetadata types.Metadata
+	// DefaultDirection holds the default value on creation for the "direction" field.
+	DefaultDirection types.EmailDirection
 )
 
 // OrderOption defines the ordering options for the EmailLog queries.
@@ -266,4 +298,49 @@ func ByIdempotencyKey(opts ...sql.OrderTermOption) OrderOption {
 // ByMetadata orders the results by the metadata field.
 func ByMetadata(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMetadata, opts...).ToFunc()
+}
+
+// ByDirection orders the results by the direction field.
+func ByDirection(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDirection, opts...).ToFunc()
+}
+
+// ByEmailThreadID orders the results by the email_thread_id field.
+func ByEmailThreadID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEmailThreadID, opts...).ToFunc()
+}
+
+// ByConnectionID orders the results by the connection_id field.
+func ByConnectionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldConnectionID, opts...).ToFunc()
+}
+
+// ByFromName orders the results by the from_name field.
+func ByFromName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFromName, opts...).ToFunc()
+}
+
+// ByBodyText orders the results by the body_text field.
+func ByBodyText(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBodyText, opts...).ToFunc()
+}
+
+// ByAnsweredEmailLogID orders the results by the answered_email_log_id field.
+func ByAnsweredEmailLogID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAnsweredEmailLogID, opts...).ToFunc()
+}
+
+// ByNextAttemptAt orders the results by the next_attempt_at field.
+func ByNextAttemptAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldNextAttemptAt, opts...).ToFunc()
+}
+
+// ByPendingProviderThreadID orders the results by the pending_provider_thread_id field.
+func ByPendingProviderThreadID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPendingProviderThreadID, opts...).ToFunc()
+}
+
+// ByPendingProviderThreadCursor orders the results by the pending_provider_thread_cursor field.
+func ByPendingProviderThreadCursor(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPendingProviderThreadCursor, opts...).ToFunc()
 }

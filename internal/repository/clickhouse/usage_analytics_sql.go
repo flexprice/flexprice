@@ -64,10 +64,18 @@ func buildPointsSQL(params *usageanalytics.QueryParams, pageGroups [][]string) *
 	sb.WriteString(b.pricedCTE())
 	sb.WriteString(",\n")
 	sb.WriteString(fmt.Sprintf("filtered AS (\n    SELECT *\n    FROM priced%s\n)\n", b.filterWhere(groupCols)))
+	// A scalar IN set avoids comparing each row with every nested array on the page.
+	var pageFilter string
+	if len(groupCols) == 1 && len(pageGroups) > 0 {
+		values := lo.Map(pageGroups, func(group []string, _ int) string { return group[0] })
+		pageFilter = groupCols[0] + " IN " + b.bind("page_groups", values)
+	} else {
+		pageFilter = fmt.Sprintf("has(%s, [%s])", b.bind("page_groups", pageGroups), strings.Join(groupCols, ", "))
+	}
 	sb.WriteString(fmt.Sprintf(`SELECT %[1]s, toString(w), toString(sum(amount)), toString(sum(subtotal)), toString(sumIf(qty, is_primary))
 FROM filtered
-WHERE has(%[2]s, [%[1]s])
-GROUP BY %[1]s, w`, strings.Join(groupCols, ", "), b.bind("page_groups", pageGroups)))
+WHERE %[2]s
+GROUP BY %[1]s, w`, strings.Join(groupCols, ", "), pageFilter))
 	sb.WriteString(b.settings())
 	return b.result(sb.String())
 }
@@ -249,14 +257,20 @@ func (b *breakdownSQLBuilder) pricedCTE() string {
 }
 
 func (b *breakdownSQLBuilder) quantitySQL(prefix string, read usageRead) string {
-	stamp, qty, count, final := "mu.timestamp", "mu.qty_total", "count()", ""
+	stamp, qty, count, final := "mu.timestamp", "sum(toDecimal128(mu.qty_total, 15))", "count()", ""
+	// Column breakdowns can have almost as many line/group/column combinations
+	// as daily rows. Price each matched rollup directly and sum in groupedCTE.
+	priceDailyRows := read.table == dailyUsageTable && !b.window && b.query.Columns != nil
 	if read.table == dailyUsageTable {
-		stamp, qty, count = "mu.bucket_start", "mu.quantity", "toUInt64(sum(mu.event_count))"
+		stamp, qty, count = "mu.bucket_start", "sum(toDecimal128(mu.quantity, 15))", "toUInt64(sum(mu.event_count))"
+		if priceDailyRows {
+			qty, count = "mu.quantity", "toUInt64(mu.event_count)"
+		}
 	} else if b.query.Deduplicate {
 		final = " FINAL"
 	}
 	cols := []string{"l.line_id AS line_id", "l.is_primary AS is_primary", "l.unit_price AS unit_price", "l.list_unit_price AS list_unit_price",
-		"sum(toDecimal128(" + qty + ", 15)) AS qty", count + " AS events"}
+		qty + " AS qty", count + " AS events"}
 	groups := []string{"l.line_id", "l.is_primary", "l.unit_price", "l.list_unit_price"}
 	for i, k := range b.keys {
 		cols = append(cols, b.keyExpr(k, stamp)+" AS "+keyAlias(i))
@@ -265,6 +279,10 @@ func (b *breakdownSQLBuilder) quantitySQL(prefix string, read usageRead) string 
 	if b.window {
 		cols = append(cols, b.windowExpr(stamp)+" AS w")
 		groups = append(groups, "w")
+	}
+	groupBy := ""
+	if !priceDailyRows {
+		groupBy = "\n    GROUP BY " + strings.Join(groups, ", ")
 	}
 	var customers, meters []string
 	for _, sl := range read.slices {
@@ -280,10 +298,9 @@ func (b *breakdownSQLBuilder) quantitySQL(prefix string, read usageRead) string 
       AND mu.external_customer_id IN %s
       AND mu.meter_id IN %s
       AND (%s)
-      AND %s >= l.w_start AND %s < l.w_end
-    GROUP BY %s`, strings.Join(cols, ",\n        "), read.table, final, prefix,
+      AND %s >= l.w_start AND %s < l.w_end%s`, strings.Join(cols, ",\n        "), read.table, final, prefix,
 		b.bind(prefix+"customer_ids", lo.Uniq(customers)), b.bind(prefix+"meter_ids", lo.Uniq(meters)),
-		b.timePredicate(prefix, stamp, read.slices), stamp, stamp, strings.Join(groups, ", "))
+		b.timePredicate(prefix, stamp, read.slices), stamp, stamp, groupBy)
 }
 
 // Prune gaps between partial days before the join. The join applies exact per-line bounds.

@@ -44,7 +44,10 @@ func entitlementFilterFn(ctx context.Context, e *entitlement.Entitlement, filter
 		return false
 	}
 
-	// Filter by entity IDs
+	if f.EntityType != nil && e.EntityType != *f.EntityType {
+		return false
+	}
+
 	if len(f.EntityIDs) > 0 {
 		found := false
 		for _, id := range f.EntityIDs {
@@ -318,40 +321,6 @@ func (s *InMemoryEntitlementStore) ListByPlanIDs(ctx context.Context, planIDs []
 		QueryFilter: types.NewNoLimitQueryFilter(),
 		EntityType:  &entityType,
 		EntityIDs:   planIDs,
-	}
-
-	// Use the existing List method
-	return s.List(ctx, filter)
-}
-
-// ListByFeatureIDs retrieves all entitlements for the given feature IDs
-func (s *InMemoryEntitlementStore) ListByFeatureIDs(ctx context.Context, featureIDs []string) ([]*entitlement.Entitlement, error) {
-	if len(featureIDs) == 0 {
-		return []*entitlement.Entitlement{}, nil
-	}
-
-	// Create a filter with feature IDs
-	filter := &types.EntitlementFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(),
-		FeatureIDs:  featureIDs,
-	}
-
-	// Use the existing List method
-	return s.List(ctx, filter)
-}
-
-// ListByAddonIDs retrieves all entitlements for the given addon IDs
-func (s *InMemoryEntitlementStore) ListByAddonIDs(ctx context.Context, addonIDs []string) ([]*entitlement.Entitlement, error) {
-	if len(addonIDs) == 0 {
-		return []*entitlement.Entitlement{}, nil
-	}
-
-	// Create a filter with entity IDs (for addon entitlements)
-	entityType := types.ENTITLEMENT_ENTITY_TYPE_ADDON
-	filter := &types.EntitlementFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(),
-		EntityType:  &entityType,
-		EntityIDs:   addonIDs,
 	}
 
 	// Use the existing List method

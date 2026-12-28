@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"entgo.io/ent/dialect/sql"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/lib/pq"
@@ -12,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/dsl"
@@ -38,6 +41,14 @@ func NewPriceRepository(client postgres.IClient, log *logger.Logger, redisCache 
 }
 
 func (r *priceRepository) Create(ctx context.Context, p *domainPrice.Price) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "create", map[string]interface{}{
+		"price_id":  p.ID,
+		"tenant_id": p.TenantID,
+
+		"lookup_key": p.LookupKey,
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Writer(ctx)
 
 	r.log.Debug(ctx, "creating price",
@@ -45,15 +56,6 @@ func (r *priceRepository) Create(ctx context.Context, p *domainPrice.Price) erro
 		"tenant_id", p.TenantID,
 		"lookup_key", p.LookupKey,
 	)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "create", map[string]interface{}{
-		"price_id":  p.ID,
-		"tenant_id": p.TenantID,
-
-		"lookup_key": p.LookupKey,
-	})
-	defer FinishSpan(span)
 
 	// Set environment ID from context if not already set
 	if p.EnvironmentID == "" {
@@ -132,20 +134,23 @@ func (r *priceRepository) Create(ctx context.Context, p *domainPrice.Price) erro
 	}
 
 	*p = *domainPrice.FromEnt(price)
+	SetSpanSuccess(span)
 	return nil
 }
 
 func (r *priceRepository) Get(ctx context.Context, id string) (*domainPrice.Price, error) {
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "get", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "get", map[string]interface{}{
 		"price_id":  id,
 		"tenant_id": types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedPrice := r.GetCache(ctx, id); cachedPrice != nil {
-		return cachedPrice, nil
+	useCache := r.client.TxFromContext(ctx) == nil
+	if useCache {
+		if cachedPrice := r.GetCache(ctx, id); cachedPrice != nil {
+			SetSpanSuccess(span)
+			return cachedPrice, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -180,11 +185,21 @@ func (r *priceRepository) Get(ctx context.Context, id string) (*domainPrice.Pric
 	}
 
 	price := domainPrice.FromEnt(p)
-	r.SetCache(ctx, price)
+	if useCache {
+		r.SetCache(ctx, price)
+	}
+
+	SetSpanSuccess(span)
 	return price, nil
 }
 
 func (r *priceRepository) List(ctx context.Context, filter *types.PriceFilter) ([]*domainPrice.Price, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "list", map[string]interface{}{
+		"tenant_id":      types.GetTenantID(ctx),
+		"environment_id": types.GetEnvironmentID(ctx),
+	})
+	defer FinishSpan(span)
+
 	if filter == nil {
 		filter = &types.PriceFilter{
 			QueryFilter: types.NewDefaultQueryFilter(),
@@ -192,13 +207,6 @@ func (r *priceRepository) List(ctx context.Context, filter *types.PriceFilter) (
 	}
 
 	client := r.client.Reader(ctx)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "list", map[string]interface{}{
-		"tenant_id": types.GetTenantID(ctx),
-		"filter":    filter,
-	})
-	defer FinishSpan(span)
 
 	query := client.Price.Query()
 
@@ -223,18 +231,18 @@ func (r *priceRepository) List(ctx context.Context, filter *types.PriceFilter) (
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	return domainPrice.FromEntList(prices), nil
 }
 
 func (r *priceRepository) Count(ctx context.Context, filter *types.PriceFilter) (int, error) {
-	client := r.client.Reader(ctx)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "count", map[string]interface{}{
-		"tenant_id": types.GetTenantID(ctx),
-		"filter":    filter,
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "count", map[string]interface{}{
+		"tenant_id":      types.GetTenantID(ctx),
+		"environment_id": types.GetEnvironmentID(ctx),
 	})
 	defer FinishSpan(span)
+
+	client := r.client.Reader(ctx)
 
 	query := client.Price.Query()
 
@@ -255,7 +263,54 @@ func (r *priceRepository) Count(ctx context.Context, filter *types.PriceFilter) 
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	return count, nil
+}
+
+func (r *priceRepository) CountBy(ctx context.Context, filter *types.PriceFilter, column string) (map[string]int, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "count_by", map[string]interface{}{
+		"column": column,
+	})
+	defer FinishSpan(span)
+
+	if !price.ValidColumn(column) {
+		return nil, ierr.NewErrorf("unknown column '%s' in price count", column).
+			Mark(ierr.ErrValidation)
+	}
+
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, r.client.Reader(ctx).Price.Query())
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to apply price filters").
+			Mark(ierr.ErrValidation)
+	}
+	query = ApplyBaseFilters(ctx, query, filter, r.queryOpts)
+
+	var rows []struct {
+		Value *string `json:"value"`
+		Count int     `json:"count"`
+	}
+	groupByColumn := func(s *sql.Selector) string {
+		s.GroupBy(s.C(column))
+		return sql.As(s.C(column), "value")
+	}
+	if err := query.Aggregate(groupByColumn, ent.As(ent.Count(), "count")).Scan(ctx, &rows); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to count prices").
+			Mark(ierr.ErrDatabase)
+	}
+
+	countByValue := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Value != nil && *row.Value != "" {
+			countByValue[*row.Value] = row.Count
+		}
+	}
+
+	SetSpanSuccess(span)
+	return countByValue, nil
 }
 
 func (r *priceRepository) ListAll(ctx context.Context, filter *types.PriceFilter) ([]*domainPrice.Price, error) {
@@ -277,27 +332,26 @@ func (r *priceRepository) ListAll(ctx context.Context, filter *types.PriceFilter
 }
 
 func (r *priceRepository) Update(ctx context.Context, p *domainPrice.Price, bumpSequence bool) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "update", map[string]interface{}{
+		"price_id":      p.ID,
+		"tenant_id":     types.GetTenantID(ctx),
+		"bump_sequence": bumpSequence,
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Writer(ctx)
 
 	r.log.Debug(ctx, "updating price",
 		"price_id", p.ID,
-		"tenant_id", p.TenantID,
+		"tenant_id", types.GetTenantID(ctx),
 		"bump_sequence", bumpSequence,
 	)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "update", map[string]interface{}{
-		"price_id":      p.ID,
-		"tenant_id":     p.TenantID,
-		"bump_sequence": bumpSequence,
-	})
-	defer FinishSpan(span)
 
 	// Build the update query
 	update := client.Price.Update().
 		Where(
 			price.ID(p.ID),
-			price.TenantID(p.TenantID),
+			price.TenantID(types.GetTenantID(ctx)),
 			price.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
 		SetDisplayName(p.DisplayName).
@@ -348,7 +402,9 @@ func (r *priceRepository) Update(ctx context.Context, p *domainPrice.Price, bump
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, p.ID)
+	id := p.ID
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
+	SetSpanSuccess(span)
 	return nil
 }
 
@@ -432,28 +488,28 @@ func (r *priceRepository) Delete(ctx context.Context, id string) error {
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, id)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
 	return nil
 }
 
 func (r *priceRepository) CreateBulk(ctx context.Context, prices []*domainPrice.Price) error {
-	client := r.client.Writer(ctx)
-
-	r.log.Debug(ctx, "bulk creating prices",
-		"count", len(prices),
-		"tenant_id", types.GetTenantID(ctx),
-	)
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "price", "create_bulk", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "create_bulk", map[string]interface{}{
 		"count":     len(prices),
 		"tenant_id": types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
 
 	if len(prices) == 0 {
+		SetSpanSuccess(span)
 		return nil
 	}
+
+	client := r.client.Writer(ctx)
+
+	r.log.Debug(ctx, "bulk creating prices",
+		"count", len(prices),
+		"tenant_id", types.GetTenantID(ctx),
+	)
 
 	builders := make([]*ent.PriceCreate, len(prices))
 	for i, p := range prices {
@@ -517,6 +573,42 @@ func (r *priceRepository) CreateBulk(ctx context.Context, prices []*domainPrice.
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
+	return nil
+}
+
+func (r *priceRepository) SetProduct(ctx context.Context, ids []string, productID string) error {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "set_product", map[string]interface{}{
+		"count":      len(ids),
+		"product_id": productID,
+	})
+	defer FinishSpan(span)
+
+	writeCtx := ctx
+	for _, id := range ids {
+		writeCtx = activity.WithAction(writeCtx, id, activity.PriceProductChanged)
+	}
+	_, err := r.client.Writer(ctx).Price.Update().
+		Where(
+			price.IDIn(ids...),
+			price.TenantID(types.GetTenantID(ctx)),
+			price.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetProductID(productID).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(writeCtx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to update the product of prices").Mark(ierr.ErrDatabase)
+	}
+
+	afterCommit(ctx, func() {
+		for _, id := range ids {
+			r.DeleteCache(ctx, id)
+		}
+	})
+	SetSpanSuccess(span)
 	return nil
 }
 
@@ -598,7 +690,8 @@ func (o PriceQueryOptions) ApplySortFilter(query PriceQuery, field string, order
 	if order == "asc" {
 		orderFunc = ent.Asc
 	}
-	return query.Order(orderFunc(o.GetFieldName(field)))
+	// Prices of one plan share an entity_id, so the id keeps pages from repeating or missing rows.
+	return query.Order(orderFunc(o.GetFieldName(field)), ent.Asc(price.FieldID))
 }
 
 func (o PriceQueryOptions) ApplyPaginationFilter(query PriceQuery, limit int, offset int) PriceQuery {
@@ -620,7 +713,7 @@ func (o PriceQueryOptions) GetFieldName(field string) string {
 	return ""
 }
 
-func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.PriceFilter, query PriceQuery) (PriceQuery, error) {
+func (o PriceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *types.PriceFilter, query PriceQuery) (PriceQuery, error) {
 	if f == nil {
 		return query, nil
 	}
@@ -642,12 +735,36 @@ func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.P
 		query = query.Where(price.EntityIDIn(f.EntityIDs...))
 	}
 
+	if len(f.ParentPriceIDs) > 0 {
+		query = query.Where(price.ParentPriceIDIn(f.ParentPriceIDs...))
+	}
 	if f.ParentPriceID != nil {
 		query = query.Where(price.ParentPriceID(*f.ParentPriceID))
 	}
 
 	if len(f.ProductIDs) > 0 {
 		query = query.Where(price.ProductIDIn(f.ProductIDs...))
+	}
+
+	if f.NoProduct {
+		query = query.Where(price.ProductIDIsNil())
+	}
+
+	if f.ExcludeCostsheets {
+		query = query.Where(price.EntityTypeNEQ(types.PRICE_ENTITY_TYPE_COSTSHEET))
+	}
+
+	if f.ExcludeOverrides {
+		query = query.Where(notOverridePredicate(ctx))
+	}
+
+	if f.ExcludeContractCharges {
+		query = query.Where(func(s *sql.Selector) {
+			s.Where(sql.Or(
+				sql.NEQ(s.C(price.FieldEntityType), string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)),
+				sql.NotIn(s.C(price.FieldEntityID), contractSubscriptionIDs(ctx)),
+			))
+		})
 	}
 
 	// meter id filter
@@ -709,6 +826,28 @@ func (o PriceQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.P
 	return query, nil
 }
 
+// notOverridePredicate drops subscription prices whose root price belongs to a plan or add-on.
+// The root ids are an uncorrelated subquery: the correlated EXISTS form does not finish on large environments.
+func notOverridePredicate(ctx context.Context) predicate.Price {
+	return func(s *sql.Selector) {
+		root := sql.Table(price.Table).As("root_prices")
+		s.Where(sql.Or(
+			sql.NEQ(s.C(price.FieldEntityType), string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION)),
+			sql.IsNull(s.C(price.FieldParentPriceID)),
+			sql.NotIn(s.C(price.FieldParentPriceID),
+				sql.Select(root.C(price.FieldID)).
+					From(root).
+					Where(sql.And(
+						sql.EQ(root.C(price.FieldTenantID), types.GetTenantID(ctx)),
+						sql.EQ(root.C(price.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+						sql.In(root.C(price.FieldEntityType),
+							string(types.PRICE_ENTITY_TYPE_PLAN), string(types.PRICE_ENTITY_TYPE_ADDON)),
+					)),
+			),
+		))
+	}
+}
+
 func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {
 	fieldName := o.GetFieldName(field)
 	if fieldName == "" {
@@ -719,6 +858,10 @@ func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {
 }
 
 func (r *priceRepository) SetCache(ctx context.Context, price *domainPrice.Price) {
+	// Uncommitted rows must not become visible through the shared cache.
+	if r.client.TxFromContext(ctx) != nil {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "set", map[string]interface{}{
 		"price_id": price.ID,
 	})
@@ -759,6 +902,12 @@ func (r *priceRepository) DeleteCache(ctx context.Context, priceID string) {
 // Grouping cruds
 
 func (r *priceRepository) GetByGroupIDs(ctx context.Context, groupIDs []string) ([]*domainPrice.Price, error) {
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "get_by_group_ids", map[string]any{
+		"group_count": len(groupIDs),
+		"tenant_id":   types.GetTenantID(ctx),
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Reader(ctx)
 
 	prices, err := client.Price.Query().
@@ -769,6 +918,7 @@ func (r *priceRepository) GetByGroupIDs(ctx context.Context, groupIDs []string) 
 		).
 		All(ctx)
 	if err != nil {
+		SetSpanError(span, err)
 		return nil, ierr.WithError(err).
 			WithHint("Failed to get prices by group IDs").
 			WithReportableDetails(map[string]interface{}{
@@ -776,7 +926,36 @@ func (r *priceRepository) GetByGroupIDs(ctx context.Context, groupIDs []string) 
 			}).
 			Mark(ierr.ErrDatabase)
 	}
+
+	SetSpanSuccess(span)
 	return domainPrice.FromEntList(prices), nil
+}
+
+func (r *priceRepository) cachedPrices(ctx context.Context, ids []string) ([]*domainPrice.Price, []string) {
+	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]any{
+		"price_ids_count": len(ids),
+	})
+	defer cache.FinishSpan(span)
+
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
+	}
+
+	found, _ := r.redisCache.GetBulk(ctx, keys)
+	result := make([]*domainPrice.Price, 0, len(found))
+	missingIDs := make([]string, 0, len(ids)-len(found))
+	for i, key := range keys {
+		if value, ok := found[key]; ok {
+			if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
+				result = append(result, p)
+				continue
+			}
+		}
+		missingIDs = append(missingIDs, ids[i])
+	}
+
+	return result, missingIDs
 }
 
 // ListByIDs returns the prices whose ids are in ids; missing ids are absent
@@ -784,46 +963,24 @@ func (r *priceRepository) GetByGroupIDs(ctx context.Context, groupIDs []string) 
 // reference prices that were archived after billing. Cached prices are read
 // with one bulk redis call; only the misses hit the database.
 func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainPrice.Price, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
-	span := StartRepositorySpan(ctx, "price", "list_by_ids", map[string]interface{}{
+	span, ctx := startRepositorySpanWithContext(ctx, "price", "list_by_ids", map[string]interface{}{
 		"price_ids_count": len(ids),
 	})
 	defer FinishSpan(span)
 
-	ids = lo.Uniq(lo.Filter(ids, func(id string, _ int) bool { return id != "" }))
-
-	keys := make([]string, len(ids))
-	idByKey := make(map[string]string, len(ids))
-	for i, id := range ids {
-		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
-		idByKey[keys[i]] = id
+	if len(ids) == 0 {
+		SetSpanSuccess(span)
+		return nil, nil
 	}
 
-	cacheSpan, ctx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]interface{}{
-		"price_ids_count": len(ids),
-	})
-	foundValues, missingKeys := r.redisCache.GetBulk(ctx, keys)
-	cache.FinishSpan(cacheSpan)
+	ids = lo.Uniq(ids)
+	ids = lo.Without(ids, "")
 
-	result := make([]*domainPrice.Price, 0, len(ids))
-	missingIDs := make([]string, 0, len(missingKeys))
-	for _, key := range keys {
-		value, ok := foundValues[key]
-		if !ok {
-			continue
-		}
-		if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
-			result = append(result, p)
-			continue
-		}
-		// A corrupt cache entry falls back to the database.
-		missingIDs = append(missingIDs, idByKey[key])
-	}
-	for _, key := range missingKeys {
-		missingIDs = append(missingIDs, idByKey[key])
+	useCache := r.client.TxFromContext(ctx) == nil
+	missingIDs := ids
+	var result []*domainPrice.Price
+	if useCache {
+		result, missingIDs = r.cachedPrices(ctx, ids)
 	}
 
 	if len(missingIDs) == 0 {
@@ -847,7 +1004,9 @@ func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domai
 	}
 
 	for _, p := range domainPrice.FromEntList(fetched) {
-		r.SetCache(ctx, p)
+		if useCache {
+			r.SetCache(ctx, p)
+		}
 		result = append(result, p)
 	}
 

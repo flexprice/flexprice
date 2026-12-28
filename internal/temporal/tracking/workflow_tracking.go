@@ -8,6 +8,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+const (
+	ActivityTrackWorkflowStart = "TrackWorkflowStart"
+	ActivityTrackWorkflowEnd   = "TrackWorkflowEnd"
+)
+
 // ShouldTrackWorkflow returns false if the workflow type (by name) is excluded from tracking.
 // Delegates to types.ShouldTrackWorkflowType so exclusion uses the canonical TemporalWorkflowType enums.
 func ShouldTrackWorkflow(workflowTypeName string) bool {
@@ -103,7 +108,7 @@ func ExecuteTrackWorkflowStart(ctx workflow.Context, input TrackWorkflowStartInp
 	ctx = workflow.WithLocalActivityOptions(ctx, localActivityOptions)
 
 	// Execute local activity by name (activity is registered in registration.go)
-	err := workflow.ExecuteLocalActivity(ctx, "TrackWorkflowStart", activityInput).Get(ctx, nil)
+	err := workflow.ExecuteLocalActivity(ctx, ActivityTrackWorkflowStart, activityInput).Get(ctx, nil)
 	if err != nil {
 		logger.Error("Failed to execute tracking activity", "error", err)
 		// Don't fail the workflow - tracking is non-critical
@@ -150,7 +155,7 @@ func ExecuteTrackWorkflowEnd(ctx workflow.Context, input TrackWorkflowEndInput) 
 	ctx = workflow.WithLocalActivityOptions(ctx, localActivityOptions)
 
 	// Execute local activity by name (activity is registered in registration.go)
-	err := workflow.ExecuteLocalActivity(ctx, "TrackWorkflowEnd", activityInput).Get(ctx, nil)
+	err := workflow.ExecuteLocalActivity(ctx, ActivityTrackWorkflowEnd, activityInput).Get(ctx, nil)
 	if err != nil {
 		logger.Error("Failed to execute end tracking activity", "error", err)
 		// Don't fail the workflow - tracking is non-critical

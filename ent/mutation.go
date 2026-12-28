@@ -44,6 +44,7 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -98,6 +99,7 @@ import (
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
@@ -145,6 +147,7 @@ const (
 	TypeCustomerDeletionCategory         = "CustomerDeletionCategory"
 	TypeCustomerDeletionRequest          = "CustomerDeletionRequest"
 	TypeEmailLog                         = "EmailLog"
+	TypeEmailThread                      = "EmailThread"
 	TypeEntitlement                      = "Entitlement"
 	TypeEntitlementGrant                 = "EntitlementGrant"
 	TypeEntityIntegrationMapping         = "EntityIntegrationMapping"
@@ -197,6 +200,7 @@ const (
 	TypeWorkflowDefinition               = "WorkflowDefinition"
 	TypeWorkflowDefinitionVersion        = "WorkflowDefinitionVersion"
 	TypeWorkflowExecution                = "WorkflowExecution"
+	TypeWorkflowRun                      = "WorkflowRun"
 )
 
 // AccountingPeriodMutation represents an operation that mutates the AccountingPeriod nodes in the graph.
@@ -43039,40 +43043,51 @@ func (m *CustomerDeletionRequestMutation) ResetEdge(name string) error {
 // EmailLogMutation represents an operation that mutates the EmailLog nodes in the graph.
 type EmailLogMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *string
-	tenant_id           *string
-	status              *string
-	created_at          *time.Time
-	updated_at          *time.Time
-	created_by          *string
-	updated_by          *string
-	environment_id      *string
-	entity_type         *types.SystemEntityType
-	entity_id           *string
-	customer_id         *string
-	template_key        *types.EmailTemplateKey
-	trigger             *types.EmailTrigger
-	from_address        *string
-	reply_to            *string
-	to_addresses        *[]string
-	appendto_addresses  []string
-	cc_addresses        *[]string
-	appendcc_addresses  []string
-	subject             *string
-	provider            *types.EmailProvider
-	provider_message_id *string
-	delivery_status     *types.EmailDeliveryStatus
-	status_reason       *string
-	sent_at             *time.Time
-	delivered_at        *time.Time
-	idempotency_key     *string
-	metadata            *types.Metadata
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*EmailLog, error)
-	predicates          []predicate.EmailLog
+	op                             Op
+	typ                            string
+	id                             *string
+	tenant_id                      *string
+	status                         *string
+	created_at                     *time.Time
+	updated_at                     *time.Time
+	created_by                     *string
+	updated_by                     *string
+	environment_id                 *string
+	entity_type                    *types.SystemEntityType
+	entity_id                      *string
+	customer_id                    *string
+	template_key                   *types.EmailTemplateKey
+	trigger                        *types.EmailTrigger
+	from_address                   *string
+	reply_to                       *string
+	to_addresses                   *[]string
+	appendto_addresses             []string
+	cc_addresses                   *[]string
+	appendcc_addresses             []string
+	subject                        *string
+	provider                       *types.EmailProvider
+	provider_message_id            *string
+	delivery_status                *types.EmailDeliveryStatus
+	status_reason                  *string
+	sent_at                        *time.Time
+	delivered_at                   *time.Time
+	idempotency_key                *string
+	metadata                       *types.Metadata
+	direction                      *types.EmailDirection
+	email_thread_id                *string
+	connection_id                  *string
+	from_name                      *string
+	body_text                      *string
+	attachments                    *[]string
+	appendattachments              []string
+	answered_email_log_id          *string
+	next_attempt_at                *time.Time
+	pending_provider_thread_id     *string
+	pending_provider_thread_cursor *string
+	clearedFields                  map[string]struct{}
+	done                           bool
+	oldValue                       func(context.Context) (*EmailLog, error)
+	predicates                     []predicate.EmailLog
 }
 
 var _ ent.Mutation = (*EmailLogMutation)(nil)
@@ -44240,6 +44255,499 @@ func (m *EmailLogMutation) ResetMetadata() {
 	delete(m.clearedFields, emaillog.FieldMetadata)
 }
 
+// SetDirection sets the "direction" field.
+func (m *EmailLogMutation) SetDirection(td types.EmailDirection) {
+	m.direction = &td
+}
+
+// Direction returns the value of the "direction" field in the mutation.
+func (m *EmailLogMutation) Direction() (r types.EmailDirection, exists bool) {
+	v := m.direction
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirection returns the old "direction" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldDirection(ctx context.Context) (v types.EmailDirection, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirection is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirection requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirection: %w", err)
+	}
+	return oldValue.Direction, nil
+}
+
+// ResetDirection resets all changes to the "direction" field.
+func (m *EmailLogMutation) ResetDirection() {
+	m.direction = nil
+}
+
+// SetEmailThreadID sets the "email_thread_id" field.
+func (m *EmailLogMutation) SetEmailThreadID(s string) {
+	m.email_thread_id = &s
+}
+
+// EmailThreadID returns the value of the "email_thread_id" field in the mutation.
+func (m *EmailLogMutation) EmailThreadID() (r string, exists bool) {
+	v := m.email_thread_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEmailThreadID returns the old "email_thread_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldEmailThreadID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEmailThreadID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEmailThreadID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEmailThreadID: %w", err)
+	}
+	return oldValue.EmailThreadID, nil
+}
+
+// ClearEmailThreadID clears the value of the "email_thread_id" field.
+func (m *EmailLogMutation) ClearEmailThreadID() {
+	m.email_thread_id = nil
+	m.clearedFields[emaillog.FieldEmailThreadID] = struct{}{}
+}
+
+// EmailThreadIDCleared returns if the "email_thread_id" field was cleared in this mutation.
+func (m *EmailLogMutation) EmailThreadIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldEmailThreadID]
+	return ok
+}
+
+// ResetEmailThreadID resets all changes to the "email_thread_id" field.
+func (m *EmailLogMutation) ResetEmailThreadID() {
+	m.email_thread_id = nil
+	delete(m.clearedFields, emaillog.FieldEmailThreadID)
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (m *EmailLogMutation) SetConnectionID(s string) {
+	m.connection_id = &s
+}
+
+// ConnectionID returns the value of the "connection_id" field in the mutation.
+func (m *EmailLogMutation) ConnectionID() (r string, exists bool) {
+	v := m.connection_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConnectionID returns the old "connection_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldConnectionID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConnectionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConnectionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConnectionID: %w", err)
+	}
+	return oldValue.ConnectionID, nil
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (m *EmailLogMutation) ClearConnectionID() {
+	m.connection_id = nil
+	m.clearedFields[emaillog.FieldConnectionID] = struct{}{}
+}
+
+// ConnectionIDCleared returns if the "connection_id" field was cleared in this mutation.
+func (m *EmailLogMutation) ConnectionIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldConnectionID]
+	return ok
+}
+
+// ResetConnectionID resets all changes to the "connection_id" field.
+func (m *EmailLogMutation) ResetConnectionID() {
+	m.connection_id = nil
+	delete(m.clearedFields, emaillog.FieldConnectionID)
+}
+
+// SetFromName sets the "from_name" field.
+func (m *EmailLogMutation) SetFromName(s string) {
+	m.from_name = &s
+}
+
+// FromName returns the value of the "from_name" field in the mutation.
+func (m *EmailLogMutation) FromName() (r string, exists bool) {
+	v := m.from_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFromName returns the old "from_name" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldFromName(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFromName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFromName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFromName: %w", err)
+	}
+	return oldValue.FromName, nil
+}
+
+// ClearFromName clears the value of the "from_name" field.
+func (m *EmailLogMutation) ClearFromName() {
+	m.from_name = nil
+	m.clearedFields[emaillog.FieldFromName] = struct{}{}
+}
+
+// FromNameCleared returns if the "from_name" field was cleared in this mutation.
+func (m *EmailLogMutation) FromNameCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldFromName]
+	return ok
+}
+
+// ResetFromName resets all changes to the "from_name" field.
+func (m *EmailLogMutation) ResetFromName() {
+	m.from_name = nil
+	delete(m.clearedFields, emaillog.FieldFromName)
+}
+
+// SetBodyText sets the "body_text" field.
+func (m *EmailLogMutation) SetBodyText(s string) {
+	m.body_text = &s
+}
+
+// BodyText returns the value of the "body_text" field in the mutation.
+func (m *EmailLogMutation) BodyText() (r string, exists bool) {
+	v := m.body_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBodyText returns the old "body_text" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldBodyText(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBodyText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBodyText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBodyText: %w", err)
+	}
+	return oldValue.BodyText, nil
+}
+
+// ClearBodyText clears the value of the "body_text" field.
+func (m *EmailLogMutation) ClearBodyText() {
+	m.body_text = nil
+	m.clearedFields[emaillog.FieldBodyText] = struct{}{}
+}
+
+// BodyTextCleared returns if the "body_text" field was cleared in this mutation.
+func (m *EmailLogMutation) BodyTextCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldBodyText]
+	return ok
+}
+
+// ResetBodyText resets all changes to the "body_text" field.
+func (m *EmailLogMutation) ResetBodyText() {
+	m.body_text = nil
+	delete(m.clearedFields, emaillog.FieldBodyText)
+}
+
+// SetAttachments sets the "attachments" field.
+func (m *EmailLogMutation) SetAttachments(s []string) {
+	m.attachments = &s
+	m.appendattachments = nil
+}
+
+// Attachments returns the value of the "attachments" field in the mutation.
+func (m *EmailLogMutation) Attachments() (r []string, exists bool) {
+	v := m.attachments
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachments returns the old "attachments" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldAttachments(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachments is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachments requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachments: %w", err)
+	}
+	return oldValue.Attachments, nil
+}
+
+// AppendAttachments adds s to the "attachments" field.
+func (m *EmailLogMutation) AppendAttachments(s []string) {
+	m.appendattachments = append(m.appendattachments, s...)
+}
+
+// AppendedAttachments returns the list of values that were appended to the "attachments" field in this mutation.
+func (m *EmailLogMutation) AppendedAttachments() ([]string, bool) {
+	if len(m.appendattachments) == 0 {
+		return nil, false
+	}
+	return m.appendattachments, true
+}
+
+// ClearAttachments clears the value of the "attachments" field.
+func (m *EmailLogMutation) ClearAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	m.clearedFields[emaillog.FieldAttachments] = struct{}{}
+}
+
+// AttachmentsCleared returns if the "attachments" field was cleared in this mutation.
+func (m *EmailLogMutation) AttachmentsCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldAttachments]
+	return ok
+}
+
+// ResetAttachments resets all changes to the "attachments" field.
+func (m *EmailLogMutation) ResetAttachments() {
+	m.attachments = nil
+	m.appendattachments = nil
+	delete(m.clearedFields, emaillog.FieldAttachments)
+}
+
+// SetAnsweredEmailLogID sets the "answered_email_log_id" field.
+func (m *EmailLogMutation) SetAnsweredEmailLogID(s string) {
+	m.answered_email_log_id = &s
+}
+
+// AnsweredEmailLogID returns the value of the "answered_email_log_id" field in the mutation.
+func (m *EmailLogMutation) AnsweredEmailLogID() (r string, exists bool) {
+	v := m.answered_email_log_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnsweredEmailLogID returns the old "answered_email_log_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldAnsweredEmailLogID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnsweredEmailLogID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnsweredEmailLogID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnsweredEmailLogID: %w", err)
+	}
+	return oldValue.AnsweredEmailLogID, nil
+}
+
+// ClearAnsweredEmailLogID clears the value of the "answered_email_log_id" field.
+func (m *EmailLogMutation) ClearAnsweredEmailLogID() {
+	m.answered_email_log_id = nil
+	m.clearedFields[emaillog.FieldAnsweredEmailLogID] = struct{}{}
+}
+
+// AnsweredEmailLogIDCleared returns if the "answered_email_log_id" field was cleared in this mutation.
+func (m *EmailLogMutation) AnsweredEmailLogIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldAnsweredEmailLogID]
+	return ok
+}
+
+// ResetAnsweredEmailLogID resets all changes to the "answered_email_log_id" field.
+func (m *EmailLogMutation) ResetAnsweredEmailLogID() {
+	m.answered_email_log_id = nil
+	delete(m.clearedFields, emaillog.FieldAnsweredEmailLogID)
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (m *EmailLogMutation) SetNextAttemptAt(t time.Time) {
+	m.next_attempt_at = &t
+}
+
+// NextAttemptAt returns the value of the "next_attempt_at" field in the mutation.
+func (m *EmailLogMutation) NextAttemptAt() (r time.Time, exists bool) {
+	v := m.next_attempt_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextAttemptAt returns the old "next_attempt_at" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldNextAttemptAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextAttemptAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextAttemptAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextAttemptAt: %w", err)
+	}
+	return oldValue.NextAttemptAt, nil
+}
+
+// ClearNextAttemptAt clears the value of the "next_attempt_at" field.
+func (m *EmailLogMutation) ClearNextAttemptAt() {
+	m.next_attempt_at = nil
+	m.clearedFields[emaillog.FieldNextAttemptAt] = struct{}{}
+}
+
+// NextAttemptAtCleared returns if the "next_attempt_at" field was cleared in this mutation.
+func (m *EmailLogMutation) NextAttemptAtCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldNextAttemptAt]
+	return ok
+}
+
+// ResetNextAttemptAt resets all changes to the "next_attempt_at" field.
+func (m *EmailLogMutation) ResetNextAttemptAt() {
+	m.next_attempt_at = nil
+	delete(m.clearedFields, emaillog.FieldNextAttemptAt)
+}
+
+// SetPendingProviderThreadID sets the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) SetPendingProviderThreadID(s string) {
+	m.pending_provider_thread_id = &s
+}
+
+// PendingProviderThreadID returns the value of the "pending_provider_thread_id" field in the mutation.
+func (m *EmailLogMutation) PendingProviderThreadID() (r string, exists bool) {
+	v := m.pending_provider_thread_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPendingProviderThreadID returns the old "pending_provider_thread_id" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldPendingProviderThreadID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPendingProviderThreadID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPendingProviderThreadID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPendingProviderThreadID: %w", err)
+	}
+	return oldValue.PendingProviderThreadID, nil
+}
+
+// ClearPendingProviderThreadID clears the value of the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) ClearPendingProviderThreadID() {
+	m.pending_provider_thread_id = nil
+	m.clearedFields[emaillog.FieldPendingProviderThreadID] = struct{}{}
+}
+
+// PendingProviderThreadIDCleared returns if the "pending_provider_thread_id" field was cleared in this mutation.
+func (m *EmailLogMutation) PendingProviderThreadIDCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldPendingProviderThreadID]
+	return ok
+}
+
+// ResetPendingProviderThreadID resets all changes to the "pending_provider_thread_id" field.
+func (m *EmailLogMutation) ResetPendingProviderThreadID() {
+	m.pending_provider_thread_id = nil
+	delete(m.clearedFields, emaillog.FieldPendingProviderThreadID)
+}
+
+// SetPendingProviderThreadCursor sets the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) SetPendingProviderThreadCursor(s string) {
+	m.pending_provider_thread_cursor = &s
+}
+
+// PendingProviderThreadCursor returns the value of the "pending_provider_thread_cursor" field in the mutation.
+func (m *EmailLogMutation) PendingProviderThreadCursor() (r string, exists bool) {
+	v := m.pending_provider_thread_cursor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPendingProviderThreadCursor returns the old "pending_provider_thread_cursor" field's value of the EmailLog entity.
+// If the EmailLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailLogMutation) OldPendingProviderThreadCursor(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPendingProviderThreadCursor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPendingProviderThreadCursor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPendingProviderThreadCursor: %w", err)
+	}
+	return oldValue.PendingProviderThreadCursor, nil
+}
+
+// ClearPendingProviderThreadCursor clears the value of the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) ClearPendingProviderThreadCursor() {
+	m.pending_provider_thread_cursor = nil
+	m.clearedFields[emaillog.FieldPendingProviderThreadCursor] = struct{}{}
+}
+
+// PendingProviderThreadCursorCleared returns if the "pending_provider_thread_cursor" field was cleared in this mutation.
+func (m *EmailLogMutation) PendingProviderThreadCursorCleared() bool {
+	_, ok := m.clearedFields[emaillog.FieldPendingProviderThreadCursor]
+	return ok
+}
+
+// ResetPendingProviderThreadCursor resets all changes to the "pending_provider_thread_cursor" field.
+func (m *EmailLogMutation) ResetPendingProviderThreadCursor() {
+	m.pending_provider_thread_cursor = nil
+	delete(m.clearedFields, emaillog.FieldPendingProviderThreadCursor)
+}
+
 // Where appends a list predicates to the EmailLogMutation builder.
 func (m *EmailLogMutation) Where(ps ...predicate.EmailLog) {
 	m.predicates = append(m.predicates, ps...)
@@ -44274,7 +44782,7 @@ func (m *EmailLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmailLogMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, emaillog.FieldTenantID)
 	}
@@ -44350,6 +44858,36 @@ func (m *EmailLogMutation) Fields() []string {
 	if m.metadata != nil {
 		fields = append(fields, emaillog.FieldMetadata)
 	}
+	if m.direction != nil {
+		fields = append(fields, emaillog.FieldDirection)
+	}
+	if m.email_thread_id != nil {
+		fields = append(fields, emaillog.FieldEmailThreadID)
+	}
+	if m.connection_id != nil {
+		fields = append(fields, emaillog.FieldConnectionID)
+	}
+	if m.from_name != nil {
+		fields = append(fields, emaillog.FieldFromName)
+	}
+	if m.body_text != nil {
+		fields = append(fields, emaillog.FieldBodyText)
+	}
+	if m.attachments != nil {
+		fields = append(fields, emaillog.FieldAttachments)
+	}
+	if m.answered_email_log_id != nil {
+		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
+	}
+	if m.next_attempt_at != nil {
+		fields = append(fields, emaillog.FieldNextAttemptAt)
+	}
+	if m.pending_provider_thread_id != nil {
+		fields = append(fields, emaillog.FieldPendingProviderThreadID)
+	}
+	if m.pending_provider_thread_cursor != nil {
+		fields = append(fields, emaillog.FieldPendingProviderThreadCursor)
+	}
 	return fields
 }
 
@@ -44408,6 +44946,26 @@ func (m *EmailLogMutation) Field(name string) (ent.Value, bool) {
 		return m.IdempotencyKey()
 	case emaillog.FieldMetadata:
 		return m.Metadata()
+	case emaillog.FieldDirection:
+		return m.Direction()
+	case emaillog.FieldEmailThreadID:
+		return m.EmailThreadID()
+	case emaillog.FieldConnectionID:
+		return m.ConnectionID()
+	case emaillog.FieldFromName:
+		return m.FromName()
+	case emaillog.FieldBodyText:
+		return m.BodyText()
+	case emaillog.FieldAttachments:
+		return m.Attachments()
+	case emaillog.FieldAnsweredEmailLogID:
+		return m.AnsweredEmailLogID()
+	case emaillog.FieldNextAttemptAt:
+		return m.NextAttemptAt()
+	case emaillog.FieldPendingProviderThreadID:
+		return m.PendingProviderThreadID()
+	case emaillog.FieldPendingProviderThreadCursor:
+		return m.PendingProviderThreadCursor()
 	}
 	return nil, false
 }
@@ -44467,6 +45025,26 @@ func (m *EmailLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldIdempotencyKey(ctx)
 	case emaillog.FieldMetadata:
 		return m.OldMetadata(ctx)
+	case emaillog.FieldDirection:
+		return m.OldDirection(ctx)
+	case emaillog.FieldEmailThreadID:
+		return m.OldEmailThreadID(ctx)
+	case emaillog.FieldConnectionID:
+		return m.OldConnectionID(ctx)
+	case emaillog.FieldFromName:
+		return m.OldFromName(ctx)
+	case emaillog.FieldBodyText:
+		return m.OldBodyText(ctx)
+	case emaillog.FieldAttachments:
+		return m.OldAttachments(ctx)
+	case emaillog.FieldAnsweredEmailLogID:
+		return m.OldAnsweredEmailLogID(ctx)
+	case emaillog.FieldNextAttemptAt:
+		return m.OldNextAttemptAt(ctx)
+	case emaillog.FieldPendingProviderThreadID:
+		return m.OldPendingProviderThreadID(ctx)
+	case emaillog.FieldPendingProviderThreadCursor:
+		return m.OldPendingProviderThreadCursor(ctx)
 	}
 	return nil, fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44651,6 +45229,76 @@ func (m *EmailLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMetadata(v)
 		return nil
+	case emaillog.FieldDirection:
+		v, ok := value.(types.EmailDirection)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirection(v)
+		return nil
+	case emaillog.FieldEmailThreadID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEmailThreadID(v)
+		return nil
+	case emaillog.FieldConnectionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConnectionID(v)
+		return nil
+	case emaillog.FieldFromName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFromName(v)
+		return nil
+	case emaillog.FieldBodyText:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBodyText(v)
+		return nil
+	case emaillog.FieldAttachments:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachments(v)
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnsweredEmailLogID(v)
+		return nil
+	case emaillog.FieldNextAttemptAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextAttemptAt(v)
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPendingProviderThreadID(v)
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPendingProviderThreadCursor(v)
+		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44711,6 +45359,33 @@ func (m *EmailLogMutation) ClearedFields() []string {
 	if m.FieldCleared(emaillog.FieldMetadata) {
 		fields = append(fields, emaillog.FieldMetadata)
 	}
+	if m.FieldCleared(emaillog.FieldEmailThreadID) {
+		fields = append(fields, emaillog.FieldEmailThreadID)
+	}
+	if m.FieldCleared(emaillog.FieldConnectionID) {
+		fields = append(fields, emaillog.FieldConnectionID)
+	}
+	if m.FieldCleared(emaillog.FieldFromName) {
+		fields = append(fields, emaillog.FieldFromName)
+	}
+	if m.FieldCleared(emaillog.FieldBodyText) {
+		fields = append(fields, emaillog.FieldBodyText)
+	}
+	if m.FieldCleared(emaillog.FieldAttachments) {
+		fields = append(fields, emaillog.FieldAttachments)
+	}
+	if m.FieldCleared(emaillog.FieldAnsweredEmailLogID) {
+		fields = append(fields, emaillog.FieldAnsweredEmailLogID)
+	}
+	if m.FieldCleared(emaillog.FieldNextAttemptAt) {
+		fields = append(fields, emaillog.FieldNextAttemptAt)
+	}
+	if m.FieldCleared(emaillog.FieldPendingProviderThreadID) {
+		fields = append(fields, emaillog.FieldPendingProviderThreadID)
+	}
+	if m.FieldCleared(emaillog.FieldPendingProviderThreadCursor) {
+		fields = append(fields, emaillog.FieldPendingProviderThreadCursor)
+	}
 	return fields
 }
 
@@ -44754,6 +45429,33 @@ func (m *EmailLogMutation) ClearField(name string) error {
 		return nil
 	case emaillog.FieldMetadata:
 		m.ClearMetadata()
+		return nil
+	case emaillog.FieldEmailThreadID:
+		m.ClearEmailThreadID()
+		return nil
+	case emaillog.FieldConnectionID:
+		m.ClearConnectionID()
+		return nil
+	case emaillog.FieldFromName:
+		m.ClearFromName()
+		return nil
+	case emaillog.FieldBodyText:
+		m.ClearBodyText()
+		return nil
+	case emaillog.FieldAttachments:
+		m.ClearAttachments()
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		m.ClearAnsweredEmailLogID()
+		return nil
+	case emaillog.FieldNextAttemptAt:
+		m.ClearNextAttemptAt()
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		m.ClearPendingProviderThreadID()
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		m.ClearPendingProviderThreadCursor()
 		return nil
 	}
 	return fmt.Errorf("unknown EmailLog nullable field %s", name)
@@ -44838,6 +45540,36 @@ func (m *EmailLogMutation) ResetField(name string) error {
 	case emaillog.FieldMetadata:
 		m.ResetMetadata()
 		return nil
+	case emaillog.FieldDirection:
+		m.ResetDirection()
+		return nil
+	case emaillog.FieldEmailThreadID:
+		m.ResetEmailThreadID()
+		return nil
+	case emaillog.FieldConnectionID:
+		m.ResetConnectionID()
+		return nil
+	case emaillog.FieldFromName:
+		m.ResetFromName()
+		return nil
+	case emaillog.FieldBodyText:
+		m.ResetBodyText()
+		return nil
+	case emaillog.FieldAttachments:
+		m.ResetAttachments()
+		return nil
+	case emaillog.FieldAnsweredEmailLogID:
+		m.ResetAnsweredEmailLogID()
+		return nil
+	case emaillog.FieldNextAttemptAt:
+		m.ResetNextAttemptAt()
+		return nil
+	case emaillog.FieldPendingProviderThreadID:
+		m.ResetPendingProviderThreadID()
+		return nil
+	case emaillog.FieldPendingProviderThreadCursor:
+		m.ResetPendingProviderThreadCursor()
+		return nil
 	}
 	return fmt.Errorf("unknown EmailLog field %s", name)
 }
@@ -44888,6 +45620,1338 @@ func (m *EmailLogMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *EmailLogMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown EmailLog edge %s", name)
+}
+
+// EmailThreadMutation represents an operation that mutates the EmailThread nodes in the graph.
+type EmailThreadMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *string
+	tenant_id          *string
+	status             *string
+	created_at         *time.Time
+	updated_at         *time.Time
+	created_by         *string
+	updated_by         *string
+	environment_id     *string
+	entity_type        *types.SystemEntityType
+	entity_id          *string
+	connection_id      *string
+	provider           *types.EmailProvider
+	provider_thread_id *string
+	subject            *string
+	thread_status      *types.EmailThreadStatus
+	last_message_at    *time.Time
+	awaiting_reply     *bool
+	last_exchange_at   *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*EmailThread, error)
+	predicates         []predicate.EmailThread
+}
+
+var _ ent.Mutation = (*EmailThreadMutation)(nil)
+
+// emailthreadOption allows management of the mutation configuration using functional options.
+type emailthreadOption func(*EmailThreadMutation)
+
+// newEmailThreadMutation creates new mutation for the EmailThread entity.
+func newEmailThreadMutation(c config, op Op, opts ...emailthreadOption) *EmailThreadMutation {
+	m := &EmailThreadMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeEmailThread,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withEmailThreadID sets the ID field of the mutation.
+func withEmailThreadID(id string) emailthreadOption {
+	return func(m *EmailThreadMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *EmailThread
+		)
+		m.oldValue = func(ctx context.Context) (*EmailThread, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().EmailThread.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withEmailThread sets the old EmailThread of the mutation.
+func withEmailThread(node *EmailThread) emailthreadOption {
+	return func(m *EmailThreadMutation) {
+		m.oldValue = func(context.Context) (*EmailThread, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m EmailThreadMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m EmailThreadMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of EmailThread entities.
+func (m *EmailThreadMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *EmailThreadMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *EmailThreadMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().EmailThread.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *EmailThreadMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *EmailThreadMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *EmailThreadMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *EmailThreadMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *EmailThreadMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *EmailThreadMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *EmailThreadMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *EmailThreadMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *EmailThreadMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *EmailThreadMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *EmailThreadMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *EmailThreadMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *EmailThreadMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *EmailThreadMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *EmailThreadMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[emailthread.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *EmailThreadMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *EmailThreadMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, emailthread.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *EmailThreadMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *EmailThreadMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *EmailThreadMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[emailthread.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *EmailThreadMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *EmailThreadMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, emailthread.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *EmailThreadMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *EmailThreadMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *EmailThreadMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[emailthread.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *EmailThreadMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *EmailThreadMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, emailthread.FieldEnvironmentID)
+}
+
+// SetEntityType sets the "entity_type" field.
+func (m *EmailThreadMutation) SetEntityType(tet types.SystemEntityType) {
+	m.entity_type = &tet
+}
+
+// EntityType returns the value of the "entity_type" field in the mutation.
+func (m *EmailThreadMutation) EntityType() (r types.SystemEntityType, exists bool) {
+	v := m.entity_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityType returns the old "entity_type" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldEntityType(ctx context.Context) (v types.SystemEntityType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityType: %w", err)
+	}
+	return oldValue.EntityType, nil
+}
+
+// ResetEntityType resets all changes to the "entity_type" field.
+func (m *EmailThreadMutation) ResetEntityType() {
+	m.entity_type = nil
+}
+
+// SetEntityID sets the "entity_id" field.
+func (m *EmailThreadMutation) SetEntityID(s string) {
+	m.entity_id = &s
+}
+
+// EntityID returns the value of the "entity_id" field in the mutation.
+func (m *EmailThreadMutation) EntityID() (r string, exists bool) {
+	v := m.entity_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityID returns the old "entity_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldEntityID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityID: %w", err)
+	}
+	return oldValue.EntityID, nil
+}
+
+// ResetEntityID resets all changes to the "entity_id" field.
+func (m *EmailThreadMutation) ResetEntityID() {
+	m.entity_id = nil
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (m *EmailThreadMutation) SetConnectionID(s string) {
+	m.connection_id = &s
+}
+
+// ConnectionID returns the value of the "connection_id" field in the mutation.
+func (m *EmailThreadMutation) ConnectionID() (r string, exists bool) {
+	v := m.connection_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConnectionID returns the old "connection_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldConnectionID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConnectionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConnectionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConnectionID: %w", err)
+	}
+	return oldValue.ConnectionID, nil
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (m *EmailThreadMutation) ClearConnectionID() {
+	m.connection_id = nil
+	m.clearedFields[emailthread.FieldConnectionID] = struct{}{}
+}
+
+// ConnectionIDCleared returns if the "connection_id" field was cleared in this mutation.
+func (m *EmailThreadMutation) ConnectionIDCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldConnectionID]
+	return ok
+}
+
+// ResetConnectionID resets all changes to the "connection_id" field.
+func (m *EmailThreadMutation) ResetConnectionID() {
+	m.connection_id = nil
+	delete(m.clearedFields, emailthread.FieldConnectionID)
+}
+
+// SetProvider sets the "provider" field.
+func (m *EmailThreadMutation) SetProvider(tp types.EmailProvider) {
+	m.provider = &tp
+}
+
+// Provider returns the value of the "provider" field in the mutation.
+func (m *EmailThreadMutation) Provider() (r types.EmailProvider, exists bool) {
+	v := m.provider
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvider returns the old "provider" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldProvider(ctx context.Context) (v types.EmailProvider, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvider is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvider requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvider: %w", err)
+	}
+	return oldValue.Provider, nil
+}
+
+// ResetProvider resets all changes to the "provider" field.
+func (m *EmailThreadMutation) ResetProvider() {
+	m.provider = nil
+}
+
+// SetProviderThreadID sets the "provider_thread_id" field.
+func (m *EmailThreadMutation) SetProviderThreadID(s string) {
+	m.provider_thread_id = &s
+}
+
+// ProviderThreadID returns the value of the "provider_thread_id" field in the mutation.
+func (m *EmailThreadMutation) ProviderThreadID() (r string, exists bool) {
+	v := m.provider_thread_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProviderThreadID returns the old "provider_thread_id" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldProviderThreadID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProviderThreadID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProviderThreadID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProviderThreadID: %w", err)
+	}
+	return oldValue.ProviderThreadID, nil
+}
+
+// ResetProviderThreadID resets all changes to the "provider_thread_id" field.
+func (m *EmailThreadMutation) ResetProviderThreadID() {
+	m.provider_thread_id = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *EmailThreadMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *EmailThreadMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldSubject(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ClearSubject clears the value of the "subject" field.
+func (m *EmailThreadMutation) ClearSubject() {
+	m.subject = nil
+	m.clearedFields[emailthread.FieldSubject] = struct{}{}
+}
+
+// SubjectCleared returns if the "subject" field was cleared in this mutation.
+func (m *EmailThreadMutation) SubjectCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldSubject]
+	return ok
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *EmailThreadMutation) ResetSubject() {
+	m.subject = nil
+	delete(m.clearedFields, emailthread.FieldSubject)
+}
+
+// SetThreadStatus sets the "thread_status" field.
+func (m *EmailThreadMutation) SetThreadStatus(tts types.EmailThreadStatus) {
+	m.thread_status = &tts
+}
+
+// ThreadStatus returns the value of the "thread_status" field in the mutation.
+func (m *EmailThreadMutation) ThreadStatus() (r types.EmailThreadStatus, exists bool) {
+	v := m.thread_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldThreadStatus returns the old "thread_status" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldThreadStatus(ctx context.Context) (v types.EmailThreadStatus, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldThreadStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldThreadStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldThreadStatus: %w", err)
+	}
+	return oldValue.ThreadStatus, nil
+}
+
+// ResetThreadStatus resets all changes to the "thread_status" field.
+func (m *EmailThreadMutation) ResetThreadStatus() {
+	m.thread_status = nil
+}
+
+// SetLastMessageAt sets the "last_message_at" field.
+func (m *EmailThreadMutation) SetLastMessageAt(t time.Time) {
+	m.last_message_at = &t
+}
+
+// LastMessageAt returns the value of the "last_message_at" field in the mutation.
+func (m *EmailThreadMutation) LastMessageAt() (r time.Time, exists bool) {
+	v := m.last_message_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastMessageAt returns the old "last_message_at" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldLastMessageAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastMessageAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastMessageAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastMessageAt: %w", err)
+	}
+	return oldValue.LastMessageAt, nil
+}
+
+// ClearLastMessageAt clears the value of the "last_message_at" field.
+func (m *EmailThreadMutation) ClearLastMessageAt() {
+	m.last_message_at = nil
+	m.clearedFields[emailthread.FieldLastMessageAt] = struct{}{}
+}
+
+// LastMessageAtCleared returns if the "last_message_at" field was cleared in this mutation.
+func (m *EmailThreadMutation) LastMessageAtCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldLastMessageAt]
+	return ok
+}
+
+// ResetLastMessageAt resets all changes to the "last_message_at" field.
+func (m *EmailThreadMutation) ResetLastMessageAt() {
+	m.last_message_at = nil
+	delete(m.clearedFields, emailthread.FieldLastMessageAt)
+}
+
+// SetAwaitingReply sets the "awaiting_reply" field.
+func (m *EmailThreadMutation) SetAwaitingReply(b bool) {
+	m.awaiting_reply = &b
+}
+
+// AwaitingReply returns the value of the "awaiting_reply" field in the mutation.
+func (m *EmailThreadMutation) AwaitingReply() (r bool, exists bool) {
+	v := m.awaiting_reply
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAwaitingReply returns the old "awaiting_reply" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldAwaitingReply(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAwaitingReply is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAwaitingReply requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAwaitingReply: %w", err)
+	}
+	return oldValue.AwaitingReply, nil
+}
+
+// ResetAwaitingReply resets all changes to the "awaiting_reply" field.
+func (m *EmailThreadMutation) ResetAwaitingReply() {
+	m.awaiting_reply = nil
+}
+
+// SetLastExchangeAt sets the "last_exchange_at" field.
+func (m *EmailThreadMutation) SetLastExchangeAt(t time.Time) {
+	m.last_exchange_at = &t
+}
+
+// LastExchangeAt returns the value of the "last_exchange_at" field in the mutation.
+func (m *EmailThreadMutation) LastExchangeAt() (r time.Time, exists bool) {
+	v := m.last_exchange_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastExchangeAt returns the old "last_exchange_at" field's value of the EmailThread entity.
+// If the EmailThread object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmailThreadMutation) OldLastExchangeAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastExchangeAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastExchangeAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastExchangeAt: %w", err)
+	}
+	return oldValue.LastExchangeAt, nil
+}
+
+// ClearLastExchangeAt clears the value of the "last_exchange_at" field.
+func (m *EmailThreadMutation) ClearLastExchangeAt() {
+	m.last_exchange_at = nil
+	m.clearedFields[emailthread.FieldLastExchangeAt] = struct{}{}
+}
+
+// LastExchangeAtCleared returns if the "last_exchange_at" field was cleared in this mutation.
+func (m *EmailThreadMutation) LastExchangeAtCleared() bool {
+	_, ok := m.clearedFields[emailthread.FieldLastExchangeAt]
+	return ok
+}
+
+// ResetLastExchangeAt resets all changes to the "last_exchange_at" field.
+func (m *EmailThreadMutation) ResetLastExchangeAt() {
+	m.last_exchange_at = nil
+	delete(m.clearedFields, emailthread.FieldLastExchangeAt)
+}
+
+// Where appends a list predicates to the EmailThreadMutation builder.
+func (m *EmailThreadMutation) Where(ps ...predicate.EmailThread) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the EmailThreadMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *EmailThreadMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.EmailThread, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *EmailThreadMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *EmailThreadMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (EmailThread).
+func (m *EmailThreadMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *EmailThreadMutation) Fields() []string {
+	fields := make([]string, 0, 17)
+	if m.tenant_id != nil {
+		fields = append(fields, emailthread.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, emailthread.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, emailthread.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, emailthread.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, emailthread.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, emailthread.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, emailthread.FieldEnvironmentID)
+	}
+	if m.entity_type != nil {
+		fields = append(fields, emailthread.FieldEntityType)
+	}
+	if m.entity_id != nil {
+		fields = append(fields, emailthread.FieldEntityID)
+	}
+	if m.connection_id != nil {
+		fields = append(fields, emailthread.FieldConnectionID)
+	}
+	if m.provider != nil {
+		fields = append(fields, emailthread.FieldProvider)
+	}
+	if m.provider_thread_id != nil {
+		fields = append(fields, emailthread.FieldProviderThreadID)
+	}
+	if m.subject != nil {
+		fields = append(fields, emailthread.FieldSubject)
+	}
+	if m.thread_status != nil {
+		fields = append(fields, emailthread.FieldThreadStatus)
+	}
+	if m.last_message_at != nil {
+		fields = append(fields, emailthread.FieldLastMessageAt)
+	}
+	if m.awaiting_reply != nil {
+		fields = append(fields, emailthread.FieldAwaitingReply)
+	}
+	if m.last_exchange_at != nil {
+		fields = append(fields, emailthread.FieldLastExchangeAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *EmailThreadMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case emailthread.FieldTenantID:
+		return m.TenantID()
+	case emailthread.FieldStatus:
+		return m.Status()
+	case emailthread.FieldCreatedAt:
+		return m.CreatedAt()
+	case emailthread.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case emailthread.FieldCreatedBy:
+		return m.CreatedBy()
+	case emailthread.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case emailthread.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case emailthread.FieldEntityType:
+		return m.EntityType()
+	case emailthread.FieldEntityID:
+		return m.EntityID()
+	case emailthread.FieldConnectionID:
+		return m.ConnectionID()
+	case emailthread.FieldProvider:
+		return m.Provider()
+	case emailthread.FieldProviderThreadID:
+		return m.ProviderThreadID()
+	case emailthread.FieldSubject:
+		return m.Subject()
+	case emailthread.FieldThreadStatus:
+		return m.ThreadStatus()
+	case emailthread.FieldLastMessageAt:
+		return m.LastMessageAt()
+	case emailthread.FieldAwaitingReply:
+		return m.AwaitingReply()
+	case emailthread.FieldLastExchangeAt:
+		return m.LastExchangeAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *EmailThreadMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case emailthread.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case emailthread.FieldStatus:
+		return m.OldStatus(ctx)
+	case emailthread.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case emailthread.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case emailthread.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case emailthread.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case emailthread.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case emailthread.FieldEntityType:
+		return m.OldEntityType(ctx)
+	case emailthread.FieldEntityID:
+		return m.OldEntityID(ctx)
+	case emailthread.FieldConnectionID:
+		return m.OldConnectionID(ctx)
+	case emailthread.FieldProvider:
+		return m.OldProvider(ctx)
+	case emailthread.FieldProviderThreadID:
+		return m.OldProviderThreadID(ctx)
+	case emailthread.FieldSubject:
+		return m.OldSubject(ctx)
+	case emailthread.FieldThreadStatus:
+		return m.OldThreadStatus(ctx)
+	case emailthread.FieldLastMessageAt:
+		return m.OldLastMessageAt(ctx)
+	case emailthread.FieldAwaitingReply:
+		return m.OldAwaitingReply(ctx)
+	case emailthread.FieldLastExchangeAt:
+		return m.OldLastExchangeAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown EmailThread field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *EmailThreadMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case emailthread.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case emailthread.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case emailthread.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case emailthread.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case emailthread.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case emailthread.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case emailthread.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case emailthread.FieldEntityType:
+		v, ok := value.(types.SystemEntityType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityType(v)
+		return nil
+	case emailthread.FieldEntityID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityID(v)
+		return nil
+	case emailthread.FieldConnectionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConnectionID(v)
+		return nil
+	case emailthread.FieldProvider:
+		v, ok := value.(types.EmailProvider)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvider(v)
+		return nil
+	case emailthread.FieldProviderThreadID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProviderThreadID(v)
+		return nil
+	case emailthread.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case emailthread.FieldThreadStatus:
+		v, ok := value.(types.EmailThreadStatus)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetThreadStatus(v)
+		return nil
+	case emailthread.FieldLastMessageAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastMessageAt(v)
+		return nil
+	case emailthread.FieldAwaitingReply:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAwaitingReply(v)
+		return nil
+	case emailthread.FieldLastExchangeAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastExchangeAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown EmailThread field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *EmailThreadMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *EmailThreadMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *EmailThreadMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown EmailThread numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *EmailThreadMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(emailthread.FieldCreatedBy) {
+		fields = append(fields, emailthread.FieldCreatedBy)
+	}
+	if m.FieldCleared(emailthread.FieldUpdatedBy) {
+		fields = append(fields, emailthread.FieldUpdatedBy)
+	}
+	if m.FieldCleared(emailthread.FieldEnvironmentID) {
+		fields = append(fields, emailthread.FieldEnvironmentID)
+	}
+	if m.FieldCleared(emailthread.FieldConnectionID) {
+		fields = append(fields, emailthread.FieldConnectionID)
+	}
+	if m.FieldCleared(emailthread.FieldSubject) {
+		fields = append(fields, emailthread.FieldSubject)
+	}
+	if m.FieldCleared(emailthread.FieldLastMessageAt) {
+		fields = append(fields, emailthread.FieldLastMessageAt)
+	}
+	if m.FieldCleared(emailthread.FieldLastExchangeAt) {
+		fields = append(fields, emailthread.FieldLastExchangeAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *EmailThreadMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *EmailThreadMutation) ClearField(name string) error {
+	switch name {
+	case emailthread.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case emailthread.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case emailthread.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case emailthread.FieldConnectionID:
+		m.ClearConnectionID()
+		return nil
+	case emailthread.FieldSubject:
+		m.ClearSubject()
+		return nil
+	case emailthread.FieldLastMessageAt:
+		m.ClearLastMessageAt()
+		return nil
+	case emailthread.FieldLastExchangeAt:
+		m.ClearLastExchangeAt()
+		return nil
+	}
+	return fmt.Errorf("unknown EmailThread nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *EmailThreadMutation) ResetField(name string) error {
+	switch name {
+	case emailthread.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case emailthread.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case emailthread.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case emailthread.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case emailthread.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case emailthread.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case emailthread.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case emailthread.FieldEntityType:
+		m.ResetEntityType()
+		return nil
+	case emailthread.FieldEntityID:
+		m.ResetEntityID()
+		return nil
+	case emailthread.FieldConnectionID:
+		m.ResetConnectionID()
+		return nil
+	case emailthread.FieldProvider:
+		m.ResetProvider()
+		return nil
+	case emailthread.FieldProviderThreadID:
+		m.ResetProviderThreadID()
+		return nil
+	case emailthread.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case emailthread.FieldThreadStatus:
+		m.ResetThreadStatus()
+		return nil
+	case emailthread.FieldLastMessageAt:
+		m.ResetLastMessageAt()
+		return nil
+	case emailthread.FieldAwaitingReply:
+		m.ResetAwaitingReply()
+		return nil
+	case emailthread.FieldLastExchangeAt:
+		m.ResetLastExchangeAt()
+		return nil
+	}
+	return fmt.Errorf("unknown EmailThread field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *EmailThreadMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *EmailThreadMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *EmailThreadMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *EmailThreadMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *EmailThreadMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *EmailThreadMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *EmailThreadMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown EmailThread unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *EmailThreadMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown EmailThread edge %s", name)
 }
 
 // EntitlementMutation represents an operation that mutates the Entitlement nodes in the graph.
@@ -53787,6 +55851,7 @@ type FeatureMutation struct {
 	reporting_unit_conversion_rate *decimal.Decimal
 	alert_settings                 *types.AlertSettings
 	group_id                       *string
+	product_id                     *string
 	clearedFields                  map[string]struct{}
 	done                           bool
 	oldValue                       func(context.Context) (*Feature, error)
@@ -54786,6 +56851,55 @@ func (m *FeatureMutation) ResetGroupID() {
 	delete(m.clearedFields, feature.FieldGroupID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *FeatureMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *FeatureMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the Feature entity.
+// If the Feature object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FeatureMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *FeatureMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[feature.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *FeatureMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[feature.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *FeatureMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, feature.FieldProductID)
+}
+
 // Where appends a list predicates to the FeatureMutation builder.
 func (m *FeatureMutation) Where(ps ...predicate.Feature) {
 	m.predicates = append(m.predicates, ps...)
@@ -54820,7 +56934,7 @@ func (m *FeatureMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FeatureMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 21)
 	if m.tenant_id != nil {
 		fields = append(fields, feature.FieldTenantID)
 	}
@@ -54881,6 +56995,9 @@ func (m *FeatureMutation) Fields() []string {
 	if m.group_id != nil {
 		fields = append(fields, feature.FieldGroupID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, feature.FieldProductID)
+	}
 	return fields
 }
 
@@ -54929,6 +57046,8 @@ func (m *FeatureMutation) Field(name string) (ent.Value, bool) {
 		return m.AlertSettings()
 	case feature.FieldGroupID:
 		return m.GroupID()
+	case feature.FieldProductID:
+		return m.ProductID()
 	}
 	return nil, false
 }
@@ -54978,6 +57097,8 @@ func (m *FeatureMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldAlertSettings(ctx)
 	case feature.FieldGroupID:
 		return m.OldGroupID(ctx)
+	case feature.FieldProductID:
+		return m.OldProductID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Feature field %s", name)
 }
@@ -55127,6 +57248,13 @@ func (m *FeatureMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetGroupID(v)
 		return nil
+	case feature.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Feature field %s", name)
 }
@@ -55196,6 +57324,9 @@ func (m *FeatureMutation) ClearedFields() []string {
 	if m.FieldCleared(feature.FieldGroupID) {
 		fields = append(fields, feature.FieldGroupID)
 	}
+	if m.FieldCleared(feature.FieldProductID) {
+		fields = append(fields, feature.FieldProductID)
+	}
 	return fields
 }
 
@@ -55248,6 +57379,9 @@ func (m *FeatureMutation) ClearField(name string) error {
 		return nil
 	case feature.FieldGroupID:
 		m.ClearGroupID()
+		return nil
+	case feature.FieldProductID:
+		m.ClearProductID()
 		return nil
 	}
 	return fmt.Errorf("unknown Feature nullable field %s", name)
@@ -55316,6 +57450,9 @@ func (m *FeatureMutation) ResetField(name string) error {
 		return nil
 	case feature.FieldGroupID:
 		m.ResetGroupID()
+		return nil
+	case feature.FieldProductID:
+		m.ResetProductID()
 		return nil
 	}
 	return fmt.Errorf("unknown Feature field %s", name)
@@ -62210,6 +64347,7 @@ type InvoiceLineItemMutation struct {
 	subscription_line_item_id     *string
 	commitment_id                 *string
 	billing_instalment_id         *string
+	product_id                    *string
 	adjusted_entitlement_quantity *decimal.Decimal
 	parent_line_item_id           *string
 	custom_currency               **types.CustomCurrencyLineItem
@@ -63878,6 +66016,55 @@ func (m *InvoiceLineItemMutation) ResetBillingInstalmentID() {
 	delete(m.clearedFields, invoicelineitem.FieldBillingInstalmentID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *InvoiceLineItemMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *InvoiceLineItemMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the InvoiceLineItem entity.
+// If the InvoiceLineItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InvoiceLineItemMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *InvoiceLineItemMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[invoicelineitem.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *InvoiceLineItemMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[invoicelineitem.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *InvoiceLineItemMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, invoicelineitem.FieldProductID)
+}
+
 // SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
 func (m *InvoiceLineItemMutation) SetAdjustedEntitlementQuantity(d decimal.Decimal) {
 	m.adjusted_entitlement_quantity = &d
@@ -64189,7 +66376,7 @@ func (m *InvoiceLineItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *InvoiceLineItemMutation) Fields() []string {
-	fields := make([]string, 0, 38)
+	fields := make([]string, 0, 39)
 	if m.tenant_id != nil {
 		fields = append(fields, invoicelineitem.FieldTenantID)
 	}
@@ -64292,6 +66479,9 @@ func (m *InvoiceLineItemMutation) Fields() []string {
 	if m.billing_instalment_id != nil {
 		fields = append(fields, invoicelineitem.FieldBillingInstalmentID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, invoicelineitem.FieldProductID)
+	}
 	if m.adjusted_entitlement_quantity != nil {
 		fields = append(fields, invoicelineitem.FieldAdjustedEntitlementQuantity)
 	}
@@ -64380,6 +66570,8 @@ func (m *InvoiceLineItemMutation) Field(name string) (ent.Value, bool) {
 		return m.CommitmentID()
 	case invoicelineitem.FieldBillingInstalmentID:
 		return m.BillingInstalmentID()
+	case invoicelineitem.FieldProductID:
+		return m.ProductID()
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		return m.AdjustedEntitlementQuantity()
 	case invoicelineitem.FieldParentLineItemID:
@@ -64465,6 +66657,8 @@ func (m *InvoiceLineItemMutation) OldField(ctx context.Context, name string) (en
 		return m.OldCommitmentID(ctx)
 	case invoicelineitem.FieldBillingInstalmentID:
 		return m.OldBillingInstalmentID(ctx)
+	case invoicelineitem.FieldProductID:
+		return m.OldProductID(ctx)
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		return m.OldAdjustedEntitlementQuantity(ctx)
 	case invoicelineitem.FieldParentLineItemID:
@@ -64720,6 +66914,13 @@ func (m *InvoiceLineItemMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBillingInstalmentID(v)
 		return nil
+	case invoicelineitem.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
@@ -64853,6 +67054,9 @@ func (m *InvoiceLineItemMutation) ClearedFields() []string {
 	if m.FieldCleared(invoicelineitem.FieldBillingInstalmentID) {
 		fields = append(fields, invoicelineitem.FieldBillingInstalmentID)
 	}
+	if m.FieldCleared(invoicelineitem.FieldProductID) {
+		fields = append(fields, invoicelineitem.FieldProductID)
+	}
 	if m.FieldCleared(invoicelineitem.FieldAdjustedEntitlementQuantity) {
 		fields = append(fields, invoicelineitem.FieldAdjustedEntitlementQuantity)
 	}
@@ -64953,6 +67157,9 @@ func (m *InvoiceLineItemMutation) ClearField(name string) error {
 		return nil
 	case invoicelineitem.FieldBillingInstalmentID:
 		m.ClearBillingInstalmentID()
+		return nil
+	case invoicelineitem.FieldProductID:
+		m.ClearProductID()
 		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		m.ClearAdjustedEntitlementQuantity()
@@ -65075,6 +67282,9 @@ func (m *InvoiceLineItemMutation) ResetField(name string) error {
 		return nil
 	case invoicelineitem.FieldBillingInstalmentID:
 		m.ResetBillingInstalmentID()
+		return nil
+	case invoicelineitem.FieldProductID:
+		m.ResetProductID()
 		return nil
 	case invoicelineitem.FieldAdjustedEntitlementQuantity:
 		m.ResetAdjustedEntitlementQuantity()
@@ -68496,25 +70706,27 @@ func (m *JournalEntryMutation) ResetEdge(name string) error {
 // JournalLineMutation represents an operation that mutates the JournalLine nodes in the graph.
 type JournalLineMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *string
-	tenant_id        *string
-	status           *string
-	created_at       *time.Time
-	updated_at       *time.Time
-	created_by       *string
-	updated_by       *string
-	environment_id   *string
-	journal_entry_id *string
-	account          *string
-	direction        *string
-	amount           *decimal.Decimal
-	pob_id           *string
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*JournalLine, error)
-	predicates       []predicate.JournalLine
+	op                   Op
+	typ                  string
+	id                   *string
+	tenant_id            *string
+	status               *string
+	created_at           *time.Time
+	updated_at           *time.Time
+	created_by           *string
+	updated_by           *string
+	environment_id       *string
+	journal_entry_id     *string
+	account              *string
+	direction            *string
+	amount               *decimal.Decimal
+	pob_id               *string
+	product_id           *string
+	invoice_line_item_id *string
+	clearedFields        map[string]struct{}
+	done                 bool
+	oldValue             func(context.Context) (*JournalLine, error)
+	predicates           []predicate.JournalLine
 }
 
 var _ ent.Mutation = (*JournalLineMutation)(nil)
@@ -69105,6 +71317,104 @@ func (m *JournalLineMutation) ResetPobID() {
 	delete(m.clearedFields, journalline.FieldPobID)
 }
 
+// SetProductID sets the "product_id" field.
+func (m *JournalLineMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *JournalLineMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the JournalLine entity.
+// If the JournalLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JournalLineMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *JournalLineMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[journalline.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *JournalLineMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[journalline.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *JournalLineMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, journalline.FieldProductID)
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (m *JournalLineMutation) SetInvoiceLineItemID(s string) {
+	m.invoice_line_item_id = &s
+}
+
+// InvoiceLineItemID returns the value of the "invoice_line_item_id" field in the mutation.
+func (m *JournalLineMutation) InvoiceLineItemID() (r string, exists bool) {
+	v := m.invoice_line_item_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInvoiceLineItemID returns the old "invoice_line_item_id" field's value of the JournalLine entity.
+// If the JournalLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JournalLineMutation) OldInvoiceLineItemID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInvoiceLineItemID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInvoiceLineItemID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInvoiceLineItemID: %w", err)
+	}
+	return oldValue.InvoiceLineItemID, nil
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (m *JournalLineMutation) ClearInvoiceLineItemID() {
+	m.invoice_line_item_id = nil
+	m.clearedFields[journalline.FieldInvoiceLineItemID] = struct{}{}
+}
+
+// InvoiceLineItemIDCleared returns if the "invoice_line_item_id" field was cleared in this mutation.
+func (m *JournalLineMutation) InvoiceLineItemIDCleared() bool {
+	_, ok := m.clearedFields[journalline.FieldInvoiceLineItemID]
+	return ok
+}
+
+// ResetInvoiceLineItemID resets all changes to the "invoice_line_item_id" field.
+func (m *JournalLineMutation) ResetInvoiceLineItemID() {
+	m.invoice_line_item_id = nil
+	delete(m.clearedFields, journalline.FieldInvoiceLineItemID)
+}
+
 // Where appends a list predicates to the JournalLineMutation builder.
 func (m *JournalLineMutation) Where(ps ...predicate.JournalLine) {
 	m.predicates = append(m.predicates, ps...)
@@ -69139,7 +71449,7 @@ func (m *JournalLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *JournalLineMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 14)
 	if m.tenant_id != nil {
 		fields = append(fields, journalline.FieldTenantID)
 	}
@@ -69176,6 +71486,12 @@ func (m *JournalLineMutation) Fields() []string {
 	if m.pob_id != nil {
 		fields = append(fields, journalline.FieldPobID)
 	}
+	if m.product_id != nil {
+		fields = append(fields, journalline.FieldProductID)
+	}
+	if m.invoice_line_item_id != nil {
+		fields = append(fields, journalline.FieldInvoiceLineItemID)
+	}
 	return fields
 }
 
@@ -69208,6 +71524,10 @@ func (m *JournalLineMutation) Field(name string) (ent.Value, bool) {
 		return m.Amount()
 	case journalline.FieldPobID:
 		return m.PobID()
+	case journalline.FieldProductID:
+		return m.ProductID()
+	case journalline.FieldInvoiceLineItemID:
+		return m.InvoiceLineItemID()
 	}
 	return nil, false
 }
@@ -69241,6 +71561,10 @@ func (m *JournalLineMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAmount(ctx)
 	case journalline.FieldPobID:
 		return m.OldPobID(ctx)
+	case journalline.FieldProductID:
+		return m.OldProductID(ctx)
+	case journalline.FieldInvoiceLineItemID:
+		return m.OldInvoiceLineItemID(ctx)
 	}
 	return nil, fmt.Errorf("unknown JournalLine field %s", name)
 }
@@ -69334,6 +71658,20 @@ func (m *JournalLineMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetPobID(v)
 		return nil
+	case journalline.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInvoiceLineItemID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown JournalLine field %s", name)
 }
@@ -69376,6 +71714,12 @@ func (m *JournalLineMutation) ClearedFields() []string {
 	if m.FieldCleared(journalline.FieldPobID) {
 		fields = append(fields, journalline.FieldPobID)
 	}
+	if m.FieldCleared(journalline.FieldProductID) {
+		fields = append(fields, journalline.FieldProductID)
+	}
+	if m.FieldCleared(journalline.FieldInvoiceLineItemID) {
+		fields = append(fields, journalline.FieldInvoiceLineItemID)
+	}
 	return fields
 }
 
@@ -69401,6 +71745,12 @@ func (m *JournalLineMutation) ClearField(name string) error {
 		return nil
 	case journalline.FieldPobID:
 		m.ClearPobID()
+		return nil
+	case journalline.FieldProductID:
+		m.ClearProductID()
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		m.ClearInvoiceLineItemID()
 		return nil
 	}
 	return fmt.Errorf("unknown JournalLine nullable field %s", name)
@@ -69445,6 +71795,12 @@ func (m *JournalLineMutation) ResetField(name string) error {
 		return nil
 	case journalline.FieldPobID:
 		m.ResetPobID()
+		return nil
+	case journalline.FieldProductID:
+		m.ResetProductID()
+		return nil
+	case journalline.FieldInvoiceLineItemID:
+		m.ResetInvoiceLineItemID()
 		return nil
 	}
 	return fmt.Errorf("unknown JournalLine field %s", name)
@@ -69501,26 +71857,27 @@ func (m *JournalLineMutation) ResetEdge(name string) error {
 // MeterMutation represents an operation that mutates the Meter nodes in the graph.
 type MeterMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *string
-	tenant_id      *string
-	status         *string
-	created_at     *time.Time
-	updated_at     *time.Time
-	created_by     *string
-	updated_by     *string
-	environment_id *string
-	event_name     *string
-	name           *string
-	aggregation    *schema.MeterAggregation
-	filters        *[]schema.MeterFilter
-	appendfilters  []schema.MeterFilter
-	reset_usage    *string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*Meter, error)
-	predicates     []predicate.Meter
+	op                Op
+	typ               string
+	id                *string
+	tenant_id         *string
+	status            *string
+	created_at        *time.Time
+	updated_at        *time.Time
+	created_by        *string
+	updated_by        *string
+	environment_id    *string
+	event_name        *string
+	name              *string
+	aggregation       *schema.MeterAggregation
+	filters           *[]schema.MeterFilter
+	appendfilters     []schema.MeterFilter
+	filter_expression *string
+	reset_usage       *string
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*Meter, error)
+	predicates        []predicate.Meter
 }
 
 var _ ent.Mutation = (*MeterMutation)(nil)
@@ -70077,6 +72434,55 @@ func (m *MeterMutation) ResetFilters() {
 	m.appendfilters = nil
 }
 
+// SetFilterExpression sets the "filter_expression" field.
+func (m *MeterMutation) SetFilterExpression(s string) {
+	m.filter_expression = &s
+}
+
+// FilterExpression returns the value of the "filter_expression" field in the mutation.
+func (m *MeterMutation) FilterExpression() (r string, exists bool) {
+	v := m.filter_expression
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilterExpression returns the old "filter_expression" field's value of the Meter entity.
+// If the Meter object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterMutation) OldFilterExpression(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilterExpression is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilterExpression requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilterExpression: %w", err)
+	}
+	return oldValue.FilterExpression, nil
+}
+
+// ClearFilterExpression clears the value of the "filter_expression" field.
+func (m *MeterMutation) ClearFilterExpression() {
+	m.filter_expression = nil
+	m.clearedFields[meter.FieldFilterExpression] = struct{}{}
+}
+
+// FilterExpressionCleared returns if the "filter_expression" field was cleared in this mutation.
+func (m *MeterMutation) FilterExpressionCleared() bool {
+	_, ok := m.clearedFields[meter.FieldFilterExpression]
+	return ok
+}
+
+// ResetFilterExpression resets all changes to the "filter_expression" field.
+func (m *MeterMutation) ResetFilterExpression() {
+	m.filter_expression = nil
+	delete(m.clearedFields, meter.FieldFilterExpression)
+}
+
 // SetResetUsage sets the "reset_usage" field.
 func (m *MeterMutation) SetResetUsage(s string) {
 	m.reset_usage = &s
@@ -70147,7 +72553,7 @@ func (m *MeterMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeterMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.tenant_id != nil {
 		fields = append(fields, meter.FieldTenantID)
 	}
@@ -70180,6 +72586,9 @@ func (m *MeterMutation) Fields() []string {
 	}
 	if m.filters != nil {
 		fields = append(fields, meter.FieldFilters)
+	}
+	if m.filter_expression != nil {
+		fields = append(fields, meter.FieldFilterExpression)
 	}
 	if m.reset_usage != nil {
 		fields = append(fields, meter.FieldResetUsage)
@@ -70214,6 +72623,8 @@ func (m *MeterMutation) Field(name string) (ent.Value, bool) {
 		return m.Aggregation()
 	case meter.FieldFilters:
 		return m.Filters()
+	case meter.FieldFilterExpression:
+		return m.FilterExpression()
 	case meter.FieldResetUsage:
 		return m.ResetUsage()
 	}
@@ -70247,6 +72658,8 @@ func (m *MeterMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldAggregation(ctx)
 	case meter.FieldFilters:
 		return m.OldFilters(ctx)
+	case meter.FieldFilterExpression:
+		return m.OldFilterExpression(ctx)
 	case meter.FieldResetUsage:
 		return m.OldResetUsage(ctx)
 	}
@@ -70335,6 +72748,13 @@ func (m *MeterMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetFilters(v)
 		return nil
+	case meter.FieldFilterExpression:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilterExpression(v)
+		return nil
 	case meter.FieldResetUsage:
 		v, ok := value.(string)
 		if !ok {
@@ -70381,6 +72801,9 @@ func (m *MeterMutation) ClearedFields() []string {
 	if m.FieldCleared(meter.FieldEnvironmentID) {
 		fields = append(fields, meter.FieldEnvironmentID)
 	}
+	if m.FieldCleared(meter.FieldFilterExpression) {
+		fields = append(fields, meter.FieldFilterExpression)
+	}
 	return fields
 }
 
@@ -70403,6 +72826,9 @@ func (m *MeterMutation) ClearField(name string) error {
 		return nil
 	case meter.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case meter.FieldFilterExpression:
+		m.ClearFilterExpression()
 		return nil
 	}
 	return fmt.Errorf("unknown Meter nullable field %s", name)
@@ -70444,6 +72870,9 @@ func (m *MeterMutation) ResetField(name string) error {
 		return nil
 	case meter.FieldFilters:
 		m.ResetFilters()
+		return nil
+	case meter.FieldFilterExpression:
+		m.ResetFilterExpression()
 		return nil
 	case meter.FieldResetUsage:
 		m.ResetResetUsage()
@@ -95557,6 +97986,7 @@ type SubscriptionMutation struct {
 	end_date                   *time.Time
 	current_period_start       *time.Time
 	current_period_end         *time.Time
+	activated_at               *time.Time
 	cancelled_at               *time.Time
 	cancel_at                  *time.Time
 	cancel_at_period_end       *bool
@@ -95580,6 +98010,7 @@ type SubscriptionMutation struct {
 	gateway_payment_method_id  *string
 	timezone                   *string
 	proration_behavior         *types.ProrationBehavior
+	pricing_mode               *types.SubscriptionPricingMode
 	line_item_grouping         *types.LineItemGrouping
 	enable_true_up             *bool
 	parent_subscription_id     *string
@@ -96398,6 +98829,55 @@ func (m *SubscriptionMutation) OldCurrentPeriodEnd(ctx context.Context) (v time.
 // ResetCurrentPeriodEnd resets all changes to the "current_period_end" field.
 func (m *SubscriptionMutation) ResetCurrentPeriodEnd() {
 	m.current_period_end = nil
+}
+
+// SetActivatedAt sets the "activated_at" field.
+func (m *SubscriptionMutation) SetActivatedAt(t time.Time) {
+	m.activated_at = &t
+}
+
+// ActivatedAt returns the value of the "activated_at" field in the mutation.
+func (m *SubscriptionMutation) ActivatedAt() (r time.Time, exists bool) {
+	v := m.activated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActivatedAt returns the old "activated_at" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldActivatedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActivatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActivatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActivatedAt: %w", err)
+	}
+	return oldValue.ActivatedAt, nil
+}
+
+// ClearActivatedAt clears the value of the "activated_at" field.
+func (m *SubscriptionMutation) ClearActivatedAt() {
+	m.activated_at = nil
+	m.clearedFields[subscription.FieldActivatedAt] = struct{}{}
+}
+
+// ActivatedAtCleared returns if the "activated_at" field was cleared in this mutation.
+func (m *SubscriptionMutation) ActivatedAtCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldActivatedAt]
+	return ok
+}
+
+// ResetActivatedAt resets all changes to the "activated_at" field.
+func (m *SubscriptionMutation) ResetActivatedAt() {
+	m.activated_at = nil
+	delete(m.clearedFields, subscription.FieldActivatedAt)
 }
 
 // SetCancelledAt sets the "cancelled_at" field.
@@ -97326,6 +99806,42 @@ func (m *SubscriptionMutation) ResetProrationBehavior() {
 	m.proration_behavior = nil
 }
 
+// SetPricingMode sets the "pricing_mode" field.
+func (m *SubscriptionMutation) SetPricingMode(tpm types.SubscriptionPricingMode) {
+	m.pricing_mode = &tpm
+}
+
+// PricingMode returns the value of the "pricing_mode" field in the mutation.
+func (m *SubscriptionMutation) PricingMode() (r types.SubscriptionPricingMode, exists bool) {
+	v := m.pricing_mode
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPricingMode returns the old "pricing_mode" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldPricingMode(ctx context.Context) (v types.SubscriptionPricingMode, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPricingMode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPricingMode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPricingMode: %w", err)
+	}
+	return oldValue.PricingMode, nil
+}
+
+// ResetPricingMode resets all changes to the "pricing_mode" field.
+func (m *SubscriptionMutation) ResetPricingMode() {
+	m.pricing_mode = nil
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (m *SubscriptionMutation) SetLineItemGrouping(tig types.LineItemGrouping) {
 	m.line_item_grouping = &tig
@@ -98223,7 +100739,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 48)
+	fields := make([]string, 0, 50)
 	if m.tenant_id != nil {
 		fields = append(fields, subscription.FieldTenantID)
 	}
@@ -98274,6 +100790,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.current_period_end != nil {
 		fields = append(fields, subscription.FieldCurrentPeriodEnd)
+	}
+	if m.activated_at != nil {
+		fields = append(fields, subscription.FieldActivatedAt)
 	}
 	if m.cancelled_at != nil {
 		fields = append(fields, subscription.FieldCancelledAt)
@@ -98337,6 +100856,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.proration_behavior != nil {
 		fields = append(fields, subscription.FieldProrationBehavior)
+	}
+	if m.pricing_mode != nil {
+		fields = append(fields, subscription.FieldPricingMode)
 	}
 	if m.line_item_grouping != nil {
 		fields = append(fields, subscription.FieldLineItemGrouping)
@@ -98410,6 +100932,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.CurrentPeriodStart()
 	case subscription.FieldCurrentPeriodEnd:
 		return m.CurrentPeriodEnd()
+	case subscription.FieldActivatedAt:
+		return m.ActivatedAt()
 	case subscription.FieldCancelledAt:
 		return m.CancelledAt()
 	case subscription.FieldCancelAt:
@@ -98452,6 +100976,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.Timezone()
 	case subscription.FieldProrationBehavior:
 		return m.ProrationBehavior()
+	case subscription.FieldPricingMode:
+		return m.PricingMode()
 	case subscription.FieldLineItemGrouping:
 		return m.LineItemGrouping()
 	case subscription.FieldEnableTrueUp:
@@ -98515,6 +101041,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldCurrentPeriodStart(ctx)
 	case subscription.FieldCurrentPeriodEnd:
 		return m.OldCurrentPeriodEnd(ctx)
+	case subscription.FieldActivatedAt:
+		return m.OldActivatedAt(ctx)
 	case subscription.FieldCancelledAt:
 		return m.OldCancelledAt(ctx)
 	case subscription.FieldCancelAt:
@@ -98557,6 +101085,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldTimezone(ctx)
 	case subscription.FieldProrationBehavior:
 		return m.OldProrationBehavior(ctx)
+	case subscription.FieldPricingMode:
+		return m.OldPricingMode(ctx)
 	case subscription.FieldLineItemGrouping:
 		return m.OldLineItemGrouping(ctx)
 	case subscription.FieldEnableTrueUp:
@@ -98705,6 +101235,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCurrentPeriodEnd(v)
 		return nil
+	case subscription.FieldActivatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActivatedAt(v)
+		return nil
 	case subscription.FieldCancelledAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -98851,6 +101388,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetProrationBehavior(v)
+		return nil
+	case subscription.FieldPricingMode:
+		v, ok := value.(types.SubscriptionPricingMode)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPricingMode(v)
 		return nil
 	case subscription.FieldLineItemGrouping:
 		v, ok := value.(types.LineItemGrouping)
@@ -99006,6 +101550,9 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(subscription.FieldEndDate) {
 		fields = append(fields, subscription.FieldEndDate)
 	}
+	if m.FieldCleared(subscription.FieldActivatedAt) {
+		fields = append(fields, subscription.FieldActivatedAt)
+	}
 	if m.FieldCleared(subscription.FieldCancelledAt) {
 		fields = append(fields, subscription.FieldCancelledAt)
 	}
@@ -99082,6 +101629,9 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldEndDate:
 		m.ClearEndDate()
+		return nil
+	case subscription.FieldActivatedAt:
+		m.ClearActivatedAt()
 		return nil
 	case subscription.FieldCancelledAt:
 		m.ClearCancelledAt()
@@ -99190,6 +101740,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 	case subscription.FieldCurrentPeriodEnd:
 		m.ResetCurrentPeriodEnd()
 		return nil
+	case subscription.FieldActivatedAt:
+		m.ResetActivatedAt()
+		return nil
 	case subscription.FieldCancelledAt:
 		m.ResetCancelledAt()
 		return nil
@@ -99252,6 +101805,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldProrationBehavior:
 		m.ResetProrationBehavior()
+		return nil
+	case subscription.FieldPricingMode:
+		m.ResetPricingMode()
 		return nil
 	case subscription.FieldLineItemGrouping:
 		m.ResetLineItemGrouping()
@@ -114861,6 +117417,7 @@ type UsageRecordMutation struct {
 	currency             *string
 	period_start         *time.Time
 	period_end           *time.Time
+	reporting_timestamp  *time.Time
 	synced               *bool
 	syncs                *map[string]types.UsageRecordSyncEntry
 	clearedFields        map[string]struct{}
@@ -115601,6 +118158,42 @@ func (m *UsageRecordMutation) ResetPeriodEnd() {
 	m.period_end = nil
 }
 
+// SetReportingTimestamp sets the "reporting_timestamp" field.
+func (m *UsageRecordMutation) SetReportingTimestamp(t time.Time) {
+	m.reporting_timestamp = &t
+}
+
+// ReportingTimestamp returns the value of the "reporting_timestamp" field in the mutation.
+func (m *UsageRecordMutation) ReportingTimestamp() (r time.Time, exists bool) {
+	v := m.reporting_timestamp
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReportingTimestamp returns the old "reporting_timestamp" field's value of the UsageRecord entity.
+// If the UsageRecord object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageRecordMutation) OldReportingTimestamp(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReportingTimestamp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReportingTimestamp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReportingTimestamp: %w", err)
+	}
+	return oldValue.ReportingTimestamp, nil
+}
+
+// ResetReportingTimestamp resets all changes to the "reporting_timestamp" field.
+func (m *UsageRecordMutation) ResetReportingTimestamp() {
+	m.reporting_timestamp = nil
+}
+
 // SetSynced sets the "synced" field.
 func (m *UsageRecordMutation) SetSynced(b bool) {
 	m.synced = &b
@@ -115720,7 +118313,7 @@ func (m *UsageRecordMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageRecordMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, usagerecord.FieldTenantID)
 	}
@@ -115769,6 +118362,9 @@ func (m *UsageRecordMutation) Fields() []string {
 	if m.period_end != nil {
 		fields = append(fields, usagerecord.FieldPeriodEnd)
 	}
+	if m.reporting_timestamp != nil {
+		fields = append(fields, usagerecord.FieldReportingTimestamp)
+	}
 	if m.synced != nil {
 		fields = append(fields, usagerecord.FieldSynced)
 	}
@@ -115815,6 +118411,8 @@ func (m *UsageRecordMutation) Field(name string) (ent.Value, bool) {
 		return m.PeriodStart()
 	case usagerecord.FieldPeriodEnd:
 		return m.PeriodEnd()
+	case usagerecord.FieldReportingTimestamp:
+		return m.ReportingTimestamp()
 	case usagerecord.FieldSynced:
 		return m.Synced()
 	case usagerecord.FieldSyncs:
@@ -115860,6 +118458,8 @@ func (m *UsageRecordMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldPeriodStart(ctx)
 	case usagerecord.FieldPeriodEnd:
 		return m.OldPeriodEnd(ctx)
+	case usagerecord.FieldReportingTimestamp:
+		return m.OldReportingTimestamp(ctx)
 	case usagerecord.FieldSynced:
 		return m.OldSynced(ctx)
 	case usagerecord.FieldSyncs:
@@ -115984,6 +118584,13 @@ func (m *UsageRecordMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPeriodEnd(v)
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReportingTimestamp(v)
 		return nil
 	case usagerecord.FieldSynced:
 		v, ok := value.(bool)
@@ -116128,6 +118735,9 @@ func (m *UsageRecordMutation) ResetField(name string) error {
 		return nil
 	case usagerecord.FieldPeriodEnd:
 		m.ResetPeriodEnd()
+		return nil
+	case usagerecord.FieldReportingTimestamp:
+		m.ResetReportingTimestamp()
 		return nil
 	case usagerecord.FieldSynced:
 		m.ResetSynced()
@@ -124592,4 +127202,1501 @@ func (m *WorkflowExecutionMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *WorkflowExecutionMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown WorkflowExecution edge %s", name)
+}
+
+// WorkflowRunMutation represents an operation that mutates the WorkflowRun nodes in the graph.
+type WorkflowRunMutation struct {
+	config
+	op                             Op
+	typ                            string
+	id                             *string
+	tenant_id                      *string
+	status                         *string
+	created_at                     *time.Time
+	updated_at                     *time.Time
+	created_by                     *string
+	updated_by                     *string
+	environment_id                 *string
+	workflow_definition_id         *string
+	workflow_definition_version_id *string
+	idempotency_key                *string
+	input                          *map[string]interface{}
+	run_status                     *types.WorkflowRunStatus
+	output                         *types.WorkflowRunOutput
+	failed_step_id                 *string
+	failure_message                *string
+	temporal_workflow_id           *string
+	temporal_run_id                *string
+	started_at                     *time.Time
+	completed_at                   *time.Time
+	clearedFields                  map[string]struct{}
+	done                           bool
+	oldValue                       func(context.Context) (*WorkflowRun, error)
+	predicates                     []predicate.WorkflowRun
+}
+
+var _ ent.Mutation = (*WorkflowRunMutation)(nil)
+
+// workflowrunOption allows management of the mutation configuration using functional options.
+type workflowrunOption func(*WorkflowRunMutation)
+
+// newWorkflowRunMutation creates new mutation for the WorkflowRun entity.
+func newWorkflowRunMutation(c config, op Op, opts ...workflowrunOption) *WorkflowRunMutation {
+	m := &WorkflowRunMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkflowRun,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkflowRunID sets the ID field of the mutation.
+func withWorkflowRunID(id string) workflowrunOption {
+	return func(m *WorkflowRunMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkflowRun
+		)
+		m.oldValue = func(ctx context.Context) (*WorkflowRun, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkflowRun.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkflowRun sets the old WorkflowRun of the mutation.
+func withWorkflowRun(node *WorkflowRun) workflowrunOption {
+	return func(m *WorkflowRunMutation) {
+		m.oldValue = func(context.Context) (*WorkflowRun, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkflowRunMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkflowRunMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkflowRun entities.
+func (m *WorkflowRunMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkflowRunMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkflowRunMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkflowRun.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *WorkflowRunMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *WorkflowRunMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *WorkflowRunMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkflowRunMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkflowRunMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkflowRunMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkflowRunMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkflowRunMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkflowRunMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *WorkflowRunMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *WorkflowRunMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *WorkflowRunMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *WorkflowRunMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *WorkflowRunMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *WorkflowRunMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[workflowrun.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *WorkflowRunMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *WorkflowRunMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, workflowrun.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *WorkflowRunMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *WorkflowRunMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *WorkflowRunMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[workflowrun.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *WorkflowRunMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *WorkflowRunMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, workflowrun.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *WorkflowRunMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *WorkflowRunMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *WorkflowRunMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[workflowrun.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *WorkflowRunMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, workflowrun.FieldEnvironmentID)
+}
+
+// SetWorkflowDefinitionID sets the "workflow_definition_id" field.
+func (m *WorkflowRunMutation) SetWorkflowDefinitionID(s string) {
+	m.workflow_definition_id = &s
+}
+
+// WorkflowDefinitionID returns the value of the "workflow_definition_id" field in the mutation.
+func (m *WorkflowRunMutation) WorkflowDefinitionID() (r string, exists bool) {
+	v := m.workflow_definition_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowDefinitionID returns the old "workflow_definition_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldWorkflowDefinitionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowDefinitionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowDefinitionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowDefinitionID: %w", err)
+	}
+	return oldValue.WorkflowDefinitionID, nil
+}
+
+// ResetWorkflowDefinitionID resets all changes to the "workflow_definition_id" field.
+func (m *WorkflowRunMutation) ResetWorkflowDefinitionID() {
+	m.workflow_definition_id = nil
+}
+
+// SetWorkflowDefinitionVersionID sets the "workflow_definition_version_id" field.
+func (m *WorkflowRunMutation) SetWorkflowDefinitionVersionID(s string) {
+	m.workflow_definition_version_id = &s
+}
+
+// WorkflowDefinitionVersionID returns the value of the "workflow_definition_version_id" field in the mutation.
+func (m *WorkflowRunMutation) WorkflowDefinitionVersionID() (r string, exists bool) {
+	v := m.workflow_definition_version_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowDefinitionVersionID returns the old "workflow_definition_version_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldWorkflowDefinitionVersionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowDefinitionVersionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowDefinitionVersionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowDefinitionVersionID: %w", err)
+	}
+	return oldValue.WorkflowDefinitionVersionID, nil
+}
+
+// ResetWorkflowDefinitionVersionID resets all changes to the "workflow_definition_version_id" field.
+func (m *WorkflowRunMutation) ResetWorkflowDefinitionVersionID() {
+	m.workflow_definition_version_id = nil
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (m *WorkflowRunMutation) SetIdempotencyKey(s string) {
+	m.idempotency_key = &s
+}
+
+// IdempotencyKey returns the value of the "idempotency_key" field in the mutation.
+func (m *WorkflowRunMutation) IdempotencyKey() (r string, exists bool) {
+	v := m.idempotency_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdempotencyKey returns the old "idempotency_key" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldIdempotencyKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdempotencyKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdempotencyKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdempotencyKey: %w", err)
+	}
+	return oldValue.IdempotencyKey, nil
+}
+
+// ResetIdempotencyKey resets all changes to the "idempotency_key" field.
+func (m *WorkflowRunMutation) ResetIdempotencyKey() {
+	m.idempotency_key = nil
+}
+
+// SetInput sets the "input" field.
+func (m *WorkflowRunMutation) SetInput(value map[string]interface{}) {
+	m.input = &value
+}
+
+// Input returns the value of the "input" field in the mutation.
+func (m *WorkflowRunMutation) Input() (r map[string]interface{}, exists bool) {
+	v := m.input
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInput returns the old "input" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldInput(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInput is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInput requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInput: %w", err)
+	}
+	return oldValue.Input, nil
+}
+
+// ClearInput clears the value of the "input" field.
+func (m *WorkflowRunMutation) ClearInput() {
+	m.input = nil
+	m.clearedFields[workflowrun.FieldInput] = struct{}{}
+}
+
+// InputCleared returns if the "input" field was cleared in this mutation.
+func (m *WorkflowRunMutation) InputCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldInput]
+	return ok
+}
+
+// ResetInput resets all changes to the "input" field.
+func (m *WorkflowRunMutation) ResetInput() {
+	m.input = nil
+	delete(m.clearedFields, workflowrun.FieldInput)
+}
+
+// SetRunStatus sets the "run_status" field.
+func (m *WorkflowRunMutation) SetRunStatus(trs types.WorkflowRunStatus) {
+	m.run_status = &trs
+}
+
+// RunStatus returns the value of the "run_status" field in the mutation.
+func (m *WorkflowRunMutation) RunStatus() (r types.WorkflowRunStatus, exists bool) {
+	v := m.run_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRunStatus returns the old "run_status" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldRunStatus(ctx context.Context) (v types.WorkflowRunStatus, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRunStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRunStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRunStatus: %w", err)
+	}
+	return oldValue.RunStatus, nil
+}
+
+// ResetRunStatus resets all changes to the "run_status" field.
+func (m *WorkflowRunMutation) ResetRunStatus() {
+	m.run_status = nil
+}
+
+// SetOutput sets the "output" field.
+func (m *WorkflowRunMutation) SetOutput(tro types.WorkflowRunOutput) {
+	m.output = &tro
+}
+
+// Output returns the value of the "output" field in the mutation.
+func (m *WorkflowRunMutation) Output() (r types.WorkflowRunOutput, exists bool) {
+	v := m.output
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutput returns the old "output" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldOutput(ctx context.Context) (v types.WorkflowRunOutput, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutput is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutput requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutput: %w", err)
+	}
+	return oldValue.Output, nil
+}
+
+// ClearOutput clears the value of the "output" field.
+func (m *WorkflowRunMutation) ClearOutput() {
+	m.output = nil
+	m.clearedFields[workflowrun.FieldOutput] = struct{}{}
+}
+
+// OutputCleared returns if the "output" field was cleared in this mutation.
+func (m *WorkflowRunMutation) OutputCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldOutput]
+	return ok
+}
+
+// ResetOutput resets all changes to the "output" field.
+func (m *WorkflowRunMutation) ResetOutput() {
+	m.output = nil
+	delete(m.clearedFields, workflowrun.FieldOutput)
+}
+
+// SetFailedStepID sets the "failed_step_id" field.
+func (m *WorkflowRunMutation) SetFailedStepID(s string) {
+	m.failed_step_id = &s
+}
+
+// FailedStepID returns the value of the "failed_step_id" field in the mutation.
+func (m *WorkflowRunMutation) FailedStepID() (r string, exists bool) {
+	v := m.failed_step_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailedStepID returns the old "failed_step_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldFailedStepID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailedStepID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailedStepID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailedStepID: %w", err)
+	}
+	return oldValue.FailedStepID, nil
+}
+
+// ClearFailedStepID clears the value of the "failed_step_id" field.
+func (m *WorkflowRunMutation) ClearFailedStepID() {
+	m.failed_step_id = nil
+	m.clearedFields[workflowrun.FieldFailedStepID] = struct{}{}
+}
+
+// FailedStepIDCleared returns if the "failed_step_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) FailedStepIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldFailedStepID]
+	return ok
+}
+
+// ResetFailedStepID resets all changes to the "failed_step_id" field.
+func (m *WorkflowRunMutation) ResetFailedStepID() {
+	m.failed_step_id = nil
+	delete(m.clearedFields, workflowrun.FieldFailedStepID)
+}
+
+// SetFailureMessage sets the "failure_message" field.
+func (m *WorkflowRunMutation) SetFailureMessage(s string) {
+	m.failure_message = &s
+}
+
+// FailureMessage returns the value of the "failure_message" field in the mutation.
+func (m *WorkflowRunMutation) FailureMessage() (r string, exists bool) {
+	v := m.failure_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailureMessage returns the old "failure_message" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldFailureMessage(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailureMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailureMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailureMessage: %w", err)
+	}
+	return oldValue.FailureMessage, nil
+}
+
+// ClearFailureMessage clears the value of the "failure_message" field.
+func (m *WorkflowRunMutation) ClearFailureMessage() {
+	m.failure_message = nil
+	m.clearedFields[workflowrun.FieldFailureMessage] = struct{}{}
+}
+
+// FailureMessageCleared returns if the "failure_message" field was cleared in this mutation.
+func (m *WorkflowRunMutation) FailureMessageCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldFailureMessage]
+	return ok
+}
+
+// ResetFailureMessage resets all changes to the "failure_message" field.
+func (m *WorkflowRunMutation) ResetFailureMessage() {
+	m.failure_message = nil
+	delete(m.clearedFields, workflowrun.FieldFailureMessage)
+}
+
+// SetTemporalWorkflowID sets the "temporal_workflow_id" field.
+func (m *WorkflowRunMutation) SetTemporalWorkflowID(s string) {
+	m.temporal_workflow_id = &s
+}
+
+// TemporalWorkflowID returns the value of the "temporal_workflow_id" field in the mutation.
+func (m *WorkflowRunMutation) TemporalWorkflowID() (r string, exists bool) {
+	v := m.temporal_workflow_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTemporalWorkflowID returns the old "temporal_workflow_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTemporalWorkflowID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTemporalWorkflowID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTemporalWorkflowID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTemporalWorkflowID: %w", err)
+	}
+	return oldValue.TemporalWorkflowID, nil
+}
+
+// ResetTemporalWorkflowID resets all changes to the "temporal_workflow_id" field.
+func (m *WorkflowRunMutation) ResetTemporalWorkflowID() {
+	m.temporal_workflow_id = nil
+}
+
+// SetTemporalRunID sets the "temporal_run_id" field.
+func (m *WorkflowRunMutation) SetTemporalRunID(s string) {
+	m.temporal_run_id = &s
+}
+
+// TemporalRunID returns the value of the "temporal_run_id" field in the mutation.
+func (m *WorkflowRunMutation) TemporalRunID() (r string, exists bool) {
+	v := m.temporal_run_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTemporalRunID returns the old "temporal_run_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTemporalRunID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTemporalRunID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTemporalRunID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTemporalRunID: %w", err)
+	}
+	return oldValue.TemporalRunID, nil
+}
+
+// ClearTemporalRunID clears the value of the "temporal_run_id" field.
+func (m *WorkflowRunMutation) ClearTemporalRunID() {
+	m.temporal_run_id = nil
+	m.clearedFields[workflowrun.FieldTemporalRunID] = struct{}{}
+}
+
+// TemporalRunIDCleared returns if the "temporal_run_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) TemporalRunIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldTemporalRunID]
+	return ok
+}
+
+// ResetTemporalRunID resets all changes to the "temporal_run_id" field.
+func (m *WorkflowRunMutation) ResetTemporalRunID() {
+	m.temporal_run_id = nil
+	delete(m.clearedFields, workflowrun.FieldTemporalRunID)
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *WorkflowRunMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *WorkflowRunMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ClearStartedAt clears the value of the "started_at" field.
+func (m *WorkflowRunMutation) ClearStartedAt() {
+	m.started_at = nil
+	m.clearedFields[workflowrun.FieldStartedAt] = struct{}{}
+}
+
+// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
+func (m *WorkflowRunMutation) StartedAtCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldStartedAt]
+	return ok
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *WorkflowRunMutation) ResetStartedAt() {
+	m.started_at = nil
+	delete(m.clearedFields, workflowrun.FieldStartedAt)
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (m *WorkflowRunMutation) SetCompletedAt(t time.Time) {
+	m.completed_at = &t
+}
+
+// CompletedAt returns the value of the "completed_at" field in the mutation.
+func (m *WorkflowRunMutation) CompletedAt() (r time.Time, exists bool) {
+	v := m.completed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCompletedAt returns the old "completed_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCompletedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCompletedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCompletedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCompletedAt: %w", err)
+	}
+	return oldValue.CompletedAt, nil
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (m *WorkflowRunMutation) ClearCompletedAt() {
+	m.completed_at = nil
+	m.clearedFields[workflowrun.FieldCompletedAt] = struct{}{}
+}
+
+// CompletedAtCleared returns if the "completed_at" field was cleared in this mutation.
+func (m *WorkflowRunMutation) CompletedAtCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldCompletedAt]
+	return ok
+}
+
+// ResetCompletedAt resets all changes to the "completed_at" field.
+func (m *WorkflowRunMutation) ResetCompletedAt() {
+	m.completed_at = nil
+	delete(m.clearedFields, workflowrun.FieldCompletedAt)
+}
+
+// Where appends a list predicates to the WorkflowRunMutation builder.
+func (m *WorkflowRunMutation) Where(ps ...predicate.WorkflowRun) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkflowRunMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkflowRunMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkflowRun, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkflowRunMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkflowRunMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkflowRun).
+func (m *WorkflowRunMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkflowRunMutation) Fields() []string {
+	fields := make([]string, 0, 19)
+	if m.tenant_id != nil {
+		fields = append(fields, workflowrun.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, workflowrun.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workflowrun.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, workflowrun.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, workflowrun.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, workflowrun.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, workflowrun.FieldEnvironmentID)
+	}
+	if m.workflow_definition_id != nil {
+		fields = append(fields, workflowrun.FieldWorkflowDefinitionID)
+	}
+	if m.workflow_definition_version_id != nil {
+		fields = append(fields, workflowrun.FieldWorkflowDefinitionVersionID)
+	}
+	if m.idempotency_key != nil {
+		fields = append(fields, workflowrun.FieldIdempotencyKey)
+	}
+	if m.input != nil {
+		fields = append(fields, workflowrun.FieldInput)
+	}
+	if m.run_status != nil {
+		fields = append(fields, workflowrun.FieldRunStatus)
+	}
+	if m.output != nil {
+		fields = append(fields, workflowrun.FieldOutput)
+	}
+	if m.failed_step_id != nil {
+		fields = append(fields, workflowrun.FieldFailedStepID)
+	}
+	if m.failure_message != nil {
+		fields = append(fields, workflowrun.FieldFailureMessage)
+	}
+	if m.temporal_workflow_id != nil {
+		fields = append(fields, workflowrun.FieldTemporalWorkflowID)
+	}
+	if m.temporal_run_id != nil {
+		fields = append(fields, workflowrun.FieldTemporalRunID)
+	}
+	if m.started_at != nil {
+		fields = append(fields, workflowrun.FieldStartedAt)
+	}
+	if m.completed_at != nil {
+		fields = append(fields, workflowrun.FieldCompletedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workflowrun.FieldTenantID:
+		return m.TenantID()
+	case workflowrun.FieldStatus:
+		return m.Status()
+	case workflowrun.FieldCreatedAt:
+		return m.CreatedAt()
+	case workflowrun.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case workflowrun.FieldCreatedBy:
+		return m.CreatedBy()
+	case workflowrun.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case workflowrun.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case workflowrun.FieldWorkflowDefinitionID:
+		return m.WorkflowDefinitionID()
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		return m.WorkflowDefinitionVersionID()
+	case workflowrun.FieldIdempotencyKey:
+		return m.IdempotencyKey()
+	case workflowrun.FieldInput:
+		return m.Input()
+	case workflowrun.FieldRunStatus:
+		return m.RunStatus()
+	case workflowrun.FieldOutput:
+		return m.Output()
+	case workflowrun.FieldFailedStepID:
+		return m.FailedStepID()
+	case workflowrun.FieldFailureMessage:
+		return m.FailureMessage()
+	case workflowrun.FieldTemporalWorkflowID:
+		return m.TemporalWorkflowID()
+	case workflowrun.FieldTemporalRunID:
+		return m.TemporalRunID()
+	case workflowrun.FieldStartedAt:
+		return m.StartedAt()
+	case workflowrun.FieldCompletedAt:
+		return m.CompletedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workflowrun.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case workflowrun.FieldStatus:
+		return m.OldStatus(ctx)
+	case workflowrun.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workflowrun.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case workflowrun.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case workflowrun.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case workflowrun.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case workflowrun.FieldWorkflowDefinitionID:
+		return m.OldWorkflowDefinitionID(ctx)
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		return m.OldWorkflowDefinitionVersionID(ctx)
+	case workflowrun.FieldIdempotencyKey:
+		return m.OldIdempotencyKey(ctx)
+	case workflowrun.FieldInput:
+		return m.OldInput(ctx)
+	case workflowrun.FieldRunStatus:
+		return m.OldRunStatus(ctx)
+	case workflowrun.FieldOutput:
+		return m.OldOutput(ctx)
+	case workflowrun.FieldFailedStepID:
+		return m.OldFailedStepID(ctx)
+	case workflowrun.FieldFailureMessage:
+		return m.OldFailureMessage(ctx)
+	case workflowrun.FieldTemporalWorkflowID:
+		return m.OldTemporalWorkflowID(ctx)
+	case workflowrun.FieldTemporalRunID:
+		return m.OldTemporalRunID(ctx)
+	case workflowrun.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case workflowrun.FieldCompletedAt:
+		return m.OldCompletedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workflowrun.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case workflowrun.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workflowrun.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workflowrun.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case workflowrun.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case workflowrun.FieldWorkflowDefinitionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowDefinitionID(v)
+		return nil
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowDefinitionVersionID(v)
+		return nil
+	case workflowrun.FieldIdempotencyKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdempotencyKey(v)
+		return nil
+	case workflowrun.FieldInput:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInput(v)
+		return nil
+	case workflowrun.FieldRunStatus:
+		v, ok := value.(types.WorkflowRunStatus)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRunStatus(v)
+		return nil
+	case workflowrun.FieldOutput:
+		v, ok := value.(types.WorkflowRunOutput)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutput(v)
+		return nil
+	case workflowrun.FieldFailedStepID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailedStepID(v)
+		return nil
+	case workflowrun.FieldFailureMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailureMessage(v)
+		return nil
+	case workflowrun.FieldTemporalWorkflowID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTemporalWorkflowID(v)
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTemporalRunID(v)
+		return nil
+	case workflowrun.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case workflowrun.FieldCompletedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCompletedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkflowRunMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkflowRunMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown WorkflowRun numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkflowRunMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workflowrun.FieldCreatedBy) {
+		fields = append(fields, workflowrun.FieldCreatedBy)
+	}
+	if m.FieldCleared(workflowrun.FieldUpdatedBy) {
+		fields = append(fields, workflowrun.FieldUpdatedBy)
+	}
+	if m.FieldCleared(workflowrun.FieldEnvironmentID) {
+		fields = append(fields, workflowrun.FieldEnvironmentID)
+	}
+	if m.FieldCleared(workflowrun.FieldInput) {
+		fields = append(fields, workflowrun.FieldInput)
+	}
+	if m.FieldCleared(workflowrun.FieldOutput) {
+		fields = append(fields, workflowrun.FieldOutput)
+	}
+	if m.FieldCleared(workflowrun.FieldFailedStepID) {
+		fields = append(fields, workflowrun.FieldFailedStepID)
+	}
+	if m.FieldCleared(workflowrun.FieldFailureMessage) {
+		fields = append(fields, workflowrun.FieldFailureMessage)
+	}
+	if m.FieldCleared(workflowrun.FieldTemporalRunID) {
+		fields = append(fields, workflowrun.FieldTemporalRunID)
+	}
+	if m.FieldCleared(workflowrun.FieldStartedAt) {
+		fields = append(fields, workflowrun.FieldStartedAt)
+	}
+	if m.FieldCleared(workflowrun.FieldCompletedAt) {
+		fields = append(fields, workflowrun.FieldCompletedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkflowRunMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkflowRunMutation) ClearField(name string) error {
+	switch name {
+	case workflowrun.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case workflowrun.FieldInput:
+		m.ClearInput()
+		return nil
+	case workflowrun.FieldOutput:
+		m.ClearOutput()
+		return nil
+	case workflowrun.FieldFailedStepID:
+		m.ClearFailedStepID()
+		return nil
+	case workflowrun.FieldFailureMessage:
+		m.ClearFailureMessage()
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		m.ClearTemporalRunID()
+		return nil
+	case workflowrun.FieldStartedAt:
+		m.ClearStartedAt()
+		return nil
+	case workflowrun.FieldCompletedAt:
+		m.ClearCompletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkflowRunMutation) ResetField(name string) error {
+	switch name {
+	case workflowrun.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case workflowrun.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workflowrun.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workflowrun.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case workflowrun.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case workflowrun.FieldWorkflowDefinitionID:
+		m.ResetWorkflowDefinitionID()
+		return nil
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		m.ResetWorkflowDefinitionVersionID()
+		return nil
+	case workflowrun.FieldIdempotencyKey:
+		m.ResetIdempotencyKey()
+		return nil
+	case workflowrun.FieldInput:
+		m.ResetInput()
+		return nil
+	case workflowrun.FieldRunStatus:
+		m.ResetRunStatus()
+		return nil
+	case workflowrun.FieldOutput:
+		m.ResetOutput()
+		return nil
+	case workflowrun.FieldFailedStepID:
+		m.ResetFailedStepID()
+		return nil
+	case workflowrun.FieldFailureMessage:
+		m.ResetFailureMessage()
+		return nil
+	case workflowrun.FieldTemporalWorkflowID:
+		m.ResetTemporalWorkflowID()
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		m.ResetTemporalRunID()
+		return nil
+	case workflowrun.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case workflowrun.FieldCompletedAt:
+		m.ResetCompletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkflowRunMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkflowRunMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkflowRunMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkflowRunMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkflowRunMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkflowRunMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkflowRunMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowRun unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkflowRunMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowRun edge %s", name)
 }

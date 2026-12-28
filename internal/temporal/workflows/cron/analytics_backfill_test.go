@@ -18,7 +18,8 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 	partitionDate := day.Add(-24 * time.Hour) // Local midnight in India falls on the previous UTC date.
 	input := models.AnalyticsBackfillConfig{TenantID: "tenant", EnvironmentID: "env"}
 	backfillConfig := models.AnalyticsBackfillConfig{TenantID: input.TenantID, EnvironmentID: input.EnvironmentID, ConfigID: "config", ConfigVersion: 2, LiveIngestionFrom: day.Add(time.Hour)}
-	for _, fail := range []bool{false, true} {
+	for _, failure := range []string{"", "rebuild", "coverage"} {
+		fail := failure == "rebuild"
 		var suite testsuite.WorkflowTestSuite
 		env := suite.NewTestWorkflowEnvironment()
 		env.SetStartTime(backfillConfig.LiveIngestionFrom.Add(time.Hour))
@@ -39,6 +40,12 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 		env.RegisterActivityWithOptions(func(_ context.Context, _ models.AnalyticsBackfillConfig) ([]time.Time, error) {
 			return []time.Time{partitionDate}, nil
 		}, activity.RegisterOptions{Name: "ListDailyRollupPartitionsToRebuild"})
+		env.RegisterActivityWithOptions(func(_ context.Context, arg models.AnalyticsBackfillConfig, before time.Time) error {
+			if failure == "coverage" || arg != backfillConfig || before.Before(arg.LiveIngestionFrom) {
+				return errors.New("missing live usage")
+			}
+			return nil
+		}, activity.RegisterOptions{Name: "VerifyExpandedUsage"})
 		attempts := 0
 		env.RegisterActivityWithOptions(func(_ context.Context, arg models.AnalyticsBackfillConfig, date time.Time) error {
 			attempts++
@@ -67,8 +74,8 @@ func TestAnalyticsBackfillWorkflow(t *testing.T) {
 		}, activity.RegisterOptions{Name: "MarkAnalyticsBackfillComplete"})
 		env.ExecuteWorkflow(AnalyticsBackfillWorkflow, input)
 		require.Equal(t, 2, attempts)
-		require.Equal(t, fail, env.GetWorkflowError() != nil)
-		require.Equal(t, !fail, published)
+		require.Equal(t, failure != "", env.GetWorkflowError() != nil)
+		require.Equal(t, failure == "", published)
 	}
 }
 

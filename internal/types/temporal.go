@@ -23,6 +23,8 @@ const (
 	TemporalTaskQueueCron            TemporalTaskQueue = "cron"
 	TemporalTaskQueueBilling         TemporalTaskQueue = "billing"
 	TemporalTaskQueueEventDeletion   TemporalTaskQueue = "event_deletion"
+	TemporalTaskQueueWorkflowRuns    TemporalTaskQueue = "workflow_runs"
+	TemporalTaskQueueARR             TemporalTaskQueue = "arr"
 )
 
 // String returns the string representation of the task queue
@@ -43,6 +45,8 @@ func (tq TemporalTaskQueue) Validate() error {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueWorkflowRuns,
+		TemporalTaskQueueARR,
 	}
 	if lo.Contains(allowedQueues, tq) {
 		return nil
@@ -91,6 +95,7 @@ const (
 	TemporalPriceSyncWorkflow                              TemporalWorkflowType = "PriceSyncWorkflow"
 	TemporalPriceSyncV2Workflow                            TemporalWorkflowType = "PriceSyncV2Workflow"
 	TemporalAddonPriceSyncWorkflow                         TemporalWorkflowType = "AddonPriceSyncWorkflow"
+	TemporalProductMoveWorkflow                            TemporalWorkflowType = "ProductMoveWorkflow"
 	TemporalProcessInvoiceWorkflow                         TemporalWorkflowType = "ProcessInvoiceWorkflow"
 	TemporalProcessSubscriptionBillingWorkflow             TemporalWorkflowType = "ProcessSubscriptionBillingWorkflow"
 	TemporalQuickBooksCustomerSyncWorkflow                 TemporalWorkflowType = "QuickBooksCustomerSyncWorkflow"
@@ -102,6 +107,7 @@ const (
 	TemporalReprocessRawEventsWorkflow                     TemporalWorkflowType = "ReprocessRawEventsWorkflow"
 	TemporalReplayDLQWorkflow                              TemporalWorkflowType = "ReplayDLQWorkflow"
 	TemporalEventDeletionSchedulerWorkflow                 TemporalWorkflowType = "EventDeletionSchedulerWorkflow"
+	TemporalRunWorkflow                                    TemporalWorkflowType = "RunWorkflow"
 	TemporalScheduleDraftFinalizationWorkflow              TemporalWorkflowType = "ScheduleDraftFinalizationWorkflow"
 	TemporalScheduleSubscriptionBillingWorkflow            TemporalWorkflowType = "ScheduleSubscriptionBillingWorkflow"
 	TemporalStripeCustomerSyncWorkflow                     TemporalWorkflowType = "StripeCustomerSyncWorkflow"
@@ -126,6 +132,9 @@ const (
 	TemporalAnalyticsBackfillWorkflow                      TemporalWorkflowType = "AnalyticsBackfillWorkflow"
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
+	TemporalARRComputeWorkflow                             TemporalWorkflowType = "ARRCompute"
+	TemporalARRBackfillWorkflow                            TemporalWorkflowType = "ARRBackfillWorkflow"
+	TemporalARRReplayCronWorkflow                          TemporalWorkflowType = "ARRReplayCron"
 )
 
 // temporalCronWorkflowTypes is the single list of schedule/worker cron workflows (keeps
@@ -148,6 +157,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalAnalyticsRollupRebuildWorkflow,
 	TemporalRevenueRecognitionBackfillWorkflow,
 	TemporalRevenueRecognitionWorkflow,
+	TemporalARRReplayCronWorkflow,
 }
 
 var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
@@ -207,6 +217,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalPriceSyncWorkflow,
 		TemporalPriceSyncV2Workflow,
 		TemporalAddonPriceSyncWorkflow,
+		TemporalProductMoveWorkflow,
 		TemporalProcessInvoiceWorkflow,
 		TemporalProcessSubscriptionBillingWorkflow,
 		TemporalQuickBooksCustomerSyncWorkflow,
@@ -218,6 +229,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalReprocessRawEventsWorkflow,
 		TemporalReplayDLQWorkflow,
 		TemporalEventDeletionSchedulerWorkflow,
+		TemporalRunWorkflow,
 		TemporalScheduleDraftFinalizationWorkflow,
 		TemporalScheduleSubscriptionBillingWorkflow,
 		TemporalStripeCustomerSyncWorkflow,
@@ -235,6 +247,8 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalSubscriptionCreationWorkflow,
 		TemporalTaskProcessingWorkflow,
 		TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
+		TemporalARRComputeWorkflow,
+		TemporalARRBackfillWorkflow,
 	}...)
 	if lo.Contains(allowedWorkflows, w) {
 		return nil
@@ -253,7 +267,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 	switch w {
 	case TemporalTaskProcessingWorkflow, TemporalSubscriptionChangeWorkflow, TemporalSubscriptionCreationWorkflow, TemporalStripeIntegrationWorkflow, TemporalHubSpotDealSyncWorkflow, TemporalHubSpotInvoiceSyncWorkflow, TemporalHubSpotQuoteSyncWorkflow, TemporalNomodInvoiceSyncWorkflow, TemporalMoyasarInvoiceSyncWorkflow, TemporalPaddleInvoiceSyncWorkflow, TemporalPaddleInvoicePullSyncWorkflow, TemporalStripeInvoiceSyncWorkflow, TemporalRazorpayInvoiceSyncWorkflow, TemporalChargebeeInvoiceSyncWorkflow, TemporalQuickBooksInvoiceSyncWorkflow, TemporalZohoBooksInvoiceSyncWorkflow, TemporalZohoBooksInvoiceMarkPaidWorkflow, TemporalZohoBooksCreditNoteSyncWorkflow, TemporalTabsInvoiceSyncWorkflow, TemporalStripeCustomerSyncWorkflow, TemporalRazorpayCustomerSyncWorkflow, TemporalChargebeeCustomerSyncWorkflow, TemporalQuickBooksCustomerSyncWorkflow, TemporalNomodCustomerSyncWorkflow, TemporalPaddleCustomerSyncWorkflow, TemporalPaddleSubscriptionSyncWorkflow, TemporalWhopInvoiceSyncWorkflow, TemporalWhopInvoiceMarkPaidWorkflow, TemporalContractExtractionWorkflow, TemporalBankStatementClassificationWorkflow:
 		return TemporalTaskQueueTask
-	case TemporalPriceSyncWorkflow, TemporalPriceSyncV2Workflow, TemporalAddonPriceSyncWorkflow, TemporalQuickBooksPriceSyncWorkflow:
+	case TemporalPriceSyncWorkflow, TemporalPriceSyncV2Workflow, TemporalAddonPriceSyncWorkflow, TemporalQuickBooksPriceSyncWorkflow, TemporalProductMoveWorkflow:
 		return TemporalTaskQueuePrice
 	case TemporalExecuteExportWorkflow:
 		return TemporalTaskQueueExport
@@ -265,6 +279,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueSubscription
 	case TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
 		return TemporalTaskQueueSubscription
+	case TemporalARRComputeWorkflow, TemporalARRBackfillWorkflow:
+		return TemporalTaskQueueARR
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
 	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow:
@@ -273,6 +289,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueReprocessEvents
 	case TemporalEventDeletionSchedulerWorkflow:
 		return TemporalTaskQueueEventDeletion
+	case TemporalRunWorkflow:
+		return TemporalTaskQueueWorkflowRuns
 	default:
 		return TemporalTaskQueueTask // Default fallback
 	}
@@ -329,6 +347,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalPriceSyncWorkflow,
 			TemporalPriceSyncV2Workflow,
 			TemporalAddonPriceSyncWorkflow,
+			TemporalProductMoveWorkflow,
 			TemporalQuickBooksPriceSyncWorkflow,
 		}
 	case TemporalTaskQueueExport:
@@ -367,6 +386,15 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		return []TemporalWorkflowType{
 			TemporalEventDeletionSchedulerWorkflow,
 		}
+	case TemporalTaskQueueWorkflowRuns:
+		return []TemporalWorkflowType{
+			TemporalRunWorkflow,
+		}
+	case TemporalTaskQueueARR:
+		return []TemporalWorkflowType{
+			TemporalARRComputeWorkflow,
+			TemporalARRBackfillWorkflow,
+		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))
 		copy(out, temporalCronWorkflowTypes)
@@ -393,6 +421,8 @@ func GetAllTaskQueues() []TemporalTaskQueue {
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
 		TemporalTaskQueueEventDeletion,
+		TemporalTaskQueueWorkflowRuns,
+		TemporalTaskQueueARR,
 	}
 }
 
@@ -411,3 +441,7 @@ const (
 	// WorkflowExecutionStatusUnknown is used when we have a DB record but haven't synced status from Temporal yet
 	WorkflowExecutionStatusUnknown WorkflowExecutionStatus = "Unknown"
 )
+
+func (s WorkflowExecutionStatus) IsRunning() bool {
+	return s == WorkflowExecutionStatusRunning
+}

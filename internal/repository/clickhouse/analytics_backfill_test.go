@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,7 +48,9 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 		row.Record = record
 		require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
 	}
-	partitions, err := expandedRepo.ListDailyRollupPartitionsToRebuild(ctx)
+	require.NoError(t, expandedRepo.VerifyExpandedDay(ctx, day, cut))
+	require.ErrorContains(t, expandedRepo.VerifyExpandedDay(ctx, day, cut.Add(time.Second)), "missing a canonical event")
+	partitions, err := expandedRepo.ListDailyRollupPartitionsToRebuild(ctx, time.Time{})
 	require.NoError(t, err)
 	require.Equal(t, []time.Time{day.Add(-24 * time.Hour)}, partitions)
 	assertEventCount := func(want int64) {
@@ -64,6 +67,7 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	row.Record = &live
 	row.IsBackfill = false
 	require.NoError(t, expandedRepo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
+	require.NoError(t, expandedRepo.VerifyExpandedDay(ctx, day, cut.Add(time.Second)))
 	for range 2 {
 		require.NoError(t, expandedRepo.RebuildDailyRollupPartition(ctx, partitions[0]))
 		assertEventCount(3)
@@ -73,6 +77,31 @@ func TestAnalyticsBackfill_Integration(t *testing.T) {
 	assertEventCount(4)
 	require.NoError(t, expandedRepo.RebuildDailyRollupPartition(ctx, partitions[0]))
 	assertEventCount(3)
+}
+
+func TestAnalyticsBackfillRemovesPreviousBucket_Integration(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	repo := NewMeterUsageExpandedRepository(store)
+	tenant := uuid.NewString()
+	ctx := types.SetEnvironmentID(types.SetTenantID(t.Context(), tenant), "env")
+	day := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	record := &events.MeterUsage{Event: events.Event{TenantID: tenant, EnvironmentID: "env", ID: "moved", ExternalCustomerID: "customer", Timestamp: day, IngestedAt: day}, MeterID: "meter", QtyTotal: decimal.NewFromInt(1)}
+	row := usageanalytics.ExpandedUsage{Record: record, LocalDayStart: day}
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
+	row.LocalDayStart = day.Add(-330 * time.Minute)
+	row.IsBackfill = true
+	require.NoError(t, repo.BulkInsert(ctx, []usageanalytics.ExpandedUsage{row}))
+	dates, err := repo.ListDailyRollupPartitionsToRebuild(ctx, day.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, []time.Time{day.Add(-24 * time.Hour), day}, dates)
+	for _, date := range dates {
+		require.NoError(t, repo.RebuildDailyRollupPartition(ctx, date))
+	}
+	var count int64
+	var bucket time.Time
+	require.NoError(t, store.GetConn().QueryRow(ctx, `SELECT sum(event_count),min(bucket_start) FROM analytics_rollup_daily WHERE tenant_id=? AND environment_id=?`, tenant, "env").Scan(&count, &bucket))
+	require.Equal(t, int64(1), count)
+	require.True(t, bucket.Equal(row.LocalDayStart))
 }
 
 func TestAnalyticsBackfillPage_Integration(t *testing.T) {

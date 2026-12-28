@@ -26,7 +26,7 @@ The constructor returns the domain interface and is provided in `cmd/server/main
 
 ## Every method
 
-1. **Span first.** `span := StartRepositorySpan(ctx, "<entity>", "<snake_case_operation>", map[string]interface{}{...ids...})` and `defer FinishSpan(span)`. On failure `SetSpanError(span, err)`; on success `SetSpanSuccess(span)`. Operation names read like `get_wallet_by_id`, `update_wallet_status`.
+1. **Span first.** Use `span, ctx := startRepositorySpanWithContext(ctx, "<entity>", "<snake_case_operation>", params)` and `defer FinishSpan(span)`. Pass the returned context to database, cache and nested repository calls so their spans have the right parent. On failure `SetSpanError(span, err)`; on success `SetSpanSuccess(span)`. Operation names read like `get_wallet_by_id`, `update_wallet_status`.
 2. **Reader for reads, Writer for writes.** `r.client.Reader(ctx)` for queries, `r.client.Writer(ctx)` for mutations. Inside `s.DB.WithTx(ctx, func(txCtx) ...)` both resolve to the transaction when called with `txCtx`.
 3. **Both tenant filters, every query.** `entity.TenantID(types.GetTenantID(ctx))` and `entity.EnvironmentID(types.GetEnvironmentID(ctx))`, plus `entity.StatusEQ(string(types.StatusPublished))` unless the caller asked for archived rows. Lists use the entity's `QueryOptions` through `ApplyBaseFilters(ctx, query, filter, r.queryOpts)` and `dsl.ApplySorts`, never hand-rolled pagination.
 4. **Convert at the edge.** Return domain types through `FromEnt` / `FromEntList`; never let an `*ent.X` leave this package.

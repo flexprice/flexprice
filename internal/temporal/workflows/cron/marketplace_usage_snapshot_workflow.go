@@ -13,31 +13,17 @@ const (
 	ActivityMarketplaceUsageSnapshot = "MarketplaceUsageSnapshotActivity"
 )
 
-// MarketplaceUsageSnapshotWorkflow computes the reporting window and runs the snapshot activity,
-// which writes usage records for every published aws_marketplace connection. It is triggered by a
-// Temporal Schedule every 6 hours (see internal/temporal/service/schedules.go).
+// MarketplaceUsageSnapshotWorkflow runs every six hours across marketplace connections.
 func MarketplaceUsageSnapshotWorkflow(ctx workflow.Context, _ models.MarketplaceUsageSnapshotWorkflowInput) (*models.MarketplaceUsageSnapshotWorkflowResult, error) {
 	log := workflow.GetLogger(ctx)
 	log.Info("Starting MarketplaceUsageSnapshotWorkflow")
 
-	// The window is anchored to the run's scheduled time, not its actual execution time. The
-	// window is 6 hours wide (equal to the schedule interval) and ends 4 hours before the
-	// scheduled time; the 4-hour lag lets usage ingestion settle before a period is treated as
-	// final. Anchoring to the scheduled time keeps consecutive runs contiguous and non-overlapping,
-	// and makes a manual re-run recompute the same window (and therefore the same AWS timestamp),
-	// so AWS de-duplicates the resend instead of double-billing.
-	//
-	// The scheduled time is read from the TemporalScheduledStartTime search attribute. This has not
-	// yet been verified against the deployed Temporal version, so if the attribute is absent the
-	// code falls back to the current time and logs a warning.
+	// Keep the same schedule anchor across activity retries.
 	scheduledTime, ok := scheduledStartTime(ctx)
 	if !ok {
 		log.Warn("scheduled start time unavailable; falling back to current time for the reporting window")
 		scheduledTime = workflow.Now(ctx)
 	}
-
-	periodStart := scheduledTime.Add(-10 * time.Hour)
-	periodEnd := scheduledTime.Add(-4 * time.Hour)
 
 	ao := workflow.ActivityOptions{
 		StartToCloseTimeout: 30 * time.Minute,
@@ -50,10 +36,7 @@ func MarketplaceUsageSnapshotWorkflow(ctx workflow.Context, _ models.Marketplace
 	}
 	ctx = workflow.WithActivityOptions(ctx, ao)
 
-	activityInput := models.MarketplaceUsageSnapshotActivityInput{
-		PeriodStart: periodStart,
-		PeriodEnd:   periodEnd,
-	}
+	activityInput := models.MarketplaceUsageSnapshotActivityInput{ScheduledTime: scheduledTime}
 
 	var result models.MarketplaceUsageSnapshotWorkflowResult
 	if err := workflow.ExecuteActivity(ctx, ActivityMarketplaceUsageSnapshot, activityInput).Get(ctx, &result); err != nil {
@@ -62,8 +45,7 @@ func MarketplaceUsageSnapshotWorkflow(ctx workflow.Context, _ models.Marketplace
 	}
 
 	log.Info("MarketplaceUsageSnapshotWorkflow completed",
-		"period_start", periodStart,
-		"period_end", periodEnd,
+		"scheduled_time", scheduledTime,
 		"total", result.Total,
 		"succeeded", result.Succeeded,
 		"failed", result.Failed,

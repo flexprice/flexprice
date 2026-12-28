@@ -63,7 +63,7 @@ func publishInstalmentEvents(ctx context.Context, params ServiceParams, name typ
 // publishAfterCommit holds events until the transaction commits, so the payload builder can read the rows they
 // describe and a rollback sends nothing. Outside a transaction they go out at once.
 func publishAfterCommit(ctx context.Context, params ServiceParams, events ...*types.WebhookEvent) {
-	if len(events) == 0 {
+	if len(events) == 0 || params.WebhookPublisher == nil {
 		return
 	}
 

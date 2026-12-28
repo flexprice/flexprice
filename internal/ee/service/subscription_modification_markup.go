@@ -64,9 +64,7 @@ func (s *subscriptionModificationService) executeMarkupModification(
 }
 
 func (s *subscriptionModificationService) notifyMarkupChanged(ctx context.Context, id string, params *dto.SubModifyMarkupParams, moved int) {
-	sp := s.serviceParams
-	sp.Logger.Info(ctx, "changed subscription markup", "subscription_id", id, "action", params.Action, "line_items_moved", moved)
-	NotifySubscriptionChanged(ctx, sp, id)
+	s.serviceParams.Logger.Info(ctx, "changed subscription markup", "subscription_id", id, "action", params.Action, "line_items_moved", moved)
 	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, id)
 }
 
@@ -181,7 +179,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 	effective time.Time,
 ) ([]*subscription.SubscriptionLineItem, map[string]*dto.PriceResponse, *subscription.Subscription, error) {
 	sp := s.serviceParams
-	sub, err := loadActiveSubscription(ctx, sp, subscriptionID)
+	sub, err := loadSubscriptionForLineChange(ctx, sp, subscriptionID)
 	if err != nil {
 		return nil, nil, nil, err
 	}

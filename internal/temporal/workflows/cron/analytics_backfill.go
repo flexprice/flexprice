@@ -27,7 +27,6 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 	}
 
 	// Group historical meter_usage rows by UTC event date. The ingestion
-
 	// timestamp determines whether the backfill or the live consumer owns a row.
 	var meterUsageDays []time.Time
 	if err := workflow.ExecuteActivity(ctx, "ListMeterUsageDaysToBackfill", backfillConfig).Get(ctx, &meterUsageDays); err != nil {
@@ -45,7 +44,6 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 	}
 
 	// A customer's local midnight can fall on the previous UTC date.
-
 	// Derive partition dates from local_day_start in the expanded rows.
 	var rollupPartitionDates []time.Time
 	if err := workflow.ExecuteActivity(ctx, "ListDailyRollupPartitionsToRebuild", backfillConfig).Get(ctx, &rollupPartitionDates); err != nil {
@@ -56,6 +54,11 @@ func AnalyticsBackfillWorkflow(ctx workflow.Context, input models.AnalyticsBackf
 		if err := workflow.ExecuteChildWorkflow(ctx, AnalyticsRollupRebuildWorkflow, rebuildInput).Get(ctx, nil); err != nil {
 			return err
 		}
+	}
+	// Let in-flight live batches drain. A mismatch leaves canonical reads active.
+	before := workflow.Now(ctx).Add(-time.Minute)
+	if err := workflow.ExecuteActivity(expansionCtx, "VerifyExpandedUsage", backfillConfig, before).Get(ctx, nil); err != nil {
+		return err
 	}
 	return workflow.ExecuteActivity(ctx, "MarkAnalyticsBackfillComplete", backfillConfig).Get(ctx, nil)
 }

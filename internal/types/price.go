@@ -207,6 +207,12 @@ const (
 
 	// DEFAULT_BATCH_SIZE is the default batch size for fetching subscriptions
 	DEFAULT_BATCH_SIZE = 100
+
+	daysPerYear      = 365
+	weeksPerYear     = 52
+	monthsPerYear    = 12
+	quartersPerYear  = 4
+	halfYearsPerYear = 2
 )
 
 func (b BillingModel) Validate() error {
@@ -278,6 +284,41 @@ func (b BillingPeriod) Validate() error {
 
 func (b BillingPeriod) String() string {
 	return string(b)
+}
+
+// PeriodsPerYear returns the number of billing periods in a year, or 0 for one-time/unknown periods.
+// e.g. MONTHLY → 12, QUARTERLY → 4, DAILY → 365, ONETIME → 0.
+func (b BillingPeriod) PeriodsPerYear() decimal.Decimal {
+	switch b {
+	case BILLING_PERIOD_DAILY:
+		return decimal.NewFromInt(daysPerYear)
+	case BILLING_PERIOD_WEEKLY:
+		return decimal.NewFromInt(weeksPerYear)
+	case BILLING_PERIOD_MONTHLY:
+		return decimal.NewFromInt(monthsPerYear)
+	case BILLING_PERIOD_QUARTER:
+		return decimal.NewFromInt(quartersPerYear)
+	case BILLING_PERIOD_HALF_YEAR:
+		return decimal.NewFromInt(halfYearsPerYear)
+	case BILLING_PERIOD_ANNUAL:
+		return decimal.NewFromInt(1)
+	default:
+		return decimal.Zero
+	}
+}
+
+// Annualize converts a per-cadence amount into an annualized rate using period and count.
+// e.g. Annualize(100, MONTHLY, 1) → 1200; Annualize(300, MONTHLY, 3) → 1200.
+func Annualize(amount decimal.Decimal, period BillingPeriod, count int) decimal.Decimal {
+	periods := period.PeriodsPerYear()
+	if periods.IsZero() || amount.IsZero() {
+		return decimal.Zero
+	}
+	annual := amount.Mul(periods)
+	if count > 1 {
+		return annual.Div(decimal.NewFromInt(int64(count)))
+	}
+	return annual
 }
 
 // BillingPeriodOrder returns a numeric ordering for BillingPeriod (smaller = shorter cadence).
@@ -506,9 +547,20 @@ type PriceFilter struct {
 	EntityIDs          []string         `json:"entity_ids,omitempty" form:"entity_ids"`
 	SubscriptionID     *string          `json:"subscription_id,omitempty" form:"subscription_id"`
 	ParentPriceID      *string          `json:"parent_price_id,omitempty" form:"parent_price_id"`
+	ParentPriceIDs     []string         `json:"-" form:"-"`
 	MeterIDs           []string         `json:"meter_ids,omitempty" form:"meter_ids"`
 	ProductIDs         []string         `json:"product_ids,omitempty" form:"product_ids"`
 	AllowExpiredPrices bool             `json:"allow_expired_prices,omitempty" form:"allow_expired_prices" default:"false"`
+
+	// NoProduct matches prices with no product. It can not be combined with product_ids.
+	NoProduct bool `json:"no_product,omitempty" form:"no_product"`
+	// ExcludeOverrides leaves out subscription prices that override a plan or add-on price.
+	ExcludeOverrides bool `json:"exclude_overrides,omitempty" form:"exclude_overrides"`
+	// ExcludeContractCharges leaves out prices of a subscription that belongs to a contract.
+	ExcludeContractCharges bool `json:"exclude_contract_charges,omitempty" form:"exclude_contract_charges"`
+
+	// ExcludeCostsheets leaves out what usage costs the tenant, which is never billed to a customer.
+	ExcludeCostsheets bool `json:"-" form:"-"`
 
 	StartDateLT *time.Time `json:"start_date_lt,omitempty" form:"start_date_lt"`
 
@@ -548,6 +600,12 @@ func (f PriceFilter) Validate() error {
 		if err := f.TimeRangeFilter.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if f.NoProduct && len(f.ProductIDs) > 0 {
+		return ierr.NewError("no_product and product_ids can not be used together").
+			WithHint("Use either no_product or product_ids, not both").
+			Mark(ierr.ErrValidation)
 	}
 
 	for _, priceID := range f.PriceIDs {

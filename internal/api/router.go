@@ -78,6 +78,7 @@ type Handlers struct {
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
 	WorkflowDefinition       *v1.WorkflowDefinitionHandler
+	WorkflowRun              *v1.WorkflowRunHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -423,6 +424,8 @@ func NewRouter(
 			product.GET("/:id", read(types.EntityProduct, types.ActionRead), handlers.Product.GetProduct)
 			product.PUT("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.UpdateProduct)
 			product.DELETE("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.DeleteProduct)
+			product.POST("/:id/assign", write(types.EntityProduct, types.ActionWrite), handlers.Product.AssignProduct)
+			product.POST("/:id/change", write(types.EntityProduct, types.ActionWrite), handlers.Product.ChangeProduct)
 		}
 
 		contract := v1Private.Group("/contracts")
@@ -430,8 +433,11 @@ func NewRouter(
 			contract.POST("/upload", write(types.EntityContract, types.ActionWrite), handlers.Contract.UploadContract)
 			contract.POST("/search", read(types.EntityContract, types.ActionRead), handlers.Contract.QueryContracts)
 			contract.GET("/:id", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContract)
+			contract.GET("/:id/document", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractDocument)
 			contract.GET("/:id/review", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.GET("/:id/validations", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractValidations)
+			contract.GET("/:id/schedules", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractSchedules)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}
@@ -458,6 +464,7 @@ func NewRouter(
 			revenueReport.POST("/rollforward", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetWaterfall)
 			revenueReport.POST("/invoicing_schedule", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetInvoicingSchedule)
+			revenueReport.POST("/arr_waterfall", middleware.BodyLimitMiddleware(middleware.MaxARRWaterfallBodyBytes), read(types.EntityAnalytics, types.ActionRead), handlers.RevenueReport.GetArrWaterfall)
 		}
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")
@@ -494,6 +501,13 @@ func NewRouter(
 			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
 			workflowActions.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.QueryWorkflowActions)
 			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
+		}
+
+		workflowRuns := v1Private.Group("/workflows/runs")
+		{
+			workflowRuns.POST("", middleware.BodyLimitMiddleware(64<<10), write(types.EntityWorkflowRun, types.ActionWrite), handlers.WorkflowRun.CreateWorkflowRun)
+			workflowRuns.POST("/search", middleware.BodyLimitMiddleware(64<<10), read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.QueryWorkflowRuns)
+			workflowRuns.GET("/:id", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.GetWorkflowRun)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
@@ -786,6 +800,9 @@ func NewRouter(
 			connections.PUT("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.UpdateConnection)
 			connections.DELETE("/:id", write(types.EntityConnection, types.ActionWrite), handlers.Connection.DeleteConnection)
 			connections.POST("/search", read(types.EntityConnection, types.ActionRead), handlers.Connection.QueryConnections)
+			// A mailbox is connected through its provider's sign-in, not POST "", and only by a super_admin.
+			connections.POST("/email-sender/oauth/start", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.StartEmailSenderOAuth)
+			connections.POST("/email-sender/oauth/complete", write(types.EntityConnection, types.ActionWrite, superAdminOnly), handlers.Connection.CompleteEmailSenderOAuth)
 		}
 
 		marketplace := v1Private.Group("/marketplace")

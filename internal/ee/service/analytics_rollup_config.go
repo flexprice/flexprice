@@ -79,10 +79,14 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 	if err != nil {
 		return nil, err
 	}
-	cutover := clock.Now().Add(15 * time.Minute).Truncate(time.Second)
+	cutover := nextRollupCutover()
 	if prev != nil {
-		// Repeated requests preserve the original ingestion cutover.
+		// A config created before cutovers existed needs its first activation.
 		if prev.Status == types.StatusPublished && !prev.BackfillComplete && maps.Equal(prev.PropertySlots, req.PropertySlots) {
+			if prev.LiveIngestionFrom == nil || prev.LiveIngestionFrom.IsZero() {
+				prev.LiveIngestionFrom = &cutover
+				return s.saveLifecycle(ctx, prev)
+			}
 			return prev, nil
 		}
 		if prev.Status != types.StatusArchived {
@@ -100,6 +104,26 @@ func (s *analyticsRollupConfigService) Create(ctx context.Context, req dto.Creat
 		BaseModel: types.GetDefaultBaseModel(ctx), Version: 1,
 		LiveIngestionFrom: &cutover, PropertySlots: maps.Clone(req.PropertySlots),
 	})
+}
+
+func nextRollupCutover() time.Time {
+	return clock.Now().Add(15 * time.Minute).Truncate(time.Second)
+}
+
+// A new version keeps an in-flight backfill from publishing after a repair
+// becomes necessary. Canonical reads continue until the manual rebuild finishes.
+func requireRollupRepair(ctx context.Context, repo usageanalytics.RollupConfigRepository) error {
+	cfg, err := repo.Lookup(ctx)
+	if err != nil || cfg == nil || cfg.Status != types.StatusPublished {
+		return err
+	}
+	if !cfg.BackfillComplete && cfg.LiveIngestionFrom != nil && cfg.LiveIngestionFrom.After(clock.Now()) {
+		return nil
+	}
+	cutover := nextRollupCutover()
+	cfg.LiveIngestionFrom = &cutover
+	_, err = (&analyticsRollupConfigService{repo: repo}).saveLifecycle(ctx, cfg)
+	return err
 }
 
 func (s *analyticsRollupConfigService) saveLifecycle(ctx context.Context, c *usageanalytics.RollupConfig) (*usageanalytics.RollupConfig, error) {

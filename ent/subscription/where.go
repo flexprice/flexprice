@@ -153,6 +153,11 @@ func CurrentPeriodEnd(v time.Time) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldCurrentPeriodEnd, v))
 }
 
+// ActivatedAt applies equality check predicate on the "activated_at" field. It's identical to ActivatedAtEQ.
+func ActivatedAt(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldActivatedAt, v))
+}
+
 // CancelledAt applies equality check predicate on the "cancelled_at" field. It's identical to CancelledAtEQ.
 func CancelledAt(v time.Time) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldCancelledAt, v))
@@ -259,6 +264,12 @@ func Timezone(v string) predicate.Subscription {
 func ProrationBehavior(v types.ProrationBehavior) predicate.Subscription {
 	vc := string(v)
 	return predicate.Subscription(sql.FieldEQ(FieldProrationBehavior, vc))
+}
+
+// PricingMode applies equality check predicate on the "pricing_mode" field. It's identical to PricingModeEQ.
+func PricingMode(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldEQ(FieldPricingMode, vc))
 }
 
 // LineItemGrouping applies equality check predicate on the "line_item_grouping" field. It's identical to LineItemGroupingEQ.
@@ -1306,6 +1317,56 @@ func CurrentPeriodEndLT(v time.Time) predicate.Subscription {
 // CurrentPeriodEndLTE applies the LTE predicate on the "current_period_end" field.
 func CurrentPeriodEndLTE(v time.Time) predicate.Subscription {
 	return predicate.Subscription(sql.FieldLTE(FieldCurrentPeriodEnd, v))
+}
+
+// ActivatedAtEQ applies the EQ predicate on the "activated_at" field.
+func ActivatedAtEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldActivatedAt, v))
+}
+
+// ActivatedAtNEQ applies the NEQ predicate on the "activated_at" field.
+func ActivatedAtNEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldActivatedAt, v))
+}
+
+// ActivatedAtIn applies the In predicate on the "activated_at" field.
+func ActivatedAtIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldActivatedAt, vs...))
+}
+
+// ActivatedAtNotIn applies the NotIn predicate on the "activated_at" field.
+func ActivatedAtNotIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldActivatedAt, vs...))
+}
+
+// ActivatedAtGT applies the GT predicate on the "activated_at" field.
+func ActivatedAtGT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldActivatedAt, v))
+}
+
+// ActivatedAtGTE applies the GTE predicate on the "activated_at" field.
+func ActivatedAtGTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldActivatedAt, v))
+}
+
+// ActivatedAtLT applies the LT predicate on the "activated_at" field.
+func ActivatedAtLT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldActivatedAt, v))
+}
+
+// ActivatedAtLTE applies the LTE predicate on the "activated_at" field.
+func ActivatedAtLTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldActivatedAt, v))
+}
+
+// ActivatedAtIsNil applies the IsNil predicate on the "activated_at" field.
+func ActivatedAtIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldActivatedAt))
+}
+
+// ActivatedAtNotNil applies the NotNil predicate on the "activated_at" field.
+func ActivatedAtNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldActivatedAt))
 }
 
 // CancelledAtEQ applies the EQ predicate on the "cancelled_at" field.
@@ -2603,6 +2664,90 @@ func ProrationBehaviorEqualFold(v types.ProrationBehavior) predicate.Subscriptio
 func ProrationBehaviorContainsFold(v types.ProrationBehavior) predicate.Subscription {
 	vc := string(v)
 	return predicate.Subscription(sql.FieldContainsFold(FieldProrationBehavior, vc))
+}
+
+// PricingModeEQ applies the EQ predicate on the "pricing_mode" field.
+func PricingModeEQ(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldEQ(FieldPricingMode, vc))
+}
+
+// PricingModeNEQ applies the NEQ predicate on the "pricing_mode" field.
+func PricingModeNEQ(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldNEQ(FieldPricingMode, vc))
+}
+
+// PricingModeIn applies the In predicate on the "pricing_mode" field.
+func PricingModeIn(vs ...types.SubscriptionPricingMode) predicate.Subscription {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.Subscription(sql.FieldIn(FieldPricingMode, v...))
+}
+
+// PricingModeNotIn applies the NotIn predicate on the "pricing_mode" field.
+func PricingModeNotIn(vs ...types.SubscriptionPricingMode) predicate.Subscription {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.Subscription(sql.FieldNotIn(FieldPricingMode, v...))
+}
+
+// PricingModeGT applies the GT predicate on the "pricing_mode" field.
+func PricingModeGT(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldGT(FieldPricingMode, vc))
+}
+
+// PricingModeGTE applies the GTE predicate on the "pricing_mode" field.
+func PricingModeGTE(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldGTE(FieldPricingMode, vc))
+}
+
+// PricingModeLT applies the LT predicate on the "pricing_mode" field.
+func PricingModeLT(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldLT(FieldPricingMode, vc))
+}
+
+// PricingModeLTE applies the LTE predicate on the "pricing_mode" field.
+func PricingModeLTE(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldLTE(FieldPricingMode, vc))
+}
+
+// PricingModeContains applies the Contains predicate on the "pricing_mode" field.
+func PricingModeContains(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldContains(FieldPricingMode, vc))
+}
+
+// PricingModeHasPrefix applies the HasPrefix predicate on the "pricing_mode" field.
+func PricingModeHasPrefix(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldHasPrefix(FieldPricingMode, vc))
+}
+
+// PricingModeHasSuffix applies the HasSuffix predicate on the "pricing_mode" field.
+func PricingModeHasSuffix(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldHasSuffix(FieldPricingMode, vc))
+}
+
+// PricingModeEqualFold applies the EqualFold predicate on the "pricing_mode" field.
+func PricingModeEqualFold(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldEqualFold(FieldPricingMode, vc))
+}
+
+// PricingModeContainsFold applies the ContainsFold predicate on the "pricing_mode" field.
+func PricingModeContainsFold(v types.SubscriptionPricingMode) predicate.Subscription {
+	vc := string(v)
+	return predicate.Subscription(sql.FieldContainsFold(FieldPricingMode, vc))
 }
 
 // LineItemGroupingEQ applies the EQ predicate on the "line_item_grouping" field.

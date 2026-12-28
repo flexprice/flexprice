@@ -142,6 +142,25 @@ func (s *PaymentProviderResolverSuite) TestListProvidersSkipsUnusableAndNonPayme
 	}, got[0].Capabilities)
 }
 
+// A card saved through the Moyasar setup intent must be listable and is charged
+// when an invoice syncs, so a Moyasar-only tenant still has a listing provider.
+func (s *PaymentProviderResolverSuite) TestMoyasarListsSavedCards() {
+	s.connect(types.SecretProviderMoyasar)
+
+	got, err := s.svc.ListProviders(s.GetContext(), "cust_1")
+	s.NoError(err)
+	s.Require().Len(got, 1)
+	s.Equal(types.PaymentGatewayTypeMoyasar, got[0].Gateway)
+	s.ElementsMatch([]types.IntegrationCapability{
+		{Type: types.IntegrationCapabilityAutoCharge},
+		{Type: types.IntegrationCapabilityListPaymentMethods},
+	}, got[0].Capabilities)
+
+	gw, err := s.svc.ResolveProvider(s.GetContext(), "cust_1", types.IntegrationCapabilityListPaymentMethods, "")
+	s.NoError(err)
+	s.Equal(types.PaymentGatewayTypeMoyasar, gw)
+}
+
 func (s *PaymentProviderResolverSuite) TestListProvidersIsOrdered() {
 	s.connect(types.SecretProviderStripe, types.SecretProviderChargebee, types.SecretProviderNomod)
 

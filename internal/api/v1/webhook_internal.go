@@ -24,6 +24,7 @@ var _ = []any{
 	(*webhookDto.SpendAlertEvent)(nil),
 	(*webhookDto.EntitlementWebhookPayload)(nil),
 	(*webhookDto.CommitmentWebhookPayload)(nil),
+	(*webhookDto.WorkflowRunWebhookPayload)(nil),
 	(*webhookDto.WalletWebhookPayload)(nil),
 	(*webhookDto.TransactionWebhookPayload)(nil),
 	(*webhookDto.TransactionUpdatedWebhookPayload)(nil),
@@ -35,7 +36,7 @@ var _ = []any{
 
 // WebhookEventInvoiceCreateDrafted godoc
 // @Summary invoice.create.drafted
-// @Description Fired when a new invoice is created in draft state. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when a new invoice is created in draft state. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -45,7 +46,7 @@ func WebhookEventInvoiceCreateDrafted() {}
 
 // WebhookEventInvoiceUpdateFinalized godoc
 // @Summary invoice.update.finalized
-// @Description Fired when an invoice is finalized and locked for payment. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice is finalized and locked for payment. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -55,7 +56,7 @@ func WebhookEventInvoiceUpdateFinalized() {}
 
 // WebhookEventInvoiceUpdateVoided godoc
 // @Summary invoice.update.voided
-// @Description Fired when an invoice is voided (e.g. order cancelled or duplicate). `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice is voided (e.g. order cancelled or duplicate). `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -65,7 +66,7 @@ func WebhookEventInvoiceUpdateVoided() {}
 
 // WebhookEventInvoiceUpdatePayment godoc
 // @Summary invoice.update.payment
-// @Description Fired when an invoice payment status changes. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice payment status changes. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -75,7 +76,7 @@ func WebhookEventInvoiceUpdatePayment() {}
 
 // WebhookEventInvoiceUpdate godoc
 // @Summary invoice.update
-// @Description Fired when an invoice is updated. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice is updated. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -85,7 +86,7 @@ func WebhookEventInvoiceUpdate() {}
 
 // WebhookEventInvoicePaymentOverdue godoc
 // @Summary invoice.payment.overdue
-// @Description Fired when an invoice payment is overdue past the due date. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice payment is overdue past the due date. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -125,7 +126,7 @@ func WebhookEventInvoiceSyncFailed() {}
 
 // WebhookEventInvoiceCommunicationTriggered godoc
 // @Summary invoice.communication.triggered
-// @Description Fired when an invoice communication (e.g. email notification) is triggered. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.
+// @Description Fired when an invoice communication (e.g. email notification) is triggered. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it). `invoice.subscription` leaves out its line items and its plan's prices; fetch them with GET /subscriptions/{id} and GET /prices/{id}. Doc-only for parsing.
 // @Tags Invoice
 // @Accept json
 // @Produce json
@@ -452,6 +453,26 @@ func WebhookEventFeatureDeleted() {}
 // @Success 200 {object} webhookDto.AlertWebhookPayload "Webhook payload"
 // @Router /webhook-events/feature.wallet_balance.alert [post]
 func WebhookEventFeatureWalletBalanceAlert() {}
+
+// WebhookEventWorkflowRunCompleted godoc
+// @Summary workflow_run.completed
+// @Description Fired when a workflow run completes; every step succeeded. Step results come from GET /workflows/runs/{id}. Doc-only for parsing.
+// @Tags Workflow Runs
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.WorkflowRunWebhookPayload "Webhook payload"
+// @Router /webhook-events/workflow_run.completed [post]
+func WebhookEventWorkflowRunCompleted() {}
+
+// WebhookEventWorkflowRunFailed godoc
+// @Summary workflow_run.failed
+// @Description Fired when a workflow run fails. `workflow_run.error` names the failed step and its message. Doc-only for parsing.
+// @Tags Workflow Runs
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.WorkflowRunWebhookPayload "Webhook payload"
+// @Router /webhook-events/workflow_run.failed [post]
+func WebhookEventWorkflowRunFailed() {}
 
 // WebhookEventEntitlementCreated godoc
 // @Summary entitlement.created

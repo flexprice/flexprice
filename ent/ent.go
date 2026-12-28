@@ -44,6 +44,7 @@ import (
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
+	"github.com/flexprice/flexprice/ent/emailthread"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -96,6 +97,7 @@ import (
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -188,6 +190,7 @@ func checkColumn(t, c string) error {
 			customerdeletioncategory.Table:         customerdeletioncategory.ValidColumn,
 			customerdeletionrequest.Table:          customerdeletionrequest.ValidColumn,
 			emaillog.Table:                         emaillog.ValidColumn,
+			emailthread.Table:                      emailthread.ValidColumn,
 			entitlement.Table:                      entitlement.ValidColumn,
 			entitlementgrant.Table:                 entitlementgrant.ValidColumn,
 			entityintegrationmapping.Table:         entityintegrationmapping.ValidColumn,
@@ -240,6 +243,7 @@ func checkColumn(t, c string) error {
 			workflowdefinition.Table:               workflowdefinition.ValidColumn,
 			workflowdefinitionversion.Table:        workflowdefinitionversion.ValidColumn,
 			workflowexecution.Table:                workflowexecution.ValidColumn,
+			workflowrun.Table:                      workflowrun.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

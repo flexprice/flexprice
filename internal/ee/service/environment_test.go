@@ -44,6 +44,8 @@ func (s *EnvironmentServiceSuite) SetupTest() {
 	serviceParams := ServiceParams{
 		SettingsRepo: settingsRepo,
 		DB:           testutil.NewMockPostgresClient(logger.NewNoopLogger()),
+		Logger:       logger.NewNoopLogger(),
+		Config:       &config.Configuration{},
 	}
 	realSettingsService := NewSettingsService(serviceParams)
 
