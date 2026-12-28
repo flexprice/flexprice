@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
@@ -30,18 +31,17 @@ type invoiceRecognizer struct {
 	creditNoteRepo creditnote.Repository
 	taxAppliedRepo taxapplied.Repository
 	contractRepo   contractRepo.Repository
-	journalRepo    journalRepo.Repository
+	journals       journalsvc.JournalService
 	periodService  accountingperiodsvc.AccountingPeriodService
 	timezones      timezones
 }
 
-// NewInvoiceRecognizer recognizes the invoices of subscriptions with no contract, per invoice.
 func NewInvoiceRecognizer(
 	invoiceRepo invoice.Repository,
 	creditNoteRepo creditnote.Repository,
 	taxAppliedRepo taxapplied.Repository,
 	contractRepo contractRepo.Repository,
-	journalRepo journalRepo.Repository,
+	journals journalsvc.JournalService,
 	periodService accountingperiodsvc.AccountingPeriodService,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
@@ -51,7 +51,7 @@ func NewInvoiceRecognizer(
 		creditNoteRepo: creditNoteRepo,
 		taxAppliedRepo: taxAppliedRepo,
 		contractRepo:   contractRepo,
-		journalRepo:    journalRepo,
+		journals:       journals,
 		periodService:  periodService,
 		timezones:      timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
@@ -61,13 +61,14 @@ func (r *invoiceRecognizer) Kind() RecognizerKind {
 	return RecognizerKindInvoice
 }
 
-// Units is every invoice of a subscription with no contract that the filter matches and that has revenue left to post;
-// none when it names contracts. With Since and no customer or subscription, only those changed since `since` or the
-// previous month's start, or whose period ended in the last two months (they may still owe their last month).
+// Units is every matching invoice outside a contract with revenue left to post; with Since, only those changed or ended lately.
 // e.g. an invoice issued Apr 15 for January earns at Apr 30, so the May 1 run still picks it up; a $0 one never does.
 func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]string, error) {
 	if len(filter.ContractIDs) > 0 {
 		return nil, nil
+	}
+	if len(filter.InvoiceIDs) > 0 {
+		return filter.InvoiceIDs, nil
 	}
 	unearnedIDs, err := r.unearnedInvoiceIDs(ctx, filter)
 	if err != nil || len(unearnedIDs) == 0 {
@@ -153,14 +154,11 @@ func (r *invoiceRecognizer) Units(ctx context.Context, filter UnitFilter) ([]str
 	return ids, nil
 }
 
-// unearnedInvoiceIDs is every invoice the filter matches whose draft and finalized entries have not earned all its
-// billed deferred revenue. Kept despite a zero balance: a negative line (months still earn), a void in a later month
-// with nothing earned yet (earned then reversed), a preview (a run replaces it), and for a recalculation, any draft
-// revenue (it rebuilds those months). e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
+// e.g. billed 1,200 with 300 earned → kept; with 1,200 earned → not.
 func (r *invoiceRecognizer) unearnedInvoiceIDs(ctx context.Context, filter UnitFilter) ([]string, error) {
-	sums, err := r.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
+	sums, err := r.journals.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
 		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
-		EntryStatuses:    append([]types.JournalEntryStatus{types.JournalEntryStatusPreview}, types.DraftAndFinalizedJournalStatuses...),
+		EntryStatuses:    []types.JournalEntryStatus{types.JournalEntryStatusPreview, types.JournalEntryStatusDraft},
 		SourceEntityType: types.RevRecEntityTypeInvoice,
 		Currency:         filter.Currency,
 		CustomerIDs:      filter.CustomerIDs,
@@ -251,15 +249,14 @@ func (r *invoiceRecognizer) standaloneSubscriptions(ctx context.Context, subIDs 
 	return standalone, nil
 }
 
-// Recognize is, for each month from the month the invoice was billed, the change in its earned-to-date as Dr deferred /
-// Cr revenue on the month's last day. Nothing earns before it is billed, so arrears catch up in that month.
+// Recognize is each month's change in earned-to-date from the month the invoice was billed; arrears catch up in that month.
 // e.g. a $1,200 annual invoice billed Jan 1: 101.92 on Jan 31; a Mar 1 arrears invoice for Jan–Feb: all of it on Mar 31.
 func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error) {
 	inv, err := r.invoiceRepo.Get(ctx, id)
 	if err != nil || inv.FinalizedAt == nil {
 		return nil, err
 	}
-	invoiceEntries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
+	invoiceEntries, err := r.journals.List(ctx, &journalRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
 		EventTypes:       []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventInvoiceVoided, types.JournalEventRevenueEarned},
 		SourceEntityType: types.RevRecEntityTypeInvoice,
@@ -302,7 +299,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 
 	today := utils.LocalDay(asOf, loc)
 	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(inv.BillingDate(), loc), today, opts.OpenMonth)
+	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(inv.BillingDate(), loc), today, true)
 	if err != nil || len(ends) == 0 {
 		return nil, err
 	}
@@ -316,7 +313,8 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	var lines []*invoice.InvoiceLineItem
 	if inv.Metadata["wallet_transaction_id"] == "" {
 		lines = lo.Filter(inv.LineItems, func(li *invoice.InvoiceLineItem, _ int) bool {
-			return lo.FromPtr(li.SubscriptionLineItemID) != ""
+			// A credit line is revenue taken back when billed.
+			return lo.FromPtr(li.SubscriptionLineItemID) != "" && !nets[li.ID].IsNegative()
 		})
 	}
 
@@ -324,7 +322,10 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	var missing []*domainJournal.Entry
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
-		status := entryStatusForDate(lastDay, openMonthStart)
+		status := types.JournalEntryStatusDraft
+		if !lastDay.Before(openMonthStart) {
+			status = types.JournalEntryStatusPreview
+		}
 		// The open month's preview counts billing posted today, so a void or credit note shows at once.
 		billingBy := lastDay
 		if status == types.JournalEntryStatusPreview {
@@ -333,11 +334,12 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		voided := inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil && inv.VoidedAt.Before(localMidnight(billingBy.AddDate(0, 0, 1), loc))
 		var postings []domainJournal.Posting
 		for _, li := range lines {
-			prior := recognizedBy(entries, lastDay, li.ID)
+			// A void takes back the revenue its line had earned, so it counts toward what is recognized.
+			prior := recognizedBy(entries, lastDay, li.ID).Add(recognizedBy(billed, billingBy, li.ID))
 			earned := decimal.Zero
 			if !voided {
 				cnDeferred := creditNoteDeferredDebit(cnEntries, billingBy, li.ID)
-				earned = lineEarned(li, nets[li.ID], *inv.FinalizedAt, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred, prior)
+				earned = lineEarned(li, nets[li.ID], *inv.FinalizedAt, localMidnight(monthEnd, loc), loc, opts.Amortization, cnDeferred)
 				// A fully earned line takes its exact amount: an edited line can hold part of a cent, and rounding
 				// each line would leave the difference in deferred revenue for good.
 				fullyEarned := earned.Equal(nets[li.ID].Sub(cnDeferred))
@@ -384,7 +386,7 @@ func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoi
 		return nil, err
 	}
 	cnIDs := lo.Map(cns, func(cn *creditnote.CreditNote, _ int) string { return cn.ID })
-	entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
+	entries, err := r.journals.List(ctx, &journalRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
 		EventTypes:       []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided},
 		SourceEntityType: types.RevRecEntityTypeCreditNote,
@@ -412,8 +414,6 @@ func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoi
 	return entries, nil
 }
 
-// creditNoteDeferredDebit is what the credit note entries dated on or before lastDay took out of the deferred revenue of
-// one invoice line.
 func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time, lineID string) decimal.Decimal {
 	total := decimal.Zero
 	for _, e := range entries {
@@ -429,24 +429,20 @@ func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time, 
 	return total
 }
 
-// lineEarned is what one subscription line earned before asOf's local day: its net, less what credit notes took from its
-// deferred revenue, ratably over its service period. A credit never takes back revenue already recognized. The caller
-// zeroes it from a void on.
+// lineEarned is what one subscription line earned before asOf's local day, less what credit notes took from it.
 // e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33.
-func lineEarned(li *invoice.InvoiceLineItem, net decimal.Decimal, finalizedAt, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal) decimal.Decimal {
+func lineEarned(li *invoice.InvoiceLineItem, net decimal.Decimal, finalizedAt, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit decimal.Decimal) decimal.Decimal {
 	start := lo.FromPtrOr(li.PeriodStart, finalizedAt)
 	end := lo.FromPtrOr(li.PeriodEnd, start)
 	earned := domainRevrec.Earned(net, start, end, types.RecognitionMethodStraightLine, amortization, asOf, loc)
 
 	if cnDeferredDebit.IsPositive() && net.IsPositive() {
 		reduced := decimal.Max(net.Sub(cnDeferredDebit), decimal.Zero)
-		scaled := earned.Mul(reduced).Div(net)
-		return decimal.Max(priorRecognized, scaled)
+		return earned.Mul(reduced).Div(net)
 	}
 	return earned
 }
 
-// recognizedBy is the revenue credited to one invoice line by the entries dated on or before lastDay.
 func recognizedBy(entries []*domainJournal.Entry, lastDay time.Time, lineID string) decimal.Decimal {
 	recognized := decimal.Zero
 	for _, e := range entries {

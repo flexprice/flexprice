@@ -11,13 +11,10 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 )
-
-const arrEnvironmentPageSize = 50
 
 var arrTemporalService = temporalservice.GetGlobalTemporalService
 
@@ -147,96 +144,7 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 // ListEnabledEnvironments returns every (tenant_id, environment_id) with the ARR feature flag enabled.
 // Shared by admin backfill and the daily ARR replay cron job.
 func (s *arrService) ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
-	globalEnabled := s.Config != nil && s.Config.FeatureConfigs.IsEnabled(types.FeatureFlagARR)
-	configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyARRConfig)
-	if err != nil {
-		return nil, err
-	}
-
-	if !globalEnabled {
-		var out []types.TenantEnvironment
-		for _, tc := range configs {
-			if tc == nil || tc.EnvironmentID == "" {
-				continue
-			}
-			cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
-			if err != nil {
-				s.Logger.Error(ctx, "failed to decode arr_config while listing enabled environments",
-					"tenant_id", tc.TenantID,
-					"environment_id", tc.EnvironmentID,
-					"error", err,
-				)
-				continue
-			}
-			if cfg.Enabled == nil || !*cfg.Enabled {
-				continue
-			}
-			out = append(out, types.TenantEnvironment{
-				TenantID:      tc.TenantID,
-				EnvironmentID: tc.EnvironmentID,
-			})
-		}
-		return out, nil
-	}
-
-	disabled := make(map[types.TenantEnvironment]bool)
-	for _, tc := range configs {
-		if tc == nil || tc.EnvironmentID == "" {
-			continue
-		}
-		cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
-		if err != nil {
-			s.Logger.Error(ctx, "failed to decode arr_config override while listing enabled environments",
-				"tenant_id", tc.TenantID,
-				"environment_id", tc.EnvironmentID,
-				"error", err,
-			)
-			continue
-		}
-		if cfg.Enabled != nil && !*cfg.Enabled {
-			disabled[types.TenantEnvironment{TenantID: tc.TenantID, EnvironmentID: tc.EnvironmentID}] = true
-		}
-	}
-
-	tenantIDs, err := s.TenantRepo.ListIDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var out []types.TenantEnvironment
-	for _, tenantID := range tenantIDs {
-		envs, err := s.listTenantARREnvironments(ctx, disabled, tenantID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, envs...)
-	}
-	return out, nil
-}
-
-func (s *arrService) listTenantARREnvironments(ctx context.Context, disabled map[types.TenantEnvironment]bool, tenantID string) ([]types.TenantEnvironment, error) {
-	tenantCtx := types.SetTenantID(ctx, tenantID)
-	var out []types.TenantEnvironment
-	for offset := 0; ; offset += arrEnvironmentPageSize {
-		envs, err := s.EnvironmentRepo.List(tenantCtx, types.Filter{Limit: arrEnvironmentPageSize, Offset: offset})
-		if err != nil {
-			return nil, err
-		}
-		for _, env := range envs {
-			if env == nil {
-				continue
-			}
-			target := types.TenantEnvironment{TenantID: tenantID, EnvironmentID: env.ID}
-			if disabled[target] {
-				continue
-			}
-			out = append(out, target)
-		}
-		if len(envs) < arrEnvironmentPageSize {
-			break
-		}
-	}
-	return out, nil
+	return s.settingsService.ListEnabledEnvironments(ctx, types.FeatureFlagARR)
 }
 
 func (s *arrService) startARRComputeWorkflow(
