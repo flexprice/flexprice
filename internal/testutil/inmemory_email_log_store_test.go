@@ -107,3 +107,21 @@ func TestInMemoryEmailLogConversationFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, n, "the only published outbound email sets the flag")
 }
+
+// Emails stored at the same instant are ordered by id, as the repository orders them, not by when they were stored.
+func TestInMemoryEmailLogListBreaksTimeTiesByID(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_log"), "env_log")
+	logs := NewInMemoryEmailLogStore()
+	at := clock.Now()
+	z, a := newTestEmailLog(ctx, types.EmailTemplateInvoicePaymentReminder), newTestEmailLog(ctx, types.EmailTemplateInvoicePaymentReminder)
+	z.ID, a.ID = "log_z", "log_a"
+	z.CreatedAt, a.CreatedAt = at, at
+	require.NoError(t, logs.Create(ctx, z)) // stored first
+	require.NoError(t, logs.Create(ctx, a))
+
+	filter := types.NewEmailLogFilter()
+	filter.QueryFilter.Limit = lo.ToPtr(1)
+	got, err := logs.List(ctx, filter)
+	require.NoError(t, err)
+	require.Equal(t, "log_z", got[0].ID, "descending: the larger id first")
+}
