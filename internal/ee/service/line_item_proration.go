@@ -43,6 +43,8 @@ type LineItemProrationRequest struct {
 	Reason         string // shown in wallet credit description
 	IdempotencyKey string
 
+	UnpaidInvoiceIDs []string
+
 	// Coupons discount the matching charge lines before credits are netted.
 	Coupons []dto.InvoiceLineItemCoupon
 }
@@ -236,11 +238,6 @@ func (s *lineItemProrationService) Compute(ctx context.Context, req LineItemPror
 		TotalDiscountAmount: decimal.Zero,
 	}
 
-	unpaidInvoiceIDs, err := pendingCheckoutInvoiceIDs(ctx, s.params, sub.ID)
-	if err != nil {
-		return nil, err
-	}
-
 	for _, entry := range req.Entries {
 		item := entry.LineItem
 
@@ -325,7 +322,7 @@ func (s *lineItemProrationService) Compute(ctx context.Context, req LineItemPror
 				}
 			}
 
-			originalPaid, creditsIssued, err := s.creditBasisForWindow(ctx, req, entry, w, unpaidInvoiceIDs)
+			originalPaid, creditsIssued, err := s.creditBasisForWindow(ctx, req, entry, w)
 			if err != nil {
 				return nil, err
 			}
@@ -571,7 +568,6 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	req LineItemProrationRequest,
 	entry LineItemProrationEntry,
 	window periodWindow,
-	unpaidInvoiceIDs []string,
 ) (originalAmountPaid, previousCredits decimal.Decimal, err error) {
 	if entry.prepaid != nil {
 		return entry.prepaid.Charged(), entry.prepaid.Credited(), nil
@@ -590,7 +586,7 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	}
 
 	billed, err := s.params.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(
-		ctx, []string{entry.LineItem.ID}, asOf, unpaidInvoiceIDs,
+		ctx, []string{entry.LineItem.ID}, asOf, req.UnpaidInvoiceIDs,
 	)
 	if err != nil {
 		if req.Subscription.PricingMode == types.SubscriptionPricingLatest {

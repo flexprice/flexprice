@@ -812,12 +812,18 @@ func (s *subscriptionService) computePlanChange(
 		return emptyProrationSummary(r.currentSub), nil
 	}
 
+	unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.ServiceParams, r.currentSub.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	return NewLineItemProrationService(s.ServiceParams).Compute(ctx, LineItemProrationRequest{
-		Subscription:  r.currentSub,
-		Entries:       entries,
-		EffectiveDate: r.effectiveAt,
-		Behavior:      r.behavior,
-		Reason:        "plan change",
+		Subscription:     r.currentSub,
+		Entries:          entries,
+		EffectiveDate:    r.effectiveAt,
+		Behavior:         r.behavior,
+		Reason:           "plan change",
+		UnpaidInvoiceIDs: unpaidInvoiceIDs,
 	})
 }
 
@@ -1204,13 +1210,18 @@ func (s *subscriptionService) resetQuote(
 
 	var credit *LineItemProrationSummary
 	if r.behavior == types.ProrationBehaviorCreateProrations {
-		var err error
+		unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.ServiceParams, r.currentSub.ID)
+		if err != nil {
+			return nil, err
+		}
+
 		credit, err = prorationSvc.Compute(ctx, LineItemProrationRequest{
-			Subscription:  r.currentSub,
-			Entries:       creditEntries,
-			EffectiveDate: r.effectiveAt,
-			Behavior:      types.ProrationBehaviorCreateProrations,
-			Reason:        "plan change with billing period reset",
+			Subscription:     r.currentSub,
+			Entries:          creditEntries,
+			EffectiveDate:    r.effectiveAt,
+			Behavior:         types.ProrationBehaviorCreateProrations,
+			Reason:           "plan change with billing period reset",
+			UnpaidInvoiceIDs: unpaidInvoiceIDs,
 		})
 		if err != nil {
 			return nil, err

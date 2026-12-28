@@ -263,6 +263,10 @@ func (s *subscriptionService) applyPaidPlanChange(ctx context.Context, session *
 			return errPaidPlanChangeStale(sub, params, "the plan change no longer costs what the customer paid")
 		}
 
+		if err := s.checkQuotedCreditsStillApply(txCtx, current, r); err != nil {
+			return err
+		}
+
 		if err := s.restoreQuotedPlanChangeLineItemIDs(txCtx, current, r); err != nil {
 			return err
 		}
@@ -311,6 +315,28 @@ func (s *subscriptionService) paidPlanChangeEvents(ctx context.Context, subscrip
 		events = append(events, event)
 	}
 	return events, nil
+}
+
+func (s *subscriptionService) checkQuotedCreditsStillApply(ctx context.Context, session *domainCheckout.CheckoutSession, r *planChangeRequest) error {
+	invoiceLines, err := s.InvoiceLineItemRepo.ListByInvoiceID(ctx, lo.FromPtr(session.CheckoutInvoiceID))
+	if err != nil {
+		return err
+	}
+
+	now := clock.Now()
+	stillRunning := make(map[string]bool, len(r.closingLineItems))
+	for _, entry := range r.closingLineItems {
+		endDate := entry.LineItem.EndDate
+		stillRunning[entry.LineItem.ID] = endDate.IsZero() || endDate.After(now)
+	}
+
+	for _, line := range invoiceLines {
+		if line.Amount.IsNegative() && !stillRunning[lo.FromPtr(line.SubscriptionLineItemID)] {
+			params := session.Configuration.ToCheckoutConfiguration().ChangePlanParams
+			return errPaidPlanChangeStale(r.currentSub, params, "a charge credited in the quote ended while the checkout was open")
+		}
+	}
+	return nil
 }
 
 func (s *subscriptionService) restoreQuotedPlanChangeLineItemIDs(ctx context.Context, session *domainCheckout.CheckoutSession, r *planChangeRequest) error {

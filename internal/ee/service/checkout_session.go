@@ -50,7 +50,7 @@ func pendingCheckoutSessions(ctx context.Context, sp ServiceParams, subscription
 	})
 }
 
-func pendingCheckoutInvoiceIDs(ctx context.Context, sp ServiceParams, subscriptionID string) ([]string, error) {
+func pendingPlanChangeInvoiceIDs(ctx context.Context, sp ServiceParams, subscriptionID string) ([]string, error) {
 	sessions, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func pendingCheckoutInvoiceIDs(ctx context.Context, sp ServiceParams, subscripti
 
 	invoiceIDs := make([]string, 0, len(sessions))
 	for _, session := range sessions {
-		if session.CheckoutInvoiceID != nil {
+		if session.Action == types.CheckoutActionChangePlan && session.CheckoutInvoiceID != nil {
 			invoiceIDs = append(invoiceIDs, *session.CheckoutInvoiceID)
 		}
 	}

@@ -105,12 +105,18 @@ func (s *prorationService) CalculateSubscriptionCancellationProration(
 		return nil, err
 	}
 
+	unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.serviceParams, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	summary, err := NewLineItemProrationService(s.serviceParams).Compute(ctx, LineItemProrationRequest{
-		Subscription:  sub,
-		Entries:       entries,
-		EffectiveDate: effectiveDate,
-		Behavior:      behavior,
-		Reason:        reason,
+		Subscription:     sub,
+		Entries:          entries,
+		EffectiveDate:    effectiveDate,
+		Behavior:         behavior,
+		Reason:           reason,
+		UnpaidInvoiceIDs: unpaidInvoiceIDs,
 	})
 	if err != nil {
 		return nil, err
@@ -210,7 +216,7 @@ func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscrip
 		}
 	}
 
-	unpaidInvoiceIDs, err := pendingCheckoutInvoiceIDs(ctx, s.serviceParams, sub.ID)
+	unpaidInvoiceIDs, err := pendingPlanChangeInvoiceIDs(ctx, s.serviceParams, sub.ID)
 	if err != nil {
 		return nil, err
 	}
