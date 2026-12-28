@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/ent/invoicereminder"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
-	domainEmailLog "github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -24,8 +23,8 @@ import (
 
 // The board reads below are raw SQL: invoices and invoice_reminders have no ent edge, and the totals need exact
 // decimal sums per lower(currency). Every query takes $1 tenant, $2 environment and $3 the live record status.
-// They join email_threads and email_logs, an exception to CRUD-only repositories: the board filters, counts,
-// sorts and pages by reply state across every overdue invoice, which a per-page lookup in the service cannot do.
+// They join each invoice's email_threads for its reply state: the board filters, counts, sorts and pages by it across
+// every overdue invoice, which a per-page lookup in the service cannot do.
 
 // An empty currency, search text or customer and an empty status list mean "no filter".
 
@@ -56,20 +55,13 @@ LEFT JOIN (
   GROUP BY t.entity_id
 ) cs ON cs.entity_id = i.id`
 
-// conversationColumnsSQL is what both conversation joins aggregate over threads t. A customer reply is an inbound
-// message not from the thread's mailbox (an unconfirmed mailbox copy is stored inbound) nor an auto-reply, as the
-// service's recomputeReplyState counts it.
-const conversationColumnsSQL = `count(m.id) FILTER (WHERE ` + customerReplySQL + `) AS reply_count,
-         max(m.sent_at) FILTER (WHERE ` + customerReplySQL + `) AS last_reply_at,
+// conversationColumnsSQL is what both conversation joins aggregate over threads t; each thread keeps its customer
+// reply count and latest reply time, so no email log is read.
+const conversationColumnsSQL = `sum(t.reply_count) AS reply_count,
+         max(t.last_reply_at) AS last_reply_at,
          (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
             FILTER (WHERE t.last_exchange_at IS NOT NULL))[1] AS awaiting_reply
-  FROM email_threads t
-  LEFT JOIN connections c ON c.id = t.connection_id AND c.tenant_id = t.tenant_id AND c.environment_id = t.environment_id
-  LEFT JOIN email_logs m
-    ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3`
-
-const customerReplySQL = `m.direction = 'inbound' AND lower(m.from_address) IS DISTINCT FROM lower(c.metadata->>'email_address')
-         AND m.metadata->>'` + domainEmailLog.MetaAutoReply + `' IS DISTINCT FROM 'true'`
+  FROM email_threads t`
 
 // boardSummarySQL totals every board column in one pass.
 // $4 as of, $5 start of the paid window, $6 currency, $7 search pattern, $8 date range start (NULL: none),

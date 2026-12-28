@@ -1045,11 +1045,11 @@ func NewRouter(
 		middleware.WebhookActorMiddleware,
 		handlers.Webhook.HandleEmailWebhook)
 	// Nylas mailbox notifications (customer replies to dunning emails, expired grants): one URL per deployment.
-	v1Public.GET("/webhooks/email/nylas", handlers.Reminders.NylasWebhookChallenge)
+	v1Public.GET("/webhooks/email/nylas", handlers.Webhook.VerifyNylasWebhook)
 	v1Public.POST("/webhooks/email/nylas",
 		middleware.WebhookBodyLimitMiddleware(middleware.MaxWebhookBodyBytes),
 		middleware.WebhookActorMiddleware,
-		handlers.Reminders.HandleNylasWebhook)
+		handlers.Webhook.HandleNylasWebhook)
 	v1Public.GET("/integrations/email-senders/oauth/callback", handlers.Connection.EmailSenderOAuthCallback)
 
 	// Settings routes.

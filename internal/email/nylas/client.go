@@ -134,6 +134,7 @@ type Message struct {
 	ThreadID string    `json:"thread_id"`
 	Subject  string    `json:"subject"`
 	From     []Address `json:"from"`
+	ReplyTo  []Address `json:"reply_to"`
 	To       []Address `json:"to"`
 	CC       []Address `json:"cc"`
 	Date     int64     `json:"date"`

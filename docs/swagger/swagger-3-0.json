@@ -33280,6 +33280,10 @@
           "reply_to": {
             "type": "string"
           },
+          "send_uncertain": {
+            "type": "boolean",
+            "description": "SendUncertain marks a queued email an earlier attempt may have sent."
+          },
           "sent_at": {
             "type": "string",
             "format": "date-time"
@@ -35538,7 +35542,11 @@
             "$ref": "#/components/schemas/ReminderEmailStatus"
           },
           "email_extras": {
-            "$ref": "#/components/schemas/ReminderEmailExtras"
+            "type": "array",
+            "description": "EmailExtras is what the email adds around its text, one entry per invoice it covers; only\nGET /collections/reminders/{id} returns it.",
+            "items": {
+              "$ref": "#/components/schemas/ReminderEmailExtras"
+            }
           },
           "id": {
             "type": "string"
@@ -38003,6 +38011,9 @@
           "attach_pdf": {
             "type": "boolean",
             "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out."
+          },
+          "invoice_id": {
+            "type": "string"
           },
           "invoice_url": {
             "type": "string",

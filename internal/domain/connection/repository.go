@@ -26,8 +26,6 @@ type Repository interface {
 	UpdateBillingEntity(ctx context.Context, connection *Connection) error
 	Delete(ctx context.Context, connection *Connection) error
 	// GetForUpdate reads a connection, archived or not, past the cache, and locks its row until the surrounding
-	// transaction ends; GetForShare takes a share lock, so concurrent readers do not wait for each other. Get cannot:
-	// it may answer from the cache, only for published rows, and takes no lock.
+	// transaction ends. Get cannot: it may answer from the cache, only for published rows, and takes no lock.
 	GetForUpdate(ctx context.Context, id string) (*Connection, error)
-	GetForShare(ctx context.Context, id string) (*Connection, error)
 }

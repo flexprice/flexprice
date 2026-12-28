@@ -199,15 +199,21 @@ func (s *reminderService) loadReplyThread(ctx context.Context, invoiceID, thread
 		subject:          lo.FromPtr(thread.Subject),
 		answeredID:       latest.ID,
 		replyToMessageID: lo.FromPtr(latest.ProviderMessageID),
-		recipient:        latest.FromAddress,
+		recipient:        replyRecipient(latest),
 	}
 	if result.subject != "" && !strings.HasPrefix(strings.ToLower(result.subject), "re:") {
 		result.subject = "Re: " + result.subject
 	}
-	if latest.Direction == types.EmailDirectionOutbound && len(latest.ToAddresses) > 0 {
-		result.recipient = latest.ToAddresses[0]
-	}
 	return &result, nil
+}
+
+// replyRecipient is where an answer to the thread's latest message goes: for the customer's message, the address they
+// asked answers to go to (Reply-To), else who wrote; for the merchant's, whom it was sent to.
+func replyRecipient(latest *emaillog.EmailLog) string {
+	if latest.Direction == types.EmailDirectionOutbound && len(latest.ToAddresses) > 0 {
+		return latest.ToAddresses[0]
+	}
+	return lo.CoalesceOrEmpty(latest.ReplyTo, latest.FromAddress)
 }
 
 // validateThreadReply returns the trimmed reply text and the stored idempotency key: scoped to the thread so a
@@ -233,7 +239,8 @@ func (s *reminderService) abandonThreadReply(ctx context.Context, log *emaillog.
 	uncertain := reached && replySendUncertain(sendErr)
 	next := emaillog.NewEmailLogBuilder(log).WithDeliveryStatus(types.EmailDeliveryStatusFailed).WithStatusReason(sendErr.Error()).Build()
 	if uncertain {
-		next = emaillog.NewEmailLogBuilder(log).WithMetadata(emailMetaSendUncertain, "true").Build()
+		next = emaillog.NewEmailLogBuilder(log).Build()
+		next.SendUncertain = true
 	}
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockThreadInvoice(txCtx, s.ServiceParams, threadID); err != nil {
@@ -263,7 +270,7 @@ func replySendUncertain(err error) bool {
 	return !(nylas.IsRateLimited(err) || ierr.IsNotFound(err) || ierr.IsInvalidOperation(err) || ierr.IsValidation(err))
 }
 
-// sendThreadReply sends while share-locking the mailbox, as the reminder worker does: removing the mailbox waits for
+// sendThreadReply sends holding the mailbox's shared lock, as the reminder worker does: removing the mailbox waits for
 // a reply already going out, and a reply after the removal is refused rather than sent from a mailbox that is gone.
 // reached reports whether Nylas was called, so a failure before that is known to have sent nothing.
 func (s *reminderService) sendThreadReply(ctx context.Context, client *nylas.Client, connectionID, grantID string, email emailtypes.OutboundEmail, replyTo string) (result emailtypes.SendResult, reached bool, err error) {

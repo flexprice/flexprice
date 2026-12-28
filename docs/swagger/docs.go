@@ -31169,6 +31169,10 @@ const docTemplate = `{
                 "reply_to": {
                     "type": "string"
                 },
+                "send_uncertain": {
+                    "description": "SendUncertain marks a queued email an earlier attempt may have sent.",
+                    "type": "boolean"
+                },
                 "sent_at": {
                     "type": "string"
                 },
@@ -33426,12 +33430,11 @@ const docTemplate = `{
                     ]
                 },
                 "email_extras": {
-                    "description": "EmailExtras is what the email adds around its text; only GET /collections/reminders/{id} returns it.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/ReminderEmailExtras"
-                        }
-                    ]
+                    "description": "EmailExtras is what the email adds around its text, one entry per invoice it covers; only\nGET /collections/reminders/{id} returns it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ReminderEmailExtras"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -36019,6 +36022,9 @@ const docTemplate = `{
                 "attach_pdf": {
                     "description": "AttachPDF is the environment's setting; a PDF that cannot be produced when sending is left out.",
                     "type": "boolean"
+                },
+                "invoice_id": {
+                    "type": "string"
                 },
                 "invoice_url": {
                     "description": "InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.",

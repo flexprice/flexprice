@@ -314,6 +314,20 @@ func (_u *EmailLogUpdate) ClearPendingProviderThreadCursor() *EmailLogUpdate {
 	return _u
 }
 
+// SetSendUncertain sets the "send_uncertain" field.
+func (_u *EmailLogUpdate) SetSendUncertain(v bool) *EmailLogUpdate {
+	_u.mutation.SetSendUncertain(v)
+	return _u
+}
+
+// SetNillableSendUncertain sets the "send_uncertain" field if the given value is not nil.
+func (_u *EmailLogUpdate) SetNillableSendUncertain(v *bool) *EmailLogUpdate {
+	if v != nil {
+		_u.SetSendUncertain(*v)
+	}
+	return _u
+}
+
 // Mutation returns the EmailLogMutation object of the builder.
 func (_u *EmailLogUpdate) Mutation() *EmailLogMutation {
 	return _u.mutation
@@ -486,6 +500,9 @@ func (_u *EmailLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.PendingProviderThreadCursorCleared() {
 		_spec.ClearField(emaillog.FieldPendingProviderThreadCursor, field.TypeString)
+	}
+	if value, ok := _u.mutation.SendUncertain(); ok {
+		_spec.SetField(emaillog.FieldSendUncertain, field.TypeBool, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -791,6 +808,20 @@ func (_u *EmailLogUpdateOne) ClearPendingProviderThreadCursor() *EmailLogUpdateO
 	return _u
 }
 
+// SetSendUncertain sets the "send_uncertain" field.
+func (_u *EmailLogUpdateOne) SetSendUncertain(v bool) *EmailLogUpdateOne {
+	_u.mutation.SetSendUncertain(v)
+	return _u
+}
+
+// SetNillableSendUncertain sets the "send_uncertain" field if the given value is not nil.
+func (_u *EmailLogUpdateOne) SetNillableSendUncertain(v *bool) *EmailLogUpdateOne {
+	if v != nil {
+		_u.SetSendUncertain(*v)
+	}
+	return _u
+}
+
 // Mutation returns the EmailLogMutation object of the builder.
 func (_u *EmailLogUpdateOne) Mutation() *EmailLogMutation {
 	return _u.mutation
@@ -993,6 +1024,9 @@ func (_u *EmailLogUpdateOne) sqlSave(ctx context.Context) (_node *EmailLog, err 
 	}
 	if _u.mutation.PendingProviderThreadCursorCleared() {
 		_spec.ClearField(emaillog.FieldPendingProviderThreadCursor, field.TypeString)
+	}
+	if value, ok := _u.mutation.SendUncertain(); ok {
+		_spec.SetField(emaillog.FieldSendUncertain, field.TypeBool, value)
 	}
 	_node = &EmailLog{config: _u.config}
 	_spec.Assign = _node.assignValues

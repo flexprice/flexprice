@@ -176,12 +176,16 @@ func closeEntityThreads(ctx context.Context, p ServiceParams, entityType types.S
 type replyState struct {
 	awaiting bool
 	at       *time.Time
+	// replies counts the customer's messages, and lastReply is when the latest was written.
+	replies   int
+	lastReply *time.Time
 }
 
 // computeReplyState reads the reply state from a thread's email logs. A mailbox answer covers the customer's messages
 // written up to it, one held for a console reply aside; a sent console reply covers those written up to the message
 // it answered. The customer awaits an answer while their latest message (customerWrote) is covered by neither, so
-// an auto-reply never moves the state or the silence clock.
+// an auto-reply never moves the state or the silence clock. Until the customer writes there is no exchange: a
+// merchant follow-up alone answers nothing.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	sent := make(map[string]*emaillog.EmailLog, len(logs))
 	for _, e := range logs {
@@ -189,11 +193,12 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 			sent[e.ID] = e
 		}
 	}
-	customer := latestWritten(logs, func(e *emaillog.EmailLog) bool { return customerWrote(e, mailbox) })
-	var state replyState
-	if customer != nil {
-		state.awaiting, state.at = true, customer.SentAt
+	fromCustomer := func(e *emaillog.EmailLog) bool { return customerWrote(e, mailbox) }
+	customer := latestWritten(logs, fromCustomer)
+	if customer == nil {
+		return replyState{}
 	}
+	state := replyState{awaiting: true, at: customer.SentAt, replies: lo.CountBy(logs, fromCustomer), lastReply: customer.SentAt}
 	for _, m := range logs {
 		covers := answerCovers(m, sent)
 		if covers == nil {
@@ -202,7 +207,7 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 		if state.at == nil || m.SentAt.After(*state.at) {
 			state.at = m.SentAt
 		}
-		if customer != nil && coverAtLeast(lo.FromPtr(covers.SentAt), covers.CreatedAt, customer) {
+		if coverAtLeast(lo.FromPtr(covers.SentAt), covers.CreatedAt, customer) {
 			state.awaiting = false
 		}
 	}
@@ -237,13 +242,18 @@ func recomputeReplyState(ctx context.Context, p ServiceParams, threadID, mailbox
 		return err
 	}
 	state := computeReplyState(logs, mailbox)
-	sameAt := (state.at == nil && t.LastExchangeAt == nil) ||
-		(state.at != nil && t.LastExchangeAt != nil && state.at.Equal(*t.LastExchangeAt))
-	if t.AwaitingReply == state.awaiting && sameAt {
+	if t.AwaitingReply == state.awaiting && sameTime(state.at, t.LastExchangeAt) &&
+		t.ReplyCount == state.replies && sameTime(state.lastReply, t.LastReplyAt) {
 		return nil
 	}
 	t.AwaitingReply, t.LastExchangeAt = state.awaiting, state.at
+	t.ReplyCount, t.LastReplyAt = state.replies, state.lastReply
 	return p.EmailThreadRepo.Update(ctx, t)
+}
+
+// sameTime reports two optional times as equal, both unset included.
+func sameTime(a, b *time.Time) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
 }
 
 // listInvoiceThreads returns the invoice's live threads, most recently active first, each with its live messages.
@@ -406,17 +416,9 @@ func queuedConsoleReplies(ctx context.Context, p ServiceParams, threadID string,
 	filter.EntityType, filter.EntityIDs = types.SystemEntityTypeInvoice, []string{t.EntityID}
 	filter.TemplateKeys = []types.EmailTemplateKey{types.EmailTemplateDunningReply}
 	filter.DeliveryStatuses = []types.EmailDeliveryStatus{types.EmailDeliveryStatusQueued}
-	if uncertain {
-		filter.MetadataTrue = []string{emaillog.MetaSendUncertain}
-	} else {
-		filter.MetadataNotTrue = []string{emaillog.MetaSendUncertain}
-	}
-	logs, err := p.EmailLogRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	cutoff := clock.Now().Add(-window)
-	return lo.Filter(logs, func(l *emaillog.EmailLog, _ int) bool { return l.CreatedAt.After(cutoff) }), nil
+	filter.SendUncertain = lo.ToPtr(uncertain)
+	filter.TimeRangeFilter = &types.TimeRangeFilter{StartTime: lo.ToPtr(clock.Now().Add(-window))}
+	return p.EmailLogRepo.List(ctx, filter)
 }
 
 // recordThreadMessage stores e, an email received in its thread or sent from the mailbox outside Flexprice, unless
@@ -464,8 +466,7 @@ func recordThreadMessage(ctx context.Context, p ServiceParams, e *emaillog.Email
 	return row.ID, true, nil
 }
 
-// markMessageSent replaces the thread's stored inbound copy of a provider message from mailbox, taken for the
-// customer's, with the merchant's own mailbox message: the copy is archived with its provider id freed and a new
+// markMessageSent replaces the thread's stored inbound copy of a provider message, taken for the customer's, with the merchant's own mailbox message: the copy is archived with its provider id freed and a new
 // row recorded, since a log's template and trigger never change. It returns the new row's id, or "" when none.
 func markMessageSent(ctx context.Context, p ServiceParams, threadID, providerMessageID, mailbox string) (string, error) {
 	filter := threadLogFilter(threadID)
@@ -474,7 +475,10 @@ func markMessageSent(ctx context.Context, p ServiceParams, threadID, providerMes
 	if err != nil {
 		return "", err
 	}
-	copyLog, ok := lo.Find(logs, func(l *emaillog.EmailLog) bool { return fromMailbox(l, mailbox) })
+	// Any inbound copy counts: the provider filed it in Sent, so it is the merchant's even when sent as an alias.
+	copyLog, ok := lo.Find(logs, func(l *emaillog.EmailLog) bool {
+		return l.Direction == types.EmailDirectionInbound && l.Status == types.StatusPublished
+	})
 	if !ok {
 		return "", nil
 	}

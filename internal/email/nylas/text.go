@@ -79,7 +79,8 @@ var (
 )
 
 // SplitQuoted separates a reply's new text from the earlier messages it quotes: an "On ... wrote:" line,
-// an Outlook "Original Message" or From:/Sent: header block, or the first run of "> " lines.
+// an Outlook "Original Message" or From:/Sent: header block, or "> " lines. Text written between "> " lines (an
+// answer inline, below the line it answers) is kept in the reply; everything from a quote header on is history.
 func SplitQuoted(text string) (reply, quoted string) {
 	lines := strings.Split(text, "\n")
 	// nextText[i] is the first non-blank line after line i; clients may put a blank line inside a quote header.
@@ -91,20 +92,37 @@ func SplitQuoted(text string) (reply, quoted string) {
 		}
 		nextText[i] = following
 	}
+	var kept, history []string
+	inQuote := false
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		next := nextText[i]
-		cut := strings.HasPrefix(trimmed, ">") ||
-			wroteLine.MatchString(trimmed) ||
-			// Clients wrap a long "On ... wrote:" line in two.
-			(strings.HasPrefix(strings.ToLower(trimmed), "on ") && strings.HasSuffix(strings.ToLower(next), "wrote:")) ||
-			originalMessage.MatchString(trimmed) ||
-			(outlookFromBlock.MatchString(trimmed) && strings.HasPrefix(strings.ToLower(next), "sent:"))
-		if cut && i > 0 {
-			return strings.TrimSpace(strings.Join(lines[:i], "\n")), strings.TrimSpace(strings.Join(lines[i:], "\n"))
+		switch {
+		case i > 0 && quoteHeader(trimmed, nextText[i]):
+			return joinTrimmed(kept), joinTrimmed(append(history, lines[i:]...))
+		case i > 0 && strings.HasPrefix(trimmed, ">"):
+			inQuote = true
+			history = append(history, line)
+		case inQuote && trimmed == "":
+			history = append(history, line)
+		default:
+			inQuote = false
+			kept = append(kept, line)
 		}
 	}
-	return strings.TrimSpace(text), ""
+	return joinTrimmed(kept), joinTrimmed(history)
+}
+
+// quoteHeader reports a line that starts quoted history: "On ... wrote:" (possibly wrapped onto the next line), an
+// Outlook "Original Message" line, or a From: line followed by Sent:.
+func quoteHeader(trimmed, next string) bool {
+	return wroteLine.MatchString(trimmed) ||
+		(strings.HasPrefix(strings.ToLower(trimmed), "on ") && strings.HasSuffix(strings.ToLower(next), "wrote:")) ||
+		originalMessage.MatchString(trimmed) ||
+		(outlookFromBlock.MatchString(trimmed) && strings.HasPrefix(strings.ToLower(next), "sent:"))
+}
+
+func joinTrimmed(lines []string) string {
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // TextToHTML escapes plain text into an HTML body that keeps its line breaks.

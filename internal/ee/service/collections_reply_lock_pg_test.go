@@ -22,11 +22,15 @@ import (
 )
 
 // realPostgres opens the migrated database named by FLEXPRICE_TEST_POSTGRES_* (the defaults match the repository's
-// other real-database tests) and skips when none is reachable, so CI without a database is unaffected.
+// other real-database tests). It skips only when none of those is set, so CI without a database is unaffected; a run
+// that names a database fails when it is unreachable or unmigrated. Test-only variables, so a shell holding the
+// service's own FLEXPRICE_POSTGRES_* settings never points these writes at that database.
 func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 	t.Helper()
+	optedIn := false
 	env := func(k, def string) string {
 		if v := os.Getenv(k); v != "" {
+			optedIn = true
 			return v
 		}
 		return def
@@ -34,18 +38,17 @@ func realPostgres(t *testing.T) (*sql.DB, postgres.IClient, *logger.Logger) {
 	dsn := "host=" + env("FLEXPRICE_TEST_POSTGRES_HOST", "localhost") + " port=" + env("FLEXPRICE_TEST_POSTGRES_PORT", "55432") +
 		" user=" + env("FLEXPRICE_TEST_POSTGRES_USER", "flexprice") + " password=" + env("FLEXPRICE_TEST_POSTGRES_PASSWORD", "flexprice123") +
 		" dbname=" + env("FLEXPRICE_TEST_POSTGRES_DBNAME", "flexprice") + " sslmode=" + env("FLEXPRICE_TEST_POSTGRES_SSLMODE", "disable")
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Skipf("skipping: no real Postgres test database (%v)", err)
+	if !optedIn {
+		t.Skip("skipping: set FLEXPRICE_TEST_POSTGRES_* to run against a real Postgres test database")
 	}
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { _ = client.Close() })
-	if err := db.Ping(); err != nil {
-		t.Skipf("skipping: no real Postgres test database (%v)", err)
-	}
+	require.NoError(t, db.Ping(), "the named test database is unreachable")
 	var one sql.NullString
 	if err := db.QueryRow(`SELECT email_thread_id FROM email_logs LIMIT 1`).Scan(&one); err != nil && err != sql.ErrNoRows {
-		t.Skipf("skipping: test database has no dunning email tables (%v)", err)
+		require.NoError(t, err, "the named test database has no dunning email tables")
 	}
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
 	require.NoError(t, err)
@@ -65,7 +68,8 @@ func TestCustomerReplyRecordedAfterTheApprovalStopsTheReminder(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_logs", "email_threads"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = 'env_lockwait'`, tenantID)
+			require.NoError(t, err)
 		}
 	})
 
@@ -118,7 +122,8 @@ func TestThreadRecordedDuringASettlementWaitsForIt(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"email_threads", "invoices", "connections"} {
-			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+			_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
+			require.NoError(t, err)
 		}
 	})
 	record := func(lockTimeout string) error {
@@ -168,7 +173,8 @@ func TestCustomerMessageIsStoredOncePerThread(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			for _, table := range []string{"email_logs", "email_threads"} {
-				_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+				_, err := raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1 AND environment_id = 'env_unique'`, tenantID)
+				require.NoError(t, err)
 			}
 		})
 		sentAt := time.Now()

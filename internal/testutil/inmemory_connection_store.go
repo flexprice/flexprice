@@ -157,8 +157,8 @@ func connectionFilterFn(ctx context.Context, c *connection.Connection, filter in
 		return false
 	}
 
-	// Apply published status filter - only return published connections
-	if c.Status != types.StatusPublished {
+	// Only published connections, unless the filter asks for any status
+	if !f.AnyStatus && c.Status != types.StatusPublished {
 		return false
 	}
 
@@ -290,11 +290,6 @@ func (s *InMemoryConnectionStore) GetForUpdate(ctx context.Context, id string) (
 		return nil, ierr.NewError("connection not found").WithHintf("Connection with ID %s was not found", id).Mark(ierr.ErrNotFound)
 	}
 	return copyConnection(item), nil
-}
-
-// GetForShare is GetForUpdate; the store takes no row locks.
-func (s *InMemoryConnectionStore) GetForShare(ctx context.Context, id string) (*connection.Connection, error) {
-	return s.GetForUpdate(ctx, id)
 }
 
 // connectionMatchesConditions applies the id conditions services use: in and not_in.

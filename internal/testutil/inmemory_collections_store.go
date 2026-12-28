@@ -191,11 +191,11 @@ func (s *InMemoryCollectionsStore) rows(ctx context.Context, q collections.Query
 	byApproval := len(f.Statuses) == 1 && f.Statuses[0] == types.ReminderStatusApproved
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
+		// As Postgres orders Replies: newest reply first, then as the other tabs, so a tie falls through.
+		if lo.FromPtr(f.AwaitingReply) && !a.lastReply.Equal(*b.lastReply) {
+			return a.lastReply.After(*b.lastReply)
+		}
 		switch {
-		case lo.FromPtr(f.AwaitingReply):
-			if !a.lastReply.Equal(*b.lastReply) {
-				return a.lastReply.After(*b.lastReply)
-			}
 		case f.Column == types.CollectionsColumnNotDue:
 			if (a.inv.DueDate == nil) != (b.inv.DueDate == nil) {
 				return a.inv.DueDate != nil

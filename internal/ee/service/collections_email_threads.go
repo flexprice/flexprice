@@ -25,7 +25,7 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 		return nil, err
 	}
 
-	resp := &dto.EmailThreadsResponse{Threads: make([]dto.EmailThreadResponse, 0, len(threads))}
+	resp := &dto.EmailThreadsResponse{Threads: make([]*dto.EmailThreadResponse, 0, len(threads))}
 	for _, t := range threads {
 		thread := threadResponse(t.thread)
 		for _, m := range t.messages {
@@ -41,17 +41,17 @@ func (s *reminderService) ListThreads(ctx context.Context, invoiceID string) (*d
 }
 
 // threadResponse builds a thread without its messages.
-func threadResponse(t *emailthread.EmailThread) dto.EmailThreadResponse {
-	return dto.EmailThreadResponse{
+func threadResponse(t *emailthread.EmailThread) *dto.EmailThreadResponse {
+	return &dto.EmailThreadResponse{
 		ID: t.ID, Provider: string(t.Provider), Status: string(t.ThreadStatus), Subject: lo.FromPtr(t.Subject), LastMessageAt: t.LastMessageAt,
-		Messages: []dto.EmailMessageResponse{},
+		Messages: []*dto.EmailMessageResponse{},
 	}
 }
 
 // messageResponse shows a thread message by its email log; a sent email's From may carry a display name, which the
 // thread shows apart.
-func messageResponse(m *emaillog.EmailLog) dto.EmailMessageResponse {
-	return dto.EmailMessageResponse{
+func messageResponse(m *emaillog.EmailLog) *dto.EmailMessageResponse {
+	return &dto.EmailMessageResponse{
 		ID: m.ID, Direction: string(m.Direction), FromAddress: bareAddress(m.FromAddress), FromName: lo.FromPtr(m.FromName),
 		ToAddresses: m.ToAddresses, Subject: m.Subject, BodyText: lo.FromPtr(m.BodyText), SentAt: m.SentAt, Attachments: m.Attachments,
 		AutoReply: m.IsAutoReply(),

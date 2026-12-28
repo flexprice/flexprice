@@ -284,8 +284,9 @@ type InvoiceReminderResponse struct {
 	SuggestedReason string             `json:"suggested_reason"`
 	// Email is where the email of an approved reminder stands; absent until one was queued.
 	Email *ReminderEmailStatus `json:"email,omitempty"`
-	// EmailExtras is what the email adds around its text; only GET /collections/reminders/{id} returns it.
-	EmailExtras *ReminderEmailExtras `json:"email_extras,omitempty"`
+	// EmailExtras is what the email adds around its text, one entry per invoice it covers; only
+	// GET /collections/reminders/{id} returns it.
+	EmailExtras []*ReminderEmailExtras `json:"email_extras,omitempty"`
 	// CreatedAt and UpdatedAt are omitted until a person acts on the reminder.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -294,8 +295,9 @@ type InvoiceReminderResponse struct {
 	Promises *[]PromiseResponse `json:"promises,omitempty"`
 }
 
-// ReminderEmailExtras is what a reminder email carries besides its text.
+// ReminderEmailExtras is what a reminder email carries for one invoice besides its text.
 type ReminderEmailExtras struct {
+	InvoiceID string `json:"invoice_id"`
 	// InvoiceURL is the hosted invoice the email's button opens; empty when this deployment serves none.
 	InvoiceURL string `json:"invoice_url,omitempty"`
 	// Payable labels that button Pay invoice instead of View invoice.
@@ -328,16 +330,16 @@ type ReminderSummary struct {
 }
 
 type EmailThreadsResponse struct {
-	Threads []EmailThreadResponse `json:"threads"`
+	Threads []*EmailThreadResponse `json:"threads"`
 }
 
 type EmailThreadResponse struct {
-	ID            string                 `json:"id"`
-	Provider      string                 `json:"provider"`
-	Subject       string                 `json:"subject,omitempty"`
-	Status        string                 `json:"status"`
-	LastMessageAt *time.Time             `json:"last_message_at,omitempty"`
-	Messages      []EmailMessageResponse `json:"messages"`
+	ID            string                  `json:"id"`
+	Provider      string                  `json:"provider"`
+	Subject       string                  `json:"subject,omitempty"`
+	Status        string                  `json:"status"`
+	LastMessageAt *time.Time              `json:"last_message_at,omitempty"`
+	Messages      []*EmailMessageResponse `json:"messages"`
 }
 
 type EmailMessageResponse struct {

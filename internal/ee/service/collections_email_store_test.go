@@ -99,7 +99,8 @@ func TestDefaultNylasSender_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 
 func TestMailboxUsable_NeedsAWebhookSecretToReceiveReplies(t *testing.T) {
 	ctx := reminderCtxFor("tenant_a", "env_a")
-	p := ServiceParams{ConnectionRepo: testutil.NewInMemoryConnectionStore(), Config: &config.Configuration{}}
+	p := ServiceParams{ConnectionRepo: testutil.NewInMemoryConnectionStore(), Config: &config.Configuration{},
+		DB: testutil.NewMockPostgresClient(logger.NewNoopLogger())}
 	p.Config.Email.Nylas.APIKey = "key"
 	s := &emailNotificationService{ServiceParams: p}
 	e := &emaillog.EmailLog{ConnectionID: lo.ToPtr("conn_gone")}
@@ -225,4 +226,35 @@ func TestMarkGrantDisconnected_LeavesAMailboxBeingRemoved(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, metadataString(c.Metadata, "sender_status"), id)
 	}
+}
+
+// staleConnectionReads answers Get with an older copy of each connection, as a lagging replica or cache entry does.
+type staleConnectionReads struct {
+	*testutil.InMemoryConnectionStore
+	stale map[string]*connection.Connection
+}
+
+func (r *staleConnectionReads) Get(ctx context.Context, id string) (*connection.Connection, error) {
+	if c, ok := r.stale[id]; ok {
+		return c, nil
+	}
+	return r.InMemoryConnectionStore.Get(ctx, id)
+}
+
+func TestNylasGrant_ReadsTheReconnectedMailboxPastAStaleCopy(t *testing.T) {
+	s, repo := emailSenderStoreTestService(t)
+	ctx := testutil.SetupContext()
+	conn := storedMailbox(ctx, t, s, repo, "ar@flex.test", "grant-new", nil)
+	expired := *conn
+	expired.Metadata = lo.Assign(map[string]interface{}{}, conn.Metadata, map[string]interface{}{"sender_status": "reauth_required"})
+	s.ConnectionRepo = &staleConnectionReads{InMemoryConnectionStore: repo, stale: map[string]*connection.Connection{conn.ID: &expired}}
+
+	_, grantID, err := nylasGrant(ctx, s.ServiceParams, conn.ID)
+	require.NoError(t, err, "the primary shows the mailbox connected again")
+	require.Equal(t, "grant-new", grantID)
+
+	// Expired on the primary too: still reported lost.
+	require.NoError(t, repo.Update(ctx, &expired))
+	_, _, err = nylasGrant(ctx, s.ServiceParams, conn.ID)
+	require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 }

@@ -129,6 +129,7 @@ func setupWhopWebhookHandler(t *testing.T, webhookSecret string) (*WebhookHandle
 		service.NewBillingEntityService(service.ServiceParams{EnvironmentRepo: testutil.NewInMemoryEnvironmentStore(), SettingsRepo: testutil.NewInMemorySettingsStore()}),
 		nil, // emailNotificationService
 		nil, // webhookPublisher
+		nil, // reminderService
 	)
 
 	return handler, log
