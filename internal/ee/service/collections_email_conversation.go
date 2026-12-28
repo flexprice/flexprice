@@ -49,6 +49,11 @@ func isMessage(e *emaillog.EmailLog) bool {
 	return e.Status == types.StatusPublished && e.SentAt != nil
 }
 
+// customerWrote reports a live inbound message not from mailbox nor an auto-reply: one the customer wrote.
+func customerWrote(e *emaillog.EmailLog, mailbox string) bool {
+	return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox) && !e.IsAutoReply()
+}
+
 // fromMailbox reports an inbound message claiming the mailbox as sender, which only the provider's Sent folder confirms.
 func fromMailbox(e *emaillog.EmailLog, mailbox string) bool {
 	return e.Direction == types.EmailDirectionInbound && strings.EqualFold(e.FromAddress, mailbox)
@@ -175,7 +180,8 @@ type replyState struct {
 
 // computeReplyState reads the reply state from a thread's email logs. A mailbox answer covers the customer's messages
 // written up to it, one held for a console reply aside; a sent console reply covers those written up to the message
-// it answered. The customer awaits an answer while their latest message not from mailbox is covered by neither.
+// it answered. The customer awaits an answer while their latest message (customerWrote) is covered by neither, so
+// an auto-reply never moves the state or the silence clock.
 func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 	sent := make(map[string]*emaillog.EmailLog, len(logs))
 	for _, e := range logs {
@@ -183,9 +189,7 @@ func computeReplyState(logs []*emaillog.EmailLog, mailbox string) replyState {
 			sent[e.ID] = e
 		}
 	}
-	customer := latestWritten(logs, func(e *emaillog.EmailLog) bool {
-		return isMessage(e) && e.Direction == types.EmailDirectionInbound && !strings.EqualFold(e.FromAddress, mailbox)
-	})
+	customer := latestWritten(logs, func(e *emaillog.EmailLog) bool { return customerWrote(e, mailbox) })
 	var state replyState
 	if customer != nil {
 		state.awaiting, state.at = true, customer.SentAt
@@ -277,7 +281,8 @@ func listInvoiceThreads(ctx context.Context, p ServiceParams, invoiceID string) 
 }
 
 // replyTarget returns the invoice's live thread and its latest live message, skipping an inbound one claiming the
-// thread's mailbox as sender: its recipients were chosen by whoever forged it. ErrNotFound when there is neither.
+// thread's mailbox as sender (its recipients were chosen by whoever forged it) and auto-replies, which no one reads.
+// ErrNotFound when there is neither.
 func replyTarget(ctx context.Context, p ServiceParams, invoiceID, threadID string) (*emailthread.EmailThread, *emaillog.EmailLog, error) {
 	notFound := ierr.NewError("email thread not found").WithHint("This invoice has no matching email thread").Mark(ierr.ErrNotFound)
 	t, err := p.EmailThreadRepo.Get(ctx, threadID)
@@ -304,15 +309,15 @@ func replyTarget(ctx context.Context, p ServiceParams, invoiceID, threadID strin
 	if err != nil {
 		return nil, nil, err
 	}
-	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool { return isMessage(e) && !fromMailbox(e, mailbox) })
+	latest := latestWritten(logs, func(e *emaillog.EmailLog) bool { return isMessage(e) && !fromMailbox(e, mailbox) && !e.IsAutoReply() })
 	if latest == nil {
 		return nil, nil, notFound
 	}
 	return t, latest, nil
 }
 
-// inboundSince reports whether the thread has a live inbound message not from mailbox written after the message
-// answeredID (by sent_at, then recording order), or any such message when answeredID is not in the thread.
+// inboundSince reports whether the thread has a live inbound message not from mailbox nor an auto-reply written after
+// the message answeredID (by sent_at, then recording order), or any such message when answeredID is not in the thread.
 func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredID, mailbox string) (bool, error) {
 	logs, err := threadLogs(ctx, p, threadID)
 	if err != nil {
@@ -320,7 +325,8 @@ func inboundSince(ctx context.Context, p ServiceParams, threadID, answeredID, ma
 	}
 	answered, _ := lo.Find(logs, func(e *emaillog.EmailLog) bool { return e.ID == answeredID && e.SentAt != nil })
 	for _, n := range logs {
-		if n.Status != types.StatusPublished || n.Direction != types.EmailDirectionInbound || strings.EqualFold(n.FromAddress, mailbox) {
+		if n.Status != types.StatusPublished || n.Direction != types.EmailDirectionInbound || strings.EqualFold(n.FromAddress, mailbox) ||
+			n.IsAutoReply() {
 			continue
 		}
 		if answered == nil || n.SentAt == nil || !coverAtLeast(lo.FromPtr(answered.SentAt), answered.CreatedAt, n) {
@@ -363,14 +369,16 @@ func consoleReplyChainStart(logs []*emaillog.EmailLog, queuedAt time.Time, windo
 
 // latestUnrecordedMessage returns the thread's newest live message from outside Flexprice (the customer's, or one sent
 // from the mailbox itself; never a console reply or reminder), with whether it was recorded after the chain of console
-// replies ending at queuedAt began, or nil when there is none. An inbound copy claiming mailbox as sender never counts.
+// replies ending at queuedAt began, or nil when there is none. An inbound copy claiming mailbox as sender, or an
+// auto-reply, never counts.
 func latestUnrecordedMessage(ctx context.Context, p ServiceParams, threadID, mailbox string, queuedAt time.Time, window time.Duration) (*latestMessage, error) {
 	logs, err := threadLogs(ctx, p, threadID)
 	if err != nil {
 		return nil, err
 	}
 	m := latestWritten(logs, func(e *emaillog.EmailLog) bool {
-		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) && !fromMailbox(e, mailbox)
+		return isMessage(e) && (e.Trigger == types.EmailTriggerInbound || e.Trigger == types.EmailTriggerExternal) &&
+			!fromMailbox(e, mailbox) && !e.IsAutoReply()
 	})
 	if m == nil {
 		return nil, nil
@@ -442,7 +450,11 @@ func recordThreadMessage(ctx context.Context, p ServiceParams, e *emaillog.Email
 	row.ProviderMessageID = lo.EmptyableToPtr(providerMessageID)
 	row.ConnectionID = lo.EmptyableToPtr(lo.FromPtr(e.ConnectionID))
 	row.FromName, row.BodyText = lo.EmptyableToPtr(lo.FromPtr(e.FromName)), lo.EmptyableToPtr(lo.FromPtr(e.BodyText))
+	// Only the auto-reply verdict is kept from the caller's metadata.
 	row.Metadata = types.Metadata{}
+	if e.IsAutoReply() {
+		row.Metadata[emaillog.MetaAutoReply] = "true"
+	}
 	if len(e.Attachments) == 0 {
 		row.Attachments = nil
 	}

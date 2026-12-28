@@ -189,6 +189,9 @@ type PriceUnit func(*sql.Selector)
 // Product is the predicate function for product builders.
 type Product func(*sql.Selector)
 
+// Promise is the predicate function for promise builders.
+type Promise func(*sql.Selector)
+
 // Refund is the predicate function for refund builders.
 type Refund func(*sql.Selector)
 
@@ -218,6 +221,9 @@ type SubscriptionPhase func(*sql.Selector)
 
 // SubscriptionSchedule is the predicate function for subscriptionschedule builders.
 type SubscriptionSchedule func(*sql.Selector)
+
+// Suggestion is the predicate function for entsuggestion builders.
+type Suggestion func(*sql.Selector)
 
 // SystemEvent is the predicate function for systemevent builders.
 type SystemEvent func(*sql.Selector)

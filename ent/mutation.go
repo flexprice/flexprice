@@ -74,6 +74,7 @@ import (
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
+	"github.com/flexprice/flexprice/ent/promise"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/revenuefact"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -85,6 +86,7 @@ import (
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
 	"github.com/flexprice/flexprice/ent/subscriptionphase"
 	"github.com/flexprice/flexprice/ent/subscriptionschedule"
+	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	"github.com/flexprice/flexprice/ent/task"
 	"github.com/flexprice/flexprice/ent/taxapplied"
@@ -175,6 +177,7 @@ const (
 	TypePrice                            = "Price"
 	TypePriceUnit                        = "PriceUnit"
 	TypeProduct                          = "Product"
+	TypePromise                          = "Promise"
 	TypeRefund                           = "Refund"
 	TypeRevenueFact                      = "RevenueFact"
 	TypeScheduledTask                    = "ScheduledTask"
@@ -185,6 +188,7 @@ const (
 	TypeSubscriptionPause                = "SubscriptionPause"
 	TypeSubscriptionPhase                = "SubscriptionPhase"
 	TypeSubscriptionSchedule             = "SubscriptionSchedule"
+	TypeSuggestion                       = "Suggestion"
 	TypeSystemEvent                      = "SystemEvent"
 	TypeTask                             = "Task"
 	TypeTaxApplied                       = "TaxApplied"
@@ -88461,6 +88465,1680 @@ func (m *ProductMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Product edge %s", name)
 }
 
+// PromiseMutation represents an operation that mutates the Promise nodes in the graph.
+type PromiseMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	invoice_id          *string
+	customer_id         *string
+	source_email_log_id *string
+	tranche_group_id    *string
+	tranche_index       *int
+	addtranche_index    *int
+	promised_amount     *decimal.Decimal
+	currency            *string
+	promised_date       *time.Time
+	grace_days          *int
+	addgrace_days       *int
+	grace_until         *time.Time
+	state               *types.PromiseState
+	note                *string
+	resolved_at         *time.Time
+	resolved_reason     *types.PromiseResolvedReason
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*Promise, error)
+	predicates          []predicate.Promise
+}
+
+var _ ent.Mutation = (*PromiseMutation)(nil)
+
+// promiseOption allows management of the mutation configuration using functional options.
+type promiseOption func(*PromiseMutation)
+
+// newPromiseMutation creates new mutation for the Promise entity.
+func newPromiseMutation(c config, op Op, opts ...promiseOption) *PromiseMutation {
+	m := &PromiseMutation{
+		config:        c,
+		op:            op,
+		typ:           TypePromise,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withPromiseID sets the ID field of the mutation.
+func withPromiseID(id string) promiseOption {
+	return func(m *PromiseMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Promise
+		)
+		m.oldValue = func(ctx context.Context) (*Promise, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Promise.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPromise sets the old Promise of the mutation.
+func withPromise(node *Promise) promiseOption {
+	return func(m *PromiseMutation) {
+		m.oldValue = func(context.Context) (*Promise, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PromiseMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PromiseMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of Promise entities.
+func (m *PromiseMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PromiseMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PromiseMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Promise.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *PromiseMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *PromiseMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *PromiseMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *PromiseMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *PromiseMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *PromiseMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *PromiseMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *PromiseMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *PromiseMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *PromiseMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *PromiseMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *PromiseMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *PromiseMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *PromiseMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *PromiseMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[promise.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *PromiseMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[promise.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *PromiseMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, promise.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *PromiseMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *PromiseMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *PromiseMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[promise.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *PromiseMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[promise.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *PromiseMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, promise.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *PromiseMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *PromiseMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *PromiseMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[promise.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *PromiseMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[promise.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *PromiseMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, promise.FieldEnvironmentID)
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (m *PromiseMutation) SetInvoiceID(s string) {
+	m.invoice_id = &s
+}
+
+// InvoiceID returns the value of the "invoice_id" field in the mutation.
+func (m *PromiseMutation) InvoiceID() (r string, exists bool) {
+	v := m.invoice_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInvoiceID returns the old "invoice_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldInvoiceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInvoiceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInvoiceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInvoiceID: %w", err)
+	}
+	return oldValue.InvoiceID, nil
+}
+
+// ResetInvoiceID resets all changes to the "invoice_id" field.
+func (m *PromiseMutation) ResetInvoiceID() {
+	m.invoice_id = nil
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (m *PromiseMutation) SetCustomerID(s string) {
+	m.customer_id = &s
+}
+
+// CustomerID returns the value of the "customer_id" field in the mutation.
+func (m *PromiseMutation) CustomerID() (r string, exists bool) {
+	v := m.customer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerID returns the old "customer_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldCustomerID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerID: %w", err)
+	}
+	return oldValue.CustomerID, nil
+}
+
+// ResetCustomerID resets all changes to the "customer_id" field.
+func (m *PromiseMutation) ResetCustomerID() {
+	m.customer_id = nil
+}
+
+// SetSourceEmailLogID sets the "source_email_log_id" field.
+func (m *PromiseMutation) SetSourceEmailLogID(s string) {
+	m.source_email_log_id = &s
+}
+
+// SourceEmailLogID returns the value of the "source_email_log_id" field in the mutation.
+func (m *PromiseMutation) SourceEmailLogID() (r string, exists bool) {
+	v := m.source_email_log_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceEmailLogID returns the old "source_email_log_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldSourceEmailLogID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceEmailLogID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceEmailLogID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceEmailLogID: %w", err)
+	}
+	return oldValue.SourceEmailLogID, nil
+}
+
+// ClearSourceEmailLogID clears the value of the "source_email_log_id" field.
+func (m *PromiseMutation) ClearSourceEmailLogID() {
+	m.source_email_log_id = nil
+	m.clearedFields[promise.FieldSourceEmailLogID] = struct{}{}
+}
+
+// SourceEmailLogIDCleared returns if the "source_email_log_id" field was cleared in this mutation.
+func (m *PromiseMutation) SourceEmailLogIDCleared() bool {
+	_, ok := m.clearedFields[promise.FieldSourceEmailLogID]
+	return ok
+}
+
+// ResetSourceEmailLogID resets all changes to the "source_email_log_id" field.
+func (m *PromiseMutation) ResetSourceEmailLogID() {
+	m.source_email_log_id = nil
+	delete(m.clearedFields, promise.FieldSourceEmailLogID)
+}
+
+// SetTrancheGroupID sets the "tranche_group_id" field.
+func (m *PromiseMutation) SetTrancheGroupID(s string) {
+	m.tranche_group_id = &s
+}
+
+// TrancheGroupID returns the value of the "tranche_group_id" field in the mutation.
+func (m *PromiseMutation) TrancheGroupID() (r string, exists bool) {
+	v := m.tranche_group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTrancheGroupID returns the old "tranche_group_id" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldTrancheGroupID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTrancheGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTrancheGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTrancheGroupID: %w", err)
+	}
+	return oldValue.TrancheGroupID, nil
+}
+
+// ClearTrancheGroupID clears the value of the "tranche_group_id" field.
+func (m *PromiseMutation) ClearTrancheGroupID() {
+	m.tranche_group_id = nil
+	m.clearedFields[promise.FieldTrancheGroupID] = struct{}{}
+}
+
+// TrancheGroupIDCleared returns if the "tranche_group_id" field was cleared in this mutation.
+func (m *PromiseMutation) TrancheGroupIDCleared() bool {
+	_, ok := m.clearedFields[promise.FieldTrancheGroupID]
+	return ok
+}
+
+// ResetTrancheGroupID resets all changes to the "tranche_group_id" field.
+func (m *PromiseMutation) ResetTrancheGroupID() {
+	m.tranche_group_id = nil
+	delete(m.clearedFields, promise.FieldTrancheGroupID)
+}
+
+// SetTrancheIndex sets the "tranche_index" field.
+func (m *PromiseMutation) SetTrancheIndex(i int) {
+	m.tranche_index = &i
+	m.addtranche_index = nil
+}
+
+// TrancheIndex returns the value of the "tranche_index" field in the mutation.
+func (m *PromiseMutation) TrancheIndex() (r int, exists bool) {
+	v := m.tranche_index
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTrancheIndex returns the old "tranche_index" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldTrancheIndex(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTrancheIndex is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTrancheIndex requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTrancheIndex: %w", err)
+	}
+	return oldValue.TrancheIndex, nil
+}
+
+// AddTrancheIndex adds i to the "tranche_index" field.
+func (m *PromiseMutation) AddTrancheIndex(i int) {
+	if m.addtranche_index != nil {
+		*m.addtranche_index += i
+	} else {
+		m.addtranche_index = &i
+	}
+}
+
+// AddedTrancheIndex returns the value that was added to the "tranche_index" field in this mutation.
+func (m *PromiseMutation) AddedTrancheIndex() (r int, exists bool) {
+	v := m.addtranche_index
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetTrancheIndex resets all changes to the "tranche_index" field.
+func (m *PromiseMutation) ResetTrancheIndex() {
+	m.tranche_index = nil
+	m.addtranche_index = nil
+}
+
+// SetPromisedAmount sets the "promised_amount" field.
+func (m *PromiseMutation) SetPromisedAmount(d decimal.Decimal) {
+	m.promised_amount = &d
+}
+
+// PromisedAmount returns the value of the "promised_amount" field in the mutation.
+func (m *PromiseMutation) PromisedAmount() (r decimal.Decimal, exists bool) {
+	v := m.promised_amount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPromisedAmount returns the old "promised_amount" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldPromisedAmount(ctx context.Context) (v decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPromisedAmount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPromisedAmount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPromisedAmount: %w", err)
+	}
+	return oldValue.PromisedAmount, nil
+}
+
+// ResetPromisedAmount resets all changes to the "promised_amount" field.
+func (m *PromiseMutation) ResetPromisedAmount() {
+	m.promised_amount = nil
+}
+
+// SetCurrency sets the "currency" field.
+func (m *PromiseMutation) SetCurrency(s string) {
+	m.currency = &s
+}
+
+// Currency returns the value of the "currency" field in the mutation.
+func (m *PromiseMutation) Currency() (r string, exists bool) {
+	v := m.currency
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrency returns the old "currency" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldCurrency(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrency is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrency requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrency: %w", err)
+	}
+	return oldValue.Currency, nil
+}
+
+// ResetCurrency resets all changes to the "currency" field.
+func (m *PromiseMutation) ResetCurrency() {
+	m.currency = nil
+}
+
+// SetPromisedDate sets the "promised_date" field.
+func (m *PromiseMutation) SetPromisedDate(t time.Time) {
+	m.promised_date = &t
+}
+
+// PromisedDate returns the value of the "promised_date" field in the mutation.
+func (m *PromiseMutation) PromisedDate() (r time.Time, exists bool) {
+	v := m.promised_date
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPromisedDate returns the old "promised_date" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldPromisedDate(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPromisedDate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPromisedDate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPromisedDate: %w", err)
+	}
+	return oldValue.PromisedDate, nil
+}
+
+// ClearPromisedDate clears the value of the "promised_date" field.
+func (m *PromiseMutation) ClearPromisedDate() {
+	m.promised_date = nil
+	m.clearedFields[promise.FieldPromisedDate] = struct{}{}
+}
+
+// PromisedDateCleared returns if the "promised_date" field was cleared in this mutation.
+func (m *PromiseMutation) PromisedDateCleared() bool {
+	_, ok := m.clearedFields[promise.FieldPromisedDate]
+	return ok
+}
+
+// ResetPromisedDate resets all changes to the "promised_date" field.
+func (m *PromiseMutation) ResetPromisedDate() {
+	m.promised_date = nil
+	delete(m.clearedFields, promise.FieldPromisedDate)
+}
+
+// SetGraceDays sets the "grace_days" field.
+func (m *PromiseMutation) SetGraceDays(i int) {
+	m.grace_days = &i
+	m.addgrace_days = nil
+}
+
+// GraceDays returns the value of the "grace_days" field in the mutation.
+func (m *PromiseMutation) GraceDays() (r int, exists bool) {
+	v := m.grace_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGraceDays returns the old "grace_days" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldGraceDays(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGraceDays is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGraceDays requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGraceDays: %w", err)
+	}
+	return oldValue.GraceDays, nil
+}
+
+// AddGraceDays adds i to the "grace_days" field.
+func (m *PromiseMutation) AddGraceDays(i int) {
+	if m.addgrace_days != nil {
+		*m.addgrace_days += i
+	} else {
+		m.addgrace_days = &i
+	}
+}
+
+// AddedGraceDays returns the value that was added to the "grace_days" field in this mutation.
+func (m *PromiseMutation) AddedGraceDays() (r int, exists bool) {
+	v := m.addgrace_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetGraceDays resets all changes to the "grace_days" field.
+func (m *PromiseMutation) ResetGraceDays() {
+	m.grace_days = nil
+	m.addgrace_days = nil
+}
+
+// SetGraceUntil sets the "grace_until" field.
+func (m *PromiseMutation) SetGraceUntil(t time.Time) {
+	m.grace_until = &t
+}
+
+// GraceUntil returns the value of the "grace_until" field in the mutation.
+func (m *PromiseMutation) GraceUntil() (r time.Time, exists bool) {
+	v := m.grace_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGraceUntil returns the old "grace_until" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldGraceUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGraceUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGraceUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGraceUntil: %w", err)
+	}
+	return oldValue.GraceUntil, nil
+}
+
+// ClearGraceUntil clears the value of the "grace_until" field.
+func (m *PromiseMutation) ClearGraceUntil() {
+	m.grace_until = nil
+	m.clearedFields[promise.FieldGraceUntil] = struct{}{}
+}
+
+// GraceUntilCleared returns if the "grace_until" field was cleared in this mutation.
+func (m *PromiseMutation) GraceUntilCleared() bool {
+	_, ok := m.clearedFields[promise.FieldGraceUntil]
+	return ok
+}
+
+// ResetGraceUntil resets all changes to the "grace_until" field.
+func (m *PromiseMutation) ResetGraceUntil() {
+	m.grace_until = nil
+	delete(m.clearedFields, promise.FieldGraceUntil)
+}
+
+// SetState sets the "state" field.
+func (m *PromiseMutation) SetState(ts types.PromiseState) {
+	m.state = &ts
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *PromiseMutation) State() (r types.PromiseState, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldState(ctx context.Context) (v types.PromiseState, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *PromiseMutation) ResetState() {
+	m.state = nil
+}
+
+// SetNote sets the "note" field.
+func (m *PromiseMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *PromiseMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldNote(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ClearNote clears the value of the "note" field.
+func (m *PromiseMutation) ClearNote() {
+	m.note = nil
+	m.clearedFields[promise.FieldNote] = struct{}{}
+}
+
+// NoteCleared returns if the "note" field was cleared in this mutation.
+func (m *PromiseMutation) NoteCleared() bool {
+	_, ok := m.clearedFields[promise.FieldNote]
+	return ok
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *PromiseMutation) ResetNote() {
+	m.note = nil
+	delete(m.clearedFields, promise.FieldNote)
+}
+
+// SetResolvedAt sets the "resolved_at" field.
+func (m *PromiseMutation) SetResolvedAt(t time.Time) {
+	m.resolved_at = &t
+}
+
+// ResolvedAt returns the value of the "resolved_at" field in the mutation.
+func (m *PromiseMutation) ResolvedAt() (r time.Time, exists bool) {
+	v := m.resolved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResolvedAt returns the old "resolved_at" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldResolvedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResolvedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResolvedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResolvedAt: %w", err)
+	}
+	return oldValue.ResolvedAt, nil
+}
+
+// ClearResolvedAt clears the value of the "resolved_at" field.
+func (m *PromiseMutation) ClearResolvedAt() {
+	m.resolved_at = nil
+	m.clearedFields[promise.FieldResolvedAt] = struct{}{}
+}
+
+// ResolvedAtCleared returns if the "resolved_at" field was cleared in this mutation.
+func (m *PromiseMutation) ResolvedAtCleared() bool {
+	_, ok := m.clearedFields[promise.FieldResolvedAt]
+	return ok
+}
+
+// ResetResolvedAt resets all changes to the "resolved_at" field.
+func (m *PromiseMutation) ResetResolvedAt() {
+	m.resolved_at = nil
+	delete(m.clearedFields, promise.FieldResolvedAt)
+}
+
+// SetResolvedReason sets the "resolved_reason" field.
+func (m *PromiseMutation) SetResolvedReason(trr types.PromiseResolvedReason) {
+	m.resolved_reason = &trr
+}
+
+// ResolvedReason returns the value of the "resolved_reason" field in the mutation.
+func (m *PromiseMutation) ResolvedReason() (r types.PromiseResolvedReason, exists bool) {
+	v := m.resolved_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResolvedReason returns the old "resolved_reason" field's value of the Promise entity.
+// If the Promise object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromiseMutation) OldResolvedReason(ctx context.Context) (v *types.PromiseResolvedReason, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResolvedReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResolvedReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResolvedReason: %w", err)
+	}
+	return oldValue.ResolvedReason, nil
+}
+
+// ClearResolvedReason clears the value of the "resolved_reason" field.
+func (m *PromiseMutation) ClearResolvedReason() {
+	m.resolved_reason = nil
+	m.clearedFields[promise.FieldResolvedReason] = struct{}{}
+}
+
+// ResolvedReasonCleared returns if the "resolved_reason" field was cleared in this mutation.
+func (m *PromiseMutation) ResolvedReasonCleared() bool {
+	_, ok := m.clearedFields[promise.FieldResolvedReason]
+	return ok
+}
+
+// ResetResolvedReason resets all changes to the "resolved_reason" field.
+func (m *PromiseMutation) ResetResolvedReason() {
+	m.resolved_reason = nil
+	delete(m.clearedFields, promise.FieldResolvedReason)
+}
+
+// Where appends a list predicates to the PromiseMutation builder.
+func (m *PromiseMutation) Where(ps ...predicate.Promise) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the PromiseMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *PromiseMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Promise, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *PromiseMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *PromiseMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Promise).
+func (m *PromiseMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *PromiseMutation) Fields() []string {
+	fields := make([]string, 0, 21)
+	if m.tenant_id != nil {
+		fields = append(fields, promise.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, promise.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, promise.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, promise.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, promise.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, promise.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, promise.FieldEnvironmentID)
+	}
+	if m.invoice_id != nil {
+		fields = append(fields, promise.FieldInvoiceID)
+	}
+	if m.customer_id != nil {
+		fields = append(fields, promise.FieldCustomerID)
+	}
+	if m.source_email_log_id != nil {
+		fields = append(fields, promise.FieldSourceEmailLogID)
+	}
+	if m.tranche_group_id != nil {
+		fields = append(fields, promise.FieldTrancheGroupID)
+	}
+	if m.tranche_index != nil {
+		fields = append(fields, promise.FieldTrancheIndex)
+	}
+	if m.promised_amount != nil {
+		fields = append(fields, promise.FieldPromisedAmount)
+	}
+	if m.currency != nil {
+		fields = append(fields, promise.FieldCurrency)
+	}
+	if m.promised_date != nil {
+		fields = append(fields, promise.FieldPromisedDate)
+	}
+	if m.grace_days != nil {
+		fields = append(fields, promise.FieldGraceDays)
+	}
+	if m.grace_until != nil {
+		fields = append(fields, promise.FieldGraceUntil)
+	}
+	if m.state != nil {
+		fields = append(fields, promise.FieldState)
+	}
+	if m.note != nil {
+		fields = append(fields, promise.FieldNote)
+	}
+	if m.resolved_at != nil {
+		fields = append(fields, promise.FieldResolvedAt)
+	}
+	if m.resolved_reason != nil {
+		fields = append(fields, promise.FieldResolvedReason)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *PromiseMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case promise.FieldTenantID:
+		return m.TenantID()
+	case promise.FieldStatus:
+		return m.Status()
+	case promise.FieldCreatedAt:
+		return m.CreatedAt()
+	case promise.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case promise.FieldCreatedBy:
+		return m.CreatedBy()
+	case promise.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case promise.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case promise.FieldInvoiceID:
+		return m.InvoiceID()
+	case promise.FieldCustomerID:
+		return m.CustomerID()
+	case promise.FieldSourceEmailLogID:
+		return m.SourceEmailLogID()
+	case promise.FieldTrancheGroupID:
+		return m.TrancheGroupID()
+	case promise.FieldTrancheIndex:
+		return m.TrancheIndex()
+	case promise.FieldPromisedAmount:
+		return m.PromisedAmount()
+	case promise.FieldCurrency:
+		return m.Currency()
+	case promise.FieldPromisedDate:
+		return m.PromisedDate()
+	case promise.FieldGraceDays:
+		return m.GraceDays()
+	case promise.FieldGraceUntil:
+		return m.GraceUntil()
+	case promise.FieldState:
+		return m.State()
+	case promise.FieldNote:
+		return m.Note()
+	case promise.FieldResolvedAt:
+		return m.ResolvedAt()
+	case promise.FieldResolvedReason:
+		return m.ResolvedReason()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PromiseMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case promise.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case promise.FieldStatus:
+		return m.OldStatus(ctx)
+	case promise.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case promise.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case promise.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case promise.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case promise.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case promise.FieldInvoiceID:
+		return m.OldInvoiceID(ctx)
+	case promise.FieldCustomerID:
+		return m.OldCustomerID(ctx)
+	case promise.FieldSourceEmailLogID:
+		return m.OldSourceEmailLogID(ctx)
+	case promise.FieldTrancheGroupID:
+		return m.OldTrancheGroupID(ctx)
+	case promise.FieldTrancheIndex:
+		return m.OldTrancheIndex(ctx)
+	case promise.FieldPromisedAmount:
+		return m.OldPromisedAmount(ctx)
+	case promise.FieldCurrency:
+		return m.OldCurrency(ctx)
+	case promise.FieldPromisedDate:
+		return m.OldPromisedDate(ctx)
+	case promise.FieldGraceDays:
+		return m.OldGraceDays(ctx)
+	case promise.FieldGraceUntil:
+		return m.OldGraceUntil(ctx)
+	case promise.FieldState:
+		return m.OldState(ctx)
+	case promise.FieldNote:
+		return m.OldNote(ctx)
+	case promise.FieldResolvedAt:
+		return m.OldResolvedAt(ctx)
+	case promise.FieldResolvedReason:
+		return m.OldResolvedReason(ctx)
+	}
+	return nil, fmt.Errorf("unknown Promise field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PromiseMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case promise.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case promise.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case promise.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case promise.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case promise.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case promise.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case promise.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case promise.FieldInvoiceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInvoiceID(v)
+		return nil
+	case promise.FieldCustomerID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerID(v)
+		return nil
+	case promise.FieldSourceEmailLogID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceEmailLogID(v)
+		return nil
+	case promise.FieldTrancheGroupID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTrancheGroupID(v)
+		return nil
+	case promise.FieldTrancheIndex:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTrancheIndex(v)
+		return nil
+	case promise.FieldPromisedAmount:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPromisedAmount(v)
+		return nil
+	case promise.FieldCurrency:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrency(v)
+		return nil
+	case promise.FieldPromisedDate:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPromisedDate(v)
+		return nil
+	case promise.FieldGraceDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGraceDays(v)
+		return nil
+	case promise.FieldGraceUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGraceUntil(v)
+		return nil
+	case promise.FieldState:
+		v, ok := value.(types.PromiseState)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case promise.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case promise.FieldResolvedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResolvedAt(v)
+		return nil
+	case promise.FieldResolvedReason:
+		v, ok := value.(types.PromiseResolvedReason)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResolvedReason(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Promise field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *PromiseMutation) AddedFields() []string {
+	var fields []string
+	if m.addtranche_index != nil {
+		fields = append(fields, promise.FieldTrancheIndex)
+	}
+	if m.addgrace_days != nil {
+		fields = append(fields, promise.FieldGraceDays)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *PromiseMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case promise.FieldTrancheIndex:
+		return m.AddedTrancheIndex()
+	case promise.FieldGraceDays:
+		return m.AddedGraceDays()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PromiseMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case promise.FieldTrancheIndex:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTrancheIndex(v)
+		return nil
+	case promise.FieldGraceDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGraceDays(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Promise numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *PromiseMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(promise.FieldCreatedBy) {
+		fields = append(fields, promise.FieldCreatedBy)
+	}
+	if m.FieldCleared(promise.FieldUpdatedBy) {
+		fields = append(fields, promise.FieldUpdatedBy)
+	}
+	if m.FieldCleared(promise.FieldEnvironmentID) {
+		fields = append(fields, promise.FieldEnvironmentID)
+	}
+	if m.FieldCleared(promise.FieldSourceEmailLogID) {
+		fields = append(fields, promise.FieldSourceEmailLogID)
+	}
+	if m.FieldCleared(promise.FieldTrancheGroupID) {
+		fields = append(fields, promise.FieldTrancheGroupID)
+	}
+	if m.FieldCleared(promise.FieldPromisedDate) {
+		fields = append(fields, promise.FieldPromisedDate)
+	}
+	if m.FieldCleared(promise.FieldGraceUntil) {
+		fields = append(fields, promise.FieldGraceUntil)
+	}
+	if m.FieldCleared(promise.FieldNote) {
+		fields = append(fields, promise.FieldNote)
+	}
+	if m.FieldCleared(promise.FieldResolvedAt) {
+		fields = append(fields, promise.FieldResolvedAt)
+	}
+	if m.FieldCleared(promise.FieldResolvedReason) {
+		fields = append(fields, promise.FieldResolvedReason)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *PromiseMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *PromiseMutation) ClearField(name string) error {
+	switch name {
+	case promise.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case promise.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case promise.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case promise.FieldSourceEmailLogID:
+		m.ClearSourceEmailLogID()
+		return nil
+	case promise.FieldTrancheGroupID:
+		m.ClearTrancheGroupID()
+		return nil
+	case promise.FieldPromisedDate:
+		m.ClearPromisedDate()
+		return nil
+	case promise.FieldGraceUntil:
+		m.ClearGraceUntil()
+		return nil
+	case promise.FieldNote:
+		m.ClearNote()
+		return nil
+	case promise.FieldResolvedAt:
+		m.ClearResolvedAt()
+		return nil
+	case promise.FieldResolvedReason:
+		m.ClearResolvedReason()
+		return nil
+	}
+	return fmt.Errorf("unknown Promise nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *PromiseMutation) ResetField(name string) error {
+	switch name {
+	case promise.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case promise.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case promise.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case promise.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case promise.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case promise.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case promise.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case promise.FieldInvoiceID:
+		m.ResetInvoiceID()
+		return nil
+	case promise.FieldCustomerID:
+		m.ResetCustomerID()
+		return nil
+	case promise.FieldSourceEmailLogID:
+		m.ResetSourceEmailLogID()
+		return nil
+	case promise.FieldTrancheGroupID:
+		m.ResetTrancheGroupID()
+		return nil
+	case promise.FieldTrancheIndex:
+		m.ResetTrancheIndex()
+		return nil
+	case promise.FieldPromisedAmount:
+		m.ResetPromisedAmount()
+		return nil
+	case promise.FieldCurrency:
+		m.ResetCurrency()
+		return nil
+	case promise.FieldPromisedDate:
+		m.ResetPromisedDate()
+		return nil
+	case promise.FieldGraceDays:
+		m.ResetGraceDays()
+		return nil
+	case promise.FieldGraceUntil:
+		m.ResetGraceUntil()
+		return nil
+	case promise.FieldState:
+		m.ResetState()
+		return nil
+	case promise.FieldNote:
+		m.ResetNote()
+		return nil
+	case promise.FieldResolvedAt:
+		m.ResetResolvedAt()
+		return nil
+	case promise.FieldResolvedReason:
+		m.ResetResolvedReason()
+		return nil
+	}
+	return fmt.Errorf("unknown Promise field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *PromiseMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *PromiseMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *PromiseMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *PromiseMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *PromiseMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *PromiseMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *PromiseMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown Promise unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *PromiseMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown Promise edge %s", name)
+}
+
 // RefundMutation represents an operation that mutates the Refund nodes in the graph.
 type RefundMutation struct {
 	config
@@ -108033,6 +109711,1501 @@ func (m *SubscriptionScheduleMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown SubscriptionSchedule edge %s", name)
+}
+
+// SuggestionMutation represents an operation that mutates the Suggestion nodes in the graph.
+type SuggestionMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	entity_type         *types.SystemEntityType
+	entity_id           *string
+	source_email_log_id *string
+	suggestion_type     *types.SuggestionType
+	source              *types.SuggestionSource
+	confidence          *int
+	addconfidence       *int
+	evidence            **types.ReplyTriageEvidence
+	payload             **types.ReplyTriagePayload
+	review_status       *types.SuggestionStatus
+	override_payload    **types.ReplyTriagePayload
+	reviewed_by         *string
+	reviewed_at         *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*Suggestion, error)
+	predicates          []predicate.Suggestion
+}
+
+var _ ent.Mutation = (*SuggestionMutation)(nil)
+
+// suggestionOption allows management of the mutation configuration using functional options.
+type suggestionOption func(*SuggestionMutation)
+
+// newSuggestionMutation creates new mutation for the Suggestion entity.
+func newSuggestionMutation(c config, op Op, opts ...suggestionOption) *SuggestionMutation {
+	m := &SuggestionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSuggestion,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSuggestionID sets the ID field of the mutation.
+func withSuggestionID(id string) suggestionOption {
+	return func(m *SuggestionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Suggestion
+		)
+		m.oldValue = func(ctx context.Context) (*Suggestion, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Suggestion.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSuggestion sets the old Suggestion of the mutation.
+func withSuggestion(node *Suggestion) suggestionOption {
+	return func(m *SuggestionMutation) {
+		m.oldValue = func(context.Context) (*Suggestion, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SuggestionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SuggestionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of Suggestion entities.
+func (m *SuggestionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SuggestionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SuggestionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Suggestion.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *SuggestionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *SuggestionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *SuggestionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SuggestionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SuggestionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SuggestionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SuggestionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SuggestionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SuggestionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SuggestionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SuggestionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SuggestionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *SuggestionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *SuggestionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *SuggestionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[entsuggestion.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *SuggestionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *SuggestionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, entsuggestion.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *SuggestionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *SuggestionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *SuggestionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[entsuggestion.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *SuggestionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *SuggestionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, entsuggestion.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *SuggestionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *SuggestionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *SuggestionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[entsuggestion.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *SuggestionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *SuggestionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, entsuggestion.FieldEnvironmentID)
+}
+
+// SetEntityType sets the "entity_type" field.
+func (m *SuggestionMutation) SetEntityType(tet types.SystemEntityType) {
+	m.entity_type = &tet
+}
+
+// EntityType returns the value of the "entity_type" field in the mutation.
+func (m *SuggestionMutation) EntityType() (r types.SystemEntityType, exists bool) {
+	v := m.entity_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityType returns the old "entity_type" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldEntityType(ctx context.Context) (v types.SystemEntityType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityType: %w", err)
+	}
+	return oldValue.EntityType, nil
+}
+
+// ResetEntityType resets all changes to the "entity_type" field.
+func (m *SuggestionMutation) ResetEntityType() {
+	m.entity_type = nil
+}
+
+// SetEntityID sets the "entity_id" field.
+func (m *SuggestionMutation) SetEntityID(s string) {
+	m.entity_id = &s
+}
+
+// EntityID returns the value of the "entity_id" field in the mutation.
+func (m *SuggestionMutation) EntityID() (r string, exists bool) {
+	v := m.entity_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityID returns the old "entity_id" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldEntityID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityID: %w", err)
+	}
+	return oldValue.EntityID, nil
+}
+
+// ResetEntityID resets all changes to the "entity_id" field.
+func (m *SuggestionMutation) ResetEntityID() {
+	m.entity_id = nil
+}
+
+// SetSourceEmailLogID sets the "source_email_log_id" field.
+func (m *SuggestionMutation) SetSourceEmailLogID(s string) {
+	m.source_email_log_id = &s
+}
+
+// SourceEmailLogID returns the value of the "source_email_log_id" field in the mutation.
+func (m *SuggestionMutation) SourceEmailLogID() (r string, exists bool) {
+	v := m.source_email_log_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceEmailLogID returns the old "source_email_log_id" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldSourceEmailLogID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceEmailLogID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceEmailLogID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceEmailLogID: %w", err)
+	}
+	return oldValue.SourceEmailLogID, nil
+}
+
+// ClearSourceEmailLogID clears the value of the "source_email_log_id" field.
+func (m *SuggestionMutation) ClearSourceEmailLogID() {
+	m.source_email_log_id = nil
+	m.clearedFields[entsuggestion.FieldSourceEmailLogID] = struct{}{}
+}
+
+// SourceEmailLogIDCleared returns if the "source_email_log_id" field was cleared in this mutation.
+func (m *SuggestionMutation) SourceEmailLogIDCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldSourceEmailLogID]
+	return ok
+}
+
+// ResetSourceEmailLogID resets all changes to the "source_email_log_id" field.
+func (m *SuggestionMutation) ResetSourceEmailLogID() {
+	m.source_email_log_id = nil
+	delete(m.clearedFields, entsuggestion.FieldSourceEmailLogID)
+}
+
+// SetSuggestionType sets the "suggestion_type" field.
+func (m *SuggestionMutation) SetSuggestionType(tt types.SuggestionType) {
+	m.suggestion_type = &tt
+}
+
+// SuggestionType returns the value of the "suggestion_type" field in the mutation.
+func (m *SuggestionMutation) SuggestionType() (r types.SuggestionType, exists bool) {
+	v := m.suggestion_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSuggestionType returns the old "suggestion_type" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldSuggestionType(ctx context.Context) (v types.SuggestionType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSuggestionType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSuggestionType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSuggestionType: %w", err)
+	}
+	return oldValue.SuggestionType, nil
+}
+
+// ResetSuggestionType resets all changes to the "suggestion_type" field.
+func (m *SuggestionMutation) ResetSuggestionType() {
+	m.suggestion_type = nil
+}
+
+// SetSource sets the "source" field.
+func (m *SuggestionMutation) SetSource(ts types.SuggestionSource) {
+	m.source = &ts
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *SuggestionMutation) Source() (r types.SuggestionSource, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldSource(ctx context.Context) (v types.SuggestionSource, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *SuggestionMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetConfidence sets the "confidence" field.
+func (m *SuggestionMutation) SetConfidence(i int) {
+	m.confidence = &i
+	m.addconfidence = nil
+}
+
+// Confidence returns the value of the "confidence" field in the mutation.
+func (m *SuggestionMutation) Confidence() (r int, exists bool) {
+	v := m.confidence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfidence returns the old "confidence" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldConfidence(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfidence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfidence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfidence: %w", err)
+	}
+	return oldValue.Confidence, nil
+}
+
+// AddConfidence adds i to the "confidence" field.
+func (m *SuggestionMutation) AddConfidence(i int) {
+	if m.addconfidence != nil {
+		*m.addconfidence += i
+	} else {
+		m.addconfidence = &i
+	}
+}
+
+// AddedConfidence returns the value that was added to the "confidence" field in this mutation.
+func (m *SuggestionMutation) AddedConfidence() (r int, exists bool) {
+	v := m.addconfidence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetConfidence resets all changes to the "confidence" field.
+func (m *SuggestionMutation) ResetConfidence() {
+	m.confidence = nil
+	m.addconfidence = nil
+}
+
+// SetEvidence sets the "evidence" field.
+func (m *SuggestionMutation) SetEvidence(tte *types.ReplyTriageEvidence) {
+	m.evidence = &tte
+}
+
+// Evidence returns the value of the "evidence" field in the mutation.
+func (m *SuggestionMutation) Evidence() (r *types.ReplyTriageEvidence, exists bool) {
+	v := m.evidence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEvidence returns the old "evidence" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldEvidence(ctx context.Context) (v *types.ReplyTriageEvidence, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEvidence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEvidence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEvidence: %w", err)
+	}
+	return oldValue.Evidence, nil
+}
+
+// ClearEvidence clears the value of the "evidence" field.
+func (m *SuggestionMutation) ClearEvidence() {
+	m.evidence = nil
+	m.clearedFields[entsuggestion.FieldEvidence] = struct{}{}
+}
+
+// EvidenceCleared returns if the "evidence" field was cleared in this mutation.
+func (m *SuggestionMutation) EvidenceCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldEvidence]
+	return ok
+}
+
+// ResetEvidence resets all changes to the "evidence" field.
+func (m *SuggestionMutation) ResetEvidence() {
+	m.evidence = nil
+	delete(m.clearedFields, entsuggestion.FieldEvidence)
+}
+
+// SetPayload sets the "payload" field.
+func (m *SuggestionMutation) SetPayload(ttp *types.ReplyTriagePayload) {
+	m.payload = &ttp
+}
+
+// Payload returns the value of the "payload" field in the mutation.
+func (m *SuggestionMutation) Payload() (r *types.ReplyTriagePayload, exists bool) {
+	v := m.payload
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPayload returns the old "payload" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldPayload(ctx context.Context) (v *types.ReplyTriagePayload, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPayload is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPayload requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPayload: %w", err)
+	}
+	return oldValue.Payload, nil
+}
+
+// ResetPayload resets all changes to the "payload" field.
+func (m *SuggestionMutation) ResetPayload() {
+	m.payload = nil
+}
+
+// SetReviewStatus sets the "review_status" field.
+func (m *SuggestionMutation) SetReviewStatus(ts types.SuggestionStatus) {
+	m.review_status = &ts
+}
+
+// ReviewStatus returns the value of the "review_status" field in the mutation.
+func (m *SuggestionMutation) ReviewStatus() (r types.SuggestionStatus, exists bool) {
+	v := m.review_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReviewStatus returns the old "review_status" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldReviewStatus(ctx context.Context) (v types.SuggestionStatus, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReviewStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReviewStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReviewStatus: %w", err)
+	}
+	return oldValue.ReviewStatus, nil
+}
+
+// ResetReviewStatus resets all changes to the "review_status" field.
+func (m *SuggestionMutation) ResetReviewStatus() {
+	m.review_status = nil
+}
+
+// SetOverridePayload sets the "override_payload" field.
+func (m *SuggestionMutation) SetOverridePayload(ttp *types.ReplyTriagePayload) {
+	m.override_payload = &ttp
+}
+
+// OverridePayload returns the value of the "override_payload" field in the mutation.
+func (m *SuggestionMutation) OverridePayload() (r *types.ReplyTriagePayload, exists bool) {
+	v := m.override_payload
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOverridePayload returns the old "override_payload" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldOverridePayload(ctx context.Context) (v *types.ReplyTriagePayload, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOverridePayload is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOverridePayload requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOverridePayload: %w", err)
+	}
+	return oldValue.OverridePayload, nil
+}
+
+// ClearOverridePayload clears the value of the "override_payload" field.
+func (m *SuggestionMutation) ClearOverridePayload() {
+	m.override_payload = nil
+	m.clearedFields[entsuggestion.FieldOverridePayload] = struct{}{}
+}
+
+// OverridePayloadCleared returns if the "override_payload" field was cleared in this mutation.
+func (m *SuggestionMutation) OverridePayloadCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldOverridePayload]
+	return ok
+}
+
+// ResetOverridePayload resets all changes to the "override_payload" field.
+func (m *SuggestionMutation) ResetOverridePayload() {
+	m.override_payload = nil
+	delete(m.clearedFields, entsuggestion.FieldOverridePayload)
+}
+
+// SetReviewedBy sets the "reviewed_by" field.
+func (m *SuggestionMutation) SetReviewedBy(s string) {
+	m.reviewed_by = &s
+}
+
+// ReviewedBy returns the value of the "reviewed_by" field in the mutation.
+func (m *SuggestionMutation) ReviewedBy() (r string, exists bool) {
+	v := m.reviewed_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReviewedBy returns the old "reviewed_by" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldReviewedBy(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReviewedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReviewedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReviewedBy: %w", err)
+	}
+	return oldValue.ReviewedBy, nil
+}
+
+// ClearReviewedBy clears the value of the "reviewed_by" field.
+func (m *SuggestionMutation) ClearReviewedBy() {
+	m.reviewed_by = nil
+	m.clearedFields[entsuggestion.FieldReviewedBy] = struct{}{}
+}
+
+// ReviewedByCleared returns if the "reviewed_by" field was cleared in this mutation.
+func (m *SuggestionMutation) ReviewedByCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldReviewedBy]
+	return ok
+}
+
+// ResetReviewedBy resets all changes to the "reviewed_by" field.
+func (m *SuggestionMutation) ResetReviewedBy() {
+	m.reviewed_by = nil
+	delete(m.clearedFields, entsuggestion.FieldReviewedBy)
+}
+
+// SetReviewedAt sets the "reviewed_at" field.
+func (m *SuggestionMutation) SetReviewedAt(t time.Time) {
+	m.reviewed_at = &t
+}
+
+// ReviewedAt returns the value of the "reviewed_at" field in the mutation.
+func (m *SuggestionMutation) ReviewedAt() (r time.Time, exists bool) {
+	v := m.reviewed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReviewedAt returns the old "reviewed_at" field's value of the Suggestion entity.
+// If the Suggestion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SuggestionMutation) OldReviewedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReviewedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReviewedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReviewedAt: %w", err)
+	}
+	return oldValue.ReviewedAt, nil
+}
+
+// ClearReviewedAt clears the value of the "reviewed_at" field.
+func (m *SuggestionMutation) ClearReviewedAt() {
+	m.reviewed_at = nil
+	m.clearedFields[entsuggestion.FieldReviewedAt] = struct{}{}
+}
+
+// ReviewedAtCleared returns if the "reviewed_at" field was cleared in this mutation.
+func (m *SuggestionMutation) ReviewedAtCleared() bool {
+	_, ok := m.clearedFields[entsuggestion.FieldReviewedAt]
+	return ok
+}
+
+// ResetReviewedAt resets all changes to the "reviewed_at" field.
+func (m *SuggestionMutation) ResetReviewedAt() {
+	m.reviewed_at = nil
+	delete(m.clearedFields, entsuggestion.FieldReviewedAt)
+}
+
+// Where appends a list predicates to the SuggestionMutation builder.
+func (m *SuggestionMutation) Where(ps ...predicate.Suggestion) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SuggestionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SuggestionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Suggestion, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SuggestionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SuggestionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Suggestion).
+func (m *SuggestionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SuggestionMutation) Fields() []string {
+	fields := make([]string, 0, 19)
+	if m.tenant_id != nil {
+		fields = append(fields, entsuggestion.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, entsuggestion.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, entsuggestion.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, entsuggestion.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, entsuggestion.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, entsuggestion.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, entsuggestion.FieldEnvironmentID)
+	}
+	if m.entity_type != nil {
+		fields = append(fields, entsuggestion.FieldEntityType)
+	}
+	if m.entity_id != nil {
+		fields = append(fields, entsuggestion.FieldEntityID)
+	}
+	if m.source_email_log_id != nil {
+		fields = append(fields, entsuggestion.FieldSourceEmailLogID)
+	}
+	if m.suggestion_type != nil {
+		fields = append(fields, entsuggestion.FieldSuggestionType)
+	}
+	if m.source != nil {
+		fields = append(fields, entsuggestion.FieldSource)
+	}
+	if m.confidence != nil {
+		fields = append(fields, entsuggestion.FieldConfidence)
+	}
+	if m.evidence != nil {
+		fields = append(fields, entsuggestion.FieldEvidence)
+	}
+	if m.payload != nil {
+		fields = append(fields, entsuggestion.FieldPayload)
+	}
+	if m.review_status != nil {
+		fields = append(fields, entsuggestion.FieldReviewStatus)
+	}
+	if m.override_payload != nil {
+		fields = append(fields, entsuggestion.FieldOverridePayload)
+	}
+	if m.reviewed_by != nil {
+		fields = append(fields, entsuggestion.FieldReviewedBy)
+	}
+	if m.reviewed_at != nil {
+		fields = append(fields, entsuggestion.FieldReviewedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SuggestionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case entsuggestion.FieldTenantID:
+		return m.TenantID()
+	case entsuggestion.FieldStatus:
+		return m.Status()
+	case entsuggestion.FieldCreatedAt:
+		return m.CreatedAt()
+	case entsuggestion.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case entsuggestion.FieldCreatedBy:
+		return m.CreatedBy()
+	case entsuggestion.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case entsuggestion.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case entsuggestion.FieldEntityType:
+		return m.EntityType()
+	case entsuggestion.FieldEntityID:
+		return m.EntityID()
+	case entsuggestion.FieldSourceEmailLogID:
+		return m.SourceEmailLogID()
+	case entsuggestion.FieldSuggestionType:
+		return m.SuggestionType()
+	case entsuggestion.FieldSource:
+		return m.Source()
+	case entsuggestion.FieldConfidence:
+		return m.Confidence()
+	case entsuggestion.FieldEvidence:
+		return m.Evidence()
+	case entsuggestion.FieldPayload:
+		return m.Payload()
+	case entsuggestion.FieldReviewStatus:
+		return m.ReviewStatus()
+	case entsuggestion.FieldOverridePayload:
+		return m.OverridePayload()
+	case entsuggestion.FieldReviewedBy:
+		return m.ReviewedBy()
+	case entsuggestion.FieldReviewedAt:
+		return m.ReviewedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SuggestionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case entsuggestion.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case entsuggestion.FieldStatus:
+		return m.OldStatus(ctx)
+	case entsuggestion.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case entsuggestion.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case entsuggestion.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case entsuggestion.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case entsuggestion.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case entsuggestion.FieldEntityType:
+		return m.OldEntityType(ctx)
+	case entsuggestion.FieldEntityID:
+		return m.OldEntityID(ctx)
+	case entsuggestion.FieldSourceEmailLogID:
+		return m.OldSourceEmailLogID(ctx)
+	case entsuggestion.FieldSuggestionType:
+		return m.OldSuggestionType(ctx)
+	case entsuggestion.FieldSource:
+		return m.OldSource(ctx)
+	case entsuggestion.FieldConfidence:
+		return m.OldConfidence(ctx)
+	case entsuggestion.FieldEvidence:
+		return m.OldEvidence(ctx)
+	case entsuggestion.FieldPayload:
+		return m.OldPayload(ctx)
+	case entsuggestion.FieldReviewStatus:
+		return m.OldReviewStatus(ctx)
+	case entsuggestion.FieldOverridePayload:
+		return m.OldOverridePayload(ctx)
+	case entsuggestion.FieldReviewedBy:
+		return m.OldReviewedBy(ctx)
+	case entsuggestion.FieldReviewedAt:
+		return m.OldReviewedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown Suggestion field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SuggestionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case entsuggestion.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case entsuggestion.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case entsuggestion.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case entsuggestion.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case entsuggestion.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case entsuggestion.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case entsuggestion.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case entsuggestion.FieldEntityType:
+		v, ok := value.(types.SystemEntityType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityType(v)
+		return nil
+	case entsuggestion.FieldEntityID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityID(v)
+		return nil
+	case entsuggestion.FieldSourceEmailLogID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceEmailLogID(v)
+		return nil
+	case entsuggestion.FieldSuggestionType:
+		v, ok := value.(types.SuggestionType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSuggestionType(v)
+		return nil
+	case entsuggestion.FieldSource:
+		v, ok := value.(types.SuggestionSource)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case entsuggestion.FieldConfidence:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfidence(v)
+		return nil
+	case entsuggestion.FieldEvidence:
+		v, ok := value.(*types.ReplyTriageEvidence)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEvidence(v)
+		return nil
+	case entsuggestion.FieldPayload:
+		v, ok := value.(*types.ReplyTriagePayload)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPayload(v)
+		return nil
+	case entsuggestion.FieldReviewStatus:
+		v, ok := value.(types.SuggestionStatus)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReviewStatus(v)
+		return nil
+	case entsuggestion.FieldOverridePayload:
+		v, ok := value.(*types.ReplyTriagePayload)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOverridePayload(v)
+		return nil
+	case entsuggestion.FieldReviewedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReviewedBy(v)
+		return nil
+	case entsuggestion.FieldReviewedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReviewedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Suggestion field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SuggestionMutation) AddedFields() []string {
+	var fields []string
+	if m.addconfidence != nil {
+		fields = append(fields, entsuggestion.FieldConfidence)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SuggestionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case entsuggestion.FieldConfidence:
+		return m.AddedConfidence()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SuggestionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case entsuggestion.FieldConfidence:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddConfidence(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Suggestion numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SuggestionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(entsuggestion.FieldCreatedBy) {
+		fields = append(fields, entsuggestion.FieldCreatedBy)
+	}
+	if m.FieldCleared(entsuggestion.FieldUpdatedBy) {
+		fields = append(fields, entsuggestion.FieldUpdatedBy)
+	}
+	if m.FieldCleared(entsuggestion.FieldEnvironmentID) {
+		fields = append(fields, entsuggestion.FieldEnvironmentID)
+	}
+	if m.FieldCleared(entsuggestion.FieldSourceEmailLogID) {
+		fields = append(fields, entsuggestion.FieldSourceEmailLogID)
+	}
+	if m.FieldCleared(entsuggestion.FieldEvidence) {
+		fields = append(fields, entsuggestion.FieldEvidence)
+	}
+	if m.FieldCleared(entsuggestion.FieldOverridePayload) {
+		fields = append(fields, entsuggestion.FieldOverridePayload)
+	}
+	if m.FieldCleared(entsuggestion.FieldReviewedBy) {
+		fields = append(fields, entsuggestion.FieldReviewedBy)
+	}
+	if m.FieldCleared(entsuggestion.FieldReviewedAt) {
+		fields = append(fields, entsuggestion.FieldReviewedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SuggestionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SuggestionMutation) ClearField(name string) error {
+	switch name {
+	case entsuggestion.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case entsuggestion.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case entsuggestion.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case entsuggestion.FieldSourceEmailLogID:
+		m.ClearSourceEmailLogID()
+		return nil
+	case entsuggestion.FieldEvidence:
+		m.ClearEvidence()
+		return nil
+	case entsuggestion.FieldOverridePayload:
+		m.ClearOverridePayload()
+		return nil
+	case entsuggestion.FieldReviewedBy:
+		m.ClearReviewedBy()
+		return nil
+	case entsuggestion.FieldReviewedAt:
+		m.ClearReviewedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown Suggestion nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SuggestionMutation) ResetField(name string) error {
+	switch name {
+	case entsuggestion.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case entsuggestion.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case entsuggestion.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case entsuggestion.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case entsuggestion.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case entsuggestion.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case entsuggestion.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case entsuggestion.FieldEntityType:
+		m.ResetEntityType()
+		return nil
+	case entsuggestion.FieldEntityID:
+		m.ResetEntityID()
+		return nil
+	case entsuggestion.FieldSourceEmailLogID:
+		m.ResetSourceEmailLogID()
+		return nil
+	case entsuggestion.FieldSuggestionType:
+		m.ResetSuggestionType()
+		return nil
+	case entsuggestion.FieldSource:
+		m.ResetSource()
+		return nil
+	case entsuggestion.FieldConfidence:
+		m.ResetConfidence()
+		return nil
+	case entsuggestion.FieldEvidence:
+		m.ResetEvidence()
+		return nil
+	case entsuggestion.FieldPayload:
+		m.ResetPayload()
+		return nil
+	case entsuggestion.FieldReviewStatus:
+		m.ResetReviewStatus()
+		return nil
+	case entsuggestion.FieldOverridePayload:
+		m.ResetOverridePayload()
+		return nil
+	case entsuggestion.FieldReviewedBy:
+		m.ResetReviewedBy()
+		return nil
+	case entsuggestion.FieldReviewedAt:
+		m.ResetReviewedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown Suggestion field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SuggestionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SuggestionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SuggestionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SuggestionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SuggestionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SuggestionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SuggestionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown Suggestion unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SuggestionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown Suggestion edge %s", name)
 }
 
 // SystemEventMutation represents an operation that mutates the SystemEvent nodes in the graph.

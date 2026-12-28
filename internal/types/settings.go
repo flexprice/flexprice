@@ -919,7 +919,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyCollectionsConfig: {
 			Key:          SettingKeyCollectionsConfig,
-			DefaultValue: map[string]interface{}{"enabled": false},
+			DefaultValue: map[string]interface{}{"enabled": false, "ai_reply_triage_enabled": false, "promise_grace_days": 1},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
 		SettingKeyTransactionsConfig: {
@@ -1334,12 +1334,23 @@ func (c RevenueRecognitionConfig) Validate() error {
 }
 
 // CollectionsConfig turns Collections on for an environment. Turning it on needs emails to be enabled there,
-// which the settings service checks because it needs the email setting.
+// which the settings service checks because it needs the email setting. AIReplyTriageEnabled has Ferry read customer
+// replies; PromiseGraceDays is how many days past a promised date a promise still holds reminders back.
 type CollectionsConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled              bool `json:"enabled"`
+	AIReplyTriageEnabled bool `json:"ai_reply_triage_enabled"`
+	PromiseGraceDays     int  `json:"promise_grace_days"`
 }
 
+// maxPromiseGraceDays bounds promise_grace_days; a longer grace is a new promise, not a grace.
+const maxPromiseGraceDays = 60
+
 func (c CollectionsConfig) Validate() error {
+	if c.PromiseGraceDays < 0 || c.PromiseGraceDays > maxPromiseGraceDays {
+		return ierr.NewError("invalid promise_grace_days").
+			WithHintf("promise_grace_days must be between 0 and %d", maxPromiseGraceDays).
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 

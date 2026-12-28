@@ -95,6 +95,7 @@ type Configuration struct {
 	OpenAI                 OpenAIConfig                 `mapstructure:"openai" validate:"omitempty"`
 	Reducto                ReductoConfig                `mapstructure:"reducto" validate:"omitempty"`
 	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
+	ReplyTriage            ReplyTriageConfig            `mapstructure:"reply_triage" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
 	Onboarding             OnboardingConfig             `mapstructure:"onboarding" validate:"omitempty"`
 	ChatSupport            ChatSupportConfig            `mapstructure:"chat_support" validate:"omitempty"`
@@ -185,6 +186,12 @@ type CustomerMatchConfig struct {
 	TimeoutSeconds    int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 	ExistingThreshold int    `mapstructure:"existing_threshold" validate:"omitempty"`
 	PossibleThreshold int    `mapstructure:"possible_threshold" validate:"omitempty"`
+}
+
+// ReplyTriageConfig sets the model that reads dunning replies; an empty model uses the provider's default.
+type ReplyTriageConfig struct {
+	Model          string `mapstructure:"model" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 }
 
 type CacheConfig struct {

@@ -99,6 +99,8 @@ func (s *CreditNoteServiceSuite) setupService() {
 		// A credit note that settles an invoice closes its dunning threads.
 		EmailLogRepo:    s.GetStores().EmailLogRepo,
 		EmailThreadRepo: s.GetStores().EmailThreadRepo,
+		// It resolves the invoice's promises too.
+		PromiseRepo: s.GetStores().PromiseRepo,
 	})
 }
 

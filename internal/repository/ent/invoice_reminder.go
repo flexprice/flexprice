@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/ent/invoicereminder"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
+	domainEmailLog "github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -56,7 +57,8 @@ LEFT JOIN (
 ) cs ON cs.entity_id = i.id`
 
 // conversationColumnsSQL is what both conversation joins aggregate over threads t. A customer reply is an inbound
-// message not from the thread's mailbox, as the service's recomputeReplyState counts it: an unconfirmed mailbox copy is stored inbound.
+// message not from the thread's mailbox (an unconfirmed mailbox copy is stored inbound) nor an auto-reply, as the
+// service's recomputeReplyState counts it.
 const conversationColumnsSQL = `count(m.id) FILTER (WHERE ` + customerReplySQL + `) AS reply_count,
          max(m.sent_at) FILTER (WHERE ` + customerReplySQL + `) AS last_reply_at,
          (array_agg(t.awaiting_reply ORDER BY t.last_exchange_at DESC, t.id DESC)
@@ -66,7 +68,8 @@ const conversationColumnsSQL = `count(m.id) FILTER (WHERE ` + customerReplySQL +
   LEFT JOIN email_logs m
     ON m.email_thread_id = t.id AND m.tenant_id = t.tenant_id AND m.environment_id = t.environment_id AND m.status = $3`
 
-const customerReplySQL = `m.direction = 'inbound' AND lower(m.from_address) IS DISTINCT FROM lower(c.metadata->>'email_address')`
+const customerReplySQL = `m.direction = 'inbound' AND lower(m.from_address) IS DISTINCT FROM lower(c.metadata->>'email_address')
+         AND m.metadata->>'` + domainEmailLog.MetaAutoReply + `' IS DISTINCT FROM 'true'`
 
 // boardSummarySQL totals every board column in one pass.
 // $4 as of, $5 start of the paid window, $6 currency, $7 search pattern, $8 date range start (NULL: none),

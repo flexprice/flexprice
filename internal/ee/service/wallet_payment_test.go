@@ -66,6 +66,7 @@ func (s *WalletPaymentServiceSuite) setupService() {
 		CustomerRepo:        s.GetStores().CustomerRepo,
 		InvoiceRepo:         s.GetStores().InvoiceRepo,
 		EmailThreadRepo:     s.GetStores().EmailThreadRepo,
+		PromiseRepo:         s.GetStores().PromiseRepo,
 		EntitlementRepo:     s.GetStores().EntitlementRepo,
 		EnvironmentRepo:     s.GetStores().EnvironmentRepo,
 		FeatureRepo:         s.GetStores().FeatureRepo,

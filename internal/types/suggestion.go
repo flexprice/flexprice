@@ -9,13 +9,15 @@ type SuggestionType string
 const (
 	SuggestionTypeCustomer SuggestionType = "customer"
 	SuggestionTypeInvoice  SuggestionType = "invoice"
+	// SuggestionTypeReplyTriage reads a customer's reply in a dunning thread; it is stored in the suggestions table.
+	SuggestionTypeReplyTriage SuggestionType = "reply_triage"
 )
 
 func (t SuggestionType) Validate() error {
 	if t == "" {
-		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is customer or invoice").Mark(ierr.ErrValidation)
+		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is customer, invoice or reply_triage").Mark(ierr.ErrValidation)
 	}
-	return validateEnum("suggestion_type", t, []SuggestionType{SuggestionTypeCustomer, SuggestionTypeInvoice})
+	return validateEnum("suggestion_type", t, []SuggestionType{SuggestionTypeCustomer, SuggestionTypeInvoice, SuggestionTypeReplyTriage})
 }
 
 type SuggestionSource string

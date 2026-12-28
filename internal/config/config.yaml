@@ -670,6 +670,10 @@ openrouter:
   zdr: true
   data_collection: "deny" # "allow" only for free models in local testing: they log prompts
 
+reply_triage:
+  model: "openai/gpt-4.1-mini"
+  timeout_seconds: 25
+
 customer_match:
   enabled: true
   model: "openai/gpt-4.1-mini"

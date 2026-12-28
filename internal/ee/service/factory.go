@@ -47,6 +47,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
+	"github.com/flexprice/flexprice/internal/domain/promise"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -55,6 +56,7 @@ import (
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/domain/task"
 	taxrate "github.com/flexprice/flexprice/internal/domain/tax"
 	taxapplied "github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -189,6 +191,8 @@ type ServiceParams struct {
 	RevenueRecognitionService    revrecsvc.RevenueRecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
+	SuggestionRepo               suggestion.Repository
+	PromiseRepo                  promise.Repository
 	CollectionsRepo              collections.CollectionsRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
@@ -341,6 +345,8 @@ func NewServiceParams(
 	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
+	suggestionRepo suggestion.Repository,
+	promiseRepo promise.Repository,
 	collectionsRepo collections.CollectionsRepository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
@@ -453,6 +459,8 @@ func NewServiceParams(
 		RevenueRecognitionService:    revenueRecognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
+		SuggestionRepo:               suggestionRepo,
+		PromiseRepo:                  promiseRepo,
 		CollectionsRepo:              collectionsRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,

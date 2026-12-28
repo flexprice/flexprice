@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/textproto"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -140,6 +141,23 @@ type Message struct {
 	Snippet  string    `json:"snippet"`
 	// Folders are the message's folder (Microsoft, IMAP) or label (Google) ids; Google's sent label is "SENT".
 	Folders []string `json:"folders"`
+	// Headers are set only on reads that ask for them (GetMessage, ListThreadMessagesPage); webhooks leave them nil.
+	Headers []Header `json:"headers"`
+}
+
+// Header is one RFC 5322 header of a message.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// MIMEHeader returns the message's headers keyed canonically, so lookups ignore case.
+func (m *Message) MIMEHeader() textproto.MIMEHeader {
+	h := make(textproto.MIMEHeader, len(m.Headers))
+	for _, x := range m.Headers {
+		h.Add(x.Name, x.Value)
+	}
+	return h
 }
 
 // InFolders reports whether the message is filed in any of the folder ids.
@@ -340,12 +358,12 @@ func (c *Client) Send(ctx context.Context, grantID string, msg emailtypes.Outbou
 	return emailtypes.SendResult{ProviderMessageID: result.Data.ID, ProviderThreadID: result.Data.ThreadID}, nil
 }
 
-// GetMessage reads one message of a grant, used when a webhook only carries a truncated message.
+// GetMessage reads one message of a grant with its headers, used when a webhook carries a truncated message or none.
 func (c *Client) GetMessage(ctx context.Context, grantID, messageID string) (*Message, error) {
 	var result struct {
 		Data Message `json:"data"`
 	}
-	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID)
+	path := "/v3/grants/" + url.PathEscape(grantID) + "/messages/" + url.PathEscape(messageID) + "?fields=include_headers"
 	if err := c.do(ctx, http.MethodGet, path, nil, nil, &result); err != nil {
 		return nil, err
 	}
@@ -360,7 +378,7 @@ type ThreadPage struct {
 
 // ListThreadMessagesPage reads one page of a grant's thread from pageToken; an empty token reads the first page.
 func (c *Client) ListThreadMessagesPage(ctx context.Context, grantID, threadID, pageToken string) (*ThreadPage, error) {
-	query := url.Values{"thread_id": {threadID}, "limit": {"50"}}
+	query := url.Values{"thread_id": {threadID}, "limit": {"50"}, "fields": {"include_headers"}}
 	if pageToken != "" {
 		query.Set("page_token", pageToken)
 	}

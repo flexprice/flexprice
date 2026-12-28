@@ -13,8 +13,8 @@ import (
 )
 
 // Customer replies are read here from the thread, email log and connection repositories' List calls. A customer
-// reply is a live inbound message of a live invoice thread that does not claim the thread's mailbox as sender: an
-// unconfirmed copy of the mailbox's own message is stored inbound.
+// reply is a live inbound message of a live invoice thread that does not claim the thread's mailbox as sender (an
+// unconfirmed copy of the mailbox's own message is stored inbound) and is not an auto-reply.
 
 // listInvoiceThreadRows returns the live threads of the invoices, without their messages.
 func listInvoiceThreadRows(ctx context.Context, p ServiceParams, invoiceIDs []string) ([]*emailthread.EmailThread, error) {
@@ -64,6 +64,7 @@ func listCustomerReplies(ctx context.Context, p ServiceParams, threads []*emailt
 	}
 	filter := threadLogFilter(lo.Map(threads, func(t *emailthread.EmailThread, _ int) string { return t.ID })...)
 	filter.AllDirections, filter.AnyStatus, filter.Direction = false, false, types.EmailDirectionInbound
+	filter.MetadataNotTrue = []string{emaillog.MetaAutoReply}
 	logs, err := p.EmailLogRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err

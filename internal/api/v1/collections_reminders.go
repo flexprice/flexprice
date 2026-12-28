@@ -139,6 +139,70 @@ func (h *ReminderHandler) ReplyToReminderThread(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// TriageReminderReply godoc
+// @Summary Settle a reading of a customer reply
+// @ID triageReminderReply
+// @Description Use when an operator accepts, edits, rejects or changes the intent of Ferry's reading of a customer reply on an overdue invoice. Accepting or editing a promise_to_pay records the promise (one per tranche), supersedes the invoice's older open promises and holds its pending reminder. With send_reply the settled draft is sent into the reply's thread (or thread_id) after the decision is saved, keyed by the suggestion id so a retry sends it once. 409 when the reading was already settled.
+// @Tags Collections
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Invoice ID"
+// @Param request body dto.TriageReplyRequest true "Decision"
+// @Success 200 {object} dto.TriageReplyResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Collections is not enabled for this environment"
+// @Failure 404 {object} ierr.ErrorResponse "Suggestion not found"
+// @Failure 409 {object} ierr.ErrorResponse "The reading was already settled"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/reminders/{id}/triage [post]
+func (h *ReminderHandler) TriageReminderReply(c *gin.Context) {
+	var req dto.TriageReplyRequest
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.service.TriageReply(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// UpdateCollectionsPromise godoc
+// @Summary Date, move or cancel a promise to pay
+// @ID updateCollectionsPromise
+// @Description Use when a customer's promise to pay needs a date (setting promised_date activates it), moves to another date (the old promise is superseded by a new one, which is returned), or is cancelled (cancel=true; the reminder it held is released when no other promise holds the invoice). 409 when the promise is no longer open.
+// @Tags Collections
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Promise ID"
+// @Param request body dto.UpdatePromiseRequest true "New date or cancel"
+// @Success 200 {object} dto.PromiseResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} ierr.ErrorResponse "Collections is not enabled for this environment"
+// @Failure 404 {object} ierr.ErrorResponse "Promise not found"
+// @Failure 409 {object} ierr.ErrorResponse "The promise is no longer open"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /collections/promises/{id} [patch]
+func (h *ReminderHandler) UpdateCollectionsPromise(c *gin.Context) {
+	var req dto.UpdatePromiseRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid request").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.service.UpdatePromise(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 // ListEmailSenders godoc
 // @Summary List connected email senders
 // @ID listEmailSenders

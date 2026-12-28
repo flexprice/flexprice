@@ -168,6 +168,10 @@ const (
 	UUID_PREFIX_EMAIL_LOG = "email"
 	// UUIDPrefixEmailThread prefixes dunning email thread ids.
 	UUIDPrefixEmailThread = "ethr"
+	// UUIDPrefixSuggestion prefixes stored suggestions, such as a reply triage.
+	UUIDPrefixSuggestion = "sugg"
+	// UUIDPrefixPromise prefixes a customer's promise to pay an invoice.
+	UUIDPrefixPromise = "prom"
 
 	// Temporal workflow prefixes
 	UUID_PREFIX_WORKFLOW = "wf"

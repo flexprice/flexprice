@@ -47,6 +47,8 @@ type recoveryFixture struct {
 	tokens []string
 	// revokes counts the grant revocations Nylas received.
 	revokes int
+	// served are messages the fake serves by id, with their headers, as GetMessage reads them.
+	served map[string]nylas.Message
 }
 
 const (
@@ -57,7 +59,8 @@ const (
 func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	t.Helper()
 	raw, db, log := realPostgres(t)
-	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn")}
+	f := &recoveryFixture{raw: raw, tenantID: types.GenerateUUIDWithPrefix("tenant"), connID: types.GenerateUUIDWithPrefix("conn"),
+		served: map[string]nylas.Message{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v3/grants/" + recoveryGrant + "/messages/msg-out":
@@ -71,8 +74,9 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 				http.Error(w, `{"error":{"type":"internal","message":"down"}}`, http.StatusInternalServerError)
 				return
 			}
+			// Listed with include_headers, as the client asks: every message carries its (here empty) headers.
 			if f.pages == nil {
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": f.thread})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": withHeaders(f.thread)})
 				return
 			}
 			token := r.URL.Query().Get("page_token")
@@ -85,7 +89,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 			if page+1 < len(f.pages) {
 				next = "p" + strconv.Itoa(page+1)
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": f.pages[page], "next_cursor": next})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": withHeaders(f.pages[page]), "next_cursor": next})
 		case "/v3/connect/token":
 			_ = json.NewEncoder(w).Encode(map[string]any{"grant_id": recoveryGrant})
 		case "/v3/grants/" + recoveryGrant:
@@ -95,6 +99,10 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"email": "ar@flex.test", "name": "AR"}})
 		default:
+			if m, ok := f.served[strings.TrimPrefix(r.URL.Path, "/v3/grants/"+recoveryGrant+"/messages/")]; ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": m})
+				return
+			}
 			http.NotFound(w, r)
 		}
 	}))
@@ -123,7 +131,8 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 	f.svc = &reminderService{ServiceParams: ServiceParams{
 		DB: db, Logger: log, Config: cfg, EncryptionService: enc, ConnectionRepo: conns, EmailLogRepo: entrepo.NewEmailLogRepository(db, log),
 		EmailThreadRepo: entrepo.NewEmailThreadRepository(db, log), InvoiceRepo: invoices,
-		SettingsRepo: testutil.NewInMemorySettingsStore(),
+		SuggestionRepo: entrepo.NewSuggestionRepository(db, log), PromiseRepo: entrepo.NewPromiseRepository(db, log),
+		SettingsRepo: testutil.NewInMemorySettingsStore(), CustomerRepo: testutil.NewInMemoryCustomerStore(),
 	}}
 	meta, err := json.Marshal(map[string]string{"grant_hash": enc.Hash(recoveryGrant), "email_address": "ar@flex.test"})
 	require.NoError(t, err)
@@ -131,11 +140,22 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 		VALUES ($1, $2, $3, 'AR mailbox', 'nylas', $4, now(), now())`, f.connID, f.tenantID, recoveryEnv, string(meta))
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"email_threads", "email_logs", "connections"} {
+		for _, table := range []string{"email_threads", "email_logs", "connections", "suggestions", "promises"} {
 			_, _ = raw.Exec(`DELETE FROM `+table+` WHERE tenant_id = $1`, f.tenantID)
 		}
 	})
 	return f
+}
+
+func withHeaders(msgs []nylas.Message) []nylas.Message {
+	out := make([]nylas.Message, len(msgs))
+	for i, m := range msgs {
+		if m.Headers == nil {
+			m.Headers = []nylas.Header{}
+		}
+		out[i] = m
+	}
+	return out
 }
 
 // Keys emailLog stores in their columns rather than in the metadata.
@@ -172,7 +192,7 @@ func (f *recoveryFixture) reply(threadID string) *nylas.Message {
 	return &nylas.Message{
 		ID: types.GenerateUUIDWithPrefix("msg"), GrantID: recoveryGrant, ThreadID: threadID, Subject: "Re: Invoice INV-1 is past due",
 		From: []nylas.Address{{Email: "ap@acme.test"}}, To: []nylas.Address{{Email: "ar@flex.test"}},
-		Body: "We will pay on Friday.", Date: time.Now().Unix(),
+		Body: "We will pay on Friday.", Date: time.Now().Unix(), Headers: []nylas.Header{},
 	}
 }
 

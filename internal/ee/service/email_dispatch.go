@@ -56,6 +56,8 @@ func (s *emailNotificationService) DispatchEmails(ctx context.Context) (*EmailDi
 	(&reminderService{ServiceParams: s.ServiceParams}).reconcileMarkedMailboxEmails(ctx)
 	// Console replies whose request stopped mid-send; none for most runs.
 	(&reminderService{ServiceParams: s.ServiceParams}).settleStalledConsoleReplies(ctx)
+	// Promises past their grace, so the reminders they held are queued again; none for most runs.
+	(&reminderService{ServiceParams: s.ServiceParams}).sweepBrokenPromises(ctx)
 	if !s.Config.Email.IsProviderConfigured() {
 		return res, nil
 	}

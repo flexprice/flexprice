@@ -9,6 +9,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+	"github.com/flexprice/flexprice/internal/email/autoreply"
 	"github.com/flexprice/flexprice/internal/email/nylas"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -90,7 +92,9 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 		return err
 	}
 	grantID := msg.GrantID
-	if truncated || msg.Body == "" {
+	// Webhooks carry no headers, so a message from anyone but the mailbox is read once more for the auto-reply check.
+	fromOther := len(msg.From) == 0 || !strings.EqualFold(msg.From[0].Email, match.MailboxAddress)
+	if truncated || msg.Body == "" || (fromOther && msg.Headers == nil) {
 		if msg, err = client.GetMessage(ctx, grantID, msg.ID); err != nil {
 			return err
 		}
@@ -105,37 +109,53 @@ func (s *reminderService) recordNylasMessage(ctx context.Context, msg *nylas.Mes
 	}
 
 	row := nylasMessageRow(match, inv.CustomerID, msg)
-	// From names the mailbox for the merchant's own messages, but anyone can forge it. Only a message the provider
-	// filed as sent is the merchant's: it is outbound and answers the customer. Until then it is stored inbound and leaves
-	// the reply state alone, so the console never shows a forged message as the merchant's.
 	fromMailbox := row.FromAddress != "" && strings.EqualFold(row.FromAddress, match.MailboxAddress)
-	if fromMailbox {
-		sent, err := client.IsSent(ctx, msg)
-		if err != nil {
-			return err
-		}
-		if sent {
-			asMailboxMessage(row, match.MailboxAddress)
-		}
+	if err := s.classifyNylasRow(ctx, client, msg, row, match, fromMailbox); err != nil {
+		return err
 	}
-	if fromMailbox && row.Direction == types.EmailDirectionInbound {
-		s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
-	}
-	recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
+	id, recorded, err := s.storeNylasMessage(ctx, row, grantID, match.MailboxAddress)
 	if err != nil {
 		return err
 	}
 	if recorded {
 		s.Logger.Info(ctx, "dunning email recorded", "thread_id", match.ThreadID, "direction", row.Direction)
 	}
+	// Started after the commit, and again on a redelivery: a failed start is retried by Nylas, a started one is kept.
+	if id != "" && !fromMailbox && !row.IsAutoReply() {
+		return startReplyTriage(ctx, s.ServiceParams, id)
+	}
+	return nil
+}
+
+// classifyNylasRow settles who wrote row. From names the mailbox for the merchant's own messages, but anyone can
+// forge it: only a message the provider filed as sent is the merchant's. Until then it is stored inbound and leaves
+// the reply state alone. Anyone else's message is checked for an auto-reply.
+func (s *reminderService) classifyNylasRow(ctx context.Context, client *nylas.Client, msg *nylas.Message, row *emaillog.EmailLog,
+	match *grantThreadMatch, fromMailbox bool) error {
+	if !fromMailbox {
+		if autoreply.Detect(msg.MIMEHeader(), msg.Subject) {
+			row.Metadata[emaillog.MetaAutoReply] = "true"
+		}
+		return nil
+	}
+	sent, err := client.IsSent(ctx, msg)
+	if err != nil {
+		return err
+	}
+	if sent {
+		asMailboxMessage(row, match.MailboxAddress)
+		return nil
+	}
+	s.Logger.Info(ctx, "message claims the mailbox as sender but is not in its Sent folder", "thread_id", match.ThreadID)
 	return nil
 }
 
 // storeNylasMessage records the message, read with grantID, in its thread and recomputes the thread's reply state. It
-// reports whether the message was new to the thread or newly known as sent. A message of a grant the mailbox no longer
-// holds is skipped: the share lock keeps the mailbox from changing until the message is stored.
-func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (bool, error) {
-	recorded := false
+// returns the thread's row for the message ("" when skipped) and whether the message was new to the thread or newly
+// known as sent. A message of a grant the mailbox no longer holds is skipped: the share lock keeps the mailbox from
+// changing until the message is stored.
+func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.EmailLog, grantID, mailbox string) (string, bool, error) {
+	recorded, stored := false, ""
 	threadID, providerMessageID, sentAt := lo.FromPtr(row.EmailThreadID), lo.FromPtr(row.ProviderMessageID), lo.FromPtr(row.SentAt)
 	outbound := row.Direction == types.EmailDirectionOutbound
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
@@ -154,7 +174,7 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if err != nil {
 			return err
 		}
-		recorded = isNew
+		recorded, stored = isNew, id
 		if isNew {
 			if err := touchThread(txCtx, s.ServiceParams, threadID, sentAt); err != nil {
 				return err
@@ -177,9 +197,15 @@ func (s *reminderService) storeNylasMessage(ctx context.Context, row *emaillog.E
 		if !recorded {
 			return nil
 		}
+		if err := s.recordAutoReplySuggestion(txCtx, row, id); err != nil {
+			return err
+		}
 		return s.applyMessageReplyState(txCtx, row, id, mailbox)
 	})
-	return recorded, err
+	if err != nil {
+		return "", false, err
+	}
+	return stored, recorded, nil
 }
 
 // applyMessageReplyState recomputes the thread's reply state for a message newly recorded as id, under the invoice's
@@ -200,6 +226,30 @@ func (s *reminderService) applyMessageReplyState(ctx context.Context, row *email
 		}
 	}
 	return recomputeReplyState(ctx, s.ServiceParams, threadID, mailbox)
+}
+
+// recordAutoReplySuggestion settles an auto-reply recorded as id with a rules suggestion, so it never waits for a
+// person or reaches Ferry. It runs only for a message new to its thread under the conversation lock, so a redelivery
+// writes nothing; the unique (source message, type) index backs that.
+func (s *reminderService) recordAutoReplySuggestion(ctx context.Context, row *emaillog.EmailLog, id string) error {
+	if row.Direction != types.EmailDirectionInbound || !row.IsAutoReply() {
+		return nil
+	}
+	return s.SuggestionRepo.Create(ctx, &suggestion.StoredSuggestion{
+		ID:               types.GenerateUUIDWithPrefix(types.UUIDPrefixSuggestion),
+		EnvironmentID:    types.GetEnvironmentID(ctx),
+		EntityType:       types.SystemEntityTypeInvoice,
+		EntityID:         row.EntityID,
+		SourceEmailLogID: lo.ToPtr(id),
+		SuggestionType:   types.SuggestionTypeReplyTriage,
+		Source:           types.SuggestionSourceRules,
+		Confidence:       100,
+		Evidence:         &types.ReplyTriageEvidence{Reason: "rfc3834", QuoteStart: -1, QuoteEnd: -1, QuoteStartUTF16: -1, QuoteEndUTF16: -1},
+		Payload: types.ReplyTriagePayload{Intent: types.ReplyIntentAutoReply, SuggestedAction: types.ReplyIntentAutoReply.SuggestedAction(),
+			Extracted: types.ReplyTriageExtracted{Tranches: []types.PromiseTranche{}}},
+		ReviewStatus: types.SuggestionStatusAutoApplied,
+		BaseModel:    types.GetDefaultBaseModel(ctx),
+	})
 }
 
 // nylasMessageRow is a provider message as its dunning thread stores it: the customer's, until shown otherwise.
@@ -240,6 +290,7 @@ func nylasMessageRow(match *grantThreadMatch, customerID string, msg *nylas.Mess
 		ConnectionID:      lo.ToPtr(match.ConnectionID),
 		FromName:          lo.EmptyableToPtr(fromName),
 		BodyText:          lo.EmptyableToPtr(reply),
+		Metadata:          types.Metadata{},
 	}
 }
 

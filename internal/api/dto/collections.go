@@ -203,6 +203,17 @@ type CollectionsItem struct {
 	ReminderStatusReason string               `json:"reminder_status_reason,omitempty"`
 	ReplyCount           int                  `json:"reply_count,omitempty"`
 	LastReplyAt          *time.Time           `json:"last_reply_at,omitempty"`
+	ReplyTriageFields
+}
+
+// ReplyTriageFields is the reply triage an invoice shows on its board card and reminder row.
+type ReplyTriageFields struct {
+	// ReplyIntent is the settled intent of the latest reading of the newest customer reply still awaiting an answer.
+	ReplyIntent *types.ReplyTriageIntent `json:"reply_intent,omitempty"`
+	// TriagePending is true while a reading of the invoice's replies waits for review.
+	TriagePending bool `json:"triage_pending"`
+	// Promise is the invoice's current open promise to pay.
+	Promise *PromiseSummary `json:"promise,omitempty"`
 }
 
 // CollectionsBoardColumn is one board column with whole-column count and totals and a capped card list.
@@ -278,6 +289,9 @@ type InvoiceReminderResponse struct {
 	// CreatedAt and UpdatedAt are omitted until a person acts on the reminder.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	ReplyTriageFields
+	// Promises are the invoice's open promises and its latest closed one; only GET /collections/reminders/{id} returns them.
+	Promises *[]PromiseResponse `json:"promises,omitempty"`
 }
 
 // ReminderEmailExtras is what a reminder email carries besides its text.
@@ -337,6 +351,10 @@ type EmailMessageResponse struct {
 	SentAt      *time.Time `json:"sent_at,omitempty"`
 	// Attachments names the files the email carried, such as the invoice PDF.
 	Attachments []string `json:"attachments,omitempty"`
+	// AutoReply marks a machine-sent message (out of office, bounce): shown, but never counted as a reply.
+	AutoReply bool `json:"auto_reply"`
+	// Suggestion is the latest reading of an inbound message; absent until it is read.
+	Suggestion *SuggestionResponse `json:"suggestion,omitempty"`
 }
 
 // ListRemindersRequest filters the reminder draft list; every field is optional.

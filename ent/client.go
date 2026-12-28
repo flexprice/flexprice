@@ -76,6 +76,7 @@ import (
 	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/priceunit"
 	"github.com/flexprice/flexprice/ent/product"
+	"github.com/flexprice/flexprice/ent/promise"
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/revenuefact"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -86,6 +87,7 @@ import (
 	"github.com/flexprice/flexprice/ent/subscriptionpause"
 	"github.com/flexprice/flexprice/ent/subscriptionphase"
 	"github.com/flexprice/flexprice/ent/subscriptionschedule"
+	entsuggestion "github.com/flexprice/flexprice/ent/suggestion"
 	"github.com/flexprice/flexprice/ent/systemevent"
 	"github.com/flexprice/flexprice/ent/task"
 	"github.com/flexprice/flexprice/ent/taxapplied"
@@ -231,6 +233,8 @@ type Client struct {
 	PriceUnit *PriceUnitClient
 	// Product is the client for interacting with the Product builders.
 	Product *ProductClient
+	// Promise is the client for interacting with the Promise builders.
+	Promise *PromiseClient
 	// Refund is the client for interacting with the Refund builders.
 	Refund *RefundClient
 	// RevenueFact is the client for interacting with the RevenueFact builders.
@@ -251,6 +255,8 @@ type Client struct {
 	SubscriptionPhase *SubscriptionPhaseClient
 	// SubscriptionSchedule is the client for interacting with the SubscriptionSchedule builders.
 	SubscriptionSchedule *SubscriptionScheduleClient
+	// Suggestion is the client for interacting with the Suggestion builders.
+	Suggestion *SuggestionClient
 	// SystemEvent is the client for interacting with the SystemEvent builders.
 	SystemEvent *SystemEventClient
 	// Task is the client for interacting with the Task builders.
@@ -351,6 +357,7 @@ func (c *Client) init() {
 	c.Price = NewPriceClient(c.config)
 	c.PriceUnit = NewPriceUnitClient(c.config)
 	c.Product = NewProductClient(c.config)
+	c.Promise = NewPromiseClient(c.config)
 	c.Refund = NewRefundClient(c.config)
 	c.RevenueFact = NewRevenueFactClient(c.config)
 	c.ScheduledTask = NewScheduledTaskClient(c.config)
@@ -361,6 +368,7 @@ func (c *Client) init() {
 	c.SubscriptionPause = NewSubscriptionPauseClient(c.config)
 	c.SubscriptionPhase = NewSubscriptionPhaseClient(c.config)
 	c.SubscriptionSchedule = NewSubscriptionScheduleClient(c.config)
+	c.Suggestion = NewSuggestionClient(c.config)
 	c.SystemEvent = NewSystemEventClient(c.config)
 	c.Task = NewTaskClient(c.config)
 	c.TaxApplied = NewTaxAppliedClient(c.config)
@@ -528,6 +536,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Price:                            NewPriceClient(cfg),
 		PriceUnit:                        NewPriceUnitClient(cfg),
 		Product:                          NewProductClient(cfg),
+		Promise:                          NewPromiseClient(cfg),
 		Refund:                           NewRefundClient(cfg),
 		RevenueFact:                      NewRevenueFactClient(cfg),
 		ScheduledTask:                    NewScheduledTaskClient(cfg),
@@ -538,6 +547,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		SubscriptionPause:                NewSubscriptionPauseClient(cfg),
 		SubscriptionPhase:                NewSubscriptionPhaseClient(cfg),
 		SubscriptionSchedule:             NewSubscriptionScheduleClient(cfg),
+		Suggestion:                       NewSuggestionClient(cfg),
 		SystemEvent:                      NewSystemEventClient(cfg),
 		Task:                             NewTaskClient(cfg),
 		TaxApplied:                       NewTaxAppliedClient(cfg),
@@ -632,6 +642,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Price:                            NewPriceClient(cfg),
 		PriceUnit:                        NewPriceUnitClient(cfg),
 		Product:                          NewProductClient(cfg),
+		Promise:                          NewPromiseClient(cfg),
 		Refund:                           NewRefundClient(cfg),
 		RevenueFact:                      NewRevenueFactClient(cfg),
 		ScheduledTask:                    NewScheduledTaskClient(cfg),
@@ -642,6 +653,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		SubscriptionPause:                NewSubscriptionPauseClient(cfg),
 		SubscriptionPhase:                NewSubscriptionPhaseClient(cfg),
 		SubscriptionSchedule:             NewSubscriptionScheduleClient(cfg),
+		Suggestion:                       NewSuggestionClient(cfg),
 		SystemEvent:                      NewSystemEventClient(cfg),
 		Task:                             NewTaskClient(cfg),
 		TaxApplied:                       NewTaxAppliedClient(cfg),
@@ -700,11 +712,11 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
 		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
 		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
-		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
-		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
-		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
-		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
-		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.PriceUnit, c.Product, c.Promise, c.Refund, c.RevenueFact, c.ScheduledTask,
+		c.Secret, c.Settings, c.Subscription, c.SubscriptionLineItem,
+		c.SubscriptionPause, c.SubscriptionPhase, c.SubscriptionSchedule, c.Suggestion,
+		c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant,
+		c.UsageRecord, c.User, c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
 		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Use(hooks...)
@@ -730,11 +742,11 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
 		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
 		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
-		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
-		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
-		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
-		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
-		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.PriceUnit, c.Product, c.Promise, c.Refund, c.RevenueFact, c.ScheduledTask,
+		c.Secret, c.Settings, c.Subscription, c.SubscriptionLineItem,
+		c.SubscriptionPause, c.SubscriptionPhase, c.SubscriptionSchedule, c.Suggestion,
+		c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant,
+		c.UsageRecord, c.User, c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
 		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Intercept(interceptors...)
@@ -866,6 +878,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.PriceUnit.mutate(ctx, m)
 	case *ProductMutation:
 		return c.Product.mutate(ctx, m)
+	case *PromiseMutation:
+		return c.Promise.mutate(ctx, m)
 	case *RefundMutation:
 		return c.Refund.mutate(ctx, m)
 	case *RevenueFactMutation:
@@ -886,6 +900,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SubscriptionPhase.mutate(ctx, m)
 	case *SubscriptionScheduleMutation:
 		return c.SubscriptionSchedule.mutate(ctx, m)
+	case *SuggestionMutation:
+		return c.Suggestion.mutate(ctx, m)
 	case *SystemEventMutation:
 		return c.SystemEvent.mutate(ctx, m)
 	case *TaskMutation:
@@ -9480,6 +9496,139 @@ func (c *ProductClient) mutate(ctx context.Context, m *ProductMutation) (Value, 
 	}
 }
 
+// PromiseClient is a client for the Promise schema.
+type PromiseClient struct {
+	config
+}
+
+// NewPromiseClient returns a client for the Promise from the given config.
+func NewPromiseClient(c config) *PromiseClient {
+	return &PromiseClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `promise.Hooks(f(g(h())))`.
+func (c *PromiseClient) Use(hooks ...Hook) {
+	c.hooks.Promise = append(c.hooks.Promise, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `promise.Intercept(f(g(h())))`.
+func (c *PromiseClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Promise = append(c.inters.Promise, interceptors...)
+}
+
+// Create returns a builder for creating a Promise entity.
+func (c *PromiseClient) Create() *PromiseCreate {
+	mutation := newPromiseMutation(c.config, OpCreate)
+	return &PromiseCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Promise entities.
+func (c *PromiseClient) CreateBulk(builders ...*PromiseCreate) *PromiseCreateBulk {
+	return &PromiseCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PromiseClient) MapCreateBulk(slice any, setFunc func(*PromiseCreate, int)) *PromiseCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PromiseCreateBulk{err: fmt.Errorf("calling to PromiseClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PromiseCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PromiseCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Promise.
+func (c *PromiseClient) Update() *PromiseUpdate {
+	mutation := newPromiseMutation(c.config, OpUpdate)
+	return &PromiseUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PromiseClient) UpdateOne(_m *Promise) *PromiseUpdateOne {
+	mutation := newPromiseMutation(c.config, OpUpdateOne, withPromise(_m))
+	return &PromiseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PromiseClient) UpdateOneID(id string) *PromiseUpdateOne {
+	mutation := newPromiseMutation(c.config, OpUpdateOne, withPromiseID(id))
+	return &PromiseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Promise.
+func (c *PromiseClient) Delete() *PromiseDelete {
+	mutation := newPromiseMutation(c.config, OpDelete)
+	return &PromiseDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PromiseClient) DeleteOne(_m *Promise) *PromiseDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PromiseClient) DeleteOneID(id string) *PromiseDeleteOne {
+	builder := c.Delete().Where(promise.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PromiseDeleteOne{builder}
+}
+
+// Query returns a query builder for Promise.
+func (c *PromiseClient) Query() *PromiseQuery {
+	return &PromiseQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePromise},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Promise entity by its id.
+func (c *PromiseClient) Get(ctx context.Context, id string) (*Promise, error) {
+	return c.Query().Where(promise.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PromiseClient) GetX(ctx context.Context, id string) *Promise {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *PromiseClient) Hooks() []Hook {
+	return c.hooks.Promise
+}
+
+// Interceptors returns the client interceptors.
+func (c *PromiseClient) Interceptors() []Interceptor {
+	return c.inters.Promise
+}
+
+func (c *PromiseClient) mutate(ctx context.Context, m *PromiseMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PromiseCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PromiseUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PromiseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PromiseDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Promise mutation op: %q", m.Op())
+	}
+}
+
 // RefundClient is a client for the Refund schema.
 type RefundClient struct {
 	config
@@ -11015,6 +11164,139 @@ func (c *SubscriptionScheduleClient) mutate(ctx context.Context, m *Subscription
 		return (&SubscriptionScheduleDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SubscriptionSchedule mutation op: %q", m.Op())
+	}
+}
+
+// SuggestionClient is a client for the Suggestion schema.
+type SuggestionClient struct {
+	config
+}
+
+// NewSuggestionClient returns a client for the Suggestion from the given config.
+func NewSuggestionClient(c config) *SuggestionClient {
+	return &SuggestionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `entsuggestion.Hooks(f(g(h())))`.
+func (c *SuggestionClient) Use(hooks ...Hook) {
+	c.hooks.Suggestion = append(c.hooks.Suggestion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `entsuggestion.Intercept(f(g(h())))`.
+func (c *SuggestionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Suggestion = append(c.inters.Suggestion, interceptors...)
+}
+
+// Create returns a builder for creating a Suggestion entity.
+func (c *SuggestionClient) Create() *SuggestionCreate {
+	mutation := newSuggestionMutation(c.config, OpCreate)
+	return &SuggestionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Suggestion entities.
+func (c *SuggestionClient) CreateBulk(builders ...*SuggestionCreate) *SuggestionCreateBulk {
+	return &SuggestionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SuggestionClient) MapCreateBulk(slice any, setFunc func(*SuggestionCreate, int)) *SuggestionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SuggestionCreateBulk{err: fmt.Errorf("calling to SuggestionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SuggestionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SuggestionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Suggestion.
+func (c *SuggestionClient) Update() *SuggestionUpdate {
+	mutation := newSuggestionMutation(c.config, OpUpdate)
+	return &SuggestionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SuggestionClient) UpdateOne(_m *Suggestion) *SuggestionUpdateOne {
+	mutation := newSuggestionMutation(c.config, OpUpdateOne, withSuggestion(_m))
+	return &SuggestionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SuggestionClient) UpdateOneID(id string) *SuggestionUpdateOne {
+	mutation := newSuggestionMutation(c.config, OpUpdateOne, withSuggestionID(id))
+	return &SuggestionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Suggestion.
+func (c *SuggestionClient) Delete() *SuggestionDelete {
+	mutation := newSuggestionMutation(c.config, OpDelete)
+	return &SuggestionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SuggestionClient) DeleteOne(_m *Suggestion) *SuggestionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SuggestionClient) DeleteOneID(id string) *SuggestionDeleteOne {
+	builder := c.Delete().Where(entsuggestion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SuggestionDeleteOne{builder}
+}
+
+// Query returns a query builder for Suggestion.
+func (c *SuggestionClient) Query() *SuggestionQuery {
+	return &SuggestionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSuggestion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Suggestion entity by its id.
+func (c *SuggestionClient) Get(ctx context.Context, id string) (*Suggestion, error) {
+	return c.Query().Where(entsuggestion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SuggestionClient) GetX(ctx context.Context, id string) *Suggestion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SuggestionClient) Hooks() []Hook {
+	return c.hooks.Suggestion
+}
+
+// Interceptors returns the client interceptors.
+func (c *SuggestionClient) Interceptors() []Interceptor {
+	return c.inters.Suggestion
+}
+
+func (c *SuggestionClient) mutate(ctx context.Context, m *SuggestionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SuggestionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SuggestionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SuggestionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SuggestionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Suggestion mutation op: %q", m.Op())
 	}
 }
 
@@ -12895,12 +13177,13 @@ type (
 		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
 		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
 		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Promise,
+		Refund, RevenueFact, ScheduledTask, Secret, Settings, Subscription,
 		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
-		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
-		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
-		WorkflowDefinitionVersion, WorkflowExecution, WorkflowRun []ent.Hook
+		SubscriptionSchedule, Suggestion, SystemEvent, Task, TaxApplied,
+		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		WorkflowDefinition, WorkflowDefinitionVersion, WorkflowExecution,
+		WorkflowRun []ent.Hook
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings, Alias,
@@ -12915,12 +13198,13 @@ type (
 		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
 		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, MeterUsageDailyRollup,
 		Payment, PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
+		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Promise,
+		Refund, RevenueFact, ScheduledTask, Secret, Settings, Subscription,
 		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
-		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
-		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
-		WorkflowDefinitionVersion, WorkflowExecution, WorkflowRun []ent.Interceptor
+		SubscriptionSchedule, Suggestion, SystemEvent, Task, TaxApplied,
+		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		WorkflowDefinition, WorkflowDefinitionVersion, WorkflowExecution,
+		WorkflowRun []ent.Interceptor
 	}
 )
 
