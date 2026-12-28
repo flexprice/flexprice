@@ -3386,7 +3386,7 @@ func (s *CreditGrantProrationSuite) pvgPlanLineItem(sub *subscription.Subscripti
 // pvgEnsureBilled records amount as billed for the stub unless the opening invoice already billed it.
 func (s *CreditGrantProrationSuite) pvgEnsureBilled(sub *subscription.Subscription, li *subscription.SubscriptionLineItem, amount decimal.Decimal) {
 	ctx := s.GetContext()
-	billed, err := s.GetStores().InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, []string{li.ID}, pvgJan20)
+	billed, err := s.GetStores().InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, []string{li.ID}, pvgJan20, nil)
 	s.Require().NoError(err)
 	if billed[li.ID] != nil {
 		return

@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -159,17 +160,26 @@ func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotRe
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_OpenCheckoutDoesNotReducePrepaidCancellationCredit() {
 	ctx := s.GetContext()
 	s.recordBilled(s.td.baseLine.ID, s.td.starterBase.Amount)
-	s.startUpgradeCheckout()
+	sessionID, _ := s.startUpgradeCheckout()
 
 	line := *s.td.baseLine
 	line.Price = s.td.starterBase
-	entries, err := (&prorationService{serviceParams: s.payFirstParams()}).prepaidPlanEntries(
-		ctx, s.td.sub, []*subscription.SubscriptionLineItem{&line}, time.Now().UTC())
+	prepaid := func() *invoice.BilledAmounts {
+		entries, err := (&prorationService{serviceParams: s.payFirstParams()}).prepaidPlanEntries(
+			ctx, s.td.sub, []*subscription.SubscriptionLineItem{&line}, time.Now().UTC())
+		s.Require().NoError(err)
+		s.Require().Len(entries, 1)
+		return entries[0].prepaid
+	}
 
+	open := prepaid()
+	s.True(open.Charged().Equal(s.td.starterBase.Amount))
+	s.True(open.Credited().IsZero(), "unpaid checkout counted as credit: %s", open.Credited())
+
+	completed, err := s.GetStores().CheckoutSessionRepo.MarkCompleted(ctx, sessionID, time.Now().UTC(), nil)
 	s.Require().NoError(err)
-	s.Require().Len(entries, 1)
-	s.True(entries[0].prepaid.Charged().Equal(s.td.starterBase.Amount))
-	s.True(entries[0].prepaid.Credited().IsZero(), "unpaid checkout counted as credit: %s", entries[0].prepaid.Credited())
+	s.Require().True(completed)
+	s.True(prepaid().Credited().IsPositive(), "a paid checkout's credit must not be given twice")
 }
 
 func (s *SubscriptionChangeV2Suite) TestPlanChangeCheckout_RechecksPendingCheckoutAtExecution() {

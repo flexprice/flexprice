@@ -210,7 +210,12 @@ func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscrip
 		}
 	}
 
-	billed, err := s.serviceParams.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, lo.Keys(byLineID), at)
+	unpaidInvoiceIDs, err := pendingCheckoutInvoiceIDs(ctx, s.serviceParams, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	billed, err := s.serviceParams.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, lo.Keys(byLineID), at, unpaidInvoiceIDs)
 	if err != nil {
 		return nil, err
 	}

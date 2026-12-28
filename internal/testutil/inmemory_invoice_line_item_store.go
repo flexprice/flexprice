@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -148,6 +149,7 @@ func (s *InMemoryInvoiceLineItemStore) GetBilledAmountsBySubscriptionLineItem(
 	ctx context.Context,
 	subscriptionLineItemIDs []string,
 	asOf time.Time,
+	excludeInvoiceIDs []string,
 ) (map[string]*invoice.BilledAmounts, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -170,7 +172,7 @@ func (s *InMemoryInvoiceLineItemStore) GetBilledAmountsBySubscriptionLineItem(
 			continue
 		}
 		id := *item.SubscriptionLineItemID
-		if !wanted[id] {
+		if !wanted[id] || slices.Contains(excludeInvoiceIDs, item.InvoiceID) {
 			continue
 		}
 		// Service period must contain asOf: period_start <= asOf < period_end.

@@ -50,6 +50,21 @@ func pendingCheckoutSessions(ctx context.Context, sp ServiceParams, subscription
 	})
 }
 
+func pendingCheckoutInvoiceIDs(ctx context.Context, sp ServiceParams, subscriptionID string) ([]string, error) {
+	sessions, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
+	if err != nil {
+		return nil, err
+	}
+
+	invoiceIDs := make([]string, 0, len(sessions))
+	for _, session := range sessions {
+		if session.CheckoutInvoiceID != nil {
+			invoiceIDs = append(invoiceIDs, *session.CheckoutInvoiceID)
+		}
+	}
+	return invoiceIDs, nil
+}
+
 // ensureNoPendingCheckoutSession rejects a second payment-gated change while one is still open.
 func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subscriptionID string) error {
 	existing, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
