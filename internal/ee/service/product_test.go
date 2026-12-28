@@ -464,7 +464,8 @@ func (s *ProductServiceSuite) TestCreateRequiresNameAndLookupKey() {
 func (s *ProductServiceSuite) TestUpdateKeepsLookupKey() {
 	created := s.createProduct("api_calls")
 
-	updated, err := s.productService.UpdateProduct(s.ctx, created.ID, dto.UpdateProductRequest{
+	updated, err := s.productService.UpdateProduct(s.ctx, dto.UpdateProductRequest{
+		ProductID:   created.ID,
 		Name:        lo.ToPtr("Requests"),
 		Description: lo.ToPtr("Metered requests"),
 	})
@@ -669,9 +670,9 @@ func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
 		f := s.seedFeature("", types.StatusPublished)
 		p := s.seedPrice("")
 		c := s.seedCommitment("", "subs_assign")
-		req := dto.ProductItemsRequest{FeatureIDs: []string{f.ID}, PriceIDs: []string{p.ID}, CommitmentIDs: []string{c.ID}}
+		req := dto.ProductItemsRequest{ProductID: newID, FeatureIDs: []string{f.ID}, PriceIDs: []string{p.ID}, CommitmentIDs: []string{c.ID}}
 
-		got, err := s.productService.AssignProduct(s.ctx, newID, req)
+		got, err := s.productService.AssignProduct(s.ctx, req)
 		s.Require().NoError(err)
 		s.Equal("wf_1", got.WorkflowID)
 		s.Equal([]models.ProductMoveWorkflowInput{{
@@ -692,15 +693,15 @@ func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
 	s.Run("change passes the old product to the run", func() {
 		s.temporal.started = nil
 		p := s.seedPrice(oldID)
-		_, err := s.productService.ChangeProduct(s.ctx, newID, dto.ProductItemsRequest{PriceIDs: []string{p.ID}})
+		_, err := s.productService.ChangeProduct(s.ctx, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{p.ID}})
 		s.Require().NoError(err)
-		s.Equal([]models.ProductMoveWorkflowInput{{ProductID: newID, FromProductID: oldID, PriceIDs: []string{p.ID}}}, s.temporal.started)
+		s.Equal([]models.ProductMoveWorkflowInput{{ProductID: newID, FromProductID: oldID, ChangedItemID: p.ID, PriceIDs: []string{p.ID}}}, s.temporal.started)
 	})
 
 	s.Run("a change already running is refused", func() {
 		s.temporal.err = ierr.NewError("running").Mark(ierr.ErrAlreadyExists)
 		defer func() { s.temporal.err = nil }()
-		_, err := s.productService.ChangeProduct(s.ctx, newID, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID}})
+		_, err := s.productService.ChangeProduct(s.ctx, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{s.seedPrice(oldID).ID}})
 		s.True(ierr.IsAlreadyExists(err))
 	})
 
@@ -715,22 +716,22 @@ func (s *ProductServiceSuite) TestAssignAndChangeProduct() {
 
 	refused := []struct {
 		name string
-		call func(context.Context, string, dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+		call func(context.Context, dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
 		req  dto.ProductItemsRequest
 	}{
-		{"assign an item that has a product", s.productService.AssignProduct, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID}}},
-		{"change an item that has none", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice("").ID}}},
+		{"assign an item that has a product", s.productService.AssignProduct, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{s.seedPrice(oldID).ID}}},
+		{"change an item that has none", s.productService.ChangeProduct, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{s.seedPrice("").ID}}},
 		{"change two items at once", s.productService.ChangeProduct,
-			dto.ProductItemsRequest{PriceIDs: []string{s.seedPrice(oldID).ID, s.seedPrice(oldID).ID}}},
-		{"price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{inContract.ID}}},
-		{"price whose override is in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{PriceIDs: []string{version.ID}}},
-		{"feature with a price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{FeatureIDs: []string{contractFeature.ID}}},
+			dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{s.seedPrice(oldID).ID, s.seedPrice(oldID).ID}}},
+		{"price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{inContract.ID}}},
+		{"price whose override is in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{ProductID: newID, PriceIDs: []string{version.ID}}},
+		{"feature with a price in a contract", s.productService.ChangeProduct, dto.ProductItemsRequest{ProductID: newID, FeatureIDs: []string{contractFeature.ID}}},
 		{"commitment on a contract subscription", s.productService.ChangeProduct,
-			dto.ProductItemsRequest{CommitmentIDs: []string{s.seedCommitment(oldID, "subs_contract").ID}}},
+			dto.ProductItemsRequest{ProductID: newID, CommitmentIDs: []string{s.seedCommitment(oldID, "subs_contract").ID}}},
 	}
 	for _, tt := range refused {
 		s.Run(tt.name, func() {
-			_, err := tt.call(s.ctx, newID, tt.req)
+			_, err := tt.call(s.ctx, tt.req)
 			s.True(ierr.IsValidation(err), "got %v", err)
 			s.Empty(s.temporal.started)
 		})

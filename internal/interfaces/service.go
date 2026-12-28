@@ -54,12 +54,12 @@ type ProductService interface {
 	CreateProduct(ctx context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error)
 	GetProduct(ctx context.Context, id string, expand types.Expand) (*dto.ProductResponse, error)
 	GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error)
-	UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
+	UpdateProduct(ctx context.Context, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
 	DeleteProduct(ctx context.Context, id string) error
 	ValidateProduct(ctx context.Context, productID string) error
 	// AssignProduct gives the product to items that have none; ChangeProduct moves one item that has another.
-	AssignProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
-	ChangeProduct(ctx context.Context, productID string, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+	AssignProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
+	ChangeProduct(ctx context.Context, req dto.ProductItemsRequest) (*dto.ProductItemsResponse, error)
 	// MoveProduct carries the items' saved product to their prices, past invoice lines and journal lines.
 	MoveProduct(ctx context.Context, in models.ProductMoveWorkflowInput) error
 }

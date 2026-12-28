@@ -4,7 +4,6 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -690,10 +689,7 @@ func (s *temporalService) extractWorkflowContextID(workflowType types.TemporalWo
 		}
 	case types.TemporalProductMoveWorkflow:
 		if input, ok := params.(models.ProductMoveWorkflowInput); ok {
-			// A change has exactly one item. Its ID keys the run, so a second change of it is refused while one runs.
-			if input.FromProductID != "" {
-				return slices.Concat(input.FeatureIDs, input.PriceIDs, input.CommitmentIDs)[0]
-			}
+			return input.ChangedItemID
 		}
 	case types.TemporalRecalculateInvoiceWorkflow:
 		// Extract invoice ID from RecalculateInvoiceWorkflowInput

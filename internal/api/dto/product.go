@@ -36,6 +36,7 @@ func (r *CreateProductRequest) ToProduct() *product.Product {
 
 // UpdateProductRequest represents the request to update a product
 type UpdateProductRequest struct {
+	ProductID   string  `json:"-"`
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
 }
@@ -46,6 +47,7 @@ func (r *UpdateProductRequest) Validate() error {
 
 // ProductItemsRequest lists the items an assign or change request gives the product to; a change takes one item.
 type ProductItemsRequest struct {
+	ProductID     string   `json:"-"`
 	FeatureIDs    []string `json:"feature_ids,omitempty"`
 	PriceIDs      []string `json:"price_ids,omitempty"`
 	CommitmentIDs []string `json:"commitment_ids,omitempty"`

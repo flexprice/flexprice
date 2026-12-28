@@ -157,7 +157,8 @@ func (h *ProductHandler) UpdateProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.UpdateProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.UpdateProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -211,7 +212,8 @@ func (h *ProductHandler) AssignProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.AssignProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.AssignProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -245,7 +247,8 @@ func (h *ProductHandler) ChangeProduct(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ChangeProduct(c.Request.Context(), c.Param("id"), req)
+	req.ProductID = c.Param("id")
+	resp, err := h.service.ChangeProduct(c.Request.Context(), req)
 	if err != nil {
 		c.Error(err)
 		return
