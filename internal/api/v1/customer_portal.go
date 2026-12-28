@@ -522,7 +522,7 @@ func (h *CustomerPortalHandler) ListPlanOptions(c *gin.Context) {
 // @Failure 401 {object} map[string]string "Invalid or expired session token"
 // @Failure 403 {object} ierr.ErrorResponse "Plan change is not permitted"
 // @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
-// @Failure 409 {object} ierr.ErrorResponse "A plan change is already scheduled"
+// @Failure 409 {object} ierr.ErrorResponse "A plan change or checkout session is already pending"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customer/portal/subscriptions/{id}/change/preview [post]
 func (h *CustomerPortalHandler) PreviewPlanChange(c *gin.Context) {

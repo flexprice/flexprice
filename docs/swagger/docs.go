@@ -5639,7 +5639,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "A plan change is already scheduled",
+                        "description": "A plan change or checkout session is already pending",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15242,7 +15242,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "An invoice already exists for the cancellation period",
+                        "description": "An invoice already exists for the cancellation period, or a checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15313,6 +15313,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15375,6 +15381,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -15445,6 +15457,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -15507,6 +15525,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Subscription or plan not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A checkout is already open for this subscription",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -50127,21 +50151,6 @@ const docTemplate = `{
                 "ARRWaterfallStatusReady"
             ]
         },
-        "types.ActorType": {
-            "type": "string",
-            "enum": [
-                "user",
-                "api_key",
-                "customer",
-                "system"
-            ],
-            "x-enum-varnames": [
-                "ActorTypeUser",
-                "ActorTypeAPIKey",
-                "ActorTypeCustomer",
-                "ActorTypeSystem"
-            ]
-        },
         "types.BankAccountSource": {
             "type": "string",
             "enum": [
@@ -50234,16 +50243,11 @@ const docTemplate = `{
                 "from_plan_id",
                 "on_pending_schedule",
                 "proration_behavior",
+                "quoted_price_ids",
                 "subscription_id",
                 "target_plan_id"
             ],
             "properties": {
-                "actor_id": {
-                    "type": "string"
-                },
-                "actor_type": {
-                    "$ref": "#/definitions/types.ActorType"
-                },
                 "addon_behaviour": {
                     "$ref": "#/definitions/types.EntityChangeBehaviour"
                 },
@@ -50268,8 +50272,11 @@ const docTemplate = `{
                 "proration_behavior": {
                     "$ref": "#/definitions/types.ProrationBehavior"
                 },
-                "source": {
-                    "$ref": "#/definitions/types.Source"
+                "quoted_price_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "subscription_id": {
                     "type": "string"
@@ -51099,27 +51106,6 @@ const docTemplate = `{
                     ]
                 }
             }
-        },
-        "types.Source": {
-            "type": "string",
-            "enum": [
-                "dashboard",
-                "api",
-                "customer_portal",
-                "workflow",
-                "webhook",
-                "consumer",
-                "hosted_invoice"
-            ],
-            "x-enum-varnames": [
-                "SourceDashboard",
-                "SourceAPI",
-                "SourceCustomerPortal",
-                "SourceWorkflow",
-                "SourceWebhook",
-                "SourceConsumer",
-                "SourceHostedInvoice"
-            ]
         },
         "types.StatementDateOrder": {
             "type": "string",

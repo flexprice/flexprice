@@ -24,6 +24,7 @@ import (
 // @Success 200 {object} dto.SubscriptionChangeV2Response
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a change this endpoint cannot make (interval, currency, hierarchy, phases, paused)"
 // @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/v2/preview [post]
 func (h *SubscriptionHandler) PreviewSubscriptionPlanChangeV2(c *gin.Context) {
@@ -62,6 +63,7 @@ func (h *SubscriptionHandler) PreviewSubscriptionPlanChangeV2(c *gin.Context) {
 // @Success 200 {object} dto.SubscriptionChangeV2Response
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request, a change this endpoint cannot make (interval, currency, hierarchy, phases, paused), a deferred change with proration, or a plan change already scheduled"
 // @Failure 404 {object} ierr.ErrorResponse "Subscription or plan not found"
+// @Failure 409 {object} ierr.ErrorResponse "A checkout is already open for this subscription"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /subscriptions/{id}/change/v2/execute [post]
 func (h *SubscriptionHandler) ExecuteSubscriptionPlanChangeV2(c *gin.Context) {

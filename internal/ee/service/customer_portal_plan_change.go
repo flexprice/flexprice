@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
@@ -131,17 +132,21 @@ func (s *customerPortalService) ChangePlan(
 	}
 
 	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
-	result, err := subSvc.executePlanChangePayFirst(
-		ctx,
-		pc.sub.ID,
-		pc.changeRequest(req.TargetPlanID, rule, req.IdempotencyKey),
-		checkout,
-	)
+	changeReq := pc.changeRequest(req.TargetPlanID, rule, req.IdempotencyKey)
+
+	paid, err := subSvc.executePlanChangePayFirst(ctx, pc.sub.ID, changeReq, checkout)
 	if err != nil {
 		return nil, err
 	}
+	if paid != nil {
+		return toPortalPlanChangeResponse(rule, paid.change, paid.checkoutSession), nil
+	}
 
-	return toPortalPlanChangeResponse(rule, result.change, result.checkoutSession), nil
+	change, err := subSvc.ExecutePlanChange(ctx, pc.sub.ID, changeReq, clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	return toPortalPlanChangeResponse(rule, change, nil), nil
 }
 
 func toPortalPlanChangeResponse(

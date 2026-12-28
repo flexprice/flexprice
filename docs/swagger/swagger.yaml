@@ -20030,18 +20030,6 @@ definitions:
     - ARRWaterfallStatusDisabled
     - ARRWaterfallStatusPreparing
     - ARRWaterfallStatusReady
-  types.ActorType:
-    enum:
-    - user
-    - api_key
-    - customer
-    - system
-    type: string
-    x-enum-varnames:
-    - ActorTypeUser
-    - ActorTypeAPIKey
-    - ActorTypeCustomer
-    - ActorTypeSystem
   types.BankAccountSource:
     enum:
     - statement
@@ -20103,10 +20091,6 @@ definitions:
     type: object
   types.ChangePlanParams:
     properties:
-      actor_id:
-        type: string
-      actor_type:
-        $ref: '#/definitions/types.ActorType'
       addon_behaviour:
         $ref: '#/definitions/types.EntityChangeBehaviour'
       addon_overrides:
@@ -20123,8 +20107,10 @@ definitions:
         $ref: '#/definitions/types.OnPendingSchedulePolicy'
       proration_behavior:
         $ref: '#/definitions/types.ProrationBehavior'
-      source:
-        $ref: '#/definitions/types.Source'
+      quoted_price_ids:
+        items:
+          type: string
+        type: array
       subscription_id:
         type: string
       target_plan_id:
@@ -20135,6 +20121,7 @@ definitions:
     - from_plan_id
     - on_pending_schedule
     - proration_behavior
+    - quoted_price_ids
     - subscription_id
     - target_plan_id
     type: object
@@ -20749,24 +20736,6 @@ definitions:
     required:
     - shape
     type: object
-  types.Source:
-    enum:
-    - dashboard
-    - api
-    - customer_portal
-    - workflow
-    - webhook
-    - consumer
-    - hosted_invoice
-    type: string
-    x-enum-varnames:
-    - SourceDashboard
-    - SourceAPI
-    - SourceCustomerPortal
-    - SourceWorkflow
-    - SourceWebhook
-    - SourceConsumer
-    - SourceHostedInvoice
   types.StatementDateOrder:
     enum:
     - day_first
@@ -25921,7 +25890,7 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: A plan change is already scheduled
+          description: A plan change or checkout session is already pending
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -31957,7 +31926,8 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: An invoice already exists for the cancellation period
+          description: An invoice already exists for the cancellation period, or a
+            checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -32005,6 +31975,10 @@ paths:
           description: Resource not found
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "500":
           description: Server error
           schema:
@@ -32048,6 +32022,10 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -32104,6 +32082,10 @@ paths:
           description: Subscription or plan not found
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "500":
           description: Server error
           schema:
@@ -32147,6 +32129,10 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Subscription or plan not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A checkout is already open for this subscription
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

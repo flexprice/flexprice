@@ -69,21 +69,6 @@ func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subsc
 		Mark(ierr.ErrAlreadyExists)
 }
 
-func pendingPlanChangeInvoiceIDs(ctx context.Context, sp ServiceParams, subscriptionID string) ([]string, error) {
-	sessions, err := pendingCheckoutSessions(ctx, sp, subscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	invoiceIDs := make([]string, 0, len(sessions))
-	for _, session := range sessions {
-		if session.Action == types.CheckoutActionChangePlan && session.CheckoutInvoiceID != nil {
-			invoiceIDs = append(invoiceIDs, *session.CheckoutInvoiceID)
-		}
-	}
-	return invoiceIDs, nil
-}
-
 // openCheckoutSessionIDs returns the ids of the customer's checkout sessions that are still open.
 func openCheckoutSessionIDs(ctx context.Context, sp ServiceParams, customerID string) ([]string, error) {
 	sessions, err := sp.CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{

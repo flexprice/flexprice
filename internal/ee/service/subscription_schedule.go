@@ -55,7 +55,7 @@ func (s *subscriptionScheduleService) Cancel(ctx context.Context, scheduleID str
 		}
 
 		// A paused subscription's cancellation is its auto-cancel; without it the pause would run past the period end.
-		if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation || schedule.ScheduleType == types.SubscriptionScheduleChangeTypeMarkupChange || schedule.ScheduleType == types.SubscriptionScheduleChangeTypePlanChange {
+		if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation || schedule.ScheduleType == types.SubscriptionScheduleChangeTypeMarkupChange {
 			sub, err := s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID)
 			if err != nil {
 				return err

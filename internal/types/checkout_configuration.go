@@ -1,7 +1,6 @@
 package types
 
 import (
-	"context"
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -570,33 +569,13 @@ type ChangePlanParams struct {
 	SubscriptionID    string                           `json:"subscription_id" validate:"required"`
 	FromPlanID        string                           `json:"from_plan_id" validate:"required"`
 	TargetPlanID      string                           `json:"target_plan_id" validate:"required"`
+	QuotedPriceIDs    []string                         `json:"quoted_price_ids" validate:"required"`
 	ProrationBehavior ProrationBehavior                `json:"proration_behavior" validate:"required"`
 	AddonBehaviour    EntityChangeBehaviour            `json:"addon_behaviour" validate:"required"`
 	AddonOverrides    map[string]EntityChangeBehaviour `json:"addon_overrides,omitempty"`
 	OnPendingSchedule OnPendingSchedulePolicy          `json:"on_pending_schedule" validate:"required"`
 	EffectiveAt       time.Time                        `json:"effective_at" validate:"required"`
 	IdempotencyKey    *string                          `json:"idempotency_key,omitempty"`
-	ActorType         ActorType                        `json:"actor_type,omitempty"`
-	ActorID           string                           `json:"actor_id,omitempty"`
-	Source            Source                           `json:"source,omitempty"`
-}
-
-func (p *ChangePlanParams) WithActorFromContext(ctx context.Context) *ChangePlanParams {
-	actor, source, ok := GetActor(ctx)
-	if !ok {
-		return p
-	}
-	p.ActorType = actor.Type
-	p.ActorID = actor.ID
-	p.Source = source
-	return p
-}
-
-func (p *ChangePlanParams) ActorContext(ctx context.Context) context.Context {
-	if p.ActorType == "" {
-		return ctx
-	}
-	return SetActor(ctx, Actor{Type: p.ActorType, ID: p.ActorID}, p.Source)
 }
 
 func (p *ChangePlanParams) Validate() error {

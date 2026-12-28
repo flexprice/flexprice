@@ -14,7 +14,6 @@ import (
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 func (s *SubscriptionChangeV2Suite) portalParams() ServiceParams {
@@ -325,13 +324,14 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeWaitsForP
 	params := session.Configuration.ChangePlanParams
 	s.Require().NotNil(params)
 	s.Equal(s.td.starter.ID, params.FromPlanID)
-	s.Equal(types.SourceCustomerPortal, params.Source)
 
 	_, err = s.portalService().ChangePlan(s.portalContext(s.td.customer.ID), s.td.sub.ID, &dto.PortalPlanChangeRequest{
 		TargetPlanID: s.td.pro.ID,
 		Checkout:     s.portalCheckout(),
 	})
 	s.True(ierr.IsAlreadyExists(err), "a second payment-gated change waits for the open checkout: %v", err)
+	_, err = s.portalService().PreviewPlanChange(s.portalContext(s.td.customer.ID), s.td.sub.ID, &dto.PortalPlanChangeRequest{TargetPlanID: s.td.pro.ID})
+	s.True(ierr.IsAlreadyExists(err), "a preview is refused while the checkout is open: %v", err)
 }
 
 func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_ChargedUpgradeNeedsCheckout() {
@@ -390,10 +390,6 @@ func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_PaidCheckoutAppliesTheC
 		return e.EventName == types.WebhookEventSubscriptionPlanChanged
 	})
 	s.Require().Len(planChanged, 1)
-	var event webhookDto.InternalSubscriptionEvent
-	s.Require().NoError(json.Unmarshal(planChanged[0].Payload, &event))
-	s.Equal(types.SourceCustomerPortal, event.Source, "attributed to the portal, not the provider webhook that completed it")
-	s.Equal(&webhookDto.EventActor{Type: types.ActorTypeCustomer, ID: s.td.customer.ID}, event.Actor)
 }
 
 func (s *SubscriptionChangeV2Suite) TestPortalChangePlan_UnpaidCheckoutLeavesThePlan() {

@@ -21,13 +21,11 @@ func TestCreateCheckoutSessionRequestRejectsChangePlan(t *testing.T) {
 					SubscriptionID:    "sub_123",
 					FromPlanID:        "plan_current",
 					TargetPlanID:      "plan_target",
+					QuotedPriceIDs:    []string{"price_target"},
 					ProrationBehavior: types.ProrationBehaviorCreateProrations,
 					AddonBehaviour:    types.EntityChangeBehaviourCarry,
 					OnPendingSchedule: types.OnPendingSchedulePolicyReject,
 					EffectiveAt:       time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
-					ActorType:         types.ActorTypeCustomer,
-					ActorID:           "customer_other",
-					Source:            types.SourceCustomerPortal,
 				},
 			}
 			if includeAddon {
