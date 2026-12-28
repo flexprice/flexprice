@@ -406,3 +406,37 @@ func testNylasClient(t *testing.T, baseURL string) *nylas.Client {
 	require.NoError(t, err)
 	return client
 }
+
+// A code Nylas refuses is the user's to restart; Nylas failing or the grant gone is a 503. Each has one
+// classification and the hint for the step that failed.
+func TestConnectEmailSender_ReportsOneClassificationForNylasFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tokenStatus, grantStatus int
+		wantRejected             bool
+		wantHint                 string
+	}{
+		"code refused":      {tokenStatus: http.StatusBadRequest, wantRejected: true, wantHint: "The sign-in expired or was already used; connect the mailbox again"},
+		"nylas unavailable": {tokenStatus: http.StatusBadGateway, wantHint: "Could not complete mailbox authorization; try again shortly"},
+		"grant missing":     {tokenStatus: http.StatusOK, grantStatus: http.StatusNotFound, wantHint: "Could not read the connected mailbox; try connecting it again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v3/connect/token" {
+					w.WriteHeader(tc.tokenStatus)
+					_, _ = w.Write([]byte(`{"grant_id":"grant-1"}`))
+					return
+				}
+				w.WriteHeader(tc.grantStatus)
+			}))
+			defer srv.Close()
+			s, _ := emailSenderStoreTestService(t)
+			s.NylasClient = testNylasClient(t, srv.URL)
+
+			_, err := s.connectEmailSender(testutil.SetupContext(), "code-1", emailOAuthState{Provider: "google"})
+			require.Equal(t, tc.wantRejected, ierr.IsValidation(err), "validation: %v", err)
+			require.Equal(t, !tc.wantRejected, ierr.IsServiceUnavailable(err), "unavailable: %v", err)
+			require.False(t, ierr.IsNotFound(err), "not found: %v", err)
+			require.Equal(t, tc.wantHint, ierr.Hint(err))
+		})
+	}
+}

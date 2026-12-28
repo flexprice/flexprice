@@ -18,6 +18,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -43,16 +44,6 @@ type emailOAuthState struct {
 	UserID        string `json:"u"`
 	Provider      string `json:"p"`
 	IssuedAt      int64  `json:"i"`
-}
-
-func metadataString(metadata map[string]interface{}, key string) string {
-	value, _ := metadata[key].(string)
-	return value
-}
-
-func metadataBool(metadata map[string]interface{}, key string) bool {
-	value, _ := metadata[key].(bool)
-	return value
 }
 
 func (s *emailSenderService) StartEmailSenderOAuth(ctx context.Context, req *dto.StartEmailSenderOAuthRequest) (*dto.StartEmailSenderOAuthResponse, error) {
@@ -152,7 +143,7 @@ func (s *emailSenderService) connectEmailSender(ctx context.Context, code string
 	}
 	grantID, err := client.ExchangeCode(ctx, s.Config.Email.Nylas.ClientID, code, s.emailOAuthRedirectURL())
 	if err != nil {
-		return "", ierr.WithError(err).WithHint("Could not complete mailbox authorization").Mark(ierr.ErrServiceUnavailable)
+		return "", s.nylasOAuthError(ctx, err, "Could not complete mailbox authorization; try again shortly")
 	}
 	// Stored under the grant's lock, which removing a mailbox holds while it revokes: the grant is read at Nylas
 	// after the lock is taken, so one revoked meanwhile fails here instead of being stored on a live mailbox.
@@ -208,7 +199,7 @@ func revokeGrantIfUnshared(ctx context.Context, p ServiceParams, client *nylas.C
 func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas.Client, grantID string, state emailOAuthState) (types.MailboxConnectResult, error) {
 	mailbox, err := client.GetGrant(ctx, grantID)
 	if err != nil {
-		return "", ierr.WithError(err).WithHint("Could not read the connected mailbox identity").Mark(ierr.ErrServiceUnavailable)
+		return "", s.nylasOAuthError(ctx, err, "Could not read the connected mailbox; try connecting it again")
 	}
 	// Read from the database, not the cached published list, so a mailbox marked for reauthorization is seen.
 	connections, err := s.ConnectionRepo.List(ctx, types.NewNoLimitConnectionFilter())
@@ -216,7 +207,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 		return "", err
 	}
 	for _, conn := range connections {
-		if conn.ProviderType == types.SecretProviderNylas && strings.EqualFold(metadataString(conn.Metadata, "email_address"), mailbox.Email) {
+		if conn.ProviderType == types.SecretProviderNylas && strings.EqualFold(utils.MapString(conn.Metadata, "email_address"), mailbox.Email) {
 			// A removal under way would revoke the grant this reconnect stores, so the reconnect waits for it to finish.
 			if mailboxStatus(conn) == types.MailboxStatusDisconnected {
 				return "", ierr.NewError("email sender is being removed").
@@ -225,7 +216,7 @@ func (s *emailSenderService) storeEmailSender(ctx context.Context, client *nylas
 			}
 			// Nylas keeps the grant ID when an expired grant is reauthorized and issues a new one after a delete, so a
 			// different grant replaces the stored one even while the mailbox still reads as connected.
-			if mailboxStatus(conn) == types.MailboxStatusConnected && metadataString(conn.Metadata, "grant_hash") == s.EncryptionService.Hash(grantID) {
+			if mailboxStatus(conn) == types.MailboxStatusConnected && utils.MapString(conn.Metadata, "grant_hash") == s.EncryptionService.Hash(grantID) {
 				return types.MailboxAlreadyConnected, nil
 			}
 			// Reconnecting a mailbox whose grant expired keeps its threads.
@@ -274,7 +265,7 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 	}
 	// The grant is read from the row, even while the mailbox awaits reauthorization, so removing it revokes the grant.
 	grantID, grantErr := s.storedGrantID(conn)
-	readHash := metadataString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
+	readHash := utils.MapString(conn.Metadata, "grant_hash") // still fenced when the grant cannot be read
 	if grantErr == nil {
 		readHash = s.EncryptionService.Hash(grantID)
 	}
@@ -311,6 +302,18 @@ func (s *emailSenderService) DeleteEmailSender(ctx context.Context, id string) e
 	})
 }
 
+// nylasOAuthError replaces a Nylas failure during connection with one classification and hint: a code Nylas refused
+// (expired or already used) is the caller's to restart, anything else is Nylas being unavailable.
+func (s *emailSenderService) nylasOAuthError(ctx context.Context, err error, unavailableHint string) error {
+	s.Logger.Error(ctx, "nylas mailbox authorization failed", "error", err)
+	if ierr.IsValidation(err) {
+		return ierr.NewError("mailbox authorization was rejected").
+			WithHint("The sign-in expired or was already used; connect the mailbox again").
+			Mark(ierr.ErrValidation)
+	}
+	return ierr.NewError("mailbox provider unavailable").WithHint(unavailableHint).Mark(ierr.ErrServiceUnavailable)
+}
+
 // nylasClient is the deployment's Nylas client, or an invalid-operation error when Nylas is not configured.
 func nylasClient(p ServiceParams) (*nylas.Client, error) {
 	if p.NylasClient == nil {
@@ -321,7 +324,7 @@ func nylasClient(p ServiceParams) (*nylas.Client, error) {
 
 // mailboxStatus reads a Nylas connection's MailboxStatus from its metadata.
 func mailboxStatus(conn *connection.Connection) types.MailboxStatus {
-	return types.MailboxStatus(metadataString(conn.Metadata, types.MailboxMetaSenderStatus))
+	return types.MailboxStatus(utils.MapString(conn.Metadata, types.MailboxMetaSenderStatus))
 }
 
 // requireDisconnecting confirms, under the row lock underGrantLock took, that the mailbox is still marked for removal.
@@ -429,7 +432,7 @@ func mailboxHoldsGrant(ctx context.Context, p ServiceParams, id, grantHash strin
 	if err != nil {
 		return false, err
 	}
-	return conn.Status == types.StatusPublished && metadataString(conn.Metadata, "grant_hash") == grantHash, nil
+	return conn.Status == types.StatusPublished && utils.MapString(conn.Metadata, "grant_hash") == grantHash, nil
 }
 
 // patchMailboxMetadata writes patch, and secret when not nil, over the stored mailbox read under its row lock, so keys

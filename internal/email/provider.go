@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/email/emailtypes"
@@ -44,12 +45,18 @@ func NewProvider(cfg *config.Configuration, log *logger.Logger) (Provider, error
 	}
 }
 
-// NewNylasClient builds the client connected mailboxes use, or nil when no Nylas API key is configured.
-func NewNylasClient(cfg *config.Configuration) (*nylas.Client, error) {
-	if cfg.Email.Nylas.APIKey == "" {
-		return nil, nil
+// NewNylasClient builds the client connected mailboxes use. Without a valid Nylas configuration it returns nil, so
+// mailbox operations report that Nylas is not configured while the rest of the server still starts.
+func NewNylasClient(cfg *config.Configuration, log *logger.Logger) *nylas.Client {
+	if strings.TrimSpace(cfg.Email.Nylas.APIKey) == "" {
+		return nil
 	}
-	return nylas.New(nylas.Config{APIKey: cfg.Email.Nylas.APIKey, BaseURL: cfg.Email.Nylas.BaseURL})
+	client, err := nylas.New(nylas.Config{APIKey: cfg.Email.Nylas.APIKey, BaseURL: cfg.Email.Nylas.BaseURL})
+	if err != nil {
+		log.Error(context.Background(), "nylas is configured but invalid; connected mailboxes are off", "error", err)
+		return nil
+	}
+	return client
 }
 
 type disabled struct{}

@@ -9,6 +9,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -76,7 +77,7 @@ func requireNewMailbox(ctx context.Context, p ServiceParams, address string) err
 		return err
 	}
 	existing, found := lo.Find(mailboxes, func(c *connection.Connection) bool {
-		return strings.EqualFold(metadataString(c.Metadata, "email_address"), address)
+		return strings.EqualFold(utils.MapString(c.Metadata, "email_address"), address)
 	})
 	if !found {
 		return nil

@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/exportschedule"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // awsMarketplaceRoleVerificationDuration is how long the STS session used to verify a role ARN at
@@ -780,7 +781,7 @@ func (s *connectionService) CreateConnection(ctx context.Context, req dto.Create
 			return err
 		}
 		if conn.ProviderType == types.SecretProviderNylas {
-			if err := requireNewMailbox(txCtx, s.ServiceParams, metadataString(conn.Metadata, "email_address")); err != nil {
+			if err := requireNewMailbox(txCtx, s.ServiceParams, utils.MapString(conn.Metadata, "email_address")); err != nil {
 				return err
 			}
 		}
