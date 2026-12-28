@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	sdkerrors "github.com/flexprice/go-sdk/v2/models/errors"
@@ -291,7 +292,7 @@ func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
 	tr, rec, _ := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
 	down := e2eprobe.Fail("wallet_balance", sdkerrors.NewAPIError("down", 503, "balance served from cache", nil), nil)
-	page := e2eprobe.Fail("ingest", sdkerrors.NewAPIError("down", 502, "bad gateway "+strings.Repeat("x", 5000), nil), nil)
+	page := e2eprobe.Fail("ingest", sdkerrors.NewAPIError("down", 502, "bad gateway "+strings.Repeat("界", 1700), nil), nil)
 	slow := e2eprobe.Mismatch("slow_call", []string{"POST /v1/customers took 21.4s (limit 5s)"}, nil)
 	slow.Infra = true
 	tr.Observe(ctx, Key{Scenario: "pulse", Persona: "pulse"}, slow)
@@ -316,6 +317,9 @@ func TestTracker_InfraRollupSaysWhatEachBindingHit(t *testing.T) {
 	}
 	if len(message) > 1500 {
 		t.Errorf("an API's error page must not bury the rest of the message: %d bytes", len(message))
+	}
+	if !utf8.ValidString(message) {
+		t.Errorf("a clipped error must not end inside a character:\n%q", message)
 	}
 }
 
